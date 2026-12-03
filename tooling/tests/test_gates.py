@@ -1,0 +1,130 @@
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+GATES_PATH = ROOT / "tooling/speckit/extensions/agentic/scripts/python/gates.py"
+SDD_GATES_PATH = ROOT / "tooling/ci/sdd_gates.py"
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+gates = load("gates", GATES_PATH)
+sdd_gates = load("sdd_gates", SDD_GATES_PATH)
+
+PASSED = [
+    "clarify=passed", "plan=done", "tasks=done", "analyze=passed",
+    "approval=approved", "approved_by=@octocat", "implement=done",
+    "converge=converged", "awaiting=none",
+]
+
+
+def run(*argv):
+    out = StringIO()
+    with redirect_stdout(out):
+        code = gates.main(list(argv))
+    return code, out.getvalue()
+
+
+class GatesLedgerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name) / "specs" / "042-photo-albums"
+        self.dir.mkdir(parents=True)
+        (self.dir / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        run("init", "--feature-dir", str(self.dir))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def phase(self):
+        return json.loads(run("phase", "--feature-dir", str(self.dir))[1])
+
+    def test_init_derives_issue_from_directory_name(self):
+        self.assertEqual(run("get", "--feature-dir", str(self.dir), "issue")[1].strip(), "42")
+
+    def test_set_rejects_unknown_gate_values(self):
+        with self.assertRaises(SystemExit):
+            run("set", "--feature-dir", str(self.dir), "clarify=done")
+
+    def test_phase_follows_gate_order_and_reports_needs_input(self):
+        self.assertEqual(self.phase()["phase"], "clarify")
+        run("set", "--feature-dir", str(self.dir), "clarify=passed", "plan=done", "awaiting=human")
+        phase = self.phase()
+        self.assertEqual((phase["phase"], phase["needs_input"]), ("plan", True))
+        run("set", "--feature-dir", str(self.dir), "tasks=done", "analyze=passed")
+        self.assertEqual(self.phase()["label"], "sdd:approval")
+
+    def test_merge_check_requires_every_gate_and_clean_artifacts(self):
+        (self.dir / "tasks.md").write_text("- [x] T001 done\n- [ ] T002 open\n", encoding="utf-8")
+        run("set", "--feature-dir", str(self.dir), *PASSED)
+        code, output = run("check", "--feature-dir", str(self.dir), "--require", "merge")
+        self.assertEqual(code, 1)
+        self.assertIn("T002", output)
+
+        (self.dir / "tasks.md").write_text("- [x] T001 done\n- [x] T002 done\n", encoding="utf-8")
+        (self.dir / "questions.md").write_text("---\nstatus: open\n---\n## Q1: x\n", encoding="utf-8")
+        self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 1)
+
+        (self.dir / "questions.md").write_text("---\nstatus: answered\n---\n## Q1: x\n", encoding="utf-8")
+        self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
+
+    def test_merge_check_rejects_unresolved_clarification_markers(self):
+        (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
+        (self.dir / "spec.md").write_text("FR-001 [NEEDS CLARIFICATION: auth?]\n", encoding="utf-8")
+        run("set", "--feature-dir", str(self.dir), *PASSED)
+        self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 1)
+
+
+class SddGatesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cwd = os.getcwd()
+        os.chdir(self.tmp.name)
+        target = Path(".specify/extensions/agentic/scripts/python")
+        target.mkdir(parents=True)
+        (target / "gates.py").write_bytes(GATES_PATH.read_bytes())
+        self.feature = Path("specs/007-login")
+        self.feature.mkdir(parents=True)
+        (self.feature / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        subprocess.run([sys.executable, str(target / "gates.py"), "init", "--feature-dir", str(self.feature)],
+                       check=True, capture_output=True)
+
+    def tearDown(self):
+        os.chdir(self.cwd)
+        self.tmp.cleanup()
+
+    def test_behavior_change_without_spec_fails_unless_exempt(self):
+        self.assertFalse(sdd_gates.evaluate(["src/app.py"], draft=False, exempt=False)["ok"])
+        self.assertTrue(sdd_gates.evaluate(["src/app.py"], draft=False, exempt=True)["ok"])
+        self.assertTrue(sdd_gates.evaluate(["docs/process.md", ".github/x.yml"], draft=False, exempt=False)["ok"])
+
+    def test_draft_needs_valid_ledger_but_ready_needs_all_gates(self):
+        paths = ["src/app.py", "specs/007-login/spec.md"]
+        draft = sdd_gates.evaluate(paths, draft=True, exempt=False)
+        self.assertTrue(draft["ok"])
+        self.assertEqual((draft["label"], draft["issue"]), ("sdd:clarify", "7"))
+        self.assertFalse(sdd_gates.evaluate(paths, draft=False, exempt=False)["ok"])
+
+    def test_one_pull_request_owns_one_feature(self):
+        other = Path("specs/008-other")
+        other.mkdir()
+        (other / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        result = sdd_gates.evaluate(["specs/007-login/spec.md", "specs/008-other/spec.md"], draft=True, exempt=False)
+        self.assertFalse(result["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

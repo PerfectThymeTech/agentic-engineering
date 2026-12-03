@@ -1,50 +1,127 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# Agentic Engineering Constitution
+
+This constitution governs every feature built in this repository, whether a
+person or an agent writes the code. `/speckit-plan` checks plans against it.
+`/speckit-analyze` reports any conflict with it as CRITICAL. Projects created
+from this template should keep principles I–VI and fill in the technology
+section with `/speckit-constitution`.
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Specification Before Code
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+Every behavior change traces back to a GitHub issue and a specification in
+`specs/<NNN>-<slug>/`. Here `NNN` is the zero-padded issue number.
+Specifications describe **what** and **why**; plans describe **how**. Code
+that implements behavior missing from the spec is a defect, even if it works.
+Changes that don't alter behavior (documentation, CI, dependency bumps, and
+tooling) can skip the spec only with the `sdd:exempt` label and a reason in
+the pull request.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### II. Humans Own Intent and Decisions
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+People decide what gets built and whether it ships. Agents propose; people
+answer. In particular:
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+- Every clarify question and every analyze finding is answered by a human.
+  Agents never answer their own questions or treat silence as consent.
+- The clarify loop repeats until a fresh scan finds no remaining questions.
+  The analyze loop repeats until a pass finds no unresolved findings.
+  CRITICAL and HIGH findings are fixed, never accepted.
+- Implementation starts only after explicit human approval, recorded in
+  `gates.md`. A human merges every pull request.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+### III. Test-First, Verifiable Acceptance (NON-NEGOTIABLE)
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+Every functional requirement has acceptance criteria that can be tested.
+Tests that encode those criteria are written before or with the
+implementation and must fail without it. A feature is done only when
+`/speckit-converge` reports `Converged`, all tasks are checked, and CI is
+green.
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+### IV. One Issue, One Feature, One Branch, One Pull Request
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+Work is isolated so many people and agents can build features in parallel
+without collisions:
+
+- A feature's artifacts live only in its own `specs/<NNN>-<slug>/` directory.
+  Never edit another feature's directory.
+- Feature numbers come from issue numbers (or timestamps), never from
+  sequential counters.
+- Changes to shared assets (this constitution, `.specify/`, `tooling/`,
+  `.github/`) go through their own pull requests, not as side effects of a
+  feature.
+- Large features are split into sub-issues that merge independently.
+
+### V. Separation of Duties
+
+The agent that implements a change never reviews it. Every pull request gets:
+
+- **Copilot code review**, for code quality, bugs, and security.
+- **The spec-conformance reviewer**, a separate agent that checks the change
+  against `spec.md`, `plan.md`, `tasks.md`, and this constitution.
+- **Deterministic CI checks**, including the `SDD gates` check, which reads
+  `gates.md`.
+
+Reviewer findings are fixed, or a human explicitly dismisses them with a
+reason.
+
+### VI. Secure by Default
+
+Never commit secrets. Use Agents secrets and variables for agent sessions
+and Actions secrets for workflows. Use least-privilege tokens and
+permissions. Dependencies and Actions are pinned to released versions and
+updated through reviewed pull requests. Code that handles untrusted input
+gets tests for invalid and hostile input.
+
+### VII. Simplicity and Traceability
+
+Choose the simplest design that meets the spec. Record each rejected
+alternative in `plan.md` together with the reason it was rejected. Commits use
+Conventional Commit messages that end with `Refs #<issue>`, so the history
+maps code to intent.
+
+## Technology Constraints
+
+This repository is a process template and doesn't prescribe a technology
+stack. Until a project amends this section, each `plan.md` must:
+
+- State the language, framework, storage, and hosting choices, and justify
+  them against the issue's *Technical direction* and *Constraints*.
+- Name the test framework, the linter or formatter, and the commands that CI
+  runs.
+- Prefer technologies that run in GitHub-hosted Linux runners and Copilot
+  cloud agent sessions without extra setup.
+
+## Development Workflow and Quality Gates
+
+The end-to-end cycle is documented in [`docs/process.md`](../../docs/process.md):
+
+1. Open an issue with the **Feature request (SDD)** form.
+2. Run `/speckit-specify` (issue-linked identity).
+3. Run the clarify loop until clean.
+4. Run plan and tasks.
+5. Run the interactive analyze loop until clean, then get approval.
+6. Implement.
+7. Run the converge loop until `Converged`.
+8. Mark the pull request ready; Copilot code review and the spec-conformance
+   reviewer review it; a human merges.
+
+Gate state lives in `specs/<feature>/gates.md`. The `SDD gates` check blocks
+merges until every gate has passed.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution takes precedence over other practices in this repository.
+To amend it:
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+1. Open a dedicated pull request that runs `/speckit-constitution` and carries
+   the `constitution` label.
+2. Explain the change and how it affects features in progress.
+3. Bump the version: MAJOR when you remove or redefine a principle, MINOR when
+   you add a principle or section, and PATCH for clarifications.
+
+Reviewers check every pull request for compliance. Any complexity that goes
+against Principle VII must be justified in `plan.md`.
+
+**Version**: 1.0.0 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-03

@@ -80,6 +80,14 @@ jobs:
             specify preset add --dev tooling/speckit/presets/agentic-sdd --priority 5
           fi
           cp tooling/speckit/config/git-config.yml .specify/extensions/git/git-config.yml
+          # `extension add --dev` links extension skills back into .specify/.
+          # Commit real files instead so every client (Windows checkouts,
+          # cloud agent sessions, code review) reads the same content.
+          find .github/skills -type l | while read -r link; do
+            target="$(readlink -f "$link")"
+            rm "$link"
+            cp "$target" "$link"
+          done
           # Fallback numbering for any feature created without an issue.
           tmp="$(mktemp)"
           jq '.feature_numbering = "timestamp"' .specify/init-options.json > "$tmp"
@@ -105,6 +113,9 @@ jobs:
           done
           if grep -rl -e '__SPECKIT_COMMAND_' -e '{CORE_TEMPLATE}' "$skills"; then
             echo "::error::unrendered placeholders in generated skills"; exit 1
+          fi
+          if [ -n "$(find "$skills" -type l)" ]; then
+            echo "::error::generated skills must be regular files, not symlinks"; exit 1
           fi
 
       - name: Smoke-test agentic scripts
