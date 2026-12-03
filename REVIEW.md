@@ -37,3 +37,22 @@ Copilot code review, and the spec-conformance reviewer agent.
 Be specific: cite the file and line, the requirement ID (`FR-###`, `SC-###`),
 and the task ID (`T###`). Put the most important problems first. Don't comment
 on formatting that a linter would catch.
+
+## How review comments are handled
+
+The **SDD review triage** Automation processes every unresolved review thread
+(see `.github/agents/review-triager.agent.md`):
+
+- **Applied**: the comment names a concrete defect, and the fix stays inside
+  the approved spec, plan, and constitution. Triage commits the fix, replies
+  with the commit, and resolves the thread.
+- **Rejected**: the comment is outdated, misreads the code, contradicts the
+  references, or is a style preference. This applies to agent reviewers only.
+  Triage replies with evidence and resolves the thread.
+- **Escalated**: the comment would change requirements, scope, the plan, or
+  the constitution; is ambiguous; or a person wrote it and triage disagrees.
+  The thread stays open, and the PR gets `sdd:needs-input`. Answer in the
+  thread with `triage: apply` or `triage: reject <reason>`.
+
+To be handled well, put each finding in an inline comment on the affected
+line, describe the concrete failure, and suggest a fix.

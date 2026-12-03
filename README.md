@@ -8,7 +8,7 @@ answer the questions, approve the plan, and merge, from a laptop or a phone.
 
 ```text
 Issue ─► specify ─► clarify loop 🧑 ─► plan/tasks ─► analyze loop 🧑 + approval
-      ─► implement ─► converge loop ─► reviews by separate agents ─► merge 🧑
+      ─► implement ─► converge loop ─► reviews ─► review triage (🧑 escalations) ─► merge 🧑
 ```
 
 ## What makes it different
@@ -27,9 +27,11 @@ Issue ─► specify ─► clarify loop 🧑 ─► plan/tasks ─► analyze l
   `/speckit-agentic-start <issue>`.
 - **Parallel without collisions.** The issue number is the feature number.
   Each feature gets one directory, one branch, and one pull request.
-- **Separate reviewers.** Copilot code review and a read-only
-  spec-conformance reviewer (a Copilot Automation) review every pull request.
-  The `SDD gates` check verifies the ledger before merge.
+- **Separate reviewers, automated triage.** Copilot code review and a
+  read-only spec-conformance reviewer (a Copilot Automation) review every
+  pull request. A review triage Automation then applies, rejects, or escalates
+  each comment against the spec and constitution. The `SDD gates` check
+  verifies the ledger and the review threads before merge.
 - **Built on official extension points.** A Spec Kit preset and extension
   customize the core commands without forking them. A sync workflow keeps
   Spec Kit up to date.
@@ -44,7 +46,9 @@ Issue ─► specify ─► clarify loop 🧑 ─► plan/tasks ─► analyze l
 3. **Answer the questions** when the issue or pull request gets
    `sdd:needs-input`: `@copilot Q1: A, Q2: yes`.
 4. **Approve** the plan (`@copilot approve`) when the analyze loop is clean.
-5. **Mark the pull request ready.** Then address the reviews and merge.
+5. **Mark the pull request ready.** Review triage handles the review
+   comments. Answer any escalated thread with `triage: apply` or
+   `triage: reject <reason>`, then merge.
 
 Read the full cycle in **[docs/process.md](docs/process.md)**.
 
@@ -63,7 +67,8 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
 
 ```text
 .github/
-  agents/                sdd-developer (implements), spec-reviewer (reviews)
+  agents/                sdd-developer (implements), spec-reviewer (reviews),
+                         review-triager (applies/rejects/escalates comments)
   skills/speckit-*/      Spec Kit skills (generated; don't edit)
   hooks/speckit.json     Session-start context hook (generated)
   instructions/          Path-specific Copilot instructions

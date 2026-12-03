@@ -16,7 +16,8 @@ flowchart TD
     IM --> CV["Converge loop<br/>until Converged"]
     CV --> R["PR ready for review"]
     R --> RV["Reviews by separate agents<br/>code review + spec review"]
-    RV --> G["SDD gates + CI"]
+    RV --> TR["Review triage<br/>apply · reject · escalate 🧑"]
+    TR --> G["SDD gates + CI"]
     G --> M["Merge 🧑"]
 ```
 
@@ -26,5 +27,6 @@ flowchart TD
 | Specify → converge | `sdd-developer` agent (Copilot cloud agent, IDE, or CLI) | Branch + draft pull request |
 | Clarify, analyze, approve | Human | Pull request comments (`@copilot ...`) or a live session |
 | Reviews | Copilot code review, spec-conformance Automation | Pull request reviews |
+| Review triage | SDD review triage Automation; a human answers escalated threads | Review threads (`triage: apply` / `triage: reject`) |
 | Gates | GitHub Actions (`SDD gates`, `CI`) | Pull request checks |
 | Merge | Human | Pull request |

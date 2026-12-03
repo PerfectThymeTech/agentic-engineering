@@ -21,7 +21,8 @@ GitHub Mobile.
 | SDD developer | The `sdd-developer` custom agent: a Copilot cloud agent session, or Copilot in VS Code, the CLI, or the Copilot app | Writes the spec, plan, tasks, and code; asks the questions; keeps the PR status current |
 | Spec-conformance reviewer | The `SDD spec-conformance review` Automation, which follows `.github/agents/spec-reviewer.agent.md` | Independent, read-only review of the PR against its spec |
 | Code reviewer | Copilot code review | Bugs, security, and code quality |
-| Gatekeeper | The `SDD gates` and `CI` GitHub Actions workflows | Deterministic checks of the gate ledger and the build |
+| Review triager | The `SDD review triage` Automation, which follows `.github/agents/review-triager.agent.md` | Applies, rejects, or escalates each review thread; never submits reviews |
+| Gatekeeper | The `SDD gates` and `CI` GitHub Actions workflows | Deterministic checks of the gate ledger, review threads, and the build |
 
 ## The pipeline at a glance
 
@@ -33,7 +34,7 @@ GitHub Mobile.
 | 4 | Plan and tasks | Agent | `plan.md`, `research.md`, `data-model.md`, `contracts/`, `tasks.md` | Both written |
 | 5 | Analyze loop | Human ↔ agent | Fixes applied in the spec, plan, or tasks | A fresh pass finds **no** findings, and a human approves (`analyze: passed`, `approval: approved`) |
 | 6 | Implement and converge | Agent | Code and tests; every task checked | `/speckit-converge` reports `Converged`; tests pass |
-| 7 | Review | Separate agents and CI | PR reviews and checks | Findings fixed or dismissed; checks green |
+| 7 | Review and triage | Separate agents, triage, CI; human for escalations | PR reviews, triage decisions, checks | Every review thread resolved (applied, rejected, or decided by a human); checks green |
 | 8 | Merge | Maintainer | Squash merge closes the issue | — |
 
 `NNN` is the issue number, zero-padded to three digits. Issue #42 becomes
@@ -156,7 +157,7 @@ When every gate passes, `/speckit-agentic-pr` refreshes the status block.
 Locally, it marks the pull request ready for review. In a cloud session, it
 tells you to select **Ready for review**, which is one tap in GitHub Mobile.
 
-## 8. Review by separate agents
+## 8. Review by separate agents, then automated triage
 
 Moving the pull request out of draft starts the reviews:
 
@@ -167,18 +168,54 @@ Moving the pull request out of draft starts the reviews:
 2. **Copilot code review.** It reviews code quality, bugs, and security using
    `REVIEW.md` and the repository instructions. When rulesets are available,
    the ruleset requests it automatically on every push.
-3. **Checks.** `SDD gates` requires every gate passed, every task checked,
-   and no open questions on a pull request that isn't a draft. `CI` runs the
-   harness tests and your project's build and tests.
+3. **Checks.** On a pull request that isn't a draft, `SDD gates` requires
+   every gate passed, every task checked, no open questions, every review
+   thread resolved, and no triage in progress. `CI` runs the harness tests
+   and your project's build and tests.
 
-To fix findings, comment `@copilot address the spec-conformance review` or
-`@copilot address the code review comments`, or use **Fix with Copilot** on a
-comment. After the fixes, add `sdd:re-review` to run the spec-conformance
-review again.
+### Automated review triage
+
+Every submitted review with comments starts the **SDD review triage**
+Automation. This covers Copilot code review, the spec-conformance review,
+and people. Triage takes each unresolved thread and decides, using the
+rubric in [`.github/agents/review-triager.agent.md`](../.github/agents/review-triager.agent.md):
+
+| Decision | When | What happens |
+| --- | --- | --- |
+| ✅ **Apply** | The comment names a concrete defect, and the fix stays inside the approved spec, plan, and constitution | Triage commits the fix to the PR branch, replies with the commit, and resolves the thread |
+| ❎ **Reject** | Agent reviewers only. The comment is outdated, misreads the code, contradicts the references, or is a style preference | Triage replies with evidence (file and line) and resolves the thread |
+| 🙋 **Escalate** | Accepting would change requirements, scope, plan decisions, the constitution, or security posture; the comment is ambiguous; or a person wrote it and triage disagrees | The thread stays open with options and a recommendation; the PR gets `sdd:needs-input` |
+
+The references are the constitution plus the feature's spec, plan, and
+tasks. For `sdd:exempt` PRs, they are `docs/process.md`, the repository
+instructions, and `REVIEW.md`. Each round ends with one summary comment that
+lists every decision. In feature PRs, the round is also counted in `gates.md`
+(`review_rounds`). After fixing spec-conformance findings, triage adds
+`sdd:re-review` so that review runs again.
+
+**Answering an escalation.** Reply in the thread with one of these:
+
+```text
+triage: apply
+triage: reject <reason>
+triage: <instructions>
+```
+
+Triage carries out your decision and resolves the thread. You can also
+resolve the thread yourself.
+
+**Loop guards.** Triage never submits reviews. It skips reviews that contain
+only its own replies, and it holds the `sdd:review-triage` label as a lock
+while a round runs. It stops changing code after 3 rounds per PR and
+escalates whatever is still open. Add `sdd:re-triage` to run another round by
+hand.
+
+You can still fix findings yourself (comment `@copilot ...` or use **Fix with
+Copilot**). Triage only acts on threads that are still unresolved.
 
 ## 9. Merge
 
-A maintainer squash-merges when the reviews are addressed and the checks are
+A maintainer squash-merges when every review thread is resolved and the checks are
 green. The squash commit uses the PR title (`[#42] ...`), and `Closes #42`
 closes the issue. The feature directory stays in `specs/` as the permanent
 record of what was built and why (Spec Kit's *flow-forward* persistence
@@ -192,8 +229,10 @@ model). Later changes get a new issue and a new feature directory.
 | `sdd:triage` → `sdd:ready` | New request → triaged; `sdd:ready` starts the intake Automation |
 | `sdd:needs-info` | The intake Automation found missing information in the issue |
 | `sdd:specify` … `sdd:review` | Current phase. `SDD gates` mirrors it from `gates.md` onto the PR and the issue. |
-| `sdd:needs-input` | **Waiting on you.** Save the filter `is:open label:sdd:needs-input` in GitHub Mobile. |
+| `sdd:needs-input` | **Waiting on you**: open SDD questions, or review threads that triage escalated. Save the filter `is:open label:sdd:needs-input` in GitHub Mobile. |
 | `sdd:re-review` | Ask the spec-conformance reviewer to review again |
+| `sdd:review-triage` | Review triage round in progress (lock). `SDD gates` blocks merging while it's present. |
+| `sdd:re-triage` | Ask the review triage to run another round |
 | `sdd:spec-conformant`, `sdd:spec-changes-requested` | Spec-conformance verdict |
 | `sdd:exempt` | The PR doesn't change behavior, so no spec is required |
 | `constitution` | The PR amends the constitution |
@@ -213,6 +252,7 @@ update the ledger with `gates.py` and never on the human's behalf.
 | `approval`, `approved_by` | `pending`, `approved`; the approver's login | The human's approval answer |
 | `implement`, `converge` | `pending` … `done`; `converged` | Implement and the converge loop |
 | `clarify_rounds`, `analyze_passes`, `converge_passes`, `accepted_risks` | counts | The loops |
+| `review_rounds` | count | The review triage, once per round |
 
 The body records accepted risks and a dated history. To see a feature's status
 anywhere, run `/speckit-agentic-status`, or read the status block in the PR.
@@ -269,3 +309,6 @@ agent on the second: `@copilot rebase on main and resolve conflicts`.
 | The session ended mid-task (Actions sessions stop at 59 minutes) | Comment `@copilot continue`. The ledger and commits make resuming safe. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the run in the **Agents** tab. |
+| `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`). For threads that triage hasn't handled, add `sdd:re-triage`. |
+| `sdd:review-triage` is stuck on the PR | A triage run ended early. Check the run in the **Agents** tab, remove the label, and add `sdd:re-triage`. |
+| Triage disagrees with you | Reply in the thread with your decision (`triage: ...`). A person's decision is final, and triage never rejects a person's comment on its own. |

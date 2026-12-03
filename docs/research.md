@@ -112,6 +112,10 @@ inline; check them for changes before you rely on details.
 6. **Separate duties.** The implementer, the spec-conformance reviewer
    (read-only, triggered by an Automation), and Copilot code review are
    different agents with different instructions and tools. A human merges.
+   Review comments are triaged by yet another agent against the spec and
+   constitution. Reviewers don't fix their own findings, and nobody
+   silently drops a finding: each one is applied, rejected with evidence, or
+   escalated to a person.
 7. **Customize Spec Kit through its extension points, not forks.** The preset
    wraps core commands, so Spec Kit upgrades keep flowing. A sync workflow
    regenerates everything and verifies that the customizations still compose.

@@ -49,8 +49,11 @@ them, then continue the pipeline.
 
 ## Addressing review feedback
 
-When a human asks you to address review comments from Copilot code review or
-the spec-conformance reviewer:
+Review comments are normally handled by the **SDD review triage**
+Automation, which follows `.github/agents/review-triager.agent.md`. It
+applies, rejects, or escalates each thread. When a person asks you to
+address review comments yourself, follow the same rubric and reply format,
+and also:
 
 1. Fix the code, or explain in a reply why a comment doesn't apply.
 2. If the fix changes behavior, update `spec.md`, `plan.md`, or `tasks.md`

@@ -10,9 +10,14 @@ Rules:
   * Each feature directory touched must have a valid gates.md. Draft pull
     requests only need a valid ledger; ready pull requests need every gate
     passed (``gates.py check --require merge``).
+  * Ready pull requests (exempt ones included) need every review thread
+    resolved and no review triage in progress. The SDD review triage resolves
+    the threads it applies or rejects; escalated threads wait for a human.
 
 Environment: BASE_SHA, HEAD_SHA, IS_DRAFT ("true"/"false"), EXEMPT
-("true"/"false"), PR_BODY, optional GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
+("true"/"false"), PR_BODY, UNRESOLVED_THREADS, ESCALATED_THREADS,
+TRIAGE_RUNNING ("true"/"false"), optional GITHUB_STEP_SUMMARY and
+GITHUB_OUTPUT.
 """
 
 from __future__ import annotations
@@ -83,14 +88,40 @@ def run_gates(*args: str) -> tuple[int, str]:
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
+def review_problems(draft: bool, unresolved: int, escalated: int, triage_running: bool) -> list[str]:
+    if draft:
+        return []
+    problems = []
+    if triage_running:
+        problems.append(
+            "Review triage is in progress (`sdd:review-triage` label). If no triage run is active, "
+            "remove the label and add `sdd:re-triage`."
+        )
+    if unresolved:
+        waiting = unresolved - escalated
+        parts = []
+        if escalated:
+            parts.append(f"{escalated} escalated to a human: reply in the thread with "
+                         "`triage: apply` or `triage: reject <reason>`")
+        if waiting:
+            parts.append(f"{waiting} not yet triaged: the SDD review triage handles them, or add `sdd:re-triage`")
+        problems.append(f"{unresolved} unresolved review thread(s) ({'; '.join(parts)}).")
+    return problems
+
+
 def evaluate(paths: list[str], draft: bool, exempt: bool,
              closes: Optional[set[int]] = None,
-             existed_before: Optional[Callable[[str], bool]] = None) -> dict:
+             existed_before: Optional[Callable[[str], bool]] = None,
+             unresolved: int = 0, escalated: int = 0, triage_running: bool = False) -> dict:
     result = {"ok": True, "messages": [], "features": [], "phase": "", "label": "",
-              "needs_input": False, "issue": "", "status_md": ""}
+              "needs_input": escalated > 0, "issue": "", "status_md": ""}
     behavioral = [p for p in paths if is_behavioral(p)]
     dirs = feature_dirs(paths)
     result["features"] = dirs
+
+    for problem in review_problems(draft, unresolved, escalated, triage_running):
+        result["ok"] = False
+        result["messages"].append(problem)
 
     if exempt:
         result["messages"].append("`sdd:exempt`: spec requirements are skipped for this pull request.")
@@ -128,7 +159,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
             code, phase_json = run_gates("phase", "--feature-dir", d)
             if code == 0:
                 phase = json.loads(phase_json)
-                result.update(phase=phase["phase"], label=phase["label"], needs_input=phase["needs_input"])
+                result.update(phase=phase["phase"], label=phase["label"],
+                              needs_input=result["needs_input"] or phase["needs_input"])
             code, issue = run_gates("get", "--feature-dir", d, "issue")
             if code == 0 and issue.strip().isdigit():
                 result["issue"] = issue.strip()
@@ -156,7 +188,10 @@ def main() -> int:
     draft = os.environ.get("IS_DRAFT", "false").lower() == "true"
     exempt = os.environ.get("EXEMPT", "false").lower() == "true"
     closes = closing_issues(os.environ.get("PR_BODY", ""))
-    result = evaluate(changed_files(base, head), draft, exempt, closes, existed_at(base))
+    result = evaluate(changed_files(base, head), draft, exempt, closes, existed_at(base),
+                      unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
+                      escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
+                      triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true")
 
     summary = ["## SDD gates", "", "✅ Passed" if result["ok"] else "❌ Failed", ""]
     if result["status_md"]:

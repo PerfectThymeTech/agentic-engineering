@@ -139,6 +139,15 @@ class SddGatesTest(unittest.TestCase):
         self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(),
                                            existed_before=lambda d: False)["ok"])
 
+    def test_ready_pull_requests_need_resolved_review_threads(self):
+        docs_only = ["docs/process.md"]
+        self.assertTrue(sdd_gates.evaluate(docs_only, draft=True, exempt=True, unresolved=2)["ok"])
+        blocked = sdd_gates.evaluate(docs_only, draft=False, exempt=True, unresolved=2, escalated=1)
+        self.assertFalse(blocked["ok"])
+        self.assertTrue(blocked["needs_input"])
+        self.assertFalse(sdd_gates.evaluate(docs_only, draft=False, exempt=True, triage_running=True)["ok"])
+        self.assertTrue(sdd_gates.evaluate(docs_only, draft=False, exempt=True)["ok"])
+
 
 class ActionPinsTest(unittest.TestCase):
     SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"

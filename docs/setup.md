@@ -12,13 +12,13 @@ idempotent.
 | Area | Setting | Applied by |
 | --- | --- | --- |
 | Repository | Marked as a template repository (**Use this template**) | `gh repo edit --template` |
-| Labels | 17 `sdd:*` labels plus `constitution` and `dependencies` ([list](../tooling/repo/labels.txt)) | `tooling/repo/setup-repo.sh` |
+| Labels | 19 `sdd:*` labels plus `constitution` and `dependencies` ([list](../tooling/repo/labels.txt)) | `tooling/repo/setup-repo.sh` |
 | Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* is allowed | `setup-repo.sh` |
 | Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**) | `setup-repo.sh` |
 | Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`) | `setup-repo.sh` (already the default) |
-| Automations | **SDD intake** (on), **SDD spec-conformance review** (on), **SDD daily dashboard** (off) ([definitions](../tooling/repo/automations/)) | `tooling/repo/sync-automations.sh` |
+| Automations | **SDD intake** (on), **SDD spec-conformance review** (on), **SDD review triage** (on), **SDD daily dashboard** (off) ([definitions](../tooling/repo/automations/)) | `tooling/repo/sync-automations.sh` |
 | Spec Kit | 1.4.7 with the Copilot integration (skills), the `git` and `github` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
-| Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only) | `.github/agents/` |
+| Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments) | `.github/agents/` |
 | Instructions | `.github/copilot-instructions.md`, `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions | File |
 | Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
@@ -41,7 +41,12 @@ GitHub Pro or Team, or making the repository public, run
 
 Until then, the process works the same way, but enforcement is social: the
 checks still run and show red or green, and the spec-conformance Automation
-requests Copilot code review.
+requests Copilot code review. `SDD gates` already enforces resolved review
+threads, so this part doesn't depend on the ruleset.
+
+The review triage Automation pushes fixes to the pull request branch. While
+*Require approval for workflow runs* is on (manual step 1), checks on its
+commits wait for a maintainer to select **Approve and run**.
 
 ## Manual steps
 
