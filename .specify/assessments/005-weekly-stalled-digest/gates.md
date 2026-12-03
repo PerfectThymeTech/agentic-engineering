@@ -5,7 +5,7 @@ issue: 5
 awaiting: agent
 intake: done
 research: done
-define: pending
+define: done
 shape: pending
 decide: pending
 verdict: pending
@@ -36,3 +36,4 @@ merge. Don't set `approval` on the human's behalf.
 
 - 2026-12-03 — intake done
 - 2026-12-03 — research done: existing dashboard overlap confirmed; incremental demand unverified
+- 2026-12-03 — define done: three distinct open questions; success targets provisional
