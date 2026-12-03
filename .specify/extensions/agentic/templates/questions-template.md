@@ -1,6 +1,6 @@
 ---
 feature: [FEATURE]
-gate: [clarify|analyze|implement|converge]
+gate: [clarify|analyze|implement|converge|assess]
 round: [N]
 status: open
 ---

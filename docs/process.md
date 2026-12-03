@@ -11,6 +11,8 @@ GitHub Mobile.
 - [Review and merge](diagrams/review-and-merge.md)
 - [Parallel features](diagrams/parallel-work.md)
 - [Any-device access](diagrams/any-device.md) and the [device guide](devices.md)
+- [Idea assessment](assessment.md), an optional step before stage 1
+  ([diagram](diagrams/idea-assessment.md))
 
 ## Roles
 
@@ -22,12 +24,14 @@ GitHub Mobile.
 | Spec-conformance reviewer | The `SDD spec-conformance review` Automation, which follows `.github/agents/spec-reviewer.agent.md` | Independent, read-only review of the PR against its spec |
 | Code reviewer | Copilot code review | Bugs, security, and code quality |
 | Review triager | The `SDD review triage` Automation, which follows `.github/agents/review-triager.agent.md` | Applies, rejects, or escalates each review thread; never submits reviews |
-| Gatekeeper | The `SDD gates` and `CI` GitHub Actions workflows | Deterministic checks of the gate ledger, review threads, and the build |
+| Idea assessor | The `idea-assessor` custom agent, started by the `Assess intake` Automation | Assesses an idea with Spec Kit's `assess` extension and asks for the human verdict; never writes code |
+| Gatekeeper | The `SDD gates`, `CI`, and `Assessment outcome` GitHub Actions workflows | Deterministic checks of the gate ledger, review threads, and the build; applies accepted assessment verdicts after merge |
 
 ## The pipeline at a glance
 
 | # | Stage | Who acts | Output | Gate to leave the stage |
 | --- | --- | --- | --- | --- |
+| 0 | Assess (optional) | Requester, `idea-assessor`, human verdict | `.specify/assessments/<NNN>-<slug>/`; on `go`, a feature issue | A human accepts `go`, `kill`, or parks the idea ([guide](assessment.md)) |
 | 1 | Capture | Requester | Issue (Feature request form) | Maintainer adds `sdd:ready` |
 | 2 | Specify | Agent | `specs/<NNN>-<slug>/spec.md`, draft PR, `gates.md` | Spec written |
 | 3 | Clarify loop | Human ↔ agent | Answers recorded in `spec.md` | A fresh scan finds **no** questions (`clarify: passed`) |
@@ -39,6 +43,19 @@ GitHub Mobile.
 
 `NNN` is the issue number, zero-padded to three digits. Issue #42 becomes
 `specs/042-<slug>/`.
+
+## 0. Assess an idea first (optional)
+
+When it isn't yet clear that an idea is worth building, open an issue with
+the **Idea assessment** form instead and add `assess:ready`. The
+`idea-assessor` agent runs Spec Kit's `assess` pipeline (intake, research,
+define, shape, decide), asks you its blocking questions on a pull request,
+and proposes a verdict: `go`, `needs-clarification`, or `kill`. You accept or
+override it with one comment, and merge. On a `go`, the **Assessment
+outcome** workflow opens a feature request pre-filled from the assessment's
+handoff, ready for your triage; on a `kill`, it closes the idea with the
+reason on record. `/speckit-specify` reads the linked assessment when it
+writes the spec. See [Idea assessment](assessment.md) for the full flow.
 
 ## 1. Capture the request
 
@@ -238,6 +255,7 @@ model). Later changes get a new issue and a new feature directory.
 | `sdd:spec-conformant`, `sdd:spec-changes-requested` | Spec-conformance verdict |
 | `sdd:exempt` | The PR doesn't change behavior, so no spec is required |
 | `constitution` | The PR amends the constitution |
+| `assess:*` | Idea assessment: `assess:idea`, triage, phase, and outcome labels ([list](assessment.md#labels)). Assessments use `sdd:needs-input` too. |
 
 ## The gate ledger
 
@@ -258,18 +276,22 @@ update the ledger with `gates.py` and never on the human's behalf.
 
 The body records accepted risks and a dated history. To see a feature's status
 anywhere, run `/speckit-agentic-status`, or read the status block in the PR.
+Idea assessments have their own ledger with `kind: assess`
+([keys](assessment.md#the-assessment-ledger)), managed by the same script.
 
 ## Commands
 
 | Skill | Use |
 | --- | --- |
 | `/speckit-agentic-start <issue>` | Start or resume a feature and advance to the next human gate |
-| `/speckit-agentic-status [issue]` | Show the phase, gates, open questions, and next step (read-only) |
+| `/speckit-agentic-assess <issue>` | Start or resume an idea assessment and advance to the next human gate |
+| `/speckit-agentic-status [issue]` | Show the phase, gates, open questions, and next step of a feature or an assessment (read-only) |
 | `/speckit-agentic-pr` | Open or refresh the PR status block; mark the PR ready when all gates pass |
 | `/speckit-specify`, `/speckit-clarify`, `/speckit-plan`, `/speckit-tasks`, `/speckit-analyze`, `/speckit-implement`, `/speckit-converge` | The individual SDD stages (customized by the `agentic-sdd` preset) |
 | `/speckit-checklist` | Optional requirement-quality checklists that a human signs off |
 | `/speckit-github-taskstoissues` | Split a large feature's tasks into sub-issues |
 | `/speckit-constitution` | Amend the constitution (in its own PR with the `constitution` label) |
+| `/speckit-assess-intake`, `/speckit-assess-research`, `/speckit-assess-define`, `/speckit-assess-shape`, `/speckit-assess-decide` | The individual assessment stages from Spec Kit's `assess` extension; `/speckit-agentic-assess` runs them for you |
 
 ## Working in parallel
 
@@ -284,7 +306,9 @@ Many people and agents can build features at the same time because:
   gitignored. Each session rebuilds it from the issue number, the branch name,
   or the branch diff.
 - Shared assets (the constitution, `.specify/`, `tooling/`, and `.github/`)
-  change only in dedicated pull requests.
+  change only in dedicated pull requests. The one exception is an idea
+  assessment's own directory, `.specify/assessments/<NNN>-<slug>/`, which its
+  assessment pull request owns.
 - Each requester answers their own feature's questions on that feature's pull
   request, so people don't block each other.
 

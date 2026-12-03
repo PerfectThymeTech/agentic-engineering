@@ -12,12 +12,13 @@ idempotent.
 | Area | Setting | Applied by |
 | --- | --- | --- |
 | Repository | Marked as a template repository (**Use this template**) | `gh repo edit --template` |
-| Labels | 19 `sdd:*` labels plus `constitution` and `dependencies` ([list](../tooling/repo/labels.txt)) | `tooling/repo/setup-repo.sh` |
+| Labels | 19 `sdd:*` labels, 11 `assess:*` labels, `constitution`, and `dependencies` ([list](../tooling/repo/labels.txt)) | `tooling/repo/setup-repo.sh` |
 | Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* is allowed | `setup-repo.sh` |
 | Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**) | `setup-repo.sh` |
 | Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`) | `setup-repo.sh` (already the default) |
-| Automations | **SDD intake** (on), **SDD spec-conformance review** (on), **SDD review triage** (on), **SDD daily dashboard** (off) ([definitions](../tooling/repo/automations/)) | `tooling/repo/sync-automations.sh` |
-| Spec Kit | 1.4.7 with the Copilot integration (skills), the `git` and `github` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
+| Automations | **SDD intake** (on), **SDD spec-conformance review** (on), **SDD review triage** (on), **Assess intake** (on), **SDD daily dashboard** (off) ([definitions](../tooling/repo/automations/)) | `tooling/repo/sync-automations.sh` |
+| Spec Kit | 1.4.7 with the Copilot integration (skills), the `git`, `github`, and `assess` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
+| Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments) | `.github/agents/` |
 | Instructions | `.github/copilot-instructions.md`, `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions | File |
@@ -59,13 +60,15 @@ These settings have no API (or only a read API), so set them in the web UI:
    change, someone must select **Approve and run** on every agent push before
    `SDD gates` and `CI` run. Keep the setting on if untrusted collaborators can
    trigger the agent.
-2. **Allow the `sdd-developer` agent for intake.** Agents tab → Automations →
-   *SDD intake* → check that `sdd-developer` is an allowed custom agent. It is
-   already set here; the public REST API used by `sync-automations.sh` can't
-   set it in new repositories.
+2. **Allow the custom agents for intake.** Agents tab → Automations →
+   *SDD intake* → check that `sdd-developer` is an allowed custom agent, and
+   *Assess intake* → `idea-assessor`. Both are already set here; the public
+   REST API used by `sync-automations.sh` can't set them in new repositories.
 3. **Firewall.** Settings → Copilot → Cloud agent → *Internet access*: when
    your project picks a stack, add its package registries to the allowlist if
-   the recommended list doesn't cover them.
+   the recommended list doesn't cover them. For idea research, add the
+   assessment's trusted hosts that your ideas link to
+   ([list](assessment.md#web-research-and-the-firewall)).
 4. **Optional: Copilot approvals.** Settings → Copilot → Code review → *Allow
    Copilot to approve pull requests* and *Allow Copilot approvals to count
    toward merge requirements*. Once rulesets are available, you can raise
@@ -131,6 +134,7 @@ These settings have no API (or only a read API), so set them in the web UI:
 | Agentic commands, ledger, or feature resolver | `tooling/speckit/extensions/agentic/` | Same as above. `python3 -m unittest discover -s tooling/tests` runs the tests. |
 | Commit and branch behavior | `tooling/speckit/config/git-config.yml` | Same as above |
 | Merge gating rules | `tooling/ci/sdd_gates.py` | The CI unit tests cover it |
+| What happens when an assessment merges | `tooling/ci/assess_outcome.py`, `.github/workflows/assess-outcome.yml` | The CI unit tests cover it; rerun the workflow with a PR number to test |
 | A workflow or action version | `.github/workflows/*.yml`: pin to the release's commit SHA (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`) and add a `# vX.Y.Z` comment | `Harness checks` rejects tags; Dependabot keeps pins current |
 | Agent personas | `.github/agents/*.agent.md` | Take effect after merge to the default branch |
 | Automations | `tooling/repo/automations/*.json` | `tooling/repo/sync-automations.sh` |

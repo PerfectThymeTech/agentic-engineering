@@ -13,6 +13,11 @@ Rules:
   * Ready pull requests (exempt ones included) need every review thread
     resolved and no review triage in progress. The SDD review triage resolves
     the threads it applies or rejects; escalated threads wait for a human.
+  * An idea assessment pull request owns exactly one directory under
+    .specify/assessments/ and contains evidence only: no feature specs and no
+    behavior changes. An existing assessment can only be continued by a PR
+    that references its issue (``Refs #N``). Ready assessment PRs need the
+    assessment ledger merge-ready (stages done, verdict accepted by a human).
 
 Environment: BASE_SHA, HEAD_SHA, IS_DRAFT ("true"/"false"), EXEMPT
 ("true"/"false"), PR_BODY, UNRESOLVED_THREADS, ESCALATED_THREADS,
@@ -33,6 +38,8 @@ from typing import Callable, Optional
 
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 CLOSING_RE = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
+REFERENCE_RE = re.compile(r"(?i)\b(?:refs?|references|part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
+ASSESSMENTS = ".specify/assessments"
 
 NON_BEHAVIORAL = [
     "docs/*",
@@ -62,6 +69,16 @@ def feature_dirs(paths: list[str]) -> list[str]:
     return sorted(dirs)
 
 
+def assessment_dirs(paths: list[str]) -> list[str]:
+    dirs = set()
+    for path in paths:
+        parts = path.split("/")
+        if (len(parts) > 3 and f"{parts[0]}/{parts[1]}" == ASSESSMENTS
+                and Path(ASSESSMENTS, parts[2]).is_dir()):
+            dirs.add(f"{ASSESSMENTS}/{parts[2]}")
+    return sorted(dirs)
+
+
 def changed_files(base: str, head: str) -> list[str]:
     out = subprocess.run(
         ["git", "diff", "--name-only", f"{base}...{head}"],
@@ -72,6 +89,10 @@ def changed_files(base: str, head: str) -> list[str]:
 
 def closing_issues(body: str) -> set[int]:
     return {int(n) for n in CLOSING_RE.findall(body or "")}
+
+
+def referenced_issues(body: str) -> set[int]:
+    return {int(n) for n in REFERENCE_RE.findall(body or "")}
 
 
 def existed_at(base: str) -> Callable[[str], bool]:
@@ -112,43 +133,59 @@ def review_problems(draft: bool, unresolved: int, escalated: int, triage_running
 def evaluate(paths: list[str], draft: bool, exempt: bool,
              closes: Optional[set[int]] = None,
              existed_before: Optional[Callable[[str], bool]] = None,
-             unresolved: int = 0, escalated: int = 0, triage_running: bool = False) -> dict:
-    result = {"ok": True, "messages": [], "features": [], "phase": "", "label": "",
-              "needs_input": escalated > 0, "issue": "", "status_md": ""}
+             unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
+             references: Optional[set[int]] = None) -> dict:
+    result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
+              "phase_labels": [], "needs_input": escalated > 0, "issue": "", "status_md": ""}
     behavioral = [p for p in paths if is_behavioral(p)]
     dirs = feature_dirs(paths)
+    assessments = assessment_dirs(paths)
     result["features"] = dirs
+    result["assessments"] = assessments
+    references = (references or set()) | (closes or set())
+
+    def fail(message: str) -> None:
+        result["ok"] = False
+        result["messages"].append(message)
 
     for problem in review_problems(draft, unresolved, escalated, triage_running):
-        result["ok"] = False
-        result["messages"].append(problem)
+        fail(problem)
 
     if exempt:
         result["messages"].append("`sdd:exempt`: spec requirements are skipped for this pull request.")
-        if dirs:
-            result["messages"].append("Note: the pull request is exempt but still changes " + ", ".join(dirs) + ".")
+        if dirs or assessments:
+            result["messages"].append("Note: the pull request is exempt but still changes "
+                                      + ", ".join(dirs + assessments) + ".")
         return result
 
-    if not dirs:
+    if assessments:
+        if len(assessments) > 1:
+            fail("One pull request must own exactly one assessment directory; found "
+                 + ", ".join(assessments) + ".")
+        if dirs:
+            fail("An assessment pull request can't also change feature specs ("
+                 + ", ".join(dirs) + "). A `go` verdict opens a separate feature issue after merge.")
+        outside_assessment = [p for p in paths if not p.startswith(f"{assessments[0]}/")]
+        if outside_assessment:
+            shown = ", ".join(f"`{p}`" for p in outside_assessment[:10])
+            fail(f"An assessment pull request may change only its owned assessment directory, "
+                 f"but it changes {shown}.")
+        ledgers, kind, allowed = assessments, "assessment", references
+    elif not dirs:
         if behavioral:
-            result["ok"] = False
             shown = ", ".join(f"`{p}`" for p in behavioral[:10])
-            result["messages"].append(
-                f"Behavior changes without a feature spec: {shown}. Link an issue and run "
-                "`/speckit-agentic-start <issue>`, or add the `sdd:exempt` label with a reason."
-            )
+            fail(f"Behavior changes without a feature spec: {shown}. Link an issue and run "
+                 "`/speckit-agentic-start <issue>`, or add the `sdd:exempt` label with a reason.")
         else:
             result["messages"].append("No behavior changes and no feature directory: nothing to gate.")
         return result
-
-    if len(dirs) > 1:
-        result["ok"] = False
-        result["messages"].append(
-            "One pull request must own exactly one feature directory; found " + ", ".join(dirs) + "."
-        )
+    else:
+        if len(dirs) > 1:
+            fail("One pull request must own exactly one feature directory; found " + ", ".join(dirs) + ".")
+        ledgers, kind, allowed = dirs, "feature", closes
 
     require = "any" if draft else "merge"
-    for d in dirs:
+    for d in ledgers:
         code, output = run_gates("check", "--feature-dir", d, "--require", require)
         result["messages"].append(f"```text\n{output}\n```")
         if code != 0:
@@ -160,20 +197,21 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
             if code == 0:
                 phase = json.loads(phase_json)
                 result.update(phase=phase["phase"], label=phase["label"],
+                              phase_labels=phase.get("phase_labels", []),
                               needs_input=result["needs_input"] or phase["needs_input"])
             code, issue = run_gates("get", "--feature-dir", d, "issue")
             if code == 0 and issue.strip().isdigit():
                 result["issue"] = issue.strip()
-            if behavioral and closes is not None and existed_before is not None and existed_before(d):
+            needs_owner = kind == "assessment" or (
+                bool(behavioral) and existed_before is not None and existed_before(d)
+            )
+            if needs_owner and allowed is not None:
                 owner = int(issue.strip()) if code == 0 and issue.strip().isdigit() else None
-                if owner not in closes:
-                    result["ok"] = False
-                    result["messages"].append(
-                        f"`{d}` belongs to issue #{owner if owner else '?'}, which this pull request "
-                        "doesn't close, so it can't cover these behavior changes. Add "
-                        f"`Closes #{owner}` if this PR continues that feature, or open a new issue "
-                        "and feature for the change."
-                    )
+                if owner not in allowed:
+                    keyword = "Refs" if kind == "assessment" else "Closes"
+                    fail(f"`{d}` belongs to issue #{owner if owner else '?'}, which this pull request "
+                         f"doesn't reference. Add `{keyword} #{owner}` if this PR continues that {kind}, "
+                         f"or open a new issue for the change.")
     if draft and result["ok"]:
         result["messages"].append(
             "Draft pull request: only ledger validity is enforced. Mark it ready to enforce every gate."
@@ -191,7 +229,8 @@ def main() -> int:
     result = evaluate(changed_files(base, head), draft, exempt, closes, existed_at(base),
                       unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
-                      triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true")
+                      triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true",
+                      references=referenced_issues(os.environ.get("PR_BODY", "")))
 
     summary = ["## SDD gates", "", "✅ Passed" if result["ok"] else "❌ Failed", ""]
     if result["status_md"]:
@@ -205,6 +244,7 @@ def main() -> int:
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
             fh.write(f"phase={result['phase']}\nlabel={result['label']}\n")
+            fh.write(f"phase_labels={' '.join(result['phase_labels'])}\n")
             fh.write(f"needs_input={'true' if result['needs_input'] else 'false'}\n")
             fh.write(f"issue={result['issue']}\n")
     return 0 if result["ok"] else 1

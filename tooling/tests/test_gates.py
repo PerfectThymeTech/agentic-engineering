@@ -8,11 +8,13 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 GATES_PATH = ROOT / "tooling/speckit/extensions/agentic/scripts/python/gates.py"
 SDD_GATES_PATH = ROOT / "tooling/ci/sdd_gates.py"
 PINS_PATH = ROOT / "tooling/ci/check_action_pins.py"
+OUTCOME_PATH = ROOT / "tooling/ci/assess_outcome.py"
 
 
 def load(name, path):
@@ -25,6 +27,7 @@ def load(name, path):
 gates = load("gates", GATES_PATH)
 sdd_gates = load("sdd_gates", SDD_GATES_PATH)
 pins = load("check_action_pins", PINS_PATH)
+outcome = load("assess_outcome", OUTCOME_PATH)
 
 PASSED = [
     "clarify=passed", "plan=done", "tasks=done", "analyze=passed",
@@ -147,6 +150,155 @@ class SddGatesTest(unittest.TestCase):
         self.assertTrue(blocked["needs_input"])
         self.assertFalse(sdd_gates.evaluate(docs_only, draft=False, exempt=True, triage_running=True)["ok"])
         self.assertTrue(sdd_gates.evaluate(docs_only, draft=False, exempt=True)["ok"])
+
+    def make_assessment(self, name="042-offline-sync"):
+        target = Path(".specify/extensions/agentic/scripts/python/gates.py")
+        directory = Path(".specify/assessments", name)
+        subprocess.run([sys.executable, str(target), "init", "--feature-dir", str(directory), "--kind", "assess"],
+                       check=True, capture_output=True)
+        return directory.as_posix()
+
+    def test_assessment_pull_requests_hold_evidence_for_one_assessment(self):
+        a = self.make_assessment()
+        draft = sdd_gates.evaluate([f"{a}/intake.md", f"{a}/gates.md"], draft=True, exempt=False,
+                                   references={42})
+        self.assertTrue(draft["ok"])
+        self.assertEqual((draft["label"], draft["issue"]), ("assess:running", "42"))
+        self.assertIn("assess:approval", draft["phase_labels"])
+        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md"], draft=False, exempt=False)["ok"])
+        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", "src/app.py"], draft=True, exempt=False)["ok"])
+        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", "tooling/ci/helper.py"],
+                                            draft=True, exempt=False, references={42})["ok"])
+        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", ".github/workflows/other.yml"],
+                                            draft=True, exempt=False, references={42})["ok"])
+        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", "specs/007-login/spec.md"], draft=True, exempt=False)["ok"])
+        b = self.make_assessment("043-other")
+        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", f"{b}/intake.md"], draft=True, exempt=False)["ok"])
+
+    def test_every_assessment_must_be_referenced(self):
+        a = self.make_assessment()
+        self.assertEqual(sdd_gates.referenced_issues("Refs #42 and part of #3"), {42, 3})
+        paths = [f"{a}/decision.md"]
+        self.assertFalse(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references=set(),
+                                            existed_before=lambda d: False)["ok"])
+        self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references={42},
+                                           existed_before=lambda d: False)["ok"])
+        self.assertFalse(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references={9},
+                                            existed_before=lambda d: True)["ok"])
+        self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references={42},
+                                           existed_before=lambda d: True)["ok"])
+
+
+class AssessLedgerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name) / ".specify" / "assessments" / "042-offline-sync"
+        run("init", "--feature-dir", str(self.dir), "--kind", "assess")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def set(self, *pairs):
+        return run("set", "--feature-dir", str(self.dir), *pairs)
+
+    def phase(self):
+        return json.loads(run("phase", "--feature-dir", str(self.dir))[1])
+
+    def decide(self, verdict):
+        (self.dir / "decision.md").write_text(f"# Decision: Offline\n\n- **Verdict**: {verdict}\n", encoding="utf-8")
+
+    def test_phases_follow_stages_verdict_and_approval(self):
+        self.assertEqual((self.phase()["kind"], self.phase()["label"]), ("assess", "assess:running"))
+        self.set("intake=done", "research=done", "define=done", "shape=skipped", "decide=done",
+                 "verdict=needs-clarification", "awaiting=human")
+        self.assertEqual((self.phase()["label"], self.phase()["needs_input"]), ("assess:clarify", True))
+        self.set("verdict=kill", "awaiting=agent")
+        self.assertEqual(self.phase()["label"], "assess:approval")
+        self.set("approval=approved", "approved_by=@octocat")
+        self.assertEqual(self.phase()["label"], "assess:review")
+        with self.assertRaises(SystemExit):
+            self.set("clarify=passed")
+
+    def test_merge_check_needs_matching_decision_and_full_evidence_for_go(self):
+        self.set("intake=done", "research=done", "define=done", "shape=skipped", "decide=done",
+                 "verdict=go", "approval=approved", "approved_by=octocat", "awaiting=none")
+        self.decide("kill")
+        code, output = run("check", "--feature-dir", str(self.dir), "--require", "merge")
+        self.assertEqual(code, 1)
+        self.assertIn("shape", output)
+        self.assertIn("decision.md says `kill`", output)
+        self.set("shape=done")
+        self.decide("go")
+        self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
+
+
+class AssessOutcomeTest(unittest.TestCase):
+    DECISION = """# Decision: Offline sync
+
+- **Slug**: 042-offline-sync
+- **Verdict**: go
+
+## Verdict & Rationale
+
+Strong demand from field teams.
+
+## If go — Handoff to `/speckit-specify`
+
+- **Problem**: Field teams lose work without connectivity.
+- **Chosen approach**: Option A — local queue with background sync
+- **In scope / out of scope**: In: forms. Out: attachments.
+- **Success metrics**: 95% of offline edits sync within 5 minutes.
+- **Carried-forward open questions**: Conflict policy?
+"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name) / "042-offline-sync"
+        self.dir.mkdir()
+        (self.dir / "decision.md").write_text(self.DECISION, encoding="utf-8")
+        (self.dir / "problem.md").write_text(
+            "# Problem Definition: Offline\n\n## Affected Users & Stakeholders\n\n- **Users**: field technicians\n",
+            encoding="utf-8")
+        self.ledger = {"issue": "42", "verdict": "go", "approval": "approved", "approved_by": "octocat"}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_go_opens_a_prefilled_feature_issue_once(self):
+        actions = outcome.plan(self.dir, self.ledger, 50, "o/r", existing_handoff=None)
+        create = actions[0]
+        self.assertEqual((create["type"], create["title"]), ("create_issue", "[Feature]: Offline sync"))
+        self.assertEqual(create["labels"], ["sdd:feature", "sdd:triage"])
+        for expected in ("<!-- assess-handoff:42 -->", "### Problem and desired outcome",
+                         "Field teams lose work", "field technicians", "95% of offline edits",
+                         "Option A", "Conflict policy?"):
+            self.assertIn(expected, create["body"])
+        self.assertEqual(actions[-1], {"type": "close", "issue": 42, "reason": "completed"})
+        again = outcome.plan(self.dir, self.ledger, 50, "o/r", existing_handoff=77)
+        self.assertNotIn("create_issue", [a["type"] for a in again])
+
+    def test_kill_and_park_close_as_not_planned(self):
+        for verdict, label in (("kill", "assess:kill"), ("needs-clarification", "assess:parked")):
+            actions = outcome.plan(self.dir, {**self.ledger, "verdict": verdict}, 50, "o/r", None)
+            self.assertNotIn("create_issue", [a["type"] for a in actions])
+            self.assertIn(label, next(a for a in actions if a["type"] == "labels")["add"])
+            self.assertEqual(actions[-1]["reason"], "not_planned")
+
+    def test_unaccepted_verdict_applies_nothing(self):
+        actions = outcome.plan(self.dir, {**self.ledger, "approval": "pending"}, 50, "o/r", None)
+        self.assertEqual([a["type"] for a in actions], ["comment", "error"])
+        self.assertEqual(outcome.assessment_dirs([".specify/assessments/042-x/gates.md", "README.md"]),
+                         [".specify/assessments/042-x"])
+
+    def test_find_handoff_searches_all_paginated_issue_results(self):
+        pages = [[{"number": 2, "body": "another feature"}],
+                 [{"number": 77, "body": "handoff <!-- assess-handoff:42 -->"}]]
+        result = subprocess.CompletedProcess([], 0, json.dumps(pages), "")
+        with patch.object(outcome.subprocess, "run", return_value=result) as run_gh:
+            self.assertEqual(outcome.find_handoff("owner/repo", 42), 77)
+        args = run_gh.call_args.args[0]
+        self.assertEqual(args[:3], ["gh", "api", "--paginate"])
+        self.assertIn("--slurp", args)
 
 
 class ActionPinsTest(unittest.TestCase):

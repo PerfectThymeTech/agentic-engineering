@@ -33,6 +33,13 @@ parallel, because the GitHub issue number becomes the feature number.
 2. If `ISSUE_NUMBER` is known and the input is only a reference, fetch the
    issue (title, body, and comments) with the GitHub MCP `issue_read` tool or
    `gh issue view <N> --comments`, and use it as the feature description.
+   If the issue was opened from an accepted idea assessment (its body links
+   `.specify/assessments/<dir>/`), also read that directory's `decision.md`
+   handoff, `problem.md`, and `concept.md`, and add
+   `**Assessment**: .specify/assessments/<dir>/` to the spec header. The
+   assessment's success metrics, scope, and carried-forward questions become
+   candidate requirements and clarify questions. They don't replace the
+   clarify loop.
 3. Compute `NNN`, which is `ISSUE_NUMBER` zero-padded to three digits
    (`printf '%03d' <N>`), and the short name (Outline step 1). Set
    `FEATURE_ID=<NNN>-<short-name>`. Without an issue, use
