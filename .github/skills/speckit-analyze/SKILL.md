@@ -113,12 +113,16 @@ take precedence:
    say so in the question (`reappeared after remediation`) and recommend a
    different fix.
 
-6. **Approval.** When a pass reports no unresolved findings, ask:
+6. **Approval.** When a pass reports no unresolved findings, count the
+   unchecked items in every file under `<FEATURE_DIR>/checklists/`. Then ask:
 
    ```markdown
    **Question:** Do you approve the spec, plan, and tasks for implementation?
 
    Why it matters: implementation starts automatically once you approve.
+   <If any checklist has unchecked items: "Checklists with unchecked items:
+   <file>: <n> unchecked (<item summaries>). Approving also confirms that
+   implementation may proceed with these items unchecked.">
 
    | Option | Description |
    | --- | --- |

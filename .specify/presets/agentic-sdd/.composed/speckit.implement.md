@@ -23,16 +23,23 @@ In this section, `gates.py <subcommand>` means
    loop that sends you here to implement appended Convergence tasks; that
    exception requires approval too.
 2. Run `gates.py set implement=in-progress awaiting=agent`.
-3. Work test-first when the constitution or the tasks ask for tests. Commit at
+3. **Checklist gate (core step 2).** The human's approval in the analyze loop
+   listed any unchecked checklist items, so `approval: approved` is the answer
+   to the core question "Do you want to proceed with implementation anyway?".
+   Proceed without asking again. If a checklist gained unchecked items after
+   the approval (compare with the approval entry in the ledger history), ask
+   the human instead: live, ask directly; async, post the question to
+   `questions.md` with `gate: implement`, set `awaiting=human`, push, and stop.
+4. Work test-first when the constitution or the tasks ask for tests. Commit at
    the end of each task phase through the `speckit.git.commit` hooks, using
    Conventional Commit messages that end with `Refs #<issue>`.
 
 **After the core procedure:**
 
-4. When every task in `tasks.md` is checked, run `gates.py set implement=done`
+5. When every task in `tasks.md` is checked, run `gates.py set implement=done`
    and `gates.py log "implementation complete"`. If tasks remain open, keep
    `implement=in-progress`, log which tasks remain and why, and stop.
-5. Unless the converge loop invoked you, or the human asked you to stop after
+6. Unless the converge loop invoked you, or the human asked you to stop after
    implementation, continue with `__SPECKIT_COMMAND_CONVERGE__`. When the
    converge loop invoked you, return to that loop instead.
 
