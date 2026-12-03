@@ -65,13 +65,16 @@ These settings have no API (or only a read API), so set them in the web UI:
    `required_approving_review_count` to `1` so a separate agent's approval is
    required. Keep the admin bypass: GitHub doesn't let the person who asked
    Copilot for a pull request approve it.
-5. **Optional: checks on Spec Kit sync commits.** Pushes and pull requests
-   made with the default `GITHUB_TOKEN` don't start other workflows, so the
-   sync bot's commits and upgrade pull requests get no `SDD gates` or `CI`
-   runs. Add an Actions secret `SPECKIT_SYNC_TOKEN` (a GitHub App token, or a
-   fine-grained PAT with *Contents* and *Pull requests* write access to this
-   repository) and the workflow uses it automatically. Without it, close and
-   reopen the pull request to start the checks.
+5. **Optional: checks on Spec Kit sync commits.** Workflows don't run
+   automatically on pushes and pull requests made with the default
+   `GITHUB_TOKEN`: the runs either don't start or wait as *action required*.
+   The sync skips commits that would only change install metadata, but when
+   it does regenerate content, its commit (or upgrade pull request) has no
+   passing `SDD gates` or `CI` results until someone approves the pending
+   runs. To make them run on their own, add an Actions secret
+   `SPECKIT_SYNC_TOKEN` (a GitHub App token, or a fine-grained PAT with
+   *Contents* and *Pull requests* write access to this repository). The
+   workflow uses it automatically.
 6. **Optional: daily dashboard.** Agents tab → Automations → enable *SDD daily
    dashboard*.
 7. **On your phone.** In GitHub Mobile, turn on notifications for Copilot

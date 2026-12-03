@@ -139,6 +139,22 @@ jobs:
           bash "$r" --hook
           rm -rf "$dir" .specify/feature.json
 
+      - name: Drop metadata-only changes
+        run: |
+          set -euo pipefail
+          # Every run rewrites install timestamps and bookkeeping hashes. Keep
+          # them only when generated content changed too; otherwise the bot
+          # would push a no-op commit that becomes the PR head without checks.
+          meta=(.specify/extensions/.registry .specify/presets/.registry .specify/integrations)
+          content="$(git status --porcelain -- . \
+            ':(exclude).specify/extensions/.registry' \
+            ':(exclude).specify/presets/.registry' \
+            ':(exclude).specify/integrations/*.manifest.json')"
+          if [ -z "$content" ]; then
+            git checkout -- "${meta[@]}"
+            echo "Only Spec Kit metadata changed; nothing to commit."
+          fi
+
       - name: Commit to the pushed branch
         if: github.event_name == 'push'
         env:
