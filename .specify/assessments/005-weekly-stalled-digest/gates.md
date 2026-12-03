@@ -2,13 +2,13 @@
 kind: assess
 assessment: 005-weekly-stalled-digest
 issue: 5
-awaiting: agent
+awaiting: human
 intake: done
 research: done
 define: done
 shape: done
-decide: pending
-verdict: pending
+decide: done
+verdict: needs-clarification
 clarify_rounds: 0
 approval: pending
 approved_by:
@@ -38,3 +38,4 @@ merge. Don't set `approval` on the human's behalf.
 - 2026-12-03 — research done: existing dashboard overlap confirmed; incremental demand unverified
 - 2026-12-03 — define done: three distinct open questions; success targets provisional
 - 2026-12-03 — shape done: compared existing filter, daily dashboard, and weekly comment; no build recommendation yet
+- 2026-12-03 — decide done: needs-clarification; round 1 Q1-Q3 posted for human answers or park; approval pending
