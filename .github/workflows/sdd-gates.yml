@@ -1,0 +1,106 @@
+# Deterministic process enforcement for pull requests:
+# - Behavior changes need a feature spec (or the sdd:exempt label).
+# - A pull request owns exactly one feature directory.
+# - Ready pull requests need every gate in specs/<feature>/gates.md passed,
+#   every review thread resolved, and no review triage in progress.
+# It also mirrors the feature's phase onto the pull request and its issue as
+# sdd:<phase> labels, and sets sdd:needs-input while a human must answer
+# (open SDD questions or escalated review threads).
+name: SDD gates
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: sdd-gates-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: SDD gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Count review threads
+        id: threads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          # Escalated threads end with a review-triage reply that carries the
+          # sdd-review-triage:escalated marker and wait for a human decision.
+          # $owner/$name/$pr and \(...) are GraphQL and jq syntax, not shell.
+          # shellcheck disable=SC2016
+          gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" -F pr="$PR" -f query='
+            query($owner: String!, $name: String!, $pr: Int!) {
+              repository(owner: $owner, name: $name) {
+                pullRequest(number: $pr) {
+                  reviewThreads(first: 100) {
+                    nodes { isResolved comments(last: 1) { nodes { body } } }
+                  }
+                }
+              }
+            }' --jq '
+            [.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] as $open
+            | "unresolved=\($open | length)",
+              "escalated=\([$open[] | select(.comments.nodes[0].body | contains("sdd-review-triage:escalated"))] | length)"' \
+            >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+      - name: Evaluate gates
+        id: eval
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
+          EXEMPT: ${{ contains(github.event.pull_request.labels.*.name, 'sdd:exempt') }}
+          TRIAGE_RUNNING: ${{ contains(github.event.pull_request.labels.*.name, 'sdd:review-triage') }}
+          UNRESOLVED_THREADS: ${{ steps.threads.outputs.unresolved }}
+          ESCALATED_THREADS: ${{ steps.threads.outputs.escalated }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 tooling/ci/sdd_gates.py
+
+      - name: Sync phase and needs-input labels
+        if: always() && steps.eval.outcome != 'skipped' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ISSUE: ${{ steps.eval.outputs.issue }}
+          LABEL: ${{ steps.eval.outputs.label }}
+          NEEDS_INPUT: ${{ steps.eval.outputs.needs_input }}
+        run: |
+          set -euo pipefail
+          phases="sdd:specify sdd:clarify sdd:plan sdd:analyze sdd:approval sdd:implement sdd:review"
+          sync() {
+            local kind="$1" number="$2" args=()
+            if [ -n "$LABEL" ]; then
+              for p in $phases; do
+                [ "$p" = "$LABEL" ] || args+=(--remove-label "$p")
+              done
+              args+=(--add-label "$LABEL")
+            fi
+            if [ "$NEEDS_INPUT" = "true" ]; then
+              args+=(--add-label "sdd:needs-input")
+            else
+              args+=(--remove-label "sdd:needs-input")
+            fi
+            gh "$kind" edit "$number" --repo "$GITHUB_REPOSITORY" "${args[@]}" >/dev/null
+          }
+          sync pr "$PR"
+          if [ -n "$ISSUE" ]; then sync issue "$ISSUE"; fi

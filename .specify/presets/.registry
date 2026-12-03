@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "presets": {
+    "agentic-sdd": {
+      "version": "1.0.0",
+      "source": "local",
+      "manifest_hash": "sha256:dc48e9beaa4021d1344a890a8b67ce98f4bbf77288ce07bcaeb5f55f1f564314",
+      "enabled": true,
+      "priority": 5,
+      "registered_commands": {},
+      "registered_skills": {
+        "copilot": [
+          "speckit-specify",
+          "speckit-clarify",
+          "speckit-plan",
+          "speckit-tasks",
+          "speckit-analyze",
+          "speckit-implement",
+          "speckit-converge",
+          "speckit-git-feature"
+        ]
+      },
+      "installed_at": "2026-12-03T18:26:08.640691+00:00"
+    }
+  }
+}

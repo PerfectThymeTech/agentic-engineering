@@ -1,0 +1,62 @@
+# Repository checks. Add your project's build, lint, and test commands to the
+# `project` job; the constitution requires CI to be green before merge.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness:
+    name: Harness checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # actionlint, pinned to the commit of its v1.7.12 release tag.
+      ACTIONLINT_REF: 914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Unit tests (gate ledger, SDD gates, action pins)
+        run: python3 -m unittest discover -s tooling/tests -v
+
+      - name: ShellCheck harness scripts
+        run: shellcheck tooling/speckit/extensions/agentic/scripts/bash/*.sh tooling/repo/*.sh
+
+      - name: Check that actions are pinned to commit SHAs
+        run: python3 tooling/ci/check_action_pins.py
+
+      - name: Set up Go (for actionlint)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Lint workflows
+        run: go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_REF}" -color
+
+  project:
+    name: Project checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build and test
+        run: |
+          # Replace this step with your stack's commands, for example:
+          #   npm ci && npm test
+          #   uv run pytest
+          #   dotnet test
+          echo "No project code yet. Add build and test commands here when /speckit-plan picks a stack."

@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # Workflows pin actions to full commit SHAs with a `# vX.Y.Z` comment.
+  # Dependabot updates the SHA and the comment together in one grouped PR.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    labels:
+      - sdd:exempt
+      - dependencies
+    groups:
+      actions:
+        patterns:
+          - "*"

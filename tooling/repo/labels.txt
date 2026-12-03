@@ -1,0 +1,22 @@
+# name|color|description  (read by setup-repo.sh)
+sdd:feature|1D76DB|Feature request that follows Spec-Driven Development
+sdd:triage|FBCA04|New request: a human checks it before work starts
+sdd:ready|0E8A16|Triaged: starts the SDD intake automation and the agent
+sdd:needs-info|D93F0B|Intake found missing information in the issue
+sdd:specify|C5DEF5|Phase: specification is being written
+sdd:clarify|C5DEF5|Phase: clarify loop (human answers questions)
+sdd:plan|C5DEF5|Phase: plan and tasks
+sdd:analyze|C5DEF5|Phase: analyze loop (human resolves findings)
+sdd:approval|C5DEF5|Phase: waiting for approval to implement
+sdd:implement|C5DEF5|Phase: implement and converge loop
+sdd:review|C5DEF5|Phase: ready for review and merge
+sdd:needs-input|B60205|Waiting on human answers (see questions on the pull request)
+sdd:exempt|EDEDED|Pull request doesn't change behavior; no spec required
+sdd:re-review|5319E7|Request another spec-conformance review
+sdd:review-triage|FBCA04|Review triage is running on this pull request (lock; removed when the round ends)
+sdd:re-triage|5319E7|Request another round of automated review triage
+sdd:spec-conformant|0E8A16|Spec-conformance reviewer: the pull request conforms
+sdd:spec-changes-requested|D93F0B|Spec-conformance reviewer: changes requested
+sdd:dashboard|5319E7|SDD dashboard issue maintained by the digest automation
+constitution|000000|Amends the project constitution
+dependencies|0366D6|Dependency updates
