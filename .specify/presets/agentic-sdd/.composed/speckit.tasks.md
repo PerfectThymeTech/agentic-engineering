@@ -237,7 +237,9 @@ After `tasks.md` is written successfully:
 2. If the ledger already showed `approval=approved` or `analyze=passed`, the
    tasks changed after the human reviewed them. Also set
    `analyze=pending approval=pending` so the analyze loop and approval run
-   again.
+   again. If `implement` is not `pending`, also set
+   `implement=pending converge=pending`, so the changed tasks are implemented
+   and converged again.
 3. Run `gates.py log --feature-dir <FEATURE_DIR> "tasks created or updated"`.
 4. For large features that several people or agents will build in parallel,
    suggest `/speckit-github-taskstoissues` to turn independent `[P]` task

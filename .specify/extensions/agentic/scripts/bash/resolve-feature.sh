@@ -5,12 +5,13 @@
 #
 # Resolution order:
 #   1. SPECIFY_FEATURE_DIRECTORY (explicit override)
-#   2. .specify/feature.json (if it points to an existing directory)
-#   3. ISSUE_NUMBER env var        -> specs/<printf %03d ISSUE>-*
-#   4. Branch name "<NNN>-slug"    -> specs/<NNN>-*  (local/IDE branches)
-#   5. Spec dirs changed on this branch vs the default branch (cloud agent
-#      branches such as copilot/...)
-#   6. The single feature whose gates.md is not yet converged
+#   2. ISSUE_NUMBER env var        -> specs/<printf %03d ISSUE>-*
+#   3. Branch name "<NNN>-slug"    -> specs/<NNN>-*  (local/IDE branches)
+#   4. Spec dirs changed on this branch vs the default branch (cloud agent
+#      branches such as copilot/...), restricted to the NNN from 2 or 3
+#   5. .specify/feature.json, then the single feature whose gates.md has not
+#      converged. Used only when neither 2 nor 3 names a feature, so a stale
+#      pointer never overrides an explicit issue or branch.
 #
 # Usage: resolve-feature.sh [--json] [--hook] [--quiet]
 #   --hook   never fail (for runtime events); print a one-line context summary
@@ -25,7 +26,7 @@ for arg in "$@"; do
         --hook) HOOK=true ;;
         --quiet) QUIET=true ;;
         -h|--help)
-            sed -n '2,19p' "$0"; exit 0 ;;
+            awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
     esac
 done
 
@@ -62,32 +63,24 @@ if [ -n "${SPECIFY_FEATURE_DIRECTORY:-}" ]; then
     SOURCE="env"
 fi
 
-if [ -z "$FEATURE_DIR" ] && [ -f .specify/feature.json ]; then
-    candidate="$(sed -n 's/.*"feature_directory"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .specify/feature.json | head -n1)"
-    if [ -n "$candidate" ] && [ -d "$candidate" ]; then
-        FEATURE_DIR="${candidate%/}"
-        SOURCE="feature.json"
-    fi
-fi
-
-if [ -z "$FEATURE_DIR" ] && [ -n "${ISSUE_NUMBER:-}" ]; then
-    num="$(printf '%03d' "$((10#${ISSUE_NUMBER#\#}))" 2>/dev/null || true)"
-    if [ -n "$num" ]; then
-        FEATURE_DIR="$(unique_match "specs/${num}-*/")"
-        [ -n "$FEATURE_DIR" ] && SOURCE="issue"
-    fi
-fi
-
-if [ -z "$FEATURE_DIR" ] && [ -n "$BRANCH" ]; then
+# The feature number this session is explicitly about, if any.
+WANT=""
+WANT_SOURCE=""
+if [ -n "${ISSUE_NUMBER:-}" ]; then
+    WANT="$(printf '%03d' "$((10#${ISSUE_NUMBER#\#}))" 2>/dev/null || true)"
+    WANT_SOURCE="issue"
+elif [ -n "$BRANCH" ]; then
     leaf="${BRANCH##*/}"
-    prefix="$(printf '%s' "$leaf" | sed -n 's/^\([0-9]\{8\}-[0-9]\{6\}\)-.*/\1/p')"
-    if [ -z "$prefix" ]; then
-        prefix="$(printf '%s' "$leaf" | sed -n 's/^\([0-9]\{3,\}\)-.*/\1/p')"
+    WANT="$(printf '%s' "$leaf" | sed -n 's/^\([0-9]\{8\}-[0-9]\{6\}\)-.*/\1/p')"
+    if [ -z "$WANT" ]; then
+        WANT="$(printf '%s' "$leaf" | sed -n 's/^\([0-9]\{3,\}\)-.*/\1/p')"
     fi
-    if [ -n "$prefix" ]; then
-        FEATURE_DIR="$(unique_match "specs/${prefix}-*/")"
-        [ -n "$FEATURE_DIR" ] && SOURCE="branch"
-    fi
+    WANT_SOURCE="branch"
+fi
+
+if [ -z "$FEATURE_DIR" ] && [ -n "$WANT" ]; then
+    FEATURE_DIR="$(unique_match "specs/${WANT}-*/")"
+    [ -n "$FEATURE_DIR" ] && SOURCE="$WANT_SOURCE"
 fi
 
 if [ -z "$FEATURE_DIR" ]; then
@@ -99,14 +92,24 @@ if [ -z "$FEATURE_DIR" ]; then
             changed="$( { git diff --name-only "$base" -- specs/ 2>/dev/null; git ls-files --others --exclude-standard -- specs/ 2>/dev/null; } \
                 | awk -F/ 'NF>2 {print $1"/"$2}' | sort -u)"
             if [ -n "$changed" ] && [ "$(printf '%s\n' "$changed" | wc -l | tr -d ' ')" = "1" ] && [ -d "$changed" ]; then
-                FEATURE_DIR="$changed"
-                SOURCE="branch-diff"
+                if [ -z "$WANT" ] || [ "${changed#specs/"${WANT}"-}" != "$changed" ]; then
+                    FEATURE_DIR="$changed"
+                    SOURCE="branch-diff"
+                fi
             fi
         fi
     fi
 fi
 
-if [ -z "$FEATURE_DIR" ] && [ -d specs ]; then
+if [ -z "$FEATURE_DIR" ] && [ -z "$WANT" ] && [ -f .specify/feature.json ]; then
+    candidate="$(sed -n 's/.*"feature_directory"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .specify/feature.json | head -n1)"
+    if [ -n "$candidate" ] && [ -d "$candidate" ]; then
+        FEATURE_DIR="${candidate%/}"
+        SOURCE="feature.json"
+    fi
+fi
+
+if [ -z "$FEATURE_DIR" ] && [ -z "$WANT" ] && [ -d specs ]; then
     open_dirs=()
     for ledger in specs/*/gates.md; do
         [ -f "$ledger" ] || continue

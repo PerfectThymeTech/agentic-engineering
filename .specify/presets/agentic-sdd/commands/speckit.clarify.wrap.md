@@ -83,7 +83,8 @@ the core text, these rules take precedence:
 
 **Re-entry.** If the analyze loop finds requirement gaps and sends work back
 here, run the loop again. If the spec then changes materially, also set
-`plan=pending tasks=pending analyze=pending approval=pending`.
+`plan=pending tasks=pending analyze=pending approval=pending`, and, if
+`implement` is not `pending`, `implement=pending converge=pending`.
 
 ---
 

@@ -46,8 +46,10 @@ take precedence:
    (PowerShell: `.specify/extensions/agentic/scripts/powershell/resolve-feature.ps1 -Json`).
    In this section, `gates.py <subcommand>` means
    `python3 .specify/extensions/agentic/scripts/python/gates.py <subcommand> --feature-dir <FEATURE_DIR>`
-   (use `python` if `python3` is unavailable). Check the preconditions, then run
-   `gates.py set analyze=in-progress awaiting=agent`.
+   (use `python` if `python3` is unavailable). Check the preconditions. If the
+   ledger shows `analyze=passed` and `approval=pending`, the loop is only
+   waiting for approval: ingest the answer (step 1) and continue at step 6.
+   Otherwise, run `gates.py set analyze=in-progress awaiting=agent`.
 
 1. **Ingest pending answers.** If `<FEATURE_DIR>/questions.md` has
    `gate: analyze` and `status: open`, collect answers from the user input or
@@ -128,11 +130,16 @@ take precedence:
    | B | Request changes (describe them) |
    ```
 
-   In async mode, this is the only question in `questions.md`. On approval, run
-   `gates.py set analyze=passed approval=approved approved_by=@<login> awaiting=agent`
-   and `gates.py log "analyze passed after <n> pass(es); approved by @<login>"`.
+   In async mode, this is the only question in `questions.md`.
+
+   Before asking, record the clean pass:
+   `gates.py set analyze=passed` and
+   `gates.py log "analyze passed after <n> pass(es); waiting for approval"`.
+   The phase is now `approval`. On approval, run
+   `gates.py set approval=approved approved_by=<login> awaiting=agent` (the
+   login without `@`) and `gates.py log "approved for implementation by @<login>"`.
    Use the login of the person who answered. Treat requested changes as
-   remediation answers and go back to step 4.
+   remediation answers: set `analyze=in-progress` and go back to step 4.
 
 7. **Report.** Show the final pass's report, the number of passes, the risks
    that were accepted, and the next step: `__SPECKIT_COMMAND_IMPLEMENT__`, or
