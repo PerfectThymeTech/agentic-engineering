@@ -46,7 +46,9 @@ threads, so this part doesn't depend on the ruleset.
 
 The review triage Automation pushes fixes to the pull request branch. While
 *Require approval for workflow runs* is on (manual step 1), checks on its
-commits wait for a maintainer to select **Approve and run**.
+commits wait for a maintainer to select **Approve and run**, or run
+`gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/approve` for each
+pending run.
 
 ## Manual steps
 

@@ -204,11 +204,13 @@ triage: <instructions>
 Triage carries out your decision and resolves the thread. You can also
 resolve the thread yourself.
 
-**Loop guards.** Triage never submits reviews. It skips reviews that contain
-only its own replies, and it holds the `sdd:review-triage` label as a lock
-while a round runs. It stops changing code after 3 rounds per PR and
-escalates whatever is still open. Add `sdd:re-triage` to run another round by
-hand.
+**Loop guards.** Triage never submits reviews. While a round runs, it holds
+the `sdd:review-triage` label as a lock. The Automation's review trigger
+filters on `-label:sdd:review-triage`, so the review events that triage's own
+thread replies create don't start new runs. The agent also skips reviews that
+consist only of its own replies. It stops changing code after 3 rounds per PR
+and escalates whatever is still open. Add `sdd:re-triage` to run another
+round by hand.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage only acts on threads that are still unresolved.

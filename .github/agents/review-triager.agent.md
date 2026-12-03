@@ -88,8 +88,10 @@ Copilot code review and the spec-conformance reviewer.
 
 ## Procedure
 
-1. Add the `sdd:review-triage` label to the pull request. It's a lock, and
-   `SDD gates` blocks merging while the label is present.
+1. Add the `sdd:review-triage` label to the pull request. It's a lock:
+   `SDD gates` blocks merging while the label is present, and the Automation
+   trigger ignores reviews submitted while it's present, which includes your
+   own thread replies. Keep the label until you've posted every reply.
 2. Work on the PR's head branch. Run `git fetch origin <head>` and
    `git checkout <head>`, and confirm that `git branch --show-current` prints
    the head ref. Never open a new pull request.

@@ -24,10 +24,13 @@
         "changes_requested"
       ],
       "allow_copilot_triggers": true,
-      "write_scope": "trigger"
+      "write_scope": "trigger",
+      "query": "-label:sdd:review-triage"
     },
     "pull_request_comment": {
-      "comment_types": [ "review_comment" ],
+      "comment_types": [
+        "review_comment"
+      ],
       "body_substring": "triage:",
       "allow_copilot_triggers": false,
       "write_scope": "trigger"
