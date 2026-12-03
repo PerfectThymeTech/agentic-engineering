@@ -75,5 +75,6 @@ comment 7392591304, Q2: A; confidence: high for stated sufficiency]
   activity does not reset age; leaving/re-entering restarts it.
 
 [source: @marvinbuss in PR #6, comment 7392591304; confidence: high]
-No problem-definition blockers remain. Explicit acceptance of the revised
-verdict is still required.
+No problem-definition blockers remain. @marvinbuss subsequently accepted the
+`kill` verdict in round 2. [source: @marvinbuss in PR #6, comment 7392873792;
+confidence: high]
