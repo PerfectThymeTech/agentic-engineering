@@ -140,9 +140,11 @@ Marking the pull request ready starts the same reviews as for features
   stages done, a verdict that matches `decision.md`, your acceptance, no open
   questions, and no unresolved review threads.
 
-The pull request is titled `[#57] Assess: <title>`. Its body starts with
-`Refs #57`, not `Closes #57`, so the outcome workflow can close the idea with
-the right reason.
+The pull request is titled `[#57] Assess: <title>` and its body references
+the idea (`Refs #57`). Cloud agent sessions also append `Fixes #57`, so GitHub
+may close the idea as soon as the pull request merges. That's expected: the
+outcome workflow then sets the final close reason, completed for `go` and not
+planned for `kill` or a parked idea.
 
 ## 6. What happens on merge
 
