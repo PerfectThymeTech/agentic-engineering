@@ -115,6 +115,9 @@ Decide once, at the start:
      rationale, verdict line, handoff) if the new facts change it. Follow the
      decide command's verdict rules: thin evidence or no recommended concept
      is never `go`.
+   - After refinement, copy the resulting `**Verdict**:` from `decision.md`
+     into the ledger with `gates.py set verdict=<verdict>`, even if the decide
+     stage is already done.
    - **Verdict answers:** `accept` (or the recommended option) accepts the
      current verdict (step 7). `override: <go|kill> <reason>` records a
      `## Human decision` section in `decision.md` (who, when, reason), updates
