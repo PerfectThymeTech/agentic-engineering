@@ -38,7 +38,7 @@ ALLOWED = {
     "converge": {"pending", "in-progress", "converged"},
 }
 
-INT_KEYS = {"clarify_rounds", "analyze_passes", "accepted_risks", "converge_passes"}
+INT_KEYS = {"clarify_rounds", "analyze_passes", "accepted_risks", "converge_passes", "review_rounds"}
 
 DEFAULTS = {
     "feature": "",
@@ -56,6 +56,7 @@ DEFAULTS = {
     "implement": "pending",
     "converge": "pending",
     "converge_passes": "0",
+    "review_rounds": "0",
     "updated": "",
 }
 
@@ -199,6 +200,8 @@ def render_status(feature_dir: Path, data: dict[str, str]) -> str:
         ("Implement", data.get("implement"), ""),
         ("Converge loop", data.get("converge"), f"{data.get('converge_passes')} pass(es)"),
     ]
+    if data.get("review_rounds", "0") not in ("", "0"):
+        rows.append(("Review triage", "", f"{data.get('review_rounds')} round(s); see the PR summary comments"))
     issue = data.get("issue", "none")
     out = [
         f"**Feature** `{data.get('feature') or feature_dir.name}` · "
