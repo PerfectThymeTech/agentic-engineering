@@ -13,3 +13,35 @@ updates:
       actions:
         patterns:
           - "*"
+
+  # Dev container features are pinned to exact versions, with digests in
+  # .devcontainer/devcontainer-lock.json.
+  - package-ecosystem: devcontainers
+    directory: /
+    schedule:
+      interval: weekly
+    labels:
+      - sdd:exempt
+      - dependencies
+    groups:
+      devcontainers:
+        patterns:
+          - "*"
+
+  # The codespace base image is pinned by tag and digest.
+  - package-ecosystem: docker
+    directory: /.devcontainer
+    schedule:
+      interval: weekly
+    labels:
+      - sdd:exempt
+      - dependencies
+
+  # The Playwright MCP server used in the codespace (docs/phone-sign-in.md).
+  - package-ecosystem: npm
+    directory: /tooling/codespace/playwright-mcp
+    schedule:
+      interval: weekly
+    labels:
+      - sdd:exempt
+      - dependencies

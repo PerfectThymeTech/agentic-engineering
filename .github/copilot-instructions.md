@@ -65,3 +65,9 @@ non-negotiable.
   CI rejects tags and branches.
 - Helper scripts use Bash and Python 3 (standard library only). Run them from
   the repository root.
+
+## Browser sign-in
+
+- When a page you test needs a login or MFA, never ask for or enter
+  credentials. Follow the `browser-sign-in` skill: the human signs in on the
+  codespace desktop (`docs/phone-sign-in.md`) and replies `continue`.

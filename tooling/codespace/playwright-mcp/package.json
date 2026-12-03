@@ -1,0 +1,9 @@
+{
+  "name": "agentic-codespace-playwright-mcp",
+  "private": true,
+  "description": "Pinned Playwright MCP server for the phone sign-in codespace (docs/phone-sign-in.md). tooling/codespace/post-create.sh installs it outside the repository with npm ci.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@playwright/mcp": "0.0.86"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  // A codespace where you can steer the Copilot CLI from GitHub Mobile and
+  // sign in to web apps yourself while Copilot tests them with Playwright.
+  // Guide: docs/phone-sign-in.md
+  "name": "Agentic engineering",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  // Features are pinned to exact versions; devcontainer-lock.json records
+  // their digests. Dependabot (`devcontainers` ecosystem) updates both.
+  "features": {
+    "ghcr.io/devcontainers/features/node:2.1.2": {
+      "version": "24",
+      "pnpmVersion": "none"
+    },
+    "ghcr.io/devcontainers/features/github-cli:1.1.3": {},
+    "ghcr.io/devcontainers/features/copilot-cli:1.1.4": {},
+    "ghcr.io/devcontainers/features/desktop-lite:1.2.10": {}
+  },
+  // Chromium needs more shared memory than Docker's 64 MB default.
+  "runArgs": ["--shm-size=1g"],
+  "containerEnv": {
+    // desktop-lite checks only that VNC_PASSWORD is set when the container
+    // starts. If it isn't, the desktop runs with no password at all. The
+    // password itself is applied by tooling/codespace/post-start.sh.
+    "VNC_PASSWORD": "set-by-post-start"
+  },
+  "forwardPorts": [6080],
+  "portsAttributes": {
+    "6080": {
+      "label": "Browser desktop (noVNC)",
+      "protocol": "http",
+      "onAutoForward": "silent"
+    }
+  },
+  // Codespaces offers to set these when you create a codespace.
+  "secrets": {
+    "DESKTOP_VNC_PASSWORD": {
+      "description": "Password for the browser desktop on port 6080 (noVNC). VNC uses only the first 8 characters. If you don't set it, a random password is generated; show it with tooling/codespace/copilot-remote.sh desktop-password.",
+      "documentationUrl": "https://github.com/marvinbuss/agentic-engineering/blob/main/docs/phone-sign-in.md"
+    }
+  },
+  "postCreateCommand": "bash tooling/codespace/post-create.sh",
+  "postStartCommand": "bash tooling/codespace/post-start.sh",
+  "customizations": {
+    "codespaces": {
+      "openFiles": ["docs/phone-sign-in.md"]
+    }
+  }
+}
