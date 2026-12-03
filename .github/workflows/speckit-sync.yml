@@ -74,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           specify extension add --dev tooling/speckit/extensions/agentic --force
-          if specify preset list 2>/dev/null | grep -q 'agentic-sdd'; then
+          if [ -d .specify/presets/agentic-sdd ]; then
             specify preset update agentic-sdd --dev tooling/speckit/presets/agentic-sdd --priority 5
           else
             specify preset add --dev tooling/speckit/presets/agentic-sdd --priority 5

@@ -1,0 +1,30 @@
+# Overview: issue to merged pull request
+
+The end-to-end cycle. 🧑 marks the steps where a human decides. Everything
+else is done by agents or automation. Details are in [the process guide](../process.md).
+
+```mermaid
+flowchart TD
+    I["Issue<br/>(Feature request form)"] --> T{"Triage 🧑<br/>add sdd:ready"}
+    T --> A["Intake Automation<br/>assigns Copilot"]
+    A --> S["Specify<br/>spec + draft PR"]
+    S --> C["Clarify loop 🧑<br/>until no questions"]
+    C --> P["Plan + tasks"]
+    P --> N["Analyze loop 🧑<br/>until no findings"]
+    N --> AP{"Approve 🧑"}
+    AP --> IM["Implement"]
+    IM --> CV["Converge loop<br/>until Converged"]
+    CV --> R["PR ready for review"]
+    R --> RV["Reviews by separate agents<br/>code review + spec review"]
+    RV --> G["SDD gates + CI"]
+    G --> M["Merge 🧑"]
+```
+
+| Step | Actor | Where it happens |
+| --- | --- | --- |
+| Issue, triage | Requester, maintainer | Issue (web or GitHub Mobile) |
+| Specify → converge | `sdd-developer` agent (Copilot cloud agent, IDE, or CLI) | Branch + draft pull request |
+| Clarify, analyze, approve | Human | Pull request comments (`@copilot ...`) or a live session |
+| Reviews | Copilot code review, spec-conformance Automation | Pull request reviews |
+| Gates | GitHub Actions (`SDD gates`, `CI`) | Pull request checks |
+| Merge | Human | Pull request |
