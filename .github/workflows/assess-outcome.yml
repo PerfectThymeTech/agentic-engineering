@@ -34,10 +34,34 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Resolve the selected PR's merge commit
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            sha="${{ github.event.pull_request.merge_commit_sha }}"
+          else
+            metadata="$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json state,mergeCommit)"
+            state="$(jq -r '.state' <<<"$metadata")"
+            sha="$(jq -r '.mergeCommit.oid // empty' <<<"$metadata")"
+            if [[ "$state" != "MERGED" || -z "$sha" ]]; then
+              echo "::error::PR #$PR is not merged or has no merge commit"
+              exit 1
+            fi
+          fi
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::PR #$PR has an invalid merge commit SHA"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Check out the merged commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.event.repository.default_branch }}
+          ref: ${{ steps.merge.outputs.sha }}
 
       - name: Apply the verdict
         env:

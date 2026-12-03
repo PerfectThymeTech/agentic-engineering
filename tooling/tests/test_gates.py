@@ -8,6 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 GATES_PATH = ROOT / "tooling/speckit/extensions/agentic/scripts/python/gates.py"
@@ -159,20 +160,29 @@ class SddGatesTest(unittest.TestCase):
 
     def test_assessment_pull_requests_hold_evidence_for_one_assessment(self):
         a = self.make_assessment()
-        draft = sdd_gates.evaluate([f"{a}/intake.md", f"{a}/gates.md"], draft=True, exempt=False)
+        draft = sdd_gates.evaluate([f"{a}/intake.md", f"{a}/gates.md"], draft=True, exempt=False,
+                                   references={42})
         self.assertTrue(draft["ok"])
         self.assertEqual((draft["label"], draft["issue"]), ("assess:running", "42"))
         self.assertIn("assess:approval", draft["phase_labels"])
         self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md"], draft=False, exempt=False)["ok"])
         self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", "src/app.py"], draft=True, exempt=False)["ok"])
+        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", "tooling/ci/helper.py"],
+                                            draft=True, exempt=False, references={42})["ok"])
+        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", ".github/workflows/other.yml"],
+                                            draft=True, exempt=False, references={42})["ok"])
         self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", "specs/007-login/spec.md"], draft=True, exempt=False)["ok"])
         b = self.make_assessment("043-other")
         self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", f"{b}/intake.md"], draft=True, exempt=False)["ok"])
 
-    def test_existing_assessment_must_be_referenced(self):
+    def test_every_assessment_must_be_referenced(self):
         a = self.make_assessment()
         self.assertEqual(sdd_gates.referenced_issues("Refs #42 and part of #3"), {42, 3})
         paths = [f"{a}/decision.md"]
+        self.assertFalse(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references=set(),
+                                            existed_before=lambda d: False)["ok"])
+        self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references={42},
+                                           existed_before=lambda d: False)["ok"])
         self.assertFalse(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references={9},
                                             existed_before=lambda d: True)["ok"])
         self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references={42},
@@ -279,6 +289,16 @@ Strong demand from field teams.
         self.assertEqual([a["type"] for a in actions], ["comment", "error"])
         self.assertEqual(outcome.assessment_dirs([".specify/assessments/042-x/gates.md", "README.md"]),
                          [".specify/assessments/042-x"])
+
+    def test_find_handoff_searches_all_paginated_issue_results(self):
+        pages = [[{"number": 2, "body": "another feature"}],
+                 [{"number": 77, "body": "handoff <!-- assess-handoff:42 -->"}]]
+        result = subprocess.CompletedProcess([], 0, json.dumps(pages), "")
+        with patch.object(outcome.subprocess, "run", return_value=result) as run_gh:
+            self.assertEqual(outcome.find_handoff("owner/repo", 42), 77)
+        args = run_gh.call_args.args[0]
+        self.assertEqual(args[:3], ["gh", "api", "--paginate"])
+        self.assertIn("--slurp", args)
 
 
 class ActionPinsTest(unittest.TestCase):

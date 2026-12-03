@@ -165,9 +165,11 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         if dirs:
             fail("An assessment pull request can't also change feature specs ("
                  + ", ".join(dirs) + "). A `go` verdict opens a separate feature issue after merge.")
-        if behavioral:
-            shown = ", ".join(f"`{p}`" for p in behavioral[:10])
-            fail(f"An assessment pull request contains evidence only, but it changes {shown}.")
+        outside_assessment = [p for p in paths if not p.startswith(f"{assessments[0]}/")]
+        if outside_assessment:
+            shown = ", ".join(f"`{p}`" for p in outside_assessment[:10])
+            fail(f"An assessment pull request may change only its owned assessment directory, "
+                 f"but it changes {shown}.")
         ledgers, kind, allowed = assessments, "assessment", references
     elif not dirs:
         if behavioral:
@@ -200,8 +202,10 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
             code, issue = run_gates("get", "--feature-dir", d, "issue")
             if code == 0 and issue.strip().isdigit():
                 result["issue"] = issue.strip()
-            needs_owner = kind == "assessment" or behavioral
-            if needs_owner and allowed is not None and existed_before is not None and existed_before(d):
+            needs_owner = kind == "assessment" or (
+                bool(behavioral) and existed_before is not None and existed_before(d)
+            )
+            if needs_owner and allowed is not None:
                 owner = int(issue.strip()) if code == 0 and issue.strip().isdigit() else None
                 if owner not in allowed:
                     keyword = "Refs" if kind == "assessment" else "Closes"

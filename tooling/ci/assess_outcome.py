@@ -229,12 +229,13 @@ def gh(args: list[str], dry_run: bool, capture: bool = False) -> str:
 
 
 def find_handoff(repo: str, idea: int) -> int | None:
-    out = subprocess.run(["gh", "issue", "list", "--repo", repo, "--label", "sdd:feature", "--state", "all",
-                          "--limit", "500", "--json", "number,body"],
+    out = subprocess.run(["gh", "api", "--paginate", "--slurp",
+                          f"repos/{repo}/issues?state=all&labels=sdd:feature&per_page=100"],
                          check=True, capture_output=True, text=True, encoding="utf-8").stdout
-    for item in json.loads(out or "[]"):
-        if handoff_marker(idea) in (item.get("body") or ""):
-            return int(item["number"])
+    for page in json.loads(out or "[]"):
+        for item in page:
+            if handoff_marker(idea) in (item.get("body") or ""):
+                return int(item["number"])
     return None
 
 
