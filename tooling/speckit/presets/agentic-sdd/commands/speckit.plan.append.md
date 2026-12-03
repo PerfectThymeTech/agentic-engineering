@@ -8,6 +8,8 @@ After `plan.md` is written successfully:
    (use `python` if `python3` is unavailable).
 2. If the ledger already showed `approval=approved` or `analyze=passed`, the
    plan changed after the human reviewed it. Also set
-   `tasks=pending analyze=pending approval=pending`: the tasks must be
-   regenerated and the analyze loop and approval repeated.
+   `tasks=pending analyze=pending approval=pending` (the tasks must be
+   regenerated and the analyze loop and approval repeated). If `implement` is
+   not `pending`, also set `implement=pending converge=pending`, so the
+   changed plan is implemented and converged again.
 3. Run `gates.py log --feature-dir <FEATURE_DIR> "plan created or updated"`.

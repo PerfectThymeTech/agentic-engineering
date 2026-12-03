@@ -8,7 +8,7 @@ name: SDD gates
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
 
 permissions:
   contents: read
@@ -37,6 +37,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           IS_DRAFT: ${{ github.event.pull_request.draft }}
           EXEMPT: ${{ contains(github.event.pull_request.labels.*.name, 'sdd:exempt') }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 tooling/ci/sdd_gates.py
 
       - name: Sync phase labels

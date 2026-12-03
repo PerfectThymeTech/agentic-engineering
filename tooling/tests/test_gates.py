@@ -80,6 +80,7 @@ class GatesLedgerTest(unittest.TestCase):
 
         (self.dir / "questions.md").write_text("---\nstatus: answered\n---\n## Q1: x\n", encoding="utf-8")
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
+        self.assertEqual(run("get", "--feature-dir", str(self.dir), "approved_by")[1].strip(), "octocat")
 
     def test_merge_check_rejects_unresolved_clarification_markers(self):
         (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
@@ -124,6 +125,17 @@ class SddGatesTest(unittest.TestCase):
         (other / "spec.md").write_text("# Spec\n", encoding="utf-8")
         result = sdd_gates.evaluate(["specs/007-login/spec.md", "specs/008-other/spec.md"], draft=True, exempt=False)
         self.assertFalse(result["ok"])
+
+    def test_existing_feature_must_be_closed_by_the_pull_request(self):
+        paths = ["src/app.py", "specs/007-login/spec.md"]
+        self.assertEqual(sdd_gates.closing_issues("Fixes #7\n\nAlso closes: #12"), {7, 12})
+        unrelated = sdd_gates.evaluate(paths, draft=True, exempt=False, closes={9},
+                                       existed_before=lambda d: True)
+        self.assertFalse(unrelated["ok"])
+        self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes={7},
+                                           existed_before=lambda d: True)["ok"])
+        self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(),
+                                           existed_before=lambda d: False)["ok"])
 
 
 if __name__ == "__main__":

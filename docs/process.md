@@ -47,9 +47,13 @@ criteria. Add technical direction only if you have a preference: the plan
 decides how to build it. The form adds the `sdd:feature` and `sdd:triage`
 labels.
 
-Bugs use the **Bug report** form. Small changes that don't alter behavior
-(documentation, CI, dependency bumps) can skip SDD: open a pull request with
-the `sdd:exempt` label and a reason.
+Bugs use the **Bug report** form and follow the same pipeline at a smaller
+scale. The bug gets its own feature directory; its spec states the expected
+behavior and names any requirement it restores (for example,
+`Restores FR-003 of specs/042-photo-albums`), and its first task is a failing
+test that reproduces the bug. The loops are short for a well-described bug.
+Small changes that don't alter behavior (documentation, CI, dependency bumps)
+can skip SDD: open a pull request with the `sdd:exempt` label and a reason.
 
 ## 2. Start the agent
 
@@ -206,7 +210,7 @@ update the ledger with `gates.py` and never on the human's behalf.
 | `clarify` | `pending`, `in-progress`, `passed` | The clarify loop, after a clean scan |
 | `plan`, `tasks` | `pending`, `done` | Plan and tasks (reset when they change after approval) |
 | `analyze` | `pending`, `in-progress`, `passed` | The analyze loop, after a clean pass |
-| `approval`, `approved_by` | `pending`, `approved`; `@login` | The human's approval answer |
+| `approval`, `approved_by` | `pending`, `approved`; the approver's login | The human's approval answer |
 | `implement`, `converge` | `pending` … `done`; `converged` | Implement and the converge loop |
 | `clarify_rounds`, `analyze_passes`, `converge_passes`, `accepted_risks` | counts | The loops |
 
@@ -231,7 +235,9 @@ Many people and agents can build features at the same time because:
 
 - Feature numbers are issue numbers, so two features never share a number.
 - Each feature has its own directory, branch, and pull request. `SDD gates`
-  fails a pull request that touches two feature directories.
+  fails a pull request that touches two feature directories, or that changes
+  behavior under a feature directory belonging to an issue the PR doesn't
+  close.
 - The current-feature pointer (`.specify/feature.json`) is local and
   gitignored. Each session rebuilds it from the issue number, the branch name,
   or the branch diff.

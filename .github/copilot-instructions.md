@@ -20,8 +20,11 @@ non-negotiable.
   `@copilot` on an SDD pull request, run `/speckit-agentic-start` for that
   issue. Answers to open questions arrive in pull request comments such as
   `@copilot Q1: B, Q2: yes`.
-- For bugs, reproduce the bug with a failing test first. If the fix changes
-  specified behavior, update the owning `spec.md` in the same pull request.
+- Bugs follow the same pipeline at a smaller scale. The bug issue gets its own
+  `specs/<NNN>-<slug>/` directory whose spec states the expected behavior and
+  names any requirement it restores (for example,
+  `Restores FR-003 of specs/042-photo-albums`). Its first task is a failing
+  test that reproduces the bug. Never edit the original feature's directory.
 
 ## Human gates (never bypass)
 

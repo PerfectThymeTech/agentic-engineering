@@ -38,6 +38,12 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
+        with:
+          # Pushes and pull requests made with GITHUB_TOKEN don't start other
+          # workflows, so bot commits would get no `SDD gates` or `CI` runs.
+          # Set the optional SPECKIT_SYNC_TOKEN secret (a GitHub App token or
+          # fine-grained PAT with contents and pull-requests write) to fix that.
+          token: ${{ secrets.SPECKIT_SYNC_TOKEN || github.token }}
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.2
@@ -152,7 +158,7 @@ jobs:
       - name: Open an upgrade pull request
         if: github.event_name == 'workflow_dispatch'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.SPECKIT_SYNC_TOKEN || github.token }}
           VERSION: ${{ steps.cli.outputs.version }}
         run: |
           set -euo pipefail

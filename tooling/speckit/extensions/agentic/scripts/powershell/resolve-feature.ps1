@@ -1,7 +1,8 @@
 #!/usr/bin/env pwsh
 # Resolve the active SDD feature directory for this checkout and persist it to
 # .specify/feature.json. PowerShell twin of scripts/bash/resolve-feature.sh;
-# see that file for the resolution order.
+# see that file for the resolution order (an explicit issue number or NNN-
+# branch prefix always wins over a stale feature.json pointer).
 [CmdletBinding()]
 param(
     [switch]$Json,
@@ -39,33 +40,23 @@ if ($env:SPECIFY_FEATURE_DIRECTORY) {
     $source = 'env'
 }
 
-if (-not $featureDir -and (Test-Path '.specify/feature.json')) {
-    try {
-        $candidate = (Get-Content '.specify/feature.json' -Raw | ConvertFrom-Json).feature_directory
-        if ($candidate -and (Test-Path $candidate -PathType Container)) {
-            $featureDir = $candidate.TrimEnd('/', '\')
-            $source = 'feature.json'
-        }
-    } catch { }
-}
-
-if (-not $featureDir -and $env:ISSUE_NUMBER) {
+# The feature number this session is explicitly about, if any.
+$want = ''
+$wantSource = ''
+if ($env:ISSUE_NUMBER) {
     $n = 0
-    if ([int]::TryParse($env:ISSUE_NUMBER.TrimStart('#'), [ref]$n)) {
-        $featureDir = Get-UniqueDir ('specs/{0:D3}-*' -f $n)
-        if ($featureDir) { $source = 'issue' }
-    }
+    if ([int]::TryParse($env:ISSUE_NUMBER.TrimStart('#'), [ref]$n)) { $want = '{0:D3}' -f $n }
+    $wantSource = 'issue'
+} elseif ($branch) {
+    $leaf = ($branch -split '/')[-1]
+    if ($leaf -match '^(\d{8}-\d{6})-') { $want = $Matches[1] }
+    elseif ($leaf -match '^(\d{3,})-') { $want = $Matches[1] }
+    $wantSource = 'branch'
 }
 
-if (-not $featureDir -and $branch) {
-    $leaf = ($branch -split '/')[-1]
-    $prefix = ''
-    if ($leaf -match '^(\d{8}-\d{6})-') { $prefix = $Matches[1] }
-    elseif ($leaf -match '^(\d{3,})-') { $prefix = $Matches[1] }
-    if ($prefix) {
-        $featureDir = Get-UniqueDir "specs/$prefix-*"
-        if ($featureDir) { $source = 'branch' }
-    }
+if (-not $featureDir -and $want) {
+    $featureDir = Get-UniqueDir "specs/$want-*"
+    if ($featureDir) { $source = $wantSource }
 }
 
 if (-not $featureDir) {
@@ -77,7 +68,7 @@ if (-not $featureDir) {
         if ($base) {
             $paths = @(& git diff --name-only $base -- specs/ 2>$null) + @(& git ls-files --others --exclude-standard -- specs/ 2>$null)
             $dirs = @($paths | Where-Object { $_ } | ForEach-Object { $p = $_ -split '/'; if ($p.Count -gt 2) { "$($p[0])/$($p[1])" } } | Sort-Object -Unique)
-            if ($dirs.Count -eq 1 -and (Test-Path $dirs[0] -PathType Container)) {
+            if ($dirs.Count -eq 1 -and (Test-Path $dirs[0] -PathType Container) -and (-not $want -or $dirs[0].StartsWith("specs/$want-"))) {
                 $featureDir = $dirs[0]
                 $source = 'branch-diff'
             }
@@ -85,7 +76,17 @@ if (-not $featureDir) {
     }
 }
 
-if (-not $featureDir -and (Test-Path 'specs' -PathType Container)) {
+if (-not $featureDir -and -not $want -and (Test-Path '.specify/feature.json')) {
+    try {
+        $candidate = (Get-Content '.specify/feature.json' -Raw | ConvertFrom-Json).feature_directory
+        if ($candidate -and (Test-Path $candidate -PathType Container)) {
+            $featureDir = $candidate.TrimEnd('/', '\')
+            $source = 'feature.json'
+        }
+    } catch { }
+}
+
+if (-not $featureDir -and -not $want -and (Test-Path 'specs' -PathType Container)) {
     $open = @(Get-ChildItem 'specs/*/gates.md' -ErrorAction SilentlyContinue | Where-Object {
         -not (Select-String -Path $_.FullName -Pattern '^converge:\s*converged\s*$' -Quiet)
     })

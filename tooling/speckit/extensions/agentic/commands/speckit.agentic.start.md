@@ -87,11 +87,12 @@ Decide once, at the start, and reuse the answer for every gate in this session:
 
 4. **Ingest pending answers.** If `questions.md` has `status: open` and answers
    are available (live chat, or a pull request comment such as
-   `@copilot Q1: B, Q2: yes`), hand them to the gate that asked them
-   (`__SPECKIT_COMMAND_CLARIFY__` or `__SPECKIT_COMMAND_ANALYZE__`). These
-   commands integrate the answers before continuing their loop. If the
-   questions are still open and nobody answered them, re-post the "How to
-   answer" instructions and stop.
+   `@copilot Q1: B, Q2: yes`), hand them to the command named by its `gate:`
+   value: `__SPECKIT_COMMAND_CLARIFY__`, `__SPECKIT_COMMAND_ANALYZE__`,
+   `__SPECKIT_COMMAND_IMPLEMENT__`, or `__SPECKIT_COMMAND_CONVERGE__`. Each of
+   these integrates the answers, marks the questions answered, and continues
+   its loop. If the questions are still open and nobody answered them, re-post
+   the "How to answer" instructions and stop.
 
 5. **Advance through the pipeline.** Repeat until a stop condition applies:
 

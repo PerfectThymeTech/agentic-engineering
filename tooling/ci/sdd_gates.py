@@ -4,13 +4,15 @@
 Rules:
   * A pull request that changes behavior (any file outside the non-behavioral
     paths below) must own exactly one feature directory under specs/, unless
-    it carries the ``sdd:exempt`` label.
+    it carries the ``sdd:exempt`` label. The directory must be new on the
+    branch, or its ledger issue must be one the pull request closes, so an
+    old, already-merged feature can't vouch for unrelated changes.
   * Each feature directory touched must have a valid gates.md. Draft pull
     requests only need a valid ledger; ready pull requests need every gate
     passed (``gates.py check --require merge``).
 
 Environment: BASE_SHA, HEAD_SHA, IS_DRAFT ("true"/"false"), EXEMPT
-("true"/"false"), optional GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
+("true"/"false"), PR_BODY, optional GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
 """
 
 from __future__ import annotations
@@ -18,11 +20,14 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Callable, Optional
 
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
+CLOSING_RE = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
 
 NON_BEHAVIORAL = [
     "docs/*",
@@ -60,13 +65,27 @@ def changed_files(base: str, head: str) -> list[str]:
     return [line for line in out.splitlines() if line.strip()]
 
 
+def closing_issues(body: str) -> set[int]:
+    return {int(n) for n in CLOSING_RE.findall(body or "")}
+
+
+def existed_at(base: str) -> Callable[[str], bool]:
+    def check(feature_dir: str) -> bool:
+        proc = subprocess.run(["git", "cat-file", "-e", f"{base}:{feature_dir}/gates.md"],
+                              capture_output=True)
+        return proc.returncode == 0
+    return check
+
+
 def run_gates(*args: str) -> tuple[int, str]:
     proc = subprocess.run([sys.executable, str(GATES), *args], capture_output=True, text=True,
                           encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
-def evaluate(paths: list[str], draft: bool, exempt: bool) -> dict:
+def evaluate(paths: list[str], draft: bool, exempt: bool,
+             closes: Optional[set[int]] = None,
+             existed_before: Optional[Callable[[str], bool]] = None) -> dict:
     result = {"ok": True, "messages": [], "features": [], "phase": "", "label": "",
               "needs_input": False, "issue": "", "status_md": ""}
     behavioral = [p for p in paths if is_behavioral(p)]
@@ -113,6 +132,16 @@ def evaluate(paths: list[str], draft: bool, exempt: bool) -> dict:
             code, issue = run_gates("get", "--feature-dir", d, "issue")
             if code == 0 and issue.strip().isdigit():
                 result["issue"] = issue.strip()
+            if behavioral and closes is not None and existed_before is not None and existed_before(d):
+                owner = int(issue.strip()) if code == 0 and issue.strip().isdigit() else None
+                if owner not in closes:
+                    result["ok"] = False
+                    result["messages"].append(
+                        f"`{d}` belongs to issue #{owner if owner else '?'}, which this pull request "
+                        "doesn't close, so it can't cover these behavior changes. Add "
+                        f"`Closes #{owner}` if this PR continues that feature, or open a new issue "
+                        "and feature for the change."
+                    )
     if draft and result["ok"]:
         result["messages"].append(
             "Draft pull request: only ledger validity is enforced. Mark it ready to enforce every gate."
@@ -126,7 +155,8 @@ def main() -> int:
     base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
     draft = os.environ.get("IS_DRAFT", "false").lower() == "true"
     exempt = os.environ.get("EXEMPT", "false").lower() == "true"
-    result = evaluate(changed_files(base, head), draft, exempt)
+    closes = closing_issues(os.environ.get("PR_BODY", ""))
+    result = evaluate(changed_files(base, head), draft, exempt, closes, existed_at(base))
 
     summary = ["## SDD gates", "", "✅ Passed" if result["ok"] else "❌ Failed", ""]
     if result["status_md"]:

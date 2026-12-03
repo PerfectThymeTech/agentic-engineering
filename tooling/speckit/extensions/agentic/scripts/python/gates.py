@@ -194,7 +194,8 @@ def render_status(feature_dir: Path, data: dict[str, str]) -> str:
         ("Tasks", data.get("tasks"), ""),
         ("Analyze loop", data.get("analyze"),
          f"{data.get('analyze_passes')} pass(es), {data.get('accepted_risks')} accepted risk(s)"),
-        ("Approval to implement", data.get("approval"), data.get("approved_by", "")),
+        ("Approval to implement", data.get("approval"),
+         f"@{data['approved_by'].lstrip('@')}" if data.get("approved_by") else ""),
         ("Implement", data.get("implement"), ""),
         ("Converge loop", data.get("converge"), f"{data.get('converge_passes')} pass(es)"),
     ]
@@ -257,7 +258,11 @@ def cmd_set(args: argparse.Namespace) -> int:
         if "=" not in pair:
             raise SystemExit(f"error: expected KEY=VALUE, got {pair!r}")
         key, value = pair.split("=", 1)
-        data[key.strip()] = value.strip()
+        key, value = key.strip(), value.strip()
+        if key == "approved_by":
+            # A leading "@" would make the front matter invalid YAML.
+            value = value.lstrip("@")
+        data[key] = value
     data["updated"] = _today()
     errors = _validate(data)
     if errors:
