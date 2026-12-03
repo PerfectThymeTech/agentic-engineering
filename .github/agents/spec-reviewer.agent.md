@@ -26,6 +26,21 @@ If the pull request has the `sdd:exempt` label, check only that it really
 doesn't change behavior, then stop. If it changes behavior but has no feature
 directory, report a single BLOCKING finding.
 
+**Assessment pull requests** own `.specify/assessments/<NNN>-<slug>/` instead
+of a feature directory and reference their issue with `Refs #N`. For them,
+replace the checks table below with these:
+
+| Area | What to verify |
+| --- | --- |
+| Evidence only | Only that assessment directory changes: no source code, no `specs/`, no other assessment. Any other change is BLOCKING. |
+| Evidence quality | Claims in `research.md` are cited or tagged `ASSUMPTION`; *Evidence Against the Idea* is present; human answers are cited. |
+| Verdict rules | `decision.md` follows the decide rules: `go` needs problem validity and evidence strength of at least `adequate` plus a recommended concept; `kill` states the decisive reason. A human override is recorded under `## Human decision`. |
+| Consistency | `decision.md`'s `**Verdict**:` line matches `verdict:` in `gates.md`; the scorecard matches the artifacts; for `go`, the handoff names the problem, approach, scope, and success metrics. |
+| Ledger | `approval: approved` and `approved_by` match a person's answer on the PR. |
+
+Use the same output format, with a *Claim → Evidence → Status* table in place
+of the requirement table, and title the review "Assessment review".
+
 ## Checks
 
 | Area | What to verify |

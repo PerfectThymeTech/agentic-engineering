@@ -1,3 +1,14 @@
+<!--
+Sync Impact Report
+- Version: 1.0.0 → 1.1.0 (MINOR: adds the optional idea-assessment track)
+- Modified principles: II. Humans Own Intent and Decisions (assessment verdicts
+  need human acceptance); IV. One Issue, One Feature, One Branch, One Pull
+  Request (assessment directories are owned per issue inside `.specify/`)
+- Added sections: none (Development Workflow gains an optional step 0)
+- Templates: no changes required; `/speckit-plan` and `/speckit-analyze` read
+  this file at runtime
+- Follow-up TODOs: none
+-->
 # Agentic Engineering Constitution
 
 This constitution governs every feature built in this repository, whether a
@@ -30,6 +41,9 @@ answer. In particular:
   CRITICAL and HIGH findings are fixed, never accepted.
 - Implementation starts only after explicit human approval, recorded in
   `gates.md`. A human merges every pull request.
+- An idea assessment's verdict (`go`, `kill`, or parked) takes effect only
+  after a person accepts it, as recorded in the assessment's `gates.md`.
+  Agents never open feature work from an unaccepted verdict.
 
 ### III. Test-First, Verifiable Acceptance (NON-NEGOTIABLE)
 
@@ -46,11 +60,15 @@ without collisions:
 
 - A feature's artifacts live only in its own `specs/<NNN>-<slug>/` directory.
   Never edit another feature's directory.
+- An idea assessment's artifacts live only in its own
+  `.specify/assessments/<NNN>-<slug>/` directory, the one per-issue directory
+  inside `.specify/`. Assessment pull requests carry evidence only: no code
+  and no feature specs.
 - Feature numbers come from issue numbers (or timestamps), never from
   sequential counters.
-- Changes to shared assets (this constitution, `.specify/`, `tooling/`,
-  `.github/`) go through their own pull requests, not as side effects of a
-  feature.
+- Changes to shared assets (this constitution, the rest of `.specify/`,
+  `tooling/`, `.github/`) go through their own pull requests, not as side
+  effects of a feature or an assessment.
 - Large features are split into sub-issues that merge independently.
 
 ### V. Separation of Duties
@@ -98,6 +116,9 @@ stack. Until a project amends this section, each `plan.md` must:
 
 The end-to-end cycle is documented in [`docs/process.md`](../../docs/process.md):
 
+0. Optional: assess an uncertain idea first (**Idea assessment** form,
+   `/speckit-agentic-assess`, see [`docs/assessment.md`](../../docs/assessment.md)).
+   An accepted `go` opens the feature request for step 1.
 1. Open an issue with the **Feature request (SDD)** form.
 2. Run `/speckit-specify` (issue-linked identity).
 3. Run the clarify loop until clean.
@@ -125,4 +146,4 @@ To amend it:
 Reviewers check every pull request for compliance. Any complexity that goes
 against Principle VII must be justified in `plan.md`.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-03
+**Version**: 1.1.0 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-03

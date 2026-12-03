@@ -1,5 +1,5 @@
 ---
-description: "Show the active feature, its gate ledger, open questions, and the next step"
+description: "Show the active feature or idea assessment, its gate ledger, open questions, and the next step"
 scripts:
   sh: scripts/bash/resolve-feature.sh --json
   ps: scripts/powershell/resolve-feature.ps1 -Json
@@ -21,11 +21,27 @@ that the script refreshes, do not modify files, commit, or push.
 
 ## Steps
 
+0. **Idea assessments.** If `ISSUE_NUMBER` is set and exactly one
+   `.specify/assessments/<NNN>-*/` directory exists for it (`NNN` zero-padded
+   to three digits), or no issue was named and the current branch changes
+   exactly one assessment directory (`git diff --name-only <default-branch>...HEAD`),
+   report that assessment instead of a feature: use it as `FEATURE_DIR` in
+   steps 2–4 and skip step 1. Its pull request is titled
+   `[#<N>] Assess: ...` and its body references `Refs #<N>`. Recommend the
+   next step by its phase: `running` →
+   `__SPECKIT_COMMAND_AGENTIC_ASSESS__ <issue>`; `clarify` or `approval` →
+   answer the open questions or accept the verdict (`accept`,
+   `override: <go|kill> <reason>`, or `park`); `review` → mark the pull
+   request ready, then review and merge. Then go to step 6, naming
+   `__SPECKIT_COMMAND_AGENTIC_ASSESS__ <issue>` as the way to continue.
 1. Run `{SCRIPT}` from the repository root and parse `FEATURE_DIR`,
    `FEATURE_ID`, `ISSUE`, and `BRANCH`.
    - If no feature is found, list the feature directories under `specs/` and
-     their phases (`gates.py phase --feature-dir <dir>`), then explain how to
-     start one: `__SPECKIT_COMMAND_AGENTIC_START__ <issue-number>`. Stop.
+     the assessment directories under `.specify/assessments/` with their
+     phases (`gates.py phase --feature-dir <dir>`), then explain how to
+     start one: `__SPECKIT_COMMAND_AGENTIC_START__ <issue-number>` for a
+     feature, or `__SPECKIT_COMMAND_AGENTIC_ASSESS__ <issue-number>` for an
+     idea. Stop.
 2. Print the ledger summary:
    `python3 .specify/extensions/agentic/scripts/python/gates.py status --feature-dir <FEATURE_DIR>`
    (use `python` if `python3` is unavailable).

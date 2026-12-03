@@ -2,6 +2,9 @@
 
 The end-to-end cycle. 🧑 marks the steps where a human decides. Everything
 else is done by agents or automation. Details are in [the process guide](../process.md).
+An uncertain idea can go through an optional
+[idea assessment](idea-assessment.md) first; a `go` verdict opens the issue
+at the top of this diagram.
 
 ```mermaid
 flowchart TD

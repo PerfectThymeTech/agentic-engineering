@@ -26,6 +26,13 @@ authoritative:
 2. **Feature pull requests** (the PR owns `specs/<NNN>-<slug>/`): that
    directory's `spec.md`, `plan.md`, `tasks.md`, `gates.md`, `data-model.md`,
    and `contracts/`.
+   **Assessment pull requests** (the PR owns
+   `.specify/assessments/<NNN>-<slug>/`): the idea issue and that directory's
+   artifacts, plus the assess decide rules in
+   `.github/skills/speckit-assess-decide/SKILL.md`. Apply fixes as artifact
+   refinements (keep source and confidence tags). A suggestion that would
+   change the verdict is always escalated, because verdicts are human
+   decisions.
    **Pull requests with the `sdd:exempt` label** (tooling, CI, or docs):
    `docs/process.md`, `.github/copilot-instructions.md`, and
    `.github/instructions/*.instructions.md`.

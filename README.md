@@ -35,6 +35,11 @@ Issue ─► specify ─► clarify loop 🧑 ─► plan/tasks ─► analyze l
 - **Built on official extension points.** A Spec Kit preset and extension
   customize the core commands without forking them. A sync workflow keeps
   Spec Kit up to date.
+- **Ideas earn a spec.** An optional [idea assessment](docs/assessment.md)
+  runs Spec Kit's `assess` pipeline on an *Idea assessment* issue. You accept
+  the evidence-based `go` or `kill` verdict with one comment. On merge, a
+  `go` opens a pre-filled feature request, and a `kill` closes the idea with
+  its reason on record.
 
 ## Quick start
 
@@ -50,6 +55,9 @@ Issue ─► specify ─► clarify loop 🧑 ─► plan/tasks ─► analyze l
    comments. Answer any escalated thread with `triage: apply` or
    `triage: reject <reason>`, then merge.
 
+Not sure an idea is worth building yet? Open an *Idea assessment* issue and
+add `assess:ready` first ([idea assessment](docs/assessment.md)).
+
 Read the full cycle in **[docs/process.md](docs/process.md)**.
 
 ## Documentation
@@ -57,6 +65,7 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
 | Document | Contents |
 | --- | --- |
 | [Process](docs/process.md) | The end-to-end development cycle: roles, stages, answer formats, labels, ledger, troubleshooting |
+| [Idea assessment](docs/assessment.md) | The optional step before a feature: assessing an idea to a human-accepted `go` or `kill` through issues and pull requests |
 | [Devices](docs/devices.md) | Tracking and continuing work from the web, GitHub Mobile, the Copilot app, IDEs, and the CLI |
 | [Setup](docs/setup.md) | What is configured, manual steps, reusing the template, upgrading Spec Kit, changing the harness |
 | [Research](docs/research.md) | Platform research, best-practice opinions, design decisions, suggested tools |
@@ -68,15 +77,19 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
 ```text
 .github/
   agents/                sdd-developer (implements), spec-reviewer (reviews),
-                         review-triager (applies/rejects/escalates comments)
+                         review-triager (applies/rejects/escalates comments),
+                         idea-assessor (assesses ideas)
   skills/speckit-*/      Spec Kit skills (generated; don't edit)
   hooks/speckit.json     Session-start context hook (generated)
   instructions/          Path-specific Copilot instructions
-  ISSUE_TEMPLATE/        Feature request (SDD) and bug forms
-  workflows/             SDD gates, CI, Copilot setup steps, Spec Kit sync
+  ISSUE_TEMPLATE/        Feature request (SDD), idea assessment, and bug forms
+  workflows/             SDD gates, CI, Copilot setup steps, Spec Kit sync,
+                         assessment outcome
   copilot-instructions.md
 .specify/                Spec Kit project: constitution, templates, scripts,
                          installed extensions and preset (generated)
+  assessments/<NNN>-<slug>/  One directory per idea assessment: intake,
+                         research, problem, concept, decision, gates.md
 specs/<NNN>-<slug>/      One directory per feature: spec, plan, tasks,
                          gates.md (ledger), questions.md
 tooling/
