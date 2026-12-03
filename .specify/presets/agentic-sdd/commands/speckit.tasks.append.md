@@ -16,4 +16,4 @@ After `tasks.md` is written successfully:
 4. For large features that several people or agents will build in parallel,
    suggest `/speckit-github-taskstoissues` to turn independent `[P]` task
    groups into sub-issues. Each sub-issue then gets its own branch and pull
-   request against the feature branch.
+   request against the default branch and merges independently.

@@ -60,12 +60,17 @@ the core text, these rules take precedence:
    (a session bullet under `## Clarifications`, then update the affected
    sections, saving after each answer). Questions without a valid answer stay
    open and are asked first in the next round. When every question is
-   answered, set `status: answered` in `questions.md`, then go to step 3.
+   answered, set `status: answered` in `questions.md`, run core step 9 to
+   re-validate the requirements checklist against the updated spec, then go to
+   step 3.
 
 2. **Run one round** (core steps 1-9):
    - **Live**: follow the core procedure as written.
    - **Async**: complete core steps 1-4 to build the prioritized queue (up to
-     five questions). Then, instead of the sequential questioning loop, write
+     five questions). If the queue is empty, run core step 9 to re-validate
+     the requirements checklist and go directly to step 4 without posting
+     questions or setting `awaiting=human`. Otherwise, instead of the
+     sequential questioning loop, write
      **all** queued questions to `<FEATURE_DIR>/questions.md` using
      `.specify/extensions/agentic/templates/questions-template.md`. Use
      `gate: clarify`, `round: <clarify_rounds + 1>`, and `status: open`, and
@@ -86,6 +91,9 @@ the core text, these rules take precedence:
    `<FEATURE_DIR>/checklists/requirements.md`.
    - If anything remains, start the next round (go to step 2). In live mode,
      announce `Clarify round <n+1>` and continue.
+     If the queue is empty but a marker or unchecked ambiguity item remains,
+     formulate a question about that item rather than looping on an empty
+     queue; it still needs a human answer.
    - If nothing remains (all categories are Clear, or Outstanding items were
      explicitly deferred as low impact), close the gate.
 

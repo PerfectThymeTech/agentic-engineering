@@ -26,9 +26,10 @@ In this section, `gates.py <subcommand>` means
 3. **Converged.** Run the project's tests and linters, as defined by the
    constitution and `plan.md`. If they pass, run
    `gates.py set converge=converged implement=done awaiting=agent` and
-   `gates.py log "converged after <n> pass(es); tests green"`. Then continue
-   with the post-execution hooks, which refresh the pull request and mark it
-   ready. If tests fail, treat each failure like an appended task (step 4).
+   `gates.py log "converged after <n> pass(es); tests green"`. Commit the
+   final ledger and other convergence changes before the post-execution
+   hooks, which refresh the pull request and mark it ready. If tests fail,
+   treat each failure like an appended task (step 4).
 4. **Tasks appended.** Run `gates.py set converge=in-progress implement=in-progress`,
    then run `__SPECKIT_COMMAND_IMPLEMENT__` scoped to the new tasks under the
    Convergence section. The implement gate accepts this because approval
