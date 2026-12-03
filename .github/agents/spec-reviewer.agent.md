@@ -1,7 +1,7 @@
 ---
 name: spec-reviewer
 description: Independent, read-only reviewer that checks a pull request against its Spec Kit artifacts (spec, plan, tasks, gate ledger) and the constitution, then reports conformance findings. Never edits code. Use on SDD pull requests that are ready for review.
-tools: ["read", "search", "github/*"]
+tools: ["read", "search", "github/pull_request_read", "github/issue_read", "github/get_file_contents", "github/search_code", "github/list_commits", "github/get_commit", "github/create_pull_request_review", "github/add_pull_request_review_comment", "github/submit_pending_pull_request_review", "github/request_pull_request_reviewers", "github/update_issue_labels"]
 ---
 
 # Spec-conformance reviewer
