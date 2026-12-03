@@ -7,7 +7,6 @@ on:
   push:
     branches:
       - main
-      - marvinbuss-agentic-sdd-baseline
 
 permissions:
   contents: read
