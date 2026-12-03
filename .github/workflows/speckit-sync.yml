@@ -70,15 +70,20 @@ jobs:
       - name: Initialize or upgrade Spec Kit
         run: |
           set -euo pipefail
-          if [ -f .specify/init-options.json ]; then
-            specify integration upgrade copilot --force
-            specify extension update git
-            specify extension update github
-          else
+          if [ ! -f .specify/init-options.json ]; then
             specify init --here --integration copilot --script sh --force --ignore-agent-tools
-            specify extension add git
-            specify extension add github
+          else
+            specify integration upgrade copilot --force
           fi
+          # Bundled extensions: git (branches and commits), github (tasks to
+          # issues), assess (idea assessment).
+          for ext in git github assess; do
+            if [ -d ".specify/extensions/$ext" ]; then
+              specify extension update "$ext"
+            else
+              specify extension add "$ext"
+            fi
+          done
 
       - name: Install repository components
         run: |
@@ -118,7 +123,9 @@ jobs:
           expect speckit-plan "Agentic SDD: ledger update"
           expect speckit-tasks "Agentic SDD: ledger update"
           expect speckit-git-feature "issue-linked numbering"
-          for s in speckit-agentic-start speckit-agentic-status speckit-agentic-pr speckit-agentic-context speckit-github-taskstoissues; do
+          for s in speckit-agentic-start speckit-agentic-status speckit-agentic-pr speckit-agentic-context speckit-agentic-assess \
+                   speckit-github-taskstoissues speckit-assess-intake speckit-assess-research speckit-assess-define \
+                   speckit-assess-shape speckit-assess-decide; do
             test -f "$skills/$s/SKILL.md" || { echo "::error::missing skill $s"; exit 1; }
           done
           if grep -rl -e '__SPECKIT_COMMAND_' -e '{CORE_TEMPLATE}' "$skills"; then
@@ -142,6 +149,13 @@ jobs:
           ISSUE_NUMBER=999 SPECIFY_FEATURE_NO_PERSIST=1 bash "$r" --json | grep -q '"FEATURE_DIR":"specs/999-smoke-test"'
           bash "$r" --hook
           rm -rf "$dir" .specify/feature.json
+          adir=.specify/assessments/999-smoke-test
+          python3 "$g" init --feature-dir "$adir" --kind assess
+          python3 "$g" phase --feature-dir "$adir" | grep -q '"label": "assess:running"'
+          python3 "$g" check --feature-dir "$adir"
+          if python3 "$g" check --feature-dir "$adir" --require merge; then echo "::error::assessment merge check should fail"; exit 1; fi
+          rm -rf "$adir"
+          rmdir --ignore-fail-on-non-empty .specify/assessments 2>/dev/null || true
 
       - name: Drop metadata-only changes
         run: |

@@ -1,11 +1,13 @@
 # Deterministic process enforcement for pull requests:
 # - Behavior changes need a feature spec (or the sdd:exempt label).
-# - A pull request owns exactly one feature directory.
-# - Ready pull requests need every gate in specs/<feature>/gates.md passed,
-#   every review thread resolved, and no review triage in progress.
-# It also mirrors the feature's phase onto the pull request and its issue as
-# sdd:<phase> labels, and sets sdd:needs-input while a human must answer
-# (open SDD questions or escalated review threads).
+# - A pull request owns exactly one feature directory, or exactly one idea
+#   assessment directory (evidence only).
+# - Ready pull requests need every gate in the ledger (specs/<feature>/gates.md
+#   or .specify/assessments/<NNN>-<slug>/gates.md) passed, every review thread
+#   resolved, and no review triage in progress.
+# It also mirrors the phase onto the pull request and its issue as sdd:<phase>
+# or assess:<phase> labels, and sets sdd:needs-input while a human must answer
+# (open questions or escalated review threads).
 name: SDD gates
 
 on:
@@ -83,14 +85,14 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           ISSUE: ${{ steps.eval.outputs.issue }}
           LABEL: ${{ steps.eval.outputs.label }}
+          PHASE_LABELS: ${{ steps.eval.outputs.phase_labels }}
           NEEDS_INPUT: ${{ steps.eval.outputs.needs_input }}
         run: |
           set -euo pipefail
-          phases="sdd:specify sdd:clarify sdd:plan sdd:analyze sdd:approval sdd:implement sdd:review"
           sync() {
             local kind="$1" number="$2" args=()
             if [ -n "$LABEL" ]; then
-              for p in $phases; do
+              for p in $PHASE_LABELS; do
                 [ "$p" = "$LABEL" ] || args+=(--remove-label "$p")
               done
               args+=(--add-label "$LABEL")
