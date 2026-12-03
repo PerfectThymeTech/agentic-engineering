@@ -1,7 +1,7 @@
 ---
 name: speckit-agentic-status
-description: Show the active feature, its gate ledger, open questions, and the next
-  step
+description: Show the active feature or idea assessment, its gate ledger, open questions,
+  and the next step
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: marvinbuss/agentic-engineering
@@ -27,11 +27,27 @@ that the script refreshes, do not modify files, commit, or push.
 
 ## Steps
 
+0. **Idea assessments.** If `ISSUE_NUMBER` is set and exactly one
+   `.specify/assessments/<NNN>-*/` directory exists for it (`NNN` zero-padded
+   to three digits), or no issue was named and the current branch changes
+   exactly one assessment directory (`git diff --name-only <default-branch>...HEAD`),
+   report that assessment instead of a feature: use it as `FEATURE_DIR` in
+   steps 2–4 and skip step 1. Its pull request is titled
+   `[#<N>] Assess: ...` and its body references `Refs #<N>`. Recommend the
+   next step by its phase: `running` →
+   `/speckit-agentic-assess <issue>`; `clarify` or `approval` →
+   answer the open questions or accept the verdict (`accept`,
+   `override: <go|kill> <reason>`, or `park`); `review` → mark the pull
+   request ready, then review and merge. Then go to step 6, naming
+   `/speckit-agentic-assess <issue>` as the way to continue.
 1. Run `.specify/extensions/agentic/scripts/bash/resolve-feature.sh --json` from the repository root and parse `FEATURE_DIR`,
    `FEATURE_ID`, `ISSUE`, and `BRANCH`.
    - If no feature is found, list the feature directories under `specs/` and
-     their phases (`gates.py phase --feature-dir <dir>`), then explain how to
-     start one: `/speckit-agentic-start <issue-number>`. Stop.
+     the assessment directories under `.specify/assessments/` with their
+     phases (`gates.py phase --feature-dir <dir>`), then explain how to
+     start one: `/speckit-agentic-start <issue-number>` for a
+     feature, or `/speckit-agentic-assess <issue-number>` for an
+     idea. Stop.
 2. Print the ledger summary:
    `python3 .specify/extensions/agentic/scripts/python/gates.py status --feature-dir <FEATURE_DIR>`
    (use `python` if `python3` is unavailable).
