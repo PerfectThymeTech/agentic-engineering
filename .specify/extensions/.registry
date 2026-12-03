@@ -29,10 +29,26 @@
       ],
       "installed_at": "2026-12-03T16:22:51.517922+00:00"
     },
-    "agentic": {
-      "version": "1.0.0",
+    "assess": {
+      "version": "1.0.2",
       "source": "local",
-      "manifest_hash": "sha256:bb2c404179b31e06d563c8ab6ffc58794229a9d2ebb53f87c1b1dafa4ea2a602",
+      "manifest_hash": "sha256:c446e95c0cfc9482eb794fa90d428c5da3257162515db2cebd9ae3ec534d1919",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {},
+      "registered_skills": [
+        "speckit-assess-intake",
+        "speckit-assess-research",
+        "speckit-assess-define",
+        "speckit-assess-shape",
+        "speckit-assess-decide"
+      ],
+      "installed_at": "2026-12-03T20:46:23.262811+00:00"
+    },
+    "agentic": {
+      "version": "1.1.0",
+      "source": "local",
+      "manifest_hash": "sha256:a57f998f7a84d083d6a425af4fe979dc64ebfdf716cd5ff35f4d76eabda4aa1f",
       "enabled": true,
       "priority": 10,
       "registered_commands": {},
@@ -40,9 +56,10 @@
         "speckit-agentic-start",
         "speckit-agentic-status",
         "speckit-agentic-pr",
-        "speckit-agentic-context"
+        "speckit-agentic-context",
+        "speckit-agentic-assess"
       ],
-      "installed_at": "2026-12-03T18:26:07.976730+00:00"
+      "installed_at": "2026-12-03T20:46:23.687543+00:00"
     }
   }
 }

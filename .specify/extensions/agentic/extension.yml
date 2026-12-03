@@ -3,8 +3,8 @@ schema_version: "1.0"
 extension:
   id: agentic
   name: "Agentic SDD harness"
-  version: "1.0.0"
-  description: "GitHub-native harness for Spec Kit: issue-linked features, gate ledger, PR sync, and resume-from-any-device context"
+  version: "1.1.0"
+  description: "GitHub-native harness for Spec Kit: issue-linked features and idea assessments, gate ledger, PR sync, and resume-from-any-device context"
   author: "marvinbuss/agentic-engineering"
   repository: "https://github.com/marvinbuss/agentic-engineering"
   license: "MIT"
@@ -33,11 +33,17 @@ provides:
     - name: speckit.agentic.context
       file: commands/speckit.agentic.context.md
       description: "Resolve the active feature and print a one-line context summary (session start)"
+    - name: speckit.agentic.assess
+      file: commands/speckit.agentic.assess.md
+      description: "Assess an idea issue end to end with the assess extension and drive it to a human-approved verdict"
 
   templates:
     - name: gates-template
       file: templates/gates-template.md
       description: "Gate ledger for human-gated loops (specs/<feature>/gates.md)"
+    - name: assess-gates-template
+      file: templates/assess-gates-template.md
+      description: "Assessment ledger (.specify/assessments/<NNN>-<slug>/gates.md)"
     - name: questions-template
       file: templates/questions-template.md
       description: "Open questions for asynchronous (PR comment) answering (specs/<feature>/questions.md)"

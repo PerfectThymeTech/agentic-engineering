@@ -5,7 +5,7 @@ compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: marvinbuss/agentic-engineering
   source: extension:agentic
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Agentic Pr Skill
