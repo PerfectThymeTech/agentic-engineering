@@ -1,0 +1,1 @@
+../../../.specify/extensions/agentic/.specify-dev/extension-skills/speckit-agentic-context/SKILL.md
