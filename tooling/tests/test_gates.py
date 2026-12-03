@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 GATES_PATH = ROOT / "tooling/speckit/extensions/agentic/scripts/python/gates.py"
 SDD_GATES_PATH = ROOT / "tooling/ci/sdd_gates.py"
+PINS_PATH = ROOT / "tooling/ci/check_action_pins.py"
 
 
 def load(name, path):
@@ -23,6 +24,7 @@ def load(name, path):
 
 gates = load("gates", GATES_PATH)
 sdd_gates = load("sdd_gates", SDD_GATES_PATH)
+pins = load("check_action_pins", PINS_PATH)
 
 PASSED = [
     "clarify=passed", "plan=done", "tasks=done", "analyze=passed",
@@ -136,6 +138,26 @@ class SddGatesTest(unittest.TestCase):
                                            existed_before=lambda d: True)["ok"])
         self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(),
                                            existed_before=lambda d: False)["ok"])
+
+
+class ActionPinsTest(unittest.TestCase):
+    SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+
+    def refs(self, text):
+        return [ref for _, ref, _ in pins.problems_in(text)]
+
+    def test_tags_and_branches_are_rejected(self):
+        text = "steps:\n  - uses: actions/checkout@v7\n  - uses: owner/repo/sub@main\n"
+        self.assertEqual(self.refs(text), ["actions/checkout@v7", "owner/repo/sub@main"])
+
+    def test_sha_needs_a_version_comment(self):
+        self.assertEqual(self.refs(f"- uses: actions/checkout@{self.SHA}\n"), [f"actions/checkout@{self.SHA}"])
+        self.assertEqual(self.refs(f"- uses: actions/checkout@{self.SHA} # v7.0.1\n"), [])
+
+    def test_local_actions_and_docker_digests_are_allowed(self):
+        digest = "a" * 64
+        text = f"- uses: ./.github/actions/x\n- uses: docker://alpine@sha256:{digest}\n- uses: docker://alpine:3\n"
+        self.assertEqual(self.refs(text), ["docker://alpine:3"])
 
 
 if __name__ == "__main__":

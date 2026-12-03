@@ -19,11 +19,12 @@ idempotent.
 | Automations | **SDD intake** (on), **SDD spec-conformance review** (on), **SDD daily dashboard** (off) ([definitions](../tooling/repo/automations/)) | `tooling/repo/sync-automations.sh` |
 | Spec Kit | 1.4.7 with the Copilot integration (skills), the `git` and `github` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only) | `.github/agents/` |
-| Instructions | `.github/copilot-instructions.md`, `.github/instructions/specs.instructions.md`, `REVIEW.md` | Files |
+| Instructions | `.github/copilot-instructions.md`, `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions | File |
 | Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Project checks` | `.github/workflows/` |
-| Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt` | `.github/dependabot.yml` |
+| Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`. Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments | `.github/dependabot.yml` |
+| Pinned actions | Every `uses:` points to a full commit SHA. `Harness checks` runs `tooling/ci/check_action_pins.py` and rejects tags or branches; actionlint runs at a pinned commit | `.github/workflows/`, `.github/instructions/workflows.instructions.md` |
 
 ### Not applied: default-branch ruleset
 
@@ -120,6 +121,7 @@ These settings have no API (or only a read API), so set them in the web UI:
 | Agentic commands, ledger, or feature resolver | `tooling/speckit/extensions/agentic/` | Same as above. `python3 -m unittest discover -s tooling/tests` runs the tests. |
 | Commit and branch behavior | `tooling/speckit/config/git-config.yml` | Same as above |
 | Merge gating rules | `tooling/ci/sdd_gates.py` | The CI unit tests cover it |
+| A workflow or action version | `.github/workflows/*.yml`: pin to the release's commit SHA (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`) and add a `# vX.Y.Z` comment | `Harness checks` rejects tags; Dependabot keeps pins current |
 | Agent personas | `.github/agents/*.agent.md` | Take effect after merge to the default branch |
 | Automations | `tooling/repo/automations/*.json` | `tooling/repo/sync-automations.sh` |
 

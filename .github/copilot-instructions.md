@@ -56,5 +56,8 @@ non-negotiable.
   `/speckit-agentic-pr`.
 - In a Copilot cloud agent session, stay on your `copilot/*` branch: never
   create or switch branches.
+- GitHub Actions: pin every `uses:` to a full commit SHA with a
+  `# vX.Y.Z` comment (see `.github/instructions/workflows.instructions.md`).
+  CI rejects tags and branches.
 - Helper scripts use Bash and Python 3 (standard library only). Run them from
   the repository root.

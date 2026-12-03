@@ -24,4 +24,4 @@ flowchart LR
 | Copilot code review | Bugs, security, code quality; uses `REVIEW.md` and repository instructions | Ruleset (when available), or requested by the spec-conformance Automation or by hand |
 | Spec-conformance Automation | Requirement and test coverage, scope, tasks, plan, gate ledger, constitution | PR ready for review, or the `sdd:re-review` label |
 | `SDD gates` check | Ledger complete, all tasks checked, no open questions, one feature per PR | Every PR update |
-| `CI` checks | Harness unit tests, ShellCheck, actionlint, and your project's build and tests | Every PR update |
+| `CI` checks | Harness unit tests, ShellCheck, the action-pin check, actionlint, and your project's build and tests | Every PR update |

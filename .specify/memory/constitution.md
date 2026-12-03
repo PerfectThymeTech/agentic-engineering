@@ -70,8 +70,9 @@ reason.
 
 Never commit secrets. Use Agents secrets and variables for agent sessions
 and Actions secrets for workflows. Use least-privilege tokens and
-permissions. Dependencies and Actions are pinned to released versions and
-updated through reviewed pull requests. Code that handles untrusted input
+permissions. Dependencies are pinned to released versions, and GitHub Actions
+are pinned to full commit SHAs. Both are updated only through reviewed pull
+requests, such as the ones Dependabot opens. Code that handles untrusted input
 gets tests for invalid and hostile input.
 
 ### VII. Simplicity and Traceability
