@@ -88,6 +88,49 @@ inline; check them for changes before you rely on details.
   ([mobile](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-on-mobile),
   [CLI remote](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/steer-remotely)).
 
+### Interactive sign-in from a phone
+
+Researched for [sign in from your phone](phone-sign-in.md).
+
+- **Cloud sessions have no screen.** Both cloud environments run Playwright
+  headless, so a human can't complete a login or MFA in the agent's browser.
+- **CLI remote control** lets you steer an interactive CLI session from
+  GitHub.com or GitHub Mobile while the host stays online. It needs the *Store
+  local sessions in the Cloud* policy set to **View and control** for
+  organization or enterprise seats, isn't available with `--prompt`, and is
+  re-enabled automatically when you resume a session. The `remoteSessions`
+  setting turns it on for new sessions, but `copilot config` can't change it,
+  so the setup edits `settings.json`. Slash commands don't work remotely
+  ([about remote control](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-remote-control),
+  [config reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference)).
+- **Codespaces** can be created and started from a phone browser. Private
+  forwarded ports are served at `https://<codespace>-<port>.app.github.dev`
+  after GitHub sign-in. The idle timeout is at most 240 minutes and is reset
+  by typing and terminal output; a codespace lives at most 12 hours
+  ([ports](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace),
+  [timeout](https://docs.github.com/en/codespaces/setting-your-user-preferences/setting-your-timeout-period-for-github-codespaces)).
+  In a codespace, a stored `/login` takes precedence over the codespace's
+  `GITHUB_TOKEN` ([CLI authentication](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)).
+- **`desktop-lite`** adds a Fluxbox desktop with noVNC on port 6080
+  ([feature](https://github.com/devcontainers/features/tree/main/src/desktop-lite)).
+  Two behaviors found while testing version 1.2.10: the VNC server asks for a
+  password only if `VNC_PASSWORD` is set in the container's runtime
+  environment (otherwise it starts with `-SecurityTypes None`, no password
+  at all), and `tigervncserver` copies the password file at startup, but the
+  running server rereads that copy on every connection. The setup sets
+  `containerEnv.VNC_PASSWORD` and replaces both files at every start.
+- **Playwright MCP** runs headed by default with a persistent profile
+  (`--user-data-dir`), and supports `--isolated`, `--storage-state`,
+  `--secrets`, and `--headless`. It isn't a security boundary
+  ([README](https://github.com/microsoft/playwright-mcp)). Chromium offers to
+  save passwords in that profile unless a managed policy turns the password
+  manager off; Chrome for Testing reads `/etc/opt/chrome_for_testing/policies`.
+- **Custom environments.** The `ghcr.io/github/copilot-host/copilotd`
+  feature registers a codespace as an environment for clients that support
+  custom environments, and wakes it on connect
+  ([custom environment](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/customize-cloud-agent/create-a-custom-environment)).
+  Whether GitHub Mobile lists them isn't documented.
+
 ## Opinions: best practices
 
 1. **The issue is the input, the spec is the contract, the pull request is the
@@ -146,6 +189,10 @@ inline; check them for changes before you rely on details.
 - **Live interviews from a phone.** The Copilot CLI with `/remote on` (on a
   laptop or in a Codespace) runs the clarify loop live while you answer on
   GitHub Mobile.
+- **Sign-in from a phone.** A codespace with a password-protected virtual
+  desktop, a headed Playwright browser, and CLI remote control lets you sign
+  in (MFA included) from your phone's browser while Copilot waits. The
+  `browser-sign-in` skill keeps credentials out of the agent's hands.
 - **Upgrade bot.** **Spec Kit sync** works like Dependabot for Spec Kit: it
   regenerates the skills, checks the composition, and opens a PR.
 
@@ -155,7 +202,7 @@ inline; check them for changes before you rely on details.
 | --- | --- | --- |
 | GitHub Projects | A board grouped by the `sdd:*` phase labels, for a portfolio view on any device | More than a handful of features in flight |
 | GitHub Agentic Workflows (`gh aw`) | Reviewer or triage as versioned Markdown with safe outputs, instead of Automations | Public repositories (no Automations), or when you need everything in Git |
-| Codespaces | A cloud dev environment for live CLI sessions with `/remote on` | You want live interviews without keeping a laptop awake |
+| Codespaces | A cloud dev environment for live CLI sessions with `/remote on`, and for signing in to web apps from a phone. Configured in `.devcontainer/` ([guide](phone-sign-in.md)) | You want live interviews or interactive sign-in without keeping a laptop awake |
 | Copilot Memory and Spaces | Repository facts and product context for every session | Domain knowledge that doesn't belong in the constitution |
 | Playwright MCP (on by default in the cloud agent) | Lets the agent verify UI acceptance scenarios | Web UI features |
 | Rulesets, merge queue, Copilot approvals | Enforce the checks, serialize merges of parallel features, and require an independent agent's approval | GitHub Pro or Team, or a public repository |
@@ -172,3 +219,8 @@ inline; check them for changes before you rely on details.
 - **Automations can't be bound to a custom agent through the public API.**
   The reviewer Automation reads the `spec-reviewer` agent file, and the intake
   Automation is configured to allow `sdd-developer`.
+- **Codespace creation wasn't tested end to end.** The phone sign-in setup was
+  built and tested in a local dev container (desktop password, headed
+  Chromium, Playwright MCP, a simulated sign-in through noVNC, the tmux
+  session). Remote control, Codespaces port forwarding, and the sign-in on a
+  real phone need a manual check; see the guide's troubleshooting table.

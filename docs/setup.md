@@ -21,9 +21,11 @@ idempotent.
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments) | `.github/agents/` |
 | Instructions | `.github/copilot-instructions.md`, `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions | File |
+| Codespace | Dev container with a virtual desktop (noVNC on port 6080, password protected), the Copilot CLI, and a pinned Playwright MCP server. `tooling/codespace/copilot-remote.sh` keeps a remote-controlled CLI session running in tmux ([guide](phone-sign-in.md)) | `.devcontainer/`, `tooling/codespace/` |
+| Sign-in handoff | The `browser-sign-in` skill and a rule in `.github/copilot-instructions.md`: agents never handle credentials and hand sign-ins to you | Files |
 | Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Project checks` | `.github/workflows/` |
-| Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`. Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments | `.github/dependabot.yml` |
+| Dependencies | Weekly grouped updates, labeled `sdd:exempt`: GitHub Actions (Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments), the dev container features and base image, and the pinned Playwright MCP server | `.github/dependabot.yml` |
 | Pinned actions | Every `uses:` points to a full commit SHA. `Harness checks` runs `tooling/ci/check_action_pins.py` and rejects tags or branches; actionlint runs at a pinned commit | `.github/workflows/`, `.github/instructions/workflows.instructions.md` |
 
 ### Not applied: default-branch ruleset
@@ -86,6 +88,11 @@ These settings have no API (or only a read API), so set them in the web UI:
    dashboard*.
 7. **On your phone.** In GitHub Mobile, turn on notifications for Copilot
    sessions, and save the issue filter `is:open label:sdd:needs-input`.
+8. **Optional: sign in to web apps from your phone.** Each person who wants it
+   sets a `DESKTOP_VNC_PASSWORD` Codespaces secret and a 240-minute idle
+   timeout. If Copilot seats come from an organization, an owner sets the
+   *Store local sessions in the Cloud* policy to **View and control**. See
+   [the guide](phone-sign-in.md#one-time-setup).
 
 ## Use this baseline in a new repository
 
@@ -108,8 +115,8 @@ These settings have no API (or only a read API), so set them in the web UI:
 5. When `/speckit-plan` picks a stack for the first feature, put its build and
    test commands in the `Project checks` job (`.github/workflows/ci.yml`) and
    any tools the agent needs in `copilot-setup-steps.yml`.
-6. Update the hard-coded repository URLs in `.github/ISSUE_TEMPLATE/config.yml`
-   and the manifests under `tooling/speckit/`.
+6. Update the hard-coded repository URLs in `.github/ISSUE_TEMPLATE/config.yml`,
+   `.devcontainer/devcontainer.json`, and the manifests under `tooling/speckit/`.
 
 ## Upgrade Spec Kit
 
@@ -133,6 +140,7 @@ These settings have no API (or only a read API), so set them in the web UI:
 | Merge gating rules | `tooling/ci/sdd_gates.py` | The CI unit tests cover it |
 | A workflow or action version | `.github/workflows/*.yml`: pin to the release's commit SHA (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`) and add a `# vX.Y.Z` comment | `Harness checks` rejects tags; Dependabot keeps pins current |
 | Agent personas | `.github/agents/*.agent.md` | Take effect after merge to the default branch |
+| The codespace, its desktop, or Playwright MCP | `.devcontainer/`, `tooling/codespace/` (pin features to exact versions; regenerate `package-lock.json` with `npm install --package-lock-only`) | Rebuild the codespace. `Harness checks` runs ShellCheck on the scripts |
 | Automations | `tooling/repo/automations/*.json` | `tooling/repo/sync-automations.sh` |
 
 Don't edit `.specify/` or `.github/skills/speckit-*` by hand. The next sync

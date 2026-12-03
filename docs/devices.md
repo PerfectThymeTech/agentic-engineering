@@ -14,7 +14,9 @@ request:
 
 Any new session on any device runs `/speckit-agentic-start <issue>`, reads
 that state, and resumes exactly where the last session stopped. See the
-[diagram](diagrams/any-device.md).
+[diagram](diagrams/any-device.md). To sign in to web apps that Copilot tests,
+see [sign in from your phone](phone-sign-in.md) and its
+[diagram](diagrams/phone-sign-in.md).
 
 ## What each client can do
 
@@ -26,6 +28,7 @@ that state, and resumes exactly where the last session stopped. See the
 | Steer a running cloud session | ✅ prompt box | ✅ follow-up | ✅ | ✅ | `copilot --resume` / `/resume` |
 | Answer questions asynchronously (`@copilot Q1: B …`) | ✅ | ✅ | ✅ | ✅ | `gh pr comment` |
 | Answer questions live, one at a time | — | via CLI remote control | ✅ local session | ✅ agent mode | ✅ |
+| Sign in to a page Copilot is testing (MFA too) | ✅ codespace desktop | ✅ codespace desktop ([guide](phone-sign-in.md)) | ✅ local session | ✅ local browser | ✅ local or codespace |
 | Review, request changes, merge | ✅ | ✅ | ✅ (via GitHub) | ✅ | `gh pr merge` |
 | Get notified when you're needed | ✅ | ✅ push notifications | ✅ | — | — |
 
@@ -43,6 +46,10 @@ Copilot runs agent sessions in two kinds of GitHub-hosted environments:
 Both kinds can run the full SDD pipeline, and neither can pause mid-session to
 wait for your answer. That's why questions go to `questions.md` and the pull
 request, and you answer with a comment whenever it suits you.
+
+Neither has a screen either: Playwright runs headless, so nobody can sign in
+to a page that Copilot is testing. For pages behind a login, run the session
+in a codespace instead ([sign in from your phone](phone-sign-in.md)).
 
 ## Recipes
 
@@ -67,13 +74,24 @@ request, and you answer with a comment whenever it suits you.
 
 Some people prefer a live interview over batched questions:
 
-1. On a laptop or in a Codespace, start `copilot` in the repository and run
-   `/remote on`. Enable incoming connections in `/environments` first, and
-   use `/keep-alive` so the machine stays awake.
+1. Start a live CLI session that you can steer remotely:
+   - **In a codespace** (works from your phone): run
+     `tooling/codespace/copilot-remote.sh`. It keeps the session running in
+     tmux with remote control on. See [sign in from your phone](phone-sign-in.md).
+   - **On a laptop**: start `copilot` in the repository and run `/remote on`.
+     Enable incoming connections in `/environments` first, and use
+     `/keep-alive` so the machine stays awake.
 2. Run `/speckit-agentic-start 42`. The CLI session is live, so the agent asks
    one question at a time.
 3. Open the session on GitHub Mobile (or scan the QR code) and answer each
    question as it arrives.
+
+### Sign in to a web app from your phone
+
+When Copilot tests a page that needs a login, it stops and sends you a link to
+the codespace's browser desktop. Open it in your phone's browser, sign in
+(including MFA), and reply `continue`. Copilot never sees your password. Setup
+and caveats are in [sign in from your phone](phone-sign-in.md).
 
 ### Continue at your desk
 

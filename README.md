@@ -58,18 +58,21 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
 | --- | --- |
 | [Process](docs/process.md) | The end-to-end development cycle: roles, stages, answer formats, labels, ledger, troubleshooting |
 | [Devices](docs/devices.md) | Tracking and continuing work from the web, GitHub Mobile, the Copilot app, IDEs, and the CLI |
+| [Sign in from your phone](docs/phone-sign-in.md) | A codespace where you steer the Copilot CLI from GitHub Mobile and sign in (MFA included) to web apps that Copilot tests |
 | [Setup](docs/setup.md) | What is configured, manual steps, reusing the template, upgrading Spec Kit, changing the harness |
 | [Research](docs/research.md) | Platform research, best-practice opinions, design decisions, suggested tools |
-| [Diagrams](docs/diagrams/) | [Overview](docs/diagrams/overview.md) · [Human loops](docs/diagrams/human-loops.md) · [Review and merge](docs/diagrams/review-and-merge.md) · [Parallel work](docs/diagrams/parallel-work.md) · [Any device](docs/diagrams/any-device.md) |
+| [Diagrams](docs/diagrams/) | [Overview](docs/diagrams/overview.md) · [Human loops](docs/diagrams/human-loops.md) · [Review and merge](docs/diagrams/review-and-merge.md) · [Parallel work](docs/diagrams/parallel-work.md) · [Any device](docs/diagrams/any-device.md) · [Phone sign-in](docs/diagrams/phone-sign-in.md) |
 | [Constitution](.specify/memory/constitution.md) | Non-negotiable project principles that every plan and review checks |
 
 ## Repository layout
 
 ```text
+.devcontainer/           Codespace: virtual desktop, Copilot CLI, Playwright
 .github/
   agents/                sdd-developer (implements), spec-reviewer (reviews),
                          review-triager (applies/rejects/escalates comments)
   skills/speckit-*/      Spec Kit skills (generated; don't edit)
+  skills/browser-sign-in/ Hand web sign-ins to the human
   hooks/speckit.json     Session-start context hook (generated)
   instructions/          Path-specific Copilot instructions
   ISSUE_TEMPLATE/        Feature request (SDD) and bug forms
@@ -83,6 +86,7 @@ tooling/
   speckit/               Sources for the agentic-sdd preset, the agentic
                          extension, the git config, and the pinned VERSION
   ci/                    SDD gates logic
+  codespace/             Remote-controlled CLI session and sign-in desktop
   repo/                  Labels, ruleset, Automations, setup scripts
   tests/                 Harness unit tests
 docs/                    Process documentation and diagrams
@@ -98,3 +102,5 @@ REVIEW.md                Review guidelines for people and agents
 - For local work: [uv](https://docs.astral.sh/uv/), Python 3.11 or later,
   git, and bash or PowerShell. Install the Specify CLI with
   `uv tool install specify-cli==$(cat tooling/speckit/VERSION)`.
+- Optional: GitHub Codespaces, to steer the Copilot CLI from your phone and
+  sign in to web apps that Copilot tests ([guide](docs/phone-sign-in.md)).
