@@ -121,6 +121,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool) -> dict:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
     draft = os.environ.get("IS_DRAFT", "false").lower() == "true"
     exempt = os.environ.get("EXEMPT", "false").lower() == "true"
