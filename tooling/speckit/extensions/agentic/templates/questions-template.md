@@ -20,6 +20,10 @@ your own words in five words or fewer for short-answer questions. Write
 `accept Qn: <reason>` to accept a LOW or MEDIUM analyze finding as a known risk.
 
 <!--
+`status` is `open` while waiting for answers, `answered` once every
+question is integrated, or `superseded` when a spec rewrite or plan change
+made the questions obsolete. Only `open` blocks the merge check.
+
 Repeat this block for each question (max 5 for clarify, max 10 for analyze):
 
 ## Q1: [Topic]
