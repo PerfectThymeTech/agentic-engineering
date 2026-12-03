@@ -2,58 +2,53 @@
 
 - **Slug**: 005-weekly-stalled-digest
 - **Decided**: 2026-12-03
-- **Verdict**: needs-clarification
+- **Verdict**: kill
 - **Artifacts reviewed**: intake.md, research.md, problem.md, concept.md
 
 ## Scorecard
 
 | Criterion | Rating | Justification |
 | --- | --- | --- |
-| Problem validity | unknown | The audience and desired outcome are stated, but the harness issue supplies no observed missed gate (research.md, Users & Demand). |
-| Evidence strength | weak | Dashboard overlap is verified; incremental demand and Mobile discoverability are not (research.md, Prior Art and Evidence Against the Idea). |
-| Value vs. inaction | unknown | Existing filters/dashboard may suffice; neither their effectiveness nor the cost of missed actions is measured (problem.md, Cost of Inaction). |
-| Feasibility / appetite | unknown | No new service is proposed, but accurate wait age and comment behavior have not been validated within less than one day (concept.md, Options B/C). |
+| Problem validity | weak | The requester confirms this is only a harness test, not an established unmet need (research.md, Human Clarifications, Q1: A). |
+| Evidence strength | adequate | Direct human answers establish the narrow no-build decision; they do not validate demand or measured outcomes (research.md, S6). |
+| Value vs. inaction | weak | The requester confirms weekly saved-filter inspection is sufficient, so added reporting has no established incremental value here (problem.md, Cost of Inaction). |
+| Feasibility / appetite | unknown | B/C remain technically unvalidated within the appetite; Option A requires no build, so this unknown does not prevent a kill recommendation (concept.md). |
 | Strategic fit | adequate | Human-owned gates and any-device operation align with the constitution and process; this does not prove demand (problem.md, Goals and Non-Goals). |
-| Risk posture | weak | Duplicate noise, ambiguous age, and unverified delivery/value are identified but not yet mitigated (concept.md, Rabbit holes and Assumptions to Validate). |
+| Risk posture | adequate | Choosing no new reporting avoids added noise and delivery risks; age semantics are clarified, without claiming technical validation (concept.md, Clarified Assumptions & Remaining Limits). |
 
 ## Verdict & Rationale
 
-**Needs clarification**, not authorization to build. Weak evidence and no
-recommended concept preclude `go`. A `kill` is also premature: the existing
-dashboard overlaps substantially, but differs in cadence, reporting surface,
-and staleness definition, and no human has confirmed those differences are
-unnecessary. The unknown validity, value, and appetite scores require answers,
-not optimistic assumptions. [source: research.md; problem.md; concept.md]
+**Kill: not worth building for this request.** The requester confirms the idea
+exists only to exercise the assessment pipeline and weekly saved-filter
+inspection is sufficient. Option A meets that stated need without building
+a digest or enabling daily reporting. This supersedes the initial
+`needs-clarification` recommendation; it is not a claim that weekly digests
+have no value in other circumstances. Technical appetite remains unknown
+for rejected build options, but cannot justify work without an unmet need.
+[source: @marvinbuss in PR #6, comment 7392591304; confidence: high for
+stated purpose and preference]
 
-## If needs-clarification
+## Clarification Round 1 — Answered
 
-These are the three blockers, asked as Q1–Q3 in questions.md:
+@marvinbuss answered Q1: A, Q2: A, Q3: A on 2026-12-03:
 
-1. **Demand and outcome**: [NEEDS CLARIFICATION: What real missed decision or
-   explicit unmet weekly-check need justifies work beyond this harness test,
-   and what pilot outcome would count as success?]
-   **Revisit stage**: research and define.
-2. **Necessary surface**: [NEEDS CLARIFICATION: Would weekly inspection of the
-   saved filter or existing daily dashboard suffice, or is a weekly comment
-   necessary, and why?]
-   **Revisit stage**: shape.
-3. **Wait-age meaning**: [NEEDS CLARIFICATION: Is eligibility continuous time
-   over 72 hours since latest entry into needs-input, unaffected by unrelated
-   activity, or another rule?]
-   **Revisit stage**: define and shape.
+1. Harness only; no real unmet need established.
+2. Weekly saved-filter inspection is sufficient; no new reporting.
+3. Age is over 72 continuous hours since latest needs-input entry; unrelated
+   activity does not reset it, while leaving/re-entering restarts it.
 
-“Revisit” means refine the existing artifacts after the human answers, then
-revise this scorecard and verdict; do not rerun completed stages.
-[source: docs/assessment.md, Answer questions]
+[source: @marvinbuss in PR #6,
+https://github.com/marvinbuss/agentic-engineering/pull/6#issuecomment-7392591304;
+confidence: high] Existing artifacts were refined; completed stages were
+not rerun. The answered round is preserved in questions.md.
 
 ## Human Gate & Handoff
 
-- No human answers or verdict acceptance have been received. Approval remains
-  pending; do not mark the PR ready or implement a digest.
-- After clarifications, present any resulting `go` or `kill` for explicit
-  human acceptance. The human may instead reply `park` now to accept
-  `needs-clarification` as final.
-- No SDD handoff exists for this verdict. After accepted verdict and merge,
-  `go` opens a separate triageable feature issue; `kill` or parked closes the
-  idea as not planned. No outcome is applied before acceptance and merge.
+- The clarification answers are not acceptance of this newly proposed `kill`.
+  Approval remains pending; do not mark the PR ready or implement a digest.
+- Round 2 asks explicitly whether the human accepts `kill`; they may instead
+  override to `go` with a reason or revisit a stage.
+- No SDD handoff exists for this verdict. After explicit acceptance and merge,
+  `kill` closes the idea as not planned, with no feature issue opened.
+  No outcome is applied before acceptance and merge.
   [source: docs/assessment.md, Verdict acceptance and What happens on merge]

@@ -90,7 +90,24 @@
   differences may not matter to the maintainer. [source: S1, S2; confidence:
   high for behavior differences, unknown for their value]
 
-## Gaps & Open Questions
+## Human Clarifications — Round 1
+
+- The requester confirms the idea is solely an end-to-end harness test; no
+  real unmet need or pilot success target is asserted. Q1: A resolves the
+  demand question without inventing evidence. [source: @marvinbuss in PR #6,
+  S6; confidence: high for stated purpose]
+- Q2: A confirms weekly saved-filter inspection is sufficient; a new comment
+  or daily dashboard enablement is not needed for this request.
+  [source: @marvinbuss in PR #6, S6; confidence: high for stated preference]
+- Q3: A defines eligibility as currently needing input for over 72 continuous
+  hours since latest entry; unrelated activity does not reset age, while
+  leaving/re-entering does. This clarifies intent, not implementation
+  feasibility. [source: @marvinbuss in PR #6, S6; confidence: high]
+- Earlier low-confidence impact and delivery assumptions remain unvalidated.
+  They are no longer blockers to deciding not to build for this harness-only
+  request. [source: S6; confidence: high for the decision's limited scope]
+
+## Initial Gaps (historical; answered in round 1)
 
 - [NEEDS CLARIFICATION: What real missed human action, if any, motivates this
   beyond the harness test?]
@@ -101,6 +118,9 @@
 
 ## Sources
 
+- **S6**: https://github.com/marvinbuss/agentic-engineering/pull/6#issuecomment-7392591304
+  (host: `github.com`, policy: `allowlisted`; GitHub MCP PR comment,
+  @marvinbuss, 2026-12-03; Q1: A, Q2: A, Q3: A).
 - **S1**: https://github.com/marvinbuss/agentic-engineering/issues/5
   (host: `github.com`, policy: `allowlisted`; GitHub MCP issue and comments).
 - **S2**: https://github.com/marvinbuss/agentic-engineering/blob/main/tooling/repo/automations/sdd-daily-dashboard.json

@@ -6,11 +6,12 @@
 
 ## Problem Statement
 
-Maintainers who check GitHub Mobile weekly may overlook SDD pull requests
-waiting for their decisions, prolonging human gates. The requester wants
-visibility without daily noise, but actual missed decisions and their cost
-have not been established. [source: intake.md; research.md, Users & Demand;
-confidence: low for observed impact]
+The original hypothesis was that maintainers checking GitHub Mobile weekly
+may overlook human-blocked SDD work. The requester has now confirmed this is
+only a harness exercise and weekly saved-filter inspection is sufficient;
+there is no established unmet product need for this request.
+[source: @marvinbuss in PR #6, comment 7392591304; confidence: high for
+stated intent, not a general claim about other maintainers]
 
 ## Affected Users & Stakeholders
 
@@ -42,7 +43,10 @@ confidence: low for observed impact]
 
 ## Success Metrics
 
-These are proposed measurements, not approved targets or observed results.
+These were proposed measurements, not approved targets or observed results.
+Q1: A establishes no product pilot is needed for this harness-only idea;
+none of the targets below is promoted to an approved requirement.
+[source: @marvinbuss in PR #6, comment 7392591304; confidence: high]
 
 - Fraction of eligible human-blocked PRs the maintainer notices during each
   weekly check (baseline: unknown; proposed target: all).
@@ -53,22 +57,23 @@ These are proposed measurements, not approved targets or observed results.
 - Unnecessary report interruptions per week (baseline: unknown; proposed
   ceiling: one summary, if a new summary is needed).
   [ASSUMPTION derived from weekly cadence in issue #5]
-- [NEEDS CLARIFICATION: What real example and pilot outcome would justify the
-  work, given the harness-test context?]
+- Resolved: no real unmet need or pilot outcome is asserted for this
+  harness-only request. [source: @marvinbuss in PR #6, Q1: A; confidence: high]
 
 ## Cost of Inaction
 
-Existing saved filters and the optional dashboard remain available; their
-sufficiency is untested for this maintainer. [source: research.md, Prior Art
-and Market & Context; confidence: high for availability] ASSUMPTION:
-Undiscovered waits may continue, but no lost time or affected PR count is
-known, so urgency cannot be quantified.
+The maintainer confirms weekly saved-filter inspection is sufficient; doing
+no new reporting work meets this request's stated need. No measured
+waiting-time improvement is claimed. [source: @marvinbuss in PR #6,
+comment 7392591304, Q2: A; confidence: high for stated sufficiency]
 
-## Open Questions
+## Resolved Questions — Round 1
 
-- [NEEDS CLARIFICATION: Is there a real missed-decision problem to address
-  beyond the harness test, and how should improvement be measured?]
-- [NEEDS CLARIFICATION: Does weekly inspection of existing visibility suffice,
-  or is a weekly comment essential?]
-- [NEEDS CLARIFICATION: Does “more than three days” mean continuous time since
-  the most recent entry into needs-input, independent of other activity?]
+- Q1: A — Harness only; no unmet need established or product pilot required.
+- Q2: A — Weekly saved-filter inspection is sufficient; no new reporting.
+- Q3: A — Over 72 continuous hours since latest needs-input entry; unrelated
+  activity does not reset age; leaving/re-entering restarts it.
+
+[source: @marvinbuss in PR #6, comment 7392591304; confidence: high]
+No problem-definition blockers remain. Explicit acceptance of the revised
+verdict is still required.

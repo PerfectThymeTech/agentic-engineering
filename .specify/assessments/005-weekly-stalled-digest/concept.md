@@ -2,7 +2,7 @@
 
 - **Slug**: 005-weekly-stalled-digest
 - **Created**: 2026-12-03
-- **Recommended option**: none pending human evidence
+- **Recommended option**: Option A — Existing visibility, no new reporting
 
 These are assessment options, not approved behavior or implementation tasks.
 They compare the goals in problem.md using research.md's evidence.
@@ -56,12 +56,12 @@ They compare the goals in problem.md using research.md's evidence.
 
 ## Recommendation
 
-Recommend no build option yet. A is the smallest baseline to discuss, B is
-the explicit existing alternative, and C most closely matches the request;
-the evidence does not establish which improves real outcomes. Ask the human
-for an actual need, the necessary reporting surface, and the wait-age rule
-before choosing. [source: problem.md, Open Questions; research.md, Gaps &
-Open Questions; confidence: low for incremental benefit]
+Recommend Option A, with no build or dashboard enablement. The requester
+confirmed this is solely a harness test and weekly saved-filter inspection
+is sufficient. Options B/C therefore add reporting without an established
+unmet need for this request. This is a stated preference, not proof of
+effectiveness for all maintainers. [source: @marvinbuss in PR #6,
+comment 7392591304, Q1: A and Q2: A; confidence: high]
 
 ## Out of Scope (for any eventual recommendation)
 
@@ -72,13 +72,12 @@ Open Questions; confidence: low for incremental benefit]
 - Implementation, scheduling changes, or live enablement in this assessment.
   [source: docs/assessment.md]
 
-## Assumptions to Validate
+## Clarified Assumptions & Remaining Limits
 
-- [NEEDS CLARIFICATION: A real missed-decision problem and an observable
-  improvement target exist beyond the harness exercise.]
-- [NEEDS CLARIFICATION: The maintainer can identify whether A/B suffice or a
-  weekly comment is essential.]
-- [NEEDS CLARIFICATION: Age means a defined, measurable human-wait interval;
-  confirm continuous time since latest needs-input entry or another rule.]
-- ASSUMPTION: Any selected build option can be validated within less than one
-  day; no technical feasibility or Mobile delivery trial has established this.
+- No real unmet need or product success target is asserted; Option A suffices.
+  [source: @marvinbuss in PR #6, Q1: A and Q2: A; confidence: high]
+- Age means over 72 continuous hours since latest needs-input entry,
+  unaffected by unrelated activity and restarted on leaving/re-entering.
+  [source: @marvinbuss in PR #6, Q3: A; confidence: high for intended semantics]
+- Feasibility and Mobile delivery of B/C remain unverified; they no longer
+  block the no-build recommendation. No implementation is authorized.

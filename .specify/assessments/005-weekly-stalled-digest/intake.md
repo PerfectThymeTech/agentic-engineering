@@ -27,7 +27,8 @@ enabling the existing daily dashboard.
 - **Trigger**: The requester reports that the daily dashboard ships disabled
   because daily updates are too noisy. This is a reported rationale, not yet
   measured notification evidence. [source: issue #5; confidence: medium]
-- **Interaction**: Async issue assignment; no human answers received.
+- **Initial interaction**: Async issue assignment; round 1 answers were later
+  received as recorded below.
 - **Evidence links** (sanitized; host `github.com`; policy `allowlisted`):
   - https://github.com/marvinbuss/agentic-engineering/blob/main/tooling/repo/automations/sdd-daily-dashboard.json
   - https://github.com/marvinbuss/agentic-engineering/blob/main/docs/process.md
@@ -35,7 +36,17 @@ enabling the existing daily dashboard.
   available in the checkout for read-only inspection. No arbitrary URL client
   or redirects used.
 
-## First-Glance Unknowns
+## Human Clarifications — 2026-12-03
+
+@marvinbuss answered Q1: A, Q2: A, Q3: A: the idea exists only to exercise
+the assessment pipeline; weekly saved-filter inspection is sufficient; age
+means over 72 continuous hours since the latest needs-input entry, unaffected
+by unrelated activity and restarted on leaving/re-entering.
+[source: @marvinbuss in PR #6,
+https://github.com/marvinbuss/agentic-engineering/pull/6#issuecomment-7392591304;
+confidence: high for stated intent, not measured product outcomes]
+
+## First-Glance Unknowns (historical; answered above)
 
 - [NEEDS CLARIFICATION: Is the reported need based on real missed human gates,
   or only a hypothetical scenario for the harness test?]

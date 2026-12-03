@@ -1,76 +1,47 @@
 ---
 feature: 005-weekly-stalled-digest
 gate: assess
-round: 1
+round: 2
 status: open
 ---
 
-# Open questions: assess round 1
+# Open questions: assess round 2
 
-Proposed verdict: **needs-clarification**. No decision has been accepted.
-Answer on PR #6 from any device with one comment starting with `@copilot`,
-for example `@copilot Q1: B, Q2: C because ..., Q3: A`.
-`yes` or `recommended` selects the recommended option. Add facts in your own
-words where requested; the agent will cite your answer and refine the
-artifacts, not rerun stages. None of these blockers is answered by default.
+Proposed verdict: **kill**. Round 1 answers were integrated, but this revised
+verdict has not been accepted. Reply on PR #6 with `@copilot accept` or
+`@copilot Q1: A` to accept it.
 
-## Q1: Demand and success
+## Q1: Verdict acceptance
 
-**Question:** Is there a real missed-decision or unmet weekly-check need beyond
-the harness exercise, and what outcome would justify addressing it?
-(decision.md blocker 1; research.md and problem.md)
+**Question:** Do you accept the verdict `kill`? (decision.md)
 
-Why it matters: The record verifies existing behavior, not incremental demand.
+Why it matters: on merge, `go` opens a linked SDD feature issue from the
+handoff; `kill` closes this idea as not planned.
 
-**Recommended:** Option A if this is only a disposable harness test; do not
-manufacture product evidence. Choose B if a real need exists.
+**Recommended:** Option A: this is a harness-only idea and weekly saved-filter
+inspection is sufficient, so there is no unmet need to build for now.
 
 | Option | Description |
 | --- | --- |
-| A | Harness only; no real unmet need established. |
-| B | Supply a real example or explicit unmet need and a pilot success target. |
-| C | Need may exist, but more evidence is required before choosing. |
+| A | Accept `kill`. |
+| B | Override to `go` (give a reason, e.g. `@copilot override: go <reason>`). |
+| C | Revisit a stage (say which and why). |
 
-## Q2: Existing visibility versus a weekly comment
+Keep this PR draft until acceptance. No implementation or issue closure occurs
+in this session; the outcome workflow applies the accepted verdict after merge.
 
-**Question:** Which reporting surface is necessary for your weekly Mobile
-routine, and why? (decision.md blocker 2; concept.md)
+## Previous round — assess round 1
 
-Why it matters: The existing dashboard already lists blocked items and next
-actions, but does not post weekly comments.
+Round: 1 · status: answered · answered by: @marvinbuss · 2026-12-03.
 
-**Recommended:** Option A as the lowest-cost baseline unless you have evidence
-that a pull-based weekly check is insufficient.
+| Question | Answer | Integrated meaning |
+| --- | --- | --- |
+| Q1: Real demand and success? | A | Harness only; no real unmet need established. |
+| Q2: Necessary reporting surface? | A | Weekly saved-filter inspection is sufficient; no new reporting. |
+| Q3: Three-day eligibility? | A | Over 72 continuous hours since latest needs-input entry; unrelated activity does not reset it; leaving/re-entering restarts it. |
 
-| Option | Description |
-| --- | --- |
-| A | Weekly saved-filter inspection is sufficient; no new reporting. |
-| B | Enable/read the existing daily dashboard; its body update is sufficient. |
-| C | A weekly digest comment is essential; explain why A/B fail. |
-| D | Another approach; describe the need rather than an implementation. |
-
-## Q3: Three-day eligibility
-
-**Question:** What does “waited on a human for more than three days” mean?
-(decision.md blocker 3; problem.md and concept.md)
-
-Why it matters: Last activity can change without ending a human wait.
-
-**Recommended:** Option A most closely matches the issue's wording; confirm
-it explicitly rather than treating general inactivity as equivalent.
-
-| Option | Description |
-| --- | --- |
-| A | Currently needs input for over 72 continuous hours since latest entry; unrelated activity does not reset age; leaving/re-entering restarts it. |
-| B | Currently needs input and has no activity for over 72 hours, matching the existing inactivity concept. |
-| C | Another rule; describe it. |
-
-## Verdict acceptance and continuation
-
-For this `needs-clarification` verdict, answer Q1–Q3 to continue. A resulting
-`go` or `kill` will receive a separate explicit acceptance question before
-approval. No feature issue or digest implementation is authorized now.
-
-Reply `park` to stop here; the idea is closed as not planned and can be reopened later.
-Parking first records your acceptance; closure occurs only after you merge
-the accepted assessment PR through the outcome workflow.
+[source: @marvinbuss in PR #6,
+https://github.com/marvinbuss/agentic-engineering/pull/6#issuecomment-7392591304;
+confidence: high for stated intent] These answers refined intake.md,
+research.md, problem.md, concept.md, and decision.md; they did not approve
+the revised verdict.

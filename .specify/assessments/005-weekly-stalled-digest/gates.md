@@ -8,8 +8,8 @@ research: done
 define: done
 shape: done
 decide: done
-verdict: needs-clarification
-clarify_rounds: 0
+verdict: kill
+clarify_rounds: 1
 approval: pending
 approved_by:
 review_rounds: 0
@@ -39,3 +39,4 @@ merge. Don't set `approval` on the human's behalf.
 - 2026-12-03 — define done: three distinct open questions; success targets provisional
 - 2026-12-03 — shape done: compared existing filter, daily dashboard, and weekly comment; no build recommendation yet
 - 2026-12-03 — decide done: needs-clarification; round 1 Q1-Q3 posted for human answers or park; approval pending
+- 2026-12-03 — clarification round 1: @marvinbuss in PR #6 comment 7392591304 answered Q1=A Q2=A Q3=A; artifacts refined; proposed verdict kill; round 2 acceptance question open, approval pending
