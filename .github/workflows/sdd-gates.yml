@@ -44,6 +44,8 @@ jobs:
           set -euo pipefail
           # Escalated threads end with a review-triage reply that carries the
           # sdd-review-triage:escalated marker and wait for a human decision.
+          # $owner/$name/$pr and \(...) are GraphQL and jq syntax, not shell.
+          # shellcheck disable=SC2016
           gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" -F pr="$PR" -f query='
             query($owner: String!, $name: String!, $pr: Int!) {
               repository(owner: $owner, name: $name) {
