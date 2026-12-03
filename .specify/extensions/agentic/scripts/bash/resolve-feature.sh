@@ -125,7 +125,6 @@ if [ -z "$FEATURE_DIR" ]; then
         printf '{"FEATURE_DIR":"","FEATURE_ID":"","ISSUE":"","BRANCH":"%s","SOURCE":"none"}\n' "$BRANCH"
     fi
     fail "no active feature found. Start one with /speckit-agentic-start <issue-number>, or set SPECIFY_FEATURE_DIRECTORY."
-    exit 1
 fi
 
 FEATURE_ID="$(basename "$FEATURE_DIR")"
