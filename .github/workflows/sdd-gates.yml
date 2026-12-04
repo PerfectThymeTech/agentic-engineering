@@ -8,6 +8,9 @@
 # It also mirrors the phase onto the pull request and its issue as sdd:<phase>
 # or assess:<phase> labels, and sets sdd:needs-input while a human must answer
 # (open questions or escalated review threads).
+# The SDD review triage workflow dispatches it on the pull request's head
+# branch after each round, because its pushes, replies, and label changes use
+# GITHUB_TOKEN and don't trigger workflows.
 name: SDD gates
 
 on:
@@ -15,6 +18,12 @@ on:
     types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   pull_request_review:
     types: [submitted, dismissed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number (dispatch on its head branch so the check attaches to the head commit)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -22,7 +31,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: sdd-gates-${{ github.event.pull_request.number }}
+  group: sdd-gates-${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -34,14 +43,25 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+
+      - name: Load the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          set -euo pipefail
+          # Live state, so a dispatched run sees the labels and body as they are now.
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" > "${RUNNER_TEMP}/pr.json"
+          jq -r '"same_repo=\(.head.repo.full_name == .base.repo.full_name)"' "${RUNNER_TEMP}/pr.json" >> "${GITHUB_OUTPUT}"
 
       - name: Count review threads
         id: threads
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
         run: |
           set -euo pipefail
           # Escalated threads end with a review-triage reply that carries the
@@ -67,22 +87,27 @@ jobs:
       - name: Evaluate gates
         id: eval
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          IS_DRAFT: ${{ github.event.pull_request.draft }}
-          EXEMPT: ${{ contains(github.event.pull_request.labels.*.name, 'sdd:exempt') }}
-          TRIAGE_RUNNING: ${{ contains(github.event.pull_request.labels.*.name, 'sdd:review-triage') }}
+          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           UNRESOLVED_THREADS: ${{ steps.threads.outputs.unresolved }}
           ESCALATED_THREADS: ${{ steps.threads.outputs.escalated }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: python3 tooling/ci/sdd_gates.py
+        run: |
+          set -euo pipefail
+          pr="${RUNNER_TEMP}/pr.json"
+          BASE_SHA="${EVENT_BASE_SHA:-$(jq -r .base.sha "${pr}")}"
+          IS_DRAFT="$(jq -r .draft "${pr}")"
+          EXEMPT="$(jq -r '[.labels[].name] | index("sdd:exempt") != null' "${pr}")"
+          TRIAGE_RUNNING="$(jq -r '[.labels[].name] | index("sdd:review-triage") != null' "${pr}")"
+          PR_BODY="$(jq -r '.body // ""' "${pr}")"
+          export BASE_SHA IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY
+          python3 tooling/ci/sdd_gates.py
 
       - name: Sync phase and needs-input labels
-        if: always() && steps.eval.outcome != 'skipped' && github.event.pull_request.head.repo.full_name == github.repository
+        if: always() && steps.eval.outcome != 'skipped' && steps.pr.outputs.same_repo == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
           ISSUE: ${{ steps.eval.outputs.issue }}
           LABEL: ${{ steps.eval.outputs.label }}
           PHASE_LABELS: ${{ steps.eval.outputs.phase_labels }}

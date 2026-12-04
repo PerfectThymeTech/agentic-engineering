@@ -1,5 +1,8 @@
 # Repository checks. Add your project's build, lint, and test commands to the
 # `project` job; the constitution requires CI to be green before merge.
+# The SDD review triage workflow dispatches this workflow on a pull request's
+# head branch after it pushes fixes, because pushes made with GITHUB_TOKEN
+# don't trigger workflows.
 name: CI
 
 on:
@@ -7,6 +10,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,6 +27,10 @@ jobs:
     env:
       # actionlint, pinned to the commit of its v1.7.12 release tag.
       ACTIONLINT_REF: 914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12
+      # gh-aw CLI that compiles .github/workflows/*.md into *.lock.yml. Keep it
+      # in step with the setup-cli action pin below.
+      GH_AW_VERSION: v1.2.2
+      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,7 +51,29 @@ jobs:
           cache: false
 
       - name: Lint workflows
-        run: go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_REF}" -color
+        # Compiled agentic workflow locks (*.lock.yml) use Actions syntax that
+        # this actionlint release doesn't know yet; the next step validates them.
+        run: |
+          files=()
+          for f in .github/workflows/*.yml; do
+            case "${f}" in *.lock.yml) ;; *) files+=("${f}") ;; esac
+          done
+          go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_REF}" -color "${files[@]}"
+
+      - name: Install the gh-aw CLI
+        uses: github/gh-aw/actions/setup-cli@399a445fe2d8926c616b54b1b82a16b5b2be4445 # v1.2.2
+        with:
+          version: ${{ env.GH_AW_VERSION }}
+
+      - name: Check that agentic workflow lock files are up to date
+        run: |
+          gh aw compile --validate --no-check-update
+          if [ -n "$(git status --porcelain -- .github/workflows .github/aw)" ]; then
+            git status --short -- .github/workflows .github/aw
+            git --no-pager diff --stat -- .github/workflows .github/aw
+            echo "::error::Agentic workflow lock files are out of date. Run 'gh aw compile' with gh-aw ${GH_AW_VERSION} and commit the result."
+            exit 1
+          fi
 
   project:
     name: Project checks
