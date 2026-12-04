@@ -6,7 +6,7 @@ question. The agent picks the interaction mode per session:
 - **Live**: a person is in the chat (IDE, Copilot CLI, or the Copilot app), so
   the agent asks one question at a time.
 - **Async**: the agent runs unattended (issue assignment, `@copilot` mention,
-  or Automation). It writes `questions.md`, sets `awaiting: human`, and stops.
+  or an intake workflow). It writes `questions.md`, sets `awaiting: human`, and stops.
   You answer with one pull request comment from any device.
 
 ## Clarify loop (`/speckit-clarify`)

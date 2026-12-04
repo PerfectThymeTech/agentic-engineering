@@ -27,7 +27,7 @@ directly.
 | # | Stage | Who acts | Output | Gate to leave the stage |
 | --- | --- | --- | --- | --- |
 | 1 | Capture | Requester | Issue (*Idea assessment* form) | Maintainer adds `assess:ready` |
-| 2 | Intake gate | **Assess intake** Automation | Copilot assigned with the `idea-assessor` agent, or questions and `assess:needs-info` | The idea is coherent enough to assess |
+| 2 | Intake gate | **Assess intake** agentic workflow | Copilot assigned with the `idea-assessor` agent, or questions and `assess:needs-info` | The idea is coherent enough to assess |
 | 3 | Assess | `idea-assessor` agent | `.specify/assessments/<NNN>-<slug>/`: `intake.md`, `research.md`, `problem.md`, `concept.md`, `decision.md`, `gates.md`; a draft PR | `decide` done |
 | 4 | Clarification rounds | Human ↔ agent | Refined artifacts and a revised verdict | Verdict is `go` or `kill`, or you park the idea |
 | 5 | Verdict acceptance | Human | `approval: approved` in `gates.md` | You accept, override, or park |
@@ -57,7 +57,7 @@ The form adds the `assess:idea` and `assess:triage` labels.
 
 | Start from | How |
 | --- | --- |
-| Any device, hands-off | Add the `assess:ready` label. The **Assess intake** Automation checks the idea. If it can't be assessed yet, it comments with up to three questions and adds `assess:needs-info`. Otherwise it adds `assess:running` and assigns Copilot with the `idea-assessor` agent. |
+| Any device, hands-off | Add the `assess:ready` label. The **Assess intake** workflow checks that a collaborator wrote the issue and that the idea can be assessed, and locks the conversation to collaborators. If it can't be assessed yet, it comments with up to three questions and adds `assess:needs-info`. Otherwise it adds `assess:running` and assigns Copilot with the `idea-assessor` agent. |
 | Web or GitHub Mobile | Assign the issue to **Copilot** and pick the `idea-assessor` custom agent. |
 | VS Code, the Copilot CLI, or the Copilot app | In a checkout, run `/speckit-agentic-assess 57`. In a live session, the agent asks its questions in the chat. |
 | Terminal | `gh agent-task create "Run /speckit-agentic-assess #57" --custom-agent idea-assessor` (preview) |
@@ -179,8 +179,8 @@ through a hidden `assess-handoff` marker instead of opening another.
 | Label | Meaning |
 | --- | --- |
 | `assess:idea` | An idea to assess (set by the issue form) |
-| `assess:triage` → `assess:ready` | New idea → triaged; `assess:ready` starts the intake Automation |
-| `assess:needs-info` | The intake Automation needs more detail in the issue |
+| `assess:triage` → `assess:ready` | New idea → triaged; `assess:ready` starts the Assess intake workflow |
+| `assess:needs-info` | The intake workflow needs more detail in the issue |
 | `assess:running`, `assess:clarify`, `assess:approval`, `assess:review` | Current phase. `SDD gates` mirrors it from `gates.md` onto the pull request and the issue. |
 | `sdd:needs-input` | **Waiting on you**: questions or the verdict question are open |
 | `assess:go`, `assess:kill`, `assess:parked` | The applied outcome, set after merge |
@@ -255,13 +255,15 @@ which lowers the evidence score, and the verdict reflects that.
 
 ## Setup
 
-These are in place in this repository. For a repository created from this
-template, `setup-repo.sh` creates the labels and `sync-automations.sh` creates
-the Automation ([setup](setup.md#use-this-baseline-in-a-new-repository)).
-Three steps are manual:
+The *Assess intake* agentic workflow (`.github/workflows/assess-intake.md`)
+ships with the repository. `setup-repo.sh` creates the labels
+([setup](setup.md#use-this-baseline-in-a-new-repository)). Three steps are
+manual:
 
-1. Agents tab → Automations → *Assess intake*: allow the `idea-assessor`
-   custom agent. The REST API can't set it.
+1. Create the `COPILOT_GITHUB_TOKEN` and `GH_AW_AGENT_TOKEN` secrets and turn
+   the agentic workflows on
+   ([how](setup.md#secrets-for-the-agentic-workflows)). The workflow names the
+   `idea-assessor` custom agent itself; no Agents-tab setting is needed.
 2. The firewall allowlist, as described in
    [Web research](#web-research-and-the-firewall).
 3. Cloud agent sessions read custom agents and skills from the default branch,
@@ -271,7 +273,7 @@ Three steps are manual:
 
 | Symptom | Fix |
 | --- | --- |
-| `assess:ready` did nothing | Check the *Assess intake* run in the **Agents** tab. Only people with write access trigger it. If the issue got `assess:needs-info`, answer the questions in the issue and add `assess:ready` again. |
+| `assess:ready` did nothing | Check the *Assess intake* run in the **Actions** tab. Only people with write access trigger it, and only on issues that an owner, member, or collaborator wrote (otherwise it removes the label and asks a maintainer to re-file the idea). If the issue got `assess:needs-info`, answer the questions in the issue and add `assess:ready` again. |
 | The agent didn't react to my answer | Start the comment with `@copilot` and comment on the assessment pull request, not the idea issue. |
 | `SDD gates` says the verdict doesn't match | The ledger's `verdict` and the `**Verdict**:` line in `decision.md` differ. Ask the agent to reconcile them: `@copilot the ledger says kill but decision.md says go; fix it`. |
 | `SDD gates` says the assessment isn't referenced | The pull request body needs `Refs #<idea issue>`. |

@@ -27,7 +27,7 @@ them, then continue the pipeline.
 
 - **Live** (a person is chatting with you now, or you have a tool that asks
   and waits): ask one question at a time and wait for each answer.
-- **Async** (issue assignment, pull request mention, Automation, or headless
+- **Async** (issue assignment, pull request mention, agentic workflow, or headless
   run): write the questions to `specs/<feature>/questions.md`, set
   `awaiting=human`, refresh the pull request status block, push, and end the
   session with instructions for answering. Never block on a reply that can't
@@ -50,7 +50,7 @@ them, then continue the pipeline.
 ## Addressing review feedback
 
 Review comments are normally handled by the **SDD review triage**
-Automation, which follows `.github/agents/review-triager.agent.md`. It
+agentic workflow, which follows `.github/agents/review-triager.agent.md`. It
 applies, rejects, or escalates each thread. When a person asks you to
 address review comments yourself, follow the same rubric and reply format,
 and also:

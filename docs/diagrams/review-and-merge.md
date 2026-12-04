@@ -3,7 +3,10 @@
 The implementing agent never reviews its own work. When the pull request leaves
 draft, two separate agents review it. A third agent, the review triage,
 decides what happens to each review comment. Deterministic checks gate the
-merge.
+merge. The reviewer and the triage are GitHub Agentic Workflows: read-only
+agents whose replies, labels, and commits go through safe outputs. Because
+those writes use `GITHUB_TOKEN`, which doesn't trigger workflows, the
+workflows start the next step themselves (dashed arrows).
 
 ```mermaid
 flowchart LR
@@ -15,16 +18,17 @@ flowchart LR
     T -- "reject" --> RJ["Evidence reply,<br/>thread resolved"]
     T -- "escalate" --> ES["sdd:needs-input 🧑<br/>triage: apply / reject"]
     ES --> T
+    SR -. "dispatch" .-> T
     AP -. "spec findings" .-> SR
-    AP --> G["SDD gates + CI<br/>0 open threads"]
+    AP -. "dispatch" .-> G["SDD gates + CI<br/>0 open threads"]
     RJ --> G
     G --> H["Human merges 🧑<br/>(squash)"]
 ```
 
 | Actor | Does | Trigger |
 | --- | --- | --- |
-| Copilot code review | Reviews bugs, security, and code quality, using `REVIEW.md` and the repository instructions | The ruleset (when available), a request from the spec-conformance Automation, or a manual request |
-| Spec-conformance Automation | Checks requirement and test coverage, scope, tasks, plan, gate ledger, and constitution | The PR is marked ready for review, or the `sdd:re-review` label is added (triage adds it after fixing spec findings) |
-| Review triage Automation | Applies, rejects, or escalates each unresolved thread; never submits reviews; at most 3 rounds | A review is submitted, a `triage:` reply is posted in a thread, or the `sdd:re-triage` label is added |
-| `SDD gates` check | Checks that the ledger is complete, all tasks are checked, no questions are open, **no review threads are unresolved**, triage isn't running, and the PR has one feature | Every PR update, review, and label change |
-| `CI` checks | Runs the harness unit tests, ShellCheck, the action-pin check, actionlint, and your project's build and tests | Every PR update |
+| Copilot code review | Reviews bugs, security, and code quality, using `REVIEW.md` and the repository instructions | The ruleset (when available), a request from the spec-conformance review, or a manual request |
+| Spec-conformance review (`sdd-spec-review.md`) | Checks requirement and test coverage, scope, tasks, plan, gate ledger, and constitution | The PR is marked ready for review, the `sdd:re-review` label is added, or triage dispatches it after fixing spec findings |
+| Review triage (`sdd-review-triage.md`) | Applies, rejects, or escalates each unresolved thread; never submits reviews; at most 3 rounds; then reruns `SDD gates` and `CI` | A review is submitted, a `triage:` reply is posted in a thread, the `sdd:re-triage` label is added, or the spec-conformance review dispatches it. A deterministic pre-check skips the agent when no thread needs action |
+| `SDD gates` check | Checks that the ledger is complete, all tasks are checked, no questions are open, **no review threads are unresolved**, triage isn't running, and the PR has one feature | Every PR update, review, and label change, and after every triage round |
+| `CI` checks | Runs the harness unit tests, ShellCheck, the action-pin check, actionlint, the agentic workflow lock check, and your project's build and tests | Every PR update, and after a triage push |

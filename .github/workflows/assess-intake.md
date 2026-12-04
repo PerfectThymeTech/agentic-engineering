@@ -44,7 +44,10 @@ on:
         fi
     - name: Lock the conversation to collaborators
       # Strangers can't add comments (which agents read) while agents work on
-      # the issue. Collaborators, Copilot, and safe outputs can still comment.
+      # the issue. Collaborators and safe outputs (GITHUB_TOKEN) can still
+      # comment and label, and Copilot can still be assigned (verified).
+      # Pull requests stay unlocked: Copilot's replies don't appear on locked
+      # ones (docs/setup.md#public-repositories).
       if: steps.author.outputs.allowed == 'true' && !github.event.issue.locked
       env:
         GH_TOKEN: ${{ github.token }}

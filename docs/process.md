@@ -11,6 +11,7 @@ GitHub Mobile.
 - [Review and merge](diagrams/review-and-merge.md)
 - [Parallel features](diagrams/parallel-work.md)
 - [Any-device access](diagrams/any-device.md) and the [device guide](devices.md)
+- [Agentic workflows: one run](diagrams/agentic-workflows.md)
 - [Idea assessment](assessment.md), an optional step before stage 1
   ([diagram](diagrams/idea-assessment.md))
 
@@ -21,10 +22,10 @@ GitHub Mobile.
 | Requester | Any collaborator | Opens the issue and answers questions about intent |
 | Maintainer | A person with write access | Triages, answers or delegates questions, approves implementation, merges |
 | SDD developer | The `sdd-developer` custom agent: a Copilot cloud agent session, or Copilot in VS Code, the CLI, or the Copilot app | Writes the spec, plan, tasks, and code; asks the questions; keeps the PR status current |
-| Spec-conformance reviewer | The `SDD spec-conformance review` Automation, which follows `.github/agents/spec-reviewer.agent.md` | Independent, read-only review of the PR against its spec |
+| Spec-conformance reviewer | The `SDD spec-conformance review` agentic workflow (`.github/workflows/sdd-spec-review.md`), which imports `.github/agents/spec-reviewer.agent.md` | Independent, read-only review of the PR against its spec |
 | Code reviewer | Copilot code review | Bugs, security, and code quality |
-| Review triager | The `SDD review triage` Automation, which follows `.github/agents/review-triager.agent.md` | Applies, rejects, or escalates each review thread; never submits reviews |
-| Idea assessor | The `idea-assessor` custom agent, started by the `Assess intake` Automation | Assesses an idea with Spec Kit's `assess` extension and asks for the human verdict; never writes code |
+| Review triager | The `SDD review triage` agentic workflow (`.github/workflows/sdd-review-triage.md`), which imports `.github/agents/review-triager.agent.md` | Applies, rejects, or escalates each review thread; never submits reviews |
+| Idea assessor | The `idea-assessor` custom agent, started by the `Assess intake` agentic workflow | Assesses an idea with Spec Kit's `assess` extension and asks for the human verdict; never writes code |
 | Gatekeeper | The `SDD gates`, `CI`, and `Assessment outcome` GitHub Actions workflows | Deterministic checks of the gate ledger, review threads, and the build; applies accepted assessment verdicts after merge |
 
 ## The pipeline at a glance
@@ -79,7 +80,7 @@ Choose one way to start:
 
 | Start from | How |
 | --- | --- |
-| Any device, hands-off | Add the `sdd:ready` label. The **SDD intake** Automation checks that the issue is complete. If information is missing, it comments with questions and adds `sdd:needs-info`. Otherwise, it assigns Copilot with the `sdd-developer` agent. |
+| Any device, hands-off | Add the `sdd:ready` label. The **SDD intake** agentic workflow checks that a collaborator wrote the issue and that it's complete, then locks the conversation to collaborators. If information is missing, it comments with questions and adds `sdd:needs-info`. Otherwise, it assigns Copilot with the `sdd-developer` agent. |
 | Web or GitHub Mobile | Assign the issue to **Copilot** and pick the `sdd-developer` custom agent in the dialog. |
 | VS Code, the Copilot CLI, or the Copilot app | In a checkout, run `/speckit-agentic-start 42`. |
 | Terminal | `gh agent-task create "Run /speckit-agentic-start #42" --custom-agent sdd-developer` (preview) |
@@ -109,7 +110,7 @@ round, and ends only when a scan finds nothing left to ask.
 
 - **Live session** (VS Code, the CLI, or the Copilot app): the agent asks one
   question at a time. Reply in chat.
-- **Cloud agent** (issue assignment, `@copilot`, or an Automation): cloud
+- **Cloud agent** (issue assignment, `@copilot`, or an intake workflow): cloud
   sessions can't pause for input. The agent writes the round's questions to
   `specs/<feature>/questions.md`, lists them in the pull request's status
   block, sets `awaiting: human`, and stops. The PR and issue get the
@@ -178,7 +179,7 @@ tells you to select **Ready for review**, which is one tap in GitHub Mobile.
 
 Moving the pull request out of draft starts the reviews:
 
-1. **Spec-conformance review.** The Automation reads the feature directory
+1. **Spec-conformance review.** The agentic workflow reads the feature directory
    and the constitution. It posts one review with a requirement → code → test
    table, and labels the PR `sdd:spec-conformant` or
    `sdd:spec-changes-requested`. It also requests Copilot code review.
@@ -192,9 +193,12 @@ Moving the pull request out of draft starts the reviews:
 
 ### Automated review triage
 
-Every submitted review with comments starts the **SDD review triage**
-Automation. This covers Copilot code review, the spec-conformance review,
-and people. Triage takes each unresolved thread and decides, using the
+Every submitted review starts the **SDD review triage** agentic workflow.
+This covers Copilot code review, people, and the spec-conformance review
+(which starts triage itself when it finishes, because reviews posted with
+`GITHUB_TOKEN` don't trigger workflows). A deterministic pre-check runs first
+and starts the agent only when an unresolved thread has no triage reply yet,
+or a person answered `triage: ...` since the last one. Triage takes each unresolved thread and decides, using the
 rubric in [`.github/agents/review-triager.agent.md`](../.github/agents/review-triager.agent.md):
 
 | Decision | When | What happens |
@@ -221,13 +225,21 @@ triage: <instructions>
 Triage carries out your decision and resolves the thread. You can also
 resolve the thread yourself.
 
-**Loop guards.** Triage never submits reviews. While a round runs, it holds
-the `sdd:review-triage` label as a lock. The Automation's review trigger
-filters on `-label:sdd:review-triage`, so the review events that triage's own
-thread replies create don't start new runs. The agent also skips reviews that
-consist only of its own replies. It stops changing code after 3 rounds per PR
-and escalates whatever is still open. Add `sdd:re-triage` to run another
-round by hand.
+**After each round.** Triage commits its fixes, and the workflow pushes them
+to the PR branch. Pushes with `GITHUB_TOKEN` don't start workflows, so the
+workflow's last job dispatches `SDD gates` and `CI` on the PR's head branch,
+and starts the spec-conformance review again when triage added
+`sdd:re-review`.
+
+**Loop guards.** Triage never submits reviews. While a round runs, the
+workflow holds the `sdd:review-triage` label as a lock (`SDD gates` blocks
+merging while it's present) and removes it afterward, even when the round
+fails. Rounds for the same PR queue instead of overlapping. Replies, labels,
+and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
+output never starts another round, and the pre-check skips the agent when
+nothing needs action. It stops changing code after 3 rounds per PR and
+escalates whatever is still open. Add `sdd:re-triage` to run another round by
+hand.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage only acts on threads that are still unresolved.
@@ -245,8 +257,8 @@ model). Later changes get a new issue and a new feature directory.
 | Label | Meaning |
 | --- | --- |
 | `sdd:feature`, `bug` | Request type (set by the issue forms) |
-| `sdd:triage` → `sdd:ready` | New request → triaged; `sdd:ready` starts the intake Automation |
-| `sdd:needs-info` | The intake Automation found missing information in the issue |
+| `sdd:triage` → `sdd:ready` | New request → triaged; `sdd:ready` starts the SDD intake workflow |
+| `sdd:needs-info` | The intake workflow found missing information in the issue |
 | `sdd:specify` … `sdd:review` | Current phase. `SDD gates` mirrors it from `gates.md` onto the PR and the issue. |
 | `sdd:needs-input` | **Waiting on you**: open SDD questions, or review threads that triage escalated. Save the filter `is:open label:sdd:needs-input` in GitHub Mobile. |
 | `sdd:re-review` | Ask the spec-conformance reviewer to review again |
@@ -315,6 +327,26 @@ Many people and agents can build features at the same time because:
 When two pull requests conflict in shared code, merge the first and ask the
 agent on the second: `@copilot rebase on main and resolve conflicts`.
 
+## Public repositories
+
+The same process works in a public repository, with guards against text from
+strangers steering an agent ([details](setup.md#public-repositories)):
+
+- The intakes start only on issues **written** by an owner, member, or
+  collaborator. Checking who added `sdd:ready` isn't enough, because the agent
+  follows the issue's text. For anyone else's issue, the intake removes the
+  label and asks a maintainer to re-file it: open a new issue in your own
+  words and link the original. GitHub Discussions works well as the public
+  channel for ideas.
+- When an intake accepts an issue, it locks the conversation to
+  collaborators while agents work on it.
+- The agentic workflows only see content from owners, members, and
+  collaborators (gh-aw's automatic `min-integrity: approved`). Copilot cloud
+  agent sessions don't have that filter, so keep stranger input out of their
+  issues and pull requests.
+- If spam arrives anyway, use temporary interaction limits (Settings →
+  Moderation options).
+
 ## Changing shared things
 
 | Change | How |
@@ -322,7 +354,7 @@ agent on the second: `@copilot rebase on main and resolve conflicts`.
 | Project principles | Run `/speckit-constitution` in a PR with the `constitution` label; bump the version |
 | SDD behavior (loops, questions, ledger) | Edit `tooling/speckit/presets/agentic-sdd/` or `tooling/speckit/extensions/agentic/`, push a branch, and let **Spec Kit sync** regenerate `.specify/` and `.github/skills/` |
 | Spec Kit version | Edit `tooling/speckit/VERSION`, or run **Spec Kit sync** from the Actions tab with a version; it opens a PR |
-| Automations | Edit `tooling/repo/automations/*.json`, then run `tooling/repo/sync-automations.sh` |
+| Agentic workflows (intake, reviews, triage, dashboard) | Edit `.github/workflows/<name>.md`, run `gh aw compile`, and commit the `.lock.yml` ([setup](setup.md#upgrade-gh-aw)) |
 | Labels, merge settings, ruleset | Edit `tooling/repo/`, then run `tooling/repo/setup-repo.sh` |
 
 ## Troubleshooting
@@ -334,7 +366,9 @@ agent on the second: `@copilot rebase on main and resolve conflicts`.
 | "No active feature found" | Run `/speckit-agentic-start <issue>`, or set `SPECIFY_FEATURE_DIRECTORY=specs/<feature>`. |
 | The session ended mid-task (Actions sessions stop at 59 minutes) | Comment `@copilot continue`. The ledger and commits make resuming safe. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
-| Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the run in the **Agents** tab. |
+| Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`). For threads that triage hasn't handled, add `sdd:re-triage`. |
-| `sdd:review-triage` is stuck on the PR | A triage run ended early. Check the run in the **Agents** tab, remove the label, and add `sdd:re-triage`. |
+| `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |
+| An agentic workflow failed with `Missing repository secret` | Create the secret ([setup](setup.md#secrets-for-the-agentic-workflows)), then add the label again or rerun the workflow. |
+| An agentic workflow was skipped | `AGENTIC_WORKFLOWS` isn't `on` ([turn them on](setup.md#turn-on-the-agentic-workflows)), the person who added the label lacks write access, or, for an intake, the issue's author isn't a collaborator (the issue has an `sdd-author-gate` comment). |
 | Triage disagrees with you | Reply in the thread with your decision (`triage: ...`). A person's decision is final, and triage never rejects a person's comment on its own. |

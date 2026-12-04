@@ -11,7 +11,7 @@ body:
         The result is an evidence-backed decision, not code.
 
         **To start:** add the `assess:ready` label. The assess intake
-        Automation then assigns Copilot with the `idea-assessor` agent.
+        workflow then assigns Copilot with the `idea-assessor` agent.
         Copilot opens a draft pull request and asks its questions there.
         Answer them from any device with one comment, for example
         `@copilot Q1: B, Q2: accept`.
