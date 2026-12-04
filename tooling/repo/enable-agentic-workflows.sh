@@ -52,6 +52,8 @@ if [ "${#missing[@]}" -gt 0 ]; then
     echo "Create them as described in docs/setup.md#secrets-for-the-agentic-workflows, then run this again." >&2
     exit 1
 fi
+echo "  (Secret values can't be read here. If they still hold the PLACEHOLDER values,"
+echo "  every workflow stops with 'Repository secret(s) not set up'. Replace them first.)"
 
 echo "== Workflows on the default branch"
 branch="$(gh repo view "$repo" --json defaultBranchRef --jq .defaultBranchRef.name)"

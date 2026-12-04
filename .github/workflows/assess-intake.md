@@ -33,12 +33,17 @@ on:
         COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
         GH_AW_AGENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
       run: |
-        missing=""
-        [ -n "${COPILOT_GITHUB_TOKEN}" ] || missing="${missing} COPILOT_GITHUB_TOKEN"
-        [ -n "${GH_AW_AGENT_TOKEN}" ] || missing="${missing} GH_AW_AGENT_TOKEN"
-        if [ -n "${missing}" ]; then
-          msg="Missing repository secret(s):${missing}. Create them as described in docs/setup.md#secrets-for-the-agentic-workflows, then add the label again."
-          echo "::error title=Missing secret::${msg}"
+        # A value that starts with PLACEHOLDER counts as not set up.
+        problems=""
+        for name in COPILOT_GITHUB_TOKEN GH_AW_AGENT_TOKEN; do
+          case "${!name}" in
+            "") problems="${problems} ${name} (missing);" ;;
+            PLACEHOLDER*) problems="${problems} ${name} (still the placeholder value);" ;;
+          esac
+        done
+        if [ -n "${problems}" ]; then
+          msg="Repository secret(s) not set up:${problems%;}. Store a fine-grained personal access token as described in docs/setup.md#secrets-for-the-agentic-workflows, then add the label again."
+          echo "::error title=Secret not set up::${msg}"
           echo "### ❌ ${msg}" >> "${GITHUB_STEP_SUMMARY}"
           exit 1
         fi

@@ -11,7 +11,7 @@ separate job that applies the agent's requested writes. Details are in
 flowchart TD
     E["Event<br/>label · review · dispatch · schedule"] --> P{"Pre-activation<br/>no AI"}
     P -- "AGENTIC_WORKFLOWS off,<br/>no write access, or<br/>nothing to do" --> X["Skipped"]
-    P -- "missing secret" --> F["Fails fast:<br/>Missing repository secret"]
+    P -- "secret missing<br/>or placeholder" --> F["Fails fast:<br/>secret not set up"]
     P -- "issue author isn't<br/>a collaborator" --> RF["Label removed,<br/>re-file comment"]
     P --> A["Activation<br/>prompt + agent file<br/>from the base branch"]
     A --> AG["Agent: Copilot engine<br/>COPILOT_GITHUB_TOKEN<br/>read-only, firewalled"]

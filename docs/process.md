@@ -369,6 +369,6 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`). For threads that triage hasn't handled, add `sdd:re-triage`. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |
-| An agentic workflow failed with `Missing repository secret` | Create the secret ([setup](setup.md#secrets-for-the-agentic-workflows)), then add the label again or rerun the workflow. |
+| An agentic workflow failed with `Repository secret(s) not set up` | The secret is missing or still holds its placeholder. Store a real token in it ([setup](setup.md#secrets-for-the-agentic-workflows)), then add the label again or rerun the workflow. |
 | An agentic workflow was skipped | `AGENTIC_WORKFLOWS` isn't `on` ([turn them on](setup.md#turn-on-the-agentic-workflows)), the person who added the label lacks write access, or, for an intake, the issue's author isn't a collaborator (the issue has an `sdd-author-gate` comment). |
 | Triage disagrees with you | Reply in the thread with your decision (`triage: ...`). A person's decision is final, and triage never rejects a person's comment on its own. |

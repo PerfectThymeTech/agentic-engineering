@@ -62,14 +62,38 @@ triggers; update the branch, or rerun the checks from the pull request.
 
 The agentic workflows run on your own Copilot license: the Copilot engine
 authenticates with a personal token, not with organization billing
-(`copilot-requests: write` isn't used). Create these repository secrets
-(Settings → Secrets and variables → Actions → **New repository secret**, or
-`gh secret set <NAME>`). Nobody else can create them for you, because they
-act as you.
+(`copilot-requests: write` isn't used). Store two fine-grained personal
+access tokens as repository secrets. Nobody else can create the tokens for
+you, because they act as you.
+
+**Placeholders.** In this repository both secrets already exist with a
+placeholder value (`PLACEHOLDER_...`, created 2026-12-05), so you only
+replace their values. The workflows treat a value that starts with
+`PLACEHOLDER` as not set up and stop before any AI runs. In a repository
+created from this template, you can create the same placeholders with
+`gh secret set <NAME> --body PLACEHOLDER`, or create the secrets directly with
+real tokens.
+
+**Steps** (once per token, using the table below):
+
+1. Open the token's *create it pre-filled* link. It fills in the name,
+   description, and permissions.
+2. Check the **Resource owner**, choose an **Expiration** (for example
+   90 days), and set **Repository access** as the table says.
+3. Check the permissions against the table, select **Generate token**, and
+   copy the value. GitHub shows it only once.
+4. Store it in the repository secret with the same name:
+   - Web: Settings → Secrets and variables → Actions → *Repository secrets*,
+     select the pencil next to the secret (**New repository secret** if it
+     doesn't exist), paste the value, and save.
+   - CLI: `gh secret set <NAME> --repo <owner>/<repo>`, then paste the value at
+     the prompt (this keeps it out of your shell history).
+5. Check that both secrets show a new *Updated* date:
+   `gh secret list --repo <owner>/<repo>`.
 
 | Secret | Used by | Token | Permissions | Owner and access |
 | --- | --- | --- | --- | --- |
-| `COPILOT_GITHUB_TOKEN` (required) | All five workflows: Copilot inference, and the threat-detection pass that checks the agent's output | Fine-grained personal access token ([create it pre-filled](https://github.com/settings/personal-access-tokens/new?name=COPILOT_GITHUB_TOKEN&description=GitHub+Agentic+Workflows+-+Copilot+engine+authentication&user_copilot_requests=read)) | **Account permissions → Copilot Requests: Read**. No repository permissions | **Resource owner: your user account**, not an organization. The account needs an active Copilot license; its premium requests pay for the runs |
+| `COPILOT_GITHUB_TOKEN` (required) | All five workflows: Copilot inference, and the threat-detection pass that checks the agent's output | Fine-grained personal access token ([create it pre-filled](https://github.com/settings/personal-access-tokens/new?name=COPILOT_GITHUB_TOKEN&description=GitHub+Agentic+Workflows+-+Copilot+engine+authentication&user_copilot_requests=read)) | **Account permissions → Copilot Requests: Read**. No repository permissions | **Resource owner: your user account**, not an organization. **Repository access: Public repositories** (read-only; the token needs no repository access). The account needs an active Copilot license; its premium requests pay for the runs |
 | `GH_AW_AGENT_TOKEN` (required) | SDD intake and Assess intake: assigning Copilot (with the `sdd-developer` or `idea-assessor` custom agent) to the issue | Fine-grained personal access token ([create it pre-filled](https://github.com/settings/personal-access-tokens/new?name=GH_AW_AGENT_TOKEN&description=GitHub+Agentic+Workflows+-+Agent+assignment&actions=write&contents=write&issues=write&pull_requests=write)), or a classic token with `repo`. GitHub App tokens are rejected by the assignment API | **Repository permissions: Actions, Contents, Issues, and Pull requests: Read and write** (Metadata: Read is added automatically) | **Resource owner: your user account** (for an organization-owned repository, the organization). **Repository access: only this repository**. Copilot cloud agent sessions start as you |
 
 For both tokens:
@@ -81,11 +105,16 @@ For both tokens:
   the value with `gh secret set <NAME>`.
 - **Format.** gh-aw rejects OAuth tokens (`gho_...`), such as the one
   `gh auth token` prints. Use a personal access token.
-- **Missing secrets fail fast.** Every workflow checks its secrets in the
-  pre-activation job, before any AI runs, and fails with
-  `Missing repository secret: ...` and a link back here. Verified on
-  2026-12-04: a run without `COPILOT_GITHUB_TOKEN` failed after 12 seconds
-  with that message, and nothing else ran.
+- **Missing or placeholder secrets fail fast.** Every workflow checks its
+  secrets in the pre-activation job, before any AI runs, and fails with
+  `Repository secret(s) not set up: <NAME> (missing)` or
+  `... (still the placeholder value)` and a link back here. Verified: a run
+  without `COPILOT_GITHUB_TOKEN` (2026-12-04) and a run with the placeholder
+  (2026-12-05) each failed within seconds with that message, and nothing else
+  ran.
+- **`enable-agentic-workflows.sh` can't read secret values.** It checks that
+  both secrets exist, so it also accepts the placeholders. Replace them before
+  you turn the workflows on.
 
 No other secret is needed. In particular, `GH_AW_CI_TRIGGER_TOKEN` isn't: the
 review triage reruns the checks with `workflow_dispatch` instead of pushing an
