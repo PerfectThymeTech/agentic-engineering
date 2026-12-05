@@ -6,7 +6,7 @@ decides. Details are in [the assessment guide](../assessment.md).
 ```mermaid
 flowchart TD
     I["Idea issue<br/>(Idea assessment form)"] --> T{"Triage 🧑<br/>add assess:ready"}
-    T --> A["Assess intake Automation<br/>assigns idea-assessor"]
+    T --> A["Assess intake workflow<br/>assigns idea-assessor"]
     A --> S["intake → research → define<br/>→ shape → decide"]
     S --> V{"Verdict"}
     V -- "needs-clarification" --> Q["Questions on the PR 🧑<br/>@copilot Q1: ..."]

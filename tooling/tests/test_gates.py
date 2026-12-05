@@ -15,6 +15,7 @@ GATES_PATH = ROOT / "tooling/speckit/extensions/agentic/scripts/python/gates.py"
 SDD_GATES_PATH = ROOT / "tooling/ci/sdd_gates.py"
 PINS_PATH = ROOT / "tooling/ci/check_action_pins.py"
 OUTCOME_PATH = ROOT / "tooling/ci/assess_outcome.py"
+AUTHOR_GATE_PATH = ROOT / "tooling/ci/author_gate.py"
 
 
 def load(name, path):
@@ -28,6 +29,7 @@ gates = load("gates", GATES_PATH)
 sdd_gates = load("sdd_gates", SDD_GATES_PATH)
 pins = load("check_action_pins", PINS_PATH)
 outcome = load("assess_outcome", OUTCOME_PATH)
+author_gate = load("author_gate", AUTHOR_GATE_PATH)
 
 PASSED = [
     "clarify=passed", "plan=done", "tasks=done", "analyze=passed",
@@ -319,6 +321,89 @@ class ActionPinsTest(unittest.TestCase):
         digest = "a" * 64
         text = f"- uses: ./.github/actions/x\n- uses: docker://alpine@sha256:{digest}\n- uses: docker://alpine:3\n"
         self.assertEqual(self.refs(text), ["docker://alpine:3"])
+
+
+class AuthorGateTest(unittest.TestCase):
+    def event(self, association, login="someone", number=7):
+        return {"issue": {"number": number, "author_association": association, "user": {"login": login}}}
+
+    def test_owners_members_and_collaborators_pass_without_side_effects(self):
+        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
+            allowed, _, commands = author_gate.plan(self.event(association), "sdd:ready")
+            self.assertTrue(allowed, association)
+            self.assertEqual(commands, [])
+
+    def test_outsiders_lose_the_label_and_get_a_refile_note(self):
+        for association in ("NONE", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "CONTRIBUTOR", "MANNEQUIN", None):
+            allowed, reason, commands = author_gate.plan(self.event(association, "stranger"), "assess:ready")
+            self.assertFalse(allowed, association)
+            self.assertIn("@stranger", reason)
+            self.assertEqual(commands[0], ["issue", "edit", "7", "--repo", "{repo}", "--remove-label", "assess:ready"])
+            self.assertEqual(commands[1][:5], ["issue", "comment", "7", "--repo", "{repo}"])
+            self.assertIn("your own words", commands[1][-1])
+            self.assertIn("`assess:ready`", commands[1][-1])
+
+    def test_issues_opened_by_repository_workflows_pass(self):
+        allowed, _, commands = author_gate.plan(self.event("NONE", "github-actions[bot]"), "sdd:ready")
+        self.assertTrue(allowed)
+        self.assertEqual(commands, [])
+
+    def test_main_reports_the_decision_as_a_step_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            event_path, output_path = Path(tmp, "event.json"), Path(tmp, "output")
+            event_path.write_text(json.dumps(self.event("CONTRIBUTOR")), encoding="utf-8")
+            env = {"GITHUB_EVENT_PATH": str(event_path), "GITHUB_OUTPUT": str(output_path),
+                   "GITHUB_REPOSITORY": "octo/repo", "LABEL": "sdd:ready", "DRY_RUN": "1"}
+            out = StringIO()
+            with patch.dict(os.environ, env), patch.object(author_gate.subprocess, "run") as gh, redirect_stdout(out):
+                self.assertEqual(author_gate.main(), 0)
+            gh.assert_not_called()
+            self.assertEqual(output_path.read_text(encoding="utf-8"), "allowed=false\n")
+            self.assertIn("DRY RUN: gh issue edit 7 --repo octo/repo --remove-label sdd:ready", out.getvalue())
+
+    def comment(self, login, association):
+        return {"user": {"login": login}, "author_association": association}
+
+    def test_comments_from_outsiders_block_and_unlock_what_the_gate_locked(self):
+        comments = [self.comment("maintainer", "OWNER"), self.comment("stranger", "NONE"),
+                    self.comment("stranger", "NONE"), self.comment("drive-by", "CONTRIBUTOR")]
+        allowed, reason, commands = author_gate.plan_comments(7, "sdd:ready", comments, locked_here=True)
+        self.assertFalse(allowed)
+        self.assertIn("@drive-by, @stranger", reason)
+        self.assertEqual(commands[0], ["issue", "edit", "7", "--repo", "{repo}", "--remove-label", "sdd:ready"])
+        self.assertIn("@drive-by, @stranger", commands[1][-1])
+        self.assertEqual(commands[2], ["api", "-X", "DELETE", "repos/{repo}/issues/7/lock", "--silent"])
+        _, _, commands = author_gate.plan_comments(7, "sdd:ready", comments, locked_here=False)
+        self.assertEqual(len(commands), 2)
+
+    def test_comments_from_maintainers_and_automation_pass(self):
+        comments = [self.comment("maintainer", "MEMBER"), self.comment("github-actions[bot]", "NONE"),
+                    self.comment("Copilot", "NONE"), self.comment("copilot-swe-agent", "NONE")]
+        allowed, _, commands = author_gate.plan_comments(7, "sdd:ready", comments, locked_here=True)
+        self.assertTrue(allowed)
+        self.assertEqual(commands, [])
+
+    def test_main_locks_before_reading_the_comments(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as tmp:
+            event_path, output_path = Path(tmp, "event.json"), Path(tmp, "output")
+            event_path.write_text(json.dumps(self.event("OWNER")), encoding="utf-8")
+            env = {"GITHUB_EVENT_PATH": str(event_path), "GITHUB_OUTPUT": str(output_path),
+                   "GITHUB_REPOSITORY": "octo/repo", "LABEL": "sdd:ready", "DRY_RUN": "1"}
+
+            def fetch(repo, number):
+                calls.append("fetch")
+                return [self.comment("stranger", "NONE")]
+
+            out = StringIO()
+            with patch.dict(os.environ, env), patch.object(author_gate, "fetch_comments", side_effect=fetch), \
+                    redirect_stdout(out):
+                self.assertEqual(author_gate.main(), 0)
+            lines = out.getvalue().splitlines()
+            lock = lines.index("DRY RUN: gh api -X PUT repos/octo/repo/issues/7/lock --silent")
+            self.assertEqual(calls, ["fetch"])
+            self.assertIn("DRY RUN: gh api -X DELETE repos/octo/repo/issues/7/lock --silent", lines[lock + 1:])
+            self.assertEqual(output_path.read_text(encoding="utf-8"), "allowed=false\n")
 
 
 if __name__ == "__main__":

@@ -6,7 +6,9 @@ Allowed forms:
   ./local/action                                    (same repository)
   docker://image@sha256:<64-hex digest>
 
-Scans .github/workflows/*.yml|yaml and .github/actions/**/action.yml|yaml.
+Scans .github/workflows/*.yml|yaml (including the compiled agentic workflow
+locks, *.lock.yml), the agentic workflow sources (.github/workflows/*.md,
+whose frontmatter can contain steps), and .github/actions/**/action.yml|yaml.
 Usage: check_action_pins.py [paths...]
 """
 
@@ -42,7 +44,7 @@ def problems_in(text: str) -> list[tuple[int, str, str]]:
 
 def default_files(root: Path) -> list[Path]:
     files = []
-    for pattern in (".github/workflows/*.yml", ".github/workflows/*.yaml",
+    for pattern in (".github/workflows/*.yml", ".github/workflows/*.yaml", ".github/workflows/*.md",
                     ".github/actions/**/action.yml", ".github/actions/**/action.yaml"):
         files.extend(sorted(root.glob(pattern)))
     return files

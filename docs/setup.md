@@ -16,16 +16,19 @@ idempotent.
 | Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* is allowed | `setup-repo.sh` |
 | Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**) | `setup-repo.sh` |
 | Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`) | `setup-repo.sh` (already the default) |
-| Automations | **SDD intake** (on), **SDD spec-conformance review** (on), **SDD review triage** (on), **Assess intake** (on), **SDD daily dashboard** (off) ([definitions](../tooling/repo/automations/)) | `tooling/repo/sync-automations.sh` |
+| Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.2.2 (`gh aw compile`) |
 | Spec Kit | 1.4.7 with the Copilot integration (skills), the `git`, `github`, and `assess` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
 | Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
-| Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments) | `.github/agents/` |
+| Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two | `.github/agents/` |
 | Instructions | `.github/copilot-instructions.md`, `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions | File |
 | Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Project checks` | `.github/workflows/` |
 | Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`. Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments | `.github/dependabot.yml` |
-| Pinned actions | Every `uses:` points to a full commit SHA. `Harness checks` runs `tooling/ci/check_action_pins.py` and rejects tags or branches; actionlint runs at a pinned commit | `.github/workflows/`, `.github/instructions/workflows.instructions.md` |
+| Pinned actions | Every `uses:` points to a full commit SHA, including the compiled `*.lock.yml` files and the steps in agentic workflow sources. `Harness checks` runs `tooling/ci/check_action_pins.py` and rejects tags or branches; actionlint runs at a pinned commit. `Harness checks` also fails when a lock file doesn't match `gh aw compile --validate` | `.github/workflows/`, `.github/instructions/workflows.instructions.md` |
+| Code owners | `.github/`, `tooling/`, `.specify/`, and the constitution request the owner's review | `.github/CODEOWNERS` |
+| Stranger-input guards | The intakes start only on issues written by an owner, member, or collaborator, and lock the issue's conversation to collaborators ([public repositories](#public-repositories), [one run](diagrams/agentic-workflows.md)) | `tooling/ci/author_gate.py`, the intake workflows |
+| Artifact retention | Agentic workflow runs keep their artifacts (logs, prompts, safe-output payloads) for 7 days | `.github/workflows/aw.json` |
 
 ### Not applied: default-branch ruleset
 
@@ -41,15 +44,185 @@ GitHub Pro or Team, or making the repository public, run
 `tooling/repo/setup-repo.sh` again to apply it.
 
 Until then, the process works the same way, but enforcement is social: the
-checks still run and show red or green, and the spec-conformance Automation
-requests Copilot code review. `SDD gates` already enforces resolved review
-threads, so this part doesn't depend on the ruleset.
+checks still run and show red or green, and the spec-conformance review
+workflow requests Copilot code review. `SDD gates` already enforces resolved
+review threads, so this part doesn't depend on the ruleset. When you apply the
+ruleset, consider turning on *Require review from Code Owners*: the admin
+bypass keeps a single owner able to merge.
 
-The review triage Automation pushes fixes to the pull request branch. While
-*Require approval for workflow runs* is on (manual step 1), checks on its
-commits wait for a maintainer to select **Approve and run**, or run
-`gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/approve` for each
-pending run.
+The review triage workflow pushes fixes to the pull request branch with
+`GITHUB_TOKEN`. GitHub doesn't start workflows for those pushes, so the
+triage's `finish` job dispatches `SDD gates` and `CI` on the pull request's
+head branch (`workflow_dispatch` is the one event `GITHUB_TOKEN` may start).
+The checks attach to the head commit. No extra token is needed. The triage's
+`lock` job also runs `SDD gates` right after adding the `sdd:review-triage`
+label and waits for it, so the gate shows the round as in progress before the
+agent starts. A pull request branch created before this change lacks the
+`workflow_dispatch` triggers; update the branch, or rerun the checks from the
+pull request.
+
+When one agentic workflow starts another (the spec-conformance review starts
+the triage, and the triage restarts the spec review after fixing its
+findings), it passes gh-aw's `aw_context` with the pull request, its head
+commit, and the person who started the first run. gh-aw checks out the pull
+request for a dispatched run only on behalf of a person with write access. If
+a Copilot review started the chain, no person can be named, so the workflow
+comments instead and asks you to add `sdd:re-triage` or `sdd:re-review`.
+
+## Secrets for the agentic workflows
+
+The agentic workflows run on your own Copilot license: the Copilot engine
+authenticates with a personal token, not with organization billing
+(`copilot-requests: write` isn't used). Store two fine-grained personal
+access tokens as repository secrets. Nobody else can create the tokens for
+you, because they act as you.
+
+**Placeholders.** In this repository both secrets already exist with a
+placeholder value (`PLACEHOLDER_...`, created 2026-12-05), so you only
+replace their values. The workflows treat a value that starts with
+`PLACEHOLDER` as not set up and stop before any AI runs. In a repository
+created from this template, you can create the same placeholders with
+`gh secret set <NAME> --body PLACEHOLDER`, or create the secrets directly with
+real tokens.
+
+**Steps** (once per token, using the table below):
+
+1. Open the token's *create it pre-filled* link. It fills in the name,
+   description, and permissions.
+2. Check the **Resource owner**, choose an **Expiration** (for example
+   90 days), and set **Repository access** as the table says.
+3. Check the permissions against the table, select **Generate token**, and
+   copy the value. GitHub shows it only once.
+4. Store it in the repository secret with the same name:
+   - Web: Settings → Secrets and variables → Actions → *Repository secrets*,
+     select the pencil next to the secret (**New repository secret** if it
+     doesn't exist), paste the value, and save.
+   - CLI: `gh secret set <NAME> --repo <owner>/<repo>`, then paste the value at
+     the prompt (this keeps it out of your shell history).
+5. Check that both secrets show a new *Updated* date:
+   `gh secret list --repo <owner>/<repo>`.
+
+| Secret | Used by | Token | Permissions | Owner and access |
+| --- | --- | --- | --- | --- |
+| `COPILOT_GITHUB_TOKEN` (required) | All five workflows: Copilot inference, and the threat-detection pass that checks the agent's output | Fine-grained personal access token ([create it pre-filled](https://github.com/settings/personal-access-tokens/new?name=COPILOT_GITHUB_TOKEN&description=GitHub+Agentic+Workflows+-+Copilot+engine+authentication&user_copilot_requests=read)) | **Account permissions → Copilot Requests: Read**. No repository permissions | **Resource owner: your user account**, not an organization. **Repository access: Public repositories** (read-only; the token needs no repository access). The account needs an active Copilot license; its premium requests pay for the runs |
+| `GH_AW_AGENT_TOKEN` (required) | SDD intake and Assess intake: assigning Copilot (with the `sdd-developer` or `idea-assessor` custom agent) to the issue | Fine-grained personal access token ([create it pre-filled](https://github.com/settings/personal-access-tokens/new?name=GH_AW_AGENT_TOKEN&description=GitHub+Agentic+Workflows+-+Agent+assignment&actions=write&contents=write&issues=write&pull_requests=write)), or a classic token with `repo`. GitHub App tokens are rejected by the assignment API | **Repository permissions: Actions, Contents, Issues, and Pull requests: Read and write** (Metadata: Read is added automatically) | **Resource owner: your user account** (for an organization-owned repository, the organization). **Repository access: only this repository**. Copilot cloud agent sessions start as you |
+
+For both tokens:
+
+- **Expiry.** Pick an expiration date your policy allows (for example
+  90 days) and set a reminder. An expired `COPILOT_GITHUB_TOKEN` fails at the
+  Copilot step with an authentication error; an expired `GH_AW_AGENT_TOKEN`
+  leaves the issue unassigned and the run reports `Bad credentials`. Replace
+  the value with `gh secret set <NAME>`.
+- **Format.** gh-aw rejects OAuth tokens (`gho_...`), such as the one
+  `gh auth token` prints. Use a personal access token.
+- **Missing or placeholder secrets fail fast.** Every workflow checks its
+  secrets in the pre-activation job, before any AI runs, and fails with
+  `Repository secret(s) not set up: <NAME> (missing)` or
+  `... (still the placeholder value)` and a link back here. Verified: a run
+  without `COPILOT_GITHUB_TOKEN` (2026-12-04) and a run with the placeholder
+  (2026-12-05) each failed within seconds with that message, and nothing else
+  ran.
+- **`enable-agentic-workflows.sh` can't read secret values.** It checks that
+  both secrets exist, so it also accepts the placeholders. Replace them before
+  you turn the workflows on.
+
+No other secret is needed. In particular, `GH_AW_CI_TRIGGER_TOKEN` isn't: the
+review triage reruns the checks with `workflow_dispatch` instead of pushing an
+extra commit with a personal token.
+
+## Turn on the agentic workflows
+
+The workflows ship turned off. Each one checks the repository variable
+`AGENTIC_WORKFLOWS` and skips every event unless it's `on`. Until then, the
+Copilot Automations keep handling the events, so the two never run on the
+same event.
+
+After this change is merged to the default branch and both secrets exist:
+
+```bash
+tooling/repo/enable-agentic-workflows.sh owner/repo
+```
+
+The script checks the secrets and the lock files on the default branch,
+**disables** the five Copilot Automations (SDD intake, Assess intake, SDD
+spec-conformance review, SDD review triage, SDD daily dashboard), carries the
+dashboard's on/off state over to the `SDD_DASHBOARD` variable, and sets
+`AGENTIC_WORKFLOWS=on`. If it can't list the Automations (for example, an
+authentication error or a rate limit), it stops without changing anything, so
+the old and new automation never run side by side. In a repository without
+Copilot Automations (for example, a public one), add `--skip-automations`. Once the workflows have run well for a while, delete
+the Automations with `--delete-automations`. The Automation definitions that
+used to live in `tooling/repo/automations/` were removed with this change;
+the workflows replace them, and the disabled Automations remain in the
+Agents tab until you delete them.
+
+Kill switch: `tooling/repo/enable-agentic-workflows.sh --off` sets
+`AGENTIC_WORKFLOWS=off`, and every agentic workflow skips its events (to roll
+back, also re-enable the Automations in the Agents tab).
+
+The daily dashboard runs on its schedule only when `SDD_DASHBOARD` is `on`.
+You can always run it from the Actions tab.
+
+## Public repositories
+
+The workflows also run in public repositories, where anyone can open an issue
+or comment. These guards keep strangers' text from steering an agent:
+
+- **`roles` checks who added the label, not who wrote the issue.** The intake
+  workflows start only for people with write access, but the agent then reads
+  the issue's body and comments. So both intakes also run an author gate
+  (`tooling/ci/author_gate.py`) in the pre-activation job, before any AI:
+  1. The issue's author must be an owner, member, or collaborator (or this
+     repository's own automation, such as the Assessment outcome handoff).
+  2. The gate locks the conversation to collaborators, then reads every
+     comment. Each one must come from an owner, member, or collaborator, or
+     from the repository's automation (GitHub Actions or Copilot). Locking
+     first means no new comment can arrive after the check.
+
+  If either check fails, the gate removes `sdd:ready` or `assess:ready`,
+  comments that a maintainer should re-file the request (or delete the
+  outside comments and add the label again), and unlocks the issue if the
+  gate locked it.
+- **Re-file as a maintainer.** To pursue an outside idea, a maintainer opens a
+  new issue with the same form, describes the request in their own words, and
+  links the original for context. For a public intake channel, turn on
+  GitHub Discussions (an *Ideas* category) and re-file the ideas you want to
+  pursue.
+- **Locked conversations while agents work.** When an intake accepts an
+  issue, its conversation stays locked to collaborators, so nobody else can
+  add comments for the agent to read. Verified on 2026-12-04: on a locked
+  issue, `GITHUB_TOKEN` (safe outputs, `SDD gates`, the outcome workflow)
+  could still comment and label, and Copilot could still be assigned and open
+  its pull request. Unlock an issue with **Unlock conversation** when you want
+  outside input again.
+- **Pull requests stay unlocked.** On a locked pull request, an `@copilot`
+  request still produced a commit, but Copilot's reply comment never appeared
+  (it did once the pull request was unlocked), and the clarify and analyze
+  loops depend on those replies. A Copilot code review requested on the
+  locked draft pull request didn't start either. So the workflows don't lock
+  feature or assessment pull requests. Copilot opens them on its own
+  `copilot/*` branch, and only people with write access can start it with
+  `@copilot`.
+- **Integrity filtering.** In public repositories gh-aw applies
+  `min-integrity: approved` automatically: the agentic workflows' GitHub tools
+  only return issues, pull requests, and comments written by owners, members,
+  and collaborators. This covers the five agentic workflows only. **Copilot
+  cloud agent sessions** (the `sdd-developer` and `idea-assessor` work on the
+  feature and assessment pull requests) aren't filtered, which is why the
+  author gate and the lock exist.
+- **Outside collaborators' workflow runs.** Settings → Actions → General →
+  *Approval for running fork pull request workflows from contributors*:
+  **Require approval for all outside collaborators**. `setup-repo.sh` sets it
+  in public repositories (the API rejects it for private ones).
+- **Spam fallback.** Settings → Moderation options → *Interaction limits*
+  temporarily restricts who can comment, open issues, and open pull requests
+  (for example, to prior contributors or collaborators, for 24 hours to
+  6 months).
+- **Code owners and short retention.** `.github/CODEOWNERS` routes changes to
+  the harness, the agents' instructions, the Spec Kit project, and the
+  constitution to the owner, and `.github/workflows/aw.json` keeps agentic
+  workflow artifacts for 7 days.
 
 ## Manual steps
 
@@ -60,15 +233,16 @@ These settings have no API (or only a read API), so set them in the web UI:
    change, someone must select **Approve and run** on every agent push before
    `SDD gates` and `CI` run. Keep the setting on if untrusted collaborators can
    trigger the agent.
-2. **Allow the custom agents for intake.** Agents tab → Automations →
-   *SDD intake* → check that `sdd-developer` is an allowed custom agent, and
-   *Assess intake* → `idea-assessor`. Both are already set here; the public
-   REST API used by `sync-automations.sh` can't set them in new repositories.
+2. **Secrets.** Create `COPILOT_GITHUB_TOKEN` and `GH_AW_AGENT_TOKEN`
+   ([how](#secrets-for-the-agentic-workflows)), then
+   [turn on the agentic workflows](#turn-on-the-agentic-workflows).
 3. **Firewall.** Settings → Copilot → Cloud agent → *Internet access*: when
    your project picks a stack, add its package registries to the allowlist if
    the recommended list doesn't cover them. For idea research, add the
    assessment's trusted hosts that your ideas link to
-   ([list](assessment.md#web-research-and-the-firewall)).
+   ([list](assessment.md#web-research-and-the-firewall)). This applies to
+   Copilot cloud agent sessions; the agentic workflows use gh-aw's own
+   `network: defaults` allowlist.
 4. **Optional: Copilot approvals.** Settings → Copilot → Code review → *Allow
    Copilot to approve pull requests* and *Allow Copilot approvals to count
    toward merge requirements*. Once rulesets are available, you can raise
@@ -85,8 +259,8 @@ These settings have no API (or only a read API), so set them in the web UI:
    `SPECKIT_SYNC_TOKEN` (a GitHub App token, or a fine-grained PAT with
    *Contents* and *Pull requests* write access to this repository). The
    workflow uses it automatically.
-6. **Optional: daily dashboard.** Agents tab → Automations → enable *SDD daily
-   dashboard*.
+6. **Optional: daily dashboard.** Set the repository variable `SDD_DASHBOARD`
+   to `on` (`gh variable set SDD_DASHBOARD --body on`).
 7. **On your phone.** In GitHub Mobile, turn on notifications for Copilot
    sessions, and save the issue filter `is:open label:sdd:needs-input`.
 
@@ -94,17 +268,20 @@ These settings have no API (or only a read API), so set them in the web UI:
 
 1. Create the repository with **Use this template** on this repository's
    page. This repository is marked as a template, so the generated Spec Kit
-   files come along. Private and internal repositories get Automations;
-   public repositories get rulesets on the free plan.
+   files and the compiled agentic workflows come along. The agentic workflows
+   run in private, internal, and public repositories; public repositories
+   also get rulesets on the free plan.
 2. Make sure the Copilot cloud agent is enabled for the repository, then
    apply the settings:
 
    ```bash
    tooling/repo/setup-repo.sh owner/new-repo
-   tooling/repo/sync-automations.sh owner/new-repo
    ```
 
-3. Do the [manual steps](#manual-steps).
+3. Do the [manual steps](#manual-steps), including the two secrets, then run
+   `tooling/repo/enable-agentic-workflows.sh owner/new-repo`. A new repository
+   has no Automations to disable: add `--skip-automations` if the script can't
+   list them (for example, in a public repository).
 4. Tailor the constitution: run `/speckit-constitution` in a pull request with
    the `constitution` label. Keep principles I–VI and fill in *Technology
    Constraints*.
@@ -126,6 +303,22 @@ These settings have no API (or only a read API), so set them in the web UI:
 3. Review the diff of `.github/skills/` and `.specify/`, then merge. Copilot
    cloud agent sessions use skills and hooks from the default branch.
 
+## Upgrade gh-aw
+
+The agentic workflows are compiled with gh-aw v1.2.2. The compiled
+`*.lock.yml` files pin every action, including gh-aw's own runtime actions,
+so Dependabot skips them (`exclude-paths` in `.github/dependabot.yml`).
+
+1. Install the new version (`gh extension upgrade gh-aw`), run
+   `gh aw compile --validate`, and commit the regenerated `*.lock.yml` files
+   and `.github/aw/actions-lock.json`.
+2. In `.github/workflows/ci.yml`, update `GH_AW_VERSION` and the
+   `github/gh-aw/actions/setup-cli` pin to the same release
+   (`gh api repos/github/gh-aw/commits/<tag> --jq .sha`). `Harness checks`
+   recompiles with that version and fails if a lock file differs.
+3. Open the pull request with the `sdd:exempt` label. The workflows take
+   effect after merge to the default branch.
+
 ## Change the harness
 
 | To change | Edit | Then |
@@ -136,8 +329,8 @@ These settings have no API (or only a read API), so set them in the web UI:
 | Merge gating rules | `tooling/ci/sdd_gates.py` | The CI unit tests cover it |
 | What happens when an assessment merges | `tooling/ci/assess_outcome.py`, `.github/workflows/assess-outcome.yml` | The CI unit tests cover it; rerun the workflow with a PR number to test |
 | A workflow or action version | `.github/workflows/*.yml`: pin to the release's commit SHA (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`) and add a `# vX.Y.Z` comment | `Harness checks` rejects tags; Dependabot keeps pins current |
-| Agent personas | `.github/agents/*.agent.md` | Take effect after merge to the default branch |
-| Automations | `tooling/repo/automations/*.json` | `tooling/repo/sync-automations.sh` |
+| Agent personas | `.github/agents/*.agent.md` | Take effect after merge to the default branch. The review workflows import `spec-reviewer` and `review-triager` at run time from the pull request's base commit (the default branch for dispatched runs), so a pull request can't rewrite its own reviewer and no recompile is needed |
+| Agentic workflows (intake, review, triage, dashboard) | `.github/workflows/<name>.md` | `gh aw compile`, and commit the `.lock.yml`; `Harness checks` fails on a stale lock |
 
 Don't edit `.specify/` or `.github/skills/speckit-*` by hand. The next sync
 overwrites them.

@@ -17,4 +17,11 @@ applyTo: ".github/workflows/**,.github/actions/**"
 - The `Harness checks` job runs `tooling/ci/check_action_pins.py` and fails
   on any unpinned reference.
 - Give each job the least `permissions` it needs and a `timeout-minutes`.
+- Agentic workflows are `.github/workflows/<name>.md` files compiled by gh-aw
+  into `<name>.lock.yml`. Edit the `.md`, run `gh aw compile`, and commit both;
+  never edit a `.lock.yml` by hand. The compiler pins its own actions; pin any
+  `uses:` you add in the frontmatter like above. `Harness checks` fails on a
+  stale lock file. Agents get read-only permissions; every write goes through
+  `safe-outputs`. Keep the `vars.AGENTIC_WORKFLOWS == 'on'` condition and the
+  `Check required secrets` pre-activation step in every agentic workflow.
 - The job in `copilot-setup-steps.yml` must stay named `copilot-setup-steps`.

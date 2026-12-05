@@ -9,7 +9,7 @@ body:
         This issue is the input to Spec-Driven Development (SDD).
         Describe **what** you need and **why**. The plan decides **how**.
 
-        **To start:** add the `sdd:ready` label (the intake Automation assigns
+        **To start:** add the `sdd:ready` label (the intake workflow assigns
         Copilot), or assign the issue to **Copilot** with the `sdd-developer`
         agent. Copilot asks questions on the pull request. Answer them from any
         device with one comment, for example `@copilot Q1: B, Q2: yes`.

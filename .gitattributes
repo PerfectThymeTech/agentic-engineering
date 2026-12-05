@@ -7,3 +7,4 @@
 *.yaml text eol=lf
 *.json text eol=lf
 tooling/repo/labels.txt text eol=lf
+.github/workflows/*.lock.yml linguist-generated=true

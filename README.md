@@ -28,10 +28,15 @@ Issue ─► specify ─► clarify loop 🧑 ─► plan/tasks ─► analyze l
 - **Parallel without collisions.** The issue number is the feature number.
   Each feature gets one directory, one branch, and one pull request.
 - **Separate reviewers, automated triage.** Copilot code review and a
-  read-only spec-conformance reviewer (a Copilot Automation) review every
-  pull request. A review triage Automation then applies, rejects, or escalates
-  each comment against the spec and constitution. The `SDD gates` check
-  verifies the ledger and the review threads before merge.
+  read-only spec-conformance reviewer review every pull request. A review
+  triage agent then applies, rejects, or escalates each comment against the
+  spec and constitution. The `SDD gates` check verifies the ledger and the
+  review threads before merge.
+- **Automation as code.** Intake, reviews, triage, and the dashboard are
+  [GitHub Agentic Workflows](https://github.github.com/gh-aw/): versioned
+  Markdown with read-only agents, writes through safe outputs, and your own
+  Copilot license. They start only on issues written by collaborators, so
+  they also work in public repositories.
 - **Built on official extension points.** A Spec Kit preset and extension
   customize the core commands without forking them. A sync workflow keeps
   Spec Kit up to date.
@@ -44,7 +49,7 @@ Issue ─► specify ─► clarify loop 🧑 ─► plan/tasks ─► analyze l
 ## Quick start
 
 1. **Open an issue** with the *Feature request (SDD)* form.
-2. **Add the `sdd:ready` label.** The intake Automation assigns Copilot with
+2. **Add the `sdd:ready` label.** The intake workflow assigns Copilot with
    the `sdd-developer` agent. You can also assign Copilot yourself, or run
    `/speckit-agentic-start <issue>` in VS Code, the Copilot CLI, or the
    Copilot app.
@@ -84,7 +89,8 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
   instructions/          Path-specific Copilot instructions
   ISSUE_TEMPLATE/        Feature request (SDD), idea assessment, and bug forms
   workflows/             SDD gates, CI, Copilot setup steps, Spec Kit sync,
-                         assessment outcome
+                         assessment outcome; agentic workflows (*.md, compiled
+                         to *.lock.yml): intakes, reviews, triage, dashboard
   copilot-instructions.md
 .specify/                Spec Kit project: constitution, templates, scripts,
                          installed extensions and preset (generated)
@@ -95,8 +101,8 @@ specs/<NNN>-<slug>/      One directory per feature: spec, plan, tasks,
 tooling/
   speckit/               Sources for the agentic-sdd preset, the agentic
                          extension, the git config, and the pinned VERSION
-  ci/                    SDD gates logic
-  repo/                  Labels, ruleset, Automations, setup scripts
+  ci/                    SDD gates, author gate, and outcome logic
+  repo/                  Labels, ruleset, setup and enable scripts
   tests/                 Harness unit tests
 docs/                    Process documentation and diagrams
 REVIEW.md                Review guidelines for people and agents
@@ -104,8 +110,10 @@ REVIEW.md                Review guidelines for people and agents
 
 ## Requirements
 
-- GitHub Copilot with the cloud agent enabled for the repository.
-  Automations need a private or internal repository.
+- GitHub Copilot with the cloud agent enabled for the repository, and two
+  personal access tokens as repository secrets for the agentic workflows
+  (`COPILOT_GITHUB_TOKEN`, `GH_AW_AGENT_TOKEN`; see
+  [setup](docs/setup.md#secrets-for-the-agentic-workflows)).
 - To enforce the checks with rulesets: a public repository, GitHub Pro, or
   GitHub Team (see [setup](docs/setup.md)).
 - For local work: [uv](https://docs.astral.sh/uv/), Python 3.11 or later,

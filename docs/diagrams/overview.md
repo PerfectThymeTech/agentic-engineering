@@ -9,7 +9,7 @@ at the top of this diagram.
 ```mermaid
 flowchart TD
     I["Issue<br/>(Feature request form)"] --> T{"Triage 🧑<br/>add sdd:ready"}
-    T --> A["Intake Automation<br/>assigns Copilot"]
+    T --> A["Intake workflow<br/>author gate, assigns Copilot"]
     A --> S["Specify<br/>spec + draft PR"]
     S --> C["Clarify loop 🧑<br/>until no questions"]
     C --> P["Plan + tasks"]
@@ -29,7 +29,8 @@ flowchart TD
 | Issue, triage | Requester, maintainer | Issue (web or GitHub Mobile) |
 | Specify → converge | `sdd-developer` agent (Copilot cloud agent, IDE, or CLI) | Branch + draft pull request |
 | Clarify, analyze, approve | Human | Pull request comments (`@copilot ...`) or a live session |
-| Reviews | Copilot code review, spec-conformance Automation | Pull request reviews |
-| Review triage | SDD review triage Automation; a human answers escalated threads | Review threads (`triage: apply` / `triage: reject`) |
+| Intake | SDD intake agentic workflow (checks the issue's author and completeness, then assigns Copilot) | Issue labels and comments |
+| Reviews | Copilot code review, the spec-conformance review agentic workflow | Pull request reviews |
+| Review triage | SDD review triage agentic workflow; a human answers escalated threads | Review threads (`triage: apply` / `triage: reject`) |
 | Gates | GitHub Actions (`SDD gates`, `CI`) | Pull request checks |
 | Merge | Human | Pull request |

@@ -35,7 +35,7 @@ Copilot runs agent sessions in two kinds of GitHub-hosted environments:
 
 | | Cloud sandbox | Actions-based |
 | --- | --- | --- |
-| Started by | The Copilot tab (web or Mobile), the Copilot app, `/delegate` and `--cloud` in the CLI | Assigning an issue to Copilot, Automations |
+| Started by | The Copilot tab (web or Mobile), the Copilot app, `/delegate` and `--cloud` in the CLI | Assigning an issue to Copilot, including by the intake workflows |
 | Continue on another device | Yes: web, Mobile, the Copilot app, `/resume` in the CLI | Follow logs anywhere; steer from the web or with `@copilot` PR comments |
 | Environment | No setup file; needs only bash, git, and python3 | `.github/workflows/copilot-setup-steps.yml` (installs the Specify CLI) |
 | Time limit | Session-based | 59 minutes per session; comment `@copilot continue` to resume |
@@ -51,7 +51,7 @@ request, and you answer with a comment whenever it suits you.
 1. GitHub Mobile → repository → **Issues** → **New** → **Feature request (SDD)**.
 2. Fill in the problem, users, and acceptance criteria, then add the
    `sdd:ready` label.
-3. The intake Automation assigns Copilot. Within minutes, you get a
+3. The intake workflow assigns Copilot. Within minutes, you get a
    notification for the draft pull request.
 
 ### Answer questions while away from your desk
@@ -97,5 +97,6 @@ draft pull request, and a cloud session continues from the ledger.
 
 - Issue filter: `is:open label:sdd:needs-input` (save it in GitHub Mobile).
 - Agents tab or the Mobile **Copilot** tab: all running and finished sessions.
-- Optional **SDD daily dashboard** Automation: one issue that lists waiting,
-  in-progress, and stalled features. Enable it in the **Agents** tab.
+- Optional **SDD daily dashboard** workflow: one issue that lists waiting,
+  in-progress, and stalled features. Turn it on with the repository variable
+  `SDD_DASHBOARD=on`, or run it from the **Actions** tab.

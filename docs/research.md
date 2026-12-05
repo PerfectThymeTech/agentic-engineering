@@ -77,10 +77,18 @@ inline; check them for changes before you rely on details.
   VS Code, or the REST API (preview), and aren't stored in Git. They're
   available for private and internal repositories only
   ([about Automations](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-automations)).
-- **GitHub Agentic Workflows** (`gh aw`, generally available since October 2026)
-  are Markdown workflows compiled to Actions, with safe outputs. They are the
-  "automation as code" alternative to Automations
-  ([about agentic workflows](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-github-agentic-workflows)).
+- **GitHub Agentic Workflows** (`gh aw`, generally available since October 2026;
+  v1.2.2 used here) are Markdown workflows compiled to Actions lock files. The
+  agent runs read-only in a firewalled sandbox, and every write goes through
+  *safe outputs* that a separate job applies after a threat-detection pass.
+  They support role and bot allowlists, pre-activation steps, label filters,
+  imported `.github/agents/*.agent.md` files, and the Copilot engine billed to
+  a user's token (`COPILOT_GITHUB_TOKEN`) or to an organization
+  (`copilot-requests: write`, organization-owned repositories only). Assigning
+  Copilot (`assign-to-agent`) needs a personal access token; pushes and
+  reviews made with `GITHUB_TOKEN` don't trigger other workflows
+  ([about agentic workflows](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-github-agentic-workflows),
+  [gh-aw docs](https://github.github.com/gh-aw/)).
 - **Mobile and the Copilot app.** You can start sessions (picking the
   environment, branch, custom agent, and model), view native logs, steer,
   stop, use "Fix with Copilot", and get notifications. The CLI's `/remote on`
@@ -110,7 +118,7 @@ inline; check them for changes before you rely on details.
    unchecked tasks, `[NEEDS CLARIFICATION]` markers, and the
    one-feature-per-PR rule.
 6. **Separate duties.** The implementer, the spec-conformance reviewer
-   (read-only, triggered by an Automation), and Copilot code review are
+   (read-only, run by an agentic workflow), and Copilot code review are
    different agents with different instructions and tools. A human merges.
    Review comments are triaged by yet another agent against the spec and
    constitution. Reviewers don't fix their own findings, and nobody
@@ -140,9 +148,14 @@ inline; check them for changes before you rely on details.
 - **Session-start context.** A Spec Kit runtime event (`session_start`)
   restores the feature pointer and tells every new session which feature
   it's on and whether a human is needed.
-- **Automations as code.** The Automation definitions are kept in
-  `tooling/repo/automations/` and replayed with a script, so a template
-  repository can carry them even though GitHub stores Automations outside Git.
+- **Automation as code.** The intake, review, triage, and dashboard agents
+  are GitHub Agentic Workflows: versioned Markdown, reviewed in pull requests,
+  compiled to pinned lock files that CI checks, and carried by the template.
+  They replaced Copilot Automations, which live outside Git, run only in
+  private and internal repositories, and needed a manual step to allow custom
+  agents. Deterministic steps do what doesn't need AI (the author gate, the
+  triage pre-check, the lock label, rerunning checks), so the agent only runs
+  when there's work.
 - **Live interviews from a phone.** The Copilot CLI with `/remote on` (on a
   laptop or in a Codespace) runs the clarify loop live while you answer on
   GitHub Mobile.
@@ -154,12 +167,11 @@ inline; check them for changes before you rely on details.
 | Tool | Why | When |
 | --- | --- | --- |
 | GitHub Projects | A board grouped by the `sdd:*` phase labels, for a portfolio view on any device | More than a handful of features in flight |
-| GitHub Agentic Workflows (`gh aw`) | Reviewer or triage as versioned Markdown with safe outputs, instead of Automations | Public repositories (no Automations), or when you need everything in Git |
 | Codespaces | A cloud dev environment for live CLI sessions with `/remote on` | You want live interviews without keeping a laptop awake |
 | Copilot Memory and Spaces | Repository facts and product context for every session | Domain knowledge that doesn't belong in the constitution |
 | Playwright MCP (on by default in the cloud agent) | Lets the agent verify UI acceptance scenarios | Web UI features |
 | Rulesets, merge queue, Copilot approvals | Enforce the checks, serialize merges of parallel features, and require an independent agent's approval | GitHub Pro or Team, or a public repository |
-| Code scanning, secret scanning, Dependabot alerts | Security signals that Automations can turn into fixes | Public repositories, or GitHub Advanced Security |
+| Code scanning, secret scanning, Dependabot alerts | Security signals that an agentic workflow can turn into fixes | Public repositories, or GitHub Advanced Security |
 | Spec Kit community extensions (for example, Quality Gates or Architecture Guard) | Extra policy and drift checks | Review their source first; catalog listing isn't an endorsement |
 
 ## Constraints found in this repository
@@ -169,6 +181,16 @@ inline; check them for changes before you rely on details.
   ruleset is ready to apply ([setup](setup.md)).
 - **Workflow runs on Copilot's pull requests** need approval by default. This
   can only be changed in the web UI.
-- **Automations can't be bound to a custom agent through the public API.**
-  The reviewer Automation reads the `spec-reviewer` agent file, and the intake
-  Automation is configured to allow `sdd-developer`.
+- **Copilot Automations couldn't be bound to a custom agent through the
+  public API**, and their definitions lived outside Git. This was one reason
+  to move to agentic workflows, which name the custom agent in the workflow
+  file.
+- **Agentic workflows act with `GITHUB_TOKEN`** for safe outputs, which
+  doesn't start other workflows. Review triage therefore dispatches
+  `SDD gates` and `CI` itself (`workflow_dispatch` is exempt), and the
+  spec-conformance review dispatches triage. Assigning Copilot needs the
+  `GH_AW_AGENT_TOKEN` personal access token.
+- **The pinned actionlint (v1.7.12) doesn't know some Actions syntax that
+  gh-aw emits** (`queue:` in concurrency, `cache-mode`, `job.workflow_sha`).
+  CI lints hand-written workflows with actionlint and validates the compiled
+  lock files with `gh aw compile --validate`.

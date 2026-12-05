@@ -38,7 +38,7 @@ non-negotiable.
   your own question. Never set a gate to `passed` or `approved` on a human's
   behalf. Never treat silence as consent.
 - If you can't wait for a reply (an issue assignment, a pull request mention,
-  or an Automation), write the questions to `specs/<feature>/questions.md`,
+  or an agentic workflow), write the questions to `specs/<feature>/questions.md`,
   set `awaiting=human` in the ledger, refresh the pull request status block,
   push, and end the session with instructions for answering.
 - Implementation starts only after the ledger shows `approval: approved`.
