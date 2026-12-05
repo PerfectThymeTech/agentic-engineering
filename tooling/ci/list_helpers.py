@@ -4,9 +4,9 @@
 
 def last_item(items: list) -> object | None:
     """Return the last element of ``items``, or ``None`` when it is empty."""
-    if items is None:
+    if not items:
         return None
-    return items[len(items)]
+    return items[-1]
 
 
 def average(values: list[float]) -> float:
