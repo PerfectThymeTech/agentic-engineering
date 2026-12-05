@@ -454,16 +454,28 @@ class TriageSweepTest(unittest.TestCase):
                                             self.thread("copilot-pull-request-reviewer", True),
                                             self.thread("a-person")])[0], "skip")
         self.assertEqual(self.plan(threads=[self.thread("copilot-pull-request-reviewer", False, spoofed)])[0], "dispatch")
+        quoting = self.thread()
+        quoting["comments"][0]["body"] = "This drops the `<!-- sdd-review-triage -->` marker."
+        self.assertEqual(self.plan(threads=[quoting])[0], "dispatch")
 
     def test_skips_when_a_round_already_started_or_was_dispatched(self):
         lock = {"event": "labeled", "created_at": "2026-12-05T21:40:00Z", "label": {"name": "sdd:review-triage"}}
         self.assertEqual(self.plan(timeline=self.timeline(lock))[0], "skip")
         old_lock = dict(lock, created_at="2026-12-05T20:00:00Z")
         self.assertEqual(self.plan(timeline=self.timeline(old_lock))[0], "dispatch")
-        run = {"display_title": "SDD review triage: PR #14", "created_at": "2026-12-05T22:23:00Z"}
+        run = {"display_title": "SDD review triage: PR #14", "created_at": "2026-12-05T22:23:00Z", "status": "queued"}
         self.assertEqual(self.plan(runs=[run])[0], "skip")
         other = [dict(run, display_title="SDD review triage: PR #140"), dict(run, created_at="2026-12-05T21:00:00Z")]
         self.assertEqual(self.plan(runs=other)[0], "dispatch")
+
+    def test_retries_failed_dispatches_three_times(self):
+        failed = {"display_title": "SDD review triage: PR #14", "created_at": "2026-12-05T22:23:00Z",
+                  "status": "completed", "conclusion": "failure"}
+        self.assertEqual(self.plan(runs=[failed, dict(failed, conclusion="cancelled")])[0], "dispatch")
+        action, reason, _ = self.plan(runs=[failed] * 3)
+        self.assertEqual(action, "skip")
+        self.assertIn("failed 3 times", reason)
+        self.assertEqual(self.plan(runs=[dict(failed, conclusion="success")])[0], "skip")
 
     def test_precheck_skips_drafts_forks_and_busy_pull_requests(self):
         fork = self.pr(head={"repo": {"full_name": "stranger/repo"}, "sha": "abc123"})

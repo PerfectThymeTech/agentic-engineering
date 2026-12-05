@@ -11,8 +11,9 @@ with an unresolved Copilot review thread that has no triage reply yet.
 It skips a pull request that is a draft or comes from a fork, whose triage
 round is running or requested (`sdd:review-triage`, `sdd:re-triage`), where a
 round already started after the latest Copilot review (the lock label was
-added), or where the triage was already dispatched since that review. The
-triage's own guards (roles, pre-check, lock label, round limit) still apply.
+added), or where the triage was already dispatched since that review (a
+dispatch that failed is retried, up to 3 times). The triage's own guards
+(roles, pre-check, lock label, round limit) still apply.
 
 gh-aw runs a dispatched pull request round only on behalf of a person with
 write access, named in `aw_context`. The sweep names the first of these with
@@ -46,6 +47,8 @@ TRIAGE_WORKFLOW = "sdd-review-triage.lock.yml"
 # The triage's run-name ends with "PR #<number>".
 RUN_TITLE = re.compile(r"\bPR #(\d+)\s*$")
 RUN_LOOKBACK_DAYS = 30
+FAILED_CONCLUSIONS = frozenset({"failure", "cancelled", "timed_out", "startup_failure"})
+MAX_FAILED_DISPATCHES = 3
 
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
@@ -98,8 +101,9 @@ def untriaged_copilot_threads(threads: list[dict]) -> int:
             continue
         if _login(comments[0].get("author")) not in COPILOT_REVIEWERS:
             continue
+        # Only replies count: Copilot's own comment may quote the marker.
         replied = any((c.get("author") or {}).get("__typename") == "Bot" and TRIAGE_REPLY.search(c.get("body") or "")
-                      for c in comments)
+                      for c in comments[1:])
         if not replied:
             count += 1
     return count
@@ -110,12 +114,24 @@ def round_started_since(timeline: list[dict], since: str) -> bool:
                and (event.get("created_at") or "") >= since for event in timeline)
 
 
-def dispatched_since(runs: list[dict], number: int, since: str) -> bool:
+def dispatched_since(runs: list[dict], number: int, since: str) -> str:
+    """Why triage needn't be dispatched again for the pull request; empty if it should be.
+
+    A dispatched run that ended unsuccessfully doesn't count, so a transient
+    failure is retried, up to MAX_FAILED_DISPATCHES times per review.
+    """
+    failed = 0
     for run in runs:
         match = RUN_TITLE.search(run.get("display_title") or "")
-        if match and int(match.group(1)) == number and (run.get("created_at") or "") >= since:
-            return True
-    return False
+        if not match or int(match.group(1)) != number or (run.get("created_at") or "") < since:
+            continue
+        if run.get("status") == "completed" and run.get("conclusion") in FAILED_CONCLUSIONS:
+            failed += 1
+        else:
+            return "triage was already started after the latest Copilot review"
+    if failed >= MAX_FAILED_DISPATCHES:
+        return f"triage failed {failed} times after the latest Copilot review; check its runs, then add `sdd:re-triage`"
+    return ""
 
 
 def asked_since(timeline: list[dict], since: str) -> bool:
@@ -150,8 +166,9 @@ def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]],
         return "skip", "no Copilot thread waits for triage", ""
     if round_started_since(timeline, since):
         return "skip", "a triage round already ran after the latest Copilot review; add `sdd:re-triage` for another", ""
-    if dispatched_since(runs, int(pr["number"]), since):
-        return "skip", "triage was already started after the latest Copilot review", ""
+    reason = dispatched_since(runs, int(pr["number"]), since)
+    if reason:
+        return "skip", reason, ""
     for login in candidates(pr, timeline):
         if has_write(login):
             return "dispatch", f"{pending} Copilot thread(s) wait for triage; started for @{login}", login

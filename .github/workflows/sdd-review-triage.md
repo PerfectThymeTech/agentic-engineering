@@ -75,7 +75,8 @@ on:
                 page = more.node.comments.pageInfo;
               }
               let last = -1;
-              cs.forEach((c, i) => { if (c.author?.__typename === "Bot" && TRIAGE_REPLY.test(c.body || "")) last = i; });
+              // Only replies count: a reviewer's own comment may quote the marker.
+              cs.forEach((c, i) => { if (i > 0 && c.author?.__typename === "Bot" && TRIAGE_REPLY.test(c.body || "")) last = i; });
               const answered = cs.slice(last + 1).some(c => c.author?.__typename === "User" && DECISION.test(c.body || ""));
               if (last === -1 || answered) pending++;
             }

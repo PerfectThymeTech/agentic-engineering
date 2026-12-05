@@ -89,7 +89,8 @@ secret:
   request while `sdd:review-triage` or `sdd:re-triage` is set, after a triage
   round already started since the latest Copilot review, and after it already
   dispatched triage since then (the triage's run name carries the pull request
-  number).
+  number). A dispatch that failed before its round started is retried, up to
+  3 times per review.
 - It dispatches triage with `aw_context` naming the first person with write
   access among: whoever requested the Copilot review, the author, an assignee,
   and the people whose review was requested. If there's nobody, it comments
