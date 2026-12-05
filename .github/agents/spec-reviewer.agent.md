@@ -63,7 +63,6 @@ comments, add them for findings tied to specific lines. Structure the review
 body as follows:
 
 ```markdown
-<!-- sdd-spec-review -->
 ## Spec-conformance review: <feature> (#<issue>)
 
 **Verdict:** ✅ Conforms | ⚠️ Conforms with notes | ❌ Changes requested
@@ -81,9 +80,11 @@ body as follows:
 
 Put every finding that needs a code change in an inline comment on the
 affected line, not only in the review body. The review triage processes
-review threads. Keep the `<!-- sdd-spec-review -->` marker at the top of the
-review body: it's how a later run recognizes that this head commit was
-already reviewed.
+review threads. gh-aw removes HTML comments from what you publish and adds
+its own footer to the review, including
+`<!-- gh-aw-agentic-workflow: ..., workflow_id: sdd-spec-review, ... -->`.
+That footer and the review's commit are how a later run recognizes that this
+head commit was already reviewed, so don't add HTML markers of your own.
 
 Set exactly one of `sdd:spec-conformant` or `sdd:spec-changes-requested` on
 the pull request and remove the other.

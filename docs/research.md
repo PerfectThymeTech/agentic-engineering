@@ -181,6 +181,13 @@ inline; check them for changes before you rely on details.
   ruleset is ready to apply ([setup](setup.md)).
 - **Workflow runs on Copilot's pull requests** need approval by default. This
   can only be changed in the web UI.
+- **Copilot code review's events don't run workflows.** Runs that its
+  `pull_request_review` and `pull_request_review_comment` events trigger end
+  as *action_required* with no jobs, even with *Require approval for workflow
+  runs* turned off, and the approval API refuses them (it covers only fork
+  pull requests). Verified on a test pull request on 2026-12-05. The
+  deterministic *SDD triage sweep* dispatches review triage for those reviews
+  instead, on behalf of the person who requested the review.
 - **Copilot Automations couldn't be bound to a custom agent through the
   public API**, and their definitions lived outside Git. This was one reason
   to move to agentic workflows, which name the custom agent in the workflow
@@ -190,6 +197,13 @@ inline; check them for changes before you rely on details.
   `SDD gates` and `CI` itself (`workflow_dispatch` is exempt), and the
   spec-conformance review dispatches triage. Assigning Copilot needs the
   `GH_AW_AGENT_TOKEN` personal access token.
+- **gh-aw strips HTML comments from everything an agent publishes** (outside
+  code), so agent-written markers such as `<!-- sdd-review-triage -->` never
+  reach GitHub. gh-aw adds its own footer instead
+  (`<!-- gh-aw-agentic-workflow: ..., workflow_id: <id>, ... -->`), which
+  agents can't forge. The triage pre-check, the triage sweep, `SDD gates`,
+  the triage round limit, and the spec review's "already reviewed" check
+  recognize agent output by that footer.
 - **The pinned actionlint (v1.7.12) doesn't know some Actions syntax that
   gh-aw emits** (`queue:` in concurrency, `cache-mode`, `job.workflow_sha`).
   CI lints hand-written workflows with actionlint and validates the compiled

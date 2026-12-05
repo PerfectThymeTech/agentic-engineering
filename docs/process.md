@@ -194,9 +194,16 @@ Moving the pull request out of draft starts the reviews:
 ### Automated review triage
 
 Every submitted review starts the **SDD review triage** agentic workflow.
-This covers Copilot code review, people, and the spec-conformance review
-(which starts triage itself when it finishes, because reviews posted with
-`GITHUB_TOKEN` don't trigger workflows). A deterministic pre-check runs first
+This covers people and the spec-conformance review (which starts triage
+itself when it finishes, because reviews posted with `GITHUB_TOKEN` don't
+trigger workflows). Copilot code review is the exception: GitHub holds the
+runs that Copilot's review events trigger for approval (they show as
+*action_required* with no jobs, and can't be approved), so the **SDD triage
+sweep** starts triage for it. The sweep is a plain scheduled workflow with no
+AI. Every hour it dispatches triage for each open pull request with an
+unresolved Copilot thread that triage hasn't handled yet, acting for whoever
+requested the Copilot review (or the author or an assignee with write access).
+Add `sdd:re-triage` to start triage right away. A deterministic pre-check runs first
 and starts the agent only when an unresolved thread has no triage reply yet,
 or a person answered `triage: ...` since the last one. Triage takes each unresolved thread and decides, using the
 rubric in [`.github/agents/review-triager.agent.md`](../.github/agents/review-triager.agent.md):
@@ -229,9 +236,11 @@ resolve the thread yourself.
 to the PR branch. Pushes with `GITHUB_TOKEN` don't start workflows, so the
 workflow's last job dispatches `SDD gates` and `CI` on the PR's head branch,
 and starts the spec-conformance review again when triage added
-`sdd:re-review`. When a Copilot review started the round, the workflow can't
-start the next review for you (gh-aw needs a person to act for); it comments
-and asks you to add `sdd:re-review`. The same applies to starting triage after
+`sdd:re-review`. When no person can be named for the round (gh-aw needs a
+person with write access to act for), the workflow can't start the next
+review for you; it comments and asks you to add `sdd:re-review`. Rounds that
+the triage sweep starts act for the person who requested the Copilot review,
+so they can. The same applies to starting triage after
 a spec-conformance review that nobody started by hand: add `sdd:re-triage`.
 
 **Loop guards.** Triage never submits reviews. While a round runs, the
@@ -358,7 +367,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | Project principles | Run `/speckit-constitution` in a PR with the `constitution` label; bump the version |
 | SDD behavior (loops, questions, ledger) | Edit `tooling/speckit/presets/agentic-sdd/` or `tooling/speckit/extensions/agentic/`, push a branch, and let **Spec Kit sync** regenerate `.specify/` and `.github/skills/` |
 | Spec Kit version | Edit `tooling/speckit/VERSION`, or run **Spec Kit sync** from the Actions tab with a version; it opens a PR |
-| Agentic workflows (intake, reviews, triage, dashboard) | Edit `.github/workflows/<name>.md`, run `gh aw compile`, and commit the `.lock.yml` ([setup](setup.md#upgrade-gh-aw)) |
+| Agentic workflows (intake, reviews, triage, dashboard) | Edit `.github/workflows/<name>.md`, run `gh aw compile`, and commit the `.lock.yml` ([setup](setup.md#upgrade-gh-aw)). The triage sweep (`sdd-triage-sweep.yml`) is a plain workflow; its logic is in `tooling/ci/triage_sweep.py` |
 | Labels, merge settings, ruleset | Edit `tooling/repo/`, then run `tooling/repo/setup-repo.sh` |
 
 ## Troubleshooting
@@ -367,6 +376,8 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | --- | --- |
 | Copilot didn't react to my comment | Start the comment with `@copilot`. Only people with write access can trigger the agent. Look for the 👀 reaction. |
 | Checks don't run on Copilot's PR | Approve the workflow run in the PR, or turn off *Require approval for workflow runs* (see [setup](setup.md#manual-steps)). |
+| Runs from a Copilot code review show *action_required* | Expected: GitHub holds runs that Copilot's reviews trigger, even with that setting off. The *SDD triage sweep* starts triage within the hour; add `sdd:re-triage` to start it now. |
+| Triage escalates every fix with "automatic push unavailable" on a test PR | gh-aw's push tool refuses branches and pull requests that look like probes or experiments. Name test branches and titles like real work. |
 | "No active feature found" | Run `/speckit-agentic-start <issue>`, or set `SPECIFY_FEATURE_DIRECTORY=specs/<feature>`. |
 | The session ended mid-task (Actions sessions stop at 59 minutes) | Comment `@copilot continue`. The ledger and commits make resuming safe. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |

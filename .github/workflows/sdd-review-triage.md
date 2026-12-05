@@ -1,6 +1,9 @@
 ---
 name: SDD review triage
 description: For each unresolved review thread on a pull request, applies the fix, rejects the suggestion with evidence, or escalates it to a human, following .github/agents/review-triager.agent.md. Never submits reviews.
+# The SDD triage sweep (sdd-triage-sweep.yml) reads the pull request number
+# from the run name to see whether triage was already started.
+run-name: "SDD review triage: PR #${{ github.event.pull_request.number || inputs.item_number }}"
 on:
   pull_request_review:
     types: [submitted]
@@ -34,9 +37,17 @@ on:
           // after the last triage reply. Saves an agent run otherwise.
           const pr = Number(context.payload.pull_request?.number || context.payload.inputs?.item_number || 0);
           const done = (needs, reason) => { core.info(reason); core.setOutput("needs_triage", String(needs)); };
-          // Triage replies are posted by automation and carry an HTML marker;
-          // a person's decision is a reply that starts with `triage:`.
-          const TRIAGE_REPLY = /<!--\s*sdd-review-triage(?::escalated)?\s*-->/;
+          // Triage replies are bot comments whose last gh-aw footer names this
+          // workflow (gh-aw strips HTML comments that agents write outside
+          // code, so only its own footer is trustworthy); a person's decision
+          // is a reply that starts with `triage:`.
+          const GH_AW_FOOTER = /<!--\s*gh-aw-agentic-workflow:([^>]*?)-->/g;
+          const TRIAGE_FOOTER = /workflow_id:\s*sdd-review-triage[\s,]/;
+          const isTriageReply = c => {
+            if (c.author?.__typename !== "Bot") return false;
+            const footers = [...(c.body || "").matchAll(GH_AW_FOOTER)];
+            return footers.length > 0 && TRIAGE_FOOTER.test(footers[footers.length - 1][1] + " ");
+          };
           const DECISION = /^\s*triage:/im;
           if (!pr) return done(false, "No pull request number.");
           if (context.eventName === "pull_request_review" && context.payload.review?.state === "approved") {
@@ -72,7 +83,8 @@ on:
                 page = more.node.comments.pageInfo;
               }
               let last = -1;
-              cs.forEach((c, i) => { if (c.author?.__typename === "Bot" && TRIAGE_REPLY.test(c.body || "")) last = i; });
+              // Only replies count: a reviewer's own comment may quote the footer.
+              cs.forEach((c, i) => { if (i > 0 && isTriageReply(c)) last = i; });
               const answered = cs.slice(last + 1).some(c => c.author?.__typename === "User" && DECISION.test(c.body || ""));
               if (last === -1 || answered) pending++;
             }
@@ -277,7 +289,7 @@ jobs:
 Triage the unresolved review threads of pull request
 #${{ github.event.pull_request.number || inputs.item_number }}. Follow the
 imported review-triager instructions exactly: their references, guards,
-decision rubric, procedure, reply markers, and round limit. Also read
+decision rubric, procedure, reply format, and round limit. Also read
 `.specify/memory/constitution.md` and `REVIEW.md`.
 
 How this workflow carries out your decisions:

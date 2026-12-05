@@ -89,8 +89,9 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
   instructions/          Path-specific Copilot instructions
   ISSUE_TEMPLATE/        Feature request (SDD), idea assessment, and bug forms
   workflows/             SDD gates, CI, Copilot setup steps, Spec Kit sync,
-                         assessment outcome; agentic workflows (*.md, compiled
-                         to *.lock.yml): intakes, reviews, triage, dashboard
+                         assessment outcome, triage sweep; agentic workflows
+                         (*.md, compiled to *.lock.yml): intakes, reviews,
+                         triage, dashboard
   copilot-instructions.md
 .specify/                Spec Kit project: constitution, templates, scripts,
                          installed extensions and preset (generated)
@@ -101,7 +102,7 @@ specs/<NNN>-<slug>/      One directory per feature: spec, plan, tasks,
 tooling/
   speckit/               Sources for the agentic-sdd preset, the agentic
                          extension, the git config, and the pinned VERSION
-  ci/                    SDD gates, author gate, and outcome logic
+  ci/                    SDD gates, author gate, triage sweep, and outcome logic
   repo/                  Labels, ruleset, setup and enable scripts
   tests/                 Harness unit tests
 docs/                    Process documentation and diagrams
