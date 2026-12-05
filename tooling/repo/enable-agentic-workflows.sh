@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Turn the SDD agentic workflows on (or off) for a repository. Safe to re-run.
 #
-# Usage: tooling/repo/enable-agentic-workflows.sh [--delete-automations] [--off] [owner/repo]
+# Usage: tooling/repo/enable-agentic-workflows.sh [--delete-automations | --skip-automations] [--off] [owner/repo]
 #
 # Turning on:
 #   1. Checks that the required secrets exist: COPILOT_GITHUB_TOKEN and
@@ -10,7 +10,9 @@
 #   3. Cutover: disables the Copilot Automations that these workflows replace
 #      (SDD intake, Assess intake, SDD spec-conformance review, SDD review
 #      triage, SDD daily dashboard), so both never handle the same event. With
-#      --delete-automations, deletes them instead.
+#      --delete-automations, deletes them instead. If the Automations can't be
+#      listed, it stops without changing anything; --skip-automations confirms
+#      that the repository has none (for example, a public repository).
 #   4. Sets the repository variable AGENTIC_WORKFLOWS to `on`. Every agentic
 #      workflow checks it before doing anything.
 # --off sets AGENTIC_WORKFLOWS to `off` (a kill switch) and changes nothing else.
@@ -19,11 +21,13 @@
 set -euo pipefail
 
 delete=false
+skip_automations=false
 off=false
 repo=""
 for arg in "$@"; do
     case "$arg" in
         --delete-automations) delete=true ;;
+        --skip-automations) skip_automations=true ;;
         --off) off=true ;;
         -*) echo "unknown option: $arg" >&2; exit 2 ;;
         *) repo="$arg" ;;
@@ -67,18 +71,30 @@ done
 
 echo "== Cutover: Copilot Automations replaced by these workflows"
 api="agents/repos/$repo/automations"
-if listing="$(gh api "$api" --paginate 2>/dev/null)"; then
+if [ "$skip_automations" = true ]; then
+    echo "  Skipped (--skip-automations): no Copilot Automations were checked or changed."
+else
+    err="$(mktemp)"
+    if ! listing="$(gh api "$api" --paginate --slurp 2>"$err")"; then
+        echo "Couldn't list the Copilot Automations of $repo: $(tr '\n' ' ' <"$err")" >&2
+        echo "Nothing was changed. Fix the error and run this again. If this repository has no Copilot Automations (for example, a public repository), run it with --skip-automations." >&2
+        rm -f "$err"
+        exit 1
+    fi
+    rm -f "$err"
     for name in "SDD intake" "Assess intake" "SDD spec-conformance review" "SDD review triage" "SDD daily dashboard"; do
+        # Prints "<id> <enabled>", or an empty line when the Automation is absent.
         read -r id enabled < <(printf '%s' "$listing" | python3 -c '
 import json, sys
 name = sys.argv[1]
-for item in json.load(sys.stdin).get("automations", []):
-    if item["name"] == name:
-        enabled = item.get("enabled", not item.get("disabled", False))
-        print(item["id"], "true" if enabled else "false")
-        break
-else:
-    print("", "false")
+pages = json.load(sys.stdin)
+for page in pages if isinstance(pages, list) else [pages]:
+    for item in page.get("automations", []):
+        if item["name"] == name:
+            enabled = item.get("enabled", not item.get("disabled", False))
+            print(item["id"], "true" if enabled else "false")
+            sys.exit(0)
+print()
 ' "$name")
         if [ -z "$id" ]; then
             echo "  $name: not present"
@@ -97,8 +113,6 @@ else:
             echo "  $name: disabled"
         fi
     done
-else
-    echo "  Automations aren't available for $repo; nothing to cut over."
 fi
 
 echo "== Turn on"

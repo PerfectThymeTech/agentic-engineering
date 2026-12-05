@@ -6,29 +6,15 @@ on:
     types: [labeled]
     names: [assess:ready]
   roles: [admin, maintainer, write]
-  # The pre-activation job checks the issue author and locks the conversation.
+  # The pre-activation job checks the secrets, then the issue's author and
+  # comments, and locks the conversation (tooling/ci/author_gate.py).
   permissions:
     contents: read
     issues: write
   steps:
-    - name: Check out the author gate
-      if: vars.AGENTIC_WORKFLOWS == 'on' && github.event.label.name == 'assess:ready' && steps.check_membership.outputs.is_team_member == 'true'
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        persist-credentials: false
-        sparse-checkout: tooling/ci/author_gate.py
-        sparse-checkout-cone-mode: false
-    - name: Check the issue author
-      # `roles` checks who added the label; agents also read what the issue
-      # author wrote. Blocked issues lose the label and get a re-file note.
-      id: author
-      if: vars.AGENTIC_WORKFLOWS == 'on' && github.event.label.name == 'assess:ready' && steps.check_membership.outputs.is_team_member == 'true'
-      env:
-        GH_TOKEN: ${{ github.token }}
-        LABEL: assess:ready
-      run: python3 tooling/ci/author_gate.py
     - name: Check required secrets
-      if: steps.author.outputs.allowed == 'true'
+      # First, so that a missing secret never touches the issue.
+      if: vars.AGENTIC_WORKFLOWS == 'on' && github.event.label.name == 'assess:ready' && steps.check_membership.outputs.is_team_member == 'true'
       env:
         COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
         GH_AW_AGENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
@@ -47,17 +33,26 @@ on:
           echo "### ❌ ${msg}" >> "${GITHUB_STEP_SUMMARY}"
           exit 1
         fi
-    - name: Lock the conversation to collaborators
-      # Strangers can't add comments (which agents read) while agents work on
-      # the issue. Collaborators and safe outputs (GITHUB_TOKEN) can still
-      # comment and label, and Copilot can still be assigned (verified).
+    - name: Check out the author gate
+      if: vars.AGENTIC_WORKFLOWS == 'on' && github.event.label.name == 'assess:ready' && steps.check_membership.outputs.is_team_member == 'true'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        sparse-checkout: tooling/ci/author_gate.py
+        sparse-checkout-cone-mode: false
+    - name: Check the issue's author and comments, and lock the conversation
+      # `roles` checks who added the label; agents also read what the issue's
+      # author and commenters wrote. The gate locks the conversation to
+      # collaborators first, so no new comment can arrive while it checks the
+      # existing ones. Blocked issues lose the label and get a re-file note.
       # Pull requests stay unlocked: Copilot's replies don't appear on locked
       # ones (docs/setup.md#public-repositories).
-      if: steps.author.outputs.allowed == 'true' && !github.event.issue.locked
+      id: author
+      if: vars.AGENTIC_WORKFLOWS == 'on' && github.event.label.name == 'assess:ready' && steps.check_membership.outputs.is_team_member == 'true'
       env:
         GH_TOKEN: ${{ github.token }}
-        ISSUE: ${{ github.event.issue.number }}
-      run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/lock" --silent
+        LABEL: assess:ready
+      run: python3 tooling/ci/author_gate.py
 # Kill switch and cutover gate: nothing runs until the repository variable
 # AGENTIC_WORKFLOWS is `on` (tooling/repo/enable-agentic-workflows.sh).
 # The pre-activation steps above are gated on it and on the label too: the

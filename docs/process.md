@@ -229,12 +229,15 @@ resolve the thread yourself.
 to the PR branch. Pushes with `GITHUB_TOKEN` don't start workflows, so the
 workflow's last job dispatches `SDD gates` and `CI` on the PR's head branch,
 and starts the spec-conformance review again when triage added
-`sdd:re-review`.
+`sdd:re-review`. When a Copilot review started the round, the workflow can't
+start the next review for you (gh-aw needs a person to act for); it comments
+and asks you to add `sdd:re-review`. The same applies to starting triage after
+a spec-conformance review that nobody started by hand: add `sdd:re-triage`.
 
 **Loop guards.** Triage never submits reviews. While a round runs, the
-workflow holds the `sdd:review-triage` label as a lock (`SDD gates` blocks
-merging while it's present) and removes it afterward, even when the round
-fails. Rounds for the same PR queue instead of overlapping. Replies, labels,
+workflow holds the `sdd:review-triage` label as a lock and reruns `SDD gates`
+before the agent starts, so the gate fails for the whole round. It removes the
+label afterward, even when the round fails. Rounds for the same PR queue instead of overlapping. Replies, labels,
 and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
 output never starts another round, and the pre-check skips the agent when
 nothing needs action. It stops changing code after 3 rounds per PR and
@@ -333,7 +336,8 @@ The same process works in a public repository, with guards against text from
 strangers steering an agent ([details](setup.md#public-repositories)):
 
 - The intakes start only on issues **written** by an owner, member, or
-  collaborator. Checking who added `sdd:ready` isn't enough, because the agent
+  collaborator, and only when every comment on the issue comes from one too
+  (or from the repository's automation). Checking who added `sdd:ready` isn't enough, because the agent
   follows the issue's text. For anyone else's issue, the intake removes the
   label and asks a maintainer to re-file it: open a new issue in your own
   words and link the original. GitHub Discussions works well as the public
@@ -370,5 +374,5 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`). For threads that triage hasn't handled, add `sdd:re-triage`. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |
 | An agentic workflow failed with `Repository secret(s) not set up` | The secret is missing or still holds its placeholder. Store a real token in it ([setup](setup.md#secrets-for-the-agentic-workflows)), then add the label again or rerun the workflow. |
-| An agentic workflow was skipped | `AGENTIC_WORKFLOWS` isn't `on` ([turn them on](setup.md#turn-on-the-agentic-workflows)), the person who added the label lacks write access, or, for an intake, the issue's author isn't a collaborator (the issue has an `sdd-author-gate` comment). |
+| An agentic workflow was skipped | `AGENTIC_WORKFLOWS` isn't `on` ([turn them on](setup.md#turn-on-the-agentic-workflows)), the person who added the label lacks write access, or, for an intake, the issue's author or a commenter isn't a collaborator (the issue has an `sdd-author-gate` comment). |
 | Triage disagrees with you | Reply in the thread with your decision (`triage: ...`). A person's decision is final, and triage never rejects a person's comment on its own. |

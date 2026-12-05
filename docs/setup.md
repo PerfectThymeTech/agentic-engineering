@@ -54,9 +54,20 @@ The review triage workflow pushes fixes to the pull request branch with
 `GITHUB_TOKEN`. GitHub doesn't start workflows for those pushes, so the
 triage's `finish` job dispatches `SDD gates` and `CI` on the pull request's
 head branch (`workflow_dispatch` is the one event `GITHUB_TOKEN` may start).
-The checks attach to the head commit. No extra token is needed. A pull
-request branch created before this change lacks the `workflow_dispatch`
-triggers; update the branch, or rerun the checks from the pull request.
+The checks attach to the head commit. No extra token is needed. The triage's
+`lock` job also runs `SDD gates` right after adding the `sdd:review-triage`
+label and waits for it, so the gate shows the round as in progress before the
+agent starts. A pull request branch created before this change lacks the
+`workflow_dispatch` triggers; update the branch, or rerun the checks from the
+pull request.
+
+When one agentic workflow starts another (the spec-conformance review starts
+the triage, and the triage restarts the spec review after fixing its
+findings), it passes gh-aw's `aw_context` with the pull request, its head
+commit, and the person who started the first run. gh-aw checks out the pull
+request for a dispatched run only on behalf of a person with write access. If
+a Copilot review started the chain, no person can be named, so the workflow
+comments instead and asks you to add `sdd:re-triage` or `sdd:re-review`.
 
 ## Secrets for the agentic workflows
 
@@ -137,7 +148,10 @@ The script checks the secrets and the lock files on the default branch,
 **disables** the five Copilot Automations (SDD intake, Assess intake, SDD
 spec-conformance review, SDD review triage, SDD daily dashboard), carries the
 dashboard's on/off state over to the `SDD_DASHBOARD` variable, and sets
-`AGENTIC_WORKFLOWS=on`. Once the workflows have run well for a while, delete
+`AGENTIC_WORKFLOWS=on`. If it can't list the Automations (for example, an
+authentication error or a rate limit), it stops without changing anything, so
+the old and new automation never run side by side. In a repository without
+Copilot Automations (for example, a public one), add `--skip-automations`. Once the workflows have run well for a while, delete
 the Automations with `--delete-automations`. The Automation definitions that
 used to live in `tooling/repo/automations/` were removed with this change;
 the workflows replace them, and the disabled Automations remain in the
@@ -157,20 +171,27 @@ or comment. These guards keep strangers' text from steering an agent:
 
 - **`roles` checks who added the label, not who wrote the issue.** The intake
   workflows start only for people with write access, but the agent then reads
-  the issue body. So both intakes also run an author gate
-  (`tooling/ci/author_gate.py`) in the pre-activation job, before any AI: the
-  issue's author must be an owner, member, or collaborator (or this
-  repository's own workflows, such as the Assessment outcome handoff). If not,
-  the gate removes `sdd:ready` or `assess:ready` and comments that a
-  maintainer should re-file the request.
+  the issue's body and comments. So both intakes also run an author gate
+  (`tooling/ci/author_gate.py`) in the pre-activation job, before any AI:
+  1. The issue's author must be an owner, member, or collaborator (or this
+     repository's own automation, such as the Assessment outcome handoff).
+  2. The gate locks the conversation to collaborators, then reads every
+     comment. Each one must come from an owner, member, or collaborator, or
+     from the repository's automation (GitHub Actions or Copilot). Locking
+     first means no new comment can arrive after the check.
+
+  If either check fails, the gate removes `sdd:ready` or `assess:ready`,
+  comments that a maintainer should re-file the request (or delete the
+  outside comments and add the label again), and unlocks the issue if the
+  gate locked it.
 - **Re-file as a maintainer.** To pursue an outside idea, a maintainer opens a
   new issue with the same form, describes the request in their own words, and
   links the original for context. For a public intake channel, turn on
   GitHub Discussions (an *Ideas* category) and re-file the ideas you want to
   pursue.
 - **Locked conversations while agents work.** When an intake accepts an
-  issue, it locks the issue's conversation to collaborators, so nobody else
-  can add comments for the agent to read. Verified on 2026-12-04: on a locked
+  issue, its conversation stays locked to collaborators, so nobody else can
+  add comments for the agent to read. Verified on 2026-12-04: on a locked
   issue, `GITHUB_TOKEN` (safe outputs, `SDD gates`, the outcome workflow)
   could still comment and label, and Copilot could still be assigned and open
   its pull request. Unlock an issue with **Unlock conversation** when you want
@@ -259,7 +280,8 @@ These settings have no API (or only a read API), so set them in the web UI:
 
 3. Do the [manual steps](#manual-steps), including the two secrets, then run
    `tooling/repo/enable-agentic-workflows.sh owner/new-repo`. A new repository
-   has no Automations to disable, so the script only turns the workflows on.
+   has no Automations to disable: add `--skip-automations` if the script can't
+   list them (for example, in a public repository).
 4. Tailor the constitution: run `/speckit-constitution` in a pull request with
    the `constitution` label. Keep principles I–VI and fill in *Technology
    Constraints*.

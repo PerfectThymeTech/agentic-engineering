@@ -12,7 +12,7 @@ flowchart TD
     E["Event<br/>label · review · dispatch · schedule"] --> P{"Pre-activation<br/>no AI"}
     P -- "AGENTIC_WORKFLOWS off,<br/>no write access, or<br/>nothing to do" --> X["Skipped"]
     P -- "secret missing<br/>or placeholder" --> F["Fails fast:<br/>secret not set up"]
-    P -- "issue author isn't<br/>a collaborator" --> RF["Label removed,<br/>re-file comment"]
+    P -- "issue author or a commenter<br/>isn't a collaborator" --> RF["Label removed,<br/>re-file comment"]
     P --> A["Activation<br/>prompt + agent file<br/>from the base branch"]
     A --> AG["Agent: Copilot engine<br/>COPILOT_GITHUB_TOKEN<br/>read-only, firewalled"]
     AG --> D["Threat detection"]
@@ -24,7 +24,7 @@ flowchart TD
 
 | Workflow | Starts on | Pre-activation | Writes (safe outputs) | Follow-up |
 | --- | --- | --- | --- | --- |
-| SDD intake, Assess intake | `sdd:ready` or `assess:ready` added by someone with write access | Author gate, secrets | Comment, labels, assign Copilot with the custom agent | — |
+| SDD intake, Assess intake | `sdd:ready` or `assess:ready` added by someone with write access | Secrets; author gate (issue author and every comment, after locking the conversation) | Comment, labels, assign Copilot with the custom agent | — |
 | SDD spec-conformance review | Ready for review, `sdd:re-review`, or dispatch | Secret | Review with inline comments, conformance labels, Copilot code review request | Dispatches review triage |
-| SDD review triage | A review, a `triage:` reply, `sdd:re-triage`, or dispatch | Threads that need triage, secret | Push to the PR branch, thread replies and resolutions, labels, summary | Lock label off; dispatches `SDD gates` and `CI`, and the spec review after spec fixes |
+| SDD review triage | A review, a `triage:` reply, `sdd:re-triage`, or dispatch | Threads that need triage (all pages), secret; then the lock label and a fresh `SDD gates` run | Push to the PR branch, thread replies and resolutions, labels, summary | Lock label off; dispatches `SDD gates` and `CI`, and the spec review after spec fixes |
 | SDD daily dashboard | Daily (when `SDD_DASHBOARD` is `on`) or by hand | Secret | Create or update the dashboard issue | — |

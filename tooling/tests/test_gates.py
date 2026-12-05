@@ -361,6 +361,50 @@ class AuthorGateTest(unittest.TestCase):
             self.assertEqual(output_path.read_text(encoding="utf-8"), "allowed=false\n")
             self.assertIn("DRY RUN: gh issue edit 7 --repo octo/repo --remove-label sdd:ready", out.getvalue())
 
+    def comment(self, login, association):
+        return {"user": {"login": login}, "author_association": association}
+
+    def test_comments_from_outsiders_block_and_unlock_what_the_gate_locked(self):
+        comments = [self.comment("maintainer", "OWNER"), self.comment("stranger", "NONE"),
+                    self.comment("stranger", "NONE"), self.comment("drive-by", "CONTRIBUTOR")]
+        allowed, reason, commands = author_gate.plan_comments(7, "sdd:ready", comments, locked_here=True)
+        self.assertFalse(allowed)
+        self.assertIn("@drive-by, @stranger", reason)
+        self.assertEqual(commands[0], ["issue", "edit", "7", "--repo", "{repo}", "--remove-label", "sdd:ready"])
+        self.assertIn("@drive-by, @stranger", commands[1][-1])
+        self.assertEqual(commands[2], ["api", "-X", "DELETE", "repos/{repo}/issues/7/lock", "--silent"])
+        _, _, commands = author_gate.plan_comments(7, "sdd:ready", comments, locked_here=False)
+        self.assertEqual(len(commands), 2)
+
+    def test_comments_from_maintainers_and_automation_pass(self):
+        comments = [self.comment("maintainer", "MEMBER"), self.comment("github-actions[bot]", "NONE"),
+                    self.comment("Copilot", "NONE"), self.comment("copilot-swe-agent", "NONE")]
+        allowed, _, commands = author_gate.plan_comments(7, "sdd:ready", comments, locked_here=True)
+        self.assertTrue(allowed)
+        self.assertEqual(commands, [])
+
+    def test_main_locks_before_reading_the_comments(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as tmp:
+            event_path, output_path = Path(tmp, "event.json"), Path(tmp, "output")
+            event_path.write_text(json.dumps(self.event("OWNER")), encoding="utf-8")
+            env = {"GITHUB_EVENT_PATH": str(event_path), "GITHUB_OUTPUT": str(output_path),
+                   "GITHUB_REPOSITORY": "octo/repo", "LABEL": "sdd:ready", "DRY_RUN": "1"}
+
+            def fetch(repo, number):
+                calls.append("fetch")
+                return [self.comment("stranger", "NONE")]
+
+            out = StringIO()
+            with patch.dict(os.environ, env), patch.object(author_gate, "fetch_comments", side_effect=fetch), \
+                    redirect_stdout(out):
+                self.assertEqual(author_gate.main(), 0)
+            lines = out.getvalue().splitlines()
+            lock = lines.index("DRY RUN: gh api -X PUT repos/octo/repo/issues/7/lock --silent")
+            self.assertEqual(calls, ["fetch"])
+            self.assertIn("DRY RUN: gh api -X DELETE repos/octo/repo/issues/7/lock --silent", lines[lock + 1:])
+            self.assertEqual(output_path.read_text(encoding="utf-8"), "allowed=false\n")
+
 
 if __name__ == "__main__":
     unittest.main()

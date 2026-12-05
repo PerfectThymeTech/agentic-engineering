@@ -16,9 +16,10 @@ on:
         required: true
         type: string
   roles: [admin, maintainer, write]
-  # Copilot: Copilot code review submits its reviews as `Copilot`.
-  # github-actions: the spec-conformance review dispatches this workflow.
-  bots: [Copilot, github-actions]
+  # Copilot code review submits its reviews as `Copilot`. Runs dispatched by
+  # the spec-conformance review carry gh-aw's `aw_context` with the person who
+  # started that review, and gh-aw checks that person's role instead.
+  bots: [Copilot]
   permissions:
     pull-requests: read
   steps:
@@ -33,33 +34,50 @@ on:
           // after the last triage reply. Saves an agent run otherwise.
           const pr = Number(context.payload.pull_request?.number || context.payload.inputs?.item_number || 0);
           const done = (needs, reason) => { core.info(reason); core.setOutput("needs_triage", String(needs)); };
+          // Triage replies are posted by automation and carry an HTML marker;
+          // a person's decision is a reply that starts with `triage:`.
+          const TRIAGE_REPLY = /<!--\s*sdd-review-triage(?::escalated)?\s*-->/;
+          const DECISION = /^\s*triage:/im;
           if (!pr) return done(false, "No pull request number.");
           if (context.eventName === "pull_request_review" && context.payload.review?.state === "approved") {
             return done(false, "Approvals aren't triaged.");
           }
           if (context.eventName === "pull_request_review_comment") {
             const c = context.payload.comment || {};
-            if (c.user?.type === "Bot" || !/triage:/i.test(c.body || "")) {
+            if (c.user?.type === "Bot" || !DECISION.test(c.body || "")) {
               return done(false, "The comment isn't a person's `triage:` decision.");
             }
           }
-          const res = await github.graphql(`query($owner: String!, $name: String!, $pr: Int!) {
+          const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { body author { __typename } }";
+          const threadsQuery = `query($owner: String!, $name: String!, $pr: Int!, $after: String) {
             repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
               state isDraft
-              reviewThreads(first: 100) { nodes { isResolved
-                comments(first: 100) { nodes { body author { __typename } } } } } } } }`,
-            { owner: context.repo.owner, name: context.repo.repo, pr });
-          const p = res.repository.pullRequest;
-          if (p.state !== "OPEN" || p.isDraft) return done(false, `PR #${pr} is ${p.isDraft ? "a draft" : p.state.toLowerCase()}.`);
+              reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
+                nodes { id isResolved comments(first: 100) { ${COMMENT_FIELDS} } } } } } }`;
+          const commentsQuery = `query($id: ID!, $after: String) { node(id: $id) {
+            ... on PullRequestReviewThread { comments(first: 100, after: $after) { ${COMMENT_FIELDS} } } } }`;
           let pending = 0;
-          for (const t of p.reviewThreads.nodes) {
-            if (t.isResolved) continue;
-            const cs = t.comments.nodes;
-            let last = -1;
-            cs.forEach((c, i) => { if ((c.body || "").includes("sdd-review-triage")) last = i; });
-            const answered = cs.slice(last + 1).some(c => c.author?.__typename === "User" && /triage:/i.test(c.body || ""));
-            if (last === -1 || answered) pending++;
-          }
+          let after = null;
+          do {
+            const res = await github.graphql(threadsQuery, { owner: context.repo.owner, name: context.repo.repo, pr, after });
+            const p = res.repository.pullRequest;
+            if (p.state !== "OPEN" || p.isDraft) return done(false, `PR #${pr} is ${p.isDraft ? "a draft" : p.state.toLowerCase()}.`);
+            for (const t of p.reviewThreads.nodes) {
+              if (t.isResolved) continue;
+              const cs = [...t.comments.nodes];
+              let page = t.comments.pageInfo;
+              while (page.hasNextPage) {
+                const more = await github.graphql(commentsQuery, { id: t.id, after: page.endCursor });
+                cs.push(...more.node.comments.nodes);
+                page = more.node.comments.pageInfo;
+              }
+              let last = -1;
+              cs.forEach((c, i) => { if (c.author?.__typename === "Bot" && TRIAGE_REPLY.test(c.body || "")) last = i; });
+              const answered = cs.slice(last + 1).some(c => c.author?.__typename === "User" && DECISION.test(c.body || ""));
+              if (last === -1 || answered) pending++;
+            }
+            after = p.reviewThreads.pageInfo.hasNextPage ? p.reviewThreads.pageInfo.endCursor : null;
+          } while (after);
           done(pending > 0, `${pending} unresolved thread(s) on PR #${pr} need triage.`);
     - name: Check required secrets
       if: steps.threads.outputs.needs_triage == 'true'
@@ -138,22 +156,48 @@ jobs:
     outputs:
       needs_triage: ${{ steps.threads.outputs.needs_triage }}
   lock:
-    # Marks the round as running: SDD gates blocks merging while
-    # `sdd:review-triage` is present. Also consumes `sdd:re-triage`.
+    # Marks the round as running: SDD gates fails while `sdd:review-triage` is
+    # present. Labels added with GITHUB_TOKEN don't trigger workflows, so this
+    # job also runs SDD gates and waits for it before the agent starts. Also
+    # consumes `sdd:re-triage`.
     needs: [activation]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
+      actions: write
       issues: write
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number || inputs.item_number }}
     steps:
-      - name: Add the triage lock label
+      - name: Add the triage lock label and fail SDD gates for the round
         run: |
-          gh pr edit "${PR}" --repo "${GITHUB_REPOSITORY}" --add-label sdd:review-triage
-          gh pr edit "${PR}" --repo "${GITHUB_REPOSITORY}" --remove-label sdd:re-triage >/dev/null 2>&1 || true
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          gh pr edit "${PR}" --repo "${repo}" --add-label sdd:review-triage >/dev/null
+          gh pr edit "${PR}" --repo "${repo}" --remove-label sdd:re-triage >/dev/null 2>&1 || true
+          head_ref="$(gh pr view "${PR}" --repo "${repo}" --json headRefName --jq .headRefName)"
+          started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          if ! gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}"; then
+            echo "::warning::Couldn't dispatch SDD gates on ${head_ref}; the gate shows the round only after its next run."
+            exit 0
+          fi
+          run_id=""
+          for _ in $(seq 1 24); do
+            sleep 5
+            run_id="$(gh run list --repo "${repo}" --workflow sdd-gates.yml --branch "${head_ref}" \
+              --event workflow_dispatch --limit 10 --json databaseId,createdAt \
+              --jq "[.[] | select(.createdAt >= \"${started}\")] | first | .databaseId // empty")"
+            [ -n "${run_id}" ] && break
+          done
+          if [ -z "${run_id}" ]; then
+            echo "::warning::SDD gates didn't start within 2 minutes; the agent starts anyway."
+            exit 0
+          fi
+          # The run fails on purpose (triage in progress); wait only for it to finish.
+          gh run watch "${run_id}" --repo "${repo}" >/dev/null 2>&1 || true
+          echo "SDD gates reports the round as in progress (run ${run_id})."
   agent:
     needs: [lock]
   finish:
@@ -176,6 +220,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number || inputs.item_number }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      EVENT_ACTOR: ${{ github.actor }}
+      AW_CONTEXT: ${{ inputs.aw_context }}
     steps:
       - name: Release the lock and rerun checks
         run: |
@@ -204,7 +250,21 @@ jobs:
             by="$(gh api --paginate "repos/${repo}/issues/${PR}/events" \
               --jq '.[] | select(.event == "labeled" and .label.name == "sdd:re-review") | .actor.login' | tail -n 1)"
             if [ "${by}" = "github-actions[bot]" ]; then
-              gh workflow run sdd-spec-review.lock.yml --repo "${repo}" --ref "${DEFAULT_BRANCH}" -f item_number="${PR}"
+              # gh-aw checks out a pull request for a dispatched run only on
+              # behalf of a person with write access, named in aw_context.
+              origin="${EVENT_ACTOR}"
+              if [ -n "${AW_CONTEXT}" ]; then origin="$(jq -r '.actor // empty' <<<"${AW_CONTEXT}")"; fi
+              case "${origin}" in ""|*"[bot]"|Copilot) origin="" ;; esac
+              if [ -n "${origin}" ]; then
+                aw_context="$(jq -nc --arg pr "${PR}" --arg repo "${repo}" --arg sha "${head_sha}" --arg actor "${origin}" \
+                  '{item_type: "pull_request", item_number: $pr, repo: $repo, pr_head_sha: $sha, trigger_label: "sdd:re-review", actor: $actor}')"
+                gh workflow run sdd-spec-review.lock.yml --repo "${repo}" --ref "${DEFAULT_BRANCH}" \
+                  -f item_number="${PR}" -f aw_context="${aw_context}"
+              else
+                # A Copilot review started this round, so no person can be named.
+                gh pr edit "${PR}" --repo "${repo}" --remove-label sdd:re-review >/dev/null 2>&1 || true
+                gh pr comment "${PR}" --repo "${repo}" --body "Review triage fixed spec-conformance findings. Add the \`sdd:re-review\` label to run the spec-conformance review again (a Copilot review started this round, so it can't restart that review on its own)."
+              fi
             fi
           fi
 ---

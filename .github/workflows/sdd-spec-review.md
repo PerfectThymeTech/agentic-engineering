@@ -12,8 +12,8 @@ on:
         required: true
         type: string
   roles: [admin, maintainer, write]
-  # The review triage workflow dispatches this one with GITHUB_TOKEN.
-  bots: [github-actions]
+  # Runs dispatched by the review triage carry gh-aw's `aw_context` with the
+  # person who started the triage round, and gh-aw checks that person's role.
   steps:
     - name: Check required secrets
       if: steps.check_membership.outputs.is_team_member == 'true'
@@ -88,13 +88,34 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
+      contents: read
+      pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number || inputs.item_number }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      EVENT_ACTOR: ${{ github.actor }}
+      AW_CONTEXT: ${{ inputs.aw_context }}
     steps:
       - name: Start the SDD review triage
-        run: gh workflow run sdd-review-triage.lock.yml --repo "${GITHUB_REPOSITORY}" --ref "${DEFAULT_BRANCH}" -f item_number="${PR}"
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          head_sha="$(gh pr view "${PR}" --repo "${repo}" --json headRefOid --jq .headRefOid)"
+          # gh-aw checks out a pull request for a dispatched run only on behalf
+          # of a person with write access, named in aw_context: the person who
+          # started this review, or who started the round that dispatched it.
+          origin="${EVENT_ACTOR}"
+          if [ -n "${AW_CONTEXT}" ]; then origin="$(jq -r '.actor // empty' <<<"${AW_CONTEXT}")"; fi
+          case "${origin}" in ""|*"[bot]"|Copilot) origin="" ;; esac
+          if [ -z "${origin}" ]; then
+            gh pr comment "${PR}" --repo "${repo}" --body "The spec-conformance review is done. Add the \`sdd:re-triage\` label to triage its comments (no person started this review, so triage can't start on its own)."
+            exit 0
+          fi
+          aw_context="$(jq -nc --arg pr "${PR}" --arg repo "${repo}" --arg sha "${head_sha}" --arg actor "${origin}" \
+            '{item_type: "pull_request", item_number: $pr, repo: $repo, pr_head_sha: $sha, trigger_label: "sdd:re-triage", actor: $actor}')"
+          gh workflow run sdd-review-triage.lock.yml --repo "${repo}" --ref "${DEFAULT_BRANCH}" \
+            -f item_number="${PR}" -f aw_context="${aw_context}"
 ---
 
 # SDD spec-conformance review
