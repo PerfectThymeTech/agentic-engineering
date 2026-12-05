@@ -197,6 +197,13 @@ inline; check them for changes before you rely on details.
   `SDD gates` and `CI` itself (`workflow_dispatch` is exempt), and the
   spec-conformance review dispatches triage. Assigning Copilot needs the
   `GH_AW_AGENT_TOKEN` personal access token.
+- **gh-aw strips HTML comments from everything an agent publishes** (outside
+  code), so agent-written markers such as `<!-- sdd-review-triage -->` never
+  reach GitHub. gh-aw adds its own footer instead
+  (`<!-- gh-aw-agentic-workflow: ..., workflow_id: <id>, ... -->`), which
+  agents can't forge. The triage pre-check, the triage sweep, `SDD gates`,
+  the triage round limit, and the spec review's "already reviewed" check
+  recognize agent output by that footer.
 - **The pinned actionlint (v1.7.12) doesn't know some Actions syntax that
   gh-aw emits** (`queue:` in concurrency, `cache-mode`, `job.workflow_sha`).
   CI lints hand-written workflows with actionlint and validates the compiled

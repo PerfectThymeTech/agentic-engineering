@@ -37,9 +37,11 @@ on:
           // after the last triage reply. Saves an agent run otherwise.
           const pr = Number(context.payload.pull_request?.number || context.payload.inputs?.item_number || 0);
           const done = (needs, reason) => { core.info(reason); core.setOutput("needs_triage", String(needs)); };
-          // Triage replies are posted by automation and carry an HTML marker;
-          // a person's decision is a reply that starts with `triage:`.
-          const TRIAGE_REPLY = /<!--\s*sdd-review-triage(?::escalated)?\s*-->/;
+          // Triage replies are bot comments with gh-aw's footer for this
+          // workflow (gh-aw strips HTML comments that agents write, so only
+          // its own footer survives); a person's decision is a reply that
+          // starts with `triage:`.
+          const TRIAGE_REPLY = /<!--\s*gh-aw-agentic-workflow:[^>]*?workflow_id:\s*sdd-review-triage[\s,>]/;
           const DECISION = /^\s*triage:/im;
           if (!pr) return done(false, "No pull request number.");
           if (context.eventName === "pull_request_review" && context.payload.review?.state === "approved") {
@@ -75,7 +77,7 @@ on:
                 page = more.node.comments.pageInfo;
               }
               let last = -1;
-              // Only replies count: a reviewer's own comment may quote the marker.
+              // Only replies count: a reviewer's own comment may quote the footer.
               cs.forEach((c, i) => { if (i > 0 && c.author?.__typename === "Bot" && TRIAGE_REPLY.test(c.body || "")) last = i; });
               const answered = cs.slice(last + 1).some(c => c.author?.__typename === "User" && DECISION.test(c.body || ""));
               if (last === -1 || answered) pending++;
@@ -281,7 +283,7 @@ jobs:
 Triage the unresolved review threads of pull request
 #${{ github.event.pull_request.number || inputs.item_number }}. Follow the
 imported review-triager instructions exactly: their references, guards,
-decision rubric, procedure, reply markers, and round limit. Also read
+decision rubric, procedure, reply format, and round limit. Also read
 `.specify/memory/constitution.md` and `REVIEW.md`.
 
 How this workflow carries out your decisions:

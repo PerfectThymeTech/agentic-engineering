@@ -38,7 +38,9 @@ from typing import Callable
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
 # GraphQL, and the app's bot login in REST reviews.
 COPILOT_REVIEWERS = frozenset({"Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"})
-TRIAGE_REPLY = re.compile(r"<!--\s*sdd-review-triage(?::escalated)?\s*-->")
+# gh-aw strips HTML comments that agents write and adds its own footer, which
+# names the workflow; triage replies are recognized by that footer.
+TRIAGE_REPLY = re.compile(r"<!--\s*gh-aw-agentic-workflow:[^>]*?workflow_id:\s*sdd-review-triage[\s,>]")
 MARKER = "<!-- sdd-triage-sweep -->"
 LOCK_LABEL = "sdd:review-triage"
 BUSY_LABELS = (LOCK_LABEL, "sdd:re-triage")
@@ -101,7 +103,7 @@ def untriaged_copilot_threads(threads: list[dict]) -> int:
             continue
         if _login(comments[0].get("author")) not in COPILOT_REVIEWERS:
             continue
-        # Only replies count: Copilot's own comment may quote the marker.
+        # Only replies count: Copilot's own comment may quote the footer.
         replied = any((c.get("author") or {}).get("__typename") == "Bot" and TRIAGE_REPLY.search(c.get("body") or "")
                       for c in comments[1:])
         if not replied:

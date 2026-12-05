@@ -48,13 +48,14 @@ authoritative:
 
 1. The pull request is closed, merged, or a draft.
 2. The triggering review was produced by triage itself: its body or every one
-   of its comments contains the `sdd-review-triage` marker, or it consists only
-   of replies to existing threads.
+   of its comments is a triage reply (see *How triage output is recognized*),
+   or it consists only of replies to existing threads.
 3. No unresolved thread needs action. A thread needs action when it's
    unresolved and either has no triage reply yet, or a person replied
    `triage: ...` after the last triage reply.
-4. **Round limit.** Count the PR comments that contain
-   `<!-- sdd-review-triage:summary`. If there are already 3, don't change any
+4. **Round limit.** Count the PR comments that are triage round summaries: a
+   `### Review triage: round` heading and gh-aw's footer for this workflow.
+   If there are already 3, don't change any
    files. Escalate every thread that needs action, giving the reason "triage
    round limit reached", post the summary, and stop.
 
@@ -125,7 +126,7 @@ Copilot code review and the spec-conformance reviewer.
 5. **Reject.** Reply in the thread with
    `Not applied: <reason>. Evidence: <quote with file:line>`, then resolve the
    thread.
-6. **Escalate.** Reply in the thread with:
+6. **Escalate.** Reply in the thread, starting with `🙋 **Escalated:**`, with:
    - The decision you need, a **Recommended** option, and one to three
      options with their trade-offs.
    - How to answer: reply in this thread with `triage: apply`,
@@ -153,7 +154,6 @@ Copilot code review and the spec-conformance reviewer.
 10. Post one summary comment on the pull request:
 
     ```markdown
-    <!-- sdd-review-triage:summary round=<n> -->
     ### Review triage: round <n>
 
     | Thread | Reviewer | Decision | Commit or reason |
@@ -170,13 +170,19 @@ Copilot code review and the spec-conformance reviewer.
     workflow then removes the lock label and reruns `SDD gates`, which
     recomputes `sdd:needs-input`.
 
-Every reply and comment you write must contain the marker
-`<!-- sdd-review-triage -->`. Escalation replies use
-`<!-- sdd-review-triage:escalated -->` instead. `SDD gates` counts the
-threads whose last reply carries the escalation marker.
-
 **If your commits can't be pushed** (the workflow reports a failed push, or a
 fix touches files it can't push), don't open a pull request. Turn every apply
 decision into an escalation that includes the proposed patch as a
 `suggestion` block and the reason "automatic push unavailable", so a person
 can commit it with one click.
+
+### How triage output is recognized
+
+gh-aw removes HTML comments from everything you publish, and adds its own
+footer to each reply and comment, including
+`<!-- gh-aw-agentic-workflow: ..., workflow_id: sdd-review-triage, ... -->`.
+A **triage reply** is a comment by a bot account that carries that footer.
+The workflow's pre-check, the triage sweep, `SDD gates`, and your round limit
+all rely on it, so don't add HTML markers of your own. `SDD gates` counts an
+unresolved thread whose last reply is a triage reply as escalated, because
+triage resolves the threads it applies or rejects.
