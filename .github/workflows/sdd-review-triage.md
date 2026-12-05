@@ -301,6 +301,10 @@ How this workflow carries out your decisions:
 - Pass the push call's `output_id` as `depends-on` on every reply and
   resolve call for an applied thread, so no thread claims a fix that didn't
   land. Reject and escalate replies don't depend on the push.
+- The round summary and labels may depend on the push call only, never on a
+  resolve call. A resolve is skipped when the thread is already resolved
+  (Copilot code review resolves its own threads once a commit addresses
+  them), and gh-aw then drops every output that depends on it.
 - Reply in a thread with `reply_to_pull_request_review_comment` (the
   thread's first comment ID) and resolve it with
   `resolve_pull_request_review_thread` (the thread's node ID, `PRRT_...`).
