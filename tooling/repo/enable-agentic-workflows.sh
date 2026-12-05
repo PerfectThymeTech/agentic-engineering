@@ -14,7 +14,8 @@
 #      listed, it stops without changing anything; --skip-automations confirms
 #      that the repository has none (for example, a public repository).
 #   4. Sets the repository variable AGENTIC_WORKFLOWS to `on`. Every agentic
-#      workflow checks it before doing anything.
+#      workflow, and the SDD triage sweep that dispatches review triage, checks
+#      it before doing anything.
 # --off sets AGENTIC_WORKFLOWS to `off` (a kill switch) and changes nothing else.
 #
 # Requires: gh, authenticated as a repository admin (secrets are listed, not read).

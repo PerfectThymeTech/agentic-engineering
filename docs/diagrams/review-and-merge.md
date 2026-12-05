@@ -12,7 +12,7 @@ workflows start the next step themselves (dashed arrows).
 flowchart LR
     R["PR: Ready for review"] --> CR["Copilot code review"]
     R --> SR["Spec-conformance<br/>review"]
-    CR --> T{"Review triage<br/>per thread"}
+    CR -. "hourly sweep" .-> T{"Review triage<br/>per thread"}
     SR --> T
     T -- "apply" --> AP["Fix pushed,<br/>thread resolved"]
     T -- "reject" --> RJ["Evidence reply,<br/>thread resolved"]
@@ -28,7 +28,8 @@ flowchart LR
 | Actor | Does | Trigger |
 | --- | --- | --- |
 | Copilot code review | Reviews bugs, security, and code quality, using `REVIEW.md` and the repository instructions | The ruleset (when available), a request from the spec-conformance review, or a manual request |
+| Triage sweep (`sdd-triage-sweep.yml`, no AI) | Dispatches review triage for open PRs with unresolved Copilot threads that triage hasn't handled, acting for the person who requested the review | Hourly, because GitHub doesn't run workflows for Copilot's review events |
 | Spec-conformance review (`sdd-spec-review.md`) | Checks requirement and test coverage, scope, tasks, plan, gate ledger, and constitution | The PR is marked ready for review, the `sdd:re-review` label is added, or triage dispatches it after fixing spec findings |
-| Review triage (`sdd-review-triage.md`) | Applies, rejects, or escalates each unresolved thread; never submits reviews; at most 3 rounds; then reruns `SDD gates` and `CI` | A review is submitted, a `triage:` reply is posted in a thread, the `sdd:re-triage` label is added, or the spec-conformance review dispatches it. A deterministic pre-check skips the agent when no thread needs action |
+| Review triage (`sdd-review-triage.md`) | Applies, rejects, or escalates each unresolved thread; never submits reviews; at most 3 rounds; then reruns `SDD gates` and `CI` | A person's review, a `triage:` reply in a thread, the `sdd:re-triage` label, or a dispatch from the spec-conformance review or the triage sweep. A deterministic pre-check skips the agent when no thread needs action |
 | `SDD gates` check | Checks that the ledger is complete, all tasks are checked, no questions are open, **no review threads are unresolved**, triage isn't running, and the PR has one feature | Every PR update, review, and label change, and after every triage round |
 | `CI` checks | Runs the harness unit tests, ShellCheck, the action-pin check, actionlint, the agentic workflow lock check, and your project's build and tests | Every PR update, and after a triage push |

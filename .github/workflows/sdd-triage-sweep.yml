@@ -1,0 +1,50 @@
+# Starts the SDD review triage after Copilot code reviews. GitHub holds the
+# runs that Copilot's review events trigger for approval (they end as
+# action_required with no jobs), so a Copilot review never starts the triage by
+# itself. This sweep has no AI: tooling/ci/triage_sweep.py finds open pull
+# requests with unresolved Copilot review threads that triage hasn't handled
+# and dispatches the triage for each, on behalf of the person who requested the
+# review (or the author or an assignee with write access). Add `sdd:re-triage`
+# to a pull request to start triage right away instead of waiting.
+name: SDD triage sweep
+
+on:
+  schedule:
+    # Hourly. On private repositories each run bills one Actions minute.
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to check (empty checks every open pull request)
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: sdd-triage-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Start review triage for Copilot reviews
+    # Kill switch and cutover gate, like the agentic workflows.
+    if: vars.AGENTIC_WORKFLOWS == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Check out the sweep script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tooling/ci
+
+      - name: Dispatch review triage where Copilot threads wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+        run: python3 tooling/ci/triage_sweep.py

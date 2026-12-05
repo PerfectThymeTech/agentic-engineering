@@ -1,6 +1,9 @@
 ---
 name: SDD review triage
 description: For each unresolved review thread on a pull request, applies the fix, rejects the suggestion with evidence, or escalates it to a human, following .github/agents/review-triager.agent.md. Never submits reviews.
+# The SDD triage sweep (sdd-triage-sweep.yml) reads the pull request number
+# from the run name to see whether triage was already started.
+run-name: "SDD review triage: PR #${{ github.event.pull_request.number || inputs.item_number }}"
 on:
   pull_request_review:
     types: [submitted]
@@ -72,7 +75,8 @@ on:
                 page = more.node.comments.pageInfo;
               }
               let last = -1;
-              cs.forEach((c, i) => { if (c.author?.__typename === "Bot" && TRIAGE_REPLY.test(c.body || "")) last = i; });
+              // Only replies count: a reviewer's own comment may quote the marker.
+              cs.forEach((c, i) => { if (i > 0 && c.author?.__typename === "Bot" && TRIAGE_REPLY.test(c.body || "")) last = i; });
               const answered = cs.slice(last + 1).some(c => c.author?.__typename === "User" && DECISION.test(c.body || ""));
               if (last === -1 || answered) pending++;
             }
