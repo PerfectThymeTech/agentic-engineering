@@ -38,7 +38,11 @@ from typing import Callable
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
 # GraphQL, and the app's bot login in REST reviews.
 COPILOT_REVIEWERS = frozenset({"Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"})
-TRIAGE_REPLY = re.compile(r"<!--\s*sdd-review-triage(?::escalated)?\s*-->")
+# gh-aw strips HTML comments that agents write (outside code) and adds its own
+# footer, which names the workflow. A triage reply is a bot reply whose last
+# footer names sdd-review-triage (an earlier one could be quoted in code).
+GH_AW_FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
+TRIAGE_FOOTER = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
 MARKER = "<!-- sdd-triage-sweep -->"
 LOCK_LABEL = "sdd:review-triage"
 BUSY_LABELS = (LOCK_LABEL, "sdd:re-triage")
@@ -92,6 +96,13 @@ def latest_copilot_review(timeline: list[dict]) -> str:
     return max(times, default="")
 
 
+def is_triage_reply(comment: dict) -> bool:
+    if (comment.get("author") or {}).get("__typename") != "Bot":
+        return False
+    footers = GH_AW_FOOTER.findall(comment.get("body") or "")
+    return bool(footers) and bool(TRIAGE_FOOTER.search(footers[-1] + " "))
+
+
 def untriaged_copilot_threads(threads: list[dict]) -> int:
     """Unresolved threads that Copilot started and that have no triage reply."""
     count = 0
@@ -101,10 +112,8 @@ def untriaged_copilot_threads(threads: list[dict]) -> int:
             continue
         if _login(comments[0].get("author")) not in COPILOT_REVIEWERS:
             continue
-        # Only replies count: Copilot's own comment may quote the marker.
-        replied = any((c.get("author") or {}).get("__typename") == "Bot" and TRIAGE_REPLY.search(c.get("body") or "")
-                      for c in comments[1:])
-        if not replied:
+        # Only replies count: Copilot's own comment may quote the footer.
+        if not any(is_triage_reply(c) for c in comments[1:]):
             count += 1
     return count
 

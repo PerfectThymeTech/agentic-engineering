@@ -130,9 +130,10 @@ approve. Follow the imported spec-reviewer instructions, and read `REVIEW.md`
 and `.specify/memory/constitution.md`.
 
 0. If you already reviewed the current head commit of this pull request (a
-   review whose body contains `<!-- sdd-spec-review -->` and whose commit is
-   the current head), remove `sdd:re-review` if present and stop without
-   another review. This prevents review loops.
+   review by a bot account whose body carries gh-aw's footer for this
+   workflow, `workflow_id: sdd-spec-review`, and whose commit is the current
+   head), remove `sdd:re-review` if present and stop without another review.
+   This prevents review loops.
 1. If Copilot code review hasn't been requested on this pull request yet (no
    review and no pending review request from `copilot-pull-request-reviewer`),
    request it with `add_reviewer` and the reviewer `copilot`, so general code
