@@ -34,6 +34,9 @@ permissions:
   issues: read
   pull-requests: read
 engine: copilot
+# gh-aw 1.3+ routes unpinned models by cost by default; keep the engine's
+# default model selection (docs/setup.md#upgrade-gh-aw).
+model-routing: false
 timeout-minutes: 15
 network: defaults
 tools:

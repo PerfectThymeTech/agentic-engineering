@@ -29,7 +29,7 @@ jobs:
       ACTIONLINT_REF: 914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12
       # gh-aw CLI that compiles .github/workflows/*.md into *.lock.yml. Keep it
       # in step with the setup-cli action pin below.
-      GH_AW_VERSION: v1.2.2
+      GH_AW_VERSION: v1.4.4
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Check out

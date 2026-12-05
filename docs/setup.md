@@ -16,7 +16,7 @@ idempotent.
 | Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* is allowed | `setup-repo.sh` |
 | Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**) | `setup-repo.sh` |
 | Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`) | `setup-repo.sh` (already the default) |
-| Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.2.2 (`gh aw compile`) |
+| Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.4 (`gh aw compile`) |
 | Spec Kit | 1.4.7 with the Copilot integration (skills), the `git`, `github`, and `assess` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
 | Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two | `.github/agents/` |
@@ -305,19 +305,33 @@ These settings have no API (or only a read API), so set them in the web UI:
 
 ## Upgrade gh-aw
 
-The agentic workflows are compiled with gh-aw v1.2.2. The compiled
+The agentic workflows are compiled with gh-aw v1.4.4. The compiled
 `*.lock.yml` files pin every action, including gh-aw's own runtime actions,
 so Dependabot skips them (`exclude-paths` in `.github/dependabot.yml`).
+Dependabot still bumps the `github/gh-aw/actions/setup-cli` pin in
+`ci.yml`; treat that pull request as the signal to upgrade, and complete it
+with the steps below.
 
-1. Install the new version (`gh extension upgrade gh-aw`), run
+1. Read the release notes from the current version up to the target, above
+   all the *Breaking Changes* sections. gh-aw publishes most releases as
+   prereleases (for example, v1.2.3 through v1.4.8 after the v1.2.2 stable
+   release), and Dependabot proposes them too.
+2. Install the version (`gh extension remove gh-aw`, then
+   `gh extension install github/gh-aw --pin <tag>`), run
    `gh aw compile --validate`, and commit the regenerated `*.lock.yml` files
    and `.github/aw/actions-lock.json`.
-2. In `.github/workflows/ci.yml`, update `GH_AW_VERSION` and the
+3. In `.github/workflows/ci.yml`, update `GH_AW_VERSION` and the
    `github/gh-aw/actions/setup-cli` pin to the same release
    (`gh api repos/github/gh-aw/commits/<tag> --jq .sha`). `Harness checks`
    recompiles with that version and fails if a lock file differs.
-3. Open the pull request with the `sdd:exempt` label. The workflows take
-   effect after merge to the default branch.
+4. Open the pull request with the `sdd:exempt` label. The workflows take
+   effect after merge to the default branch, so trigger one cheap live event
+   afterwards (for example, an incomplete test issue with `sdd:ready`, which
+   ends in `sdd:needs-info`) and delete it.
+
+Since gh-aw 1.3, workflows that don't name a model route Copilot inference by
+cost by default. All five workflows set `model-routing: false` to keep the
+engine's default model selection; remove it (or set `model:`) to opt in.
 
 ## Change the harness
 
