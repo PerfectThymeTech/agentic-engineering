@@ -1,6 +1,9 @@
 ---
 name: SDD review triage
 description: For each unresolved review thread on a pull request, applies the fix, rejects the suggestion with evidence, or escalates it to a human, following .github/agents/review-triager.agent.md. Never submits reviews.
+# The SDD triage sweep (sdd-triage-sweep.yml) reads the pull request number
+# from the run name to see whether triage was already started.
+run-name: "SDD review triage: PR #${{ github.event.pull_request.number || inputs.item_number }}"
 on:
   pull_request_review:
     types: [submitted]

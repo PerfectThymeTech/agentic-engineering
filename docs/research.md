@@ -181,6 +181,13 @@ inline; check them for changes before you rely on details.
   ruleset is ready to apply ([setup](setup.md)).
 - **Workflow runs on Copilot's pull requests** need approval by default. This
   can only be changed in the web UI.
+- **Copilot code review's events don't run workflows.** Runs that its
+  `pull_request_review` and `pull_request_review_comment` events trigger end
+  as *action_required* with no jobs, even with *Require approval for workflow
+  runs* turned off, and the approval API refuses them (it covers only fork
+  pull requests). Verified on a test pull request on 2026-12-05. The
+  deterministic *SDD triage sweep* dispatches review triage for those reviews
+  instead, on behalf of the person who requested the review.
 - **Copilot Automations couldn't be bound to a custom agent through the
   public API**, and their definitions lived outside Git. This was one reason
   to move to agentic workflows, which name the custom agent in the workflow

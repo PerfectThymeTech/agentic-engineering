@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Triage sweep: starts the SDD review triage after Copilot code reviews.
+
+GitHub holds the workflow runs that Copilot code review's events trigger
+(`pull_request_review`, `pull_request_review_comment`) for approval: they end
+as `action_required` with no jobs, and the approval API refuses them. So a
+Copilot review never starts the review triage by itself. This sweep runs on a
+schedule, without AI, and dispatches the triage for each open pull request
+with an unresolved Copilot review thread that has no triage reply yet.
+
+It skips a pull request that is a draft or comes from a fork, whose triage
+round is running or requested (`sdd:review-triage`, `sdd:re-triage`), where a
+round already started after the latest Copilot review (the lock label was
+added), or where the triage was already dispatched since that review. The
+triage's own guards (roles, pre-check, lock label, round limit) still apply.
+
+gh-aw runs a dispatched pull request round only on behalf of a person with
+write access, named in `aw_context`. The sweep names the first of these with
+write access: whoever requested the Copilot review, the pull request's
+author, an assignee, or a person whose review was requested. When nobody
+qualifies, it comments once and asks for the `sdd:re-triage` label.
+
+Environment: GITHUB_REPOSITORY, GH_TOKEN, optional PR (check one pull request),
+optional DRY_RUN=1, GITHUB_STEP_SUMMARY.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from typing import Callable
+
+# Copilot code review's identity: `Copilot` in REST timelines, the app login in
+# GraphQL, and the app's bot login in REST reviews.
+COPILOT_REVIEWERS = frozenset({"Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"})
+TRIAGE_REPLY = re.compile(r"<!--\s*sdd-review-triage(?::escalated)?\s*-->")
+MARKER = "<!-- sdd-triage-sweep -->"
+LOCK_LABEL = "sdd:review-triage"
+BUSY_LABELS = (LOCK_LABEL, "sdd:re-triage")
+WRITE_ROLES = frozenset({"admin", "maintain", "write"})
+TRIAGE_WORKFLOW = "sdd-review-triage.lock.yml"
+# The triage's run-name ends with "PR #<number>".
+RUN_TITLE = re.compile(r"\bPR #(\d+)\s*$")
+RUN_LOOKBACK_DAYS = 30
+
+THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+    reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
+      nodes { id isResolved comments(first: 100) { pageInfo { hasNextPage endCursor }
+        nodes { body author { login __typename } } } } } } } }"""
+COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
+  ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
+    nodes { body author { login __typename } } } } } }"""
+
+
+def _login(user: dict | None) -> str:
+    return (user or {}).get("login") or ""
+
+
+def _is_person(user: dict | None) -> bool:
+    return bool(user) and user.get("type") == "User" and bool(user.get("login"))
+
+
+def precheck(pr: dict) -> str:
+    """Why the pull request can be skipped without more API calls; empty if it can't."""
+    if pr.get("state", "open") != "open":
+        return "not open"
+    if pr.get("draft"):
+        return "draft"
+    head = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
+    base = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+    if not head or head != base:
+        return "the branch isn't in this repository"
+    labels = {label.get("name") for label in pr.get("labels") or []}
+    busy = [name for name in BUSY_LABELS if name in labels]
+    if busy:
+        return f"`{busy[0]}` is set"
+    return ""
+
+
+def latest_copilot_review(timeline: list[dict]) -> str:
+    """Submission time of the latest Copilot code review, or empty."""
+    times = [event.get("submitted_at") or "" for event in timeline
+             if event.get("event") == "reviewed" and _login(event.get("user")) in COPILOT_REVIEWERS]
+    return max(times, default="")
+
+
+def untriaged_copilot_threads(threads: list[dict]) -> int:
+    """Unresolved threads that Copilot started and that have no triage reply."""
+    count = 0
+    for thread in threads:
+        comments = thread.get("comments") or []
+        if thread.get("isResolved") or not comments:
+            continue
+        if _login(comments[0].get("author")) not in COPILOT_REVIEWERS:
+            continue
+        replied = any((c.get("author") or {}).get("__typename") == "Bot" and TRIAGE_REPLY.search(c.get("body") or "")
+                      for c in comments)
+        if not replied:
+            count += 1
+    return count
+
+
+def round_started_since(timeline: list[dict], since: str) -> bool:
+    return any(event.get("event") == "labeled" and (event.get("label") or {}).get("name") == LOCK_LABEL
+               and (event.get("created_at") or "") >= since for event in timeline)
+
+
+def dispatched_since(runs: list[dict], number: int, since: str) -> bool:
+    for run in runs:
+        match = RUN_TITLE.search(run.get("display_title") or "")
+        if match and int(match.group(1)) == number and (run.get("created_at") or "") >= since:
+            return True
+    return False
+
+
+def asked_since(timeline: list[dict], since: str) -> bool:
+    return any(event.get("event") == "commented" and MARKER in (event.get("body") or "")
+               and (event.get("created_at") or "") >= since for event in timeline)
+
+
+def candidates(pr: dict, timeline: list[dict]) -> list[str]:
+    """People who could start the round, most specific first."""
+    requests = sorted((e for e in timeline if e.get("event") == "review_requested"),
+                      key=lambda e: e.get("created_at") or "", reverse=True)
+    found = [_login(e.get("actor")) for e in requests
+             if _login(e.get("requested_reviewer")) in COPILOT_REVIEWERS and _is_person(e.get("actor"))]
+    if _is_person(pr.get("user")):
+        found.append(_login(pr.get("user")))
+    found += [_login(a) for a in pr.get("assignees") or [] if _is_person(a)]
+    found += [_login(e.get("requested_reviewer")) for e in requests if _is_person(e.get("requested_reviewer"))]
+    return list(dict.fromkeys(found))
+
+
+def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]], runs: list[dict],
+         has_write: Callable[[str], bool]) -> tuple[str, str, str]:
+    """Decide one pull request: (`skip` | `dispatch` | `ask`, reason, actor). No I/O of its own."""
+    reason = precheck(pr)
+    if reason:
+        return "skip", reason, ""
+    since = latest_copilot_review(timeline)
+    if not since:
+        return "skip", "no Copilot code review", ""
+    pending = untriaged_copilot_threads(load_threads())
+    if not pending:
+        return "skip", "no Copilot thread waits for triage", ""
+    if round_started_since(timeline, since):
+        return "skip", "a triage round already ran after the latest Copilot review; add `sdd:re-triage` for another", ""
+    if dispatched_since(runs, int(pr["number"]), since):
+        return "skip", "triage was already started after the latest Copilot review", ""
+    for login in candidates(pr, timeline):
+        if has_write(login):
+            return "dispatch", f"{pending} Copilot thread(s) wait for triage; started for @{login}", login
+    if asked_since(timeline, since):
+        return "skip", "nobody with write access to act for; already asked for `sdd:re-triage`", ""
+    return "ask", f"{pending} Copilot thread(s) wait for triage; nobody with write access to act for", ""
+
+
+def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str) -> list[str]:
+    # gh-aw reads item_number in aw_context as a string.
+    context = {"item_type": "pull_request", "item_number": str(number), "repo": repo, "pr_head_sha": head_sha,
+               "trigger_label": "sdd:re-triage", "actor": actor}
+    return ["workflow", "run", TRIAGE_WORKFLOW, "--repo", repo, "--ref", ref,
+            "-f", f"item_number={number}", "-f", f"aw_context={json.dumps(context, separators=(',', ':'))}"]
+
+
+def ask_comment(pending: int) -> str:
+    return (
+        f"{MARKER}\n"
+        f"Copilot code review left {pending} thread(s) that review triage hasn't handled. GitHub doesn't start "
+        "workflows for Copilot's reviews, so the triage sweep starts the triage on behalf of the person who "
+        "requested the review, the author, or an assignee, but none of them has write access.\n\n"
+        "**Maintainers:** add the `sdd:re-triage` label to start the triage."
+    )
+
+
+def gh_text(args: list[str]) -> str:
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, encoding="utf-8").stdout
+
+
+def gh_pages(path: str) -> list:
+    return json.loads(gh_text(["api", "--paginate", "--slurp", path]) or "[]")
+
+
+def fetch_prs(repo: str, only: str) -> list[dict]:
+    if only:
+        return [json.loads(gh_text(["api", f"repos/{repo}/pulls/{only}"]))]
+    return [pr for page in gh_pages(f"repos/{repo}/pulls?state=open&per_page=100") for pr in page]
+
+
+def fetch_timeline(repo: str, number: int) -> list[dict]:
+    return [event for page in gh_pages(f"repos/{repo}/issues/{number}/timeline?per_page=100") for event in page]
+
+
+def fetch_threads(repo: str, number: int) -> list[dict]:
+    owner, name = repo.split("/", 1)
+    threads, after = [], None
+    while True:
+        args = ["api", "graphql", "-f", f"query={THREADS_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}",
+                "-F", f"pr={number}"]
+        if after:
+            args += ["-f", f"after={after}"]
+        conn = json.loads(gh_text(args))["data"]["repository"]["pullRequest"]["reviewThreads"]
+        for node in conn["nodes"]:
+            comments, page = list(node["comments"]["nodes"]), node["comments"]["pageInfo"]
+            while page["hasNextPage"]:
+                more = json.loads(gh_text(["api", "graphql", "-f", f"query={COMMENTS_QUERY}", "-f", f"id={node['id']}",
+                                           "-f", f"after={page['endCursor']}"]))["data"]["node"]["comments"]
+                comments += more["nodes"]
+                page = more["pageInfo"]
+            threads.append({"isResolved": node["isResolved"], "comments": comments})
+        if not conn["pageInfo"]["hasNextPage"]:
+            return threads
+        after = conn["pageInfo"]["endCursor"]
+
+
+def fetch_triage_runs(repo: str) -> list[dict]:
+    since = (datetime.now(timezone.utc) - timedelta(days=RUN_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
+    pages = gh_pages(f"repos/{repo}/actions/workflows/{TRIAGE_WORKFLOW}/runs"
+                     f"?event=workflow_dispatch&created=%3E%3D{since}&per_page=100")
+    return [run for page in pages for run in page.get("workflow_runs", [])]
+
+
+def permission_checker(repo: str) -> Callable[[str], bool]:
+    cache: dict[str, bool] = {}
+
+    def has_write(login: str) -> bool:
+        if login not in cache:
+            try:
+                data = json.loads(gh_text(["api", f"repos/{repo}/collaborators/{login}/permission"]))
+                cache[login] = data.get("role_name") in WRITE_ROLES or data.get("permission") in WRITE_ROLES
+            except subprocess.CalledProcessError:
+                cache[login] = False
+        return cache[login]
+
+    return has_write
+
+
+def run_gh(args: list[str], dry_run: bool) -> None:
+    if dry_run:
+        print("DRY RUN: gh " + " ".join(args))
+    else:
+        subprocess.run(["gh", *args], check=True)
+
+
+def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    repo = os.environ["GITHUB_REPOSITORY"]
+    only = os.environ.get("PR", "").strip().lstrip("#")
+    if only and not only.isdigit():
+        print(f"::error::PR must be a pull request number, not '{only}'.")
+        return 1
+    dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
+    prs = fetch_prs(repo, only)
+    ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
+    has_write = permission_checker(repo)
+    runs: list[dict] | None = None
+    rows = []
+    for pr in prs:
+        number = int(pr["number"])
+        threads: list[dict] = []
+
+        def load_threads(n: int = number) -> list[dict]:
+            if not threads:
+                threads.extend(fetch_threads(repo, n))
+            return threads
+
+        action, reason, actor = "skip", precheck(pr), ""
+        if not reason:
+            if runs is None:
+                runs = fetch_triage_runs(repo)
+            action, reason, actor = plan(pr, fetch_timeline(repo, number), load_threads, runs, has_write)
+        print(f"PR #{number}: {action}: {reason}.")
+        if action == "dispatch":
+            run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor), dry_run)
+        elif action == "ask":
+            body = ask_comment(untriaged_copilot_threads(load_threads()))
+            run_gh(["pr", "comment", str(number), "--repo", repo, "--body", body], dry_run)
+        rows.append(f"| #{number} | {action} | {reason} |")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        table = "| PR | Result | Why |\n| --- | --- | --- |\n" + "\n".join(rows) if rows else "No open pull requests."
+        with open(summary, "a", encoding="utf-8") as fh:
+            fh.write(f"### Triage sweep\n\n{table}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
