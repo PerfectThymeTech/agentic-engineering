@@ -11,4 +11,6 @@ def last_item(items: list) -> object | None:
 
 def average(values: list[float]) -> float:
     """Return the arithmetic mean of ``values``; 0.0 for an empty list."""
+    if not values:
+        return 0.0
     return sum(values) / len(values)
