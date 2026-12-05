@@ -53,8 +53,9 @@ authoritative:
 3. No unresolved thread needs action. A thread needs action when it's
    unresolved and either has no triage reply yet, or a person replied
    `triage: ...` after the last triage reply.
-4. **Round limit.** Count the PR comments that are triage round summaries: a
-   `### Review triage: round` heading and gh-aw's footer for this workflow.
+4. **Round limit.** Count the PR comments by a bot account that are triage
+   round summaries: a `### Review triage: round` heading, and gh-aw's footer
+   for this workflow as the last footer.
    If there are already 3, don't change any
    files. Escalate every thread that needs action, giving the reason "triage
    round limit reached", post the summary, and stop.
@@ -178,10 +179,11 @@ can commit it with one click.
 
 ### How triage output is recognized
 
-gh-aw removes HTML comments from everything you publish, and adds its own
-footer to each reply and comment, including
+gh-aw removes HTML comments from everything you publish (outside code), and
+adds its own footer to each reply and comment, including
 `<!-- gh-aw-agentic-workflow: ..., workflow_id: sdd-review-triage, ... -->`.
-A **triage reply** is a comment by a bot account that carries that footer.
+A **triage reply** is a reply by a bot account whose last
+`gh-aw-agentic-workflow` footer names `sdd-review-triage`.
 The workflow's pre-check, the triage sweep, `SDD gates`, and your round limit
 all rely on it, so don't add HTML markers of your own. `SDD gates` counts an
 unresolved thread whose last reply is a triage reply as escalated, because

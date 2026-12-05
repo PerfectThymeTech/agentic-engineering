@@ -37,11 +37,17 @@ on:
           // after the last triage reply. Saves an agent run otherwise.
           const pr = Number(context.payload.pull_request?.number || context.payload.inputs?.item_number || 0);
           const done = (needs, reason) => { core.info(reason); core.setOutput("needs_triage", String(needs)); };
-          // Triage replies are bot comments with gh-aw's footer for this
-          // workflow (gh-aw strips HTML comments that agents write, so only
-          // its own footer survives); a person's decision is a reply that
-          // starts with `triage:`.
-          const TRIAGE_REPLY = /<!--\s*gh-aw-agentic-workflow:[^>]*?workflow_id:\s*sdd-review-triage[\s,>]/;
+          // Triage replies are bot comments whose last gh-aw footer names this
+          // workflow (gh-aw strips HTML comments that agents write outside
+          // code, so only its own footer is trustworthy); a person's decision
+          // is a reply that starts with `triage:`.
+          const GH_AW_FOOTER = /<!--\s*gh-aw-agentic-workflow:([^>]*?)-->/g;
+          const TRIAGE_FOOTER = /workflow_id:\s*sdd-review-triage[\s,]/;
+          const isTriageReply = c => {
+            if (c.author?.__typename !== "Bot") return false;
+            const footers = [...(c.body || "").matchAll(GH_AW_FOOTER)];
+            return footers.length > 0 && TRIAGE_FOOTER.test(footers[footers.length - 1][1] + " ");
+          };
           const DECISION = /^\s*triage:/im;
           if (!pr) return done(false, "No pull request number.");
           if (context.eventName === "pull_request_review" && context.payload.review?.state === "approved") {
@@ -78,7 +84,7 @@ on:
               }
               let last = -1;
               // Only replies count: a reviewer's own comment may quote the footer.
-              cs.forEach((c, i) => { if (i > 0 && c.author?.__typename === "Bot" && TRIAGE_REPLY.test(c.body || "")) last = i; });
+              cs.forEach((c, i) => { if (i > 0 && isTriageReply(c)) last = i; });
               const answered = cs.slice(last + 1).some(c => c.author?.__typename === "User" && DECISION.test(c.body || ""));
               if (last === -1 || answered) pending++;
             }

@@ -459,6 +459,9 @@ class TriageSweepTest(unittest.TestCase):
                                             self.thread("a-person")])[0], "skip")
         for reply in (spoofed, other):
             self.assertEqual(self.plan(threads=[self.thread("copilot-pull-request-reviewer", False, reply)])[0], "dispatch")
+        quoted_in_code = {"body": f"```\n{footer}\n```\n\n{other['body']}", "author": {"login": "github-actions", "__typename": "Bot"}}
+        self.assertEqual(self.plan(threads=[self.thread("copilot-pull-request-reviewer", False, quoted_in_code)])[0],
+                         "dispatch")
         quoting = self.thread()
         quoting["comments"][0]["body"] = f"This drops the footer:\n{footer}"
         self.assertEqual(self.plan(threads=[quoting])[0], "dispatch")
