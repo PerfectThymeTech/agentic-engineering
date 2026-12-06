@@ -272,10 +272,15 @@ or comment. These guards keep strangers' text from steering an agent:
   `all_external_contributors`). `setup-repo.sh` sets it in public
   repositories (the API rejects it for private ones).
 - **Pull requests from forks never run the agents.** Workflows that a fork's
-  pull request triggers get no secrets. gh-aw also skips fork pull requests
-  for `pull_request` events; the review triage's pre-check skips them for
-  review events, and the triage sweep ignores them. Maintainers review fork
-  pull requests by hand ([CONTRIBUTING.md](../CONTRIBUTING.md)).
+  pull request triggers get no secrets, and gh-aw skips fork pull requests for
+  `pull_request` events. That guard doesn't cover review events or a manual
+  **Run workflow** with a pull request number, so both review workflows also
+  check the live pull request in their pre-activation job, before any AI, on
+  every trigger: the spec-conformance review and the review triage stop when
+  GitHub reports the pull request as coming from a fork (`isCrossRepository`),
+  and stop too if they can't look it up (fail-closed). The triage sweep
+  ignores fork pull requests. Maintainers review them by hand
+  ([CONTRIBUTING.md](../CONTRIBUTING.md)).
 - **No Copilot Automations.** Automations are available only in private and
   internal repositories. The agentic workflows replace them; delete the
   disabled Automations before a repository becomes public

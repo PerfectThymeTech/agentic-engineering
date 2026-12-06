@@ -24,9 +24,10 @@ you contribute depends on whether you're a maintainer.
 ## Pull requests
 
 - **Pull requests from forks never run the agents.** Workflows triggered by a
-  fork's pull request get no secrets, and the review workflows skip fork pull
-  requests, so no agent reviews, triages, or changes them. Maintainers review
-  them by hand.
+  fork's pull request get no secrets, and the review workflows check every
+  pull request before any agent starts, also when a maintainer runs them by
+  hand, and skip it if it comes from a fork. So no agent reviews, triages, or
+  changes a fork's pull request. Maintainers review them by hand.
 - A maintainer approves the workflow runs of every outside contributor's pull
   request, so checks may wait until someone looks at it.
 - Keep the change small and focused, and follow the
