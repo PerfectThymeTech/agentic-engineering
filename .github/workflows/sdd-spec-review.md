@@ -14,9 +14,35 @@ on:
   roles: [admin, maintainer, write]
   # Runs dispatched by the review triage carry gh-aw's `aw_context` with the
   # person who started the triage round, and gh-aw checks that person's role.
+  permissions:
+    pull-requests: read
   steps:
+    - name: Refuse pull requests from forks
+      id: same_repo
+      # Fail-closed, for every trigger including a manual dispatch: the agent
+      # runs only when the live pull request comes from this repository. gh-aw's
+      # own fork guard covers only `pull_request` events, and fork pull
+      # requests never run the agents (CONTRIBUTING.md). A failed lookup fails
+      # this step, which also stops the run.
+      if: vars.AGENTIC_WORKFLOWS == 'on' && (github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'sdd:re-review') && steps.check_membership.outputs.is_team_member == 'true'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const raw = String(context.payload.pull_request?.number ?? context.payload.inputs?.item_number ?? "").trim();
+          const pr = /^[1-9]\d*$/.test(raw) ? Number(raw) : 0;
+          const refuse = reason => { core.notice(reason); core.setOutput("same_repo", "false"); };
+          if (!pr) return refuse(`'${raw}' isn't a pull request number; the review didn't run.`);
+          const res = await github.graphql(`query($owner: String!, $name: String!, $pr: Int!) {
+            repository(owner: $owner, name: $name) { pullRequest(number: $pr) { isCrossRepository } } }`,
+            { owner: context.repo.owner, name: context.repo.repo, pr });
+          const p = res.repository?.pullRequest;
+          if (!p) return refuse(`PR #${pr} wasn't found; the review didn't run.`);
+          if (p.isCrossRepository !== false) {
+            return refuse(`PR #${pr} comes from a fork; agents don't run on fork pull requests. Review it by hand.`);
+          }
+          core.setOutput("same_repo", "true");
     - name: Check required secrets
-      if: steps.check_membership.outputs.is_team_member == 'true'
+      if: steps.same_repo.outputs.same_repo == 'true'
       env:
         COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       run: |
@@ -35,8 +61,9 @@ on:
           exit 1
         fi
 # Kill switch and cutover gate: nothing runs until the repository variable
-# AGENTIC_WORKFLOWS is `on` (tooling/repo/enable-agentic-workflows.sh).
-if: vars.AGENTIC_WORKFLOWS == 'on'
+# AGENTIC_WORKFLOWS is `on` (tooling/repo/enable-agentic-workflows.sh). The
+# fork check above is gated on it too.
+if: vars.AGENTIC_WORKFLOWS == 'on' && needs.pre_activation.outputs.same_repo == 'true'
 concurrency:
   group: sdd-spec-review-${{ github.event.pull_request.number || inputs.item_number }}
   cancel-in-progress: false
@@ -81,6 +108,9 @@ safe-outputs:
     allowed-reviewers: [copilot]
     max: 1
 jobs:
+  pre-activation:
+    outputs:
+      same_repo: ${{ steps.same_repo.outputs.same_repo }}
   start_triage:
     # Reviews that safe outputs submit with GITHUB_TOKEN don't trigger other
     # workflows, so start the review triage explicitly. It skips itself when

@@ -4,7 +4,7 @@ description: Resolve the active feature and print a one-line context summary for
   new agent session
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: marvinbuss/agentic-engineering
+  author: PerfectThymeTech/agentic-engineering
   source: extension:agentic
   version: 1.1.0
 ---

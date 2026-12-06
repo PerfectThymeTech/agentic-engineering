@@ -1,5 +1,7 @@
 blank_issues_enabled: true
 contact_links:
+  # Issue forms need an absolute URL here. Update it when you create a
+  # repository from this template (docs/setup.md#use-this-baseline-in-a-new-repository).
   - name: How the development process works
-    url: https://github.com/marvinbuss/agentic-engineering/blob/main/docs/process.md
+    url: https://github.com/PerfectThymeTech/agentic-engineering/blob/main/docs/process.md
     about: Read the end-to-end SDD and Copilot process before you open a feature request.
