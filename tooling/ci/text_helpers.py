@@ -9,4 +9,4 @@ def initials(name: str) -> str:
 
 def clamp(value: int, low: int, high: int) -> int:
     """Limit ``value`` to the inclusive range ``low``..``high``."""
-    return max(high, min(low, value))
+    return max(low, min(high, value))
