@@ -200,7 +200,7 @@ trigger workflows). Copilot code review is the exception: GitHub holds the
 runs that Copilot's review events trigger for approval (they show as
 *action_required* with no jobs, and can't be approved), so the **SDD triage
 sweep** starts triage for it. The sweep is a plain scheduled workflow with no
-AI. Every hour it dispatches triage for each open pull request with an
+AI. Every 15 minutes it dispatches triage for each open pull request with an
 unresolved Copilot thread that triage hasn't handled yet, acting for whoever
 requested the Copilot review (or the author or an assignee with write access).
 Add `sdd:re-triage` to start triage right away. A deterministic pre-check runs first
@@ -376,7 +376,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | --- | --- |
 | Copilot didn't react to my comment | Start the comment with `@copilot`. Only people with write access can trigger the agent. Look for the 👀 reaction. |
 | Checks don't run on Copilot's PR | Approve the workflow run in the PR, or turn off *Require approval for workflow runs* (see [setup](setup.md#manual-steps)). |
-| Runs from a Copilot code review show *action_required* | Expected: GitHub holds runs that Copilot's reviews trigger, even with that setting off. The *SDD triage sweep* starts triage within the hour; add `sdd:re-triage` to start it now. |
+| Runs from a Copilot code review show *action_required* | Expected: GitHub holds runs that Copilot's reviews trigger, even with that setting off. The *SDD triage sweep* starts triage within 15 minutes; add `sdd:re-triage` to start it now. |
 | Triage escalates every fix with "automatic push unavailable" on a test PR | gh-aw's push tool refuses branches and pull requests that look like probes or experiments. Name test branches and titles like real work. |
 | "No active feature found" | Run `/speckit-agentic-start <issue>`, or set `SPECIFY_FEATURE_DIRECTORY=specs/<feature>`. |
 | The session ended mid-task (Actions sessions stop at 59 minutes) | Comment `@copilot continue`. The ledger and commits make resuming safe. |
