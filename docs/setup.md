@@ -101,7 +101,11 @@ secret:
 
 On a private repository each sweep run bills one Actions minute (about 720 a
 month); public repositories don't pay for Actions minutes. To change the
-cadence, edit the `cron` line.
+cadence, edit the `cron` line. GitHub can take hours to start a new schedule,
+especially in a new private repository (in this repository, no scheduled run
+had started 2 hours after the merge). Until it does, and whenever you don't
+want to wait, run **SDD triage sweep** from the **Actions** tab (optionally
+for one pull request), or add `sdd:re-triage` to the pull request.
 
 ## Secrets for the agentic workflows
 
