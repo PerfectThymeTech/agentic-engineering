@@ -484,9 +484,11 @@ organization):
    an absolute URL), the `author` and `repository` fields of the manifests
    under `tooling/speckit/` (the **Spec Kit sync** workflow regenerates the
    copies in `.specify/` and `.github/skills/`), the owners in
-   `.github/CODEOWNERS`, and the copyright holder in `LICENSE`. Scripts and
-   workflows find the repository from `gh`, the git remote, or
-   `${{ github.repository }}`.
+   `.github/CODEOWNERS`. Scripts and workflows find the repository from `gh`,
+   the git remote, or `${{ github.repository }}`.
+7. Keep the original copyright and permission notices in `LICENSE` when
+   copying the template. You may add a separate copyright notice for your own
+   changes without replacing the original notice.
 
 ## Upgrade Spec Kit
 
