@@ -159,12 +159,17 @@ Copilot code review and the spec-conformance reviewer.
 
     | Thread | Reviewer | Decision | Commit or reason |
     | --- | --- | --- | --- |
-    | `path:line` (summary) | copilot-pull-request-reviewer | ✅ Applied | abc1234 |
+    | `path:line` (summary) | copilot-pull-request-reviewer | ✅ Applied | `fix(ci): handle empty input` |
     | `path:line` (summary) | copilot-pull-request-reviewer | ❎ Rejected | Already handled in … |
     | `path:line` (summary) | @octocat | 🙋 Escalated | Changes FR-003 scope |
 
     <If anything was escalated: "Waiting on you: answer each escalated thread with `triage: apply` or `triage: reject <reason>`.">
     ```
+
+    Name applied fixes by commit subject, not SHA: the workflow re-creates
+    your commits as signed commits when it pushes them, so local SHAs never
+    reach the pull request. The workflow posts the pushed commit's link
+    itself.
 
 11. Before finishing, list the unresolved threads again. If new threads that
     need action appeared during the round, handle them in this round. The
