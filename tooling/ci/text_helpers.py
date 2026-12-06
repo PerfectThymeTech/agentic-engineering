@@ -3,8 +3,8 @@
 
 
 def initials(name: str) -> str:
-    """Return the upper-case initials of each word in ``name`` ("" when empty)."""
-    return "".join(word[0] for word in name.split(" ")).upper()
+    """Return upper-case initials of whitespace-separated words, or "" if none."""
+    return "".join(word[0] for word in name.split()).upper()
 
 
 def clamp(value: int, low: int, high: int) -> int:
