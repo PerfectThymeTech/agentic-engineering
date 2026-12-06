@@ -5,9 +5,10 @@ work in the web UI, and how to reuse the baseline in a new repository.
 
 ## What is configured
 
-These settings were applied to `marvinbuss/agentic-engineering` on
-2026-12-03. Re-applying them is safe: the scripts in `tooling/repo/` are
-idempotent.
+These settings were applied to this repository on 2026-12-03, while it was a
+private repository on a personal account. Re-applying them is safe: the
+scripts in `tooling/repo/` are idempotent, and they find the repository from
+the `gh` context or the `owner/repo` argument.
 
 | Area | Setting | Applied by |
 | --- | --- | --- |
@@ -328,8 +329,14 @@ These settings have no API (or only a read API), so set them in the web UI:
 5. When `/speckit-plan` picks a stack for the first feature, put its build and
    test commands in the `Project checks` job (`.github/workflows/ci.yml`) and
    any tools the agent needs in `copilot-setup-steps.yml`.
-6. Update the hard-coded repository URLs in `.github/ISSUE_TEMPLATE/config.yml`
-   and the manifests under `tooling/speckit/`.
+6. Replace the few literals that name this repository or its maintainers:
+   the process link in `.github/ISSUE_TEMPLATE/config.yml` (issue forms need
+   an absolute URL), the `author` and `repository` fields of the manifests
+   under `tooling/speckit/` (the **Spec Kit sync** workflow regenerates the
+   copies in `.specify/` and `.github/skills/`), the owners in
+   `.github/CODEOWNERS`, and the copyright holder in `LICENSE`. Scripts and
+   workflows find the repository from `gh`, the git remote, or
+   `${{ github.repository }}`.
 
 ## Upgrade Spec Kit
 

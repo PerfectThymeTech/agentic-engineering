@@ -107,6 +107,9 @@ tooling/
   tests/                 Harness unit tests
 docs/                    Process documentation and diagrams
 REVIEW.md                Review guidelines for people and agents
+CONTRIBUTING.md          How outsiders contribute; agents act on maintainers' requests only
+SECURITY.md              Private vulnerability reporting
+LICENSE                  MIT
 ```
 
 ## Requirements
@@ -120,3 +123,10 @@ REVIEW.md                Review guidelines for people and agents
 - For local work: [uv](https://docs.astral.sh/uv/), Python 3.11 or later,
   git, and bash or PowerShell. Install the Specify CLI with
   `uv tool install specify-cli==$(cat tooling/speckit/VERSION)`.
+
+## Contributing, security, and license
+
+Outside contributions start as issues or discussions; agents act only on
+requests that maintainers write or re-file
+([CONTRIBUTING.md](CONTRIBUTING.md)). Report vulnerabilities privately
+([SECURITY.md](SECURITY.md)). Licensed under the [MIT License](LICENSE).

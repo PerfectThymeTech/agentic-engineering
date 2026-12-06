@@ -62,7 +62,7 @@ on:
           const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { body author { __typename } }";
           const threadsQuery = `query($owner: String!, $name: String!, $pr: Int!, $after: String) {
             repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
-              state isDraft
+              state isDraft isCrossRepository
               reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
                 nodes { id isResolved comments(first: 100) { ${COMMENT_FIELDS} } } } } } }`;
           const commentsQuery = `query($id: ID!, $after: String) { node(id: $id) {
@@ -73,6 +73,8 @@ on:
             const res = await github.graphql(threadsQuery, { owner: context.repo.owner, name: context.repo.repo, pr, after });
             const p = res.repository.pullRequest;
             if (p.state !== "OPEN" || p.isDraft) return done(false, `PR #${pr} is ${p.isDraft ? "a draft" : p.state.toLowerCase()}.`);
+            // Fork pull requests get no secrets, and triage can't push to them.
+            if (p.isCrossRepository) return done(false, `PR #${pr} comes from a fork; agents don't run on fork pull requests.`);
             for (const t of p.reviewThreads.nodes) {
               if (t.isResolved) continue;
               const cs = [...t.comments.nodes];

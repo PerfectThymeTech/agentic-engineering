@@ -1,0 +1,63 @@
+# Contributing
+
+Thanks for your interest. This repository is a baseline for agent-driven
+development: GitHub Copilot agents specify, build, and review features through
+[Spec-Driven Development](docs/process.md), and people make every decision
+along the way. Agents read issues and comments as their instructions, so how
+you contribute depends on whether you're a maintainer.
+
+## Ideas, feature requests, and bugs
+
+- **Open an issue** with one of the forms (*Feature request (SDD)*,
+  *Idea assessment*, or *Bug report*), or start a **Discussion** if they're turned on.
+  Describe the problem and why it matters; you don't need to propose a
+  solution.
+- **Agents act only on maintainers' requests.** The intake workflows start an
+  agent only when someone with write access adds `sdd:ready` or
+  `assess:ready`, and only on issues that a maintainer wrote and where every
+  comment comes from a maintainer. When a maintainer wants to pursue your
+  request, they re-file it in their own words and link your issue. Your issue
+  stays open for discussion; the agents work on the re-filed one.
+- Accepted issues are locked to collaborators while agents work on them.
+  Comment on the original issue or discussion instead.
+
+## Pull requests
+
+- **Pull requests from forks never run the agents.** Workflows triggered by a
+  fork's pull request get no secrets, and the review workflows skip fork pull
+  requests, so no agent reviews, triages, or changes them. Maintainers review
+  them by hand.
+- A maintainer approves the first workflow runs of every outside contributor,
+  so checks may wait until someone looks at your pull request.
+- Keep the change small and focused, and follow the
+  [pull request template](.github/pull_request_template.md). Behavior changes
+  need a spec: open an issue first so a maintainer can run it through the
+  process. Documentation fixes and harness changes without behavior changes
+  use the `sdd:exempt` label.
+- Use [Conventional Commits](https://www.conventionalcommits.org/) and end the
+  message with `Refs #<issue>` when there is one.
+- Pin every GitHub Action to a full commit SHA with a `# vX.Y.Z` comment
+  (`.github/instructions/workflows.instructions.md`). CI rejects tags and
+  branches.
+- Change Spec Kit files in `tooling/speckit/`, not the generated copies in
+  `.specify/` and `.github/skills/speckit-*`. Agentic workflows change in
+  `.github/workflows/<name>.md`; run `gh aw compile` and commit the
+  `.lock.yml`.
+
+## Running the checks locally
+
+```bash
+python3 -m unittest discover -s tooling/tests
+python3 tooling/ci/check_action_pins.py
+gh aw compile --validate --no-check-update   # gh-aw version: GH_AW_VERSION in .github/workflows/ci.yml
+```
+
+## Security
+
+Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md),
+not in issues or pull requests.
+
+## License
+
+By contributing, you agree that your contributions are licensed under the
+[MIT License](LICENSE).
