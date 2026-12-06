@@ -27,8 +27,8 @@ you contribute depends on whether you're a maintainer.
   fork's pull request get no secrets, and the review workflows skip fork pull
   requests, so no agent reviews, triages, or changes them. Maintainers review
   them by hand.
-- A maintainer approves the first workflow runs of every outside contributor,
-  so checks may wait until someone looks at your pull request.
+- A maintainer approves the workflow runs of every outside contributor's pull
+  request, so checks may wait until someone looks at it.
 - Keep the change small and focused, and follow the
   [pull request template](.github/pull_request_template.md). Behavior changes
   need a spec: open an issue first so a maintainer can run it through the

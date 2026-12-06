@@ -53,8 +53,8 @@ echo "== Actions: read-only default token; allow workflows to open pull requests
 gh api -X PUT "repos/$repo/actions/permissions/workflow" \
     -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true
 
-echo "== Actions: require approval for workflow runs from all outside collaborators"
-apply "Settings > Actions > General > 'Approval for running fork pull request workflows from contributors': select 'Require approval for all outside collaborators' (GitHub offers this setting for public repositories)." \
+echo "== Actions: require approval for workflow runs from all external contributors"
+apply "Settings > Actions > General > 'Approval for running fork pull request workflows from contributors': select 'Require approval for all external contributors' (GitHub offers this setting for public repositories)." \
     -X PUT "repos/$repo/actions/permissions/fork-pr-contributor-approval" \
     -f approval_policy=all_external_contributors || true
 

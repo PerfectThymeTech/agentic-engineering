@@ -72,7 +72,7 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
 | [Process](docs/process.md) | The end-to-end development cycle: roles, stages, answer formats, labels, ledger, troubleshooting |
 | [Idea assessment](docs/assessment.md) | The optional step before a feature: assessing an idea to a human-accepted `go` or `kill` through issues and pull requests |
 | [Devices](docs/devices.md) | Tracking and continuing work from the web, GitHub Mobile, the Copilot app, IDEs, and the CLI |
-| [Setup](docs/setup.md) | What is configured, manual steps, reusing the template, upgrading Spec Kit, changing the harness |
+| [Setup](docs/setup.md) | What is configured, manual steps, moving to a public organization repository, reusing the template, upgrading Spec Kit, changing the harness |
 | [Research](docs/research.md) | Platform research, best-practice opinions, design decisions, suggested tools |
 | [Diagrams](docs/diagrams/) | [Overview](docs/diagrams/overview.md) · [Human loops](docs/diagrams/human-loops.md) · [Review and merge](docs/diagrams/review-and-merge.md) · [Parallel work](docs/diagrams/parallel-work.md) · [Any device](docs/diagrams/any-device.md) |
 | [Constitution](.specify/memory/constitution.md) | Non-negotiable project principles that every plan and review checks |

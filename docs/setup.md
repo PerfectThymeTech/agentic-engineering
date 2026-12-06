@@ -40,10 +40,26 @@ same limit. The ruleset is ready in
 [`tooling/repo/rulesets/main.json`](../tooling/repo/rulesets/main.json). It
 requires a pull request with resolved review threads and squash merges;
 requires the `SDD gates`, `Harness checks`, and `Project checks` checks; turns
-on automatic Copilot code review on every push; and lets admins bypass through
-a pull request so a single owner is never locked out. After upgrading to
-GitHub Pro or Team, or making the repository public, run
-`tooling/repo/setup-repo.sh` again to apply it.
+on automatic Copilot code review on every push; and requires no approvals or
+code-owner reviews, so a single maintainer can always merge. Two actors can
+bypass it, both only through a pull request (`bypass_mode: pull_request`):
+
+- **Repository admins** (`RepositoryRole` 5), so the owner can merge when a
+  check is stuck.
+- **Copilot cloud agent** (`Integration` 1143301, the `copilot-swe-agent`
+  app), as GitHub suggests, so the ruleset can never block or disable the
+  agent. The rule targets only the default branch, which the agent doesn't
+  push to; it can't merge pull requests either. Not `exempt`: exempt actors
+  get no automatic Copilot code review, and the agent's feature pull
+  requests should get one. Not `always`, which would let the agent push to
+  the default branch directly.
+
+After making the repository public (or upgrading to GitHub Pro or Team), run
+`tooling/repo/setup-repo.sh` again to apply it. The same run turns on secret
+scanning with push protection, CodeQL default setup, and private
+vulnerability reporting, which are free for public repositories but not
+included for this private one
+([moving to a public organization repository](#moving-to-a-public-organization-repository)).
 
 Until then, the process works the same way, but enforcement is social: the
 checks still run and show red or green, and the spec-conformance review
@@ -252,8 +268,18 @@ or comment. These guards keep strangers' text from steering an agent:
   author gate and the lock exist.
 - **Outside collaborators' workflow runs.** Settings → Actions → General →
   *Approval for running fork pull request workflows from contributors*:
-  **Require approval for all outside collaborators**. `setup-repo.sh` sets it
-  in public repositories (the API rejects it for private ones).
+  **Require approval for all external contributors** (API value
+  `all_external_contributors`). `setup-repo.sh` sets it in public
+  repositories (the API rejects it for private ones).
+- **Pull requests from forks never run the agents.** Workflows that a fork's
+  pull request triggers get no secrets. gh-aw also skips fork pull requests
+  for `pull_request` events; the review triage's pre-check skips them for
+  review events, and the triage sweep ignores them. Maintainers review fork
+  pull requests by hand ([CONTRIBUTING.md](../CONTRIBUTING.md)).
+- **No Copilot Automations.** Automations are available only in private and
+  internal repositories. The agentic workflows replace them; delete the
+  disabled Automations before a repository becomes public
+  ([moving](#moving-to-a-public-organization-repository)).
 - **Spam fallback.** Settings → Moderation options → *Interaction limits*
   temporarily restricts who can comment, open issues, and open pull requests
   (for example, to prior contributors or collaborators, for 24 hours to
@@ -304,6 +330,130 @@ These settings have no API (or only a read API), so set them in the web UI:
    to `on` (`gh variable set SDD_DASHBOARD --body on`).
 7. **On your phone.** In GitHub Mobile, turn on notifications for Copilot
    sessions, and save the issue filter `is:open label:sdd:needs-input`.
+
+## Moving to a public organization repository
+
+This repository moves from a personal account to the `PerfectThymeTech`
+organization and then becomes public. The steps below keep the agents off
+while their token can't work, and delete the Copilot Automations while the
+repository is still private (Automations aren't available in public
+repositories). Copilot keeps running on your own license throughout.
+
+**Before the move** (personal, private):
+
+1. **Merge the preparation pull request**: license, security policy,
+   contributing guide, owner-agnostic references, and the public settings in
+   `tooling/repo/setup-repo.sh`. Keep draft pull requests as drafts; they move
+   with the repository.
+2. **Review what becomes public.** Everyone will be able to read every commit
+   on every branch and every `refs/pull/<n>/head` (also of closed pull
+   requests and deleted branches; only GitHub Support can purge those), all
+   issues and pull requests with their comments and images, and the Actions
+   run logs (agentic workflow artifacts expire after 7 days). Scan first:
+
+   ```bash
+   git clone --no-checkout https://github.com/<owner>/<repo>.git scan && cd scan
+   git fetch origin '+refs/pull/*:refs/pull/*'
+   gitleaks git . --log-opts=--all --redact
+   git log --all --format='%an <%ae>%n%cn <%ce>' | sort -u   # personal email addresses
+   ```
+
+   Commit with your `<id>+<username>@users.noreply.github.com` address, and
+   turn on *Keep my email addresses private* and *Block command line pushes
+   that expose my email* in your GitHub email settings.
+3. **Pause the agentic workflows**: `tooling/repo/enable-agentic-workflows.sh
+   --off`. After the transfer, `GH_AW_AGENT_TOKEN` (a token owned by your
+   account) can't reach the repository, so the intakes would fail.
+
+**Transfer** (web UI, someone who can create repositories in the
+organization):
+
+4. Settings → General → *Danger Zone* → **Transfer ownership** →
+   `PerfectThymeTech`. Issues and pull requests keep their numbers; secrets,
+   webhooks, and the template flag stay with the repository; web links and
+   git remotes redirect until someone creates a repository at the old path.
+   Issue assignees who aren't organization members are cleared. Update your
+   clones: `git remote set-url origin https://github.com/PerfectThymeTech/agentic-engineering.git`.
+
+**After the transfer, still private:**
+
+5. **Replace `GH_AW_AGENT_TOKEN`.** Create a new fine-grained token on *your*
+   account ([pre-filled](https://github.com/settings/personal-access-tokens/new?name=GH_AW_AGENT_TOKEN&description=GitHub+Agentic+Workflows+-+Agent+assignment&target_name=PerfectThymeTech&actions=write&contents=write&issues=write&pull_requests=write)):
+   - **Resource owner: PerfectThymeTech.**
+   - **Repository access: Only select repositories** → this repository.
+   - **Permissions:** Actions, Contents, Issues, and Pull requests: *Read and
+     write* (Metadata: Read is added automatically). These are the same four
+     as before.
+
+   If the organization requires administrator approval for fine-grained
+   tokens, an organization owner approves the request (Organization settings
+   → Personal access tokens → Pending requests); tokens of organization owners
+   are approved automatically. Store it with
+   `gh secret set GH_AW_AGENT_TOKEN --repo PerfectThymeTech/agentic-engineering`,
+   then delete the old token in your token settings.
+6. **Keep `COPILOT_GITHUB_TOKEN` as it is.** Its only permission is an account
+   permission (*Copilot Requests: Read*), which works only on a token owned by
+   your user account, and it doesn't need repository access. The agentic
+   workflows' Copilot usage stays on your license. Copilot cloud agent
+   sessions and the Copilot code reviews you request also use your license.
+7. **Check what carried over:**
+   - `gh secret list` should show both secrets.
+   - `gh variable list` should show `AGENTIC_WORKFLOWS` (and `SDD_DASHBOARD`
+     if you use it).
+   - Settings → Copilot → Cloud agent: *Require approval for workflow runs*
+     and the firewall allowlist ([manual steps](#manual-steps)).
+
+   Recreate anything missing.
+8. **Organization settings** (an organization owner, only where the defaults
+   were changed):
+   - Copilot → Cloud → *Repository access* includes this repository.
+   - Copilot → Code review: keep *Block reviews requested with an external
+     Copilot license* off, so your personal license can review. If the
+     organization has Copilot Business or Enterprise, set code review billing
+     to **Member**; otherwise reviews bill the organization from
+     2026-12-30.
+   - Actions allow the actions these workflows use: `actions/*`,
+     `astral-sh/setup-uv`, `github/gh-aw/actions/setup-cli`, and
+     `github/gh-aw-actions/setup`.
+   - Members may change repository visibility (for step 10).
+9. **Delete the Copilot Automations and turn the agentic workflows back on**:
+   `tooling/repo/enable-agentic-workflows.sh --delete-automations PerfectThymeTech/agentic-engineering`.
+   If the script can't list the Automations, delete the five disabled ones in
+   the **Agents** tab, then rerun it with `--skip-automations`.
+
+**Make it public** (web UI):
+
+10. Settings → General → *Danger Zone* → **Change visibility** → Public.
+
+**After it's public:**
+
+11. **Apply the public settings**:
+    `tooling/repo/setup-repo.sh PerfectThymeTech/agentic-engineering`. This
+    applies the [ruleset](#not-applied-default-branch-ruleset), secret scanning
+    with push protection, CodeQL default setup, private vulnerability
+    reporting (which `SECURITY.md` links to), and approval for workflow runs
+    from all external contributors. Do the web UI steps it prints for anything
+    GitHub refused.
+12. **Triage Copilot reviews faster**: merge the draft pull request that runs
+    the [triage sweep](#copilot-code-reviews-and-the-triage-sweep) every
+    15 minutes instead of hourly. Public repositories don't pay for
+    GitHub-hosted Actions minutes; in a private repository that cadence would
+    exceed the 2,000 free minutes.
+13. **Check it works**:
+    - `CI` passes on the default branch.
+    - **SDD triage sweep** runs from the Actions tab.
+    - A maintainer-written test issue with `sdd:ready` gets Copilot assigned,
+      which proves the new token.
+    - A scheduled sweep run appears within a day.
+
+    GitHub disables scheduled workflows in public repositories after 60 days
+    without activity; re-enable them on the workflow's page in the Actions
+    tab.
+14. **Optional:**
+    - Turn on Discussions with an *Ideas* category, which `CONTRIBUTING.md`
+      mentions: `gh repo edit PerfectThymeTech/agentic-engineering --enable-discussions`.
+    - Point `.github/CODEOWNERS` at an organization team.
+    - Re-add issue assignees that the transfer cleared.
 
 ## Use this baseline in a new repository
 
