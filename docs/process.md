@@ -211,11 +211,15 @@ itself when it finishes, because reviews posted with `GITHUB_TOKEN` don't
 trigger workflows). Copilot code review is the exception: GitHub holds the
 runs that Copilot's review events trigger for approval (they show as
 *action_required* with no jobs, and can't be approved), so the **SDD triage
-sweep** starts triage for it. The sweep is a plain workflow with no
-AI. It runs on pull request activity (a push, a person's comment, a check or
-workflow finishing on the head commit) and, as a fallback, every 15 minutes, and it dispatches triage for each open pull request with an
-unresolved Copilot thread that triage hasn't handled yet, acting for whoever
-requested the Copilot review (or the author or an assignee with write access).
+sweep** starts triage for it. The sweep is a plain workflow with no AI. It
+runs when a pull request receives a push or a person's comment, is marked
+ready for review (`ready_for_review`), or is reopened. It also runs when a
+non-Actions check or one of these workflows completes on the head commit:
+`CI`, `SDD gates`, or `Running Copilot Code Review`. The sweep still runs
+every 15 minutes and can be started manually. It dispatches triage for each
+eligible open pull request with an unresolved Copilot thread that triage
+hasn't handled yet, acting for whoever requested the Copilot review (or the
+author or an assignee with write access).
 Add `sdd:re-triage` to start triage right away. A deterministic pre-check runs first
 and starts the agent only when an unresolved thread has no triage reply yet,
 or a person with write access answered `triage: ...` since the last one. Triage takes each unresolved thread and decides, using the
