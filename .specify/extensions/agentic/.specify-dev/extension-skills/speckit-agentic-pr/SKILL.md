@@ -5,7 +5,7 @@ compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: extension:agentic
-  version: 1.1.0
+  version: 1.2.0
 ---
 
 # Agentic Pr Skill
@@ -44,10 +44,14 @@ questions from any device.
    <!-- sdd-status:end -->
    ```
 
-   Link only to artifacts that exist.
+   Link only to artifacts that exist. The `SDD gates` check also rewrites
+   this block from the ledger on every run (`tooling/ci/status_block.py`), so
+   it catches up even if a session ends before this step.
 
-3. Build or refresh the pull request body. Keep any content outside the
-   `sdd-status` markers unchanged. A new body has this layout:
+3. Build or refresh the pull request body. Keep what people wrote outside the
+   `sdd-status` markers, but refresh the **Summary** so it describes the pull
+   request as it is now (for example, once implementation lands, not "specify
+   stage only"). A new body has this layout:
 
    ```markdown
    Closes #<ISSUE>

@@ -44,6 +44,17 @@ specify → [human] clarify loop → plan → tasks → [human] analyze loop + a
 - Always run the `speckit.git.commit` hooks when a command surfaces them; do not
   ask whether to commit. Use Conventional Commit messages that end with
   `Refs #<issue>`.
+- Keep the branch mergeable. When you resume an existing branch, and again
+  before you end a session that pushed commits, merge the latest default
+  branch into it: `git fetch origin <default>` and
+  `git merge --no-edit origin/<default>` (if git reports a shallow clone, run
+  `git fetch --unshallow origin` first). Never rebase or force-push. Resolve
+  conflicts so both sides' changes survive, then re-run the tests. GitHub
+  doesn't run pull request checks (CI, SDD gates) while a pull request
+  conflicts with its base, so a conflict blocks every gate silently.
+- End every session with a clean working tree: commit and push everything,
+  ledger updates included, and make sure the pull request's status block
+  matches the ledger (step 7).
 
 ## Interaction mode
 
@@ -118,6 +129,8 @@ Decide once, at the start, and reuse the answer for every gate in this session:
 7. **Keep the pull request current.** After each phase, run
    `__SPECKIT_COMMAND_AGENTIC_PR__` so the pull request status block shows the
    ledger and any open questions. This is what people see on GitHub Mobile.
+   Don't skip it in a cloud agent session: there, it means writing the status
+   block into the pull request description with your progress report.
 
 8. **Stop conditions.**
    - Human input needed (open questions or approval): stop after pushing and
