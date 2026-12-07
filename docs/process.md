@@ -281,7 +281,7 @@ merge, enable auto-merge, or add a pull request to the merge queue.
 
 - **Merge queue.** The default branch requires a merge queue. *Merge when
   ready* adds the pull request to the queue, which runs `SDD gates`,
-  `Harness checks`, and `Project checks` again on the queue's commit: the
+  `Harness checks`, `Dependency review`, and `Project checks` again on the queue's commit: the
   latest default branch plus this pull request and any ahead of it. If they
   pass, the queue squash-merges it. This keeps parallel features from
   breaking each other: two pull requests that pass alone but fail together

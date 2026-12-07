@@ -2,7 +2,7 @@
 feature: 038-supply-chain-checks
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
 # Open questions: analyze round 1

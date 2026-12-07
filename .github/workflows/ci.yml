@@ -44,6 +44,18 @@ jobs:
       - name: ShellCheck harness scripts
         run: shellcheck tooling/speckit/extensions/agentic/scripts/bash/*.sh tooling/repo/*.sh
 
+      - name: Lint PowerShell scripts
+        # Generated upstream scripts under .specify/ are excluded; errors fail,
+        # warnings are only reported.
+        shell: pwsh
+        run: |
+          $results = @(Invoke-ScriptAnalyzer -Path tooling -Recurse -Severity Error,Warning)
+          foreach ($r in $results) {
+            $level = if ($r.Severity -eq 'Error') { 'error' } else { 'warning' }
+            Write-Host "::$level file=$($r.ScriptPath),line=$($r.Line)::$($r.RuleName): $($r.Message)"
+          }
+          if (@($results | Where-Object Severity -eq 'Error').Count -gt 0) { exit 1 }
+
       - name: Check that actions are pinned to commit SHAs
         run: python3 tooling/ci/check_action_pins.py
 
@@ -77,6 +89,23 @@ jobs:
             echo "::error::Agentic workflow lock files are out of date. Run 'gh aw compile' with gh-aw ${GH_AW_VERSION} and commit the result."
             exit 1
           fi
+
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The required check must report on merge_group commits too, so this job
+      # always runs and only the review step is limited to pull requests (the
+      # queued pull request was already reviewed).
+      - name: Review dependency changes
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
 
   project:
     name: Project checks

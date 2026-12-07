@@ -1,7 +1,7 @@
 ---
 feature: 038-supply-chain-checks
 issue: 38
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,11 +9,11 @@ tasks: done
 analyze: passed
 analyze_passes: 1
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
-converge: pending
-converge_passes: 0
+approval: approved
+approved_by: marvinbuss
+implement: done
+converge: in-progress
+converge_passes: 1
 review_rounds: 0
 updated: 2026-12-07
 ---
@@ -45,3 +45,4 @@ on the human's behalf.
 - 2026-12-07 — clarify round 1: 4 answered, 0 deferred
 - 2026-12-07 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-07 — analyze passed after 1 pass(es); waiting for approval
+- 2026-12-07 — approved for implementation by @marvinbuss
