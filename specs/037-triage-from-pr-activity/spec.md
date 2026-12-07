@@ -1,0 +1,158 @@
+# Feature Specification: Start review triage from pull request activity
+
+**Feature Branch**: `copilot/feature-start-review-triage-from-pr-activity`
+
+**Issue**: #37
+
+**Created**: 2026-12-07
+
+**Status**: Draft
+
+**Input**: User description: "Issue #37: Start review triage from pull request activity, not only the schedule"
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Triage starts soon after a Copilot code review (Priority: P1)
+
+After Copilot code review comments on a pull request, a maintainer sees review
+triage start within a few minutes, without adding `sdd:re-triage` and without
+waiting for the best-effort schedule.
+
+**Why this priority**: Findings currently wait hours; this is the core problem.
+
+**Independent Test**: Give an open same-repository pull request an untriaged
+Copilot thread, then produce activity GitHub runs workflows for. Verify that
+review triage is dispatched once within 5 minutes.
+
+**Acceptance Scenarios**:
+
+1. **Given** an open same-repository pull request with an untriaged Copilot
+   review thread, **When** activity occurs that GitHub runs workflows for (a
+   push to its branch, a person's comment or review, `ready_for_review`, or a
+   check or workflow completing on its head commit), **Then** the sweep checks
+   that pull request and dispatches review triage within 5 minutes.
+2. **Given** triage was already started or dispatched after the latest Copilot
+   review, **When** more activity arrives, **Then** no second triage run is
+   dispatched.
+
+---
+
+### User Story 2 - No loops, no cost on unrelated activity (Priority: P1)
+
+A maintainer never sees duplicate or endless triage runs, and activity on pull
+requests that need no triage costs only a short deterministic check.
+
+**Why this priority**: Event-driven starts can feed themselves; safety is a
+constitutional concern.
+
+**Independent Test**: Replay the events that the sweep's dispatches and
+triage's own replies, pushes, and checks produce; verify no chain forms.
+
+**Acceptance Scenarios**:
+
+1. **Given** the sweep's own dispatches and triage's own replies, pushes, and
+   checks, **When** they produce events, **Then** they never cause an endless
+   chain of sweeps or triage runs, and the lock label, the three-round cap, and
+   the failed-dispatch cap still apply.
+2. **Given** activity on a pull request without untriaged Copilot threads,
+   **When** the sweep checks it, **Then** no agent runs.
+
+---
+
+### User Story 3 - Forks are never acted on (Priority: P1)
+
+**Why this priority**: Agents must never act on forks or strangers' input.
+
+**Independent Test**: Produce activity on a fork pull request; verify no agent
+run starts.
+
+**Acceptance Scenarios**:
+
+1. **Given** a pull request from a fork, **When** there is activity on it,
+   **Then** no agent run starts.
+
+---
+
+### User Story 4 - Schedule remains a fallback (Priority: P2)
+
+**Why this priority**: Some events never reach a workflow; the schedule catches them.
+
+**Independent Test**: Run the sweep on the schedule or manually; it still checks
+every open pull request.
+
+**Acceptance Scenarios**:
+
+1. **Given** no event-driven trigger fires, **When** the scheduled or manual
+   sweep runs, **Then** it behaves as it does today.
+
+### Edge Cases
+
+- GitHub holds the runs that Copilot's own review events start
+  (`action_required`, no jobs); the feature must work without them.
+- A burst of events for one pull request produces at most one dispatch.
+- Events from the sweep's own actions (dispatch, comment) and from triage
+  (replies, pushes, labels, checks) arrive while a sweep is running.
+- A pull request is a draft, closed, or carries `sdd:review-triage` or
+  `sdd:re-triage`.
+- An event arrives when no person with write access can be named as the actor.
+- A sweep triggered by a stranger's comment or review must not act on that
+  person's input.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: The sweep MUST also run on pull request activity GitHub runs
+  workflows for: a push to a pull request branch, a person's comment or review,
+  `ready_for_review`, and a check or workflow completing on a pull request's
+  head commit.
+- **FR-002**: An event-triggered sweep MUST check only the pull request(s) the
+  event concerns, and MUST dispatch review triage for such a pull request that
+  has an untriaged Copilot thread, within 5 minutes of the event.
+- **FR-003**: The sweep MUST reuse the existing decision logic (draft, fork,
+  busy labels, round started, already dispatched, failed-dispatch cap) and add
+  no new persistent state, so a second dispatch never follows the first for the
+  same Copilot review.
+- **FR-004**: Events produced by the sweep and by triage MUST NOT cause an
+  endless chain; the lock label, three-round cap, and failed-dispatch cap MUST
+  still apply.
+- **FR-005**: The sweep MUST NOT start any agent run for a fork pull request.
+- **FR-006**: Activity on a pull request without untriaged Copilot threads MUST
+  NOT start an agent, and the check MUST remain a short deterministic job
+  without AI.
+- **FR-007**: The sweep MUST NOT depend on the held runs that Copilot's review
+  events start.
+- **FR-008**: The sweep MUST NOT treat a stranger's input as instructions; the
+  actor named for the dispatch comes from the existing write-access rules.
+- **FR-009**: The scheduled and manual triggers MUST remain.
+- **FR-010**: Every action used MUST be pinned to a full commit SHA.
+- **FR-011**: Tests MUST cover the new target selection, dedupe, loop, and fork
+  cases, and the docs MUST describe the new triggers.
+
+### Key Entities
+
+- **Pull request activity event**: a GitHub event that identifies a pull request
+  (directly or through a head commit).
+- **Triage dispatch**: a started review-triage run for one pull request and
+  one Copilot review.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: Triage starts within 5 minutes of qualifying activity on a pull
+  request with an untriaged Copilot thread.
+- **SC-002**: Zero duplicate dispatches for the same Copilot review across a
+  burst of events.
+- **SC-003**: Zero agent runs for fork pull requests and for pull requests
+  without untriaged Copilot threads.
+- **SC-004**: An event-triggered sweep without triage work finishes in under
+  one minute of runner time.
+
+## Assumptions
+
+- The repository keeps the existing kill switch (`AGENTIC_WORKFLOWS`).
+- The change is limited to the sweep workflow, its script, tests, and docs; the
+  triage rubric and Copilot settings are unchanged.
+- Events are deduplicated through the existing sweep concurrency and dispatch
+  lookups.
