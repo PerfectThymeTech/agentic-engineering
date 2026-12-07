@@ -528,6 +528,36 @@ class TriageSweepTest(unittest.TestCase):
         asked = {"event": "commented", "created_at": "2026-12-05T22:23:00Z", "body": triage_sweep.ask_comment(1)}
         self.assertEqual(self.plan(pr=assigned, timeline=self.timeline(asked), writers=())[0], "skip")
 
+    def test_selects_the_pull_requests_an_event_concerns(self):
+        other = self.pr(number=15, head={"repo": {"full_name": "octo/repo"}, "sha": "def456"})
+        closed = self.pr(number=16, state="closed")
+        calls = []
+
+        def fake(args):
+            calls.append(args[-1])
+            if args[-1].endswith("/pulls/14"):
+                return json.dumps(self.pr())
+            if args[-1].endswith("/commits/abc123/pulls"):
+                return json.dumps([[self.pr(), other, closed]])
+            return json.dumps([[self.pr(), other]])
+
+        with patch.object(triage_sweep, "gh_text", fake):
+            self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "14", "")], [14])
+            self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "", "abc123")], [14])
+            self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "", "")], [14, 15])
+            self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "14", "abc123")], [14])
+
+    def test_activity_never_starts_a_second_triage_or_acts_on_forks(self):
+        run = {"display_title": "SDD review triage: PR #14", "created_at": "2026-12-05T22:23:00Z", "status": "in_progress"}
+        self.assertEqual(self.plan()[0], "dispatch")
+        self.assertEqual(self.plan(runs=[run])[0], "skip")
+        fork = self.pr(head={"repo": {"full_name": "stranger/repo"}, "sha": "abc123"})
+        self.assertEqual(self.plan(pr=fork, runs=[])[0], "skip")
+
+    def test_no_untriaged_thread_means_no_dispatch(self):
+        action, reason, _ = self.plan(threads=[self.thread("a-person")])
+        self.assertEqual((action, reason), ("skip", "no Copilot thread waits for triage"))
+
 
 class NotifyTest(unittest.TestCase):
     BOT = {"login": "github-actions[bot]"}

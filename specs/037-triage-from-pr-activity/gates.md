@@ -1,7 +1,7 @@
 ---
 feature: 037-triage-from-pr-activity
 issue: 37
-awaiting: human
+awaiting: none
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,11 +9,11 @@ tasks: done
 analyze: passed
 analyze_passes: 3
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
-converge: pending
-converge_passes: 0
+approval: approved
+approved_by: marvinbuss
+implement: done
+converge: converged
+converge_passes: 1
 review_rounds: 0
 updated: 2026-12-07
 ---
@@ -49,3 +49,5 @@ on the human's behalf.
 - 2026-12-07 — analyze pass 2: 1 finding posted
 - 2026-12-07 — analyze round 2: 1 answered; spec wording aligned
 - 2026-12-07 — analyze passed after 3 pass(es); fresh pass found no unresolved findings; waiting for approval
+- 2026-12-07 — approval granted by @marvinbuss; implementation started
+- 2026-12-07 — implement done; converge pass 1: all tasks built, tests and pin check green

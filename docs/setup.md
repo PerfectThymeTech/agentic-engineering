@@ -19,7 +19,7 @@ the `gh` context or the `owner/repo` argument.
 | Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**) | `setup-repo.sh` |
 | Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`) | `setup-repo.sh` (already the default) |
 | Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.4 (`gh aw compile`) |
-| Triage sweep | **SDD triage sweep** starts review triage every 15 minutes for Copilot code reviews, whose events GitHub doesn't run workflows for ([why](#copilot-code-reviews-and-the-triage-sweep)). No AI; off unless `AGENTIC_WORKFLOWS=on` | `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py` |
+| Triage sweep | **SDD triage sweep** starts review triage within minutes of pull request activity, and every 15 minutes as a fallback, for Copilot code reviews, whose events GitHub doesn't run workflows for ([why](#copilot-code-reviews-and-the-triage-sweep)). No AI; off unless `AGENTIC_WORKFLOWS=on` | `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py` |
 | Spec Kit | 1.4.7 with the Copilot integration (skills), the `git`, `github`, and `assess` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
 | Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two | `.github/agents/` |
@@ -115,8 +115,19 @@ test pull request. So a Copilot review can't start `SDD review triage` or
 `tooling/ci/triage_sweep.py`) fills the gap without AI and without another
 secret:
 
-- It runs every 15 minutes (and from the **Actions** tab, optionally for one pull
-  request) when `AGENTIC_WORKFLOWS` is `on`.
+- It runs when `AGENTIC_WORKFLOWS` is `on`, on pull request activity and on a
+  schedule. The activity triggers are a push to a pull request branch, its
+  `ready_for_review` or reopening, a person's comment on it, and a check or a
+  `CI`, `SDD gates`, or `Running Copilot Code Review` run completing on its head
+  commit. All of them run the workflow from the default branch (review events
+  are not triggers, because they would use the pull request branch's copy),
+  and label events are not triggers either. An event checks only the pull
+  request it concerns. A pull request from a fork never starts it, and a
+  burst of events queues one pending sweep per pull request. Without an
+  untriaged Copilot thread the job ends after a few API reads.
+- The schedule (every 15 minutes) is the fallback; it checks every open pull
+  request. You can also run it from the **Actions** tab, optionally for one pull
+  request.
 - It picks open, non-draft pull requests from this repository's branches that
   have an unresolved Copilot thread without a triage reply. It skips a pull
   request while `sdd:review-triage` or `sdd:re-triage` is set, after a triage

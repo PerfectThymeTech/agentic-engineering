@@ -21,7 +21,14 @@ write access: whoever requested the Copilot review, the pull request's
 author, an assignee, or a person whose review was requested. When nobody
 qualifies, it comments once and asks for the `sdd:re-triage` label.
 
+The workflow also runs on pull request activity (a push, a person's comment,
+`ready_for_review`, a check or workflow finishing). It then passes PR (the
+pull request) or HEAD_SHA (the commit) so that only the pull requests the
+event concerns are checked; the schedule checks all of them. The checks above
+make repeated events harmless.
+
 Environment: GITHUB_REPOSITORY, GH_TOKEN, optional PR (check one pull request),
+optional HEAD_SHA (check the open pull requests with this head commit),
 optional DRY_RUN=1, GITHUB_STEP_SUMMARY.
 """
 
@@ -216,9 +223,13 @@ def gh_pages(path: str) -> list:
     return json.loads(gh_text(["api", "--paginate", "--slurp", path]) or "[]")
 
 
-def fetch_prs(repo: str, only: str) -> list[dict]:
+def select_prs(repo: str, only: str, head_sha: str) -> list[dict]:
+    """The pull requests to check: one by number, the open ones whose head is the commit, or all open ones."""
     if only:
         return [json.loads(gh_text(["api", f"repos/{repo}/pulls/{only}"]))]
+    if head_sha:
+        return [pr for page in gh_pages(f"repos/{repo}/commits/{head_sha}/pulls?per_page=100") for pr in page
+                if pr.get("state") == "open" and (pr.get("head") or {}).get("sha") == head_sha]
     return [pr for page in gh_pages(f"repos/{repo}/pulls?state=open&per_page=100") for pr in page]
 
 
@@ -285,8 +296,12 @@ def main() -> int:
     if only and not only.isdigit():
         print(f"::error::PR must be a pull request number, not '{only}'.")
         return 1
+    head_sha = os.environ.get("HEAD_SHA", "").strip()
+    if head_sha and not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+        print(f"::error::HEAD_SHA must be a full commit SHA, not '{head_sha}'.")
+        return 1
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
-    prs = fetch_prs(repo, only)
+    prs = select_prs(repo, only, head_sha)
     ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
     has_write = permission_checker(repo)
     runs: list[dict] | None = None
