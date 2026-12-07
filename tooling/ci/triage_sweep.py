@@ -21,8 +21,21 @@ write access: whoever requested the Copilot review, the pull request's
 author, an assignee, or a person whose review was requested. When nobody
 qualifies, it comments once and asks for the `sdd:re-triage` label.
 
+The workflow also runs on pull request activity (a push, a person's comment,
+`ready_for_review`, a check or workflow finishing). It then passes PR (the
+pull request) or HEAD_SHA (the commit) so that only the pull requests the
+event concerns are checked; the schedule checks all of them. The checks above
+make repeated events harmless.
+
 Environment: GITHUB_REPOSITORY, GH_TOKEN, optional PR (check one pull request),
-optional DRY_RUN=1, GITHUB_STEP_SUMMARY.
+optional HEAD_SHA (check the open pull requests with this head commit),
+optional DRY_RUN=1, GITHUB_STEP_SUMMARY, GITHUB_OUTPUT.
+
+With `--resolve` it only prints `prs=[...]` (the pull request numbers the
+trigger concerns) to GITHUB_OUTPUT. The workflow then runs one job per number
+under a per-pull-request concurrency key; each job re-reads the pull request,
+its timeline, threads, and triage runs after the queue. This best-effort dedupe
+may miss an earlier dispatch if GitHub delays workflow-run visibility.
 """
 
 from __future__ import annotations
@@ -33,6 +46,7 @@ import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
+from functools import cache
 from typing import Callable
 
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
@@ -165,7 +179,7 @@ def candidates(pr: dict, timeline: list[dict]) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]], runs: list[dict],
+def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]], load_runs: Callable[[], list[dict]],
          has_write: Callable[[str], bool]) -> tuple[str, str, str]:
     """Decide one pull request: (`skip` | `dispatch` | `ask`, reason, actor). No I/O of its own."""
     reason = precheck(pr)
@@ -179,7 +193,7 @@ def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]],
         return "skip", "no Copilot thread waits for triage", ""
     if round_started_since(timeline, since):
         return "skip", "a triage round already ran after the latest Copilot review; add `sdd:re-triage` for another", ""
-    reason = dispatched_since(runs, int(pr["number"]), since)
+    reason = dispatched_since(load_runs(), int(pr["number"]), since)
     if reason:
         return "skip", reason, ""
     for login in candidates(pr, timeline):
@@ -216,10 +230,23 @@ def gh_pages(path: str) -> list:
     return json.loads(gh_text(["api", "--paginate", "--slurp", path]) or "[]")
 
 
-def fetch_prs(repo: str, only: str) -> list[dict]:
+def select_prs(repo: str, only: str, head_sha: str) -> list[dict]:
+    """The pull requests to check: one by number, the open ones whose head is the commit, or all open ones."""
     if only:
         return [json.loads(gh_text(["api", f"repos/{repo}/pulls/{only}"]))]
+    if head_sha:
+        return [pr for page in gh_pages(f"repos/{repo}/commits/{head_sha}/pulls?per_page=100") for pr in page
+                if pr.get("state") == "open" and (pr.get("head") or {}).get("sha") == head_sha]
     return [pr for page in gh_pages(f"repos/{repo}/pulls?state=open&per_page=100") for pr in page]
+
+
+def resolve_numbers(repo: str, only: str, head_sha: str) -> list[int]:
+    """Every trigger resolved to pull request numbers: the one named, or the open same-repository pull requests
+    matching the commit, or all open ones. Reads nothing else, so it stays cheap and decides nothing."""
+    if only:
+        return [int(only)]
+    return [int(pr["number"]) for pr in select_prs(repo, "", head_sha)
+            if ((pr.get("head") or {}).get("repo") or {}).get("full_name", repo) == repo]
 
 
 def fetch_timeline(repo: str, number: int) -> list[dict]:
@@ -285,11 +312,28 @@ def main() -> int:
     if only and not only.isdigit():
         print(f"::error::PR must be a pull request number, not '{only}'.")
         return 1
+    head_sha = os.environ.get("HEAD_SHA", "").strip()
+    if head_sha and not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+        print(f"::error::HEAD_SHA must be a full commit SHA, not '{head_sha}'.")
+        return 1
+    if "--resolve" in sys.argv[1:]:
+        numbers = resolve_numbers(repo, only, head_sha)
+        line = f"prs={json.dumps(sorted(set(numbers)))}"
+        print(line)
+        output = os.environ.get("GITHUB_OUTPUT")
+        if output:
+            with open(output, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        return 0
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
-    prs = fetch_prs(repo, only)
-    ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
+    prs = select_prs(repo, only, head_sha)
     has_write = permission_checker(repo)
-    runs: list[dict] | None = None
+
+    @cache
+    def load_runs() -> list[dict]:
+        return fetch_triage_runs(repo)
+
+    ref = None
     rows = []
     for pr in prs:
         number = int(pr["number"])
@@ -302,11 +346,11 @@ def main() -> int:
 
         action, reason, actor = "skip", precheck(pr), ""
         if not reason:
-            if runs is None:
-                runs = fetch_triage_runs(repo)
-            action, reason, actor = plan(pr, fetch_timeline(repo, number), load_threads, runs, has_write)
+            action, reason, actor = plan(pr, fetch_timeline(repo, number), load_threads, load_runs, has_write)
         print(f"PR #{number}: {action}: {reason}.")
         if action == "dispatch":
+            if ref is None:
+                ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
             run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor), dry_run)
         elif action == "ask":
             body = ask_comment(untriaged_copilot_threads(load_threads()))

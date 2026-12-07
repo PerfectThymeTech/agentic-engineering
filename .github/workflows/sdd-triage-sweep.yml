@@ -6,6 +6,17 @@
 # and dispatches the triage for each, on behalf of the person who requested the
 # review (or the author or an assignee with write access). Add `sdd:re-triage`
 # to a pull request to start triage right away instead of waiting.
+#
+# The schedule is only the fallback: GitHub runs it on a best-effort basis. The
+# sweep also starts on pull request activity that GitHub does run workflows
+# for, and then checks only the pull request the event concerns. All of these
+# triggers run this file from the default branch (review events are left out
+# because they use the pull request branch's copy). Every trigger is resolved
+# to pull request numbers, then one job per number runs under a shared
+# per-pull-request concurrency key and re-reads the pull request and dispatch
+# state. This best-effort dedupe can miss a recent dispatch if run visibility
+# is delayed. The script skips a pull request that has no untriaged Copilot
+# thread, whose triage round started, or whose dispatch is visible.
 name: SDD triage sweep
 
 on:
@@ -15,6 +26,18 @@ on:
     # bills one Actions minute, about 2,900 a month, which is more than the
     # 2,000 free minutes; use "23 * * * *" (hourly) there.
     - cron: "8,23,38,53 * * * *"
+  pull_request_target:
+    # Never checks out the pull request; the job's `if` skips forks.
+    types: [synchronize, ready_for_review, reopened]
+  issue_comment:
+    types: [created]
+  workflow_run:
+    # Copilot's review events are held, but these runs complete on the same head
+    # commit. Not this workflow, so a sweep never starts a sweep.
+    workflows: [CI, SDD gates, Running Copilot Code Review]
+    types: [completed]
+  check_run:
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr:
@@ -24,17 +47,58 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: sdd-triage-sweep
-  cancel-in-progress: false
-
 jobs:
-  sweep:
-    name: Start review triage for Copilot reviews
+  resolve:
+    name: Resolve the pull requests to check
     # Kill switch and cutover gate, like the agentic workflows.
-    if: vars.AGENTIC_WORKFLOWS == 'on'
+    # Comments count only from people on pull requests, pull request pushes only
+    # from this repository's branches, and checks only from other apps than
+    # Actions (their runs already trigger workflow_run).
+    if: >-
+      vars.AGENTIC_WORKFLOWS == 'on' &&
+      (github.event_name != 'issue_comment' ||
+        (github.event.issue.pull_request && github.event.comment.user.type == 'User')) &&
+      (github.event_name != 'pull_request_target' ||
+        github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event_name != 'check_run' || github.event.check_run.app.slug != 'github-actions')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.resolve.outputs.prs }}
+    steps:
+      - name: Check out the sweep script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: tooling/ci
+
+      - name: Resolve the trigger to pull request numbers
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr || github.event.pull_request.number || github.event.issue.number || '' }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}
+        run: python3 tooling/ci/triage_sweep.py --resolve
+
+  sweep:
+    name: Start review triage for PR #${{ matrix.pr }}
+    needs: resolve
+    if: needs.resolve.outputs.prs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One key per pull request, shared by every trigger: a burst queues one
+    # pending job behind the running one, and a running job is never cancelled.
+    concurrency:
+      group: sdd-triage-sweep-pr-${{ matrix.pr }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.resolve.outputs.prs) }}
     permissions:
       actions: write
       contents: read
@@ -44,10 +108,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: tooling/ci
 
       - name: Dispatch review triage where Copilot threads wait
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ inputs.pr }}
+          PR: ${{ matrix.pr }}
         run: python3 tooling/ci/triage_sweep.py
