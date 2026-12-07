@@ -42,10 +42,13 @@ while IFS='|' read -r name color description; do
     echo "  $name"
 done < "$here/labels.txt"
 
-echo "== Merge settings (squash only, delete merged branches)"
+echo "== Merge settings (squash only, auto-merge, delete merged branches)"
+# Auto-merge and the merge queue are for people: a maintainer selects
+# "Merge when ready" (or enables auto-merge) once they decide to merge. Agents
+# never merge, enable auto-merge, or enqueue pull requests.
 gh repo edit "$repo" \
     --enable-squash-merge --enable-merge-commit=false --enable-rebase-merge=false \
-    --delete-branch-on-merge --allow-update-branch >/dev/null
+    --delete-branch-on-merge --allow-update-branch --enable-auto-merge >/dev/null
 gh api -X PATCH "repos/$repo" \
     -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY >/dev/null
 
@@ -64,17 +67,29 @@ if ! gh api -X PATCH "repos/$repo/copilot/code-review/settings" -F custom_instru
     manual+=("Settings > Copilot > Code review: turn on 'Use custom instructions when reviewing pull requests'.")
 fi
 
-echo "== Default-branch ruleset"
+echo "== Default-branch ruleset (with the merge queue)"
 ruleset_file="$here/rulesets/main.json"
 ruleset_name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$ruleset_file")"
 if existing="$(gh api "repos/$repo/rulesets" 2>/dev/null)"; then
     id="$(printf '%s' "$existing" | python3 -c 'import json,sys; n=sys.argv[1]; print(next((str(r["id"]) for r in json.load(sys.stdin) if r["name"]==n), ""))' "$ruleset_name")"
     if [ -n "$id" ]; then
-        gh api -X PUT "repos/$repo/rulesets/$id" --input "$ruleset_file" >/dev/null
-        echo "  updated '$ruleset_name' ($id)"
+        method=PUT; path="repos/$repo/rulesets/$id"; done_msg="updated '$ruleset_name' ($id)"
     else
-        gh api -X POST "repos/$repo/rulesets" --input "$ruleset_file" >/dev/null
-        echo "  created '$ruleset_name'"
+        method=POST; path="repos/$repo/rulesets"; done_msg="created '$ruleset_name'"
+    fi
+    if out="$(gh api -X "$method" "$path" --input "$ruleset_file" 2>&1)"; then
+        echo "  $done_msg"
+    else
+        # GitHub offers merge queues for organization-owned public repositories
+        # and for private ones on GitHub Enterprise Cloud. Elsewhere, apply the
+        # same ruleset without the queue.
+        warn "GitHub refused the ruleset: $(grep -o '"message":"[^"]*"' <<<"$out" | head -n 1 | cut -d'"' -f4 || true)"
+        no_queue="$(mktemp)"
+        python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["rules"]=[r for r in d["rules"] if r["type"]!="merge_queue"]; json.dump(d,sys.stdout)' "$ruleset_file" >"$no_queue"
+        gh api -X "$method" "$path" --input "$no_queue" >/dev/null
+        rm -f "$no_queue"
+        echo "  $done_msg, without the merge queue"
+        manual+=("Merge queue: GitHub offers it for organization-owned public repositories and for private ones on GitHub Enterprise Cloud, so the ruleset was applied without it. Without a queue, merge with 'Squash and merge' or enable auto-merge on the pull request.")
     fi
 else
     warn "rulesets are not available for this repository on its current plan"
@@ -105,6 +120,7 @@ apply "Settings > Advanced Security: turn on 'Private vulnerability reporting', 
     -X PUT "repos/$repo/private-vulnerability-reporting" || true
 
 manual+=("Settings > Copilot > Cloud agent: turn off 'Require approval for workflow runs' on Copilot pull requests so the 'SDD gates' and 'CI' checks run without a manual click. Keep it on if outside collaborators can trigger the agent. Copilot code review's events stay held either way; the SDD triage sweep starts review triage for them.")
+manual+=("Optional, per person: Agent Merge lets Copilot fix failed checks and merge conflicts on a pull request (merge box > 'Watch and fix', or Settings > Copilot > Cloud > 'Enable Agent Merge automatically for pull requests I create'). It has no API, and its AI credits are billed to whoever enables it. See docs/process.md, stage 9.")
 manual+=("Settings > Copilot > Cloud agent > Internet access: add any package registries that your stack needs to the firewall allowlist.")
 manual+=("Secrets: create COPILOT_GITHUB_TOKEN and GH_AW_AGENT_TOKEN (fine-grained PATs, as repository secrets or as organization secrets shared with this repository; see docs/setup.md#secrets-for-the-agentic-workflows), then run tooling/repo/enable-agentic-workflows.sh to turn the agentic workflows on. Set the variable SDD_DASHBOARD=on for the daily dashboard.")
 manual+=("GitHub Mobile: turn on notifications for Copilot sessions, and save the issue filter 'is:open label:sdd:needs-input' to see what is waiting on you.")

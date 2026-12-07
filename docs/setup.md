@@ -14,7 +14,7 @@ the `gh` context or the `owner/repo` argument.
 | --- | --- | --- |
 | Repository | Marked as a template repository (**Use this template**) | `gh repo edit --template` |
 | Labels | 19 `sdd:*` labels, 11 `assess:*` labels, `constitution`, and `dependencies` ([list](../tooling/repo/labels.txt)) | `tooling/repo/setup-repo.sh` |
-| Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* is allowed | `setup-repo.sh` |
+| Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* and auto-merge are allowed. The default branch requires a merge queue ([ruleset](#default-branch-ruleset-and-merge-queue)); maintainers merge with **Merge when ready** ([stage 9](process.md#9-merge)) | `setup-repo.sh` |
 | Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**) | `setup-repo.sh` |
 | Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`) | `setup-repo.sh` (already the default) |
 | Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.4 (`gh aw compile`) |
@@ -32,17 +32,23 @@ the `gh` context or the `owner/repo` argument.
 | Stranger-input guards | The intakes start only on issues written by an owner, member, or collaborator, and lock the issue's conversation to collaborators ([public repositories](#public-repositories), [one run](diagrams/agentic-workflows.md)) | `tooling/ci/author_gate.py`, the intake workflows |
 | Artifact retention | Agentic workflow runs keep their artifacts (logs, prompts, safe-output payloads) for 7 days | `.github/workflows/aw.json` |
 
-### Not applied: default-branch ruleset
+### Default-branch ruleset and merge queue
 
-GitHub returns `403 Upgrade to GitHub Pro or make this repository public` for
-rulesets on this private repository, and classic branch protection has the
-same limit. The ruleset is ready in
-[`tooling/repo/rulesets/main.json`](../tooling/repo/rulesets/main.json). It
-requires a pull request with resolved review threads and squash merges;
-requires the `SDD gates`, `Harness checks`, and `Project checks` checks; turns
-on automatic Copilot code review on every push; and requires no approvals or
-code-owner reviews, so a single maintainer can always merge. Two actors can
-bypass it, both only through a pull request (`bypass_mode: pull_request`):
+The ruleset `main: SDD protection`
+([`tooling/repo/rulesets/main.json`](../tooling/repo/rulesets/main.json)) is
+applied since the repository became public (2026-12-07). It:
+
+- requires a pull request with resolved review threads and squash merges;
+- requires the `SDD gates`, `Harness checks`, and `Project checks` checks;
+- turns on automatic Copilot code review on every push;
+- requires a **merge queue**: squash, up to 5 entries built and merged
+  together, at least 1, a 1-minute wait for more, and a 30-minute timeout
+  for the checks. Only pull requests whose own checks passed are merged
+  (`ALLGREEN`).
+
+It requires no approvals or code-owner reviews, so a single maintainer can
+always merge. Two actors can bypass it, both only through a pull request
+(`bypass_mode: pull_request`):
 
 - **Repository admins** (`RepositoryRole` 5), so the owner can merge when a
   check is stuck.
@@ -54,19 +60,26 @@ bypass it, both only through a pull request (`bypass_mode: pull_request`):
   requests should get one. Not `always`, which would let the agent push to
   the default branch directly.
 
-After making the repository public (or upgrading to GitHub Pro or Team), run
-`tooling/repo/setup-repo.sh` again to apply it. The same run turns on secret
-scanning with push protection, CodeQL default setup, and private
-vulnerability reporting, which are free for public repositories but not
-included for this private one
-([moving to a public organization repository](#moving-to-a-public-organization-repository)).
+**The merge queue and the checks.** All three required checks run on
+`merge_group` events too, on the queue's commit. `SDD gates` has no pull
+request in that event: it takes the number from the queue branch
+(`gh-readonly-queue/<base>/pr-<number>-<sha>`), loads the pull request live
+(labels, body, review threads), and checks the queue commit's changes
+(`merge_group.base_sha..head_sha`). It doesn't sync labels from the queue.
+Each queue entry gets its own build, so one entry is always one pull request.
+Any new workflow that produces a required check needs a `merge_group` trigger,
+or the queue waits for it until the timeout.
 
-Until then, the process works the same way, but enforcement is social: the
-checks still run and show red or green, and the spec-conformance review
-workflow requests Copilot code review. `SDD gates` already enforces resolved
-review threads, so this part doesn't depend on the ruleset. When you apply the
-ruleset, consider turning on *Require review from Code Owners*: the admin
-bypass keeps a single owner able to merge.
+**In a private copy of this template,** rulesets need GitHub Pro or Team (the
+API returns `403 Upgrade to GitHub Pro or make this repository public`), and
+merge queues need a public organization repository or GitHub Enterprise Cloud.
+`setup-repo.sh` applies the ruleset without the merge queue when GitHub
+refuses the queue, and prints a manual step when it refuses the ruleset.
+Without the ruleset, enforcement is social: the checks still run and show red
+or green, the spec-conformance review workflow requests Copilot code review,
+and `SDD gates` already enforces resolved review threads. Consider turning on
+*Require review from Code Owners* once you have more than one maintainer: the
+admin bypass keeps a single owner able to merge.
 
 The review triage workflow pushes fixes to the pull request branch with
 `GITHUB_TOKEN`. GitHub doesn't start workflows for those pushes, so the
@@ -533,7 +546,7 @@ organization):
 
 11. **Apply the public settings**:
     `tooling/repo/setup-repo.sh PerfectThymeTech/agentic-engineering`. This
-    applies the [ruleset](#not-applied-default-branch-ruleset), secret scanning
+    applies the [ruleset](#default-branch-ruleset-and-merge-queue), secret scanning
     with push protection, CodeQL default setup, private vulnerability
     reporting (which `SECURITY.md` links to), and approval for workflow runs
     from all external contributors. Do the web UI steps it prints for anything
