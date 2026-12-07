@@ -27,6 +27,12 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- Approval can't be skipped: while a feature's ledger says `approved`,
+  `SDD gates` fails when `spec.md` or `plan.md` changed, or an existing task
+  was removed or reworded, since the commit that recorded the approval.
+  Ticking and appending tasks don't count. Before, an agent could change
+  requirements after approval and leave the ledger approved (#39). Review
+  triage records evidence outside those files after approval.
 - The spec-conformance review submits **Comment** reviews only, with its
   verdict in the body and the `sdd:spec-*` label. With code review limits on,
   GitHub refused its **Request changes** review from `github-actions[bot]`,

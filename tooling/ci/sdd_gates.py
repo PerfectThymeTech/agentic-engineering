@@ -10,6 +10,10 @@ Rules:
   * Each feature directory touched must have a valid gates.md. Draft pull
     requests only need a valid ledger; ready pull requests need every gate
     passed (``gates.py check --require merge``).
+  * A feature whose ledger says ``approval: approved`` fails when spec.md or
+    plan.md changed, or a task in tasks.md was removed or reworded, since the
+    commit that recorded the approval (git history of gates.md). Such changes
+    reopen analyze and approval; ticking or appending tasks doesn't count.
   * Ready pull requests (exempt ones included) need every review thread
     resolved and no review triage in progress. The SDD review triage resolves
     the threads it applies or rejects; escalated threads wait for a human.
@@ -115,6 +119,76 @@ def run_gates(*args: str) -> tuple[int, str]:
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
+APPROVED_ARTIFACTS = ("spec.md", "plan.md", "tasks.md")
+CHECKBOX_RE = re.compile(r"^(\s*[-*] )\[[ xX]\]")
+
+
+def _git(*args: str) -> Optional[str]:
+    proc = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8")
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _approval(ledger_text: str) -> str:
+    front = re.match(r"\A---\r?\n(.*?)\r?\n---", ledger_text or "", re.DOTALL)
+    found = re.search(r"^approval:\s*(\S+)", front.group(1), re.MULTILINE) if front else None
+    return found.group(1) if found else ""
+
+
+def approved_commit(feature_dir: str) -> str:
+    """The commit that last set the ledger's approval to `approved`, or '' when
+    git history isn't available or approval never happened."""
+    log = _git("log", "--format=%H", "--reverse", "--", f"{feature_dir}/gates.md")
+    approved, previous = "", ""
+    for sha in (log or "").split():
+        value = _approval(_git("show", f"{sha}:{feature_dir}/gates.md") or "")
+        if value == "approved" and previous != "approved":
+            approved = sha
+        previous = value
+    return approved
+
+
+def _lines(text: str, checkboxes: bool = False) -> list[str]:
+    lines = [line.rstrip() for line in (text or "").replace("\r\n", "\n").split("\n")]
+    if checkboxes:
+        lines = [CHECKBOX_RE.sub(r"\1[ ]", line) for line in lines]
+    return [line for line in lines if line]
+
+
+def approval_drift(feature_dir: str) -> list[str]:
+    """The approved artifacts that changed since approval while the ledger still
+    says `approved`. Requirement, plan, or task changes reopen analyze and
+    approval (docs/process.md), so an agent can't skip re-approval. Ticking a
+    task and appending a task (converge does both) don't count."""
+    ledger = Path(feature_dir) / "gates.md"
+    if not ledger.exists() or _approval(ledger.read_text(encoding="utf-8")) != "approved":
+        return []
+    sha = approved_commit(feature_dir)
+    if not sha:
+        return []
+    changed = []
+    for name in APPROVED_ARTIFACTS:
+        then = _git("show", f"{sha}:{feature_dir}/{name}")
+        path = Path(feature_dir) / name
+        now = path.read_text(encoding="utf-8") if path.exists() else None
+        if then is None:
+            continue
+        if now is None:
+            changed.append(name)
+            continue
+        if name == "tasks.md":
+            remaining = _lines(now, checkboxes=True)
+            if any(line not in remaining for line in _lines(then, checkboxes=True)):
+                changed.append(name)
+        elif _lines(then) != _lines(now):
+            changed.append(name)
+    if not changed:
+        return []
+    shown = ", ".join(f"`{name}`" for name in changed)
+    return [f"{shown} changed after the implementation was approved (`{sha[:7]}`). Requirement, plan, or task "
+            "changes reopen analyze and approval: set `analyze=in-progress approval=pending` in the ledger, run "
+            "`/speckit-analyze`, and ask for approval again."]
+
+
 def waiting_round(ledger_dir: Path, label: str) -> str:
     """Identifies the question round a ledger waits on, so each new round notifies once:
     the phase, the ledger's round counters, and questions.md's gate and round."""
@@ -213,6 +287,9 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         result["messages"].append(f"```text\n{output}\n```")
         if code != 0:
             result["ok"] = False
+        if kind == "feature":
+            for problem in approval_drift(d):
+                fail(problem)
         if (Path(d) / "gates.md").exists():
             result["ledger_dir"] = result["ledger_dir"] or d
             _, status_md = run_gates("status", "--feature-dir", d)

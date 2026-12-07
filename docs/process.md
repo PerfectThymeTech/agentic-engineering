@@ -145,7 +145,12 @@ When clarify passes, the agent runs `/speckit-plan` using the issue's
 *Technical direction*, the constitution, and the conventions already in the
 code. Then it runs `/speckit-tasks`. If the plan or tasks change after you
 approved them, the ledger resets the analyze gate and the approval, so you
-always approve what actually gets built.
+always approve what actually gets built. `SDD gates` enforces this: while the
+ledger says `approved`, it fails when `spec.md` or `plan.md` changed, or a task
+was removed or reworded, since the commit that recorded your approval. It
+compares against the history of `gates.md`. Ticking tasks off and appending
+tasks (which converge does) don't count. The agent then reopens analyze and
+asks you to approve again.
 
 For large features, `/speckit-github-taskstoissues` turns independent task
 groups into sub-issues. Each sub-issue can go to a different person or agent.
@@ -369,7 +374,7 @@ update the ledger with `gates.py` and never on the human's behalf.
 | `clarify` | `pending`, `in-progress`, `passed` | The clarify loop, after a clean scan |
 | `plan`, `tasks` | `pending`, `done` | Plan and tasks (reset when they change after approval) |
 | `analyze` | `pending`, `in-progress`, `passed` | The analyze loop, after a clean pass |
-| `approval`, `approved_by` | `pending`, `approved`; the approver's login | The human's approval answer |
+| `approval`, `approved_by` | `pending`, `approved`; the approver's login | The human's approval answer. `SDD gates` fails when `spec.md`, `plan.md`, or an existing task changed after the commit that set `approved` |
 | `implement`, `converge` | `pending` … `done`; `converged` | Implement and the converge loop |
 | `clarify_rounds`, `analyze_passes`, `converge_passes`, `accepted_risks` | counts | The loops |
 | `review_rounds` | count | The review triage, once per round |

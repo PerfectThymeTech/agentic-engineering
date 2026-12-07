@@ -1,0 +1,100 @@
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("sdd_gates_reapproval", ROOT / "tooling/ci/sdd_gates.py")
+sdd_gates = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(sdd_gates)
+GATES = ROOT / "tooling/speckit/extensions/agentic/scripts/python/gates.py"
+FEATURE = "specs/007-login"
+TASKS = "# Tasks\n\n- [ ] T001 Build the form\n- [ ] T002 Validate input\n"
+
+
+class ApprovalDriftTest(unittest.TestCase):
+    """SDD gates reopens analyze and approval when approved artifacts change afterwards."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cwd = os.getcwd()
+        os.chdir(self.tmp.name)
+        self.git("init", "-q")
+        self.git("config", "user.email", "t@example.com")
+        self.git("config", "user.name", "T")
+        self.git("config", "commit.gpgsign", "false")
+        Path(FEATURE).mkdir(parents=True)
+        self.write("spec.md", "# Spec\n\nFR-001 Log in.\n")
+        self.write("plan.md", "# Plan\n\nUse a form.\n")
+        self.write("tasks.md", TASKS)
+        self.ledger("pending")
+        self.commit("plan and tasks")
+        self.ledger("approved")
+        self.commit("approve")
+
+    def tearDown(self):
+        os.chdir(self.cwd)
+        self.tmp.cleanup()
+
+    def git(self, *args):
+        subprocess.run(["git", *args], check=True, capture_output=True)
+
+    def write(self, name, text):
+        Path(FEATURE, name).write_text(text, encoding="utf-8", newline="\n")
+
+    def ledger(self, approval):
+        self.write("gates.md", f"---\nfeature: 007-login\nissue: 7\napproval: {approval}\n---\n")
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+
+    def test_unchanged_artifacts_ticked_and_appended_tasks_pass(self):
+        self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
+        self.write("tasks.md", TASKS.replace("- [ ] T001", "- [x] T001") + "- [ ] T003 Fix a converge gap\n")
+        self.write("spec.md", "# Spec\r\n\r\nFR-001 Log in.  \r\n")
+        self.commit("implement and converge")
+        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "ticks, appended tasks, and CRLF don't count")
+
+    def test_changed_spec_plan_or_reworded_task_fails(self):
+        self.write("plan.md", "# Plan\n\nUse a form and a captcha.\n")
+        self.write("tasks.md", TASKS.replace("Validate input", "Validate input on the server"))
+        problems = sdd_gates.approval_drift(FEATURE)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("`plan.md`, `tasks.md` changed after the implementation was approved", problems[0])
+        self.assertIn("analyze=in-progress approval=pending", problems[0])
+        Path(FEATURE, "spec.md").unlink()
+        self.assertIn("`spec.md`", sdd_gates.approval_drift(FEATURE)[0], "a deleted artifact counts")
+
+    def test_reopening_and_approving_again_moves_the_baseline(self):
+        self.write("spec.md", "# Spec\n\nFR-001 Log in with a passkey.\n")
+        self.commit("requirement change")
+        self.assertEqual(len(sdd_gates.approval_drift(FEATURE)), 1)
+        self.ledger("pending")
+        self.commit("reopen approval")
+        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "a pending approval is the normal gate's job")
+        self.ledger("approved")
+        self.commit("approve again")
+        self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
+
+    def test_without_history_or_approval_nothing_is_reported(self):
+        self.git("checkout", "-q", "--orphan", "fresh")
+        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "no commit recorded the approval")
+        self.assertEqual(sdd_gates.approval_drift("specs/999-missing"), [])
+
+    def test_evaluate_fails_a_ready_and_a_draft_pull_request(self):
+        target = Path(".specify/extensions/agentic/scripts/python")
+        target.mkdir(parents=True)
+        (target / "gates.py").write_bytes(GATES.read_bytes())
+        self.write("plan.md", "# Plan\n\nSomething else.\n")
+        for draft in (True, False):
+            result = sdd_gates.evaluate([f"{FEATURE}/plan.md"], draft=draft, exempt=False)
+            self.assertFalse(result["ok"])
+            self.assertTrue(any("changed after the implementation was approved" in m for m in result["messages"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
