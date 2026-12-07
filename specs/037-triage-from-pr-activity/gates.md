@@ -7,7 +7,7 @@ clarify_rounds: 1
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 1
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -45,3 +45,5 @@ on the human's behalf.
 - 2026-12-07 — clarify round 1: 3 answered, 0 deferred
 - 2026-12-07 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-07 — plan and tasks done; analyze pass 1: 3 finding(s) posted
+- 2026-12-07 — analyze round 1: 3 answered; plan, tasks, spec updated; research.md added
+- 2026-12-07 — analyze pass 2: 1 finding posted
