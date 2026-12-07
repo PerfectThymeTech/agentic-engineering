@@ -143,7 +143,8 @@ updates the SHAs. Local actions, reusable workflows, and CodeQL default setup
 aren't affected. Verified on 2026-12-07, with the setting on: `CI`, `SDD gates`,
 the SDD triage sweep, the gh-aw workflows (intake, daily dashboard, spec
 review, review triage), CodeQL default setup, Copilot cloud agent sessions,
-Copilot code review, and Dependabot all ran. To roll back only the pinning
+and Copilot code review all ran. Dependabot runs when its configuration
+changes on the default branch, so it's checked after this change merges. To roll back only the pinning
 requirement, clear **Require actions to be pinned to a full-length commit SHA**
 under **Settings > Actions > General > Actions permissions** without changing
 whether Actions are enabled or which actions are allowed.
