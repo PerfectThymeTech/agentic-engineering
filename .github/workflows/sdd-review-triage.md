@@ -474,7 +474,7 @@ jobs:
     detection-gate: status-only
     if: always() && needs.lock.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     permissions:
       actions: write
       checks: read
@@ -535,9 +535,30 @@ jobs:
           # SDD gates recomputes review threads, the lock, and sdd:needs-input.
           # Skip it when its pull request run was just approved: both share a
           # cancel-in-progress group, so a dispatch would cancel the merge box's run.
+          # The merge box counts only the runs from the pull request's own
+          # events, not dispatched ones. So rerun those on the head that failed
+          # or were cancelled (for example, before this round resolved the last
+          # thread), one at a time, and dispatch only when none needed it.
           if [ -z "${approved_gates}" ]; then
-            gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
-              || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
+            stale="$(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&per_page=100" \
+              --jq '[.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or .event == "pull_request_review") and .status == "completed" and (.conclusion == "failure" or .conclusion == "cancelled"))] | sort_by(.created_at) | .[].id')"
+            reran=""
+            for id in ${stale}; do
+              if gh run rerun "${id}" --repo "${repo}" >/dev/null 2>&1; then
+                echo "Reran SDD gates run ${id} for the merge box."
+                reran=1
+                for _ in $(seq 1 18); do
+                  sleep 10
+                  [ "$(gh run view "${id}" --repo "${repo}" --json status --jq .status)" = "completed" ] && break
+                done
+              else
+                echo "::warning::Couldn't rerun SDD gates run ${id}. Rerun it from the pull request."
+              fi
+            done
+            if [ -z "${reran}" ]; then
+              gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
+                || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
+            fi
           fi
           # CI runs only when nothing has checked the head commit yet (a triage push).
           ci_runs="$(gh api "repos/${repo}/commits/${head_sha}/check-runs?check_name=Harness%20checks" --jq .total_count)"

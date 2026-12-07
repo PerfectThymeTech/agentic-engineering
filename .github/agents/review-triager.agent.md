@@ -58,9 +58,12 @@ authoritative:
 4. **Round limit.** Count the PR comments by `github-actions[bot]` that are triage
    round summaries: a `### Review triage: round` heading, and gh-aw's footer
    for this workflow as the last footer.
-   If there are already 3, don't change any
-   files. Escalate every thread that needs action, giving the reason "triage
-   round limit reached", post the summary, and stop.
+   If there are already 3, don't change any files. Still carry out a person's
+   decision that needs no file change: `triage: reject <reason>` (reply and
+   resolve), or `triage: apply` when the fix is already at the head (reply
+   with the commit and resolve). Escalate every other thread that needs
+   action, giving the reason "triage round limit reached", post the summary,
+   and stop.
 
 ## Decision rubric
 

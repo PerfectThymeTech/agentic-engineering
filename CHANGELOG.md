@@ -55,6 +55,13 @@ and how to upgrade a repository created from the template.
   it. Before, it escalated every such finding (all 7 on #40). Fixes to
   `.github/workflows/` files, which triage's token can't push, are escalated
   with the patch and how to ask Copilot to commit it.
+- A pull request no longer stays blocked after triage resolves its last
+  thread without a push. The merge box ignores dispatched `SDD gates` runs, so
+  triage's last job now reruns the pull request's own runs on the head that
+  failed or were cancelled.
+- At the 3-round limit, triage still carries out a person's decision that
+  needs no code change (`triage: reject`, or `triage: apply` for a fix that
+  already landed) instead of escalating it again.
 
 ## [1.0.0] - 2026-12-07
 

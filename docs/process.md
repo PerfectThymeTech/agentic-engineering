@@ -270,7 +270,11 @@ request's checks, but GitHub holds them for approval (`github-actions[bot]`
 counts as an outside contributor), and the merge box counts only those runs.
 The last job approves them when the head is the commit that round pushed; if GitHub
 refuses, it comments, and you select **Approve workflows to run** in the
-merge box. When no person can be named for the round (gh-aw needs a
+merge box. When the round pushed nothing (it only replied and resolved
+threads), the last job reruns the pull request's own `SDD gates` runs on the
+head that failed or were cancelled, because the merge box ignores dispatched
+runs. Without that, a pull request whose last thread a round resolved would
+stay blocked. When no person can be named for the round (gh-aw needs a
 person with write access to act for), the workflow can't start the next
 review for you; it comments and asks you to add `sdd:re-review`. Rounds that
 the triage sweep starts act for the person who requested the Copilot review,
@@ -284,7 +288,9 @@ label afterward, even when the round fails. Rounds for the same PR queue instead
 and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
 output never starts another round, and the pre-check skips the agent when
 nothing needs action. It stops changing code after 3 rounds per PR and
-escalates whatever is still open. Add `sdd:re-triage` to run another round by
+escalates whatever is still open, but it still carries out your decisions
+that need no code change (`triage: reject`, or `triage: apply` for a fix
+that already landed). Add `sdd:re-triage` to run another round by
 hand.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
@@ -462,7 +468,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`). For threads that triage hasn't handled, add `sdd:re-triage`. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |
-| The merge box stays blocked by a cancelled `SDD gates` check, though a later one passed | A newer event (a review, label, or edit) cancelled that run, and GitHub can keep counting the cancelled check. Open it from the merge box and select **Re-run jobs**. Rerun one at a time: two reruns cancel each other. |
+| The merge box stays blocked by a failed or cancelled `SDD gates` check, though a later one passed | The merge box counts only the runs from the pull request's own events (a push, review, label, or edit), not dispatched ones, and an older run failed (threads were still open) or a newer event cancelled it. Triage's last job reruns these after each round. Otherwise open the check from the merge box and select **Re-run jobs**. Rerun one at a time: two reruns cancel each other. |
 | An agentic workflow failed with `Repository secret(s) not set up` | The secret is missing or still holds its placeholder. Store a real token in it, as a repository secret or an organization secret shared with the repository; on GitHub Free, private repositories can't read organization secrets ([setup](setup.md#secrets-for-the-agentic-workflows)). Then add the label again or rerun the workflow. |
 | An agentic workflow was skipped | `AGENTIC_WORKFLOWS` isn't `on` ([turn them on](setup.md#turn-on-the-agentic-workflows)), the person who added the label lacks write access, or, for an intake, the issue's author or a commenter isn't a collaborator (the issue has an `sdd-author-gate` comment). |
 | Triage disagrees with you | Reply in the thread with your decision (`triage: ...`). A person's decision is final, and triage never rejects a person's comment on its own. |
