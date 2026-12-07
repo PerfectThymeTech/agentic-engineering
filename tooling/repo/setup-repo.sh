@@ -4,10 +4,11 @@
 # Usage: tooling/repo/setup-repo.sh [owner/repo]
 #
 # Applies: labels, merge settings, Discussions (Ideas and Q&A), Actions
-# workflow permissions, approval for outside collaborators' workflow runs,
-# Copilot code review settings, the default-branch ruleset, secret scanning
-# with push protection, CodeQL default setup, and private vulnerability
-# reporting. Some of these need a public
+# workflow permissions and SHA-pinned actions, approval for outside
+# collaborators' workflow runs, Copilot code review settings (instructions,
+# Adaptive effort), the default-branch and tag rulesets, secret scanning with
+# push protection, CodeQL default setup (extended queries), private
+# vulnerability reporting, and immutable releases. Some of these need a public
 # repository (or a paid plan); when GitHub refuses one, the script says why and
 # lists the matching web UI step at the end instead of failing.
 # Requires: gh (authenticated as a repository admin).
@@ -81,22 +82,34 @@ echo "== Actions: read-only default token; allow workflows to open pull requests
 gh api -X PUT "repos/$repo/actions/permissions/workflow" \
     -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true
 
+echo "== Actions: allow all actions, but only pinned to a full-length commit SHA"
+apply "Settings > Actions > General > Actions permissions: keep 'Allow all actions and reusable workflows' and select 'Require actions to be pinned to a full-length commit SHA'." \
+    -X PUT "repos/$repo/actions/permissions" \
+    -F enabled=true -f allowed_actions=all -F sha_pinning_required=true || true
+
 echo "== Actions: require approval for workflow runs from all external contributors"
 apply "Settings > Actions > General > 'Approval for running fork pull request workflows from contributors': select 'Require approval for all external contributors' (GitHub offers this setting for public repositories)." \
     -X PUT "repos/$repo/actions/permissions/fork-pr-contributor-approval" \
     -f approval_policy=all_external_contributors || true
 
-echo "== Copilot code review: use repository instructions"
+echo "== Copilot code review: use repository instructions; adaptive review effort"
 if ! gh api -X PATCH "repos/$repo/copilot/code-review/settings" -F custom_instructions_enabled=true >/dev/null 2>&1; then
     warn "could not update Copilot code review settings (needs Copilot code review on this repository)"
     manual+=("Settings > Copilot > Code review: turn on 'Use custom instructions when reviewing pull requests'.")
 fi
+# Adaptive lets Copilot spend more effort on larger or riskier changes.
+if ! gh api -X PATCH "repos/$repo/copilot/code-review/settings" -f review_effort=adaptive >/dev/null 2>&1; then
+    warn "could not set the Copilot code review effort"
+    manual+=("Settings > Copilot > Code review: set the review effort to 'Adaptive'.")
+fi
 
-echo "== Default-branch ruleset (with the merge queue)"
-ruleset_file="$here/rulesets/main.json"
-ruleset_name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$ruleset_file")"
-if existing="$(gh api "repos/$repo/rulesets" 2>/dev/null)"; then
-    id="$(printf '%s' "$existing" | python3 -c 'import json,sys; n=sys.argv[1]; print(next((str(r["id"]) for r in json.load(sys.stdin) if r["name"]==n), ""))' "$ruleset_name")"
+echo "== Rulesets: the default branch (with the merge queue) and tags"
+# Creates or updates the ruleset in FILE (matched by name). If GitHub refuses
+# only the merge queue, applies the same ruleset without it.
+apply_ruleset() {
+    local ruleset_file="$1" ruleset_name id method path done_msg out no_queue
+    ruleset_name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$ruleset_file")"
+    id="$(printf '%s' "$existing_rulesets" | python3 -c 'import json,sys; n=sys.argv[1]; print(next((str(r["id"]) for r in json.load(sys.stdin) if r["name"]==n), ""))' "$ruleset_name")"
     if [ -n "$id" ]; then
         method=PUT; path="repos/$repo/rulesets/$id"; done_msg="updated '$ruleset_name' ($id)"
     else
@@ -104,7 +117,7 @@ if existing="$(gh api "repos/$repo/rulesets" 2>/dev/null)"; then
     fi
     if out="$(gh api -X "$method" "$path" --input "$ruleset_file" 2>&1)"; then
         echo "  $done_msg"
-    elif grep -qiE 'merge[ _]queue' <<<"$out"; then
+    elif grep -q '"merge_queue"' "$ruleset_file" && grep -qiE 'merge[ _]queue' <<<"$out"; then
         # GitHub offers merge queues for organization-owned public repositories
         # and for private ones on GitHub Enterprise Cloud. Only when GitHub
         # refuses the queue itself, apply the same ruleset without it.
@@ -118,9 +131,14 @@ if existing="$(gh api "repos/$repo/rulesets" 2>/dev/null)"; then
     else
         # Any other failure (for example a transient error) leaves the enforced
         # ruleset unchanged.
-        warn "GitHub refused the ruleset, which was left unchanged: $(grep -o '"message":"[^"]*"' <<<"$out" | head -n 1 | cut -d'"' -f4 || tail -n 1 <<<"$out")"
-        manual+=("Ruleset: GitHub refused the update, so '$ruleset_name' was left as it was. Run this script again, or import tooling/repo/rulesets/main.json under Settings > Rules > Rulesets.")
+        warn "GitHub refused the ruleset '$ruleset_name', which was left unchanged: $(grep -o '"message":"[^"]*"' <<<"$out" | head -n 1 | cut -d'"' -f4 || tail -n 1 <<<"$out")"
+        manual+=("Ruleset: GitHub refused '$ruleset_name', so it was left as it was. Run this script again, or import ${ruleset_file#"$here"/} under Settings > Rules > Rulesets.")
     fi
+}
+if existing_rulesets="$(gh api "repos/$repo/rulesets" 2>/dev/null)"; then
+    apply_ruleset "$here/rulesets/main.json"
+    # Only repository admins create, move, or delete tags (and so releases).
+    apply_ruleset "$here/rulesets/tags.json"
 else
     warn "rulesets are not available for this repository on its current plan"
     manual+=("Rulesets need a public repository or GitHub Pro/Team for private ones. After upgrading, re-run this script to require the 'SDD gates', 'Harness checks', and 'Project checks' checks, resolved review threads, squash merges, and automatic Copilot code review on the default branch. Or create it by hand: Settings > Rules > Rulesets > New ruleset > Import a ruleset, and choose tooling/repo/rulesets/main.json.")
@@ -141,13 +159,18 @@ then
     fi
 fi
 
-echo "== Security: CodeQL code scanning (default setup)"
-apply "Settings > Advanced Security > Code scanning > CodeQL analysis: select 'Set up' > 'Default'. Free for public repositories; private repositories need GitHub Code Security." \
-    -X PATCH "repos/$repo/code-scanning/default-setup" -f state=configured -f query_suite=default || true
+echo "== Security: CodeQL code scanning (default setup, extended queries)"
+apply "Settings > Advanced Security > Code scanning > CodeQL analysis: select 'Set up' > 'Default', then 'Edit' > Query suites: 'Extended'. Free for public repositories; private repositories need GitHub Code Security." \
+    -X PATCH "repos/$repo/code-scanning/default-setup" -f state=configured -f query_suite=extended || true
 
 echo "== Security: private vulnerability reporting (SECURITY.md points here)"
 apply "Settings > Advanced Security: turn on 'Private vulnerability reporting', so that SECURITY.md's 'Report a vulnerability' link works." \
     -X PUT "repos/$repo/private-vulnerability-reporting" || true
+
+echo "== Releases: immutable (tag and assets can't change after publishing)"
+# Applies to releases published from now on; earlier releases stay mutable.
+apply "Settings > General > Releases: turn on 'Enable release immutability'." \
+    -X PUT "repos/$repo/immutable-releases" || true
 
 manual+=("Settings > Copilot > Cloud agent: turn off 'Require approval for workflow runs' on Copilot pull requests so the 'SDD gates' and 'CI' checks run without a manual click. Keep it on if outside collaborators can trigger the agent. Copilot code review's events stay held either way; the SDD triage sweep starts review triage for them.")
 manual+=("Optional, per person: Agent Merge lets Copilot fix failed checks and merge conflicts on a pull request (merge box > 'Watch and fix', or Settings > Copilot > Cloud > 'Enable Agent Merge automatically for pull requests I create'). Its AI credits are billed to whoever enables it. For the per-pull-request REST API, see docs/process.md, stage 9.")

@@ -67,8 +67,8 @@ permissions:
 engine:
   id: copilot
   # A cheap, fast model: intake only checks the issue and assigns Copilot.
-  # Exact catalog ID; see docs/setup.md#models-per-agent to change it.
-  model: claude-haiku-5.5
+  # Exact catalog ID plus reasoning effort; see docs/setup.md#models-per-agent.
+  model: claude-haiku-5.5?effort=low
 # Keep an explicit model (gh-aw 1.3+ would otherwise route by cost).
 model-routing: false
 timeout-minutes: 10
