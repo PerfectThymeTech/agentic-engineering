@@ -343,6 +343,10 @@ GitHub Mobile like any mention.
   was removed, or after the intake's ready label was added again; the ready
   notification resets when the pull request goes back to draft. Only markers
   from `github-actions[bot]` count, so nobody else can suppress one.
+- **Bot mentions notify.** Verified on 2026-12-07 with a probe pull request: the
+  `github-actions[bot]` comment produced an unread notification with reason
+  `mention` for the mentioned maintainer, also on a pull request they
+  authored. Team mentions from bots aren't relied on (teams are skipped).
 
 ## Public repositories
 
