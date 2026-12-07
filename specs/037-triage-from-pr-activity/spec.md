@@ -98,6 +98,14 @@ every open pull request.
 - A sweep triggered by a stranger's comment or review must not act on that
   person's input.
 
+## Clarifications
+
+### Session 2026-12-07
+
+- Q: Which activity starts the check? → A: Only the events listed in the issue (push, a person's comment or review, `ready_for_review`, check or workflow completion on the head commit); label events are not triggers (@marvinbuss).
+- Q: What does an event-triggered sweep check? → A: Only the pull request(s) the event concerns (for a head-commit event, those whose head matches); the schedule checks all (@marvinbuss).
+- Q: How are bursts handled? → A: Keep one pending sweep per pull request and never cancel a running one; dispatch dedupe prevents a second triage (@marvinbuss).
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -105,10 +113,12 @@ every open pull request.
 - **FR-001**: The sweep MUST also run on pull request activity GitHub runs
   workflows for: a push to a pull request branch, a person's comment or review,
   `ready_for_review`, and a check or workflow completing on a pull request's
-  head commit.
+  head commit. Label events MUST NOT be triggers.
 - **FR-002**: An event-triggered sweep MUST check only the pull request(s) the
   event concerns, and MUST dispatch review triage for such a pull request that
-  has an untriaged Copilot thread, within 5 minutes of the event.
+  has an untriaged Copilot thread, within 5 minutes of the event. Events for
+  the same pull request MUST queue at most one pending sweep behind a running
+  one, and a running sweep MUST NOT be cancelled.
 - **FR-003**: The sweep MUST reuse the existing decision logic (draft, fork,
   busy labels, round started, already dispatched, failed-dispatch cap) and add
   no new persistent state, so a second dispatch never follows the first for the

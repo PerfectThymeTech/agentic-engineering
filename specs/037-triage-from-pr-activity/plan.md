@@ -1,0 +1,132 @@
+# Implementation Plan: Start review triage from pull request activity
+
+**Branch**: `copilot/feature-start-review-triage-from-pr-activity` | **Date**: 2026-12-07 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `/specs/037-triage-from-pr-activity/spec.md`
+
+## Summary
+
+Add pull request activity triggers to the existing **SDD triage sweep**
+workflow and let `tooling/ci/triage_sweep.py` check only the pull request(s)
+the event concerns. The decision logic (`plan`, `precheck`, dedupe through the
+lock label and the dispatched-run lookup) is reused unchanged, so no new state
+is added. The schedule and manual trigger stay as the fallback.
+
+## Technical Context
+
+**Language/Version**: Python 3 (standard library only); GitHub Actions YAML
+
+**Primary Dependencies**: `gh` CLI on the runner; `actions/checkout` (already pinned by SHA)
+
+**Storage**: None (state is the lock label, timeline, and triage run titles)
+
+**Testing**: `unittest` in `tooling/tests/test_gates.py` (`TriageSweepTest`)
+
+**Target Platform**: GitHub-hosted `ubuntu-latest`
+
+**Project Type**: CI tooling
+
+**Performance Goals**: Dispatch within 5 minutes of an event; a no-op run under one minute
+
+**Constraints**: No AI; loop-safe; same-repository pull requests only; all actions pinned to full SHAs
+
+**Scale/Scope**: One workflow file, one script, tests, and docs (`docs/setup.md`, `docs/process.md`)
+
+## Constitution Check
+
+- I Specification before code: spec clarified; implementation waits for approval. Pass.
+- III Test-first: tasks put failing tests before code. Pass.
+- V Separation of duties: the sweep stays deterministic; triage decisions are unchanged. Pass.
+- VI Secure by default: forks skipped; checkout pinned to the default branch so event-time workflow or PR code never supplies the script; no event payload text is used as input except numbers and SHAs. Pass.
+- VII Simplicity: reuses existing dedupe, no new state or secrets. Pass.
+
+Re-checked after design: no violations.
+
+## Design
+
+### Triggers (FR-001, FR-007, Q1 = A)
+
+Added to `.github/workflows/sdd-triage-sweep.yml`, besides `schedule` and `workflow_dispatch`:
+
+| Activity | Trigger | Target |
+| --- | --- | --- |
+| Push, `ready_for_review`, reopen | `pull_request_target` (`synchronize`, `ready_for_review`, `reopened`); runs from the default branch and never checks out PR code | `pull_request.number` |
+| Person's comment | `issue_comment` (`created`), only when `github.event.issue.pull_request` is set | `issue.number` |
+| Person's review or review comment | `pull_request_review` (`submitted`), `pull_request_review_comment` (`created`) | `pull_request.number` |
+| Check or workflow completing on the head commit | `workflow_run` (`completed`) for `CI` and `SDD gates` (not the sweep itself), and `check_run` (`completed`) | `HEAD_SHA` of the run |
+
+Label events are not triggers. `workflow_run` is not held by GitHub for
+approval, so a Copilot review is caught when `CI` or `SDD gates` completes on
+the same head, even if Copilot's own runs are held.
+
+### Target selection (FR-002, Q2 = A)
+
+The workflow passes `PR` (number) or `HEAD_SHA` (head commit) to the script. A
+new `select_prs` step in the script resolves a head SHA to open pull requests
+with `GET repos/{repo}/commits/{sha}/pulls`, keeping those whose head SHA
+matches. With neither variable, every open pull request is checked
+(schedule, as today). All other logic runs unchanged on each selected pull request.
+
+### Dedupe and loops (FR-003, FR-004)
+
+- `plan()` already skips when the lock label or `sdd:re-triage` is set, a
+  round started after the latest Copilot review, or triage was dispatched
+  since that review (failed dispatches retried at most 3 times).
+- Sweep dispatches and triage replies (made with `GITHUB_TOKEN`) start no
+  workflows. Triage's pushes and checks can start `CI` and `SDD gates`, which
+  start a sweep; that sweep skips through the lock label or the dispatched
+  run, so the chain ends. The sweep is excluded from the `workflow_run` list,
+  and its comment (`ask`) is posted at most once per review.
+- The three-round cap stays inside triage.
+
+### Concurrency and bursts (FR-003, Q3 = A)
+
+Concurrency group per target: `sdd-triage-sweep-<PR number | head SHA | all>`
+with `cancel-in-progress: false`. GitHub keeps one running and one pending run
+per group, so a burst for one pull request queues at most one pending sweep
+and different pull requests don't replace each other's pending run. A scheduled
+sweep (`all`) and an event sweep can overlap; a duplicate dispatch is then
+stopped by triage's lock label and pre-check.
+
+### Forks and strangers (FR-005, FR-008)
+
+`precheck()` skips pull requests whose head repository differs from the base.
+For `pull_request_target`, `issue_comment`, and `workflow_run` the job's `if`
+also requires `AGENTIC_WORKFLOWS == 'on'`. The checkout is pinned to the
+default branch. Event payload text (comment bodies, titles) is never read or
+passed to a shell; only integer numbers and hex SHAs go through `env`.
+
+### Cost (FR-006)
+
+The sweep job has no AI. With a target and no untriaged thread, the script
+makes one pull request read, one timeline read, and one GraphQL read, and
+ends.
+
+### Docs and tests (FR-011)
+
+Update `docs/setup.md` (triage sweep section and summary table row) and
+`docs/process.md` (the sweep paragraph and the troubleshooting row). Add
+`TriageSweepTest` cases for target selection and for the dedupe and fork
+cases through `plan()`.
+
+## Project Structure
+
+```text
+specs/037-triage-from-pr-activity/
+├── spec.md
+├── plan.md
+├── tasks.md
+├── gates.md
+├── questions.md
+└── checklists/requirements.md
+.github/workflows/sdd-triage-sweep.yml   # triggers, concurrency, env
+tooling/ci/triage_sweep.py               # HEAD_SHA/PR target selection
+tooling/tests/test_gates.py              # TriageSweepTest additions
+docs/setup.md, docs/process.md           # new triggers
+```
+
+**Structure Decision**: Modify the existing sweep only; no new files outside this feature directory.
+
+## Complexity Tracking
+
+No constitution violations.

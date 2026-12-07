@@ -2,12 +2,12 @@
 feature: 037-triage-from-pr-activity
 issue: 37
 awaiting: human
-clarify: in-progress
+clarify: passed
 clarify_rounds: 1
-plan: pending
-tasks: pending
-analyze: pending
-analyze_passes: 0
+plan: done
+tasks: done
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -42,3 +42,6 @@ on the human's behalf.
 ## History
 
 - 2026-12-07 — clarify round 1: 3 question(s) posted
+- 2026-12-07 — clarify round 1: 3 answered, 0 deferred
+- 2026-12-07 — clarify passed after 1 round(s); fresh scan found no remaining questions
+- 2026-12-07 — plan and tasks done; analyze pass 1: 3 finding(s) posted
