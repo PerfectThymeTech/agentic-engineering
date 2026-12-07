@@ -615,10 +615,18 @@ These settings have no API (or only a read API), so set them in the web UI:
    limits* → select **Limit to users explicitly granted read or higher
    access**. In a public repository, anyone can otherwise approve or request
    changes on a pull request (their review doesn't count toward merge, but it
-   adds noise). There's no API for it. Copilot code review only leaves
-   comment reviews, and the spec-conformance review submits as
-   `github-actions[bot]`. Both still post with the limit on: verified on
-   2026-12-07 with a spec review and a Copilot review on pull request #45.
+   adds noise). There's no API for it. With the limit on, GitHub refuses
+   **Request changes** from `github-actions[bot]` ("without explicit
+   repository access"). On #39 that cost a whole spec-conformance review with
+   its inline comments. So both automated reviewers submit **Comment**
+   reviews only:
+   - Copilot code review always does;
+   - the spec-conformance review puts its verdict in the review body and the
+     `sdd:spec-*` label.
+
+   Their inline threads still block the merge until they're resolved.
+   Comment reviews from both posted with the limit on (verified on
+   2026-12-07, pull requests #45 and #47).
 9. **Cap Copilot's review effort at Balanced.** Settings → Copilot → Code
    review → *Maximum review effort* → **Balanced**. Keep the default effort
    **Adaptive** (`setup-repo.sh` sets it). Without a cap, Adaptive can pick
