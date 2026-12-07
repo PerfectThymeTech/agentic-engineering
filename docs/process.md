@@ -232,10 +232,11 @@ triage: <instructions>
 ```
 
 Triage carries out your decision and resolves the thread. You can also
-resolve the thread yourself. Only replies from people with write access
-count. Triage doesn't read or act on review comments from anyone else: it
-escalates a thread such a person started, so a maintainer can reject it or
-restate the change in their own words with `triage: <instructions>`.
+resolve the thread yourself. Only replies from people with write permission
+count. Triage doesn't read or act on review comments from people outside the
+repository (anyone who isn't an owner, member, or collaborator): it escalates
+a thread such a person started, so a maintainer can reject it or restate the
+change in their own words with `triage: <instructions>`.
 
 **After each round.** Triage commits its fixes, and the workflow pushes them
 to the PR branch. Pushes with `GITHUB_TOKEN` don't start workflows, so the

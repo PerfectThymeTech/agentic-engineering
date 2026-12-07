@@ -343,11 +343,13 @@ or comment. These guards keep strangers' text from steering an agent:
     them and the triage couldn't read Copilot's threads (verified on
     2026-12-07, pull request #29). Before the triage agent starts, a step
     writes the unresolved threads to `/tmp/gh-aw/pr/threads.json` with each
-    comment's author and whether it's trusted (write access or a
-    `trusted-users` login), plus the completed round count. It withholds the
-    text of comments by anyone else. Triage escalates a thread a stranger
-    started without reading it, and only `triage:` replies from people with
-    write access count as decisions.
+    comment's author, whether its text is readable (an owner, member, or
+    collaborator, or a `trusted-users` login, like gh-aw's `approved` level),
+    and whether its author's repository permission is write or higher
+    (checked with the permission API), plus the completed round count. It
+    withholds unreadable text. Triage escalates a thread an outsider started
+    without reading it, and only `triage:` replies from people with write
+    permission count as decisions, in this file and in the pre-check.
   - **Prompts come from the base branch.** gh-aw builds the agent's prompt and
     imported instructions from the base branch, so a pull request can't
     change the instructions its own reviewers follow. Changes to a review
