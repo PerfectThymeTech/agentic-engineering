@@ -322,9 +322,19 @@ or comment. These guards keep strangers' text from steering an agent:
   organization variable `GH_AW_GITHUB_TRUSTED_USERS`.
   - **Diffs come from the checkout.** Since gh-aw's MCP gateway v0.5.1, pull
     request diffs and file contents at a pull request's head have baseline
-    `none` integrity, and trusted authors don't promote them. So the spec
-    review and the triage read the changes with git from their checkout (full
-    history) instead of through the GitHub tools.
+    `none` integrity, and trusted authors don't promote them. So before the
+    agent starts, the spec review and the triage write the pull request's
+    changes against its base branch to `/tmp/gh-aw/pr/` from their checkout
+    (full history), and their prompts point there. The same step stops the run
+    unless the workspace is the pull request's live head: gh-aw checks out the
+    pull request only for pull request events and dispatches with
+    `aw_context`, so a manual **Run workflow** with just a number would
+    otherwise review or edit the default branch. Rerun them with the
+    `sdd:re-review` or `sdd:re-triage` label instead.
+  - **Prompts come from the base branch.** gh-aw builds the agent's prompt and
+    imported instructions from the base branch, so a pull request can't
+    change the instructions its own reviewers follow. Changes to a review
+    workflow's prompt take effect after they're merged.
   - `integrity-proxy: false` keeps the pre-agent `gh` calls unfiltered, so the
     intake author gate still sees every comment.
   - **Copilot cloud agent sessions** (the `sdd-developer` and `idea-assessor`

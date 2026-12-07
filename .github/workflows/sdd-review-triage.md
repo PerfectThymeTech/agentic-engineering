@@ -167,8 +167,15 @@ pre-agent-steps:
       set -euo pipefail
       out=/tmp/gh-aw/pr
       mkdir -p "$out"
-      # The live pull request's base branch (also for manual dispatches).
-      base_ref="$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefName --jq .baseRefName)"
+      # The live pull request's base branch and head (also for manual dispatches).
+      read -r base_ref head_sha < <(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefName,headRefOid --jq '"\(.baseRefName) \(.headRefOid)"')
+      # Fail closed unless the workspace is the pull request's head: gh-aw checks
+      # out the pull request only for pull request events and dispatches that
+      # carry aw_context, not for a manual run with just a number.
+      if [ "$(git rev-parse HEAD)" != "$head_sha" ]; then
+        echo "::error::The workspace isn't pull request #${PR}'s head (${head_sha}), so the agent didn't run. To run it again, add the sdd:re-review or sdd:re-triage label to the pull request instead of using Run workflow."
+        exit 1
+      fi
       echo "$base_ref" > "$out/base.txt"
       base="origin/${base_ref}"
       git rev-parse --verify --quiet "$base" >/dev/null || git fetch --quiet origin "+refs/heads/${base_ref}:refs/remotes/${base}" || true
