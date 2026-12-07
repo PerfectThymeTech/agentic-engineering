@@ -1,0 +1,102 @@
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / "repo/setup-repo.sh"
+
+# Run setup with a local function in place of the GitHub CLI. Never contact GitHub.
+MOCK_SETUP = r'''
+gh() {
+    case "$*" in
+        'label create '*|'repo edit '*) ;;
+        'api graphql '*) printf '%s\n' ideas q-a ;;
+        'api repos/example/project --jq '*) echo 'enabled enabled' ;;
+        'api repos/example/project/actions/permissions --jq '*)
+            if [[ "${MOCK_ACTIONS_POLICY:-}" == 'read error' ]]; then return 1; fi
+            echo "${MOCK_ACTIONS_POLICY:-true all}"
+            ;;
+        'api repos/example/project/rulesets?includes_parents=false&per_page=100')
+            python3 -c 'import json; print(json.dumps(
+                [{"name": f"unrelated {n}", "id": n} for n in range(1, 31)]
+                + [{"name": "main: SDD protection", "id": 31},
+                   {"name": "tags: admins only", "id": 32}]))'
+            ;;
+        'api -X PUT repos/example/project/rulesets/31 --input '*'/main.json'|\
+        'api -X PUT repos/example/project/rulesets/32 --input '*'/tags.json')
+            if [[ "${MOCK_RULESETS_FAIL:-}" == 1 ]]; then
+                echo '{"message":"temporary error"}' >&2
+                return 1
+            fi
+            ;;
+        'api -X PATCH repos/example/project '*)
+            if [[ "$*" == *' --input -' ]]; then cat >/dev/null; fi
+            ;;
+        'api -X PATCH repos/example/project/copilot/code-review/settings '*|\
+        'api -X PATCH repos/example/project/code-scanning/default-setup '*|\
+        'api -X PUT repos/example/project/actions/permissions/workflow '*|\
+        'api -X PUT repos/example/project/actions/permissions/fork-pr-contributor-approval '*|\
+        'api -X PUT repos/example/project/private-vulnerability-reporting'|\
+        'api -X PUT repos/example/project/immutable-releases') ;;
+        'api -X PUT repos/example/project/actions/permissions '*) echo "$*" >>"${MOCK_LOG:-/dev/null}" ;;
+        *) printf 'Unexpected gh call: %s\n' "$*" >&2; return 1 ;;
+    esac
+}
+source "$0"
+'''
+
+
+class SetupRepoTest(unittest.TestCase):
+    def run_setup(self, **env):
+        result = subprocess.run(
+            ["bash", "-c", MOCK_SETUP, str(SCRIPT), "example/project"],
+            capture_output=True, text=True, env={**os.environ, **env},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout, result.stderr
+
+    def test_sha_pinning_keeps_the_existing_actions_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls.txt"
+            for allowed in ("selected", "local_only", "all"):
+                with self.subTest(allowed=allowed):
+                    log.write_text("")
+                    self.run_setup(MOCK_ACTIONS_POLICY=f"true {allowed}", MOCK_LOG=log)
+                    self.assertIn(f"-F enabled=true -f allowed_actions={allowed} -F sha_pinning_required=true", log.read_text())
+            log.write_text("")
+            output, stderr = self.run_setup(MOCK_ACTIONS_POLICY="false null", MOCK_LOG=log)
+            self.assertEqual(log.read_text(), "", "Actions that are turned off stay off")
+            self.assertIn("GitHub Actions are turned off", stderr)
+            self.assertIn("allow actions (the SDD checks and the agentic workflows need them)", output)
+
+    def test_sha_pinning_skips_unreadable_or_incomplete_actions_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls.txt"
+            for policy in ("read error", "true null"):
+                with self.subTest(policy=policy):
+                    log.write_text("")
+                    output, stderr = self.run_setup(MOCK_ACTIONS_POLICY=policy, MOCK_LOG=log)
+                    self.assertEqual(log.read_text(), "", "Do not write an unknown policy")
+                    self.assertIn("could not read the Actions policy; left unchanged", stderr)
+                    self.assertIn("select 'Require actions to be pinned to a full-length commit SHA'", output)
+
+    def test_updates_repository_rulesets_beyond_the_default_page(self):
+        output, stderr = self.run_setup()
+        self.assertEqual(stderr, "")
+        self.assertIn("updated 'main: SDD protection' (31)", output)
+        self.assertIn("updated 'tags: admins only' (32)", output)
+
+    def test_failed_ruleset_updates_print_the_manual_import_paths(self):
+        output, _ = self.run_setup(MOCK_RULESETS_FAIL="1")
+        manual = output.split("== Manual steps (not performed by this script)\n", 1)[1]
+        for filename in ("main.json", "tags.json"):
+            with self.subTest(filename=filename):
+                self.assertIn(f"import {SCRIPT.parent / 'rulesets' / filename} under Settings > Rules > Rulesets.", manual)
+
+    def test_manual_summary_includes_public_repository_code_review_limits(self):
+        output, _ = self.run_setup()
+        manual = output.split("== Manual steps (not performed by this script)\n", 1)[1]
+        self.assertIn("For public repositories: Settings > Moderation options > Code review limits", manual)
+        self.assertIn("Limit to users explicitly granted read or higher access", manual)

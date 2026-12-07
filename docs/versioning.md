@@ -8,7 +8,10 @@ and what you have to do to take the change.
 
 The template follows [Semantic Versioning](https://semver.org/). A release is
 a `vX.Y.Z` tag on `main` with a GitHub Release whose notes come from
-[CHANGELOG.md](../CHANGELOG.md).
+[CHANGELOG.md](../CHANGELOG.md). Only repository admins can create the tag
+(the tag ruleset), and releases are immutable once published: the tag and any
+assets can't change afterwards, so attach assets in the same
+`gh release create` command. Fix a mistake with a new patch release.
 
 | Bump | When | Examples |
 | --- | --- | --- |
