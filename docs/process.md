@@ -245,7 +245,7 @@ and starts the spec-conformance review again when triage added
 `sdd:re-review`. In public repositories the push does start the pull
 request's checks, but GitHub holds them for approval (`github-actions[bot]`
 counts as an outside contributor), and the merge box counts only those runs.
-The last job approves them when the head is triage's own commit; if GitHub
+The last job approves them when the head is the commit that round pushed; if GitHub
 refuses, it comments, and you select **Approve workflows to run** in the
 merge box. When no person can be named for the round (gh-aw needs a
 person with write access to act for), the workflow can't start the next

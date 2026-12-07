@@ -484,6 +484,8 @@ jobs:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       EVENT_ACTOR: ${{ github.actor }}
       AW_CONTEXT: ${{ inputs.aw_context }}
+      # The commit this round pushed (empty when it pushed nothing).
+      PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
     steps:
       - name: Release the lock and rerun checks
         run: |
@@ -500,11 +502,10 @@ jobs:
           # In public repositories, the pull request runs that a triage push
           # starts wait for approval (github-actions[bot] counts as an outside
           # contributor), and the merge box counts only those runs. Approve
-          # them when the head is triage's own commit.
-          author="$(gh api "repos/${repo}/commits/${head_sha}" --jq '.author.login // ""')"
+          # them only when the head is the commit this round pushed.
           approved_gates=""
           approved_ci=""
-          if [ "${author}" = "github-actions[bot]" ]; then
+          if [ -n "${PUSHED_SHA}" ] && [ "${PUSHED_SHA}" = "${head_sha}" ]; then
             # Poll the whole window: the held runs can appear at different times.
             seen=" "
             refused=""
