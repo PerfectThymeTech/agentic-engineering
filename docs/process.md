@@ -264,11 +264,46 @@ Copilot**). Triage only acts on threads that are still unresolved.
 
 ## 9. Merge
 
-A maintainer squash-merges when every review thread is resolved and the checks are
-green. The squash commit uses the PR title (`[#42] ...`), and `Closes #42`
-closes the issue. The feature directory stays in `specs/` as the permanent
-record of what was built and why (Spec Kit's *flow-forward* persistence
-model). Later changes get a new issue and a new feature directory.
+Merging is a human decision. When every review thread is resolved and the
+checks are green, a maintainer selects **Merge when ready**. Agents never
+merge, enable auto-merge, or add a pull request to the merge queue.
+
+- **Merge queue.** The default branch requires a merge queue. *Merge when
+  ready* adds the pull request to the queue, which runs `SDD gates`,
+  `Harness checks`, and `Project checks` again on the queue's commit: the
+  latest default branch plus this pull request and any ahead of it. If they
+  pass, the queue squash-merges it. This keeps parallel features from
+  breaking each other: two pull requests that pass alone but fail together
+  never both land. A failing entry leaves the queue, and the pull request
+  stays open.
+- **One tap, even before the checks finish.** If the pull request isn't ready
+  yet, *Merge when ready* turns on auto-merge, and GitHub adds it to the queue
+  once the requirements are met. On GitHub Mobile, open the pull request and
+  tap **Merge when ready**, or **Enable auto-merge**. Select **Disable
+  auto-merge** or **Remove from queue** to take it back.
+- **Squash commit.** The squash commit uses the PR title (`[#42] ...`), and
+  `Closes #42` closes the issue.
+- **Agent Merge (optional, per person).** Copilot can keep a pull request
+  ready to merge: it fixes failed GitHub Actions workflows and resolves merge
+  conflicts, which is useful when parallel features touch the same files.
+  - Turn it on in the pull request's merge box with **Watch and fix**, or for
+    every pull request you create under your profile's Settings → Copilot →
+    Cloud → *Enable Agent Merge automatically for pull requests I create*.
+    Copilot cloud agent's feature pull requests list you as their author.
+  - To manage Agent Merge for an individual pull request programmatically,
+    see GitHub's [Agent Merge REST API](https://docs.github.com/en/rest/pulls/agent-merge?apiVersion=2026-03-10).
+  - Its AI credits are billed to whoever turns it on.
+  - It doesn't support stacked pull requests or pull requests from forks.
+  - It runs on GitHub Actions with `copilot-setup-steps.yml`, and it needs the
+    repository's *Enable automations* Copilot policy. If **Watch and fix**
+    doesn't appear, that policy isn't available for the repository; GitHub
+    doesn't offer Automations in public repositories.
+  - Its commits go through `SDD gates`, the reviews, and triage like any
+    other push, and you still decide when to merge.
+
+The feature directory stays in `specs/` as the permanent record of what was
+built and why (Spec Kit's *flow-forward* persistence model). Later changes get
+a new issue and a new feature directory.
 
 ## Labels
 

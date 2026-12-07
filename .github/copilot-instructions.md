@@ -42,6 +42,8 @@ non-negotiable.
   set `awaiting=human` in the ledger, refresh the pull request status block,
   push, and end the session with instructions for answering.
 - Implementation starts only after the ledger shows `approval: approved`.
+- Never merge a pull request, enable auto-merge, or add one to the merge
+  queue. Merging is a maintainer's decision (`docs/process.md`, stage 9).
 - Review threads are handled by the SDD review triage
   (`.github/agents/review-triager.agent.md`): it applies, rejects, or
   escalates each one. Never resolve an escalated thread without a person's

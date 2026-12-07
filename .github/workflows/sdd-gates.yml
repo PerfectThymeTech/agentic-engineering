@@ -11,6 +11,12 @@
 # The SDD review triage workflow dispatches it on the pull request's head
 # branch after each round, because its pushes, replies, and label changes use
 # GITHUB_TOKEN and don't trigger workflows.
+# In the merge queue (`merge_group`) there's no pull request in the event: the
+# workflow takes the number from the queue branch
+# (gh-readonly-queue/<base>/pr-<number>-<sha>) and loads that pull request
+# live. The queue's commit also contains the entries ahead of it, so ownership
+# and scope use the pull request's own changed files from the API, and the
+# ledger is checked in the queued commit.
 name: SDD gates
 
 on:
@@ -18,6 +24,8 @@ on:
     types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   pull_request_review:
     types: [submitted, dismissed]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
     inputs:
       pr:
@@ -31,7 +39,9 @@ permissions:
   issues: write
 
 concurrency:
-  group: sdd-gates-${{ github.event.pull_request.number || inputs.pr }}
+  # Queue builds get their own group (the queue branch), so they never cancel
+  # a pull request's run or each other.
+  group: sdd-gates-${{ github.event.merge_group.head_ref || github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -43,25 +53,48 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           fetch-depth: 0
+          # The gates run code from the checked-out commit (also queued pull
+          # requests from forks); don't leave this job's write token in .git.
+          persist-credentials: false
 
       - name: Load the pull request
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          EVENT_PR: ${{ github.event.pull_request.number || inputs.pr }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
         run: |
           set -euo pipefail
-          # Live state, so a dispatched run sees the labels and body as they are now.
-          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" > "${RUNNER_TEMP}/pr.json"
+          pr="${EVENT_PR}"
+          if [ -z "${pr}" ] && [ -n "${QUEUE_REF}" ]; then
+            # refs/heads/gh-readonly-queue/<base>/pr-<number>-<sha>
+            if [[ "${QUEUE_REF}" =~ /pr-([0-9]+)-[0-9a-f]+$ ]]; then
+              pr="${BASH_REMATCH[1]}"
+            else
+              echo "::error::Can't find the pull request number in the merge queue branch ${QUEUE_REF}."
+              exit 1
+            fi
+          fi
+          echo "number=${pr}" >> "${GITHUB_OUTPUT}"
+          # Live state, so a dispatched or queued run sees the labels and body as they are now.
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" > "${RUNNER_TEMP}/pr.json"
           jq -r '"same_repo=\(.head.repo.full_name == .base.repo.full_name)"' "${RUNNER_TEMP}/pr.json" >> "${GITHUB_OUTPUT}"
+          if [ -n "${QUEUE_REF}" ]; then
+            # The queue's commit also contains the entries ahead of this one, so
+            # ownership and scope use the pull request's own changed files (both
+            # names of a rename). The ledger is still checked in the queued commit.
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${pr}/files?per_page=100" \
+              --jq '.[] | .filename, (.previous_filename // empty)' | sort -u > "${RUNNER_TEMP}/pr-files.txt"
+            echo "changed_files=${RUNNER_TEMP}/pr-files.txt" >> "${GITHUB_OUTPUT}"
+          fi
 
       - name: Count review threads
         id: threads
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          PR: ${{ steps.pr.outputs.number }}
         run: |
           set -euo pipefail
           # Escalated threads are unresolved and end with a review-triage reply:
@@ -93,10 +126,11 @@ jobs:
       - name: Evaluate gates
         id: eval
         env:
-          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           UNRESOLVED_THREADS: ${{ steps.threads.outputs.unresolved }}
           ESCALATED_THREADS: ${{ steps.threads.outputs.escalated }}
+          CHANGED_FILES: ${{ steps.pr.outputs.changed_files }}
         run: |
           set -euo pipefail
           pr="${RUNNER_TEMP}/pr.json"
@@ -109,11 +143,12 @@ jobs:
           python3 tooling/ci/sdd_gates.py
 
       - name: Sync phase and needs-input labels
-        if: always() && steps.eval.outcome != 'skipped' && steps.pr.outputs.same_repo == 'true'
+        # Not in the merge queue: the pull request's own runs keep its labels.
+        if: always() && steps.eval.outcome != 'skipped' && steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          PR: ${{ steps.pr.outputs.number }}
           ISSUE: ${{ steps.eval.outputs.issue }}
           LABEL: ${{ steps.eval.outputs.label }}
           PHASE_LABELS: ${{ steps.eval.outputs.phase_labels }}
