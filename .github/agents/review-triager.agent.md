@@ -51,8 +51,9 @@ authoritative:
    of its comments is a triage reply (see *How triage output is recognized*),
    or it consists only of replies to existing threads.
 3. No unresolved thread needs action. A thread needs action when it's
-   unresolved and either has no triage reply yet, or a person replied
-   `triage: ...` after the last triage reply.
+   unresolved and either has no triage reply yet, or a person with write
+   access replied `triage: ...` after the last triage reply. Other people's
+   `triage:` replies don't count.
 4. **Round limit.** Count the PR comments by a bot account that are triage
    round summaries: a `### Review triage: round` heading, and gh-aw's footer
    for this workflow as the last footer.
