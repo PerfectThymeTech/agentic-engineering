@@ -26,9 +26,9 @@ Commands:
       PHASE and LEDGER_DIR come from the environment, so an older
       checked-out notify.py ignores them.
   conflict [--number N]
-      For open pull requests from this repository that conflict with their
-      base branch (the one numbered N, or else all of them): mention the
-      requester and the maintainers once per head
+      For open pull requests from this repository, drafts excluded, that
+      conflict with their base branch (the one numbered N, or else all of
+      them): mention the requester and the maintainers once per head
       commit, and say how to resolve it. GitHub doesn't run pull_request
       workflows on a conflicted pull request, so CI and SDD gates stay silent
       until then (sdd-conflicts.yml).
@@ -397,8 +397,8 @@ def cmd_conflict(repo: str, args: argparse.Namespace) -> int:
         numbers = [args.number]
     else:
         numbers = [str(p["number"]) for p in gh_list(f"repos/{repo}/pulls?state=open&per_page=100")
-                   if ((p.get("head") or {}).get("repo") or {}).get("full_name") == repo]
-    team = None
+                   if ((p.get("head") or {}).get("repo") or {}).get("full_name") == repo and not p.get("draft")]
+    team, failed = None, []
     for number in numbers:
         try:
             pr = known_mergeability(repo, number)
@@ -407,6 +407,9 @@ def cmd_conflict(repo: str, args: argparse.Namespace) -> int:
             continue
         head = pr.get("head") or {}
         if pr.get("state") != "open" or (head.get("repo") or {}).get("full_name") != repo:
+            continue
+        if pr.get("draft"):
+            print(f"#{number}: a draft; skipped.")
             continue
         if pr.get("mergeable") is not False and pr.get("mergeable_state") != "dirty":
             print(f"#{number}: no conflict ({pr.get('mergeable_state') or 'unknown'}).")
@@ -423,10 +426,15 @@ def cmd_conflict(repo: str, args: argparse.Namespace) -> int:
         if not people:
             print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
             return 0
-        post(repo, number, conflict_body(people, (pr.get("base") or {}).get("ref") or "main",
-                                         head.get("ref") or "", sha))
+        try:
+            post(repo, number, conflict_body(people, (pr.get("base") or {}).get("ref") or "main",
+                                             head.get("ref") or "", sha))
+        except subprocess.CalledProcessError as err:
+            print(f"::warning::Couldn't comment on #{number}: {(err.stderr or '').strip()}")
+            failed.append(number)
+            continue
         print(f"#{number}: notified {', '.join(people)} about the conflict at {sha[:7]}.")
-    return 0
+    return 1 if failed else 0
 
 
 def main(argv: list[str] | None = None) -> int:

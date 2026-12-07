@@ -21,7 +21,8 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
+  # Commenting on a pull request needs pull-requests: write.
+  pull-requests: write
   issues: write
 
 jobs:

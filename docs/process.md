@@ -419,7 +419,7 @@ SDD gates) until that's resolved:
   resumes and before it ends a session, so answering its next question also
   clears the conflict.
 - **SDD conflicts** mentions the requester and the maintainers once per head
-  commit ([notifications](setup.md#notifications)). For Copilot's pull
+  commit on pull requests that aren't drafts ([notifications](setup.md#notifications)). For Copilot's pull
   request, comment `@copilot merge main into this branch and resolve the
   conflicts`; for your own, merge `main` or select **Resolve conflicts**.
 

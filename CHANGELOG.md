@@ -59,6 +59,10 @@ and how to upgrade a repository created from the template.
   thread without a push. The merge box ignores dispatched `SDD gates` runs, so
   triage's last job now reruns the pull request's own runs on the head that
   failed or were cancelled.
+- **SDD conflicts** can post its notices: it now has `pull-requests: write`
+  (commenting on a pull request needs it), skips drafts, and keeps scanning
+  when one comment is refused. Before, its runs failed on draft #2 and posted
+  nothing.
 - At the 3-round limit, triage still carries out a person's decision that
   needs no code change (`triage: reject`, or `triage: apply` for a fix that
   already landed) instead of escalating it again.
