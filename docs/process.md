@@ -232,6 +232,19 @@ lists every decision. In feature PRs, the round is also counted in `gates.md`
 (`review_rounds`). After fixing spec-conformance findings, triage adds
 `sdd:re-review` so that review runs again.
 
+**Features that change the harness.** A feature PR doesn't touch shared
+assets (the constitution, `.specify/`, `tooling/`, `.github/`) as a side
+effect. When the feature's approved `plan.md` or `tasks.md` names a shared
+file, though, changing it is the feature, and triage applies fixes there like
+anywhere else. Two limits remain:
+
+- Triage's token can't push `.github/workflows/` files, so it escalates those
+  fixes with the patch. On Copilot's pull request, reply in the thread
+  `@copilot apply the suggestion in this thread`, and `triage: apply` once
+  Copilot's commit lands.
+- Generated copies (`.specify/`, `.github/skills/speckit-*`) change only
+  through their sources in `tooling/speckit/`.
+
 **Answering an escalation.** Reply in the thread with one of these:
 
 ```text

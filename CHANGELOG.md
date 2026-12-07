@@ -49,6 +49,12 @@ and how to upgrade a repository created from the template.
   Adaptive review effort gets a *Maximum review effort* of **Balanced** (a
   manual step; there's no API). Unlimited Adaptive picked Max, and a
   30-minute Max review failed to post with `401 credential expired`.
+- Review triage applies fixes in features that change the harness: in a
+  feature PR, it may edit a shared file (`tooling/`, `.github/`, `.specify/`,
+  the constitution) when the feature's approved `plan.md` or `tasks.md` names
+  it. Before, it escalated every such finding (all 7 on #40). Fixes to
+  `.github/workflows/` files, which triage's token can't push, are escalated
+  with the patch and how to ask Copilot to commit it.
 
 ## [1.0.0] - 2026-12-07
 
