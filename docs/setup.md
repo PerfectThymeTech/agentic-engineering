@@ -347,9 +347,12 @@ or comment. These guards keep strangers' text from steering an agent:
     collaborator, or a `trusted-users` login, like gh-aw's `approved` level),
     and whether its author's repository permission is write or higher
     (checked with the permission API), plus the completed round count. It
-    withholds unreadable text. Triage escalates a thread an outsider started
+    withholds unreadable text, and logins in `GH_AW_GITHUB_BLOCKED_USERS` are
+    never readable or deciders. Triage escalates a thread an outsider started
     without reading it, and only `triage:` replies from people with write
-    permission count as decisions, in this file and in the pre-check.
+    permission count as decisions, in this file and in the pre-check. Triage
+    output counts only when `github-actions[bot]` posted it, so another app
+    can't forge the footer.
   - **Prompts come from the base branch.** gh-aw builds the agent's prompt and
     imported instructions from the base branch, so a pull request can't
     change the instructions its own reviewers follow. Changes to a review

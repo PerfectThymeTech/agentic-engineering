@@ -30,6 +30,8 @@ on:
       id: threads
       if: vars.AGENTIC_WORKFLOWS == 'on' && (github.event_name != 'pull_request' || github.event.label.name == 'sdd:re-triage') && steps.check_membership.outputs.is_team_member == 'true'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
       with:
         script: |
           // Deterministic pre-check: run the agent only when an unresolved
@@ -37,18 +39,21 @@ on:
           // after the last triage reply. Saves an agent run otherwise.
           const pr = Number(context.payload.pull_request?.number || context.payload.inputs?.item_number || 0);
           const done = (needs, reason) => { core.info(reason); core.setOutput("needs_triage", String(needs)); };
-          // Triage replies are bot comments whose last gh-aw footer names this
-          // workflow (gh-aw strips HTML comments that agents write outside
-          // code, so only its own footer is trustworthy); a person's decision
-          // is a reply that starts with `triage:`.
+          // Triage replies are github-actions[bot] comments (the workflows'
+          // own token) whose last gh-aw footer names this workflow (gh-aw
+          // strips HTML comments that agents write outside code, so only its
+          // own footer is trustworthy); a person's decision is a reply that
+          // starts with `triage:`.
           const GH_AW_FOOTER = /<!--\s*gh-aw-agentic-workflow:([^>]*?)-->/g;
           const TRIAGE_FOOTER = /workflow_id:\s*sdd-review-triage[\s,]/;
           const isTriageReply = c => {
-            if (c.author?.__typename !== "Bot") return false;
+            if (c.author?.__typename !== "Bot" || c.author?.login !== "github-actions") return false;
             const footers = [...(c.body || "").matchAll(GH_AW_FOOTER)];
             return footers.length > 0 && TRIAGE_FOOTER.test(footers[footers.length - 1][1] + " ");
           };
           const DECISION = /^\s*triage:/im;
+          // gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
+          const blocked = new Set((process.env.BLOCKED_USERS || "").split(/[\s,]+/).filter(Boolean).map(u => u.toLowerCase().replace(/\[bot\]$/, "")));
           // Only people whose repository permission is write or higher decide
           // escalations (author association doesn't prove write access).
           const WRITE_ROLES = new Set(["admin", "maintain", "write"]);
@@ -66,7 +71,7 @@ on:
             }
             return writers.get(login);
           };
-          const isDecision = async c => c.author?.__typename === "User" && !!c.author.login && DECISION.test(c.body || "") && await hasWrite(c.author.login);
+          const isDecision = async c => c.author?.__typename === "User" && !!c.author.login && !blocked.has(c.author.login.toLowerCase()) && DECISION.test(c.body || "") && await hasWrite(c.author.login);
           if (!pr) return done(false, "No pull request number.");
           if (context.eventName === "pull_request_review" && context.payload.review?.state === "approved") {
             return done(false, "Approvals aren't triaged.");
@@ -224,6 +229,7 @@ pre-agent-steps:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number || inputs.item_number }}
       TRUSTED_USERS: Copilot copilot-pull-request-reviewer copilot-swe-agent github-actions ${{ vars.GH_AW_GITHUB_TRUSTED_USERS }}
+      BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
     run: |
       set -euo pipefail
       mkdir -p /tmp/gh-aw/pr
@@ -232,7 +238,11 @@ pre-agent-steps:
 
       owner, name = os.environ["GITHUB_REPOSITORY"].split("/")
       pr = int(os.environ["PR"])
-      allowlist = {u.lower().removesuffix("[bot]") for u in re.split(r"[\s,]+", os.environ.get("TRUSTED_USERS", "")) if u}
+
+      def logins(var):
+          return {u.lower().removesuffix("[bot]") for u in re.split(r"[\s,]+", os.environ.get(var, "")) if u}
+
+      allowlist, blocklist = logins("TRUSTED_USERS"), logins("BLOCKED_USERS")
       APPROVED = {"OWNER", "MEMBER", "COLLABORATOR"}
       WRITE_ROLES = {"admin", "maintain", "write"}
       FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
@@ -255,10 +265,14 @@ pre-agent-steps:
       def is_bot(c):
           return (c.get("author") or {}).get("__typename") == "Bot"
 
+      def blocked(c):
+          # gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
+          return login(c).lower().removesuffix("[bot]") in blocklist
+
       def writer(c):
           """A person whose repository permission is write or higher."""
           user = c.get("author") or {}
-          if user.get("__typename") != "User" or not user.get("login"):
+          if user.get("__typename") != "User" or not user.get("login") or blocked(c):
               return False
           if user["login"] not in permissions:
               res = subprocess.run(["gh", "api", f"repos/{owner}/{name}/collaborators/{user['login']}/permission"],
@@ -268,11 +282,15 @@ pre-agent-steps:
           return permissions[user["login"]]
 
       def readable(c):
+          if blocked(c):
+              return False
           return c.get("authorAssociation") in APPROVED or login(c).lower().removesuffix("[bot]") in allowlist or writer(c)
 
       def by_triage(c):
+          # Only the workflows' own token (github-actions[bot]) posts triage
+          # output; another app could copy the footer.
           footers = FOOTER.findall(c.get("body") or "")
-          return is_bot(c) and bool(footers) and bool(TRIAGE.search(footers[-1] + " "))
+          return is_bot(c) and login(c) == "github-actions" and bool(footers) and bool(TRIAGE.search(footers[-1] + " "))
 
       threads_q = f"""query($owner: String!, $name: String!, $pr: Int!, $after: String) {{
         repository(owner: $owner, name: $name) {{ pullRequest(number: $pr) {{

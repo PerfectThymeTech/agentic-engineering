@@ -452,12 +452,13 @@ class TriageSweepTest(unittest.TestCase):
                   "triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->")
         triaged = {"body": f"Applied.\n\n{footer}", "author": {"login": "github-actions", "__typename": "Bot"}}
         spoofed = {"body": footer, "author": {"login": "someone", "__typename": "User"}}
+        other_app = {"body": f"Applied.\n\n{footer}", "author": {"login": "some-app", "__typename": "Bot"}}
         other = {"body": footer.replace("sdd-review-triage,", "sdd-review-triage-v2,"),
                  "author": {"login": "github-actions", "__typename": "Bot"}}
         self.assertEqual(self.plan(threads=[self.thread("copilot-pull-request-reviewer", False, triaged),
                                             self.thread("copilot-pull-request-reviewer", True),
                                             self.thread("a-person")])[0], "skip")
-        for reply in (spoofed, other):
+        for reply in (spoofed, other_app, other):
             self.assertEqual(self.plan(threads=[self.thread("copilot-pull-request-reviewer", False, reply)])[0], "dispatch")
         quoted_in_code = {"body": f"```\n{footer}\n```\n\n{other['body']}", "author": {"login": "github-actions", "__typename": "Bot"}}
         self.assertEqual(self.plan(threads=[self.thread("copilot-pull-request-reviewer", False, quoted_in_code)])[0],

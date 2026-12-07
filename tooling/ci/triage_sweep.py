@@ -43,6 +43,7 @@ COPILOT_REVIEWERS = frozenset({"Copilot", "copilot-pull-request-reviewer", "copi
 # footer names sdd-review-triage (an earlier one could be quoted in code).
 GH_AW_FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
 TRIAGE_FOOTER = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
+TRIAGE_AUTHORS = frozenset({"github-actions", "github-actions[bot]"})
 MARKER = "<!-- sdd-triage-sweep -->"
 LOCK_LABEL = "sdd:review-triage"
 BUSY_LABELS = (LOCK_LABEL, "sdd:re-triage")
@@ -97,7 +98,10 @@ def latest_copilot_review(timeline: list[dict]) -> str:
 
 
 def is_triage_reply(comment: dict) -> bool:
-    if (comment.get("author") or {}).get("__typename") != "Bot":
+    # Only the workflows' own GITHUB_TOKEN (github-actions[bot]) posts triage
+    # replies; another app could copy the footer.
+    author = comment.get("author") or {}
+    if author.get("__typename") != "Bot" or author.get("login") not in TRIAGE_AUTHORS:
         return False
     footers = GH_AW_FOOTER.findall(comment.get("body") or "")
     return bool(footers) and bool(TRIAGE_FOOTER.search(footers[-1] + " "))
