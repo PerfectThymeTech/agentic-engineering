@@ -109,16 +109,22 @@ class ConflictNoticeTest(unittest.TestCase):
 
 
 class DraftDoneTest(unittest.TestCase):
-    def run_ready(self, phase="sdd:review", ref="copilot/x", events=(), comments=(), ready=True):
-        pr = {"draft": True, "state": "open", "user": {"login": "alice"}, "head": {"ref": ref},
+    CHECKED_OUT_SHA = "a" * 40
+
+    def run_ready(self, phase="sdd:review", ref="copilot/x", events=(), comments=(), ready=True,
+                  head_at_post=CHECKED_OUT_SHA, draft_at_post=True):
+        pr = {"draft": True, "state": "open", "user": {"login": "alice"},
+              "head": {"ref": ref, "sha": self.CHECKED_OUT_SHA},
               "created_at": "2026-12-07T08:00:00Z"}
+        live_pr = {**pr, "draft": draft_at_post, "head": {**pr["head"], "sha": head_at_post}}
+        pr_reads = iter([pr, live_pr])
         posted, checked = [], []
 
         def gh(*args, **kwargs):
             if args[:3] == ("api", "--method", "POST"):
                 posted.append(kwargs.get("input_text", ""))
                 return "{}"
-            return json.dumps(pr if args[1] == "repos/o/r/pulls/7" else {"user": {"login": "carol"}})
+            return json.dumps(next(pr_reads) if args[1] == "repos/o/r/pulls/7" else {"user": {"login": "carol"}})
 
         def merge_ready(ledger_dir):
             checked.append(ledger_dir)
@@ -129,6 +135,7 @@ class DraftDoneTest(unittest.TestCase):
         with patch.dict(os.environ, env), \
                 patch.object(notify, "gh", side_effect=gh), \
                 patch.object(notify, "merge_ready", side_effect=merge_ready), \
+                patch.object(notify.subprocess, "check_output", return_value=self.CHECKED_OUT_SHA + "\n"), \
                 patch.object(notify, "gh_list", side_effect=lambda path: list(next(
                     v for k, v in lists.items() if k in path))), redirect_stdout(StringIO()):
             notify.main(["ready", "--number", "7", "--issue", "3"])
@@ -151,6 +158,12 @@ class DraftDoneTest(unittest.TestCase):
         self.assertEqual(self.run_ready(phase="sdd:implement"), [])
         self.assertEqual(self.run_ready(ref="feature"), [])
         self.assertEqual(self.run_ready(ready=False), [], "unchecked tasks or open questions")
+
+    def test_does_not_announce_a_draft_whose_head_moved_before_posting(self):
+        self.assertEqual(self.run_ready(head_at_post="b" * 40), [])
+
+    def test_does_not_announce_a_pr_already_marked_ready_before_posting(self):
+        self.assertEqual(self.run_ready(draft_at_post=False), [])
 
     def test_merge_ready_runs_the_ledgers_merge_check(self):
         with tempfile.TemporaryDirectory() as tmp:

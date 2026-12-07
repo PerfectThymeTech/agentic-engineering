@@ -22,8 +22,9 @@ Commands:
       For Copilot's draft whose ledger is ready to merge (PHASE is
       `sdd:review` and `gates.py check --require merge` passes for
       LEDGER_DIR): mention them once per draft round to select Ready for
-      review, which a cloud agent session can't do itself. These come from
-      the environment, so an older checked-out notify.py ignores them.
+      review, provided the evaluated checkout is still the live PR head.
+      PHASE and LEDGER_DIR come from the environment, so an older
+      checked-out notify.py ignores them.
   conflict [--number N]
       For open pull requests from this repository that conflict with their
       base branch (the one numbered N, or else all of them): mention the
@@ -321,6 +322,15 @@ def cmd_done(repo: str, args: argparse.Namespace, pr: dict) -> int:
     args.requester = args.requester or (pr.get("user") or {}).get("login", "")
     people = unique_people([requester_of(repo, args), *load_maintainers()])
     if people:
+        head_sha = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"],
+                                           text=True, encoding="utf-8").strip()
+        live_pr = gh_json(f"repos/{repo}/pulls/{args.number}")
+        if (live_pr.get("head") or {}).get("sha") != head_sha:
+            print(f"Skipping draft-ready notice for #{args.number}: the pull request head changed.")
+            return 0
+        if live_pr.get("state") != "open" or not live_pr.get("draft"):
+            print(f"Skipping draft-ready notice for #{args.number}: it is no longer an open draft.")
+            return 0
         post(repo, args.number, done_body(people))
         print(f"Asked {', '.join(people)} to mark the draft ready.")
     return 0

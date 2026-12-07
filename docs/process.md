@@ -183,8 +183,8 @@ When every gate passes, `/speckit-agentic-pr` refreshes the status block.
 (`SDD gates` also refreshes the block from the ledger when the checked-out
 commit still matches the PR head, and links to artifacts at that commit.)
 Locally, it marks the pull request ready for review. In a cloud session,
-`SDD gates` mentions you to select **Ready for review**, which is one tap in
-GitHub Mobile.
+`SDD gates` mentions you to select **Ready for review** only if the evaluated
+commit is still the draft's current head. That's one tap in GitHub Mobile.
 
 ## 8. Review by separate agents, then automated triage
 
