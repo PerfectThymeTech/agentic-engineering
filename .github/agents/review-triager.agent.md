@@ -51,9 +51,10 @@ authoritative:
    of its comments is a triage reply (see *How triage output is recognized*),
    or it consists only of replies to existing threads.
 3. No unresolved thread needs action. A thread needs action when it's
-   unresolved and either has no triage reply yet, or a person replied
-   `triage: ...` after the last triage reply.
-4. **Round limit.** Count the PR comments by a bot account that are triage
+   unresolved and either has no triage reply yet, or a person with write
+   access replied `triage: ...` after the last triage reply. Other people's
+   `triage:` replies don't count.
+4. **Round limit.** Count the PR comments by `github-actions[bot]` that are triage
    round summaries: a `### Review triage: round` heading, and gh-aw's footer
    for this workflow as the last footer.
    If there are already 3, don't change any
@@ -187,7 +188,8 @@ can commit it with one click.
 gh-aw removes HTML comments from everything you publish (outside code), and
 adds its own footer to each reply and comment, including
 `<!-- gh-aw-agentic-workflow: ..., workflow_id: sdd-review-triage, ... -->`.
-A **triage reply** is a reply by a bot account whose last
+A **triage reply** is a reply by `github-actions[bot]` (the workflows' own
+token; another app could copy the footer) whose last
 `gh-aw-agentic-workflow` footer names `sdd-review-triage`.
 The workflow's pre-check, the triage sweep, `SDD gates`, and your round limit
 all rely on it, so don't add HTML markers of your own. `SDD gates` counts an

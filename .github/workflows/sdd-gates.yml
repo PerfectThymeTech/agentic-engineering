@@ -98,9 +98,10 @@ jobs:
         run: |
           set -euo pipefail
           # Escalated threads are unresolved and end with a review-triage reply:
-          # a bot reply whose last gh-aw footer names sdd-review-triage (triage
-          # resolves the threads it applies or rejects). They wait for a human
-          # decision. A thread's first comment is never a reply.
+          # a github-actions[bot] reply whose last gh-aw footer names
+          # sdd-review-triage (triage resolves the threads it applies or
+          # rejects). They wait for a human decision. A thread's first comment
+          # is never a reply.
           # $owner/$name/$pr and \(...) are GraphQL and jq syntax, not shell.
           # shellcheck disable=SC2016
           gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" -F pr="$PR" -f query='
@@ -108,12 +109,12 @@ jobs:
               repository(owner: $owner, name: $name) {
                 pullRequest(number: $pr) {
                   reviewThreads(first: 100) {
-                    nodes { isResolved comments(last: 1) { totalCount nodes { body author { __typename } } } }
+                    nodes { isResolved comments(last: 1) { totalCount nodes { body author { __typename login } } } }
                   }
                 }
               }
             }' --jq '
-            def triage_reply: .author.__typename == "Bot"
+            def triage_reply: .author.__typename == "Bot" and .author.login == "github-actions"
               and ([.body | scan("<!--\\s*gh-aw-agentic-workflow:[^>]*?-->")] | last // ""
                    | test("workflow_id:\\s*sdd-review-triage[\\s,]"));
             [.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] as $open

@@ -353,6 +353,21 @@ or comment. These guards keep strangers' text from steering an agent:
     `aw_context`, so a manual **Run workflow** with just a number would
     otherwise review or edit the default branch. Rerun them with the
     `sdd:re-review` or `sdd:re-triage` label instead.
+  - **Review threads come from a file too.** The GitHub tools return inline
+    review comments without their authors, so `trusted-users` can't promote
+    them and the triage couldn't read Copilot's threads (verified on
+    2026-12-07, pull request #29). Before the triage agent starts, a step
+    writes the unresolved threads to `/tmp/gh-aw/pr/threads.json` with each
+    comment's author, whether its text is readable (an owner, member, or
+    collaborator, or a `trusted-users` login, like gh-aw's `approved` level),
+    and whether its author's repository permission is write or higher
+    (checked with the permission API), plus the completed round count. It
+    withholds unreadable text, and logins in `GH_AW_GITHUB_BLOCKED_USERS` are
+    never readable or deciders. Triage escalates a thread an outsider started
+    without reading it, and only `triage:` replies from people with write
+    permission count as decisions, in this file and in the pre-check. Triage
+    output counts only when `github-actions[bot]` posted it, so another app
+    can't forge the footer.
   - **Prompts come from the base branch.** gh-aw builds the agent's prompt and
     imported instructions from the base branch, so a pull request can't
     change the instructions its own reviewers follow. Changes to a review

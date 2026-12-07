@@ -207,7 +207,7 @@ unresolved Copilot thread that triage hasn't handled yet, acting for whoever
 requested the Copilot review (or the author or an assignee with write access).
 Add `sdd:re-triage` to start triage right away. A deterministic pre-check runs first
 and starts the agent only when an unresolved thread has no triage reply yet,
-or a person answered `triage: ...` since the last one. Triage takes each unresolved thread and decides, using the
+or a person with write access answered `triage: ...` since the last one. Triage takes each unresolved thread and decides, using the
 rubric in [`.github/agents/review-triager.agent.md`](../.github/agents/review-triager.agent.md):
 
 | Decision | When | What happens |
@@ -232,7 +232,11 @@ triage: <instructions>
 ```
 
 Triage carries out your decision and resolves the thread. You can also
-resolve the thread yourself.
+resolve the thread yourself. Only replies from people with write permission
+count. Triage doesn't read or act on review comments from people outside the
+repository (anyone who isn't an owner, member, or collaborator): it escalates
+a thread such a person started, so a maintainer can reject it or restate the
+change in their own words with `triage: <instructions>`.
 
 **After each round.** Triage commits its fixes, and the workflow pushes them
 to the PR branch. Pushes with `GITHUB_TOKEN` don't start workflows, so the
