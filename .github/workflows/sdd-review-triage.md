@@ -148,6 +148,8 @@ tools:
     # family's own replies. Strangers' issues and comments stay filtered.
     # Add more trusted logins with the GH_AW_GITHUB_TRUSTED_USERS variable.
     min-integrity: approved
+    # Read only this repository, also if the token could reach more (fail-closed).
+    allowed-repos: ${{ github.repository }}
     trusted-users: ["Copilot", "copilot-pull-request-reviewer[bot]", "copilot-swe-agent[bot]", "github-actions[bot]"]
     # Keep pre-agent `gh` calls unfiltered (the author gate must see every comment).
     integrity-proxy: false
