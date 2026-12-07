@@ -28,8 +28,10 @@ the `gh` context or the `owner/repo` argument.
 | Instructions | `.github/copilot-instructions.md`, `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions | File |
 | Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
-| Checks | `SDD gates`, `Harness checks`, `Project checks` | `.github/workflows/` |
+| Checks | `SDD gates`, `Harness checks`, `Dependency review`, `Project checks` | `.github/workflows/` |
+| Dependency review | The required `Dependency review` job in `ci.yml` runs GitHub's dependency review action on pull requests and fails when they add or update a dependency with a known high or critical vulnerability; the log and job summary name the package and the advisory. On merge-queue commits the job reports success without re-running the review, so the queue doesn't wait for it. It needs the dependency graph, which is on for public repositories. To resolve a finding, update to a fixed version or replace the dependency. If a maintainer confirms an advisory doesn't apply, document the exception by adding its GHSA ID to the action's `allow-ghsas` input; dismissing a pull-request review does not suppress this check | `.github/workflows/ci.yml` |
 | Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`, at least 3 days after a release (`cooldown`). Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments | `.github/dependabot.yml` |
+| PowerShell lint | `Harness checks` runs PSScriptAnalyzer over the PowerShell scripts under `tooling/` and prints each finding with its rule name, file, and line. Errors fail the check, warnings are only reported. The generated copies under `.specify/` aren't linted: fix findings in their sources under `tooling/speckit/` or upstream. To silence a false positive, add `[Diagnostics.CodeAnalysis.SuppressMessageAttribute()]` with a reason to the script | `.github/workflows/ci.yml` |
 | Pinned actions | Every `uses:` points to a full commit SHA, including the compiled `*.lock.yml` files and the steps in agentic workflow sources. `Harness checks` runs `tooling/ci/check_action_pins.py` and rejects tags or branches; actionlint runs at a pinned commit. `Harness checks` also fails when a lock file doesn't match `gh aw compile --validate` | `.github/workflows/`, `.github/instructions/workflows.instructions.md` |
 | Code owners | `.github/`, `tooling/`, `.specify/`, and the constitution request the owner's review | `.github/CODEOWNERS` |
 | Stranger-input guards | The intakes start only on issues written by an owner, member, or collaborator, and lock the issue's conversation to collaborators ([public repositories](#public-repositories), [one run](diagrams/agentic-workflows.md)) | `tooling/ci/author_gate.py`, the intake workflows |
@@ -42,12 +44,15 @@ The ruleset `main: SDD protection`
 applied since the repository became public (2026-12-07). It:
 
 - requires a pull request with resolved review threads and squash merges;
-- requires the `SDD gates`, `Harness checks`, and `Project checks` checks;
+- requires the `SDD gates`, `Harness checks`, `Dependency review`, and `Project checks` checks;
 - turns on automatic Copilot code review on every push;
 - requires a **merge queue**: squash, up to 5 entries built and merged
   together, at least 1, a 1-minute wait for more, and a 30-minute timeout
   for the checks. Only pull requests whose own checks passed are merged
   (`ALLGREEN`).
+
+For existing installations, once CI produces the `Dependency review` check,
+reapply the updated ruleset with `tooling/repo/setup-repo.sh <owner>/<repo>`.
 
 It requires no approvals or code-owner reviews, so a single maintainer can
 always merge. Two actors can bypass it, both only through a pull request
@@ -63,8 +68,9 @@ always merge. Two actors can bypass it, both only through a pull request
   requests should get one. Not `always`, which would let the agent push to
   the default branch directly.
 
-**The merge queue and the checks.** All three required checks run on
-`merge_group` events too, on the queue's commit. `SDD gates` has no pull
+**The merge queue and the checks.** All four required checks report on
+`merge_group` events too, on the queue's commit. `Dependency review` succeeds
+without re-running the review. `SDD gates` has no pull
 request in that event: it takes the number from the queue branch
 (`gh-readonly-queue/<base>/pr-<number>-<sha>`), loads the pull request live
 (labels, body, review threads), and checks the ledger in the queued commit.

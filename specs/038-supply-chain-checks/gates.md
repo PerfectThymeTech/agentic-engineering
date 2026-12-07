@@ -1,0 +1,53 @@
+---
+feature: 038-supply-chain-checks
+issue: 38
+awaiting: none
+clarify: passed
+clarify_rounds: 1
+plan: done
+tasks: done
+analyze: passed
+analyze_passes: 1
+accepted_risks: 0
+approval: approved
+approved_by: marvinbuss
+implement: done
+converge: converged
+converge_passes: 2
+review_rounds: 3
+updated: 2026-12-07
+---
+
+# Gate ledger: 038-supply-chain-checks
+
+This file records the human-gated loops for this feature. Agents update the
+front matter with `.specify/extensions/agentic/scripts/python/gates.py`, and
+the `SDD gates` CI check reads it before merge. Don't mark a gate as passed
+on the human's behalf.
+
+| Key | Meaning |
+| --- | --- |
+| `awaiting` | Who must act next: `human` (open questions), `agent`, or `none` |
+| `clarify` | `passed` only when a fresh clarify scan finds **no** remaining questions |
+| `analyze` | `passed` only when a fresh analyze pass reports **no** unresolved findings |
+| `accepted_risks` | LOW/MEDIUM analyze findings that the human explicitly accepted (listed below) |
+| `approval` | The human approved the plan and tasks for implementation |
+| `converge` | `/speckit-converge` reported `Converged` |
+| `review_rounds` | Rounds of automated review triage on the pull request (decisions are in the PR's triage summary comments) |
+
+## Accepted risks
+
+<!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
+
+## History
+
+- 2026-12-07 — clarify round 1: 4 question(s) posted
+- 2026-12-07 — clarify round 1: 4 answered, 0 deferred
+- 2026-12-07 — clarify passed after 1 round(s); fresh scan found no remaining questions
+- 2026-12-07 — analyze passed after 1 pass(es); waiting for approval
+- 2026-12-07 — approved for implementation by @marvinbuss
+- 2026-12-07 — implemented T001-T008; converge pass 1: Converged
+- 2026-12-07 — merged origin/main; converge pass 2: Converged
+- 2026-12-07 — review round 1: 1 applied, 1 rejected, 7 escalated
+- 2026-12-07 — review round 2: 3 applied, 0 rejected, 2 escalated
+- 2026-12-07 — review round 3: 0 applied, 1 rejected, 0 escalated

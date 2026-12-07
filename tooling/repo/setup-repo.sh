@@ -159,7 +159,7 @@ if existing_rulesets="$(gh api "repos/$repo/rulesets?includes_parents=false&per_
     apply_ruleset "$here/rulesets/tags.json"
 else
     warn "rulesets are not available for this repository on its current plan"
-    manual+=("Rulesets need a public repository or GitHub Pro/Team for private ones. After upgrading, re-run this script to require the 'SDD gates', 'Harness checks', and 'Project checks' checks, resolved review threads, squash merges, and automatic Copilot code review on the default branch. Or create it by hand: Settings > Rules > Rulesets > New ruleset > Import a ruleset, and choose tooling/repo/rulesets/main.json.")
+    manual+=("Rulesets need a public repository or GitHub Pro/Team for private ones. After upgrading, re-run this script to require the 'SDD gates', 'Harness checks', 'Dependency review', and 'Project checks' checks, resolved review threads, squash merges, and automatic Copilot code review on the default branch. Or create it by hand: Settings > Rules > Rulesets > New ruleset > Import a ruleset, and choose tooling/repo/rulesets/main.json.")
     manual+=("Until then, request Copilot code review on each pull request (Reviewers > Copilot, or: gh pr edit <n> --add-reviewer @copilot). The SDD spec-conformance review workflow also requests it.")
 fi
 
