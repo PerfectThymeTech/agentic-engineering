@@ -234,7 +234,7 @@ manual+=("Optional, per person: Agent Merge lets Copilot fix failed checks and m
 manual+=("Settings > Copilot > Cloud agent > Internet access: add any package registries that your stack needs to the firewall allowlist.")
 manual+=("Secrets: create COPILOT_GITHUB_TOKEN and GH_AW_AGENT_TOKEN (fine-grained PATs, as repository secrets or as organization secrets shared with this repository; see docs/setup.md#secrets-for-the-agentic-workflows), then run tooling/repo/enable-agentic-workflows.sh to turn the agentic workflows on. Set the variable SDD_DASHBOARD=on for the daily dashboard.")
 manual+=("GitHub Mobile: turn on notifications for Copilot sessions, and save the issue filter 'is:open label:sdd:needs-input' to see what is waiting on you.")
-manual+=("For public repositories: Settings > Moderation options > Code review limits: select 'Limit to users explicitly granted read or higher access'. See docs/setup.md#manual-steps for checks to run after enabling it.")
+manual+=("Optional, for public repositories: Settings > Moderation options > Code review limits: 'Limit to users explicitly granted read or higher access' hides reviews from strangers (they don't count toward merging anyway). The automated reviewers post comment reviews, so they work with or without it (docs/setup.md#manual-steps).")
 
 echo
 echo "== Manual steps (not performed by this script)"
