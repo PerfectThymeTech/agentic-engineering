@@ -128,6 +128,15 @@ class ApprovalDriftTest(unittest.TestCase):
         self.commit("change the plan and remove approval quotes")
         self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
 
+    def test_squash_queue_commit_uses_the_pull_request_history(self):
+        self.write("plan.md", "# Plan\n\nUse a passkey.\n")
+        self.commit("change the plan after approval")
+        head = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        self.git("checkout", "-q", "--orphan", "queue")
+        self.commit("squashed queue entry")
+        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "a squash commit has no approval history")
+        self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE, head)))
+
     def test_without_history_or_approval_nothing_is_reported(self):
         self.git("checkout", "-q", "--orphan", "fresh")
         self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "no commit recorded the approval")
@@ -142,6 +151,12 @@ class ApprovalDriftTest(unittest.TestCase):
             result = sdd_gates.evaluate([f"{FEATURE}/plan.md"], draft=draft, exempt=False)
             self.assertFalse(result["ok"])
             self.assertTrue(any("changed after the implementation was approved" in m for m in result["messages"]))
+        self.commit("change the plan")
+        head = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        self.git("checkout", "-q", "--orphan", "queue")
+        self.commit("squashed queue entry")
+        result = sdd_gates.evaluate([f"{FEATURE}/plan.md"], draft=False, exempt=False, approval_history=head)
+        self.assertTrue(any("changed after the implementation was approved" in m for m in result["messages"]))
 
 
 if __name__ == "__main__":

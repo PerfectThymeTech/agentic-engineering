@@ -142,10 +142,10 @@ def _approval(ledger_text: str) -> str:
     return ""
 
 
-def approved_commit(feature_dir: str) -> str:
-    """The commit that last set the ledger's approval to `approved`, or '' when
-    git history isn't available or approval never happened."""
-    log = _git("log", "--format=%H", "--reverse", "--", f"{feature_dir}/gates.md")
+def approved_commit(feature_dir: str, history: str = "HEAD") -> str:
+    """The commit in `history` that last set the ledger's approval to `approved`,
+    or '' when git history isn't available or approval never happened."""
+    log = _git("log", "--format=%H", "--reverse", history, "--", f"{feature_dir}/gates.md")
     approved, previous = "", ""
     for sha in (log or "").split():
         value = _approval(_git("show", f"{sha}:{feature_dir}/gates.md") or "")
@@ -183,15 +183,17 @@ def _task_blocks(text: str) -> tuple[dict[str, list[str]], list[str]]:
     return blocks, other
 
 
-def approval_drift(feature_dir: str) -> list[str]:
-    """The approved artifacts that changed since approval while the ledger still
-    says `approved`. Requirement, plan, or task changes reopen analyze and
+def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
+    """The approved artifacts in the working tree that changed since approval
+    while the ledger still says `approved`. `history` is the commit whose history
+    records the approval: the pull request's head in the merge queue, where a
+    squash commit replaces that history. Requirement, plan, or task changes reopen analyze and
     approval (docs/process.md), so an agent can't skip re-approval. Ticking a
     task and adding a task (converge does both) don't count."""
     ledger = Path(feature_dir) / "gates.md"
     if not ledger.exists() or _approval(ledger.read_text(encoding="utf-8")) != "approved":
         return []
-    sha = approved_commit(feature_dir)
+    sha = approved_commit(feature_dir, history)
     if not sha:
         return []
     changed = []
@@ -261,7 +263,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
              closes: Optional[set[int]] = None,
              existed_before: Optional[Callable[[str], bool]] = None,
              unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
-             references: Optional[set[int]] = None) -> dict:
+             references: Optional[set[int]] = None, approval_history: str = "HEAD") -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
               "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
               "issue": "", "status_md": "", "ledger_dir": ""}
@@ -319,7 +321,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         if code != 0:
             result["ok"] = False
         if kind == "feature":
-            for problem in approval_drift(d):
+            for problem in approval_drift(d, approval_history):
                 fail(problem)
         if (Path(d) / "gates.md").exists():
             result["ledger_dir"] = result["ledger_dir"] or d
@@ -367,7 +369,8 @@ def main() -> int:
                       unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
                       triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true",
-                      references=referenced_issues(os.environ.get("PR_BODY", "")))
+                      references=referenced_issues(os.environ.get("PR_BODY", "")),
+                      approval_history=os.environ.get("APPROVAL_HISTORY") or "HEAD")
 
     summary = ["## SDD gates", "", "✅ Passed" if result["ok"] else "❌ Failed", ""]
     if result["status_md"]:
