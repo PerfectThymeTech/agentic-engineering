@@ -125,13 +125,13 @@ apply "Settings > Advanced Security: turn on 'Private vulnerability reporting', 
     -X PUT "repos/$repo/private-vulnerability-reporting" || true
 
 manual+=("Settings > Copilot > Cloud agent: turn off 'Require approval for workflow runs' on Copilot pull requests so the 'SDD gates' and 'CI' checks run without a manual click. Keep it on if outside collaborators can trigger the agent. Copilot code review's events stay held either way; the SDD triage sweep starts review triage for them.")
-manual+=("Optional, per person: Agent Merge lets Copilot fix failed checks and merge conflicts on a pull request (merge box > 'Watch and fix', or Settings > Copilot > Cloud > 'Enable Agent Merge automatically for pull requests I create'). It has no API, and its AI credits are billed to whoever enables it. See docs/process.md, stage 9.")
+manual+=("Optional, per person: Agent Merge lets Copilot fix failed checks and merge conflicts on a pull request (merge box > 'Watch and fix', or Settings > Copilot > Cloud > 'Enable Agent Merge automatically for pull requests I create'). Its AI credits are billed to whoever enables it. For the per-pull-request REST API, see docs/process.md, stage 9.")
 manual+=("Settings > Copilot > Cloud agent > Internet access: add any package registries that your stack needs to the firewall allowlist.")
 manual+=("Secrets: create COPILOT_GITHUB_TOKEN and GH_AW_AGENT_TOKEN (fine-grained PATs, as repository secrets or as organization secrets shared with this repository; see docs/setup.md#secrets-for-the-agentic-workflows), then run tooling/repo/enable-agentic-workflows.sh to turn the agentic workflows on. Set the variable SDD_DASHBOARD=on for the daily dashboard.")
 manual+=("GitHub Mobile: turn on notifications for Copilot sessions, and save the issue filter 'is:open label:sdd:needs-input' to see what is waiting on you.")
 
 echo
-echo "== Manual steps (web UI only)"
+echo "== Manual steps (not performed by this script)"
 for step in "${manual[@]}"; do
     echo "  - $step"
 done

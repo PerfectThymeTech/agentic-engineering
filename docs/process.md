@@ -290,7 +290,8 @@ merge, enable auto-merge, or add a pull request to the merge queue.
     every pull request you create under your profile's Settings → Copilot →
     Cloud → *Enable Agent Merge automatically for pull requests I create*.
     Copilot cloud agent's feature pull requests list you as their author.
-  - There's no API to turn it on.
+  - To manage Agent Merge for an individual pull request programmatically,
+    see GitHub's [Agent Merge REST API](https://docs.github.com/en/rest/pulls/agent-merge?apiVersion=2026-03-10).
   - Its AI credits are billed to whoever turns it on.
   - It doesn't support stacked pull requests or pull requests from forks.
   - It runs on GitHub Actions with `copilot-setup-steps.yml`, and it needs the
