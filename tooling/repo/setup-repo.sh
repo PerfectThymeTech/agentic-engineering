@@ -79,17 +79,22 @@ if existing="$(gh api "repos/$repo/rulesets" 2>/dev/null)"; then
     fi
     if out="$(gh api -X "$method" "$path" --input "$ruleset_file" 2>&1)"; then
         echo "  $done_msg"
-    else
+    elif grep -qiE 'merge[ _]queue' <<<"$out"; then
         # GitHub offers merge queues for organization-owned public repositories
-        # and for private ones on GitHub Enterprise Cloud. Elsewhere, apply the
-        # same ruleset without the queue.
-        warn "GitHub refused the ruleset: $(grep -o '"message":"[^"]*"' <<<"$out" | head -n 1 | cut -d'"' -f4 || true)"
+        # and for private ones on GitHub Enterprise Cloud. Only when GitHub
+        # refuses the queue itself, apply the same ruleset without it.
+        warn "GitHub refused the merge queue: $(grep -o '"message":"[^"]*"' <<<"$out" | head -n 1 | cut -d'"' -f4 || true)"
         no_queue="$(mktemp)"
         python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["rules"]=[r for r in d["rules"] if r["type"]!="merge_queue"]; json.dump(d,sys.stdout)' "$ruleset_file" >"$no_queue"
         gh api -X "$method" "$path" --input "$no_queue" >/dev/null
         rm -f "$no_queue"
         echo "  $done_msg, without the merge queue"
         manual+=("Merge queue: GitHub offers it for organization-owned public repositories and for private ones on GitHub Enterprise Cloud, so the ruleset was applied without it. Without a queue, merge with 'Squash and merge' or enable auto-merge on the pull request.")
+    else
+        # Any other failure (for example a transient error) leaves the enforced
+        # ruleset unchanged.
+        warn "GitHub refused the ruleset, which was left unchanged: $(grep -o '"message":"[^"]*"' <<<"$out" | head -n 1 | cut -d'"' -f4 || tail -n 1 <<<"$out")"
+        manual+=("Ruleset: GitHub refused the update, so '$ruleset_name' was left as it was. Run this script again, or import tooling/repo/rulesets/main.json under Settings > Rules > Rulesets.")
     fi
 else
     warn "rulesets are not available for this repository on its current plan"

@@ -54,6 +54,9 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           fetch-depth: 0
+          # The gates run code from the checked-out commit (also queued pull
+          # requests from forks); don't leave this job's write token in .git.
+          persist-credentials: false
 
       - name: Load the pull request
         id: pr
