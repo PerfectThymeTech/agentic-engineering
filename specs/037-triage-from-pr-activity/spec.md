@@ -28,7 +28,7 @@ review triage is dispatched once within 5 minutes.
 
 1. **Given** an open same-repository pull request with an untriaged Copilot
    review thread, **When** activity occurs that GitHub runs workflows for (a
-   push to its branch, a person's comment or review (a review is seen through the check, workflow, or comment events it causes, not through review triggers), `ready_for_review`, or a
+   push to its branch, a person's comment, `ready_for_review`, or a
    check or workflow completing on its head commit), **Then** the sweep checks
    that pull request and dispatches review triage within 5 minutes.
 2. **Given** triage was already started or dispatched after the latest Copilot
@@ -100,6 +100,10 @@ every open pull request.
 
 ## Clarifications
 
+### Session 2026-12-07 (analyze round 2)
+
+- Q: A person's review alone is no longer a direct trigger? → A: accepted; wording says "a person's comment" (a review's own comments and later checks are covered; the schedule is the fallback) (@marvinbuss).
+
 ### Session 2026-12-07 (analyze round 1)
 
 - Q: Copilot review with no later listed event (A1)? → B: confirm which event a Copilot review produces before implementing and adjust triggers (@marvinbuss). Outcome in `research.md`.
@@ -108,7 +112,7 @@ every open pull request.
 
 ### Session 2026-12-07
 
-- Q: Which activity starts the check? → A: Only the events listed in the issue (push, a person's comment or review, `ready_for_review`, check or workflow completion on the head commit); label events are not triggers (@marvinbuss).
+- Q: Which activity starts the check? → A: Only the events listed in the issue (push, a person's comment, `ready_for_review`, check or workflow completion on the head commit); label events are not triggers (@marvinbuss).
 - Q: What does an event-triggered sweep check? → A: Only the pull request(s) the event concerns (for a head-commit event, those whose head matches); the schedule checks all (@marvinbuss).
 - Q: How are bursts handled? → A: Keep one pending sweep per pull request and never cancel a running one; dispatch dedupe prevents a second triage (@marvinbuss).
 
@@ -117,7 +121,7 @@ every open pull request.
 ### Functional Requirements
 
 - **FR-001**: The sweep MUST also run on pull request activity GitHub runs
-  workflows for: a push to a pull request branch, a person's comment or review,
+  workflows for: a push to a pull request branch, a person's comment,
   `ready_for_review`, and a check or workflow completing on a pull request's
   head commit. Label events MUST NOT be triggers.
 - **FR-002**: An event-triggered sweep MUST check only the pull request(s) the

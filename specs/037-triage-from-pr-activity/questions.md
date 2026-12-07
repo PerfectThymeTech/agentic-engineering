@@ -2,7 +2,7 @@
 feature: 037-triage-from-pr-activity
 gate: analyze
 round: 2
-status: open
+status: answered
 ---
 
 # Open questions: analyze round 2
