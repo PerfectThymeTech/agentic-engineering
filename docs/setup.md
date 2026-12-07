@@ -389,6 +389,28 @@ How the settings apply:
   `sdd:exempt` pull request. Usage bills to the account behind
   `COPILOT_GITHUB_TOKEN` (workflows) or the assigning user (cloud agent).
 
+### Reasoning effort, measured
+
+The effort levels above were tuned during the first real feature run (#37
+and #38, in parallel, plus harness pull requests #41 to #46) on 2026-12-07.
+Numbers come from `gh aw logs` and `gh aw audit` (AI credits, AIC) and from
+the Actions run times. "Before" is the model's default effort.
+
+| Workflow | Before | After | What we saw | Decision |
+| --- | --- | --- | --- | --- |
+| SDD intake, Assess intake (`claude-haiku-5.5`) | 0.6–0.9 AIC, about 5 min (3 runs) | `low`: 0.8 AIC, 5.5 min | Same decisions. Runner setup dominates the time | Keep `low` |
+| SDD daily dashboard (`claude-haiku-5.5`) | 0.9 AIC, 5.0 min | `low`: 1.1 AIC, 4.8 min | No measurable difference | Keep `low` |
+| SDD spec-conformance review (`gpt-6.2-sol`) | 17–40 AIC (average 28), about 6 min (5 runs) | `high`: 19–52 AIC (average 34), about 7 min (4 runs) | Scales with the diff. On #40 it found four blocking gaps that Copilot code review missed, among them tests that only checked configuration strings and a required check that could pass without reviewing | Keep `high` |
+| SDD review triage (`gpt-6.2-sol`) | 47 AIC for 1 thread, 7 min | `high`: 60–88 AIC per round for 2–7 threads (13–37 AIC per thread), about 11 min | Sound decisions: it caught a real bug in a fix (`convert_to_draft`), rejected incorrect claims with evidence, and escalated design choices. A round queued behind another, with nothing left, still cost 13 AIC | Keep `high` |
+| Copilot code review (GitHub) | Adaptive, no maximum: on #45 it chose **Max** (12 models at xhigh), ran 31 min, and lost the review to `401 credential expired` | Adaptive with a maximum of **Balanced**: 2–5 min per review (4 reviews); a Balanced review of all of #45 (about 500 lines) took 15 min. All posted | Balanced still found the defects that the triage rounds then fixed | Keep Adaptive, maximum **Balanced** (UI only; [manual steps](#manual-steps)) |
+| Copilot cloud agent (`claude-sonnet-5.5`) | The model's default effort | Not configurable (see above) | Specify plus clarify round 1: about 2 min. An answer to the next question or the approval: about 1.5 min. Approval to implement plus converge: about 2 min | No change |
+
+The human gates, not the agents, set the pace. Each of the six answers in
+this run waited between 35 minutes and 2.5 hours. After an answer, the agent
+work it started finished within about 20 minutes: about 2 minutes for a cloud
+agent step, and about 17 minutes from **Ready for review** to the end of the
+spec review, Copilot code review, and the first triage round.
+
 ## Notifications
 
 When work starts waiting on a person, a deterministic step
