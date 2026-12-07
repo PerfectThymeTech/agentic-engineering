@@ -129,9 +129,16 @@ def _git(*args: str) -> Optional[str]:
 
 
 def _approval(ledger_text: str) -> str:
-    front = re.match(r"\A---\r?\n(.*?)\r?\n---", ledger_text or "", re.DOTALL)
-    found = re.search(r"^approval:\s*(\S+)", front.group(1), re.MULTILINE) if front else None
-    return found.group(1) if found else ""
+    front = re.match(r"\A---\r?\n(.*?)\r?\n---", ledger_text, re.DOTALL)
+    if front:
+        # Like gates.py, use the last value and remove one matching pair of quotes.
+        for line in reversed(front.group(1).splitlines()):
+            if line.startswith("approval:"):
+                value = line.partition(":")[2].strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                    return value[1:-1]
+                return value
+    return ""
 
 
 def approved_commit(feature_dir: str) -> str:

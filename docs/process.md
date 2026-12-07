@@ -148,9 +148,10 @@ approved them, the ledger resets the analyze gate and the approval, so you
 always approve what actually gets built. `SDD gates` enforces this: while the
 ledger says `approved`, it fails when `spec.md` or `plan.md` changed, or a task
 was removed or reworded, since the commit that recorded your approval. It
-compares against the history of `gates.md`. Ticking tasks off and appending
-tasks (which converge does) don't count. The agent then reopens analyze and
-asks you to approve again.
+compares against the history of `gates.md`; adding or removing quotes around
+`approved` does not change which commit recorded the approval. Ticking tasks
+off and appending tasks (which converge does) don't count. The agent then
+reopens analyze and asks you to approve again.
 
 For large features, `/speckit-github-taskstoissues` turns independent task
 groups into sub-issues. Each sub-issue can go to a different person or agent.

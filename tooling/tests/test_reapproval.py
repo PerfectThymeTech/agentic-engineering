@@ -80,6 +80,26 @@ class ApprovalDriftTest(unittest.TestCase):
         self.commit("approve again")
         self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
 
+    def test_quoting_current_approval_does_not_hide_drift_or_move_baseline(self):
+        self.write("plan.md", "# Plan\n\nUse a passkey.\n")
+        for approval in ('"approved"', "'approved'"):
+            with self.subTest(approval=approval):
+                self.ledger(approval)
+                self.commit("change approval formatting")
+                self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
+
+    def test_quoted_historical_approval_sets_baseline(self):
+        self.ledger("pending")
+        self.commit("reopen approval")
+        self.ledger('"approved"')
+        self.write("plan.md", "# Plan\n\nUse a passkey.\n")
+        self.commit("approve again")
+        self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
+        self.write("plan.md", "# Plan\n\nUse a password instead.\n")
+        self.ledger("approved")
+        self.commit("change the plan and remove approval quotes")
+        self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
+
     def test_without_history_or_approval_nothing_is_reported(self):
         self.git("checkout", "-q", "--orphan", "fresh")
         self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "no commit recorded the approval")
