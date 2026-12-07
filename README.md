@@ -72,7 +72,7 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
 | [Process](docs/process.md) | The end-to-end development cycle: roles, stages, answer formats, labels, ledger, troubleshooting |
 | [Idea assessment](docs/assessment.md) | The optional step before a feature: assessing an idea to a human-accepted `go` or `kill` through issues and pull requests |
 | [Devices](docs/devices.md) | Tracking and continuing work from the web, GitHub Mobile, the Copilot app, IDEs, and the CLI |
-| [Setup](docs/setup.md) | What is configured, manual steps, reusing the template, upgrading Spec Kit, changing the harness |
+| [Setup](docs/setup.md) | What is configured, manual steps, moving to a public organization repository, reusing the template, upgrading Spec Kit, changing the harness |
 | [Research](docs/research.md) | Platform research, best-practice opinions, design decisions, suggested tools |
 | [Diagrams](docs/diagrams/) | [Overview](docs/diagrams/overview.md) · [Human loops](docs/diagrams/human-loops.md) · [Review and merge](docs/diagrams/review-and-merge.md) · [Parallel work](docs/diagrams/parallel-work.md) · [Any device](docs/diagrams/any-device.md) |
 | [Constitution](.specify/memory/constitution.md) | Non-negotiable project principles that every plan and review checks |
@@ -107,16 +107,26 @@ tooling/
   tests/                 Harness unit tests
 docs/                    Process documentation and diagrams
 REVIEW.md                Review guidelines for people and agents
+CONTRIBUTING.md          How outsiders contribute; agents act on maintainers' requests only
+SECURITY.md              Private vulnerability reporting
+LICENSE                  MIT
 ```
 
 ## Requirements
 
 - GitHub Copilot with the cloud agent enabled for the repository, and two
-  personal access tokens as repository secrets for the agentic workflows
-  (`COPILOT_GITHUB_TOKEN`, `GH_AW_AGENT_TOKEN`; see
+  personal access tokens as repository or organization secrets for the
+  agentic workflows (`COPILOT_GITHUB_TOKEN`, `GH_AW_AGENT_TOKEN`; see
   [setup](docs/setup.md#secrets-for-the-agentic-workflows)).
 - To enforce the checks with rulesets: a public repository, GitHub Pro, or
   GitHub Team (see [setup](docs/setup.md)).
 - For local work: [uv](https://docs.astral.sh/uv/), Python 3.11 or later,
   git, and bash or PowerShell. Install the Specify CLI with
   `uv tool install specify-cli==$(cat tooling/speckit/VERSION)`.
+
+## Contributing, security, and license
+
+Outside contributions start as issues or discussions; agents act only on
+requests that maintainers write or re-file
+([CONTRIBUTING.md](CONTRIBUTING.md)). Report vulnerabilities privately
+([SECURITY.md](SECURITY.md)). Licensed under the [MIT License](LICENSE).

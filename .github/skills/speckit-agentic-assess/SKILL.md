@@ -4,7 +4,7 @@ description: Assess an idea issue end to end with the assess extension and drive
   to a human-approved verdict
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: marvinbuss/agentic-engineering
+  author: PerfectThymeTech/agentic-engineering
   source: extension:agentic
   version: 1.1.0
 ---

@@ -3,7 +3,7 @@ name: speckit-agentic-pr
 description: Open or refresh the feature pull request and its status block
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: marvinbuss/agentic-engineering
+  author: PerfectThymeTech/agentic-engineering
   source: extension:agentic
   version: 1.1.0
 ---

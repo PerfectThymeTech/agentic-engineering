@@ -5,8 +5,8 @@ preset:
   name: "Agentic SDD (human-gated loops)"
   version: "1.0.0"
   description: "Issue-linked feature identity, repeat-until-clean clarify loop, interactive analyze loop with approval, converge loop, and a gate ledger that works live or asynchronously through pull request comments"
-  author: "marvinbuss/agentic-engineering"
-  repository: "https://github.com/marvinbuss/agentic-engineering"
+  author: "PerfectThymeTech/agentic-engineering"
+  repository: "https://github.com/PerfectThymeTech/agentic-engineering"
   license: "MIT"
 
 requires:

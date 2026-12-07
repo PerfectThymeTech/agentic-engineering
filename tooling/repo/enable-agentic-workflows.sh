@@ -5,7 +5,8 @@
 #
 # Turning on:
 #   1. Checks that the required secrets exist: COPILOT_GITHUB_TOKEN and
-#      GH_AW_AGENT_TOKEN (docs/setup.md#secrets-for-the-agentic-workflows).
+#      GH_AW_AGENT_TOKEN, as repository secrets or as organization secrets
+#      shared with the repository (docs/setup.md#secrets-for-the-agentic-workflows).
 #   2. Checks that the compiled workflows are on the default branch.
 #   3. Cutover: disables the Copilot Automations that these workflows replace
 #      (SDD intake, Assess intake, SDD spec-conformance review, SDD review
@@ -43,18 +44,48 @@ if [ "$off" = true ]; then
 fi
 
 echo "== Secrets"
-secrets="$(gh secret list --repo "$repo" --json name --jq '.[].name')"
+# Repository secrets, and organization secrets shared with this repository. A
+# repository secret overrides an organization secret with the same name.
+repo_secrets="$(gh secret list --repo "$repo" --json name --jq '.[].name')"
+read -r owner_type visibility < <(gh api "repos/$repo" --jq '"\(.owner.type) \(.visibility)"')
+org_secrets=""
+org_lookup_error=""
+if [ "$owner_type" = "Organization" ]; then
+    err="$(mktemp)"
+    if ! org_secrets="$(gh api "repos/$repo/actions/organization-secrets" --paginate --jq '.secrets[].name' 2>"$err")"; then
+        org_secrets=""
+        org_lookup_error="$(tr '\n' ' ' <"$err")"
+    fi
+    rm -f "$err"
+fi
 missing=()
 for name in COPILOT_GITHUB_TOKEN GH_AW_AGENT_TOKEN; do
-    if grep -qx "$name" <<<"$secrets"; then
-        echo "  $name: set"
+    if grep -qx "$name" <<<"$repo_secrets"; then
+        if grep -qx "$name" <<<"$org_secrets"; then
+            echo "  $name: repository secret (it overrides the organization secret with the same name)"
+        else
+            echo "  $name: repository secret"
+        fi
+    elif grep -qx "$name" <<<"$org_secrets"; then
+        echo "  $name: organization secret"
+        if [ "$visibility" = "private" ]; then
+            echo "    ! Private repositories can read organization secrets only on a paid plan (GitHub Team or" >&2
+            echo "      Enterprise). On GitHub Free, store it as a repository secret or make the repository public." >&2
+        fi
     else
         missing+=("$name")
     fi
 done
 if [ "${#missing[@]}" -gt 0 ]; then
-    echo "Missing repository secret(s): ${missing[*]}." >&2
-    echo "Create them as described in docs/setup.md#secrets-for-the-agentic-workflows, then run this again." >&2
+    if [ -n "$org_lookup_error" ]; then
+        echo "Not repository secrets: ${missing[*]}. Couldn't list the organization secrets shared with $repo, so" >&2
+        echo "they may still exist there: $org_lookup_error" >&2
+        echo "Nothing was changed. Fix the error (for example, authenticate as a repository admin) and run this again." >&2
+        exit 1
+    fi
+    echo "Missing secret(s): ${missing[*]}." >&2
+    echo "Create them as repository secrets, or as organization secrets shared with $repo, as described in" >&2
+    echo "docs/setup.md#secrets-for-the-agentic-workflows, then run this again." >&2
     exit 1
 fi
 echo "  (Secret values can't be read here. If they still hold the PLACEHOLDER values,"

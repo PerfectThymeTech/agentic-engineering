@@ -4,7 +4,7 @@ description: Show the active feature or idea assessment, its gate ledger, open q
   and the next step
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: marvinbuss/agentic-engineering
+  author: PerfectThymeTech/agentic-engineering
   source: extension:agentic
   version: 1.1.0
 ---

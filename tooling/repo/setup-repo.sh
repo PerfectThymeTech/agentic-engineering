@@ -3,10 +3,12 @@
 #
 # Usage: tooling/repo/setup-repo.sh [owner/repo]
 #
-# Applies: labels, merge settings, Actions workflow permissions (and, for public
-# repositories, approval for outside collaborators' workflow runs), Copilot
-# code review settings, and the default-branch ruleset (when the plan allows
-# it). Prints the settings that can only be changed in the web UI.
+# Applies: labels, merge settings, Actions workflow permissions, approval for
+# outside collaborators' workflow runs, Copilot code review settings, the
+# default-branch ruleset, secret scanning with push protection, CodeQL default
+# setup, and private vulnerability reporting. Some of these need a public
+# repository (or a paid plan); when GitHub refuses one, the script says why and
+# lists the matching web UI step at the end instead of failing.
 # Requires: gh (authenticated as a repository admin).
 set -euo pipefail
 
@@ -15,6 +17,21 @@ repo="${1:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
 manual=()
 
 warn() { echo "  ! $*" >&2; }
+
+# Runs `gh api ARGS...`. On success prints "done"; when GitHub refuses the
+# call, prints its reason and records MANUAL_STEP for the summary.
+apply() {
+    local manual_step="$1" out reason
+    shift
+    if out="$(gh api "$@" 2>&1)"; then
+        echo "  done"
+        return 0
+    fi
+    reason="$(grep -o '"message":"[^"]*"' <<<"$out" | head -n 1 | cut -d'"' -f4 || true)"
+    warn "GitHub refused this: ${reason:-$(printf '%s\n' "$out" | tail -n 1)}"
+    manual+=("$manual_step")
+    return 1
+}
 
 echo "Configuring $repo"
 
@@ -36,13 +53,10 @@ echo "== Actions: read-only default token; allow workflows to open pull requests
 gh api -X PUT "repos/$repo/actions/permissions/workflow" \
     -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true
 
-echo "== Actions: require approval for workflow runs from all outside collaborators"
-if gh api -X PUT "repos/$repo/actions/permissions/fork-pr-contributor-approval" \
-    -f approval_policy=all_external_contributors >/dev/null 2>&1; then
-    echo "  set"
-else
-    echo "  skipped (applies to public repositories only)"
-fi
+echo "== Actions: require approval for workflow runs from all external contributors"
+apply "Settings > Actions > General > 'Approval for running fork pull request workflows from contributors': select 'Require approval for all external contributors' (GitHub offers this setting for public repositories)." \
+    -X PUT "repos/$repo/actions/permissions/fork-pr-contributor-approval" \
+    -f approval_policy=all_external_contributors || true
 
 echo "== Copilot code review: use repository instructions"
 if ! gh api -X PATCH "repos/$repo/copilot/code-review/settings" -F custom_instructions_enabled=true >/dev/null 2>&1; then
@@ -64,13 +78,35 @@ if existing="$(gh api "repos/$repo/rulesets" 2>/dev/null)"; then
     fi
 else
     warn "rulesets are not available for this repository on its current plan"
-    manual+=("Rulesets need a public repository or GitHub Pro/Team for private ones. After upgrading, re-run this script to require the 'SDD gates', 'Harness checks', and 'Project checks' checks, resolved review threads, squash merges, and automatic Copilot code review on the default branch.")
+    manual+=("Rulesets need a public repository or GitHub Pro/Team for private ones. After upgrading, re-run this script to require the 'SDD gates', 'Harness checks', and 'Project checks' checks, resolved review threads, squash merges, and automatic Copilot code review on the default branch. Or create it by hand: Settings > Rules > Rulesets > New ruleset > Import a ruleset, and choose tooling/repo/rulesets/main.json.")
     manual+=("Until then, request Copilot code review on each pull request (Reviewers > Copilot, or: gh pr edit <n> --add-reviewer @copilot). The SDD spec-conformance review workflow also requests it.")
 fi
 
+echo "== Security: secret scanning and push protection"
+if apply "Settings > Advanced Security: turn on 'Secret Protection' (secret scanning) and 'Push protection'. Both are free for public repositories; private repositories need GitHub Secret Protection." \
+    -X PATCH "repos/$repo" --input - <<'JSON'
+{"security_and_analysis": {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}}
+JSON
+then
+    # The call can succeed without changing anything the plan doesn't allow.
+    state="$(gh api "repos/$repo" --jq '[.security_and_analysis.secret_scanning.status, .security_and_analysis.secret_scanning_push_protection.status] | map(. // "unavailable") | join(" ")')"
+    if [ "$state" != "enabled enabled" ]; then
+        warn "secret scanning and push protection are '$state'"
+        manual+=("Settings > Advanced Security: turn on 'Secret Protection' (secret scanning) and 'Push protection' (currently: $state).")
+    fi
+fi
+
+echo "== Security: CodeQL code scanning (default setup)"
+apply "Settings > Advanced Security > Code scanning > CodeQL analysis: select 'Set up' > 'Default'. Free for public repositories; private repositories need GitHub Code Security." \
+    -X PATCH "repos/$repo/code-scanning/default-setup" -f state=configured -f query_suite=default || true
+
+echo "== Security: private vulnerability reporting (SECURITY.md points here)"
+apply "Settings > Advanced Security: turn on 'Private vulnerability reporting', so that SECURITY.md's 'Report a vulnerability' link works." \
+    -X PUT "repos/$repo/private-vulnerability-reporting" || true
+
 manual+=("Settings > Copilot > Cloud agent: turn off 'Require approval for workflow runs' on Copilot pull requests so the 'SDD gates' and 'CI' checks run without a manual click. Keep it on if outside collaborators can trigger the agent. Copilot code review's events stay held either way; the SDD triage sweep starts review triage for them.")
 manual+=("Settings > Copilot > Cloud agent > Internet access: add any package registries that your stack needs to the firewall allowlist.")
-manual+=("Secrets: create COPILOT_GITHUB_TOKEN and GH_AW_AGENT_TOKEN (fine-grained PATs, see docs/setup.md#secrets-for-the-agentic-workflows), then run tooling/repo/enable-agentic-workflows.sh to turn the agentic workflows on. Set the variable SDD_DASHBOARD=on for the daily dashboard.")
+manual+=("Secrets: create COPILOT_GITHUB_TOKEN and GH_AW_AGENT_TOKEN (fine-grained PATs, as repository secrets or as organization secrets shared with this repository; see docs/setup.md#secrets-for-the-agentic-workflows), then run tooling/repo/enable-agentic-workflows.sh to turn the agentic workflows on. Set the variable SDD_DASHBOARD=on for the daily dashboard.")
 manual+=("GitHub Mobile: turn on notifications for Copilot sessions, and save the issue filter 'is:open label:sdd:needs-input' to see what is waiting on you.")
 
 echo
