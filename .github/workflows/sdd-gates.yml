@@ -111,7 +111,7 @@ jobs:
               repository(owner: $owner, name: $name) {
                 pullRequest(number: $pr) {
                   reviewThreads(first: 100) {
-                    nodes { isResolved comments(last: 1) { totalCount nodes { body author { __typename login } } } }
+                    nodes { id isResolved comments(last: 1) { totalCount nodes { body author { __typename login } } } }
                   }
                 }
               }
@@ -120,8 +120,10 @@ jobs:
               and ([.body | scan("<!--\\s*gh-aw-agentic-workflow:[^>]*?-->")] | last // ""
                    | test("workflow_id:\\s*sdd-review-triage[\\s,]"));
             [.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] as $open
+            | [$open[] | select(.comments.totalCount > 1 and (.comments.nodes[0] | triage_reply)) | .id] as $escalated
             | "unresolved=\($open | length)",
-              "escalated=\([$open[] | select(.comments.totalCount > 1 and (.comments.nodes[0] | triage_reply))] | length)"' \
+              "escalated=\($escalated | length)",
+              "escalated_ids=\($escalated | sort | join(","))"' \
             >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
@@ -176,9 +178,11 @@ jobs:
           if [ -n "$ISSUE" ]; then sync issue "$ISSUE"; fi
 
       - name: Notify the people this waits on
-        # One @mention comment per waiting round, and review requests when the
-        # pull request becomes ready (tooling/ci/notify.py,
-        # docs/setup.md#notifications). Not in the merge queue.
+        # Mentions the requester and the maintainers when something new waits
+        # on them (a question round or an escalated thread), and requests
+        # reviews once the pull request is ready (tooling/ci/notify.py,
+        # docs/setup.md#notifications). Both read the live state on every run,
+        # so a run that a later event cancels loses nothing. Not in the queue.
         if: always() && steps.eval.outcome != 'skipped' && steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group'
         continue-on-error: true
         env:
@@ -187,23 +191,16 @@ jobs:
           ISSUE: ${{ steps.eval.outputs.issue }}
           PHASE: ${{ steps.eval.outputs.label }}
           AWAITING_HUMAN: ${{ steps.eval.outputs.awaiting_human }}
-          ESCALATED: ${{ steps.threads.outputs.escalated }}
-          ACTION: ${{ github.event.action }}
+          WAITING_ROUND: ${{ steps.eval.outputs.waiting_round }}
+          ESCALATED_IDS: ${{ steps.threads.outputs.escalated_ids }}
           SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
         run: |
           set -euo pipefail
-          pr="${RUNNER_TEMP}/pr.json"
-          author="$(jq -r .user.login "${pr}")"
           # The requester is the author of the issue the ledger names, or else
           # the pull request's author.
-          who=(--requester "${author}")
+          who=(--requester "$(jq -r .user.login "${RUNNER_TEMP}/pr.json")")
           if [ -n "${ISSUE}" ]; then who+=(--issue "${ISSUE}"); fi
-          waiting=(--phase "${PHASE}" --escalated "${ESCALATED:-0}")
+          waiting=(--phase "${PHASE}" --round "${WAITING_ROUND}" --threads "${ESCALATED_IDS}")
           if [ "${AWAITING_HUMAN}" = "true" ]; then waiting+=(--awaiting-human); fi
           python3 tooling/ci/notify.py waiting --number "${PR}" --label sdd:needs-input "${waiting[@]}" "${who[@]}"
-          if [ "${ACTION}" = "ready_for_review" ] || { [ "${ACTION}" = "opened" ] && [ "$(jq -r .draft "${pr}")" = "false" ]; }; then
-            ready=(--author "${author}")
-            # Copilot's pull requests are authored by whoever's token assigned it.
-            if [[ "$(jq -r .head.ref "${pr}")" == copilot/* ]]; then ready+=(--copilot); fi
-            python3 tooling/ci/notify.py ready --number "${PR}" "${ready[@]}" "${who[@]}"
-          fi
+          python3 tooling/ci/notify.py ready --number "${PR}" "${who[@]}"

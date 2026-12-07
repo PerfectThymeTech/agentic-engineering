@@ -123,6 +123,22 @@ class SddGatesTest(unittest.TestCase):
         self.assertTrue(sdd_gates.evaluate(["src/app.py"], draft=False, exempt=True)["ok"])
         self.assertTrue(sdd_gates.evaluate(["docs/process.md", ".github/x.yml"], draft=False, exempt=False)["ok"])
 
+    def test_waiting_round_changes_with_each_question_round(self):
+        paths = ["specs/007-login/spec.md"]
+        set_ledger = lambda *kv: subprocess.run(
+            [sys.executable, ".specify/extensions/agentic/scripts/python/gates.py", "set",
+             "--feature-dir", str(self.feature), *kv], check=True, capture_output=True)
+        self.assertEqual(sdd_gates.evaluate(paths, draft=True, exempt=False)["waiting_round"], "")
+        set_ledger("awaiting=human", "clarify=in-progress", "clarify_rounds=1")
+        (self.feature / "questions.md").write_text("---\ngate: clarify\nround: 2\nstatus: open\n---\n", encoding="utf-8")
+        first = sdd_gates.evaluate(paths, draft=True, exempt=False)
+        self.assertTrue(first["awaiting_human"])
+        self.assertTrue(first["waiting_round"].startswith("sdd:clarify|1|"))
+        self.assertTrue(first["waiting_round"].endswith("|clarify|2"))
+        set_ledger("clarify_rounds=2")
+        (self.feature / "questions.md").write_text("---\ngate: clarify\nround: 3\nstatus: open\n---\n", encoding="utf-8")
+        self.assertNotEqual(sdd_gates.evaluate(paths, draft=True, exempt=False)["waiting_round"], first["waiting_round"])
+
     def test_draft_needs_valid_ledger_but_ready_needs_all_gates(self):
         paths = ["src/app.py", "specs/007-login/spec.md"]
         draft = sdd_gates.evaluate(paths, draft=True, exempt=False)
@@ -516,8 +532,9 @@ class TriageSweepTest(unittest.TestCase):
 class NotifyTest(unittest.TestCase):
     BOT = {"login": "github-actions[bot]"}
 
-    def comment(self, kind, at, user=None):
-        return {"user": user or self.BOT, "created_at": at, "body": f"🔔 @a\n\n{notify.marker(kind)}"}
+    def comment(self, at, user=None, **marker):
+        kind = marker.pop("kind", "waiting:sdd:needs-input")
+        return {"user": user or self.BOT, "created_at": at, "body": f"🔔 @a\n\n{notify.marker(kind, **marker)}"}
 
     def test_maintainers_from_the_variable_or_codeowners(self):
         self.assertEqual(notify.maintainers("@alice, bob  org/team bob github-actions[bot]", ""), ["alice", "bob"])
@@ -525,21 +542,24 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual(notify.maintainers("", codeowners), ["alice", "carol"])
         self.assertEqual(notify.unique_people(["Copilot", "", "dave", "Dave"]), ["dave"])
 
-    def test_one_notification_per_waiting_round(self):
-        kind, reset = "waiting:sdd:needs-input", notify.label_removed("sdd:needs-input")
+    def test_notifies_once_per_question_round_and_per_new_escalation(self):
+        kind = "waiting:sdd:needs-input"
         cleared = {"event": "unlabeled", "label": {"name": "sdd:needs-input"}, "created_at": "2026-12-07T10:00:00Z"}
-        before, after = self.comment(kind, "2026-12-07T09:00:00Z"), self.comment(kind, "2026-12-07T11:00:00Z")
-        self.assertFalse(notify.notified_this_round([], [], kind, reset))
-        self.assertTrue(notify.notified_this_round([], [before], kind, reset))
-        self.assertFalse(notify.notified_this_round([cleared], [before], kind, reset))
-        self.assertTrue(notify.notified_this_round([cleared], [before, after], kind, reset))
-        forged = self.comment(kind, "2026-12-07T11:00:00Z", user={"login": "someone"})
-        self.assertFalse(notify.notified_this_round([cleared], [forged], kind, reset))
-        self.assertFalse(notify.notified_this_round([cleared], [self.comment("ready", "2026-12-07T11:00:00Z")], kind, reset))
+        since = notify.latest([cleared], notify.label_removed("sdd:needs-input"))
+        posted = [self.comment("2026-12-07T09:00:00Z", round="sdd:clarify|1"),
+                  self.comment("2026-12-07T11:00:00Z", round="sdd:clarify|2", threads="T1,T2")]
+        prior = notify.earlier(posted, kind, since)
+        self.assertEqual(prior, [{"round": "sdd:clarify|2", "threads": "T1,T2"}])
+        self.assertFalse(notify.something_new(prior, True, "sdd:clarify|2", ["T1"]))
+        self.assertTrue(notify.something_new(prior, True, "sdd:clarify|3", []), "a new question round")
+        self.assertTrue(notify.something_new(prior, False, "", ["T1", "T3"]), "a newly escalated thread")
+        self.assertTrue(notify.something_new([], False, "", []))
+        # Markers from anyone else, and before the label was cleared, don't count.
+        forged = self.comment("2026-12-07T12:00:00Z", user={"login": "someone"}, round="sdd:clarify|3")
+        self.assertEqual(notify.earlier([forged, posted[0]], kind, since), [])
         # An intake round also starts when the ready label is added again.
-        intake = notify.label_removed("sdd:needs-info", "sdd:ready")
         again = {"event": "labeled", "label": {"name": "sdd:ready"}, "created_at": "2026-12-07T12:00:00Z"}
-        self.assertFalse(notify.notified_this_round([again], [after], "waiting:sdd:needs-info", intake))
+        self.assertEqual(notify.latest([again], notify.label_removed("sdd:needs-info", "sdd:ready")), again["created_at"])
 
     def test_reasons_say_how_to_answer(self):
         self.assertEqual(notify.waiting_reasons("sdd:implement", False, 0, False), [])
@@ -548,9 +568,9 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("(https://h/o/r/blob/HEAD/docs/process.md#6-analyze-loop-and-approval-human)", approval)
         self.assertIn("2 escalated review thread(s)", approval)
         self.assertIn("assessment", notify.waiting_reasons("assess:approval", True, 0, False)[0])
-        body = notify.waiting_body(["alice", "bob"], ["x"], "sdd:needs-input")
+        body = notify.waiting_body(["alice", "bob"], ["x"], "sdd:needs-input", "sdd:approval| |x", ["T1"])
         self.assertTrue(body.startswith("🔔 @alice @bob:"))
-        self.assertIn(notify.marker("waiting:sdd:needs-input"), body)
+        self.assertIn("<!-- sdd-notify:waiting:sdd:needs-input round=sdd:approval||x threads=T1 -->", body)
 
     def test_requester_falls_back_when_the_issue_is_unreadable(self):
         def gh(*args, **kwargs):
@@ -564,29 +584,43 @@ class NotifyTest(unittest.TestCase):
             self.assertEqual(notify.requester_of("o/r", ns("7")), "issue-author")
             self.assertEqual(notify.requester_of("o/r", ns("")), "pr-author")
 
-    def test_ready_requests_other_maintainers_and_mentions_for_copilot_work(self):
-        calls = []
+    def test_ready_requests_reviews_and_mentions_once_per_ready_round(self):
+        made = []
 
-        def run(*args, n="7", author="alice", copilot=True, team="alice bob", events=(), comments=()):
-            calls.clear()
-            argv = ["ready", "--number", n, "--author", author, "--requester", "carol"] + (["--copilot"] if copilot else [])
+        def run(team="alice bob", ref="copilot/x", draft=False, events=(), reviews=(), comments=()):
+            made.clear()
+            pr = {"draft": draft, "state": "open", "user": {"login": "alice"}, "head": {"ref": ref},
+                  "created_at": "2026-12-07T08:00:00Z"}
+            lists = {"/events": events, "/reviews": reviews, "/comments": comments}
+
+            def gh(*args, **kwargs):
+                made.append(args)
+                return json.dumps(pr if args[:2] == ("api", "repos/o/r/pulls/7") else {"user": {"login": "carol"}})
+
             with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": team}), \
-                    patch.object(notify, "gh", side_effect=lambda *a, **k: calls.append(a) or ""), \
-                    patch.object(notify, "gh_list", side_effect=lambda path: list(events if "/events" in path else comments)), \
+                    patch.object(notify, "gh", side_effect=gh), \
+                    patch.object(notify, "gh_list", side_effect=lambda path: list(next(
+                        v for k, v in lists.items() if k in path))), \
                     redirect_stdout(StringIO()):
-                notify.main(argv)
-            return calls
+                notify.main(["ready", "--number", "7", "--requester", "alice", "--issue", "3"])
+            return [c for c in made if c[:2] == ("pr", "edit")], [c for c in made if c[:3] == ("api", "--method", "POST")]
 
-        made = run()
-        self.assertIn(("pr", "edit", "7", "--repo", "o/r", "--add-reviewer", "bob"), made)
-        posted = [c for c in made if c[:3] == ("api", "--method", "POST")]
+        requested, posted = run()
+        self.assertEqual(requested, [("pr", "edit", "7", "--repo", "o/r", "--add-reviewer", "bob")])
         self.assertEqual(len(posted), 1)
-        # A sole maintainer who is also the author (Copilot works with their token) gets a mention.
-        made = run(team="alice")
-        self.assertFalse(any(c[:2] == ("pr", "edit") for c in made))
-        self.assertEqual(len([c for c in made if c[:3] == ("api", "--method", "POST")]), 1)
-        self.assertEqual(run(team="alice", copilot=False), [])
-        self.assertEqual(run(team="alice", comments=[self.comment("ready", "2026-12-07T11:00:00Z")]), [])
+        # Already asked since it became ready: no second request; already mentioned: no second comment.
+        asked = {"event": "review_requested", "requested_reviewer": {"login": "bob"}, "created_at": "2026-12-07T09:00:00Z"}
+        mentioned = self.comment("2026-12-07T09:00:00Z", kind="ready")
+        self.assertEqual(run(events=[asked], comments=[mentioned]), ([], []))
+        # Back to draft and ready again: a new round.
+        ready = {"event": "ready_for_review", "created_at": "2026-12-07T10:00:00Z"}
+        requested, posted = run(events=[asked, ready], comments=[mentioned])
+        self.assertEqual((len(requested), len(posted)), (1, 1))
+        # A sole maintainer who is also the author (Copilot works with their token) gets the mention.
+        self.assertEqual([len(x) for x in run(team="alice")], [0, 1])
+        # People's own pull requests and drafts get no comment.
+        self.assertEqual(run(team="alice", ref="feature"), ([], []))
+        self.assertEqual(run(draft=True), ([], []))
 
 
 if __name__ == "__main__":

@@ -3,22 +3,26 @@
 
 Commands:
   waiting --number N --label LABEL [--requester LOGIN] [--issue N] [--phase LABEL]
-          [--awaiting-human] [--escalated N] [--needs-info] [--round-label LABEL]
-      Post one comment that @mentions the requester and the maintainers, once
-      per waiting round. LABEL is the waiting label (`sdd:needs-input`,
-      `sdd:needs-info`, `assess:needs-info`); a round ends when LABEL is
-      removed (or when --round-label, the intake's ready label, is added
-      again), so the next round notifies again.
-  ready --number N --author LOGIN [--requester LOGIN] [--issue N] [--copilot]
-      Request reviews from the maintainers other than the pull request's
-      author. When Copilot did the work (`--copilot`), also mention the
-      requester and any maintainer who couldn't be requested (GitHub can't
-      request the author), once per ready round (reset by converting the pull
-      request to a draft).
+          [--awaiting-human --round KEY] [--threads ID,ID] [--needs-info]
+          [--round-label LABEL]
+      Post one comment that @mentions the requester and the maintainers when
+      something new waits on them: a new question round (KEY identifies it,
+      for example the phase and the ledger's round counters), a newly
+      escalated review thread, or an intake's request for more information.
+      LABEL is the waiting label (`sdd:needs-input`, `sdd:needs-info`,
+      `assess:needs-info`). Removing LABEL starts over, and so does adding
+      --round-label (the intake's ready label) again.
+  ready --number N [--requester LOGIN] [--issue N]
+      For a pull request that isn't a draft: request reviews from the
+      maintainers other than its author who haven't been asked or reviewed
+      since it became ready. For Copilot's pull requests (`copilot/*`
+      branches), also mention the requester and the maintainers it couldn't
+      request (GitHub can't request the author), once per ready round. Runs on
+      every SDD gates run, so a cancelled run never loses the notification.
 
 Maintainers come from the SDD_MAINTAINERS variable (logins separated by
 spaces or commas), or else from the people in .github/CODEOWNERS. Only
-comments by github-actions[bot] that carry the marker count as earlier
+comments by github-actions[bot] that carry a marker count as earlier
 notifications. Environment: GH_TOKEN, GITHUB_REPOSITORY, SDD_MAINTAINERS.
 """
 
@@ -38,6 +42,8 @@ NOTIFIER = "github-actions[bot]"
 NOT_PEOPLE = {"copilot", "copilot-swe-agent", "github-actions", "ghost"}
 MAX_MENTIONS = 10
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+MARKER_RE = re.compile(r"<!-- sdd-notify:(?P<kind>\S+)(?P<attrs>(?: [a-z]+=\S*)*) -->")
+SAFE_VALUE_RE = re.compile(r"[^A-Za-z0-9:._|,=-]")
 
 PROCESS = "docs/process.md"
 ANSWERS = {
@@ -55,6 +61,8 @@ ANSWERS = {
 ASSESS_ANSWER = ("the assessment's questions or verdict", "@copilot Q1: B, Q2: accept",
                  "docs/assessment.md#4-answer-questions-human-loop")
 
+
+# --- People -------------------------------------------------------------------
 
 def parse_logins(text: str) -> list[str]:
     """Logins from a list separated by spaces or commas; `@` is optional, teams are skipped."""
@@ -97,21 +105,30 @@ def maintainers(variable: str, codeowners: str) -> list[str]:
     return unique_people(parse_logins(variable) or codeowners_people(codeowners))
 
 
-def marker(kind: str) -> str:
-    return f"<!-- sdd-notify:{kind} -->"
+# --- Markers and rounds -----------------------------------------------------
+
+def marker(kind: str, **attrs: str) -> str:
+    extra = "".join(f" {key}={SAFE_VALUE_RE.sub('', value)}" for key, value in attrs.items() if value)
+    return f"<!-- sdd-notify:{kind}{extra} -->"
 
 
-def notified_this_round(events: list[dict], comments: list[dict], kind: str,
-                        reset: Callable[[dict], bool]) -> bool:
-    """Whether a notification for `kind` was posted after the latest reset event."""
-    resets = [e.get("created_at") or "" for e in events if reset(e)]
-    since = max(resets, default="")
-    tag = marker(kind)
-    return any((c.get("user") or {}).get("login") == NOTIFIER and tag in (c.get("body") or "")
-               and (c.get("created_at") or "") > since for c in comments)
+def earlier(comments: list[dict], kind: str, since: str) -> list[dict]:
+    """The attributes of every `kind` marker that github-actions[bot] posted after `since`."""
+    found = []
+    for c in comments:
+        if (c.get("user") or {}).get("login") != NOTIFIER or (c.get("created_at") or "") <= since:
+            continue
+        for m in MARKER_RE.finditer(c.get("body") or ""):
+            if m.group("kind") == kind:
+                found.append(dict(pair.split("=", 1) for pair in m.group("attrs").split()))
+    return found
 
 
-def label_removed(label: str, round_label: str = ""):
+def latest(events: list[dict], match: Callable[[dict], bool]) -> str:
+    return max((e.get("created_at") or "" for e in events if match(e)), default="")
+
+
+def label_removed(label: str, round_label: str = "") -> Callable[[dict], bool]:
     """A waiting round ends when `label` is removed, or when `round_label` (the
     intake's ready label) is added again, which starts a new intake round."""
     def reset(e: dict) -> bool:
@@ -121,9 +138,31 @@ def label_removed(label: str, round_label: str = ""):
     return reset
 
 
-def converted_to_draft(e: dict) -> bool:
-    return e.get("event") == "convert_to_draft"
+def something_new(prior: list[dict], awaiting_human: bool, round_key: str, threads: list[str]) -> bool:
+    """Whether anything waits that the earlier notifications of this round didn't announce."""
+    if not prior:
+        return True
+    if awaiting_human and round_key not in {p.get("round", "") for p in prior}:
+        return True
+    announced = {t for p in prior for t in p.get("threads", "").split(",") if t}
+    return bool(set(threads) - announced)
 
+
+def ready_since(pr: dict, events: list[dict]) -> str:
+    """When the pull request last became ready: its latest ready_for_review, or its creation."""
+    return latest(events, lambda e: e.get("event") == "ready_for_review") or pr.get("created_at") or ""
+
+
+def handled_reviewers(events: list[dict], reviews: list[dict], since: str) -> set[str]:
+    """People who were asked for a review, or reviewed, since `since`."""
+    asked = {((e.get("requested_reviewer") or {}).get("login") or "").lower() for e in events
+             if e.get("event") == "review_requested" and (e.get("created_at") or "") >= since}
+    reviewed = {((r.get("user") or {}).get("login") or "").lower() for r in reviews
+                if (r.get("submitted_at") or "") >= since}
+    return (asked | reviewed) - {""}
+
+
+# --- Messages ------------------------------------------------------------------
 
 def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info: bool,
                     docs: str = "") -> list[str]:
@@ -153,10 +192,11 @@ def mention_line(people: list[str]) -> str:
     return " ".join(f"@{p}" for p in people[:MAX_MENTIONS])
 
 
-def waiting_body(people: list[str], reasons: list[str], label: str) -> str:
+def waiting_body(people: list[str], reasons: list[str], label: str, round_key: str = "",
+                 threads: list[str] = ()) -> str:
     lines = [f"🔔 {mention_line(people)}: this is waiting on you."]
     lines += [f"- {r}." for r in reasons]
-    lines += ["", marker(f"waiting:{label}")]
+    lines += ["", marker(f"waiting:{label}", round=round_key, threads=",".join(threads))]
     return "\n".join(lines)
 
 
@@ -173,19 +213,13 @@ def gh(*args: str, input_text: str | None = None) -> str:
                           encoding="utf-8", input=input_text).stdout
 
 
+def gh_json(path: str) -> dict:
+    return json.loads(gh("api", path))
+
+
 def gh_list(path: str) -> list[dict]:
     out = gh("api", "--paginate", "--slurp", path)
     return [item for page in json.loads(out or "[]") for item in page]
-
-
-def issue_author(repo: str, number: str) -> str:
-    return json.loads(gh("api", f"repos/{repo}/issues/{number}")).get("user", {}).get("login", "")
-
-
-def already(repo: str, number: str, kind: str, reset) -> bool:
-    events = gh_list(f"repos/{repo}/issues/{number}/events?per_page=100")
-    comments = gh_list(f"repos/{repo}/issues/{number}/comments?per_page=100")
-    return notified_this_round(events, comments, kind, reset)
 
 
 def post(repo: str, number: str, body: str) -> None:
@@ -201,52 +235,66 @@ def requester_of(repo: str, args: argparse.Namespace) -> str:
     """The issue's author when --issue is given and readable, else --requester."""
     if args.issue:
         try:
-            return issue_author(repo, args.issue) or args.requester
+            return gh_json(f"repos/{repo}/issues/{args.issue}").get("user", {}).get("login", "") or args.requester
         except subprocess.CalledProcessError:
             print(f"::warning::Couldn't read issue #{args.issue}; using --requester instead.")
     return args.requester
 
 
+# --- Commands -----------------------------------------------------------------
+
 def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
-    reasons = waiting_reasons(args.phase or "", args.awaiting_human, args.escalated, args.needs_info,
+    threads = [t for t in (args.threads or "").split(",") if t]
+    escalated = len(threads) or args.escalated
+    reasons = waiting_reasons(args.phase or "", args.awaiting_human, escalated, args.needs_info,
                               docs_base(repo))
     if not reasons:
         print("Nothing is waiting on a person.")
         return 0
-    kind = f"waiting:{args.label}"
-    if already(repo, args.number, kind, label_removed(args.label, args.round_label)):
+    events = gh_list(f"repos/{repo}/issues/{args.number}/events?per_page=100")
+    comments = gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100")
+    since = latest(events, label_removed(args.label, args.round_label))
+    if not something_new(earlier(comments, f"waiting:{args.label}", since), args.awaiting_human,
+                         args.round, threads):
         print(f"Already notified for this `{args.label}` round.")
         return 0
     people = unique_people([requester_of(repo, args), *load_maintainers()])
     if not people:
         print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
         return 0
-    post(repo, args.number, waiting_body(people, reasons, args.label))
+    post(repo, args.number, waiting_body(people, reasons, args.label, args.round, threads))
     print(f"Notified {', '.join(people)}.")
     return 0
 
 
 def cmd_ready(repo: str, args: argparse.Namespace) -> int:
+    pr = gh_json(f"repos/{repo}/pulls/{args.number}")
+    if pr.get("draft") or pr.get("state") != "open":
+        print("The pull request isn't open and ready.")
+        return 0
+    author = (pr.get("user") or {}).get("login", "")
+    events = gh_list(f"repos/{repo}/issues/{args.number}/events?per_page=100")
+    since = ready_since(pr, events)
     team = load_maintainers()
-    reviewers = [m for m in team if m.lower() != args.author.lower()]
+    handled = handled_reviewers(events, gh_list(f"repos/{repo}/pulls/{args.number}/reviews?per_page=100"), since)
+    reviewers = [m for m in team if m.lower() != author.lower() and m.lower() not in handled]
     if reviewers:
         try:
             gh("pr", "edit", args.number, "--repo", repo, "--add-reviewer", ",".join(reviewers))
             print(f"Requested reviews from {', '.join(reviewers)}.")
+            handled |= {r.lower() for r in reviewers}
         except subprocess.CalledProcessError as err:
             print(f"::warning::Couldn't request reviews from {', '.join(reviewers)}: {err.stderr.strip()}")
-            reviewers = []
-    if not args.copilot:
+    if not ((pr.get("head") or {}).get("ref") or "").startswith("copilot/"):
         return 0
-    people = [p for p in unique_people([requester_of(repo, args), *team])
-              if p.lower() not in {r.lower() for r in reviewers}]
-    if not people:
-        return 0
-    if already(repo, args.number, "ready", converted_to_draft):
+    if earlier(gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100"), "ready", since):
         print("Already notified for this ready round.")
         return 0
-    post(repo, args.number, ready_body(people))
-    print(f"Notified {', '.join(people)}.")
+    args.requester = args.requester or author
+    people = [p for p in unique_people([requester_of(repo, args), *team]) if p.lower() not in handled]
+    if people:
+        post(repo, args.number, ready_body(people))
+        print(f"Notified {', '.join(people)}.")
     return 0
 
 
@@ -260,16 +308,16 @@ def main(argv: list[str] | None = None) -> int:
     waiting.add_argument("--issue", default="")
     waiting.add_argument("--phase", default="")
     waiting.add_argument("--awaiting-human", action="store_true")
+    waiting.add_argument("--round", default="", help="identifies the question round that's waiting")
+    waiting.add_argument("--threads", default="", help="IDs of the escalated review threads, comma-separated")
     waiting.add_argument("--escalated", type=int, default=0)
     waiting.add_argument("--needs-info", action="store_true")
     waiting.add_argument("--round-label", default="",
                          help="adding this label (the intake's ready label) also starts a new round")
     ready = sub.add_parser("ready")
     ready.add_argument("--number", required=True)
-    ready.add_argument("--author", required=True)
     ready.add_argument("--requester", default="")
     ready.add_argument("--issue", default="")
-    ready.add_argument("--copilot", action="store_true")
     args = parser.parse_args(argv)
     repo = os.environ["GITHUB_REPOSITORY"]
     return cmd_waiting(repo, args) if args.command == "waiting" else cmd_ready(repo, args)

@@ -115,6 +115,22 @@ def run_gates(*args: str) -> tuple[int, str]:
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
+def waiting_round(ledger_dir: Path, label: str) -> str:
+    """Identifies the question round a ledger waits on, so each new round notifies once:
+    the phase, the ledger's round counters, and questions.md's gate and round."""
+    parts = [label]
+    for key in ("clarify_rounds", "analyze_passes", "approval", "verdict"):
+        code, value = run_gates("get", "--feature-dir", str(ledger_dir), key)
+        parts.append(value.strip() if code == 0 else "")
+    questions = ledger_dir / "questions.md"
+    front = re.match(r"\A---\r?\n(.*?)\r?\n---", questions.read_text(encoding="utf-8"), re.DOTALL) \
+        if questions.exists() else None
+    for key in ("gate", "round"):
+        found = re.search(rf"^{key}:\s*(\S+)", front.group(1), re.MULTILINE) if front else None
+        parts.append(found.group(1) if found else "")
+    return "|".join(parts)
+
+
 def review_problems(draft: bool, unresolved: int, escalated: int, triage_running: bool) -> list[str]:
     if draft:
         return []
@@ -142,8 +158,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
              unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
              references: Optional[set[int]] = None) -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
-              "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "issue": "",
-              "status_md": ""}
+              "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
+              "issue": "", "status_md": ""}
     behavioral = [p for p in paths if is_behavioral(p)]
     dirs = feature_dirs(paths)
     assessments = assessment_dirs(paths)
@@ -207,6 +223,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
                               phase_labels=phase.get("phase_labels", []),
                               awaiting_human=result["awaiting_human"] or phase["needs_input"],
                               needs_input=result["needs_input"] or phase["needs_input"])
+                if phase["needs_input"]:
+                    result["waiting_round"] = waiting_round(Path(d), phase["label"])
             code, issue = run_gates("get", "--feature-dir", d, "issue")
             if code == 0 and issue.strip().isdigit():
                 result["issue"] = issue.strip()
@@ -257,6 +275,7 @@ def main() -> int:
             fh.write(f"phase_labels={' '.join(result['phase_labels'])}\n")
             fh.write(f"needs_input={'true' if result['needs_input'] else 'false'}\n")
             fh.write(f"awaiting_human={'true' if result['awaiting_human'] else 'false'}\n")
+            fh.write(f"waiting_round={result['waiting_round']}\n")
             fh.write(f"issue={result['issue']}\n")
     return 0 if result["ok"] else 1
 

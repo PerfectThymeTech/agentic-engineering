@@ -330,7 +330,7 @@ GitHub Mobile like any mention.
 | Clarify or analyze questions, the approval question, assessment questions, or the verdict (the ledger says `awaiting: human`) | The pull request | `SDD gates` |
 | Escalated review threads | The pull request | `SDD gates` (the triage dispatches it after each round) |
 | Missing information in a new issue (`sdd:needs-info`, `assess:needs-info`) | The issue | The intake's `notify` job |
-| A pull request marked ready for review | The pull request | `SDD gates`: requests reviews from the maintainers other than the author. For Copilot's pull requests (`copilot/*` branches) it also mentions the requester and any maintainer it couldn't request (GitHub can't request the author, and Copilot's pull requests are authored by the person whose token assigned it). |
+| A pull request that's ready for review | The pull request | `SDD gates`: requests reviews from the maintainers other than the author. For Copilot's pull requests (`copilot/*` branches) it also mentions the requester and any maintainer it couldn't request (GitHub can't request the author, and Copilot's pull requests are authored by the person whose token assigned it). |
 
 - **The requester** is the author of the issue the pull request implements
   (from its ledger), or else the pull request's author.
@@ -338,11 +338,17 @@ GitHub Mobile like any mention.
   (logins separated by spaces or commas), or else from the people in
   `.github/CODEOWNERS`. Teams are skipped. Set it with
   `gh variable set SDD_MAINTAINERS --body "alice bob"`.
-- **Once per round.** A notification carries a hidden marker. The next one
-  comes only after the waiting label (`sdd:needs-input` or `*:needs-info`)
-  was removed, or after the intake's ready label was added again; the ready
-  notification resets when the pull request goes back to draft. Only markers
-  from `github-actions[bot]` count, so nobody else can suppress one.
+- **Once per round.** A notification carries a hidden marker that records
+  what it announced: the question round (the phase, the ledger's round
+  counters, and `questions.md`'s round) and the escalated threads. The next
+  mention comes only when something new waits: another question round, a
+  newly escalated thread, or, after the waiting label (`sdd:needs-input` or
+  `*:needs-info`) was removed or the intake's ready label added again, anything
+  at all. The ready step reads the pull request's live state on every run, so
+  a run that a later event cancels loses nothing: it asks only maintainers who
+  weren't asked and didn't review since the pull request last became ready,
+  and mentions once per ready round. Only markers from `github-actions[bot]`
+  count, so nobody else can suppress one.
 - **Bot mentions notify.** Verified on 2026-12-07 with a probe pull request: the
   `github-actions[bot]` comment produced an unread notification with reason
   `mention` for the mentioned maintainer, also on a pull request they
