@@ -549,30 +549,39 @@ jobs:
           # or were cancelled (for example, before this round resolved the last
           # thread), one at a time, and dispatch only when none needed it.
           if [ -z "${approved_gates}" ]; then
-            stale="$(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&per_page=100" \
-              --jq '[.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or .event == "pull_request_review") and .status == "completed" and (.conclusion == "failure" or .conclusion == "cancelled"))] | sort_by(.created_at) | .[].id')"
+            # One bounded loop that re-reads the head's runs each pass: wait
+            # while a run from the pull request's events is queued or running
+            # (a rerun would cancel it), otherwise rerun the oldest failed or
+            # cancelled one not tried yet. Each run is rerun at most once, so
+            # a run that fails for a real reason (an open escalation) stays failed.
+            gates='.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or .event == "pull_request_review"))'
             reran=""
-            for id in ${stale}; do
+            tried=" "
+            deadline=$((SECONDS + 360))
+            while (( SECONDS < deadline )); do
+              if ! runs="$(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&per_page=100")"; then
+                echo "::warning::Couldn't list the SDD gates runs. Rerun failed ones from the pull request."
+                break
+              fi
+              if [ "$(jq "[${gates} | select(.status != \"completed\")] | length" <<<"${runs}")" != "0" ]; then
+                sleep 10
+                continue
+              fi
+              id="$(jq -r --arg tried "${tried}" "[${gates} | select(.conclusion == \"failure\" or .conclusion == \"cancelled\")
+                | select((\" \" + (.id | tostring) + \" \") as \$i | \$tried | contains(\$i) | not)] | sort_by(.created_at) | .[0].id // empty" <<<"${runs}")"
+              [ -n "${id}" ] || break
+              tried="${tried}${id} "
               if gh run rerun "${id}" --repo "${repo}" >/dev/null 2>&1; then
                 echo "Reran SDD gates run ${id} for the merge box."
                 reran=1
-                done_run=""
-                for _ in $(seq 1 18); do
-                  sleep 10
-                  if [ "$(gh run view "${id}" --repo "${repo}" --json status --jq .status)" = "completed" ]; then
-                    done_run=1
-                    break
-                  fi
-                done
-                # Another rerun would cancel this one (same cancel-in-progress group).
-                if [ -z "${done_run}" ]; then
-                  echo "::warning::SDD gates run ${id} is still running; the remaining failed runs weren't rerun. Rerun them from the pull request if the merge box stays blocked."
-                  break
-                fi
+                sleep 10
               else
                 echo "::warning::Couldn't rerun SDD gates run ${id}. Rerun it from the pull request."
               fi
             done
+            if (( SECONDS >= deadline )); then
+              echo "::warning::SDD gates runs were still active after 6 minutes. Rerun failed ones from the pull request if the merge box stays blocked."
+            fi
             if [ -z "${reran}" ]; then
               gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
                 || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."

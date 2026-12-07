@@ -273,7 +273,8 @@ refuses, it comments, and you select **Approve workflows to run** in the
 merge box. When the round pushed nothing (it only replied and resolved
 threads), the last job reruns the pull request's own `SDD gates` runs on the
 head that failed or were cancelled, because the merge box ignores dispatched
-runs. Without that, a pull request whose last thread a round resolved would
+runs. It first waits for any of those runs that are still active, and
+reruns each one at most once. Without that, a pull request whose last thread a round resolved would
 stay blocked. When no person can be named for the round (gh-aw needs a
 person with write access to act for), the workflow can't start the next
 review for you; it comments and asks you to add `sdd:re-review`. Rounds that
