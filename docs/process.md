@@ -120,8 +120,9 @@ round, and ends only when a scan finds nothing left to ask.
   question at a time. Reply in chat.
 - **Cloud agent** (issue assignment, `@copilot`, or an intake workflow): cloud
   sessions can't pause for input. The agent writes the round's questions to
-  `specs/<feature>/questions.md`, lists them in the pull request's status
-  block, sets `awaiting: human`, and stops. The PR and issue get the
+  `specs/<feature>/questions.md`, lists each question and any recommended
+  answer in the pull request's status block, sets `awaiting: human`, and
+  stops. The PR and issue get the
   `sdd:needs-input` label. Answer with **one** pull request comment:
 
   ```text
@@ -180,8 +181,11 @@ until the result is `Converged`. After five passes without converging, the
 agent stops and asks you how to proceed.
 
 When every gate passes, `/speckit-agentic-pr` refreshes the status block.
-Locally, it marks the pull request ready for review. In a cloud session, it
-tells you to select **Ready for review**, which is one tap in GitHub Mobile.
+(`SDD gates` also refreshes the block from the ledger when the checked-out
+commit still matches the PR head, and links to artifacts at that commit.)
+Locally, it marks the pull request ready for review. In a cloud session,
+`SDD gates` mentions you to select **Ready for review** only if the evaluated
+commit is still the draft's current head. That's one tap in GitHub Mobile.
 
 ## 8. Review by separate agents, then automated triage
 
@@ -401,8 +405,17 @@ Many people and agents can build features at the same time because:
 - Each requester answers their own feature's questions on that feature's pull
   request, so people don't block each other.
 
-When two pull requests conflict in shared code, merge the first and ask the
-agent on the second: `@copilot rebase on main and resolve conflicts`.
+When two pull requests conflict in shared code, merge the first. The second
+then conflicts with `main`, and GitHub runs no pull request checks on it (CI,
+SDD gates) until that's resolved:
+
+- The `sdd-developer` agent merges the latest `main` into its branch when it
+  resumes and before it ends a session, so answering its next question also
+  clears the conflict.
+- **SDD conflicts** mentions the requester and the maintainers once per head
+  commit ([notifications](setup.md#notifications)). For Copilot's pull
+  request, comment `@copilot merge main into this branch and resolve the
+  conflicts`; for your own, merge `main` or select **Resolve conflicts**.
 
 ## Public repositories
 
@@ -449,6 +462,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`). For threads that triage hasn't handled, add `sdd:re-triage`. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |
+| The merge box stays blocked by a cancelled `SDD gates` check, though a later one passed | A newer event (a review, label, or edit) cancelled that run, and GitHub can keep counting the cancelled check. Open it from the merge box and select **Re-run jobs**. Rerun one at a time: two reruns cancel each other. |
 | An agentic workflow failed with `Repository secret(s) not set up` | The secret is missing or still holds its placeholder. Store a real token in it, as a repository secret or an organization secret shared with the repository; on GitHub Free, private repositories can't read organization secrets ([setup](setup.md#secrets-for-the-agentic-workflows)). Then add the label again or rerun the workflow. |
 | An agentic workflow was skipped | `AGENTIC_WORKFLOWS` isn't `on` ([turn them on](setup.md#turn-on-the-agentic-workflows)), the person who added the label lacks write access, or, for an intake, the issue's author or a commenter isn't a collaborator (the issue has an `sdd-author-gate` comment). |
 | Triage disagrees with you | Reply in the thread with your decision (`triage: ...`). A person's decision is final, and triage never rejects a person's comment on its own. |
