@@ -8,16 +8,23 @@ you contribute depends on whether you're a maintainer.
 
 ## Ideas, feature requests, and bugs
 
-- **Open an issue** with one of the forms (*Feature request (SDD)*,
-  *Idea assessment*, or *Bug report*), or start a **Discussion** if they're turned on.
-  Describe the problem and why it matters; you don't need to propose a
-  solution.
-- **Agents act only on maintainers' requests.** The intake workflows start an
-  agent only when someone with write access adds `sdd:ready` or
-  `assess:ready`, and only on issues that a maintainer wrote and where every
-  comment comes from a maintainer. When a maintainer wants to pursue your
-  request, they re-file it in their own words and link your issue. Your issue
-  stays open for discussion; the agents work on the re-filed one.
+- **Share ideas and questions in Discussions.** Use the
+  [Ideas](https://github.com/PerfectThymeTech/agentic-engineering/discussions/categories/ideas)
+  category for proposals and
+  [Q&A](https://github.com/PerfectThymeTech/agentic-engineering/discussions/categories/q-a)
+  for questions. Describe the problem and why it matters; you don't need to
+  propose a solution. **Agents never read or act on Discussions.**
+- **Maintainers re-file accepted ideas as issues.** When a maintainer wants to
+  pursue an idea, they open an issue with one of the forms (*Feature request
+  (SDD)*, *Idea assessment*, or *Bug report*) in their own words and link your
+  discussion. The agents work on that issue; you can follow along and comment
+  in the discussion.
+- **Issues work too, but agents act only on maintainers' requests.** You can
+  open an issue with one of the forms. The intake workflows start an agent
+  only when someone with write access adds `sdd:ready` or `assess:ready`, and
+  only on issues that a maintainer wrote and where every comment comes from a
+  maintainer. When a maintainer wants to pursue your issue, they re-file it in
+  their own words and link it.
 - Accepted issues are locked to collaborators while agents work on them.
   Comment on the original issue or discussion instead.
 
@@ -38,6 +45,8 @@ you contribute depends on whether you're a maintainer.
   label.
 - Use [Conventional Commits](https://www.conventionalcommits.org/) and end the
   message with `Refs #<issue>` when there is one.
+- Harness changes add a line under **Unreleased** in
+  [CHANGELOG.md](CHANGELOG.md) ([versioning policy](docs/versioning.md)).
 - Pin every GitHub Action to a full commit SHA with a `# vX.Y.Z` comment
   (`.github/instructions/workflows.instructions.md`). CI rejects tags and
   branches.

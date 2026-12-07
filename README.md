@@ -73,6 +73,7 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
 | [Idea assessment](docs/assessment.md) | The optional step before a feature: assessing an idea to a human-accepted `go` or `kill` through issues and pull requests |
 | [Devices](docs/devices.md) | Tracking and continuing work from the web, GitHub Mobile, the Copilot app, IDEs, and the CLI |
 | [Setup](docs/setup.md) | What is configured, manual steps, moving to a public organization repository, reusing the template, upgrading Spec Kit, changing the harness |
+| [Versioning](docs/versioning.md) | What the template's version numbers mean and how to upgrade a repository created from it ([changelog](CHANGELOG.md)) |
 | [Research](docs/research.md) | Platform research, best-practice opinions, design decisions, suggested tools |
 | [Diagrams](docs/diagrams/) | [Overview](docs/diagrams/overview.md) · [Human loops](docs/diagrams/human-loops.md) · [Review and merge](docs/diagrams/review-and-merge.md) · [Parallel work](docs/diagrams/parallel-work.md) · [Any device](docs/diagrams/any-device.md) |
 | [Constitution](.specify/memory/constitution.md) | Non-negotiable project principles that every plan and review checks |
@@ -87,7 +88,9 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
   skills/speckit-*/      Spec Kit skills (generated; don't edit)
   hooks/speckit.json     Session-start context hook (generated)
   instructions/          Path-specific Copilot instructions
-  ISSUE_TEMPLATE/        Feature request (SDD), idea assessment, and bug forms
+  ISSUE_TEMPLATE/        Feature request (SDD), idea assessment, and bug forms;
+                         the chooser links to Discussions
+  DISCUSSION_TEMPLATE/   The Ideas discussion form
   workflows/             SDD gates, CI, Copilot setup steps, Spec Kit sync,
                          assessment outcome, triage sweep; agentic workflows
                          (*.md, compiled to *.lock.yml): intakes, reviews,
@@ -108,6 +111,7 @@ tooling/
 docs/                    Process documentation and diagrams
 REVIEW.md                Review guidelines for people and agents
 CONTRIBUTING.md          How outsiders contribute; agents act on maintainers' requests only
+CHANGELOG.md             Template releases (Keep a Changelog, SemVer)
 SECURITY.md              Private vulnerability reporting
 LICENSE                  MIT
 ```
@@ -126,7 +130,17 @@ LICENSE                  MIT
 
 ## Contributing, security, and license
 
-Outside contributions start as issues or discussions; agents act only on
-requests that maintainers write or re-file
-([CONTRIBUTING.md](CONTRIBUTING.md)). Report vulnerabilities privately
-([SECURITY.md](SECURITY.md)). Licensed under the [MIT License](LICENSE).
+Outside ideas and questions go to
+[Discussions](https://github.com/PerfectThymeTech/agentic-engineering/discussions)
+(*Ideas* and *Q&A*). Agents never act on Discussions: maintainers re-file the
+ideas they accept as issues, and agents act only on requests that maintainers
+write or re-file ([CONTRIBUTING.md](CONTRIBUTING.md)). Report vulnerabilities
+privately ([SECURITY.md](SECURITY.md)). Licensed under the
+[MIT License](LICENSE).
+
+## Versions
+
+The template follows [Semantic Versioning](https://semver.org/). Releases are
+listed in [CHANGELOG.md](CHANGELOG.md); [docs/versioning.md](docs/versioning.md)
+explains what each version number means and how to upgrade a repository you
+created from the template.

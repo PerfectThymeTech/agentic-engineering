@@ -3,10 +3,11 @@
 #
 # Usage: tooling/repo/setup-repo.sh [owner/repo]
 #
-# Applies: labels, merge settings, Actions workflow permissions, approval for
-# outside collaborators' workflow runs, Copilot code review settings, the
-# default-branch ruleset, secret scanning with push protection, CodeQL default
-# setup, and private vulnerability reporting. Some of these need a public
+# Applies: labels, merge settings, Discussions (Ideas and Q&A), Actions
+# workflow permissions, approval for outside collaborators' workflow runs,
+# Copilot code review settings, the default-branch ruleset, secret scanning
+# with push protection, CodeQL default setup, and private vulnerability
+# reporting. Some of these need a public
 # repository (or a paid plan); when GitHub refuses one, the script says why and
 # lists the matching web UI step at the end instead of failing.
 # Requires: gh (authenticated as a repository admin).
@@ -51,6 +52,30 @@ gh repo edit "$repo" \
     --delete-branch-on-merge --allow-update-branch --enable-auto-merge >/dev/null
 gh api -X PATCH "repos/$repo" \
     -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY >/dev/null
+
+echo "== Discussions: Ideas and Q&A for outside ideas and questions (agents never read them)"
+if gh repo edit "$repo" --enable-discussions >/dev/null 2>&1; then
+    # GitHub creates its default categories, including Ideas and Q&A, when
+    # Discussions are turned on. The API can't create categories.
+    # $owner and $name are GraphQL variables, not shell.
+    # shellcheck disable=SC2016
+    categories="$(gh api graphql -F owner="${repo%/*}" -F name="${repo#*/}" -f query='
+        query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+          discussionCategories(first: 50) { nodes { slug } } } }' \
+        --jq '.data.repository.discussionCategories.nodes[].slug' 2>/dev/null || true)"
+    for category in "ideas|Ideas|Open-ended discussion" "q-a|Q&A|Question / Answer"; do
+        IFS='|' read -r slug title format <<<"$category"
+        if grep -qx "$slug" <<<"$categories"; then
+            echo "  $title"
+        else
+            warn "no '$title' discussion category"
+            manual+=("Discussions > Categories: add the '$title' category (format: $format). CONTRIBUTING.md and the issue chooser point outside contributors to it.")
+        fi
+    done
+else
+    warn "could not turn on Discussions"
+    manual+=("Settings > General > Features: turn on Discussions. GitHub adds the Ideas and Q&A categories that CONTRIBUTING.md and the issue chooser point to.")
+fi
 
 echo "== Actions: read-only default token; allow workflows to open pull requests"
 gh api -X PUT "repos/$repo/actions/permissions/workflow" \
