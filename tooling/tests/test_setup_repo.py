@@ -1,0 +1,53 @@
+import subprocess
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / "repo/setup-repo.sh"
+
+# Run setup with a local function in place of the GitHub CLI. Never contact GitHub.
+MOCK_SETUP = r'''
+gh() {
+    case "$*" in
+        'label create '*|'repo edit '*) ;;
+        'api graphql '*) printf '%s\n' ideas q-a ;;
+        'api repos/example/project --jq '*) echo 'enabled enabled' ;;
+        'api repos/example/project/rulesets?includes_parents=false&per_page=100')
+            python3 -c 'import json; print(json.dumps(
+                [{"name": f"unrelated {n}", "id": n} for n in range(1, 31)]
+                + [{"name": "main: SDD protection", "id": 31},
+                   {"name": "tags: admins only", "id": 32}]))'
+            ;;
+        'api -X PUT repos/example/project/rulesets/31 --input '*'/main.json'|\
+        'api -X PUT repos/example/project/rulesets/32 --input '*'/tags.json') ;;
+        'api -X PATCH repos/example/project '*)
+            if [[ "$*" == *' --input -' ]]; then cat >/dev/null; fi
+            ;;
+        'api -X PATCH repos/example/project/copilot/code-review/settings '*|\
+        'api -X PATCH repos/example/project/code-scanning/default-setup '*|\
+        'api -X PUT repos/example/project/actions/permissions '*|\
+        'api -X PUT repos/example/project/actions/permissions/workflow '*|\
+        'api -X PUT repos/example/project/actions/permissions/fork-pr-contributor-approval '*|\
+        'api -X PUT repos/example/project/private-vulnerability-reporting'|\
+        'api -X PUT repos/example/project/immutable-releases') ;;
+        *) printf 'Unexpected gh call: %s\n' "$*" >&2; return 1 ;;
+    esac
+}
+source "$0"
+'''
+
+
+class SetupRepoTest(unittest.TestCase):
+    def run_setup(self):
+        result = subprocess.run(
+            ["bash", "-c", MOCK_SETUP, str(SCRIPT), "example/project"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        return result.stdout
+
+    def test_updates_repository_rulesets_beyond_the_default_page(self):
+        output = self.run_setup()
+        self.assertIn("updated 'main: SDD protection' (31)", output)
+        self.assertIn("updated 'tags: admins only' (32)", output)

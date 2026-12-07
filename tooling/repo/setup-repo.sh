@@ -135,7 +135,8 @@ apply_ruleset() {
         manual+=("Ruleset: GitHub refused '$ruleset_name', so it was left as it was. Run this script again, or import ${ruleset_file#"$here"/} under Settings > Rules > Rulesets.")
     fi
 }
-if existing_rulesets="$(gh api "repos/$repo/rulesets" 2>/dev/null)"; then
+# Only repository-owned rulesets are editable; 100 covers the repository limit of 75.
+if existing_rulesets="$(gh api "repos/$repo/rulesets?includes_parents=false&per_page=100" 2>/dev/null)"; then
     apply_ruleset "$here/rulesets/main.json"
     # Only repository admins create, move, or delete tags (and so releases).
     apply_ruleset "$here/rulesets/tags.json"
