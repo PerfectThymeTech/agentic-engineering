@@ -212,7 +212,10 @@ inline; check them for changes before you rely on details.
   spec review after the repository became public: it couldn't read Copilot's
   review or the changed files and reported itself incomplete. The workflows
   now trust those bots explicitly (`trusted-users`) and read diffs with git
-  from their checkout.
+  from their checkout. Inline review comments come back without an author
+  (`#unknown`), so trusting the bots doesn't reveal them; the triage reads
+  its threads from a file a pre-agent step writes with the GraphQL API
+  (observed on 2026-12-07, pull request #29).
 - **The pinned actionlint (v1.7.12) doesn't know some Actions syntax that
   gh-aw emits** (`queue:` in concurrency, `cache-mode`, `job.workflow_sha`).
   CI lints hand-written workflows with actionlint and validates the compiled
