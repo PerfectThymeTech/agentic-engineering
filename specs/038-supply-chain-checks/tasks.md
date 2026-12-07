@@ -15,7 +15,8 @@
 ## Phase 3: User Story 3 - PowerShell lint
 
 - [x] T005 [US3] Add the PSScriptAnalyzer step to the `harness` job in `.github/workflows/ci.yml` (errors fail, warnings reported, rule name and location printed) (FR-005, FR-010)
-- [x] T006 [US3] Run the analyzer locally and fix any error findings in `tooling/` scripts so current scripts pass (FR-005)
+- [x] T006 [US3] Verify that the pinned analyzer passes on the current `tooling/` scripts and fix any error findings (FR-005)
+  - Evidence: [Harness checks on `96c0175`](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47892094509/job/146884782238) passed the analyzer step on the current scripts. That run also exercised the separate error, warning, and clean fixtures in `tooling/tests/test_supply_chain.py`. This is hosted CI evidence, not a local analyzer result.
 
 ## Phase 4: Docs and verification
 
