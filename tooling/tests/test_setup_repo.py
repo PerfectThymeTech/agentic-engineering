@@ -51,3 +51,9 @@ class SetupRepoTest(unittest.TestCase):
         output = self.run_setup()
         self.assertIn("updated 'main: SDD protection' (31)", output)
         self.assertIn("updated 'tags: admins only' (32)", output)
+
+    def test_manual_summary_includes_public_repository_code_review_limits(self):
+        output = self.run_setup()
+        manual = output.split("== Manual steps (not performed by this script)\n", 1)[1]
+        self.assertIn("For public repositories: Settings > Moderation options > Code review limits", manual)
+        self.assertIn("Limit to users explicitly granted read or higher access", manual)
