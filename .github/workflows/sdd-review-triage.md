@@ -556,6 +556,7 @@ jobs:
             # a run that fails for a real reason (an open escalation) stays failed.
             gates='.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or .event == "pull_request_review"))'
             reran=""
+            idle=""
             tried=" "
             deadline=$((SECONDS + 360))
             while (( SECONDS < deadline )); do
@@ -569,7 +570,10 @@ jobs:
               fi
               id="$(jq -r --arg tried "${tried}" "[${gates} | select(.conclusion == \"failure\" or .conclusion == \"cancelled\")
                 | select((\" \" + (.id | tostring) + \" \") as \$i | \$tried | contains(\$i) | not)] | sort_by(.created_at) | .[0].id // empty" <<<"${runs}")"
-              [ -n "${id}" ] || break
+              if [ -z "${id}" ]; then
+                idle=1
+                break
+              fi
               tried="${tried}${id} "
               if gh run rerun "${id}" --repo "${repo}" >/dev/null 2>&1; then
                 echo "Reran SDD gates run ${id} for the merge box."
@@ -582,7 +586,10 @@ jobs:
             if (( SECONDS >= deadline )); then
               echo "::warning::SDD gates runs were still active after 6 minutes. Rerun failed ones from the pull request if the merge box stays blocked."
             fi
-            if [ -z "${reran}" ]; then
+            # Dispatch only when a listing just showed no active run and nothing
+            # to rerun: a dispatch shares the cancel-in-progress group, so after
+            # a timeout or a failed listing it could cancel a run still going.
+            if [ -z "${reran}" ] && [ -n "${idle}" ]; then
               gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
                 || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
             fi
