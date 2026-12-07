@@ -28,7 +28,7 @@ review triage is dispatched once within 5 minutes.
 
 1. **Given** an open same-repository pull request with an untriaged Copilot
    review thread, **When** activity occurs that GitHub runs workflows for (a
-   push to its branch, a person's comment or review, `ready_for_review`, or a
+   push to its branch, a person's comment or review (a review is seen through the check, workflow, or comment events it causes, not through review triggers), `ready_for_review`, or a
    check or workflow completing on its head commit), **Then** the sweep checks
    that pull request and dispatches review triage within 5 minutes.
 2. **Given** triage was already started or dispatched after the latest Copilot
@@ -99,6 +99,12 @@ every open pull request.
   person's input.
 
 ## Clarifications
+
+### Session 2026-12-07 (analyze round 1)
+
+- Q: Copilot review with no later listed event (A1)? → B: confirm which event a Copilot review produces before implementing and adjust triggers (@marvinbuss). Outcome in `research.md`.
+- Q: Keep `pull_request_review` and `pull_request_review_comment` triggers? → B: drop them; only triggers that run from the default branch (@marvinbuss).
+- Q: Concurrency? → B: per-target groups (pull request number, head SHA, or `all`) (@marvinbuss).
 
 ### Session 2026-12-07
 

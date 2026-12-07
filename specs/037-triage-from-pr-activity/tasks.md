@@ -5,6 +5,10 @@
 **Tests**: Required by the constitution (test-first). Run with
 `python3 -m unittest discover -s tooling/tests`.
 
+## Phase 0: Confirm the review event (analyze Q1 = B)
+
+- [ ] T000 Record in `research.md` the event a Copilot review produces (done from run history: a `dynamic` run named `Running Copilot Code Review`), and verify after the workflow merges that its completion starts a sweep; adjust the `workflow_run` list if not (FR-001, FR-007)
+
 ## Phase 1: Tests first (US1, US2, US3)
 
 - [ ] T001 [US1] Add failing `TriageSweepTest` cases in `tooling/tests/test_gates.py` for `select_prs`: a number selects one pull request; a head SHA selects only open pull requests whose head SHA matches; neither selects all (FR-002)
@@ -18,7 +22,7 @@
 
 ## Phase 3: Workflow (US1, US2, US4)
 
-- [ ] T006 [US1] Add `pull_request_target`, `issue_comment`, `pull_request_review`, `pull_request_review_comment`, `workflow_run` (`CI`, `SDD gates`), and `check_run` triggers to `.github/workflows/sdd-triage-sweep.yml`; keep `schedule` and `workflow_dispatch` (FR-001, FR-009)
+- [ ] T006 [US1] Add `pull_request_target`, `issue_comment`, `workflow_run` (`CI`, `SDD gates`, `Running Copilot Code Review`), and `check_run` (no review-event triggers) triggers to `.github/workflows/sdd-triage-sweep.yml`; keep `schedule` and `workflow_dispatch` (FR-001, FR-009)
 - [ ] T007 [US2] Set the per-target concurrency group, pin checkout to the default branch, pass `PR` or `HEAD_SHA` through `env`, and gate comment events on `github.event.issue.pull_request` (FR-003, FR-004, FR-008)
 - [ ] T008 [P] Verify all `uses:` stay pinned by running `python3 tooling/ci/check_action_pins.py` (FR-010)
 

@@ -52,10 +52,13 @@ Added to `.github/workflows/sdd-triage-sweep.yml`, besides `schedule` and `workf
 | --- | --- | --- |
 | Push, `ready_for_review`, reopen | `pull_request_target` (`synchronize`, `ready_for_review`, `reopened`); runs from the default branch and never checks out PR code | `pull_request.number` |
 | Person's comment | `issue_comment` (`created`), only when `github.event.issue.pull_request` is set | `issue.number` |
-| Person's review or review comment | `pull_request_review` (`submitted`), `pull_request_review_comment` (`created`) | `pull_request.number` |
-| Check or workflow completing on the head commit | `workflow_run` (`completed`) for `CI` and `SDD gates` (not the sweep itself), and `check_run` (`completed`) | `HEAD_SHA` of the run |
+| Check or workflow completing on the head commit | `workflow_run` (`completed`) for `CI`, `SDD gates`, and `Running Copilot Code Review` (not the sweep itself), and `check_run` (`completed`) | `HEAD_SHA` of the run |
 
-Label events are not triggers. `workflow_run` is not held by GitHub for
+Label events are not triggers. The review events
+`pull_request_review` and `pull_request_review_comment` are deliberately not
+triggers: their runs use the workflow file from the pull request branch, so
+every trigger here runs from the default branch (analyze Q2 = B). See
+[research.md](research.md) for the event a Copilot review produces (analyze Q1 = B). `workflow_run` is not held by GitHub for
 approval, so a Copilot review is caught when `CI` or `SDD gates` completes on
 the same head, even if Copilot's own runs are held.
 
@@ -81,7 +84,7 @@ matches. With neither variable, every open pull request is checked
 
 ### Concurrency and bursts (FR-003, Q3 = A)
 
-Concurrency group per target: `sdd-triage-sweep-<PR number | head SHA | all>`
+Concurrency group per target (analyze Q3 = B; the schedule's `all` group can overlap an event sweep, and triage's lock label stops a duplicate dispatch): `sdd-triage-sweep-<PR number | head SHA | all>`
 with `cancel-in-progress: false`. GitHub keeps one running and one pending run
 per group, so a burst for one pull request queues at most one pending sweep
 and different pull requests don't replace each other's pending run. A scheduled
@@ -91,7 +94,7 @@ stopped by triage's lock label and pre-check.
 ### Forks and strangers (FR-005, FR-008)
 
 `precheck()` skips pull requests whose head repository differs from the base.
-For `pull_request_target`, `issue_comment`, and `workflow_run` the job's `if`
+For the event triggers the job's `if`
 also requires `AGENTIC_WORKFLOWS == 'on'`. The checkout is pinned to the
 default branch. Event payload text (comment bodies, titles) is never read or
 passed to a shell; only integer numbers and hex SHAs go through `env`.
@@ -115,6 +118,7 @@ cases through `plan()`.
 specs/037-triage-from-pr-activity/
 ├── spec.md
 ├── plan.md
+├── research.md
 ├── tasks.md
 ├── gates.md
 ├── questions.md
