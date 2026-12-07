@@ -135,6 +135,16 @@ class SddGatesTest(unittest.TestCase):
         result = sdd_gates.evaluate(["specs/007-login/spec.md", "specs/008-other/spec.md"], draft=True, exempt=False)
         self.assertFalse(result["ok"])
 
+    def test_merge_queue_checks_the_pull_requests_own_files(self):
+        # The queued commit also contains specs/008-other from an entry ahead.
+        Path("specs/008-other").mkdir()
+        Path("pr-files.txt").write_text("src/app.py\nspecs/007-login/spec.md\n\n", encoding="utf-8")
+        env = {"BASE_SHA": "no-such-base", "HEAD_SHA": "no-such-head", "IS_DRAFT": "true", "EXEMPT": "false",
+               "PR_BODY": "Closes #7", "CHANGED_FILES": "pr-files.txt", "GITHUB_OUTPUT": "out.txt"}
+        with patch.dict(os.environ, env), redirect_stdout(StringIO()):
+            self.assertEqual(sdd_gates.main(), 0)
+        self.assertIn("label=sdd:clarify", Path("out.txt").read_text(encoding="utf-8"))
+
     def test_existing_feature_must_be_closed_by_the_pull_request(self):
         paths = ["src/app.py", "specs/007-login/spec.md"]
         self.assertEqual(sdd_gates.closing_issues("Fixes #7\n\nAlso closes: #12"), {7, 12})

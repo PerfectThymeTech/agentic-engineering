@@ -13,9 +13,10 @@
 # GITHUB_TOKEN and don't trigger workflows.
 # In the merge queue (`merge_group`) there's no pull request in the event: the
 # workflow takes the number from the queue branch
-# (gh-readonly-queue/<base>/pr-<number>-<sha>), loads that pull request live,
-# and checks the queue's commit (merge_group.base_sha..head_sha). Each queue
-# entry gets its own build, so one entry is one pull request.
+# (gh-readonly-queue/<base>/pr-<number>-<sha>) and loads that pull request
+# live. The queue's commit also contains the entries ahead of it, so ownership
+# and scope use the pull request's own changed files from the API, and the
+# ledger is checked in the queued commit.
 name: SDD gates
 
 on:
@@ -80,6 +81,14 @@ jobs:
           # Live state, so a dispatched or queued run sees the labels and body as they are now.
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" > "${RUNNER_TEMP}/pr.json"
           jq -r '"same_repo=\(.head.repo.full_name == .base.repo.full_name)"' "${RUNNER_TEMP}/pr.json" >> "${GITHUB_OUTPUT}"
+          if [ -n "${QUEUE_REF}" ]; then
+            # The queue's commit also contains the entries ahead of this one, so
+            # ownership and scope use the pull request's own changed files (both
+            # names of a rename). The ledger is still checked in the queued commit.
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${pr}/files?per_page=100" \
+              --jq '.[] | .filename, (.previous_filename // empty)' | sort -u > "${RUNNER_TEMP}/pr-files.txt"
+            echo "changed_files=${RUNNER_TEMP}/pr-files.txt" >> "${GITHUB_OUTPUT}"
+          fi
 
       - name: Count review threads
         id: threads
@@ -120,6 +129,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           UNRESOLVED_THREADS: ${{ steps.threads.outputs.unresolved }}
           ESCALATED_THREADS: ${{ steps.threads.outputs.escalated }}
+          CHANGED_FILES: ${{ steps.pr.outputs.changed_files }}
         run: |
           set -euo pipefail
           pr="${RUNNER_TEMP}/pr.json"

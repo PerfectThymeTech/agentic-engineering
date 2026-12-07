@@ -64,9 +64,11 @@ always merge. Two actors can bypass it, both only through a pull request
 `merge_group` events too, on the queue's commit. `SDD gates` has no pull
 request in that event: it takes the number from the queue branch
 (`gh-readonly-queue/<base>/pr-<number>-<sha>`), loads the pull request live
-(labels, body, review threads), and checks the queue commit's changes
-(`merge_group.base_sha..head_sha`). It doesn't sync labels from the queue.
-Each queue entry gets its own build, so one entry is always one pull request.
+(labels, body, review threads), and checks the ledger in the queued commit.
+That commit also contains the entries ahead of it, so the ownership and scope
+rules (one feature or assessment directory) use the pull request's own changed
+files from the API, not `merge_group.base_sha..head_sha`. It doesn't sync
+labels from the queue.
 Any new workflow that produces a required check needs a `merge_group` trigger,
 or the queue waits for it until the timeout.
 
