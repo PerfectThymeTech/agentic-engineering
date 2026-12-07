@@ -8,6 +8,23 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- A tag ruleset (`tooling/repo/rulesets/tags.json`): only repository admins
+  create, move, or delete tags.
+- Immutable releases, Adaptive Copilot code review effort, and CodeQL's
+  extended query suite, applied by `setup-repo.sh`.
+- The repository requires actions pinned to full-length commit SHAs
+  (`sha_pinning_required`); all actions stay allowed.
+- Reasoning effort per agentic workflow: `high` for the spec review and
+  triage, `low` for the intakes and the dashboard.
+- A 3-day Dependabot `cooldown` for action updates.
+- A manual step for code review limits (no API).
+- Template history handling: a repository created from the template removes
+  the template's own `specs/NNN-*` and `.specify/assessments/NNN-*`
+  directories (setup docs), `setup-repo.sh` warns about any that remain, and
+  template upgrades never copy them.
+
 ## [1.0.0] - 2026-12-07
 
 The first release of the agentic engineering baseline: GitHub issues become

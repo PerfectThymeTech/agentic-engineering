@@ -75,8 +75,8 @@ permissions:
 engine:
   id: copilot
   # A different model family (OpenAI) than the sdd-developer agent (Anthropic), so the review is independent.
-  # Exact catalog ID; see docs/setup.md#models-per-agent to change it.
-  model: gpt-6.2-sol
+  # Exact catalog ID plus reasoning effort; see docs/setup.md#models-per-agent.
+  model: gpt-6.2-sol?effort=high
 # Keep an explicit model (gh-aw 1.3+ would otherwise route by cost).
 model-routing: false
 timeout-minutes: 30

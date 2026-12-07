@@ -16,3 +16,10 @@ commands create and maintain these directories. See
 
 Directories stay here after their pull request merges, as the permanent record
 of what was built and why. Later changes get a new issue and a new directory.
+
+**In the template repository,** the directories here are the template's own
+features (it builds its improvements through the same process). A repository
+created from the template removes them in its first pull request, because its
+issue numbers start again at 1 and issue #N maps to `NNN-*`
+([setup](../docs/setup.md#use-this-baseline-in-a-new-repository)). Template
+upgrades never copy them ([versioning](../docs/versioning.md)).
