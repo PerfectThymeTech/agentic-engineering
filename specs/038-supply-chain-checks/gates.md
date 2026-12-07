@@ -1,7 +1,7 @@
 ---
 feature: 038-supply-chain-checks
 issue: 38
-awaiting: agent
+awaiting: none
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -12,7 +12,7 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
+converge: converged
 converge_passes: 1
 review_rounds: 0
 updated: 2026-12-07
@@ -46,3 +46,4 @@ on the human's behalf.
 - 2026-12-07 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-07 — analyze passed after 1 pass(es); waiting for approval
 - 2026-12-07 — approved for implementation by @marvinbuss
+- 2026-12-07 — implemented T001-T008; converge pass 1: Converged
