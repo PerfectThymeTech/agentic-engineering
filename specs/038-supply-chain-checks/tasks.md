@@ -9,7 +9,7 @@
 
 ## Phase 2: User Story 1 and 2 - Dependency review
 
-- [x] T003 [US1] [US2] Add the `Dependency review` job to `.github/workflows/ci.yml` with the action pinned to a commit SHA with `# vX.Y.Z`, `fail-on-severity: high`, review step limited to `pull_request` (FR-001, FR-002, FR-003, FR-007, FR-009, FR-011)
+- [x] T003 [US1] [US2] Add the `Dependency review` job to `.github/workflows/ci.yml` with the action pinned to a commit SHA with `# vX.Y.Z` and `fail-on-severity: high`. Review `pull_request` events and `workflow_dispatch` events with validated PR refs; fail dispatches without a valid comparison and report success on `merge_group` without running the review (FR-001, FR-002, FR-003, FR-007, FR-009, FR-011)
 - [x] T004 [US1] Add `Dependency review` to `tooling/repo/rulesets/main.json` and update the check list messages in `tooling/repo/setup-repo.sh` (FR-004)
 
 ## Phase 3: User Story 3 - PowerShell lint
