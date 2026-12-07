@@ -41,6 +41,15 @@ gh() {
         'api -X PUT repos/example/project/private-vulnerability-reporting'|\
         'api -X PUT repos/example/project/immutable-releases') ;;
         'api -X PUT repos/example/project/actions/permissions '*) echo "$*" >>"${MOCK_LOG:-/dev/null}" ;;
+        'repo view example/project --json templateRepository '*)
+            if [[ "${MOCK_TEMPLATE:-}" == 'error' ]]; then return 1; fi
+            echo "${MOCK_TEMPLATE:-}"
+            ;;
+        'api repos/owner/template/contents/specs --jq '*) printf '%s\n' README.md 037-template-feature 038-other-feature ;;
+        'api repos/owner/template/contents/.specify/assessments --jq '*) echo 003-template-idea ;;
+        'api repos/owner/nofeatures/contents/specs --jq '*) echo 'gh: Not Found (HTTP 404)'; return 1 ;;
+        'api repos/owner/nofeatures/contents/.specify/assessments --jq '*) echo 003-template-idea ;;
+        'api repos/owner/unreadable/contents/'*) echo 'gh: Server Error (HTTP 502)'; return 1 ;;
         *) printf 'Unexpected gh call: %s\n' "$*" >&2; return 1 ;;
     esac
 }
@@ -63,10 +72,10 @@ class SetupRepoTest(unittest.TestCase):
             for allowed in ("selected", "local_only", "all"):
                 with self.subTest(allowed=allowed):
                     log.write_text("")
-                    self.run_setup(MOCK_ACTIONS_POLICY=f"true {allowed}", MOCK_LOG=log)
+                    self.run_setup(MOCK_ACTIONS_POLICY=f"true {allowed}", MOCK_LOG=str(log))
                     self.assertIn(f"-F enabled=true -f allowed_actions={allowed} -F sha_pinning_required=true", log.read_text())
             log.write_text("")
-            output, stderr = self.run_setup(MOCK_ACTIONS_POLICY="false null", MOCK_LOG=log)
+            output, stderr = self.run_setup(MOCK_ACTIONS_POLICY="false null", MOCK_LOG=str(log))
             self.assertEqual(log.read_text(), "", "Actions that are turned off stay off")
             self.assertIn("GitHub Actions are turned off", stderr)
             self.assertIn("allow actions (the SDD checks and the agentic workflows need them)", output)
@@ -77,7 +86,7 @@ class SetupRepoTest(unittest.TestCase):
             for policy in ("read error", "true null"):
                 with self.subTest(policy=policy):
                     log.write_text("")
-                    output, stderr = self.run_setup(MOCK_ACTIONS_POLICY=policy, MOCK_LOG=log)
+                    output, stderr = self.run_setup(MOCK_ACTIONS_POLICY=policy, MOCK_LOG=str(log))
                     self.assertEqual(log.read_text(), "", "Do not write an unknown policy")
                     self.assertIn("could not read the Actions policy; left unchanged", stderr)
                     self.assertIn("select 'Require actions to be pinned to a full-length commit SHA'", output)
@@ -93,10 +102,37 @@ class SetupRepoTest(unittest.TestCase):
         manual = output.split("== Manual steps (not performed by this script)\n", 1)[1]
         for filename in ("main.json", "tags.json"):
             with self.subTest(filename=filename):
-                self.assertIn(f"import {SCRIPT.parent / 'rulesets' / filename} under Settings > Rules > Rulesets.", manual)
+                self.assertRegex(manual, rf"import \S*tooling/repo/rulesets/{filename} under Settings > Rules > Rulesets\.")
 
     def test_manual_summary_includes_public_repository_code_review_limits(self):
         output, _ = self.run_setup()
         manual = output.split("== Manual steps (not performed by this script)\n", 1)[1]
         self.assertIn("For public repositories: Settings > Moderation options > Code review limits", manual)
         self.assertIn("Limit to users explicitly granted read or higher access", manual)
+
+    def test_flags_only_the_template_history_in_a_repository_created_from_it(self):
+        with tempfile.TemporaryDirectory() as root:
+            for path in ("specs/037-template-feature", "specs/001-own-feature", ".specify/assessments/003-template-idea"):
+                Path(root, path).mkdir(parents=True)
+            output, stderr = self.run_setup(MOCK_TEMPLATE="owner/template", SETUP_REPO_ROOT=root)
+            self.assertIn("2 feature or assessment directories came from owner/template", stderr)
+            manual = output.split("== Manual steps (not performed by this script)\n", 1)[1]
+            self.assertIn("git rm -r specs/037-template-feature .specify/assessments/003-template-idea,", manual)
+            self.assertNotIn("001-own-feature", manual)
+            output, _ = self.run_setup()
+            self.assertIn("not created from a template", output)
+    def test_template_history_distinguishes_absent_from_unreadable(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, ".specify/assessments/003-template-idea").mkdir(parents=True)
+            output, stderr = self.run_setup(MOCK_TEMPLATE="owner/nofeatures", SETUP_REPO_ROOT=root)
+            self.assertIn("1 feature or assessment directories came from owner/nofeatures", stderr)
+            self.assertNotIn("couldn't read", stderr)
+            output, stderr = self.run_setup(MOCK_TEMPLATE="owner/unreadable", SETUP_REPO_ROOT=root)
+            self.assertIn("couldn't read specs .specify/assessments in owner/unreadable", stderr)
+            self.assertNotIn("none left", output)
+            self.assertIn("Check that specs .specify/assessments holds no directories copied from owner/unreadable", output)
+    def test_template_lookup_failure_is_not_reported_as_no_template(self):
+        output, stderr = self.run_setup(MOCK_TEMPLATE="error")
+        self.assertIn("couldn't tell whether example/project was created from a template", stderr)
+        self.assertNotIn("not created from a template", output)
+        self.assertIn("If this repository was created from a template, check that specs/", output)

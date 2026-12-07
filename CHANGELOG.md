@@ -20,6 +20,10 @@ and how to upgrade a repository created from the template.
   triage, `low` for the intakes and the dashboard.
 - A 3-day Dependabot `cooldown` for action updates.
 - A manual step for code review limits (no API).
+- Template history handling: a repository created from the template removes
+  the template's own `specs/NNN-*` and `.specify/assessments/NNN-*`
+  directories (setup docs), `setup-repo.sh` warns about any that remain, and
+  template upgrades never copy them.
 
 ## [1.0.0] - 2026-12-07
 
