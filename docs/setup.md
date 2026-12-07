@@ -133,7 +133,9 @@ protected by the tag ruleset. Releases from v1.0.1 on are immutable.
 The repository's Actions policy allows all actions but requires every action
 to be **pinned to a full-length commit SHA** (`sha_pinning_required: true`);
 GitHub fails a run that references a tag or branch, also inside composite
-actions. `Harness checks` already rejects unpinned references in this
+actions. `setup-repo.sh` only adds the pinning requirement: it keeps a
+repository's allowed-actions policy (a new repository allows all actions)
+and leaves Actions turned off if they are, with a manual step. `Harness checks` already rejects unpinned references in this
 repository's workflows (`tooling/ci/check_action_pins.py`), and Dependabot
 updates the SHAs. Local actions, reusable workflows, and CodeQL default setup
 aren't affected. Verified on 2026-12-07, with the setting on: `CI`, `SDD gates`,

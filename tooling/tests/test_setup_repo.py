@@ -1,4 +1,6 @@
+import os
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,6 +14,7 @@ gh() {
         'label create '*|'repo edit '*) ;;
         'api graphql '*) printf '%s\n' ideas q-a ;;
         'api repos/example/project --jq '*) echo 'enabled enabled' ;;
+        'api repos/example/project/actions/permissions --jq '*) echo "${MOCK_ACTIONS_POLICY:-true all}" ;;
         'api repos/example/project/rulesets?includes_parents=false&per_page=100')
             python3 -c 'import json; print(json.dumps(
                 [{"name": f"unrelated {n}", "id": n} for n in range(1, 31)]
@@ -25,11 +28,11 @@ gh() {
             ;;
         'api -X PATCH repos/example/project/copilot/code-review/settings '*|\
         'api -X PATCH repos/example/project/code-scanning/default-setup '*|\
-        'api -X PUT repos/example/project/actions/permissions '*|\
         'api -X PUT repos/example/project/actions/permissions/workflow '*|\
         'api -X PUT repos/example/project/actions/permissions/fork-pr-contributor-approval '*|\
         'api -X PUT repos/example/project/private-vulnerability-reporting'|\
         'api -X PUT repos/example/project/immutable-releases') ;;
+        'api -X PUT repos/example/project/actions/permissions '*) echo "$*" >>"${MOCK_LOG:-/dev/null}" ;;
         *) printf 'Unexpected gh call: %s\n' "$*" >&2; return 1 ;;
     esac
 }
@@ -38,22 +41,35 @@ source "$0"
 
 
 class SetupRepoTest(unittest.TestCase):
-    def run_setup(self):
+    def run_setup(self, **env):
         result = subprocess.run(
             ["bash", "-c", MOCK_SETUP, str(SCRIPT), "example/project"],
-            capture_output=True, text=True,
+            capture_output=True, text=True, env={**os.environ, **env},
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "")
-        return result.stdout
+        return result.stdout, result.stderr
+
+    def test_sha_pinning_keeps_the_existing_actions_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = os.path.join(tmp, "calls.txt")
+            for policy, expected in (("true selected", "allowed_actions=selected"), ("true all", "allowed_actions=all")):
+                open(log, "w").close()
+                self.run_setup(MOCK_ACTIONS_POLICY=policy, MOCK_LOG=log)
+                self.assertIn(f"-F enabled=true -f {expected} -F sha_pinning_required=true", open(log).read())
+            open(log, "w").close()
+            output, stderr = self.run_setup(MOCK_ACTIONS_POLICY="false all", MOCK_LOG=log)
+            self.assertEqual(open(log).read(), "", "Actions that are turned off stay off")
+            self.assertIn("GitHub Actions are turned off", stderr)
+            self.assertIn("allow actions (the SDD checks and the agentic workflows need them)", output)
 
     def test_updates_repository_rulesets_beyond_the_default_page(self):
-        output = self.run_setup()
+        output, stderr = self.run_setup()
+        self.assertEqual(stderr, "")
         self.assertIn("updated 'main: SDD protection' (31)", output)
         self.assertIn("updated 'tags: admins only' (32)", output)
 
     def test_manual_summary_includes_public_repository_code_review_limits(self):
-        output = self.run_setup()
+        output, _ = self.run_setup()
         manual = output.split("== Manual steps (not performed by this script)\n", 1)[1]
         self.assertIn("For public repositories: Settings > Moderation options > Code review limits", manual)
         self.assertIn("Limit to users explicitly granted read or higher access", manual)
