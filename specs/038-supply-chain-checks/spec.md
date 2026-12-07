@@ -6,7 +6,7 @@
 
 **Issue**: #38
 
-**Status**: Draft
+**Status**: Clarified
 
 **Input**: User description: "Issue #38: Supply-chain checks: required dependency review and PowerShell linting"
 
@@ -59,6 +59,15 @@ As a maintainer, when a pull request changes a PowerShell script so it has a lin
 - A pull request that cannot be analyzed for dependencies (for example, a repository with the dependency graph disabled).
 - A queued commit where the base and head comparison differs from a pull request's.
 
+## Clarifications
+
+### Session 2026-12-07
+
+- Q: At which severity should "Dependency review" fail a pull request? → A: High and critical only; lower severities don't fail the check.
+- Q: How should PSScriptAnalyzer treat the generated `.specify/` PowerShell scripts? → A: Exclude upstream-generated copies under `.specify/`; lint the repository-owned scripts (including the sources in `tooling/`).
+- Q: Which PSScriptAnalyzer severities fail CI? → A: Errors fail CI; warnings are reported only.
+- Q: What does "Dependency review" do on merge-queue events? → A: Same check name, the review is skipped for the queued commit and the check reports success, because the pull request was already reviewed.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -71,8 +80,9 @@ As a maintainer, when a pull request changes a PowerShell script so it has a lin
 - **FR-006**: Generated PowerShell scripts under `.specify/` MUST NOT be edited directly; findings in them MUST be handled through their sources in `tooling/speckit/` or without editing the copies.
 - **FR-007**: Both checks MUST work for the merge queue and in a public repository without secrets, and every action MUST be pinned to a full commit SHA with a version comment.
 - **FR-008**: The docs MUST describe both checks and how to handle a finding.
-- **FR-009**: The failure threshold for dependency review is [NEEDS CLARIFICATION: confirm "high or critical" and whether LOW/MODERATE only warn].
-- **FR-010**: How generated `.specify/` PowerShell findings are handled is [NEEDS CLARIFICATION: exclude, suppress, or fix upstream source].
+- **FR-009**: The "Dependency review" check MUST fail only for vulnerabilities of high or critical severity.
+- **FR-010**: PowerShell linting MUST exclude the upstream-generated scripts under `.specify/`, cover the repository-owned scripts (including sources in `tooling/`), and fail CI only on error-severity findings (warnings are reported).
+- **FR-011**: On merge-queue events the "Dependency review" check MUST report success under the same check name without re-running the review.
 
 ### Out of scope
 
