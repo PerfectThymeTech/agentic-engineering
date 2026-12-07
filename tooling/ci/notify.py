@@ -106,8 +106,13 @@ def maintainers(variable: str, codeowners: str) -> list[str]:
 
 # --- Markers and rounds -----------------------------------------------------
 
+def clean(value: str) -> str:
+    """Marker attribute values keep only safe characters; compare them the same way."""
+    return SAFE_VALUE_RE.sub("", value or "")
+
+
 def marker(kind: str, **attrs: str) -> str:
-    extra = "".join(f" {key}={SAFE_VALUE_RE.sub('', value)}" for key, value in attrs.items() if value)
+    extra = "".join(f" {key}={clean(value)}" for key, value in attrs.items() if clean(value))
     return f"<!-- sdd-notify:{kind}{extra} -->"
 
 
@@ -141,10 +146,10 @@ def something_new(prior: list[dict], awaiting_human: bool, round_key: str, threa
     """Whether anything waits that the earlier notifications of this round didn't announce."""
     if not prior:
         return True
-    if awaiting_human and round_key not in {p.get("round", "") for p in prior}:
+    if awaiting_human and clean(round_key) not in {p.get("round", "") for p in prior}:
         return True
     announced = {t for p in prior for t in p.get("threads", "").split(",") if t}
-    return bool(set(threads) - announced)
+    return bool({clean(t) for t in threads} - announced - {""})
 
 
 def ready_since(pr: dict, events: list[dict]) -> str:

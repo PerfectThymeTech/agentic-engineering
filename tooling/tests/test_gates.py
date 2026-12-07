@@ -554,6 +554,9 @@ class NotifyTest(unittest.TestCase):
         self.assertTrue(notify.something_new(prior, True, "sdd:clarify|3", []), "a new question round")
         self.assertTrue(notify.something_new(prior, False, "", ["T1", "T3"]), "a newly escalated thread")
         self.assertTrue(notify.something_new([], False, "", []))
+        # Keys compare the way markers store them (quotes and spaces dropped).
+        stored = notify.earlier([self.comment("2026-12-07T11:00:00Z", round='sdd:clarify|"2"')], kind, "")
+        self.assertFalse(notify.something_new(stored, True, 'sdd:clarify|"2"', []))
         # Markers from anyone else, and before the label was cleared, don't count.
         forged = self.comment("2026-12-07T12:00:00Z", user={"login": "someone"}, round="sdd:clarify|3")
         self.assertEqual(notify.earlier([forged, posted[0]], kind, since), [])
