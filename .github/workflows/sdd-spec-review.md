@@ -82,11 +82,63 @@ imports:
   - .github/agents/spec-reviewer.agent.md
 checkout:
   # Review the current head, also when the review triage pushed after the
-  # triggering event.
+  # triggering event. Full history so the agent can diff against the base
+  # branch locally: in public repositories gh-aw's integrity filter withholds
+  # pull request diffs and file contents fetched through the GitHub tools.
   pull-request-floating-head: true
+  fetch-depth: 0
 tools:
   github:
+    # Public repositories get gh-aw's integrity filtering automatically; set it
+    # explicitly to trust this repository's own automation. GitHub reports these
+    # bots with author association NONE, so `approved` would otherwise hide
+    # Copilot code reviews, Copilot cloud agent comments, and this workflow
+    # family's own replies. Strangers' issues and comments stay filtered.
+    # Add more trusted logins with the GH_AW_GITHUB_TRUSTED_USERS variable.
+    min-integrity: approved
+    # Private copies read only this repository. In public repositories (or when
+    # visibility can't be determined) the gateway widens this to public
+    # repositories only, never private ones.
+    allowed-repos: ${{ github.repository }}
+    trusted-users: ["Copilot", "copilot-pull-request-reviewer[bot]", "copilot-swe-agent[bot]", "github-actions[bot]"]
+    # Keep pre-agent `gh` calls unfiltered (the author gate must see every comment).
+    integrity-proxy: false
     toolsets: [default]
+  # Read-only git: the reviewer reads the diff and files from its checkout.
+  bash: ["git diff:*", "git log:*", "git show:*", "git status:*", "git ls-files:*", "git rev-parse:*", "git merge-base:*", "cat:*", "ls:*", "grep:*"]
+pre-agent-steps:
+  - name: Write the pull request's changes for the agent
+    # In public repositories gh-aw's integrity filter withholds pull request
+    # diffs and file contents from the GitHub tools, so the agent reads them
+    # from these files, written from the checkout (the pull request's head
+    # with full history).
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number || inputs.item_number }}
+    run: |
+      set -euo pipefail
+      out=/tmp/gh-aw/pr
+      mkdir -p "$out"
+      # The live pull request's base branch and head (also for manual dispatches).
+      read -r base_ref head_sha < <(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefName,headRefOid --jq '"\(.baseRefName) \(.headRefOid)"')
+      # Fail closed unless the workspace is the pull request's head: gh-aw checks
+      # out the pull request only for pull request events and dispatches that
+      # carry aw_context, not for a manual run with just a number.
+      if [ "$(git rev-parse HEAD)" != "$head_sha" ]; then
+        echo "::error::The workspace isn't pull request #${PR}'s head (${head_sha}), so the agent didn't run. To run it again, add the sdd:re-review or sdd:re-triage label to the pull request instead of using Run workflow."
+        exit 1
+      fi
+      echo "$base_ref" > "$out/base.txt"
+      base="origin/${base_ref}"
+      git rev-parse --verify --quiet "$base" >/dev/null || git fetch --quiet origin "+refs/heads/${base_ref}:refs/remotes/${base}" || true
+      if ! git rev-parse --verify --quiet "$base" >/dev/null; then
+        echo "The base branch ${base} isn't in the checkout; use git log and git show." | tee "$out/files.txt" "$out/commits.txt" > "$out/diff.patch"
+        exit 0
+      fi
+      git diff --stat=200 "$base...HEAD" > "$out/files.txt"
+      git log --format='%h %s' "$base..HEAD" > "$out/commits.txt"
+      git diff "$base...HEAD" > "$out/diff.patch"
+      wc -l "$out"/*
 safe-outputs:
   create-pull-request-review-comment:
     target: ${{ github.event.pull_request.number || inputs.item_number }}
@@ -159,6 +211,21 @@ write it, and you must not change it: never edit files, push commits, or
 approve. Follow the imported spec-reviewer instructions, and read `REVIEW.md`
 and `.specify/memory/constitution.md`.
 
+**Read the changes from files, not from the GitHub tools.** Before the review
+starts, the workflow writes the pull request's changes from the checkout:
+`/tmp/gh-aw/pr/files.txt` (changed files with line counts),
+`/tmp/gh-aw/pr/commits.txt`, and `/tmp/gh-aw/pr/diff.patch` (the full diff
+against the pull request's base branch, named in `/tmp/gh-aw/pr/base.txt`).
+Read all of them first. The workspace is the pull request's head with full
+history, for anything else (`git show`, `git log`, and the files themselves).
+One exception: the workflow restores `.github/`, `.agents/`, and `AGENTS.md`
+in the workspace from the base branch (trusted instructions), so read the
+pull request's version of a file there with `git show HEAD:<path>`. In public
+repositories the GitHub tools withhold pull request diffs and file contents
+(integrity filtering): don't use them for code, and never report the review
+incomplete because they withheld something. Use them for the pull request,
+its reviews, comments, and labels.
+
 0. If you already reviewed the current head commit of this pull request (a
    review by a bot account whose body carries gh-aw's footer for this
    workflow, `workflow_id: sdd-spec-review`, and whose commit is the current
@@ -190,8 +257,10 @@ and `.specify/memory/constitution.md`.
    `sdd:spec-changes-requested`, remove the other if present, and remove
    `sdd:re-review` if present.
 5. If the pull request has the `sdd:exempt` label, check only that it doesn't
-   change behavior, submit a short `COMMENT` review, and set no conformance
-   label.
+   change the behavior of what the repository builds (documentation, CI,
+   dependencies, and the harness under `.github/` and `tooling/` qualify, also
+   when they change how the automation behaves), submit a short `COMMENT`
+   review, and set no conformance label.
 
 End the review with the next step for the human: "The SDD review triage
 applies, rejects, or escalates each finding automatically. Answer escalated

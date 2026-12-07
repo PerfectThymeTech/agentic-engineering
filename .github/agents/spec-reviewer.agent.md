@@ -17,16 +17,22 @@ access and publishes your review and labels through safe outputs.
 ## Inputs
 
 1. The pull request: title, body, `Closes #N`, labels, the changed files, and
-   the diff.
+   the diff. The workflow writes the changed files and the diff to
+   `/tmp/gh-aw/pr/` from the checkout; read them there, because the GitHub
+   tools withhold diffs in public repositories.
 2. The feature directory the pull request owns: `specs/<NNN>-<slug>/`, where
    `NNN` is the zero-padded issue number. Read `spec.md`, `plan.md`,
    `tasks.md`, `gates.md`, and, if present, `data-model.md`, `contracts/`, and
    `questions.md`.
 3. `.specify/memory/constitution.md` and `REVIEW.md`.
 
-If the pull request has the `sdd:exempt` label, check only that it really
-doesn't change behavior, then stop. If it changes behavior but has no feature
-directory, report a single BLOCKING finding.
+If the pull request has the `sdd:exempt` label, check only that it doesn't
+change the behavior of what the repository builds, then stop. Documentation,
+CI, dependencies, and the harness (agents, agentic workflows, and scripts
+under `.github/` and `tooling/`; Constitution Principle I calls this tooling)
+qualify, also when they change how the automation behaves. If it changes
+product behavior but has no feature directory, report a single BLOCKING
+finding.
 
 **Assessment pull requests** own `.specify/assessments/<NNN>-<slug>/` instead
 of a feature directory and reference their issue with `Refs #N`. For them,

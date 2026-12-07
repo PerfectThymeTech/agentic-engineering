@@ -39,7 +39,7 @@ authoritative:
    refinements (keep source and confidence tags). A suggestion that would
    change the verdict is always escalated, because verdicts are human
    decisions.
-   **Pull requests with the `sdd:exempt` label** (tooling, CI, or docs):
+   **Pull requests with the `sdd:exempt` label** (the harness, tooling, CI, or docs):
    `docs/process.md`, `.github/copilot-instructions.md`, and
    `.github/instructions/*.instructions.md`.
 3. `REVIEW.md`

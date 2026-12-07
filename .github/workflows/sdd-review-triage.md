@@ -141,9 +141,56 @@ checkout:
   fetch-depth: 0
 tools:
   github:
+    # Public repositories get gh-aw's integrity filtering automatically; set it
+    # explicitly to trust this repository's own automation. GitHub reports these
+    # bots with author association NONE, so `approved` would otherwise hide
+    # Copilot code reviews, Copilot cloud agent comments, and this workflow
+    # family's own replies. Strangers' issues and comments stay filtered.
+    # Add more trusted logins with the GH_AW_GITHUB_TRUSTED_USERS variable.
+    min-integrity: approved
+    # Private copies read only this repository. In public repositories (or when
+    # visibility can't be determined) the gateway widens this to public
+    # repositories only, never private ones.
+    allowed-repos: ${{ github.repository }}
+    trusted-users: ["Copilot", "copilot-pull-request-reviewer[bot]", "copilot-swe-agent[bot]", "github-actions[bot]"]
+    # Keep pre-agent `gh` calls unfiltered (the author gate must see every comment).
+    integrity-proxy: false
     toolsets: [default]
   edit:
   bash: ["git:*", "python3:*", "python:*"]
+pre-agent-steps:
+  - name: Write the pull request's changes for the agent
+    # In public repositories gh-aw's integrity filter withholds pull request
+    # diffs and file contents from the GitHub tools, so the agent reads them
+    # from these files, written from the checkout (the pull request's head
+    # with full history).
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number || inputs.item_number }}
+    run: |
+      set -euo pipefail
+      out=/tmp/gh-aw/pr
+      mkdir -p "$out"
+      # The live pull request's base branch and head (also for manual dispatches).
+      read -r base_ref head_sha < <(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefName,headRefOid --jq '"\(.baseRefName) \(.headRefOid)"')
+      # Fail closed unless the workspace is the pull request's head: gh-aw checks
+      # out the pull request only for pull request events and dispatches that
+      # carry aw_context, not for a manual run with just a number.
+      if [ "$(git rev-parse HEAD)" != "$head_sha" ]; then
+        echo "::error::The workspace isn't pull request #${PR}'s head (${head_sha}), so the agent didn't run. To run it again, add the sdd:re-review or sdd:re-triage label to the pull request instead of using Run workflow."
+        exit 1
+      fi
+      echo "$base_ref" > "$out/base.txt"
+      base="origin/${base_ref}"
+      git rev-parse --verify --quiet "$base" >/dev/null || git fetch --quiet origin "+refs/heads/${base_ref}:refs/remotes/${base}" || true
+      if ! git rev-parse --verify --quiet "$base" >/dev/null; then
+        echo "The base branch ${base} isn't in the checkout; use git log and git show." | tee "$out/files.txt" "$out/commits.txt" > "$out/diff.patch"
+        exit 0
+      fi
+      git diff --stat=200 "$base...HEAD" > "$out/files.txt"
+      git log --format='%h %s' "$base..HEAD" > "$out/commits.txt"
+      git diff "$base...HEAD" > "$out/diff.patch"
+      wc -l "$out"/*
 safe-outputs:
   push-to-pull-request-branch:
     target: ${{ github.event.pull_request.number || inputs.item_number }}
@@ -296,7 +343,21 @@ decision rubric, procedure, reply format, and round limit. Also read
 
 How this workflow carries out your decisions:
 
-- The workspace is the pull request's current head. Make fixes there and
+- The workspace is the pull request's current head, with full history. The
+  workflow also wrote its changes to `/tmp/gh-aw/pr/files.txt`,
+  `/tmp/gh-aw/pr/commits.txt`, and `/tmp/gh-aw/pr/diff.patch` (against the
+  base branch in `/tmp/gh-aw/pr/base.txt`). Read code from these and the
+  workspace: in public repositories the GitHub tools withhold pull request
+  diffs and file contents (integrity filtering). Use the tools for threads,
+  comments, and labels, and never stop because they withheld a diff.
+- The workflow restores `.github/`, `.agents/`, and `AGENTS.md` in the
+  workspace from the base branch (trusted instructions). Read the pull
+  request's version of those files with `git show HEAD:<path>`. Before you fix
+  a file there, run `git checkout HEAD -- <path>` so the fix starts from the
+  pull request's version, not the base one. Stage only the
+  files you changed (`git add <path>`), never `git add -A` or `git add .`, so
+  the restored files are never committed.
+- Make fixes in the workspace and
   commit each one locally (`git add` and `git commit`). When every fix is
   committed, call `push_to_pull_request_branch` **once**. Commits are pushed
   to the pull request's head branch when the run finishes.

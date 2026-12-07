@@ -309,13 +309,44 @@ or comment. These guards keep strangers' text from steering an agent:
   feature or assessment pull requests. Copilot opens them on its own
   `copilot/*` branch, and only people with write access can start it with
   `@copilot`.
-- **Integrity filtering.** In public repositories gh-aw applies
-  `min-integrity: approved` automatically: the agentic workflows' GitHub tools
-  only return issues, pull requests, and comments written by owners, members,
-  and collaborators. This covers the five agentic workflows only. **Copilot
-  cloud agent sessions** (the `sdd-developer` and `idea-assessor` work on the
-  feature and assessment pull requests) aren't filtered, which is why the
-  author gate and the lock exist.
+- **Integrity filtering.** The five agentic workflows set gh-aw's
+  `min-integrity: approved` explicitly (gh-aw would apply it automatically in
+  public repositories): their GitHub tools only return issues, pull requests,
+  and comments written by owners, members, and collaborators, plus the
+  `trusted-users` listed in each workflow. Those are this repository's own
+  automation: `Copilot` (cloud agent comments and Copilot's inline review
+  comments), `copilot-pull-request-reviewer[bot]` (Copilot code reviews),
+  `copilot-swe-agent[bot]`, and `github-actions[bot]` (the workflows' own
+  replies and reviews). GitHub reports these bots with author association
+  `NONE`, so without the list a public repository hides Copilot's reviews from
+  the triage and the spec review (verified on 2026-12-07: the spec review
+  couldn't read Copilot's review). Add more logins with the repository or
+  organization variable `GH_AW_GITHUB_TRUSTED_USERS`.
+  - **Repository scope.** `allowed-repos: ${{ github.repository }}` keeps the
+    agents' GitHub reads in private copies to their own repository. In public
+    repositories, or when the visibility can't be determined, gh-aw's gateway
+    replaces it with *public repositories only*, so private data is never
+    readable.
+  - **Diffs come from the checkout.** Since gh-aw's MCP gateway v0.5.1, pull
+    request diffs and file contents at a pull request's head have baseline
+    `none` integrity, and trusted authors don't promote them. So before the
+    agent starts, the spec review and the triage write the pull request's
+    changes against its base branch to `/tmp/gh-aw/pr/` from their checkout
+    (full history), and their prompts point there. The same step stops the run
+    unless the workspace is the pull request's live head: gh-aw checks out the
+    pull request only for pull request events and dispatches with
+    `aw_context`, so a manual **Run workflow** with just a number would
+    otherwise review or edit the default branch. Rerun them with the
+    `sdd:re-review` or `sdd:re-triage` label instead.
+  - **Prompts come from the base branch.** gh-aw builds the agent's prompt and
+    imported instructions from the base branch, so a pull request can't
+    change the instructions its own reviewers follow. Changes to a review
+    workflow's prompt take effect after they're merged.
+  - `integrity-proxy: false` keeps the pre-agent `gh` calls unfiltered, so the
+    intake author gate still sees every comment.
+  - **Copilot cloud agent sessions** (the `sdd-developer` and `idea-assessor`
+    work on the feature and assessment pull requests) aren't filtered, which
+    is why the author gate and the lock exist.
 - **Outside collaborators' workflow runs.** Settings → Actions → General →
   *Approval for running fork pull request workflows from contributors*:
   **Require approval for all external contributors** (API value
