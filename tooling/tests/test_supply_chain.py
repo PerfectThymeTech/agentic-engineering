@@ -1,6 +1,13 @@
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,6 +23,13 @@ def job_block(name):
 def step_block(job, name):
     match = re.search(rf"^      - name: {re.escape(name)}\n(.*?)(?=^      - name:|\Z)", job, re.M | re.S)
     return match.group(0) if match else ""
+
+
+def run_script(step):
+    match = re.search(r"^        run: \|\n((?:^          .*\n|^\n)*)", step, re.M)
+    if not match:
+        raise AssertionError("workflow step has no block script")
+    return textwrap.dedent(match.group(1))
 
 
 class DependencyReviewTests(unittest.TestCase):
@@ -55,6 +69,93 @@ class DependencyReviewTests(unittest.TestCase):
     def test_review_action_is_sha_pinned(self):
         self.assertRegex(CI, r"actions/dependency-review-action@[0-9a-f]{40} # v\d")
 
+    def test_synthetic_dependency_review_outcomes(self):
+        action_path = os.environ.get("DEPENDENCY_REVIEW_ACTION")
+        if not action_path:
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                self.fail("DEPENDENCY_REVIEW_ACTION must point to the pinned action in CI")
+            self.skipTest("set DEPENDENCY_REVIEW_ACTION to the pinned action's dist/index.js")
+
+        job = job_block("Dependency review")
+        review = step_block(job, "Review dependency changes")
+        checkout = step_block(job_block("Harness checks"), "Check out dependency review action for tests")
+        sha = re.search(r"actions/dependency-review-action@([0-9a-f]{40})", review).group(1)
+        self.assertIn(f"ref: {sha}", checkout)
+        self.assertIn("fail-on-severity: high", review)
+        self.assertNotIn("continue-on-error:", job)
+        self.assertNotIn("continue-on-error:", review)
+        self.assertNotIn("warn-only:", review)
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.server.requests.append(self.path)
+                body = json.dumps(self.server.changes).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        change = {
+            "change_type": "added", "manifest": "package-lock.json",
+            "ecosystem": "npm", "name": "example-package", "version": "1.0.0",
+            "package_url": "pkg:npm/example-package@1.0.0", "license": "MIT",
+            "source_repository_url": None, "scope": "runtime",
+            "vulnerabilities": [{
+                "severity": "high", "advisory_ghsa_id": "GHSA-abcd-1234-5678",
+                "advisory_summary": "Example advisory",
+                "advisory_url": "https://github.com/advisories/GHSA-abcd-1234-5678",
+            }],
+        }
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                event = Path(tmp, "event.json")
+                event.write_text(json.dumps({"pull_request": {
+                    "number": 1, "base": {"sha": "base"}, "head": {"sha": "head"},
+                }}))
+                summary = Path(tmp, "summary")
+                summary.touch()
+                env = {k: v for k, v in os.environ.items()
+                       if not k.startswith(("INPUT_", "GITHUB_"))}
+                env.update({
+                    "GITHUB_API_URL": f"http://127.0.0.1:{server.server_port}",
+                    "GITHUB_REPOSITORY": "example/project",
+                    "GITHUB_EVENT_NAME": "pull_request",
+                    "GITHUB_EVENT_PATH": str(event),
+                    "GITHUB_STEP_SUMMARY": str(summary),
+                    "INPUT_REPO-TOKEN": "test",
+                })
+                for key, value in re.findall(r"^          ([\w-]+): (.+)$", review, re.M):
+                    if not value.startswith("${{"):
+                        env[f"INPUT_{key.upper()}"] = value
+                # Keep the synthetic test offline; scorecard lookups use external services.
+                env["INPUT_SHOW-OPENSSF-SCORECARD"] = "false"
+                for changes, expected in (([], 0), ([change], 1)):
+                    with self.subTest(changes=changes):
+                        server.changes = changes
+                        server.requests = []
+                        result = subprocess.run(
+                            ["node", str(Path(action_path).resolve())],
+                            cwd=tmp, env=env, capture_output=True, text=True, timeout=30,
+                        )
+                        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                        self.assertEqual(len(server.requests), 1, server.requests)
+                        self.assertIn("/repos/example/project/dependency-graph/compare/base...head",
+                                      server.requests[0])
+                        if changes:
+                            self.assertIn("example-package", result.stdout)
+                            self.assertIn("GHSA-abcd-1234-5678", result.stdout)
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
+
 
 class PowerShellLintTests(unittest.TestCase):
     def test_analyzer_scans_tooling_not_generated(self):
@@ -74,6 +175,49 @@ class PowerShellLintTests(unittest.TestCase):
         self.assertIn("if (@($results | Where-Object Severity -eq 'Error').Count -gt 0) { exit 1 }", lint)
         self.assertIn("::$level file=$($r.ScriptPath),line=$($r.Line)::", lint)
         self.assertIn("$($r.RuleName): $($r.Message)", lint)
+
+    def test_lint_step_on_fixture_scripts(self):
+        if not shutil.which("pwsh"):
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                self.fail("pwsh is required in CI")
+            self.skipTest("pwsh is not installed")
+        available = subprocess.run(
+            ["pwsh", "-NoProfile", "-Command",
+             "if (-not (Get-Module -ListAvailable PSScriptAnalyzer | "
+             "Where-Object Version -eq '1.24.0')) { exit 1 }"],
+            capture_output=True, text=True,
+        )
+        if available.returncode:
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                self.fail("PSScriptAnalyzer 1.24.0 is required in CI")
+            self.skipTest("PSScriptAnalyzer 1.24.0 is not installed")
+
+        script = run_script(step_block(job_block("Harness checks"), "Lint PowerShell scripts"))
+        cases = (
+            ("error", "ConvertTo-SecureString 'sample' -AsPlainText -Force\n",
+             1, "error", "PSAvoidUsingConvertToSecureStringWithPlainText"),
+            ("warning", 'Write-Host "hello"\n', 0, "warning", "PSAvoidUsingWriteHost"),
+            ("clean", 'Write-Output "hello"\n', 0, None, None),
+        )
+        for name, content, status, level, rule in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                tooling = Path(tmp, "tooling")
+                tooling.mkdir()
+                fixture = tooling / f"{name}.ps1"
+                fixture.write_text(content)
+                result = subprocess.run(
+                    ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+                     "$ErrorActionPreference = 'Stop'\n" + script],
+                    cwd=tmp, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                annotations = [line for line in result.stdout.splitlines()
+                               if line.startswith(("::error ", "::warning "))]
+                if level:
+                    self.assertEqual(len(annotations), 1, result.stdout)
+                    self.assertIn(f"::{level} file={fixture},line=1::{rule}:", annotations[0])
+                else:
+                    self.assertEqual(annotations, [], result.stdout)
 
 
 if __name__ == "__main__":
