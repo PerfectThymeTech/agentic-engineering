@@ -7,7 +7,7 @@
 
 ## Phase 0: Confirm the review event (analyze Q1 = B)
 
-- [x] T000 Record in `research.md` the event a Copilot review produces (done from run history: a `dynamic` run named `Running Copilot Code Review`), and verify after the workflow merges (live check left to the maintainer) that its completion starts a sweep; adjust the `workflow_run` list if not (FR-001, FR-007)
+- [ ] T000 Record in `research.md` the event a Copilot review produces (done from run history: a `dynamic` run named `Running Copilot Code Review`), and verify after the workflow merges (live check left to the maintainer) that its completion starts a sweep; adjust the `workflow_run` list if not (FR-001, FR-007)
 
 ## Phase 1: Tests first (US1, US2, US3)
 
@@ -32,7 +32,7 @@
 
 ## Phase 5: Verify
 
-- [x] T010 Run the full test suite and CI checks; run `/speckit-converge`
+- [ ] T010 Run the full test suite and CI checks; run `/speckit-converge`
 
 ## Dependencies
 
