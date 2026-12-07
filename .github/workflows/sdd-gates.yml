@@ -6,7 +6,8 @@
 #   or .specify/assessments/<NNN>-<slug>/gates.md) passed, every review thread
 #   resolved, and no review triage in progress.
 # It also mirrors the phase onto the pull request and its issue as sdd:<phase>
-# or assess:<phase> labels, and sets sdd:needs-input while a human must answer
+# or assess:<phase> labels, rewrites the description's sdd-status block from
+# the ledger, and sets sdd:needs-input while a human must answer
 # (open questions or escalated review threads). Then it @mentions the
 # requester and the maintainers once per waiting round, and requests reviews
 # when a pull request becomes ready (tooling/ci/notify.py).
@@ -176,6 +177,20 @@ jobs:
           }
           sync pr "$PR"
           if [ -n "$ISSUE" ]; then sync issue "$ISSUE"; fi
+
+      - name: Refresh the status block
+        # The description's sdd-status block is what people read on GitHub
+        # Mobile. Agents refresh it with /speckit-agentic-pr, but a session can
+        # end without doing so; this rewrites it from the checked-out ledger
+        # when it changed (tooling/ci/status_block.py). Edits made with
+        # GITHUB_TOKEN don't start another run. Not in the queue.
+        if: always() && steps.eval.outputs.ledger_dir != '' && steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+          LEDGER_DIR: ${{ steps.eval.outputs.ledger_dir }}
+        run: python3 tooling/ci/status_block.py --number "${PR}" --ledger-dir "${LEDGER_DIR}"
 
       - name: Notify the people this waits on
         # Mentions the requester and the maintainers when something new waits

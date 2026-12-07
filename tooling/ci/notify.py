@@ -19,6 +19,13 @@ Commands:
       branches), also mention the requester and the maintainers it couldn't
       request (GitHub can't request the author), once per ready round. Runs on
       every SDD gates run, so a cancelled run never loses the notification.
+  conflict [--number N] [--branch NAME]
+      For open pull requests from this repository that conflict with their
+      base branch (the one numbered N, the one whose head is NAME, or else
+      all of them): mention the requester and the maintainers once per head
+      commit, and say how to resolve it. GitHub doesn't run pull_request
+      workflows on a conflicted pull request, so CI and SDD gates stay silent
+      until then (sdd-conflicts.yml).
 
 Maintainers come from the SDD_MAINTAINERS variable (logins separated by
 spaces or commas), or else from the people in .github/CODEOWNERS. Only
@@ -34,6 +41,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+import urllib.parse
 from pathlib import Path
 from typing import Callable
 
@@ -43,6 +52,7 @@ NOT_PEOPLE = {"copilot", "copilot-swe-agent", "github-actions", "ghost"}
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 MARKER_RE = re.compile(r"<!-- sdd-notify:(?P<kind>\S+)(?P<attrs>(?: [a-z]+=\S*)*) -->")
 SAFE_VALUE_RE = re.compile(r"[^A-Za-z0-9:._|,=-]")
+CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
 
 PROCESS = "docs/process.md"
 ANSWERS = {
@@ -210,6 +220,24 @@ def ready_body(people: list[str]) -> str:
                       "when you're satisfied.", "", marker("ready")])
 
 
+def conflict_body(people: list[str], base: str, head_ref: str, head_sha: str) -> str:
+    lines = [f"🔔 {mention_line(people)}: this pull request conflicts with `{base}`, so GitHub doesn't "
+             "run its checks (CI and SDD gates) until the conflict is resolved."]
+    if head_ref.startswith("copilot/"):
+        lines += [f"Ask Copilot with one comment: `@copilot merge {base} into this branch and resolve the "
+                  "conflicts`. If Copilot is waiting on your answers, add that request to the same comment."]
+    else:
+        lines += [f"Merge `{base}` into the branch and resolve the conflicts, or select **Resolve conflicts** "
+                  "on the pull request."]
+    return "\n".join([*lines, "", marker("conflict", head=head_sha)])
+
+
+def closing_issue(body: str) -> str:
+    """The first issue the pull request body closes (`Closes #N`), or ''."""
+    match = CLOSES_RE.search(body or "")
+    return match.group(1) if match else ""
+
+
 # --- GitHub I/O -------------------------------------------------------------
 
 def gh(*args: str, input_text: str | None = None) -> str:
@@ -302,6 +330,58 @@ def cmd_ready(repo: str, args: argparse.Namespace) -> int:
     return 0
 
 
+def known_mergeability(repo: str, number: str, tries: int = 6, wait: float = 5.0) -> dict:
+    """The pull request once GitHub knows whether it merges cleanly: it computes
+    that in the background after a push, and reports `mergeable: null` until then."""
+    pr = gh_json(f"repos/{repo}/pulls/{number}")
+    for _ in range(tries - 1):
+        if pr.get("mergeable") is not None or pr.get("state") != "open":
+            break
+        time.sleep(wait)
+        pr = gh_json(f"repos/{repo}/pulls/{number}")
+    return pr
+
+
+def cmd_conflict(repo: str, args: argparse.Namespace) -> int:
+    if args.number:
+        numbers = [args.number]
+    else:
+        query = f"repos/{repo}/pulls?state=open&per_page=100"
+        if args.branch:
+            query += "&head=" + urllib.parse.quote(f"{repo.split('/')[0]}:{args.branch}", safe="")
+        numbers = [str(p["number"]) for p in gh_list(query)
+                   if ((p.get("head") or {}).get("repo") or {}).get("full_name") == repo]
+    team = None
+    for number in numbers:
+        try:
+            pr = known_mergeability(repo, number)
+        except subprocess.CalledProcessError as err:
+            print(f"::warning::Couldn't read pull request #{number}: {(err.stderr or '').strip()}")
+            continue
+        head = pr.get("head") or {}
+        if pr.get("state") != "open" or (head.get("repo") or {}).get("full_name") != repo:
+            continue
+        if pr.get("mergeable") is not False and pr.get("mergeable_state") != "dirty":
+            print(f"#{number}: no conflict ({pr.get('mergeable_state') or 'unknown'}).")
+            continue
+        sha = head.get("sha") or ""
+        comments = gh_list(f"repos/{repo}/issues/{number}/comments?per_page=100")
+        if any(p.get("head") == clean(sha) for p in earlier(comments, "conflict", "")):
+            print(f"#{number}: already notified about the conflict at {sha[:7]}.")
+            continue
+        team = load_maintainers() if team is None else team
+        who = argparse.Namespace(issue=closing_issue(pr.get("body") or ""),
+                                 requester=(pr.get("user") or {}).get("login", ""))
+        people = unique_people([requester_of(repo, who), *team])
+        if not people:
+            print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
+            return 0
+        post(repo, number, conflict_body(people, (pr.get("base") or {}).get("ref") or "main",
+                                         head.get("ref") or "", sha))
+        print(f"#{number}: notified {', '.join(people)} about the conflict at {sha[:7]}.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -322,9 +402,13 @@ def main(argv: list[str] | None = None) -> int:
     ready.add_argument("--number", required=True)
     ready.add_argument("--requester", default="")
     ready.add_argument("--issue", default="")
+    conflict = sub.add_parser("conflict")
+    conflict.add_argument("--number", default="", help="check only this pull request")
+    conflict.add_argument("--branch", default="", help="check only the pull request this branch heads")
     args = parser.parse_args(argv)
     repo = os.environ["GITHUB_REPOSITORY"]
-    return cmd_waiting(repo, args) if args.command == "waiting" else cmd_ready(repo, args)
+    commands = {"waiting": cmd_waiting, "ready": cmd_ready, "conflict": cmd_conflict}
+    return commands[args.command](repo, args)
 
 
 if __name__ == "__main__":

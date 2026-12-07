@@ -159,7 +159,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
              references: Optional[set[int]] = None) -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
               "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
-              "issue": "", "status_md": ""}
+              "issue": "", "status_md": "", "ledger_dir": ""}
     behavioral = [p for p in paths if is_behavioral(p)]
     dirs = feature_dirs(paths)
     assessments = assessment_dirs(paths)
@@ -214,6 +214,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         if code != 0:
             result["ok"] = False
         if (Path(d) / "gates.md").exists():
+            result["ledger_dir"] = result["ledger_dir"] or d
             _, status_md = run_gates("status", "--feature-dir", d)
             result["status_md"] += status_md + "\n"
             code, phase_json = run_gates("phase", "--feature-dir", d)
@@ -277,6 +278,7 @@ def main() -> int:
             fh.write(f"awaiting_human={'true' if result['awaiting_human'] else 'false'}\n")
             fh.write(f"waiting_round={result['waiting_round']}\n")
             fh.write(f"issue={result['issue']}\n")
+            fh.write(f"ledger_dir={result['ledger_dir']}\n")
     return 0 if result["ok"] else 1
 
 

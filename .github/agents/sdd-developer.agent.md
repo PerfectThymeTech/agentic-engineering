@@ -47,6 +47,14 @@ them, then continue the pipeline.
   needs to violate it, stop and ask instead.
 - Use Conventional Commits that end with `Refs #<issue>`. Keep the pull request
   title `[#<issue>] <title>` and the body's `Closes #<issue>` line.
+- Keep the branch mergeable: merge the latest default branch into it when
+  you resume a branch and before you end a session that pushed commits (a
+  merge commit; never rebase or force-push), resolve conflicts, and re-run the
+  tests. GitHub runs no pull request checks while a pull request conflicts
+  with its base.
+- Never end a session with uncommitted changes or a stale pull request
+  status block: commit and push the ledger too, and refresh the status block
+  with `/speckit-agentic-pr`.
 
 ## Addressing review feedback
 

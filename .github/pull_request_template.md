@@ -5,7 +5,7 @@ Closes #
 <!-- One to three sentences: what this pull request changes and why. -->
 
 <!-- sdd-status:start -->
-<!-- /speckit-agentic-pr maintains this block from specs/<feature>/gates.md. -->
+<!-- SDD gates and /speckit-agentic-pr keep this block current from the ledger (specs/<feature>/gates.md). -->
 <!-- sdd-status:end -->
 
 ## Checklist

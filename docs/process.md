@@ -180,8 +180,10 @@ until the result is `Converged`. After five passes without converging, the
 agent stops and asks you how to proceed.
 
 When every gate passes, `/speckit-agentic-pr` refreshes the status block.
-Locally, it marks the pull request ready for review. In a cloud session, it
-tells you to select **Ready for review**, which is one tap in GitHub Mobile.
+(`SDD gates` also rewrites the block from the ledger on every run, so it
+stays current even when a session skips this.) Locally, it marks the pull
+request ready for review. In a cloud session, it tells you to select
+**Ready for review**, which is one tap in GitHub Mobile.
 
 ## 8. Review by separate agents, then automated triage
 
@@ -388,8 +390,17 @@ Many people and agents can build features at the same time because:
 - Each requester answers their own feature's questions on that feature's pull
   request, so people don't block each other.
 
-When two pull requests conflict in shared code, merge the first and ask the
-agent on the second: `@copilot rebase on main and resolve conflicts`.
+When two pull requests conflict in shared code, merge the first. The second
+then conflicts with `main`, and GitHub runs no pull request checks on it (CI,
+SDD gates) until that's resolved:
+
+- The `sdd-developer` agent merges the latest `main` into its branch when it
+  resumes and before it ends a session, so answering its next question also
+  clears the conflict.
+- **SDD conflicts** mentions the requester and the maintainers once per head
+  commit ([notifications](setup.md#notifications)). For Copilot's pull
+  request, comment `@copilot merge main into this branch and resolve the
+  conflicts`; for your own, merge `main` or select **Resolve conflicts**.
 
 ## Public repositories
 

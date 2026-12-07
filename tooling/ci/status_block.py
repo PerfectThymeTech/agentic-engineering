@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Refresh a pull request's SDD status block from its ledger (sdd-gates.yml).
+
+The block sits between `<!-- sdd-status:start -->` and `<!-- sdd-status:end -->`
+in the pull request description, and it's what people read on GitHub Mobile.
+Agents refresh it with /speckit-agentic-pr, but a cloud agent session can end
+without doing so. This rewrites only the text between the markers, and only
+when it changed; a description without the markers is left alone.
+
+Usage: status_block.py --number N --ledger-dir DIR
+Environment: GH_TOKEN, GITHUB_REPOSITORY, optional GITHUB_SERVER_URL.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.parse
+from pathlib import Path
+
+GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
+START, END = "<!-- sdd-status:start -->", "<!-- sdd-status:end -->"
+BLOCK_RE = re.compile(re.escape(START) + r".*?" + re.escape(END), re.S)
+FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
+QUESTION_RE = re.compile(r"^## (Q\d+):\s*(.+?)\s*$", re.M)
+FEATURE_FILES = ["spec.md", "plan.md", "tasks.md", "gates.md", "questions.md"]
+ASSESSMENT_FILES = ["intake.md", "research.md", "problem.md", "concept.md", "decision.md", "gates.md",
+                    "questions.md"]
+
+
+def open_questions(ledger_dir: Path) -> list[tuple[str, str]]:
+    """The (Qn, heading) pairs of questions.md while its front matter says `status: open`."""
+    path = ledger_dir / "questions.md"
+    if not path.exists():
+        return []
+    text = path.read_text(encoding="utf-8")
+    front = FRONT_RE.match(text)
+    if not (front and re.search(r"^status:\s*open\s*$", front.group(1), re.M)):
+        return []
+    return QUESTION_RE.findall(text)
+
+
+def render(status_md: str, ledger_dir: Path, blob_base: str) -> str:
+    """The whole block, markers included. Links are absolute: relative links in a
+    pull request description resolve against the pull request's page."""
+    files = ASSESSMENT_FILES if (ledger_dir / "intake.md").exists() else FEATURE_FILES
+    links = [f"[{name[:-3]}]({blob_base}/{ledger_dir.as_posix()}/{name})"
+             for name in files if (ledger_dir / name).exists()]
+    lines = [START, "<!-- SDD gates rewrites this block from the ledger on every run. -->",
+             "### SDD status", "", status_md.strip()]
+    if links:
+        lines += ["", "Artifacts: " + " · ".join(links)]
+    questions = open_questions(ledger_dir)
+    if questions:
+        lines += [""] + [f"- **{number}**: {heading}" for number, heading in questions]
+    return "\n".join([*lines, END])
+
+
+def replace_block(body: str, block: str) -> str | None:
+    """The description with `block` in place of the current one, or None when it
+    has no markers or already shows `block`."""
+    if not BLOCK_RE.search(body or ""):
+        return None
+    updated = BLOCK_RE.sub(lambda _: block, body, count=1)
+    return None if updated == body else updated
+
+
+def gh(*args: str, input_text: str | None = None) -> str:
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True,
+                          encoding="utf-8", input=input_text).stdout
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--number", required=True)
+    parser.add_argument("--ledger-dir", required=True)
+    args = parser.parse_args(argv)
+    repo = os.environ["GITHUB_REPOSITORY"]
+    ledger_dir = Path(args.ledger_dir)
+    status_md = subprocess.run([sys.executable, str(GATES), "status", "--feature-dir", str(ledger_dir)],
+                               check=True, capture_output=True, text=True, encoding="utf-8").stdout
+    # Read the description right before writing it, so an edit made while the
+    # gates ran survives everywhere outside the block.
+    pr = json.loads(gh("api", f"repos/{repo}/pulls/{args.number}"))
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+    ref = urllib.parse.quote((pr.get("head") or {}).get("ref") or "HEAD", safe="/")
+    updated = replace_block(pr.get("body") or "", render(status_md, ledger_dir, f"{server}/{repo}/blob/{ref}"))
+    if updated is None:
+        print("The status block is current, or the description has no sdd-status markers.")
+        return 0
+    gh("api", "--method", "PATCH", f"repos/{repo}/pulls/{args.number}", "-F", "body=@-", input_text=updated)
+    print(f"Refreshed the status block of #{args.number} from {ledger_dir.as_posix()}/gates.md.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

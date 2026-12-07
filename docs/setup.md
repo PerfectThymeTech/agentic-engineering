@@ -402,6 +402,7 @@ GitHub Mobile like any mention.
 | Escalated review threads | The pull request | `SDD gates` (the triage dispatches it after each round) |
 | Missing information in a new issue (`sdd:needs-info`, `assess:needs-info`) | The issue | The intake's `notify` job |
 | A pull request that's ready for review | The pull request | `SDD gates`: requests reviews from the maintainers other than the author. For Copilot's pull requests (`copilot/*` branches) it also mentions the requester and any maintainer it couldn't request (GitHub can't request the author, and Copilot's pull requests are authored by the person whose token assigned it). |
+| A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | `SDD conflicts` (`.github/workflows/sdd-conflicts.yml`), on every push: a push to the default branch checks every open pull request, and a push to a branch checks its own. Once per head commit; for Copilot's pull requests it gives the one comment that asks Copilot to merge the base branch |
 
 - **The requester** is the author of the issue the pull request implements
   (from its ledger), or else the pull request's author.

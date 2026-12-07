@@ -25,6 +25,24 @@ and how to upgrade a repository created from the template.
   directories (setup docs), `setup-repo.sh` warns about any that remain, and
   template upgrades never copy them.
 
+### Fixed
+
+- A feature pull request that conflicts with `main` no longer stalls
+  silently. GitHub runs no pull request checks on a conflicted pull request,
+  so:
+  - the `sdd-developer` agent merges `main` into its branch when it resumes
+    and before it ends a session (agentic extension 1.2.0);
+  - the new **SDD conflicts** workflow mentions the requester and the
+    maintainers once per head commit.
+
+  The agent also ends every session with a clean working tree and a current
+  status block.
+- The pull request's status block no longer goes stale when an agent session
+  skips `/speckit-agentic-pr`: `SDD gates` rewrites the text between the
+  `sdd-status` markers from the ledger on every run
+  (`tooling/ci/status_block.py`). The agent also refreshes the Summary
+  instead of leaving it at an earlier stage.
+
 ## [1.0.0] - 2026-12-07
 
 The first release of the agentic engineering baseline: GitHub issues become

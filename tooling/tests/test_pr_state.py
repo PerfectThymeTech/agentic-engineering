@@ -1,0 +1,168 @@
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, ROOT / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+notify = load("notify_pr_state", "tooling/ci/notify.py")
+status_block = load("status_block", "tooling/ci/status_block.py")
+GATES = ROOT / ".specify/extensions/agentic/scripts/python/gates.py"
+
+BOT = {"login": "github-actions[bot]"}
+
+
+def pull(number=7, mergeable=False, state="dirty", ref="copilot/x", sha="a" * 40, repo="o/r",
+         body="Closes #3\n\nSummary"):
+    return {"number": number, "state": "open", "mergeable": mergeable, "mergeable_state": state,
+            "user": {"login": "alice"}, "body": body, "base": {"ref": "main"},
+            "head": {"ref": ref, "sha": sha, "repo": {"full_name": repo}}}
+
+
+class ConflictNoticeTest(unittest.TestCase):
+    def run_conflict(self, pulls, comments=(), argv=(), team="alice bob"):
+        """Runs `notify.py conflict`; `pulls` maps a number to the reads of that pull request in order."""
+        reads = {str(n): list(seq) for n, seq in pulls.items()}
+        posted, listed = [], []
+
+        def gh(*args, **kwargs):
+            if args[:3] == ("api", "--method", "POST"):
+                posted.append((args[3], kwargs.get("input_text", "")))
+                return "{}"
+            if args[:2] == ("api", "repos/o/r/issues/3"):
+                return json.dumps({"user": {"login": "carol"}})
+            number = args[1].rsplit("/", 1)[-1]
+            seq = reads[number]
+            return json.dumps(seq.pop(0) if len(seq) > 1 else seq[0])
+
+        def gh_list(path):
+            listed.append(path)
+            if "/comments" in path:
+                return list(comments)
+            return [seq[0] for seq in reads.values()]
+
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": team}), \
+                patch.object(notify, "gh", side_effect=gh), \
+                patch.object(notify, "gh_list", side_effect=gh_list), \
+                patch.object(notify.time, "sleep"), redirect_stdout(StringIO()):
+            notify.main(["conflict", *argv])
+        return posted, listed
+
+    def test_mentions_the_requester_and_maintainers_once_per_head_commit(self):
+        posted, _ = self.run_conflict({7: [pull()]}, argv=["--number", "7"])
+        self.assertEqual(len(posted), 1)
+        path, body = posted[0]
+        self.assertEqual(path, "repos/o/r/issues/7/comments")
+        self.assertTrue(body.startswith("🔔 @carol @alice @bob: this pull request conflicts with `main`"))
+        self.assertIn("`@copilot merge main into this branch and resolve the conflicts`", body)
+        self.assertIn(f"<!-- sdd-notify:conflict head={'a' * 40} -->", body)
+        # The same head commit was already announced: nothing new.
+        announced = {"user": BOT, "created_at": "2026-12-07T12:00:00Z", "body": body}
+        self.assertEqual(self.run_conflict({7: [pull()]}, [announced], ["--number", "7"])[0], [])
+        # A new head commit that still conflicts is a new round; a forged marker doesn't count.
+        forged = {**announced, "user": {"login": "mallory"}, "body": body.replace("a" * 40, "b" * 40)}
+        self.assertEqual(len(self.run_conflict({7: [pull(sha="b" * 40)]}, [announced, forged],
+                                               ["--number", "7"])[0]), 1)
+
+    def test_waits_for_github_to_compute_mergeability(self):
+        unknown = pull(mergeable=None, state="unknown")
+        self.assertEqual(len(self.run_conflict({7: [unknown, unknown, pull()]}, argv=["--number", "7"])[0]), 1)
+        clean = pull(mergeable=True, state="clean")
+        self.assertEqual(self.run_conflict({7: [unknown, clean]}, argv=["--number", "7"])[0], [])
+
+    def test_checks_only_this_repositorys_pull_requests(self):
+        posted, listed = self.run_conflict({7: [pull()], 8: [pull(number=8, repo="fork/r")],
+                                            9: [pull(number=9, mergeable=True, state="blocked")]})
+        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
+        self.assertIn("repos/o/r/pulls?state=open&per_page=100", listed)
+        _, listed = self.run_conflict({7: [pull()]}, argv=["--branch", "copilot/feature-x"])
+        self.assertIn("repos/o/r/pulls?state=open&per_page=100&head=o%3Acopilot%2Ffeature-x", listed)
+
+    def test_peoples_own_branches_get_the_manual_steps(self):
+        posted, _ = self.run_conflict({7: [pull(ref="feature", body="No issue")]}, argv=["--number", "7"])
+        body = posted[0][1]
+        self.assertTrue(body.startswith("🔔 @alice @bob:"), "no issue: the author is the requester")
+        self.assertIn("**Resolve conflicts**", body)
+        self.assertNotIn("@copilot", body)
+
+    def test_closing_issue(self):
+        self.assertEqual(notify.closing_issue("Fixes #12 and closes #13"), "12")
+        self.assertEqual(notify.closing_issue("Refs #3"), "")
+
+
+class StatusBlockTest(unittest.TestCase):
+    QUESTIONS = "---\nfeature: 003-x\ngate: analyze\nround: 2\nstatus: open\n---\n\n# Open questions\n\n## Q1: Keep the review trigger?\n"
+
+    def ledger(self, tmp, questions=QUESTIONS):
+        d = Path(tmp) / "specs" / "003-x"
+        d.mkdir(parents=True)
+        subprocess.run([sys.executable, str(GATES), "init", "--feature-dir", str(d), "--issue", "3"],
+                       check=True, capture_output=True)
+        (d / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        if questions:
+            (d / "questions.md").write_text(questions, encoding="utf-8")
+        return d
+
+    def test_render_links_existing_artifacts_and_lists_open_questions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp)
+            block = status_block.render("| Gate |", d, "https://h/o/r/blob/copilot/x")
+            self.assertTrue(block.startswith("<!-- sdd-status:start -->") and block.endswith("<!-- sdd-status:end -->"))
+            self.assertIn(f"[spec](https://h/o/r/blob/copilot/x/{d.as_posix()}/spec.md)", block)
+            self.assertIn("[questions](", block)
+            self.assertNotIn("[plan](", block, "only artifacts that exist")
+            self.assertIn("- **Q1**: Keep the review trigger?", block)
+            (d / "questions.md").write_text(self.QUESTIONS.replace("status: open", "status: answered"), encoding="utf-8")
+            self.assertNotIn("**Q1**", status_block.render("| Gate |", d, "https://h"))
+
+    def test_replace_block_touches_only_the_marked_text(self):
+        block = "<!-- sdd-status:start -->\nnew\n<!-- sdd-status:end -->"
+        body = "Closes #3\r\n\r\nSummary\r\n<!-- sdd-status:start -->\r\nold\r\n<!-- sdd-status:end -->\r\nTail"
+        self.assertEqual(status_block.replace_block(body, block), f"Closes #3\r\n\r\nSummary\r\n{block}\r\nTail")
+        self.assertIsNone(status_block.replace_block(f"x\n{block}\ny", block), "already current")
+        self.assertIsNone(status_block.replace_block("No markers here", block))
+        self.assertIsNone(status_block.replace_block(None, block))
+
+    def test_main_writes_the_description_only_when_the_block_changed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            pr = {"head": {"ref": "copilot/x"},
+                  "body": "Closes #3\n\n<!-- sdd-status:start -->\nstale\n<!-- sdd-status:end -->\n\nSuffix"}
+            patched = []
+
+            def gh(*args, input_text=None):
+                if args[:3] == ("api", "--method", "PATCH"):
+                    patched.append(input_text)
+                    pr["body"] = input_text
+                    return "{}"
+                return json.dumps(pr)
+
+            env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_SERVER_URL": "https://github.com"}
+            with patch.dict(os.environ, env), patch.object(status_block, "GATES", GATES), \
+                    patch.object(status_block, "gh", side_effect=gh), redirect_stdout(StringIO()):
+                status_block.main(["--number", "7", "--ledger-dir", str(d)])
+                status_block.main(["--number", "7", "--ledger-dir", str(d)])
+            self.assertEqual(len(patched), 1)
+            self.assertTrue(patched[0].startswith("Closes #3\n\n<!-- sdd-status:start -->"))
+            self.assertTrue(patched[0].endswith("<!-- sdd-status:end -->\n\nSuffix"))
+            self.assertIn("**Issue** #3", patched[0])
+            self.assertNotIn("stale", patched[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
