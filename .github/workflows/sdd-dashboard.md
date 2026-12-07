@@ -33,9 +33,12 @@ permissions:
   contents: read
   issues: read
   pull-requests: read
-engine: copilot
-# gh-aw 1.3+ routes unpinned models by cost by default; keep the engine's
-# default model selection (docs/setup.md#upgrade-gh-aw).
+engine:
+  id: copilot
+  # A cheap, fast model: the dashboard only summarizes open work.
+  # Exact catalog ID; see docs/setup.md#models-per-agent to change it.
+  model: claude-haiku-5.5
+# Keep an explicit model (gh-aw 1.3+ would otherwise route by cost).
 model-routing: false
 timeout-minutes: 15
 network: defaults

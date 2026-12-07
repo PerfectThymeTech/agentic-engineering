@@ -64,9 +64,12 @@ runs-on-slim: ubuntu-latest
 permissions:
   contents: read
   issues: read
-engine: copilot
-# gh-aw 1.3+ routes unpinned models by cost by default; keep the engine's
-# default model selection (docs/setup.md#upgrade-gh-aw).
+engine:
+  id: copilot
+  # A cheap, fast model: intake only checks the issue and assigns Copilot.
+  # Exact catalog ID; see docs/setup.md#models-per-agent to change it.
+  model: claude-haiku-5.5
+# Keep an explicit model (gh-aw 1.3+ would otherwise route by cost).
 model-routing: false
 timeout-minutes: 10
 network: defaults
@@ -91,6 +94,40 @@ jobs:
   pre-activation:
     outputs:
       author_allowed: ${{ steps.author.outputs.allowed }}
+  notify:
+    # Deterministic: when this intake asked for more information, mention the
+    # requester and the maintainers once per round (tooling/ci/notify.py).
+    needs: [safe_outputs]
+    if: always() && needs.safe_outputs.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+      REQUESTER: ${{ github.event.issue.user.login }}
+      SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+    steps:
+      - name: Check out the notifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tooling/ci/notify.py
+            .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
+      - name: Mention the requester and the maintainers
+        run: |
+          set -euo pipefail
+          labels="$(gh issue view "${ISSUE}" --repo "${GITHUB_REPOSITORY}" --json labels --jq '.labels[].name')"
+          if grep -qx 'sdd:needs-info' <<<"${labels}"; then
+            python3 tooling/ci/notify.py waiting --number "${ISSUE}" --label sdd:needs-info \
+              --round-label sdd:ready --requester "${REQUESTER}" --needs-info
+          else
+            echo "The intake didn't ask for more information."
+          fi
 safe-outputs:
   add-comment:
     max: 1
@@ -104,6 +141,8 @@ safe-outputs:
     name: copilot
     allowed: [copilot]
     custom-agent: sdd-developer
+    # Same model as the custom agent's profile (docs/setup.md#models-per-agent).
+    model: claude-sonnet-5.5
     custom-instructions: "Run /speckit-agentic-start #${{ github.event.issue.number }}. Follow the human-gated SDD process in docs/process.md: post clarify and analyze questions on the pull request and stop whenever a human must answer."
     required-labels: [sdd:ready]
     target: triggering
