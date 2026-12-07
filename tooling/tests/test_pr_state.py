@@ -28,20 +28,23 @@ BOT = {"login": "github-actions[bot]"}
 
 
 def pull(number=7, mergeable=False, state="dirty", ref="copilot/x", sha="a" * 40, repo="o/r",
-         body="Closes #3\n\nSummary"):
-    return {"number": number, "state": "open", "mergeable": mergeable, "mergeable_state": state,
+         body="Closes #3\n\nSummary", draft=False):
+    return {"number": number, "state": "open", "mergeable": mergeable, "mergeable_state": state, "draft": draft,
             "user": {"login": "alice"}, "body": body, "base": {"ref": "main"},
             "head": {"ref": ref, "sha": sha, "repo": {"full_name": repo}}}
 
 
 class ConflictNoticeTest(unittest.TestCase):
-    def run_conflict(self, pulls, comments=(), argv=(), team="alice bob"):
-        """Runs `notify.py conflict`; `pulls` maps a number to the reads of that pull request in order."""
+    def run_conflict(self, pulls, comments=(), argv=(), team="alice bob", fail=()):
+        """Runs `notify.py conflict`; `pulls` maps a number to the reads of that pull request in order.
+        Posting on a number in `fail` fails like a refused API call."""
         reads = {str(n): list(seq) for n, seq in pulls.items()}
         posted, listed = [], []
 
         def gh(*args, **kwargs):
             if args[:3] == ("api", "--method", "POST"):
+                if any(args[3] == f"repos/o/r/issues/{n}/comments" for n in fail):
+                    raise subprocess.CalledProcessError(1, args, stderr="HTTP 403: Resource not accessible")
                 posted.append((args[3], kwargs.get("input_text", "")))
                 return "{}"
             if args[:2] == ("api", "repos/o/r/issues/3"):
@@ -60,8 +63,18 @@ class ConflictNoticeTest(unittest.TestCase):
                 patch.object(notify, "gh", side_effect=gh), \
                 patch.object(notify, "gh_list", side_effect=gh_list), \
                 patch.object(notify.time, "sleep"), redirect_stdout(StringIO()):
-            notify.main(["conflict", *argv])
+            self.code = notify.main(["conflict", *argv])
         return posted, listed
+
+    def test_skips_drafts(self):
+        posted, _ = self.run_conflict({7: [pull(draft=True)], 8: [pull(number=8)]})
+        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/8/comments"])
+        self.assertEqual(self.run_conflict({7: [pull(draft=True)]}, argv=["--number", "7"])[0], [])
+
+    def test_a_refused_comment_doesnt_stop_the_scan(self):
+        posted, _ = self.run_conflict({7: [pull()], 8: [pull(number=8)]}, fail=(7,))
+        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/8/comments"])
+        self.assertEqual(self.code, 1, "the run fails so the refusal is visible")
 
     def test_mentions_the_requester_and_maintainers_once_per_head_commit(self):
         posted, _ = self.run_conflict({7: [pull()]}, argv=["--number", "7"])

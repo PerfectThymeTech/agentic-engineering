@@ -474,7 +474,7 @@ jobs:
     detection-gate: status-only
     if: always() && needs.lock.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     permissions:
       actions: write
       checks: read
@@ -489,12 +489,21 @@ jobs:
       AW_CONTEXT: ${{ inputs.aw_context }}
       # The commit this round pushed (empty when it pushed nothing).
       PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
+      SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Release the lock and rerun checks
         run: |
           set -euo pipefail
           repo="${GITHUB_REPOSITORY}"
           gh pr edit "${PR}" --repo "${repo}" --remove-label sdd:review-triage >/dev/null 2>&1 || true
+          # A round whose safe outputs failed may have landed only part of its
+          # work, often because someone pushed to the branch during the round,
+          # and gh-aw rejected the push and the replies that depend on it.
+          if [ "${SAFE_OUTPUTS_RESULT}" = "failure" ]; then
+            gh pr comment "${PR}" --repo "${repo}" --body "Review triage couldn't finish this round ([run](${RUN_URL})): some or all of its push and replies were rejected, often because the branch changed during the round. Threads it couldn't answer still need action. Add the \`sdd:re-triage\` label to run it again." \
+              || echo "::warning::Couldn't comment about the failed round."
+          fi
           info="$(gh pr view "${PR}" --repo "${repo}" --json state,headRefName,headRefOid,labels)"
           if [ "$(jq -r .state <<<"${info}")" != "OPEN" ]; then
             echo "PR #${PR} isn't open; nothing to rerun."
@@ -535,9 +544,55 @@ jobs:
           # SDD gates recomputes review threads, the lock, and sdd:needs-input.
           # Skip it when its pull request run was just approved: both share a
           # cancel-in-progress group, so a dispatch would cancel the merge box's run.
+          # The merge box counts only the runs from the pull request's own
+          # events, not dispatched ones. So rerun those on the head that failed
+          # or were cancelled (for example, before this round resolved the last
+          # thread), one at a time, and dispatch only when none needed it.
           if [ -z "${approved_gates}" ]; then
-            gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
-              || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
+            # One bounded loop that re-reads the head's runs each pass: wait
+            # while a run from the pull request's events is queued or running
+            # (a rerun would cancel it), otherwise rerun the oldest failed or
+            # cancelled one not tried yet. Each run is rerun at most once, so
+            # a run that fails for a real reason (an open escalation) stays failed.
+            gates='.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or .event == "pull_request_review"))'
+            reran=""
+            idle=""
+            tried=" "
+            deadline=$((SECONDS + 360))
+            while (( SECONDS < deadline )); do
+              if ! runs="$(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&per_page=100")"; then
+                echo "::warning::Couldn't list the SDD gates runs. Rerun failed ones from the pull request."
+                break
+              fi
+              if [ "$(jq "[${gates} | select(.status != \"completed\")] | length" <<<"${runs}")" != "0" ]; then
+                sleep 10
+                continue
+              fi
+              id="$(jq -r --arg tried "${tried}" "[${gates} | select(.conclusion == \"failure\" or .conclusion == \"cancelled\")
+                | select((\" \" + (.id | tostring) + \" \") as \$i | \$tried | contains(\$i) | not)] | sort_by(.created_at) | .[0].id // empty" <<<"${runs}")"
+              if [ -z "${id}" ]; then
+                idle=1
+                break
+              fi
+              tried="${tried}${id} "
+              if gh run rerun "${id}" --repo "${repo}" >/dev/null 2>&1; then
+                echo "Reran SDD gates run ${id} for the merge box."
+                reran=1
+                sleep 10
+              else
+                echo "::warning::Couldn't rerun SDD gates run ${id}. Rerun it from the pull request."
+              fi
+            done
+            if (( SECONDS >= deadline )); then
+              echo "::warning::SDD gates runs were still active after 6 minutes. Rerun failed ones from the pull request if the merge box stays blocked."
+            fi
+            # Dispatch only when a listing just showed no active run and nothing
+            # to rerun: a dispatch shares the cancel-in-progress group, so after
+            # a timeout or a failed listing it could cancel a run still going.
+            if [ -z "${reran}" ] && [ -n "${idle}" ]; then
+              gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
+                || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
+            fi
           fi
           # CI runs only when nothing has checked the head commit yet (a triage push).
           ci_runs="$(gh api "repos/${repo}/commits/${head_sha}/check-runs?check_name=Harness%20checks" --jq .total_count)"
