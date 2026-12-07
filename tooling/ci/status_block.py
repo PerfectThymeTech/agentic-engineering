@@ -25,14 +25,15 @@ GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 START, END = "<!-- sdd-status:start -->", "<!-- sdd-status:end -->"
 BLOCK_RE = re.compile(re.escape(START) + r".*?" + re.escape(END), re.S)
 FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
-QUESTION_RE = re.compile(r"^## (Q\d+):\s*(.+?)\s*$", re.M)
+QUESTION_RE = re.compile(r"## (Q\d+):[ \t]*(\S.*?)\s*")
+QUESTION_FIELD_RE = re.compile(r"\*\*(Question|Recommended):\*\*(.*)", re.S)
 FEATURE_FILES = ["spec.md", "plan.md", "tasks.md", "gates.md", "questions.md"]
 ASSESSMENT_FILES = ["intake.md", "research.md", "problem.md", "concept.md", "decision.md", "gates.md",
                     "questions.md"]
 
 
 def open_questions(ledger_dir: Path) -> list[tuple[str, str]]:
-    """The (Qn, heading) pairs of questions.md while its front matter says `status: open`."""
+    """The (Qn, summary) pairs of questions.md while its front matter says `status: open`."""
     path = ledger_dir / "questions.md"
     if not path.exists():
         return []
@@ -40,7 +41,26 @@ def open_questions(ledger_dir: Path) -> list[tuple[str, str]]:
     front = FRONT_RE.match(text)
     if not (front and re.search(r"^status:\s*open\s*$", front.group(1), re.M)):
         return []
-    return QUESTION_RE.findall(text)
+    # The template includes a sample question inside an HTML comment.
+    markdown = re.sub(r"<!--.*?-->|<!--.*\Z", "", text[front.end():], flags=re.S)
+    questions = []
+    for section in re.split(r"(?=^#{1,2}[ \t])", markdown, flags=re.M):
+        heading, _, body = section.partition("\n")
+        match = QUESTION_RE.fullmatch(heading)
+        if not match:
+            continue
+        number, topic = match.groups()
+        fields = {}
+        for paragraph in re.split(r"\n[ \t]*\n", body.strip()):
+            field = QUESTION_FIELD_RE.match(paragraph)
+            if field:
+                name, value = field.groups()
+                fields[name] = " ".join(line.strip() for line in value.splitlines()).strip()
+        summary = fields.get("Question") or topic
+        if fields.get("Recommended"):
+            summary += f" (recommended: {fields['Recommended']})"
+        questions.append((number, summary))
+    return questions
 
 
 def render(status_md: str, ledger_dir: Path, blob_base: str) -> str:
@@ -55,7 +75,8 @@ def render(status_md: str, ledger_dir: Path, blob_base: str) -> str:
         lines += ["", "Artifacts: " + " · ".join(links)]
     questions = open_questions(ledger_dir)
     if questions:
-        lines += [""] + [f"- **{number}**: {heading}" for number, heading in questions]
+        lines += [""] + [f"- **{number}**: {summary}" for number, summary in questions]
+        lines += ["", "Answer in one pull request comment, for example `@copilot Q1: B, Q2: yes`."]
     return "\n".join([*lines, END])
 
 

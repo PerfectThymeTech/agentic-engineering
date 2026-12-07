@@ -120,8 +120,9 @@ round, and ends only when a scan finds nothing left to ask.
   question at a time. Reply in chat.
 - **Cloud agent** (issue assignment, `@copilot`, or an intake workflow): cloud
   sessions can't pause for input. The agent writes the round's questions to
-  `specs/<feature>/questions.md`, lists them in the pull request's status
-  block, sets `awaiting: human`, and stops. The PR and issue get the
+  `specs/<feature>/questions.md`, lists each question and any recommended
+  answer in the pull request's status block, sets `awaiting: human`, and
+  stops. The PR and issue get the
   `sdd:needs-input` label. Answer with **one** pull request comment:
 
   ```text

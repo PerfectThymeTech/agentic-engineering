@@ -211,6 +211,42 @@ class StatusBlockTest(unittest.TestCase):
             (d / "questions.md").write_text(self.QUESTIONS.replace("status: open", "status: answered"), encoding="utf-8")
             self.assertNotIn("**Q1**", status_block.render("| Gate |", d, "https://h"))
 
+    def test_render_preserves_full_template_questions_and_recommendations(self):
+        questions = self.QUESTIONS.replace("Keep the review trigger?", "Severity threshold") + """
+**Question:** Which severity threshold should block
+the merge?
+
+Why it matters: This decides when to ask for a maintainer.
+
+**Recommended:** Option A: Block high-severity findings,
+and record lower-severity findings as risks.
+
+| Option | Description |
+| --- | --- |
+| A | Block high-severity findings |
+
+## Q2: Approval
+
+**Question:** Do you approve the plan?
+
+<!--
+## Q3: Example only
+
+**Question:** Should this template example be shown?
+-->
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            block = status_block.render("| Gate |", self.ledger(tmp, questions), "https://h")
+        self.assertIn("- **Q1**: Which severity threshold should block the merge? "
+                      "(recommended: Option A: Block high-severity findings, "
+                      "and record lower-severity findings as risks.)", block)
+        self.assertIn("- **Q2**: Do you approve the plan?\n", block)
+        self.assertIn("`@copilot Q1: B, Q2: yes`", block)
+        self.assertNotIn("Severity threshold\n", block)
+        self.assertNotIn("Why it matters", block)
+        self.assertNotIn("| Option |", block)
+        self.assertNotIn("Q3", block)
+
     def test_replace_block_touches_only_the_marked_text(self):
         block = "<!-- sdd-status:start -->\nnew\n<!-- sdd-status:end -->"
         body = "Closes #3\r\n\r\nSummary\r\n<!-- sdd-status:start -->\r\nold\r\n<!-- sdd-status:end -->\r\nTail"
