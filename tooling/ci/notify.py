@@ -314,7 +314,7 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
 def cmd_done(repo: str, args: argparse.Namespace, pr: dict) -> int:
     """Copilot's draft passed every gate: only a person can mark it ready."""
     events = gh_list(f"repos/{repo}/issues/{args.number}/events?per_page=100")
-    since = latest(events, lambda e: e.get("event") == "converted_to_draft") or pr.get("created_at") or ""
+    since = latest(events, lambda e: e.get("event") == "convert_to_draft") or pr.get("created_at") or ""
     if earlier(gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100"), "done", since):
         print("Already asked to mark this draft ready.")
         return 0

@@ -142,8 +142,10 @@ class DraftDoneTest(unittest.TestCase):
         self.assertIn("**Ready for review**", posted[0])
         asked = {"user": BOT, "created_at": "2026-12-07T09:00:00Z", "body": posted[0]}
         self.assertEqual(self.run_ready(comments=[asked]), [])
-        back_to_draft = {"event": "converted_to_draft", "created_at": "2026-12-07T10:00:00Z"}
+        back_to_draft = {"event": "convert_to_draft", "created_at": "2026-12-07T10:00:00Z"}
         self.assertEqual(len(self.run_ready(events=[back_to_draft], comments=[asked])), 1)
+        asked_again = {**asked, "created_at": "2026-12-07T11:00:00Z"}
+        self.assertEqual(self.run_ready(events=[back_to_draft], comments=[asked, asked_again]), [])
 
     def test_only_copilots_drafts_whose_ledger_is_ready_to_merge(self):
         self.assertEqual(self.run_ready(phase="sdd:implement"), [])
