@@ -85,6 +85,11 @@ class ConflictNoticeTest(unittest.TestCase):
         clean = pull(mergeable=True, state="clean")
         self.assertEqual(self.run_conflict({7: [unknown, clean]}, argv=["--number", "7"])[0], [])
 
+    def test_notifies_the_requester_for_a_closing_keyword_with_a_colon(self):
+        posted, _ = self.run_conflict({7: [pull(body="Closes: #3\n\nSummary")]}, argv=["--number", "7"])
+        self.assertEqual(len(posted), 1)
+        self.assertTrue(posted[0][1].startswith("🔔 @carol @alice @bob:"))
+
     def test_checks_only_this_repositorys_pull_requests(self):
         posted, listed = self.run_conflict({7: [pull()], 8: [pull(number=8, repo="fork/r")],
                                             9: [pull(number=9, mergeable=True, state="blocked")]})

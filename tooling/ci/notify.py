@@ -58,7 +58,7 @@ NOT_PEOPLE = {"copilot", "copilot-swe-agent", "github-actions", "ghost"}
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 MARKER_RE = re.compile(r"<!-- sdd-notify:(?P<kind>\S+)(?P<attrs>(?: [a-z]+=\S*)*) -->")
 SAFE_VALUE_RE = re.compile(r"[^A-Za-z0-9:._|,=-]")
-CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
+CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:)?\s+#(\d+)\b", re.I)
 
 PROCESS = "docs/process.md"
 ANSWERS = {
@@ -245,7 +245,7 @@ def conflict_body(people: list[str], base: str, head_ref: str, head_sha: str) ->
 
 
 def closing_issue(body: str) -> str:
-    """The first issue the pull request body closes (`Closes #N`), or ''."""
+    """The first issue the PR body closes (`Closes #N` or `Closes: #N`), or ''."""
     match = CLOSES_RE.search(body or "")
     return match.group(1) if match else ""
 
