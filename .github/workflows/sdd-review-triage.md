@@ -341,7 +341,9 @@ How this workflow carries out your decisions:
   comments, and labels, and never stop because they withheld a diff.
 - The workflow restores `.github/`, `.agents/`, and `AGENTS.md` in the
   workspace from the base branch (trusted instructions). Read the pull
-  request's version of those files with `git show HEAD:<path>`. Stage only the
+  request's version of those files with `git show HEAD:<path>`. Before you fix
+  a file there, run `git checkout HEAD -- <path>` so the fix starts from the
+  pull request's version, not the base one. Stage only the
   files you changed (`git add <path>`), never `git add -A` or `git add .`, so
   the restored files are never committed.
 - Make fixes in the workspace and
