@@ -497,11 +497,11 @@ jobs:
           set -euo pipefail
           repo="${GITHUB_REPOSITORY}"
           gh pr edit "${PR}" --repo "${repo}" --remove-label sdd:review-triage >/dev/null 2>&1 || true
-          # A round whose safe outputs failed changed nothing on GitHub, often
-          # because someone pushed to the branch during the round, and gh-aw
-          # rejected the push. Its replies depend on the push, so say so.
+          # A round whose safe outputs failed may have landed only part of its
+          # work, often because someone pushed to the branch during the round,
+          # and gh-aw rejected the push and the replies that depend on it.
           if [ "${SAFE_OUTPUTS_RESULT}" = "failure" ]; then
-            gh pr comment "${PR}" --repo "${repo}" --body "Review triage couldn't finish this round ([run](${RUN_URL})): its push or replies were rejected, often because the branch changed during the round. Nothing from this round landed. Add the \`sdd:re-triage\` label to run it again." \
+            gh pr comment "${PR}" --repo "${repo}" --body "Review triage couldn't finish this round ([run](${RUN_URL})): some or all of its push and replies were rejected, often because the branch changed during the round. Threads it couldn't answer still need action. Add the \`sdd:re-triage\` label to run it again." \
               || echo "::warning::Couldn't comment about the failed round."
           fi
           info="$(gh pr view "${PR}" --repo "${repo}" --json state,headRefName,headRefOid,labels)"
@@ -556,10 +556,19 @@ jobs:
               if gh run rerun "${id}" --repo "${repo}" >/dev/null 2>&1; then
                 echo "Reran SDD gates run ${id} for the merge box."
                 reran=1
+                done_run=""
                 for _ in $(seq 1 18); do
                   sleep 10
-                  [ "$(gh run view "${id}" --repo "${repo}" --json status --jq .status)" = "completed" ] && break
+                  if [ "$(gh run view "${id}" --repo "${repo}" --json status --jq .status)" = "completed" ]; then
+                    done_run=1
+                    break
+                  fi
                 done
+                # Another rerun would cancel this one (same cancel-in-progress group).
+                if [ -z "${done_run}" ]; then
+                  echo "::warning::SDD gates run ${id} is still running; the remaining failed runs weren't rerun. Rerun them from the pull request if the merge box stays blocked."
+                  break
+                fi
               else
                 echo "::warning::Couldn't rerun SDD gates run ${id}. Rerun it from the pull request."
               fi

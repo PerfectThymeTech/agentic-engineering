@@ -65,7 +65,9 @@ and how to upgrade a repository created from the template.
   nothing.
 - A triage round whose push or replies were rejected (for example, because
   Copilot pushed to the branch during the round) no longer fails silently:
-  the last job comments and points to `sdd:re-triage`.
+  the last job comments and points to `sdd:re-triage`, and it stops
+  rerunning `SDD gates` runs if one is still running, so reruns don't cancel
+  each other.
 - At the 3-round limit, triage still carries out a person's decision that
   needs no code change (`triage: reject`, or `triage: apply` for a fix that
   already landed) instead of escalating it again.
