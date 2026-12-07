@@ -65,9 +65,20 @@ class ApprovalDriftTest(unittest.TestCase):
         problems = sdd_gates.approval_drift(FEATURE)
         self.assertEqual(len(problems), 1)
         self.assertIn("`plan.md`, `tasks.md` changed after the implementation was approved", problems[0])
-        self.assertIn("analyze=in-progress approval=pending", problems[0])
+        self.assertIn("analyze=in-progress approval=pending implement=pending converge=pending", problems[0])
         Path(FEATURE, "spec.md").unlink()
         self.assertIn("`spec.md`", sdd_gates.approval_drift(FEATURE)[0], "a deleted artifact counts")
+
+    def test_artifact_added_after_approval_counts(self):
+        self.ledger("pending")
+        Path(FEATURE, "plan.md").unlink()
+        self.commit("reopen without a plan")
+        self.ledger("approved")
+        self.commit("approve without a plan")
+        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "absent then and now is not drift")
+        self.write("plan.md", "# Plan\n\nUse a passkey.\n")
+        self.commit("add the plan")
+        self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
 
     def test_reopening_and_approving_again_moves_the_baseline(self):
         self.write("spec.md", "# Spec\n\nFR-001 Log in with a passkey.\n")

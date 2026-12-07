@@ -177,9 +177,9 @@ def approval_drift(feature_dir: str) -> list[str]:
         then = _git("show", f"{sha}:{feature_dir}/{name}")
         path = Path(feature_dir) / name
         now = path.read_text(encoding="utf-8") if path.exists() else None
-        if then is None:
+        if then is None and now is None:
             continue
-        if now is None:
+        if then is None or now is None:
             changed.append(name)
             continue
         if name == "tasks.md":
@@ -192,8 +192,9 @@ def approval_drift(feature_dir: str) -> list[str]:
         return []
     shown = ", ".join(f"`{name}`" for name in changed)
     return [f"{shown} changed after the implementation was approved (`{sha[:7]}`). Requirement, plan, or task "
-            "changes reopen analyze and approval: set `analyze=in-progress approval=pending` in the ledger, run "
-            "`/speckit-analyze`, and ask for approval again."]
+            "changes reopen analyze and approval: set `analyze=in-progress approval=pending implement=pending "
+            "converge=pending` in the ledger, run `/speckit-analyze`, ask for approval again, then implement and "
+            "converge the changed design."]
 
 
 def waiting_round(ledger_dir: Path, label: str) -> str:
