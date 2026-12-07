@@ -2,14 +2,14 @@
 """Tell people when SDD work starts waiting on them (sdd-gates.yml and the intake workflows).
 
 Commands:
-  waiting --number N --label LABEL [--requester LOGIN | --issue N] [--phase LABEL]
+  waiting --number N --label LABEL [--requester LOGIN] [--issue N] [--phase LABEL]
           [--awaiting-human] [--escalated N] [--needs-info] [--round-label LABEL]
       Post one comment that @mentions the requester and the maintainers, once
       per waiting round. LABEL is the waiting label (`sdd:needs-input`,
       `sdd:needs-info`, `assess:needs-info`); a round ends when LABEL is
       removed (or when --round-label, the intake's ready label, is added
       again), so the next round notifies again.
-  ready --number N --author LOGIN [--requester LOGIN | --issue N] [--copilot]
+  ready --number N --author LOGIN [--requester LOGIN] [--issue N] [--copilot]
       Request reviews from the maintainers other than the pull request's
       author. When Copilot did the work (`--copilot`), also mention the
       requester and any maintainer who couldn't be requested (GitHub can't
@@ -190,9 +190,13 @@ def load_maintainers() -> list[str]:
 
 
 def requester_of(repo: str, args: argparse.Namespace) -> str:
-    if args.requester:
-        return args.requester
-    return issue_author(repo, args.issue) if args.issue else ""
+    """The issue's author when --issue is given and readable, else --requester."""
+    if args.issue:
+        try:
+            return issue_author(repo, args.issue) or args.requester
+        except subprocess.CalledProcessError:
+            print(f"::warning::Couldn't read issue #{args.issue}; using --requester instead.")
+    return args.requester
 
 
 def cmd_waiting(repo: str, args: argparse.Namespace) -> int:

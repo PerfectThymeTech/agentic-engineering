@@ -197,7 +197,7 @@ jobs:
           # The requester is the author of the issue the ledger names, or else
           # the pull request's author.
           who=(--requester "${author}")
-          if [ -n "${ISSUE}" ]; then who=(--issue "${ISSUE}"); fi
+          if [ -n "${ISSUE}" ]; then who+=(--issue "${ISSUE}"); fi
           waiting=(--phase "${PHASE}" --escalated "${ESCALATED:-0}")
           if [ "${AWAITING_HUMAN}" = "true" ]; then waiting+=(--awaiting-human); fi
           python3 tooling/ci/notify.py waiting --number "${PR}" --label sdd:needs-input "${waiting[@]}" "${who[@]}"

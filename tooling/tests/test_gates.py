@@ -551,6 +551,18 @@ class NotifyTest(unittest.TestCase):
         self.assertTrue(body.startswith("🔔 @alice @bob:"))
         self.assertIn(notify.marker("waiting:sdd:needs-input"), body)
 
+    def test_requester_falls_back_when_the_issue_is_unreadable(self):
+        def gh(*args, **kwargs):
+            if args[:2] == ("api", "repos/o/r/issues/999"):
+                raise subprocess.CalledProcessError(1, args)
+            return json.dumps({"user": {"login": "issue-author"}})
+
+        with patch.object(notify, "gh", side_effect=gh), redirect_stdout(StringIO()):
+            ns = lambda issue: type("A", (), {"issue": issue, "requester": "pr-author"})()
+            self.assertEqual(notify.requester_of("o/r", ns("999")), "pr-author")
+            self.assertEqual(notify.requester_of("o/r", ns("7")), "issue-author")
+            self.assertEqual(notify.requester_of("o/r", ns("")), "pr-author")
+
     def test_ready_requests_other_maintainers_and_mentions_for_copilot_work(self):
         calls = []
 
