@@ -63,6 +63,9 @@ and how to upgrade a repository created from the template.
   (commenting on a pull request needs it), skips drafts, and keeps scanning
   when one comment is refused. Before, its runs failed on draft #2 and posted
   nothing.
+- A triage round whose push or replies were rejected (for example, because
+  Copilot pushed to the branch during the round) no longer fails silently:
+  the last job comments and points to `sdd:re-triage`.
 - At the 3-round limit, triage still carries out a person's decision that
   needs no code change (`triage: reject`, or `triage: apply` for a fix that
   already landed) instead of escalating it again.

@@ -489,12 +489,21 @@ jobs:
       AW_CONTEXT: ${{ inputs.aw_context }}
       # The commit this round pushed (empty when it pushed nothing).
       PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
+      SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Release the lock and rerun checks
         run: |
           set -euo pipefail
           repo="${GITHUB_REPOSITORY}"
           gh pr edit "${PR}" --repo "${repo}" --remove-label sdd:review-triage >/dev/null 2>&1 || true
+          # A round whose safe outputs failed changed nothing on GitHub, often
+          # because someone pushed to the branch during the round, and gh-aw
+          # rejected the push. Its replies depend on the push, so say so.
+          if [ "${SAFE_OUTPUTS_RESULT}" = "failure" ]; then
+            gh pr comment "${PR}" --repo "${repo}" --body "Review triage couldn't finish this round ([run](${RUN_URL})): its push or replies were rejected, often because the branch changed during the round. Nothing from this round landed. Add the \`sdd:re-triage\` label to run it again." \
+              || echo "::warning::Couldn't comment about the failed round."
+          fi
           info="$(gh pr view "${PR}" --repo "${repo}" --json state,headRefName,headRefOid,labels)"
           if [ "$(jq -r .state <<<"${info}")" != "OPEN" ]; then
             echo "PR #${PR} isn't open; nothing to rerun."
