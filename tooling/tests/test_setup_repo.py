@@ -25,7 +25,12 @@ gh() {
                    {"name": "tags: admins only", "id": 32}]))'
             ;;
         'api -X PUT repos/example/project/rulesets/31 --input '*'/main.json'|\
-        'api -X PUT repos/example/project/rulesets/32 --input '*'/tags.json') ;;
+        'api -X PUT repos/example/project/rulesets/32 --input '*'/tags.json')
+            if [[ "${MOCK_RULESETS_FAIL:-}" == 1 ]]; then
+                echo '{"message":"temporary error"}' >&2
+                return 1
+            fi
+            ;;
         'api -X PATCH repos/example/project '*)
             if [[ "$*" == *' --input -' ]]; then cat >/dev/null; fi
             ;;
@@ -82,6 +87,13 @@ class SetupRepoTest(unittest.TestCase):
         self.assertEqual(stderr, "")
         self.assertIn("updated 'main: SDD protection' (31)", output)
         self.assertIn("updated 'tags: admins only' (32)", output)
+
+    def test_failed_ruleset_updates_print_the_manual_import_paths(self):
+        output, _ = self.run_setup(MOCK_RULESETS_FAIL="1")
+        manual = output.split("== Manual steps (not performed by this script)\n", 1)[1]
+        for filename in ("main.json", "tags.json"):
+            with self.subTest(filename=filename):
+                self.assertIn(f"import {SCRIPT.parent / 'rulesets' / filename} under Settings > Rules > Rulesets.", manual)
 
     def test_manual_summary_includes_public_repository_code_review_limits(self):
         output, _ = self.run_setup()

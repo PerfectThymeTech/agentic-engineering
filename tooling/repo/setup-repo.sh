@@ -147,7 +147,7 @@ apply_ruleset() {
         # Any other failure (for example a transient error) leaves the enforced
         # ruleset unchanged.
         warn "GitHub refused the ruleset '$ruleset_name', which was left unchanged: $(grep -o '"message":"[^"]*"' <<<"$out" | head -n 1 | cut -d'"' -f4 || tail -n 1 <<<"$out")"
-        manual+=("Ruleset: GitHub refused '$ruleset_name', so it was left as it was. Run this script again, or import ${ruleset_file#"$here"/} under Settings > Rules > Rulesets.")
+        manual+=("Ruleset: GitHub refused '$ruleset_name', so it was left as it was. Run this script again, or import $ruleset_file under Settings > Rules > Rulesets.")
     fi
 }
 # Only repository-owned rulesets are editable; 100 covers the repository limit of 75.
