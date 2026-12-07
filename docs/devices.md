@@ -8,7 +8,8 @@ request:
 - **Branch**: the spec, plan, tasks, code, the gate ledger `gates.md`, and
   open questions in `questions.md`.
 - **Pull request**: a status block with the phase, the gates, and the open
-  questions; the conversation; reviews; checks.
+  questions (`SDD gates` rewrites it from the ledger on every run); the
+  conversation; reviews; checks.
 - **Issue**: phase labels (`sdd:clarify`, `sdd:analyze`, …) and
   `sdd:needs-input` when the agent is waiting on you.
 

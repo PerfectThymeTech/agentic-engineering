@@ -10,6 +10,10 @@ updates:
       - ".github/workflows/*.lock.yml"
     schedule:
       interval: weekly
+    # Propose a new release only after it has been out for 3 days, so a
+    # compromised release is more likely to be caught before it's pinned.
+    cooldown:
+      default-days: 3
     labels:
       - sdd:exempt
       - dependencies

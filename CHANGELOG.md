@@ -8,6 +8,76 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- A tag ruleset (`tooling/repo/rulesets/tags.json`): only repository admins
+  create, move, or delete tags.
+- Immutable releases, Adaptive Copilot code review effort, and CodeQL's
+  extended query suite, applied by `setup-repo.sh`.
+- The repository requires actions pinned to full-length commit SHAs
+  (`sha_pinning_required`); all actions stay allowed.
+- Reasoning effort per agentic workflow: `high` for the spec review and
+  triage, `low` for the intakes and the dashboard.
+- A 3-day Dependabot `cooldown` for action updates.
+- A manual step for code review limits (no API).
+- Template history handling: a repository created from the template removes
+  the template's own `specs/NNN-*` and `.specify/assessments/NNN-*`
+  directories (setup docs), `setup-repo.sh` warns about any that remain, and
+  template upgrades never copy them.
+
+### Fixed
+
+- The spec-conformance review submits **Comment** reviews only, with its
+  verdict in the body and the `sdd:spec-*` label. With code review limits on,
+  GitHub refused its **Request changes** review from `github-actions[bot]`,
+  and the whole review, inline comments included, was lost (#39). Code
+  review limits are now an optional manual step; the harness works with or
+  without them.
+- A feature pull request that conflicts with `main` no longer stalls
+  silently. GitHub runs no pull request checks on a conflicted pull request,
+  so:
+  - the `sdd-developer` agent merges `main` into its branch when it resumes
+    and before it ends a session (agentic extension 1.2.0);
+  - the new **SDD conflicts** workflow mentions the requester and the
+    maintainers once per head commit.
+
+  The agent also ends every session with a clean working tree and a current
+  status block.
+- The pull request's status block no longer goes stale when an agent session
+  skips `/speckit-agentic-pr`: `SDD gates` rewrites the text between the
+  `sdd-status` markers from the ledger on every run
+  (`tooling/ci/status_block.py`). The agent also refreshes the Summary
+  instead of leaving it at an earlier stage.
+- Copilot's finished draft no longer waits silently: once its ledger passes
+  every gate, `SDD gates` mentions the requester and the maintainers to
+  select **Ready for review**, which a cloud agent session can't do.
+- Copilot code reviews of larger pull requests are no longer lost: the
+  Adaptive review effort gets a *Maximum review effort* of **Balanced** (a
+  manual step; there's no API). Unlimited Adaptive picked Max, and a
+  30-minute Max review failed to post with `401 credential expired`.
+- Review triage applies fixes in features that change the harness: in a
+  feature PR, it may edit a shared file (`tooling/`, `.github/`, `.specify/`,
+  the constitution) when the feature's approved `plan.md` or `tasks.md` names
+  it. Before, it escalated every such finding (all 7 on #40). Fixes to
+  `.github/workflows/` files, which triage's token can't push, are escalated
+  with the patch and how to ask Copilot to commit it.
+- A pull request no longer stays blocked after triage resolves its last
+  thread without a push. The merge box ignores dispatched `SDD gates` runs, so
+  triage's last job now reruns the pull request's own runs on the head that
+  failed or were cancelled.
+- **SDD conflicts** can post its notices: it now has `pull-requests: write`
+  (commenting on a pull request needs it), skips drafts, and keeps scanning
+  when one comment is refused. Before, its runs failed on draft #2 and posted
+  nothing.
+- A triage round whose push or replies were rejected (for example, because
+  Copilot pushed to the branch during the round) no longer fails silently:
+  the last job comments and points to `sdd:re-triage`. Its `SDD gates`
+  reruns wait for active runs first (a rerun would cancel them) and try each
+  run at most once.
+- At the 3-round limit, triage still carries out a person's decision that
+  needs no code change (`triage: reject`, or `triage: apply` for a fix that
+  already landed) instead of escalating it again.
+
 ## [1.0.0] - 2026-12-07
 
 The first release of the agentic engineering baseline: GitHub issues become

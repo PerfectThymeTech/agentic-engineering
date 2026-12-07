@@ -64,8 +64,11 @@ of the requirement table, and title the review "Assessment review".
 
 ## Output
 
-Post one pull request review. Use **Request changes** if any finding is
-BLOCKING, and **Comment** otherwise. When the review tool supports inline
+Post one pull request review as a **Comment**, also when a finding is
+BLOCKING: the verdict line and the `sdd:spec-*` label say whether changes
+are needed, and the inline threads block the merge until they're resolved.
+(With code review limits on, GitHub refuses **Request changes** from the
+workflow's `github-actions[bot]`.) When the review tool supports inline
 comments, add them for findings tied to specific lines. Structure the review
 body as follows:
 

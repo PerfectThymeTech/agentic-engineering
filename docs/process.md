@@ -120,8 +120,9 @@ round, and ends only when a scan finds nothing left to ask.
   question at a time. Reply in chat.
 - **Cloud agent** (issue assignment, `@copilot`, or an intake workflow): cloud
   sessions can't pause for input. The agent writes the round's questions to
-  `specs/<feature>/questions.md`, lists them in the pull request's status
-  block, sets `awaiting: human`, and stops. The PR and issue get the
+  `specs/<feature>/questions.md`, lists each question and any recommended
+  answer in the pull request's status block, sets `awaiting: human`, and
+  stops. The PR and issue get the
   `sdd:needs-input` label. Answer with **one** pull request comment:
 
   ```text
@@ -180,8 +181,11 @@ until the result is `Converged`. After five passes without converging, the
 agent stops and asks you how to proceed.
 
 When every gate passes, `/speckit-agentic-pr` refreshes the status block.
-Locally, it marks the pull request ready for review. In a cloud session, it
-tells you to select **Ready for review**, which is one tap in GitHub Mobile.
+(`SDD gates` also refreshes the block from the ledger when the checked-out
+commit still matches the PR head, and links to artifacts at that commit.)
+Locally, it marks the pull request ready for review. In a cloud session,
+`SDD gates` mentions you to select **Ready for review** only if the evaluated
+commit is still the draft's current head. That's one tap in GitHub Mobile.
 
 ## 8. Review by separate agents, then automated triage
 
@@ -230,6 +234,19 @@ lists every decision. In feature PRs, the round is also counted in `gates.md`
 (`review_rounds`). After fixing spec-conformance findings, triage adds
 `sdd:re-review` so that review runs again.
 
+**Features that change the harness.** A feature PR doesn't touch shared
+assets (the constitution, `.specify/`, `tooling/`, `.github/`) as a side
+effect. When the feature's approved `plan.md` or `tasks.md` names a shared
+file, though, changing it is the feature, and triage applies fixes there like
+anywhere else. Two limits remain:
+
+- Triage's token can't push `.github/workflows/` files, so it escalates those
+  fixes with the patch. On Copilot's pull request, reply in the thread
+  `@copilot apply the suggestion in this thread`, and `triage: apply` once
+  Copilot's commit lands.
+- Generated copies (`.specify/`, `.github/skills/speckit-*`) change only
+  through their sources in `tooling/speckit/`.
+
 **Answering an escalation.** Reply in the thread with one of these:
 
 ```text
@@ -254,7 +271,12 @@ request's checks, but GitHub holds them for approval (`github-actions[bot]`
 counts as an outside contributor), and the merge box counts only those runs.
 The last job approves them when the head is the commit that round pushed; if GitHub
 refuses, it comments, and you select **Approve workflows to run** in the
-merge box. When no person can be named for the round (gh-aw needs a
+merge box. When the round pushed nothing (it only replied and resolved
+threads), the last job reruns the pull request's own `SDD gates` runs on the
+head that failed or were cancelled, because the merge box ignores dispatched
+runs. It first waits for any of those runs that are still active, and
+reruns each one at most once. Without that, a pull request whose last thread a round resolved would
+stay blocked. When no person can be named for the round (gh-aw needs a
 person with write access to act for), the workflow can't start the next
 review for you; it comments and asks you to add `sdd:re-review`. Rounds that
 the triage sweep starts act for the person who requested the Copilot review,
@@ -268,7 +290,9 @@ label afterward, even when the round fails. Rounds for the same PR queue instead
 and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
 output never starts another round, and the pre-check skips the agent when
 nothing needs action. It stops changing code after 3 rounds per PR and
-escalates whatever is still open. Add `sdd:re-triage` to run another round by
+escalates whatever is still open, but it still carries out your decisions
+that need no code change (`triage: reject`, or `triage: apply` for a fix
+that already landed). Add `sdd:re-triage` to run another round by
 hand.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
@@ -389,8 +413,17 @@ Many people and agents can build features at the same time because:
 - Each requester answers their own feature's questions on that feature's pull
   request, so people don't block each other.
 
-When two pull requests conflict in shared code, merge the first and ask the
-agent on the second: `@copilot rebase on main and resolve conflicts`.
+When two pull requests conflict in shared code, merge the first. The second
+then conflicts with `main`, and GitHub runs no pull request checks on it (CI,
+SDD gates) until that's resolved:
+
+- The `sdd-developer` agent merges the latest `main` into its branch when it
+  resumes and before it ends a session, so answering its next question also
+  clears the conflict.
+- **SDD conflicts** mentions the requester and the maintainers once per head
+  commit on pull requests that aren't drafts ([notifications](setup.md#notifications)). For Copilot's pull
+  request, comment `@copilot merge main into this branch and resolve the
+  conflicts`; for your own, merge `main` or select **Resolve conflicts**.
 
 ## Public repositories
 
@@ -436,7 +469,9 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`). For threads that triage hasn't handled, add `sdd:re-triage`. |
+| Triage says it couldn't finish a round | Some or all of its push and replies were rejected, usually because someone (often Copilot) pushed to the branch during the round. Threads it couldn't answer still need action. Add `sdd:re-triage` to run it again. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |
+| The merge box stays blocked by a failed or cancelled `SDD gates` check, though a later one passed | The merge box counts only the runs from the pull request's own events (a push, review, label, or edit), not dispatched ones, and an older run failed (threads were still open) or a newer event cancelled it. Triage's last job reruns these after each round. Otherwise open the check from the merge box and select **Re-run jobs**. Rerun one at a time: two reruns cancel each other. |
 | An agentic workflow failed with `Repository secret(s) not set up` | The secret is missing or still holds its placeholder. Store a real token in it, as a repository secret or an organization secret shared with the repository; on GitHub Free, private repositories can't read organization secrets ([setup](setup.md#secrets-for-the-agentic-workflows)). Then add the label again or rerun the workflow. |
 | An agentic workflow was skipped | `AGENTIC_WORKFLOWS` isn't `on` ([turn them on](setup.md#turn-on-the-agentic-workflows)), the person who added the label lacks write access, or, for an intake, the issue's author or a commenter isn't a collaborator (the issue has an `sdd-author-gate` comment). |
 | Triage disagrees with you | Reply in the thread with your decision (`triage: ...`). A person's decision is final, and triage never rejects a person's comment on its own. |

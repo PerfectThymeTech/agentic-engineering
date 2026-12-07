@@ -16,8 +16,10 @@ the `gh` context or the `owner/repo` argument.
 | Labels | 19 `sdd:*` labels, 11 `assess:*` labels, `constitution`, and `dependencies` ([list](../tooling/repo/labels.txt)) | `tooling/repo/setup-repo.sh` |
 | Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* and auto-merge are allowed. The default branch requires a merge queue ([ruleset](#default-branch-ruleset-and-merge-queue)); maintainers merge with **Merge when ready** ([stage 9](process.md#9-merge)) | `setup-repo.sh` |
 | Discussions | On, with the *Ideas* (with a form, `.github/DISCUSSION_TEMPLATE/ideas.yml`) and *Q&A* categories for outside ideas and questions. Agents never act on Discussions; maintainers re-file accepted ideas as issues ([contributing](../CONTRIBUTING.md)) | `setup-repo.sh` |
-| Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**) | `setup-repo.sh` |
-| Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`) | `setup-repo.sh` (already the default) |
+| Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**). All actions are allowed, but every action must be **pinned to a full-length commit SHA** (`sha_pinning_required`); GitHub fails any run that uses a tag or branch ref ([details](#actions-pinned-to-commit-shas)) | `setup-repo.sh` |
+| Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`); review effort **Adaptive** (more effort on larger or riskier changes), capped at **Balanced** ([manual step 9](#manual-steps)) | `setup-repo.sh`; the cap in the UI |
+| Tags and releases | Only repository admins create, move, or delete tags ([tag ruleset](#tag-ruleset-and-immutable-releases)). Releases are **immutable** once published: their tag and assets can't change | `setup-repo.sh` |
+| Code scanning | CodeQL default setup with the **extended** query suite (actions and Python) | `setup-repo.sh` |
 | Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.4 (`gh aw compile`) |
 | Triage sweep | **SDD triage sweep** starts review triage within minutes of pull request activity, and every 15 minutes as a fallback, for Copilot code reviews, whose events GitHub doesn't run workflows for ([why](#copilot-code-reviews-and-the-triage-sweep)). No AI; off unless `AGENTIC_WORKFLOWS=on` | `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py` |
 | Spec Kit | 1.4.7 with the Copilot integration (skills), the `git`, `github`, and `assess` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
@@ -27,7 +29,7 @@ the `gh` context or the `owner/repo` argument.
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions | File |
 | Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Project checks` | `.github/workflows/` |
-| Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`. Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments | `.github/dependabot.yml` |
+| Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`, at least 3 days after a release (`cooldown`). Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments | `.github/dependabot.yml` |
 | Pinned actions | Every `uses:` points to a full commit SHA, including the compiled `*.lock.yml` files and the steps in agentic workflow sources. `Harness checks` runs `tooling/ci/check_action_pins.py` and rejects tags or branches; actionlint runs at a pinned commit. `Harness checks` also fails when a lock file doesn't match `gh aw compile --validate` | `.github/workflows/`, `.github/instructions/workflows.instructions.md` |
 | Code owners | `.github/`, `tooling/`, `.specify/`, and the constitution request the owner's review | `.github/CODEOWNERS` |
 | Stranger-input guards | The intakes start only on issues written by an owner, member, or collaborator, and lock the issue's conversation to collaborators ([public repositories](#public-repositories), [one run](diagrams/agentic-workflows.md)) | `tooling/ci/author_gate.py`, the intake workflows |
@@ -102,6 +104,65 @@ commit, and the person who started the first run. gh-aw checks out the pull
 request for a dispatched run only on behalf of a person with write access. If
 no person can be named, the workflow comments instead and asks you to add
 `sdd:re-triage` or `sdd:re-review`.
+
+### Tag ruleset and immutable releases
+
+The ruleset `tags: admins only`
+([`tooling/repo/rulesets/tags.json`](../tooling/repo/rulesets/tags.json))
+covers every tag (`~ALL`) and blocks creating, moving, and deleting tags.
+Repository admins (`RepositoryRole` 5) bypass it with `bypass_mode: always`
+(tag rulesets have no pull request mode), so a maintainer's
+`gh release create vX.Y.Z` still creates the tag. Nothing else in this
+repository creates tags: `GITHUB_TOKEN`, Dependabot, and Copilot don't match
+the bypass. If you add a workflow that tags releases, add the GitHub Actions
+app (`Integration` 15368) as a bypass actor. Verified on 2026-12-07: an
+admin created and deleted a probe tag through the API.
+
+**Immutable releases** are on (`PUT /repos/{owner}/{repo}/immutable-releases`).
+Once a release is published, its tag is locked (it can't be moved or deleted
+while the release exists, and a deleted release's tag name can't be reused),
+and its assets can't be added, replaced, or removed. Its title and notes stay
+editable. `gh release create` works as before; attach any assets in the same
+command (it uploads them to a draft and then publishes) or publish a draft
+only after uploading them. The setting isn't retroactive: **v1.0.0** was
+published before it and stays mutable (`immutable: false`); it's still
+protected by the tag ruleset. Releases from v1.0.1 on are immutable.
+
+### Actions pinned to commit SHAs
+
+The repository's Actions policy allows all actions but requires every action
+to be **pinned to a full-length commit SHA** (`sha_pinning_required: true`);
+GitHub fails a run that references a tag or branch, also inside composite
+actions. `setup-repo.sh` only adds the pinning requirement: it keeps a
+repository's allowed-actions policy (a new repository allows all actions).
+If Actions are off or the script cannot read the current policy, it leaves
+the policy unchanged and prints a manual step. `Harness checks` already
+rejects unpinned references in this repository's workflows
+(`tooling/ci/check_action_pins.py`), and Dependabot
+updates the SHAs. Local actions, reusable workflows, and CodeQL default setup
+aren't affected. Verified on 2026-12-07, with the setting on: `CI`, `SDD gates`,
+the SDD triage sweep, the gh-aw workflows (intake, daily dashboard, spec
+review, review triage), CodeQL default setup, Copilot cloud agent sessions,
+and Copilot code review all ran, and so did Dependabot after its
+configuration changed (run 47814771562). To roll back only the pinning
+requirement, clear **Require actions to be pinned to a full-length commit SHA**
+under **Settings > Actions > General > Actions permissions** without changing
+whether Actions are enabled or which actions are allowed.
+
+### Code scanning merge protection (not enabled)
+
+A `code_scanning` rule in the default-branch ruleset would hold back pull
+requests with high or critical CodeQL alerts. It isn't added: CodeQL default
+setup doesn't analyze merge queue commits (no analyses exist for any
+`gh-readonly-queue/*` ref after the first queued merges, 2026-12-07), and
+GitHub documents that code scanning merge protection doesn't apply to merge
+queue groups, so it can only gate a pull request before it enters the queue.
+Default setup analyzes every pull request, so CodeQL alerts still show on the
+pull request and in the Security tab. To gate pull requests on them, add the
+rule (`{"type": "code_scanning", "parameters": {"code_scanning_tools":
+[{"tool": "CodeQL", "security_alerts_threshold": "high_or_higher",
+"alerts_threshold": "errors"}]}}`) and verify that a queued merge still
+completes.
 
 ### Copilot code reviews and the triage sweep
 
@@ -313,29 +374,57 @@ model. The IDs are exact catalog IDs, verified on 2026-12-07 with
 
 | Agent | Runs in | Model | Why | Change it in |
 | --- | --- | --- | --- | --- |
-| `sdd-developer` | Copilot cloud agent | `claude-sonnet-5.5` | Strong coding model for specify, plan, and implement | `model:` in `.github/agents/sdd-developer.agent.md` and `assign-to-agent.model` in `.github/workflows/sdd-intake.md` |
-| `idea-assessor` | Copilot cloud agent | `claude-sonnet-5.5` | Research and writing for the go or kill decision | `model:` in `.github/agents/idea-assessor.agent.md` and `assign-to-agent.model` in `.github/workflows/assess-intake.md` |
-| SDD spec-conformance review (`spec-reviewer`) | gh-aw | `gpt-6.2-sol` | A different family (OpenAI) than the developer (Anthropic), so the review is independent | `engine.model` in `.github/workflows/sdd-spec-review.md` (and `model:` in the agent file for IDE use) |
-| SDD review triage (`review-triager`) | gh-aw | `gpt-6.2-sol` | Judges review comments on the developer's work, so also a different family | `engine.model` in `.github/workflows/sdd-review-triage.md` (and the agent file) |
-| SDD intake, Assess intake | gh-aw | `claude-haiku-5.5` | Cheap and fast: a completeness check and an assignment | `engine.model` in `sdd-intake.md` and `assess-intake.md` |
-| SDD daily dashboard | gh-aw | `claude-haiku-5.5` | Cheap and fast: a summary of open work | `engine.model` in `sdd-dashboard.md` |
-| Copilot code review | GitHub | GitHub's choice | Not configurable | — |
+| `sdd-developer` | Copilot cloud agent | `claude-sonnet-5.5` (the model's default effort) | Strong coding model for specify, plan, and implement | `model:` in `.github/agents/sdd-developer.agent.md` and `assign-to-agent.model` in `.github/workflows/sdd-intake.md` |
+| `idea-assessor` | Copilot cloud agent | `claude-sonnet-5.5` (the model's default effort) | Research and writing for the go or kill decision | `model:` in `.github/agents/idea-assessor.agent.md` and `assign-to-agent.model` in `.github/workflows/assess-intake.md` |
+| SDD spec-conformance review (`spec-reviewer`) | gh-aw | `gpt-6.2-sol?effort=high` | A different family (OpenAI) than the developer (Anthropic), so the review is independent; high effort for a careful review | `engine.model` in `.github/workflows/sdd-spec-review.md` (and `model:` in the agent file for IDE use) |
+| SDD review triage (`review-triager`) | gh-aw | `gpt-6.2-sol?effort=high` | Judges review comments on the developer's work, so also a different family; high effort because it edits code | `engine.model` in `.github/workflows/sdd-review-triage.md` (and the agent file) |
+| SDD intake, Assess intake | gh-aw | `claude-haiku-5.5?effort=low` | Cheap and fast: a completeness check and an assignment | `engine.model` in `sdd-intake.md` and `assess-intake.md` |
+| SDD daily dashboard | gh-aw | `claude-haiku-5.5?effort=low` | Cheap and fast: a summary of open work | `engine.model` in `sdd-dashboard.md` |
+| Copilot code review | GitHub | GitHub's choice, effort **Adaptive** with a maximum of **Balanced** | The model isn't configurable; the effort is (Settings → Copilot → Code review, or `review_effort` in the API). The maximum is UI-only ([manual step 9](#manual-steps)) | `setup-repo.sh` |
 
 How the settings apply:
 
 - **gh-aw workflows** pass `engine.model` to Copilot CLI as `COPILOT_MODEL`
   (check the compiled `.lock.yml`); threat detection uses the same model.
+  A `?effort=low|medium|high` suffix becomes Copilot CLI's
+  `--reasoning-effort` (gh-aw v1.4.4 accepts only those three; for `xhigh`,
+  use `engine.args: ["--reasoning-effort", "xhigh"]`).
   gh-aw ignores `model:` in imported agent files. `model-routing: false`
   stays set. An unavailable ID fails the run at its first inference request,
   so trigger one cheap live event after a change.
 - **Copilot cloud agent sessions** that an intake starts get the model from
-  `assign-to-agent.model` (the assignment API's `model`). Sessions started by
+  `assign-to-agent.model` (the assignment API's `model`). Agent profiles can't
+  set an effort. gh-aw's `assign-to-agent` has a `reasoning-effort` field, but
+  GitHub's assignment API doesn't document it, so it isn't set: implementation
+  runs use the model's default effort. Sessions started by
   `@copilot` mentions on a pull request use the agent profile's `model:`
   where GitHub honors it, and otherwise the model chosen in the session.
 - To change a model, edit the files in the table (keep the reviewers on a
   different family than `sdd-developer`), run `gh aw compile`, and open an
   `sdd:exempt` pull request. Usage bills to the account behind
   `COPILOT_GITHUB_TOKEN` (workflows) or the assigning user (cloud agent).
+
+### Reasoning effort, measured
+
+The effort levels above were tuned during the first real feature run (#37
+and #38, in parallel, plus harness pull requests #41 to #46) on 2026-12-07.
+Numbers come from `gh aw logs` and `gh aw audit` (AI credits, AIC) and from
+the Actions run times. "Before" is the model's default effort.
+
+| Workflow | Before | After | What we saw | Decision |
+| --- | --- | --- | --- | --- |
+| SDD intake, Assess intake (`claude-haiku-5.5`) | 0.6–0.9 AIC, about 5 min (3 runs) | `low`: 0.8 AIC, 5.5 min | Same decisions. Runner setup dominates the time | Keep `low` |
+| SDD daily dashboard (`claude-haiku-5.5`) | 0.9 AIC, 5.0 min | `low`: 1.1 AIC, 4.8 min | No measurable difference | Keep `low` |
+| SDD spec-conformance review (`gpt-6.2-sol`) | 17–40 AIC (average 28), about 6 min (5 runs) | `high`: 19–52 AIC (average 34), about 7 min (4 runs) | Scales with the diff. On #40 it found four blocking gaps that Copilot code review missed, among them tests that only checked configuration strings and a required check that could pass without reviewing | Keep `high` |
+| SDD review triage (`gpt-6.2-sol`) | 47 AIC for 1 thread, 7 min | `high`: 60–88 AIC per round for 2–7 threads (13–37 AIC per thread), about 11 min | Sound decisions: it caught a real bug in a fix (`convert_to_draft`), rejected incorrect claims with evidence, and escalated design choices. A round queued behind another, with nothing left, still cost 13 AIC | Keep `high` |
+| Copilot code review (GitHub) | Adaptive, no maximum: on #45 it chose **Max** (12 models at xhigh), ran 31 min, and lost the review to `401 credential expired` | Adaptive with a maximum of **Balanced**: 2–5 min per review (4 reviews); a Balanced review of all of #45 (about 500 lines) took 15 min. All posted | Balanced still found the defects that the triage rounds then fixed | Keep Adaptive, maximum **Balanced** (UI only: Settings → Copilot → Code review → *Maximum review effort*) |
+| Copilot cloud agent (`claude-sonnet-5.5`) | The model's default effort | Not configurable (see above) | Specify plus clarify round 1: about 2 min. An answer to the next question or the approval: about 1.5 min. Approval to implement plus converge: about 2 min | No change |
+
+The human gates, not the agents, set the pace. Each of the six answers in
+this run waited between 35 minutes and 2.5 hours. After an answer, the agent
+work it started finished within about 20 minutes: about 2 minutes for a cloud
+agent step, and about 17 minutes from **Ready for review** to the end of the
+spec review, Copilot code review, and the first triage round.
 
 ## Notifications
 
@@ -350,6 +439,8 @@ GitHub Mobile like any mention.
 | Escalated review threads | The pull request | `SDD gates` (the triage dispatches it after each round) |
 | Missing information in a new issue (`sdd:needs-info`, `assess:needs-info`) | The issue | The intake's `notify` job |
 | A pull request that's ready for review | The pull request | `SDD gates`: requests reviews from the maintainers other than the author. For Copilot's pull requests (`copilot/*` branches) it also mentions the requester and any maintainer it couldn't request (GitHub can't request the author, and Copilot's pull requests are authored by the person whose token assigned it). |
+| Copilot's draft pull request whose ledger passed every gate. A cloud agent session can't mark it ready itself | The pull request | `SDD gates`: mentions the requester and the maintainers to select **Ready for review**, once per draft round (until it's converted back to draft) |
+| A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | `SDD conflicts` (`.github/workflows/sdd-conflicts.yml`), on every push, which checks every open pull request that isn't a draft (Copilot's drafts merge the base branch when their session resumes). Once per head commit; for Copilot's pull requests it gives the one comment that asks Copilot to merge the base branch |
 
 - **The requester** is the author of the issue the pull request implements
   (from its ledger), or else the pull request's author.
@@ -535,6 +626,35 @@ These settings have no API (or only a read API), so set them in the web UI:
    to `on` (`gh variable set SDD_DASHBOARD --body on`).
 7. **On your phone.** In GitHub Mobile, turn on notifications for Copilot
    sessions, and save the issue filter `is:open label:sdd:needs-input`.
+8. **Optional: code review limits.** Settings → Moderation options → *Code
+   review limits* → **Limit to users explicitly granted read or higher
+   access**. There's no API for it. In a public repository, anyone can
+   otherwise approve or request changes on a pull request. That's noise, not a
+   risk: the ruleset requires no approvals, so a stranger's approval or change
+   request doesn't count toward merging.
+
+   The harness works either way. Both automated reviewers submit **Comment**
+   reviews:
+   - Copilot code review always does;
+   - the spec-conformance review puts its verdict in the review body and the
+     `sdd:spec-*` label.
+
+   With the limit on, GitHub refuses **Request changes** from
+   `github-actions[bot]` ("without explicit repository access"). On #39 that
+   cost a whole spec-conformance review with its inline comments, so the
+   review no longer requests changes. Their inline threads still block the
+   merge until they're resolved. This repository keeps the limit off.
+9. **Cap Copilot's review effort at Balanced.** Settings → Copilot → Code
+   review → *Maximum review effort* → **Balanced**. Keep the default effort
+   **Adaptive** (`setup-repo.sh` sets it). Without a cap, Adaptive can pick
+   **Max** for a larger pull request: an ensemble of a dozen high-reasoning
+   models. On a 500-line harness pull request (#45), such a review ran about
+   30 minutes, and then posting its findings failed with
+   `401 credential expired`, so the whole review was lost. Under the cap,
+   Adaptive picks Lite or Balanced; a Balanced review of the same pull request
+   took 15 minutes and posted. There's no API for the maximum. To review one
+   pull request at a specific effort, run
+   `gh api -X POST repos/<owner>/<repo>/pulls/<n>/copilot-code-review -f review_effort=balanced`.
 
 ## Moving to a public organization repository
 
@@ -686,14 +806,29 @@ organization):
    files and the compiled agentic workflows come along. The agentic workflows
    run in private, internal, and public repositories; public repositories
    also get rulesets on the free plan.
-2. Make sure the Copilot cloud agent is enabled for the repository, then
+2. **Remove the template's feature history.** The template builds its own
+   improvements through the same process, so `specs/NNN-*/` and
+   `.specify/assessments/NNN-*/` hold the template's features and
+   assessments. Your repository's issue numbers start again at 1, and the
+   agents map issue #N to `specs/NNN-*`, so your issue #37 would resume the
+   template's feature 037. In your first pull request (label `sdd:exempt`),
+   remove them and keep the READMEs:
+
+   ```bash
+   git rm -r -q --ignore-unmatch -- 'specs/[0-9][0-9][0-9]-*' '.specify/assessments/[0-9][0-9][0-9]-*'
+   ```
+
+   `setup-repo.sh` warns about any directory that still matches one in the
+   template. `CHANGELOG.md` keeps the template's history; see
+   [versioning](versioning.md).
+3. Make sure the Copilot cloud agent is enabled for the repository, then
    apply the settings:
 
    ```bash
    tooling/repo/setup-repo.sh owner/new-repo
    ```
 
-3. Do the [manual steps](#manual-steps), including the two secrets, then run
+4. Do the [manual steps](#manual-steps), including the two secrets, then run
    `tooling/repo/enable-agentic-workflows.sh owner/new-repo`. If your
    organization already has the
    [organization secrets](#share-the-secrets-across-an-organization), share
@@ -701,13 +836,13 @@ organization):
    access instead of creating new tokens. A new repository
    has no Automations to disable: add `--skip-automations` if the script can't
    list them (for example, in a public repository).
-4. Tailor the constitution: run `/speckit-constitution` in a pull request with
+5. Tailor the constitution: run `/speckit-constitution` in a pull request with
    the `constitution` label. Keep principles I–VI and fill in *Technology
    Constraints*.
-5. When `/speckit-plan` picks a stack for the first feature, put its build and
+6. When `/speckit-plan` picks a stack for the first feature, put its build and
    test commands in the `Project checks` job (`.github/workflows/ci.yml`) and
    any tools the agent needs in `copilot-setup-steps.yml`.
-6. Replace the few literals that name this repository or its maintainers:
+7. Replace the few literals that name this repository or its maintainers:
    the links in `.github/ISSUE_TEMPLATE/config.yml` (issue forms need
    absolute URLs; they point to the process and to Discussions), the links to
    Discussions in `CONTRIBUTING.md` and `README.md`, the `author` and
@@ -718,7 +853,7 @@ organization):
    the git remote, or `${{ github.repository }}`. Keep
    `tooling/TEMPLATE_VERSION`: it records the template version you started
    from ([versioning and upgrades](versioning.md)).
-7. Keep the original copyright and permission notices in `LICENSE` when
+8. Keep the original copyright and permission notices in `LICENSE` when
    copying the template. You may add a separate copyright notice for your own
    changes without replacing the original notice.
 

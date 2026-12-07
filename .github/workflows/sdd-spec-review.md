@@ -75,8 +75,8 @@ permissions:
 engine:
   id: copilot
   # A different model family (OpenAI) than the sdd-developer agent (Anthropic), so the review is independent.
-  # Exact catalog ID; see docs/setup.md#models-per-agent to change it.
-  model: gpt-6.2-sol
+  # Exact catalog ID plus reasoning effort; see docs/setup.md#models-per-agent.
+  model: gpt-6.2-sol?effort=high
 # Keep an explicit model (gh-aw 1.3+ would otherwise route by cost).
 model-routing: false
 timeout-minutes: 30
@@ -148,7 +148,12 @@ safe-outputs:
     max: 30
   submit-pull-request-review:
     target: ${{ github.event.pull_request.number || inputs.item_number }}
-    allowed-events: [COMMENT, REQUEST_CHANGES]
+    # COMMENT only: with code review limits on, GitHub refuses
+    # REQUEST_CHANGES from github-actions[bot] ("without explicit repository
+    # access"), and the whole review with its inline comments is lost. The
+    # verdict is in the body and the sdd:spec-* label; the inline threads are
+    # what block the merge until triage or a person resolves them.
+    allowed-events: [COMMENT]
     max: 1
   add-labels:
     target: ${{ github.event.pull_request.number || inputs.item_number }}
@@ -253,9 +258,11 @@ its reviews, comments, and labels.
    instructions define. Add an inline comment
    (`create_pull_request_review_comment`) on the affected line for every
    finding that needs a change, because the SDD review triage processes
-   review threads. Then call `submit_pull_request_review` with
-   `REQUEST_CHANGES` if any finding is BLOCKING, and `COMMENT` otherwise. The
-   inline comments are submitted with that review.
+   review threads. Then call `submit_pull_request_review` with `COMMENT`,
+   also when a finding is BLOCKING: the verdict line in the body and the label
+   below say whether changes are needed. (GitHub refuses `REQUEST_CHANGES`
+   from this workflow when the repository limits code reviews.) The inline
+   comments are submitted with that review.
 4. Labels: add exactly one of `sdd:spec-conformant` or
    `sdd:spec-changes-requested`, remove the other if present, and remove
    `sdd:re-review` if present.

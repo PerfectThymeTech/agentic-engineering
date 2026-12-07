@@ -1,5 +1,5 @@
-# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"baa036741d27db997c6465999011cd1c5713883e282f7d36bc9853ace98d1d63","body_hash":"ac0175ca87fc7130d0878bf03a799179ba44847c150a63991b229ace7b3be67b","compiler_version":"v1.4.4","strict":true,"agent_id":"copilot","agent_model":"gpt-6.2-sol","engine_versions":{"copilot":"1.0.103"}}
-# gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","GH_AW_DEFAULT_OTLP_ENDPOINT","GH_AW_DEFAULT_OTLP_HEADERS","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"v8.0.2"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"949feb2413d6458794dcd2491c4babbbce0c15c1","version":"v7.1.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"github/gh-aw-actions/setup","sha":"6147e7c2fba711fb36ac73c79cba401d1e213c4e","version":"v1.4.4"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.29.22","digest":"sha256:f5829ed92ec390e9c88c9d393556a16f0442c124c0d6b9c713e7544cb0efa5ad","pinned_image":"ghcr.io/github/gh-aw-firewall/agent:0.29.22@sha256:f5829ed92ec390e9c88c9d393556a16f0442c124c0d6b9c713e7544cb0efa5ad"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.22","digest":"sha256:02149f4ed8b9c0bae954932745f2d16e8c5bd2b37adec5f788344806cd063dca","pinned_image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.22@sha256:02149f4ed8b9c0bae954932745f2d16e8c5bd2b37adec5f788344806cd063dca"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.29.22","digest":"sha256:cf4dd8944eb5b389adcf49f42de0e884f46e07d63afc5824543e7c9ab8ddb882","pinned_image":"ghcr.io/github/gh-aw-firewall/squid:0.29.22@sha256:cf4dd8944eb5b389adcf49f42de0e884f46e07d63afc5824543e7c9ab8ddb882"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.5.16","digest":"sha256:cd50cfae3acce5985985aee3964902c9358dcc809f1b68b8168cfe29b761b059","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.5.16@sha256:cd50cfae3acce5985985aee3964902c9358dcc809f1b68b8168cfe29b761b059"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"},{"image":"ghcr.io/github/github-mcp-server:v2.3.0","digest":"sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6","pinned_image":"ghcr.io/github/github-mcp-server:v2.3.0@sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6"}],"has_pull_request":true,"mcp_servers":[{"name":"github","tools":["get_commit","get_file_contents","get_latest_release","get_me","get_pull_request","get_pull_request_comments","get_pull_request_diff","get_pull_request_files","get_pull_request_review_comments","get_pull_request_reviews","get_pull_request_status","get_release_by_tag","get_tag","issue_read","list_branches","list_commits","list_issue_types","list_issues","list_pull_requests","list_releases","list_starred_repositories","list_tags","pull_request_read","search_code","search_issues","search_pull_requests","search_repositories"]},{"name":"safeoutputs","tools":["add_comment","add_labels","noop","push_to_pull_request_branch","reply_to_pull_request_review_comment","report_incomplete","report_missing_data","report_missing_tool","resolve_pull_request_review_thread"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{"354e5cb1c7ad13be3870":{"model":"claude-sonnet-5.5","name":"idea-assessor","tools":["*"]},"6f726742c3bdb3c3d86c":{"name":"review-triager"},"a1ce722b36e67a480c0c":{"model":"claude-sonnet-5.5","name":"sdd-developer","tools":["*"]},"b026baeea3a4632235c5":{"name":"spec-reviewer"}},"metadata_refs":{"artifact:6f726742c3bdb3c3d86c":{"/model":"/metadata/agent_model"},"artifact:b026baeea3a4632235c5":{"/model":"/metadata/agent_model"}}}
+# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"962ca526ae06da0bb9b662a990c45493935cef555abd3ce4e587ad6d9cacce5a","body_hash":"c9e4f8efdf8c036cee0e8283b26d73790a4ff14e4f28c6230fc6225b2000714a","compiler_version":"v1.4.4","strict":true,"agent_id":"copilot","agent_model":"gpt-6.2-sol?effort=high","engine_versions":{"copilot":"1.0.103"}}
+# gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","GH_AW_DEFAULT_OTLP_ENDPOINT","GH_AW_DEFAULT_OTLP_HEADERS","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"v8.0.2"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"949feb2413d6458794dcd2491c4babbbce0c15c1","version":"v7.1.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"github/gh-aw-actions/setup","sha":"6147e7c2fba711fb36ac73c79cba401d1e213c4e","version":"v1.4.4"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.29.22","digest":"sha256:f5829ed92ec390e9c88c9d393556a16f0442c124c0d6b9c713e7544cb0efa5ad","pinned_image":"ghcr.io/github/gh-aw-firewall/agent:0.29.22@sha256:f5829ed92ec390e9c88c9d393556a16f0442c124c0d6b9c713e7544cb0efa5ad"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.22","digest":"sha256:02149f4ed8b9c0bae954932745f2d16e8c5bd2b37adec5f788344806cd063dca","pinned_image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.22@sha256:02149f4ed8b9c0bae954932745f2d16e8c5bd2b37adec5f788344806cd063dca"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.29.22","digest":"sha256:cf4dd8944eb5b389adcf49f42de0e884f46e07d63afc5824543e7c9ab8ddb882","pinned_image":"ghcr.io/github/gh-aw-firewall/squid:0.29.22@sha256:cf4dd8944eb5b389adcf49f42de0e884f46e07d63afc5824543e7c9ab8ddb882"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.5.16","digest":"sha256:cd50cfae3acce5985985aee3964902c9358dcc809f1b68b8168cfe29b761b059","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.5.16@sha256:cd50cfae3acce5985985aee3964902c9358dcc809f1b68b8168cfe29b761b059"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"},{"image":"ghcr.io/github/github-mcp-server:v2.3.0","digest":"sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6","pinned_image":"ghcr.io/github/github-mcp-server:v2.3.0@sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6"}],"has_pull_request":true,"mcp_servers":[{"name":"github","tools":["get_commit","get_file_contents","get_latest_release","get_me","get_pull_request","get_pull_request_comments","get_pull_request_diff","get_pull_request_files","get_pull_request_review_comments","get_pull_request_reviews","get_pull_request_status","get_release_by_tag","get_tag","issue_read","list_branches","list_commits","list_issue_types","list_issues","list_pull_requests","list_releases","list_starred_repositories","list_tags","pull_request_read","search_code","search_issues","search_pull_requests","search_repositories"]},{"name":"safeoutputs","tools":["add_comment","add_labels","noop","push_to_pull_request_branch","reply_to_pull_request_review_comment","report_incomplete","report_missing_data","report_missing_tool","resolve_pull_request_review_thread"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{"354e5cb1c7ad13be3870":{"model":"claude-sonnet-5.5","name":"idea-assessor","tools":["*"]},"6f726742c3bdb3c3d86c":{"model":"gpt-6.2-sol","name":"review-triager"},"a1ce722b36e67a480c0c":{"model":"claude-sonnet-5.5","name":"sdd-developer","tools":["*"]},"b026baeea3a4632235c5":{"model":"gpt-6.2-sol","name":"spec-reviewer"}}}
 # This file was automatically generated by gh-aw (v1.4.4). DO NOT EDIT. To debug this workflow, load the skill at https://github.com/github/gh-aw/blob/main/debug.md
 #
 #    ___                   _   _
@@ -297,7 +297,7 @@ jobs:
           GH_AW_INFO_MARKDOWN_METADATA: '{"version":2,"records":[{"sha256":"6f726742c3bdb3c3d86c59009a91d669d3fbba272cfeb9b5d26e8bd150c0b6c3","kind":"artifact","value":{"model":"gpt-6.2-sol","name":"review-triager"}}]}'
           GH_AW_INFO_ENGINE_ID: "copilot"
           GH_AW_INFO_ENGINE_NAME: "GitHub Copilot CLI"
-          GH_AW_INFO_MODEL: "gpt-6.2-sol"
+          GH_AW_INFO_MODEL: "gpt-6.2-sol?effort=high"
           GH_AW_INFO_VERSION: "1.0.103"
           GH_AW_INFO_AGENT_VERSION: "1.0.103"
           GH_AW_INFO_CLI_VERSION: "v1.4.4"
@@ -1410,7 +1410,7 @@ jobs:
           COPILOT_AGENT_RUNNER_TYPE: STANDALONE
           COPILOT_DUMMY_BYOK: dummy-byok-key-for-offline-mode
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-          COPILOT_MODEL: gpt-6.2-sol
+          COPILOT_MODEL: gpt-6.2-sol?effort=high
           GH_AW_LLM_PROVIDER: github
           GH_AW_MAX_AI_CREDITS: ${{ vars.GH_AW_DEFAULT_MAX_AI_CREDITS || '1000' }}
           GH_AW_MAX_TURNS: ${{ vars.GH_AW_DEFAULT_MAX_TURNS || '' }}
@@ -1849,7 +1849,7 @@ jobs:
           GH_AW_WORKFLOW_NAME: "SDD review triage"
           GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/sdd-review-triage.md"
           GH_AW_ENGINE_ID: "copilot"
-          GH_AW_ENGINE_MODEL: "gpt-6.2-sol"
+          GH_AW_ENGINE_MODEL: "gpt-6.2-sol?effort=high"
           GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_AW_AGENT_CONCLUSION: ${{ needs.agent.result }}
           GH_AW_NOOP_REPORT_AS_ISSUE: "false"
@@ -1895,7 +1895,7 @@ jobs:
           GH_AW_WORKFLOW_NAME: "SDD review triage"
           GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/sdd-review-triage.md"
           GH_AW_ENGINE_ID: "copilot"
-          GH_AW_ENGINE_MODEL: "gpt-6.2-sol"
+          GH_AW_ENGINE_MODEL: "gpt-6.2-sol?effort=high"
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -1914,7 +1914,7 @@ jobs:
           GH_AW_WORKFLOW_NAME: "SDD review triage"
           GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/sdd-review-triage.md"
           GH_AW_ENGINE_ID: "copilot"
-          GH_AW_ENGINE_MODEL: "gpt-6.2-sol"
+          GH_AW_ENGINE_MODEL: "gpt-6.2-sol?effort=high"
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -2257,7 +2257,7 @@ jobs:
           COPILOT_AGENT_RUNNER_TYPE: STANDALONE
           COPILOT_DUMMY_BYOK: dummy-byok-key-for-offline-mode
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-          COPILOT_MODEL: gpt-6.2-sol
+          COPILOT_MODEL: gpt-6.2-sol?effort=high
           GH_AW_HARNESS_MAX_RETRIES: 0
           GH_AW_LLM_PROVIDER: github
           GH_AW_MAX_AI_CREDITS: ${{ vars.GH_AW_DEFAULT_DETECTION_MAX_AI_CREDITS || '400' }}
@@ -2471,7 +2471,7 @@ jobs:
       contents: read
       issues: write # Create or update issues and comments.
       pull-requests: write # Create or update pull requests and review comments.
-    timeout-minutes: 5
+    timeout-minutes: 12
     env:
       AW_CONTEXT: ${{ inputs.aw_context }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -2479,6 +2479,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number || inputs.item_number }}
       PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
     steps:
       - name: Configure GH_HOST for enterprise compatibility
         id: ghes-host-config
@@ -2494,6 +2496,13 @@ jobs:
           set -euo pipefail
           repo="${GITHUB_REPOSITORY}"
           gh pr edit "${PR}" --repo "${repo}" --remove-label sdd:review-triage >/dev/null 2>&1 || true
+          # A round whose safe outputs failed may have landed only part of its
+          # work, often because someone pushed to the branch during the round,
+          # and gh-aw rejected the push and the replies that depend on it.
+          if [ "${SAFE_OUTPUTS_RESULT}" = "failure" ]; then
+            gh pr comment "${PR}" --repo "${repo}" --body "Review triage couldn't finish this round ([run](${RUN_URL})): some or all of its push and replies were rejected, often because the branch changed during the round. Threads it couldn't answer still need action. Add the \`sdd:re-triage\` label to run it again." \
+              || echo "::warning::Couldn't comment about the failed round."
+          fi
           info="$(gh pr view "${PR}" --repo "${repo}" --json state,headRefName,headRefOid,labels)"
           if [ "$(jq -r .state <<<"${info}")" != "OPEN" ]; then
             echo "PR #${PR} isn't open; nothing to rerun."
@@ -2534,9 +2543,55 @@ jobs:
           # SDD gates recomputes review threads, the lock, and sdd:needs-input.
           # Skip it when its pull request run was just approved: both share a
           # cancel-in-progress group, so a dispatch would cancel the merge box's run.
+          # The merge box counts only the runs from the pull request's own
+          # events, not dispatched ones. So rerun those on the head that failed
+          # or were cancelled (for example, before this round resolved the last
+          # thread), one at a time, and dispatch only when none needed it.
           if [ -z "${approved_gates}" ]; then
-            gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
-              || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
+            # One bounded loop that re-reads the head's runs each pass: wait
+            # while a run from the pull request's events is queued or running
+            # (a rerun would cancel it), otherwise rerun the oldest failed or
+            # cancelled one not tried yet. Each run is rerun at most once, so
+            # a run that fails for a real reason (an open escalation) stays failed.
+            gates='.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or .event == "pull_request_review"))'
+            reran=""
+            idle=""
+            tried=" "
+            deadline=$((SECONDS + 360))
+            while (( SECONDS < deadline )); do
+              if ! runs="$(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&per_page=100")"; then
+                echo "::warning::Couldn't list the SDD gates runs. Rerun failed ones from the pull request."
+                break
+              fi
+              if [ "$(jq "[${gates} | select(.status != \"completed\")] | length" <<<"${runs}")" != "0" ]; then
+                sleep 10
+                continue
+              fi
+              id="$(jq -r --arg tried "${tried}" "[${gates} | select(.conclusion == \"failure\" or .conclusion == \"cancelled\")
+                | select((\" \" + (.id | tostring) + \" \") as \$i | \$tried | contains(\$i) | not)] | sort_by(.created_at) | .[0].id // empty" <<<"${runs}")"
+              if [ -z "${id}" ]; then
+                idle=1
+                break
+              fi
+              tried="${tried}${id} "
+              if gh run rerun "${id}" --repo "${repo}" >/dev/null 2>&1; then
+                echo "Reran SDD gates run ${id} for the merge box."
+                reran=1
+                sleep 10
+              else
+                echo "::warning::Couldn't rerun SDD gates run ${id}. Rerun it from the pull request."
+              fi
+            done
+            if (( SECONDS >= deadline )); then
+              echo "::warning::SDD gates runs were still active after 6 minutes. Rerun failed ones from the pull request if the merge box stays blocked."
+            fi
+            # Dispatch only when a listing just showed no active run and nothing
+            # to rerun: a dispatch shares the cancel-in-progress group, so after
+            # a timeout or a failed listing it could cancel a run still going.
+            if [ -z "${reran}" ] && [ -n "${idle}" ]; then
+              gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
+                || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
+            fi
           fi
           # CI runs only when nothing has checked the head commit yet (a triage push).
           ci_runs="$(gh api "repos/${repo}/commits/${head_sha}/check-runs?check_name=Harness%20checks" --jq .total_count)"
@@ -2812,7 +2867,7 @@ jobs:
       GH_AW_DETECTION_REASON: ${{ needs.detection.outputs.detection_reason }}
       GH_AW_DETECTION_THREAT_KINDS: ${{ needs.detection.outputs.detection_threat_kinds }}
       GH_AW_ENGINE_ID: "copilot"
-      GH_AW_ENGINE_MODEL: "gpt-6.2-sol"
+      GH_AW_ENGINE_MODEL: "gpt-6.2-sol?effort=high"
       GH_AW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       GH_AW_OBJECT_PACK_FETCH_DEPTHS: ${{ vars.GH_AW_OBJECT_PACK_FETCH_DEPTHS }}
       GH_AW_OBJECT_PACK_MAX_BYTES: ${{ vars.GH_AW_OBJECT_PACK_MAX_BYTES }}
