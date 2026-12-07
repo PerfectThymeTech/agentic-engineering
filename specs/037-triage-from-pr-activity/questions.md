@@ -19,7 +19,7 @@ your own words in five words or fewer for short-answer questions.
 
 ## Q1: Prevent duplicate dispatches across queued sweeps
 
-**Question:** How should the design guarantee that a queued per-pull-request sweep can see an earlier accepted triage dispatch before it decides to dispatch again? (A1, HIGH)
+**Question:** How should the design guarantee that a queued per-pull-request sweep can see an earlier accepted triage dispatch before it decides to dispatch again? (I1, HIGH)
 
 Why it matters: The plan relies on shared concurrency and a fresh run-list read, but the current design does not ensure the earlier dispatch is visible before the running job releases the concurrency slot.
 
@@ -33,7 +33,7 @@ Why it matters: The plan relies on shared concurrency and a fresh run-list read,
 
 ## Q2: Mark the overlap-routing task complete
 
-**Question:** Should T011 be marked complete because its PR-number resolution, shared per-PR concurrency, and overlapping-input test are present in the branch? (A2, MEDIUM)
+**Question:** Should T011 be marked complete because its PR-number resolution, shared per-PR concurrency, and overlapping-input test are present in the branch? (I2, MEDIUM)
 
 Why it matters: The task is currently unchecked even though the described work is already in the branch, which conflicts with the ledger's converged state.
 
