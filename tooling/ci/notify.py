@@ -125,20 +125,28 @@ def converted_to_draft(e: dict) -> bool:
     return e.get("event") == "convert_to_draft"
 
 
-def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info: bool) -> list[str]:
+def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info: bool,
+                    docs: str = "") -> list[str]:
+    """Why people are needed. `docs` is the base URL for links into the repository's docs."""
     reasons = []
     if needs_info:
-        reasons.append("the intake's questions in the comment above. Edit the issue to answer them, "
+        reasons.append("The intake's questions in the comment above. Edit the issue to answer them, "
                        "then add the ready label again")
     if awaiting_human:
         what, example, doc = ASSESS_ANSWER if phase.startswith("assess:") else ANSWERS.get(
             phase, ("the agent's questions", "@copilot Q1: B", PROCESS))
-        reasons.append(f"{what} in this pull request. Answer them with one comment, "
-                       f"for example `{example}` ([how to answer]({doc}))")
+        reasons.append(f"{what[0].upper()}{what[1:]} in this pull request. Answer them with one comment, "
+                       f"for example `{example}` ([how to answer]({docs}{doc}))")
     if escalated:
         reasons.append(f"{escalated} escalated review thread(s). Answer each in its thread with "
                        "`triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`")
     return reasons
+
+
+def docs_base(repo: str) -> str:
+    """Absolute links: relative links in comments resolve against the comment's page."""
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+    return f"{server}/{repo}/blob/HEAD/"
 
 
 def mention_line(people: list[str]) -> str:
@@ -200,7 +208,8 @@ def requester_of(repo: str, args: argparse.Namespace) -> str:
 
 
 def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
-    reasons = waiting_reasons(args.phase or "", args.awaiting_human, args.escalated, args.needs_info)
+    reasons = waiting_reasons(args.phase or "", args.awaiting_human, args.escalated, args.needs_info,
+                              docs_base(repo))
     if not reasons:
         print("Nothing is waiting on a person.")
         return 0

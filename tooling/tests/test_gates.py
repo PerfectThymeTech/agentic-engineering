@@ -543,8 +543,9 @@ class NotifyTest(unittest.TestCase):
 
     def test_reasons_say_how_to_answer(self):
         self.assertEqual(notify.waiting_reasons("sdd:implement", False, 0, False), [])
-        approval = " ".join(notify.waiting_reasons("sdd:approval", True, 2, False))
+        approval = " ".join(notify.waiting_reasons("sdd:approval", True, 2, False, "https://h/o/r/blob/HEAD/"))
         self.assertIn("`@copilot approve`", approval)
+        self.assertIn("(https://h/o/r/blob/HEAD/docs/process.md#6-analyze-loop-and-approval-human)", approval)
         self.assertIn("2 escalated review thread(s)", approval)
         self.assertIn("assessment", notify.waiting_reasons("assess:approval", True, 0, False)[0])
         body = notify.waiting_body(["alice", "bob"], ["x"], "sdd:needs-input")
