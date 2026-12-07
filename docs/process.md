@@ -242,7 +242,12 @@ change in their own words with `triage: <instructions>`.
 to the PR branch. Pushes with `GITHUB_TOKEN` don't start workflows, so the
 workflow's last job dispatches `SDD gates` and `CI` on the PR's head branch,
 and starts the spec-conformance review again when triage added
-`sdd:re-review`. When no person can be named for the round (gh-aw needs a
+`sdd:re-review`. In public repositories the push does start the pull
+request's checks, but GitHub holds them for approval (`github-actions[bot]`
+counts as an outside contributor), and the merge box counts only those runs.
+The last job approves them when the head is triage's own commit; if GitHub
+refuses, it comments, and you select **Approve workflows to run** in the
+merge box. When no person can be named for the round (gh-aw needs a
 person with write access to act for), the workflow can't start the next
 review for you; it comments and asks you to add `sdd:re-review`. Rounds that
 the triage sweep starts act for the person who requested the Copilot review,

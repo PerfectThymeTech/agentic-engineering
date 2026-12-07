@@ -462,10 +462,11 @@ jobs:
   agent:
     needs: [lock]
   finish:
-    # Runs after every round, even a failed one: releases the lock, then
-    # reruns the checks that GITHUB_TOKEN pushes and label changes don't
-    # trigger, and restarts the spec-conformance review when triage asked
-    # for it.
+    # Runs after every round, even a failed one: releases the lock, approves
+    # the pull request runs that a triage push started where GitHub holds them
+    # (public repositories), then reruns the checks that GITHUB_TOKEN pushes
+    # and label changes don't trigger, and restarts the spec-conformance
+    # review when triage asked for it.
     needs: [lock, agent, safe_outputs]
     detection-gate: status-only
     if: always() && needs.lock.result == 'success'
@@ -496,6 +497,30 @@ jobs:
           fi
           head_ref="$(jq -r .headRefName <<<"${info}")"
           head_sha="$(jq -r .headRefOid <<<"${info}")"
+          # In public repositories, the pull request runs that a triage push
+          # starts wait for approval (github-actions[bot] counts as an outside
+          # contributor), and the merge box counts only those runs. Approve
+          # them when the head is triage's own commit.
+          author="$(gh api "repos/${repo}/commits/${head_sha}" --jq '.author.login // ""')"
+          if [ "${author}" = "github-actions[bot]" ]; then
+            held=""
+            for _ in $(seq 1 6); do
+              held="$(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&event=pull_request&status=action_required" \
+                --jq ".workflow_runs[] | select(.head_repository.full_name == \"${repo}\") | .id")"
+              [ -n "${held}" ] && break
+              sleep 10
+            done
+            refused=""
+            for id in ${held}; do
+              gh api --method POST "repos/${repo}/actions/runs/${id}/approve" >/dev/null 2>&1 || refused="${refused} ${id}"
+            done
+            if [ -n "${refused}" ]; then
+              echo "::warning::GitHub refused to approve the held runs${refused} with GITHUB_TOKEN."
+              gh pr comment "${PR}" --repo "${repo}" --body "Review triage pushed \`${head_sha:0:7}\`. GitHub holds the checks that this push started until someone with write access approves them: select **Approve workflows to run** in the merge box."
+            elif [ -n "${held}" ]; then
+              echo "Approved the held pull request runs: $(tr '\n' ' ' <<<"${held}")"
+            fi
+          fi
           # SDD gates recomputes review threads, the lock, and sdd:needs-input.
           gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
             || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
