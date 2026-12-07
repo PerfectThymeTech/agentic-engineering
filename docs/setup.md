@@ -611,22 +611,24 @@ These settings have no API (or only a read API), so set them in the web UI:
    to `on` (`gh variable set SDD_DASHBOARD --body on`).
 7. **On your phone.** In GitHub Mobile, turn on notifications for Copilot
    sessions, and save the issue filter `is:open label:sdd:needs-input`.
-8. **Code review limits.** Settings → Moderation options → *Code review
-   limits* → select **Limit to users explicitly granted read or higher
-   access**. In a public repository, anyone can otherwise approve or request
-   changes on a pull request (their review doesn't count toward merge, but it
-   adds noise). There's no API for it. With the limit on, GitHub refuses
-   **Request changes** from `github-actions[bot]` ("without explicit
-   repository access"). On #39 that cost a whole spec-conformance review with
-   its inline comments. So both automated reviewers submit **Comment**
-   reviews only:
+8. **Optional: code review limits.** Settings → Moderation options → *Code
+   review limits* → **Limit to users explicitly granted read or higher
+   access**. There's no API for it. In a public repository, anyone can
+   otherwise approve or request changes on a pull request. That's noise, not a
+   risk: the ruleset requires no approvals, so a stranger's approval or change
+   request doesn't count toward merging.
+
+   The harness works either way. Both automated reviewers submit **Comment**
+   reviews:
    - Copilot code review always does;
    - the spec-conformance review puts its verdict in the review body and the
      `sdd:spec-*` label.
 
-   Their inline threads still block the merge until they're resolved.
-   Comment reviews from both posted with the limit on (verified on
-   2026-12-07, pull requests #45 and #47).
+   With the limit on, GitHub refuses **Request changes** from
+   `github-actions[bot]` ("without explicit repository access"). On #39 that
+   cost a whole spec-conformance review with its inline comments, so the
+   review no longer requests changes. Their inline threads still block the
+   merge until they're resolved. This repository keeps the limit off.
 9. **Cap Copilot's review effort at Balanced.** Settings → Copilot → Code
    review → *Maximum review effort* → **Balanced**. Keep the default effort
    **Adaptive** (`setup-repo.sh` sets it). Without a cap, Adaptive can pick

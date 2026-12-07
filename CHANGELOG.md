@@ -30,7 +30,9 @@ and how to upgrade a repository created from the template.
 - The spec-conformance review submits **Comment** reviews only, with its
   verdict in the body and the `sdd:spec-*` label. With code review limits on,
   GitHub refused its **Request changes** review from `github-actions[bot]`,
-  and the whole review, inline comments included, was lost (#39).
+  and the whole review, inline comments included, was lost (#39). Code
+  review limits are now an optional manual step; the harness works with or
+  without them.
 - A feature pull request that conflicts with `main` no longer stalls
   silently. GitHub runs no pull request checks on a conflicted pull request,
   so:
