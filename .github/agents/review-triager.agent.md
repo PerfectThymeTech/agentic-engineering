@@ -121,6 +121,11 @@ Copilot code review and the spec-conformance reviewer.
      directory an assessment PR owns) and `.github/skills/speckit-*` are
      generated from `tooling/speckit/`. Say in the summary when *Spec Kit
      sync* must regenerate them.
+   - After the implementation was approved, don't edit `spec.md`, `plan.md`,
+     or an existing task in `tasks.md` to record evidence: that reopens
+     analyze and approval (`SDD gates` enforces it). Record evidence in
+     `research.md` or the ledger history instead, and escalate when the plan
+     or a task itself must change.
    - Never edit `.github/workflows/`: the workflow's token can't push workflow
      files. Escalate such fixes with the patch as a `suggestion` block. On
      Copilot's pull request (a `copilot/*` branch), add that a maintainer can

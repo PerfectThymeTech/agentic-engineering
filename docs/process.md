@@ -145,7 +145,15 @@ When clarify passes, the agent runs `/speckit-plan` using the issue's
 *Technical direction*, the constitution, and the conventions already in the
 code. Then it runs `/speckit-tasks`. If the plan or tasks change after you
 approved them, the ledger resets the analyze gate and the approval, so you
-always approve what actually gets built.
+always approve what actually gets built. `SDD gates` enforces this: while the
+ledger says `approved`, it fails when `spec.md` or `plan.md` changed (or was
+added or deleted), or a task was removed or reworded (including the indented
+lines under it), since the commit that recorded your approval. It
+compares against the history of `gates.md`; adding or removing quotes around
+`approved` does not change which commit recorded the approval. Ticking tasks
+off and adding new tasks (which converge does) don't count. The agent then
+reopens analyze, approval, implement, and converge, asks you to approve
+again, and implements and converges the changed design.
 
 For large features, `/speckit-github-taskstoissues` turns independent task
 groups into sub-issues. Each sub-issue can go to a different person or agent.
@@ -374,7 +382,7 @@ update the ledger with `gates.py` and never on the human's behalf.
 | `clarify` | `pending`, `in-progress`, `passed` | The clarify loop, after a clean scan |
 | `plan`, `tasks` | `pending`, `done` | Plan and tasks (reset when they change after approval) |
 | `analyze` | `pending`, `in-progress`, `passed` | The analyze loop, after a clean pass |
-| `approval`, `approved_by` | `pending`, `approved`; the approver's login | The human's approval answer |
+| `approval`, `approved_by` | `pending`, `approved`; the approver's login | The human's approval answer. `SDD gates` fails when `spec.md`, `plan.md`, or an existing task changed after the commit that set `approved` |
 | `implement`, `converge` | `pending` … `done`; `converged` | Implement and the converge loop |
 | `clarify_rounds`, `analyze_passes`, `converge_passes`, `accepted_risks` | counts | The loops |
 | `review_rounds` | count | The review triage, once per round |
@@ -476,6 +484,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | Triage says it couldn't finish a round | Some or all of its push and replies were rejected, usually because someone (often Copilot) pushed to the branch during the round. Threads it couldn't answer still need action. Add `sdd:re-triage` to run it again. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |
 | The merge box stays blocked by a failed or cancelled `SDD gates` check, though a later one passed | The merge box counts only the runs from the pull request's own events (a push, review, label, or edit), not dispatched ones, and an older run failed (threads were still open) or a newer event cancelled it. Triage's last job reruns these after each round. Otherwise open the check from the merge box and select **Re-run jobs**. Rerun one at a time: two reruns cancel each other. |
+| The merge box says *Changes requested* by `github-actions`, though every finding is resolved | A spec-conformance review from before it switched to **Comment** reviews still counts: later comment reviews never clear a change request, and *Dismiss stale pull request approvals* only dismisses approvals. Once its findings are resolved, a maintainer dismisses that review (**Dismiss review** on it in the **Conversation** tab). |
 | An agentic workflow failed with `Repository secret(s) not set up` | The secret is missing or still holds its placeholder. Store a real token in it, as a repository secret or an organization secret shared with the repository; on GitHub Free, private repositories can't read organization secrets ([setup](setup.md#secrets-for-the-agentic-workflows)). Then add the label again or rerun the workflow. |
 | An agentic workflow was skipped | `AGENTIC_WORKFLOWS` isn't `on` ([turn them on](setup.md#turn-on-the-agentic-workflows)), the person who added the label lacks write access, or, for an intake, the issue's author or a commenter isn't a collaborator (the issue has an `sdd-author-gate` comment). |
 | Triage disagrees with you | Reply in the thread with your decision (`triage: ...`). A person's decision is final, and triage never rejects a person's comment on its own. |
