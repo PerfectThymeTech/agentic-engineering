@@ -233,7 +233,9 @@ pre-agent-steps:
     run: |
       set -euo pipefail
       mkdir -p /tmp/gh-aw/pr
-      python3 - <<'PY'
+      # -I: isolated mode, so modules in the pull request's checkout (the
+      # working directory) can't shadow the standard library.
+      python3 -I - <<'PY'
       import json, os, re, subprocess
 
       owner, name = os.environ["GITHUB_REPOSITORY"].split("/")
@@ -358,6 +360,10 @@ pre-agent-steps:
             f"{rounds} completed round(s).")
       PY
 safe-outputs:
+  # Always publish as github-actions[bot], even if a GH_AW_GITHUB_TOKEN secret
+  # is added later: the pre-check, the thread snapshot, the triage sweep, and
+  # SDD gates recognize triage output only from that account.
+  github-token: ${{ secrets.GITHUB_TOKEN }}
   push-to-pull-request-branch:
     target: ${{ github.event.pull_request.number || inputs.item_number }}
     if-no-changes: ignore
