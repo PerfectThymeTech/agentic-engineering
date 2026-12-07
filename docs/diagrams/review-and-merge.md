@@ -22,7 +22,8 @@ flowchart LR
     AP -. "spec findings" .-> SR
     AP -. "dispatch" .-> G["SDD gates + CI<br/>0 open threads"]
     RJ --> G
-    G --> H["Human merges 🧑<br/>(squash)"]
+    G --> H["Human: Merge when ready 🧑"]
+    H --> Q["Merge queue<br/>checks again, squash"]
 ```
 
 | Actor | Does | Trigger |
@@ -31,5 +32,6 @@ flowchart LR
 | Triage sweep (`sdd-triage-sweep.yml`, no AI) | Dispatches review triage for open PRs with unresolved Copilot threads that triage hasn't handled, acting for the person who requested the review | Every 15 minutes, because GitHub doesn't run workflows for Copilot's review events |
 | Spec-conformance review (`sdd-spec-review.md`) | Checks requirement and test coverage, scope, tasks, plan, gate ledger, and constitution | The PR is marked ready for review, the `sdd:re-review` label is added, or triage dispatches it after fixing spec findings |
 | Review triage (`sdd-review-triage.md`) | Applies, rejects, or escalates each unresolved thread; never submits reviews; at most 3 rounds; then reruns `SDD gates` and `CI` | A person's review, a `triage:` reply in a thread, the `sdd:re-triage` label, or a dispatch from the spec-conformance review or the triage sweep. A deterministic pre-check skips the agent when no thread needs action |
-| `SDD gates` check | Checks that the ledger is complete, all tasks are checked, no questions are open, **no review threads are unresolved**, triage isn't running, and the PR has one feature | Every PR update, review, and label change, and after every triage round |
-| `CI` checks | Runs the harness unit tests, ShellCheck, the action-pin check, actionlint, the agentic workflow lock check, and your project's build and tests | Every PR update, and after a triage push |
+| `SDD gates` check | Checks that the ledger is complete, all tasks are checked, no questions are open, **no review threads are unresolved**, triage isn't running, and the PR has one feature | Every PR update, review, and label change, after every triage round, and in the merge queue |
+| `CI` checks | Runs the harness unit tests, ShellCheck, the action-pin check, actionlint, the agentic workflow lock check, and your project's build and tests | Every PR update, after a triage push, and in the merge queue |
+| Merge queue | Runs the three required checks again on the latest default branch plus the queued pull requests, then squash-merges. Agents never add pull requests to it | A maintainer selects **Merge when ready** |

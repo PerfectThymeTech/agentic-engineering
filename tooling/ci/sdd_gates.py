@@ -21,8 +21,10 @@ Rules:
 
 Environment: BASE_SHA, HEAD_SHA, IS_DRAFT ("true"/"false"), EXEMPT
 ("true"/"false"), PR_BODY, UNRESOLVED_THREADS, ESCALATED_THREADS,
-TRIAGE_RUNNING ("true"/"false"), optional GITHUB_STEP_SUMMARY and
-GITHUB_OUTPUT.
+TRIAGE_RUNNING ("true"/"false"), optional CHANGED_FILES (a file listing the
+pull request's own changed paths, one per line, used instead of
+``git diff BASE_SHA...HEAD_SHA``; the merge queue sets it), optional
+GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
 """
 
 from __future__ import annotations
@@ -85,6 +87,10 @@ def changed_files(base: str, head: str) -> list[str]:
         check=True, capture_output=True, text=True, encoding="utf-8",
     ).stdout
     return [line for line in out.splitlines() if line.strip()]
+
+
+def listed_files(path: str) -> list[str]:
+    return [line.strip() for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def closing_issues(body: str) -> set[int]:
@@ -228,7 +234,9 @@ def main() -> int:
     draft = os.environ.get("IS_DRAFT", "false").lower() == "true"
     exempt = os.environ.get("EXEMPT", "false").lower() == "true"
     closes = closing_issues(os.environ.get("PR_BODY", ""))
-    result = evaluate(changed_files(base, head), draft, exempt, closes, existed_at(base),
+    listed = os.environ.get("CHANGED_FILES", "")
+    paths = listed_files(listed) if listed else changed_files(base, head)
+    result = evaluate(paths, draft, exempt, closes, existed_at(base),
                       unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
                       triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true",

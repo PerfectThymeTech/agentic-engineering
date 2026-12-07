@@ -26,7 +26,7 @@ that state, and resumes exactly where the last session stopped. See the
 | Steer a running cloud session | ✅ prompt box | ✅ follow-up | ✅ | ✅ | `copilot --resume` / `/resume` |
 | Answer questions asynchronously (`@copilot Q1: B …`) | ✅ | ✅ | ✅ | ✅ | `gh pr comment` |
 | Answer questions live, one at a time | — | via CLI remote control | ✅ local session | ✅ agent mode | ✅ |
-| Review, request changes, merge | ✅ | ✅ | ✅ (via GitHub) | ✅ | `gh pr merge` |
+| Review, request changes, merge (**Merge when ready** adds it to the merge queue) | ✅ | ✅ | ✅ (via GitHub) | ✅ | `gh pr merge` |
 | Get notified when you're needed (a 🔔 comment @mentions you once per waiting round; see [Notifications](setup.md#notifications)) | ✅ | ✅ push notifications | ✅ | — | — |
 
 ## Two kinds of cloud sessions
@@ -88,6 +88,22 @@ copilot                      # or VS Code agent mode, or the Copilot app
 
 When you push, the pull request status block and the labels update, so
 everyone else, including you on your phone, sees the new state.
+
+### Merge from your phone with one tap
+
+1. Open the pull request in GitHub Mobile once the reviews are done and every
+   thread is resolved.
+2. Tap **Merge when ready** (or **Enable auto-merge**). You can do this before
+   the checks finish: GitHub waits for them, adds the pull request to the
+   merge queue, and squash-merges it after the queue's checks pass. You get a
+   notification when it merges or if a check fails in the queue.
+3. Changed your mind? Tap **Disable auto-merge**, or **Remove from queue** on
+   the web.
+
+Merging stays your decision: agents never merge, enable auto-merge, or
+enqueue a pull request. To let Copilot fix failed checks or merge conflicts
+while the pull request waits, turn on **Watch and fix** (Agent Merge) in the
+merge box on the web ([details](process.md#9-merge)).
 
 ### Hand off from a local session to the cloud
 
