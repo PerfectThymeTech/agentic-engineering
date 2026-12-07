@@ -427,6 +427,10 @@ organization):
    git remotes redirect until someone creates a repository at the old path.
    Issue assignees who aren't organization members are cleared. Update your
    clones: `git remote set-url origin https://github.com/PerfectThymeTech/agentic-engineering.git`.
+   `gh aw compile` seeds the dashboard's daily schedule from the `origin`
+   remote's `owner/repo`, so the transfer changes that lock file: recompile
+   and commit it (or pass `--schedule-seed PerfectThymeTech/agentic-engineering`),
+   otherwise `Harness checks` reports the lock files as out of date.
 
 **After the transfer, still private:**
 
@@ -456,7 +460,12 @@ organization):
    workflows' Copilot usage stays on your license. Copilot cloud agent
    sessions and the Copilot code reviews you request also use your license.
 7. **Check what carried over:**
-   - `gh secret list` should show both secrets.
+   - Both secrets exist: `gh secret list --repo PerfectThymeTech/agentic-engineering`
+     lists repository secrets, and
+     `gh api repos/PerfectThymeTech/agentic-engineering/actions/organization-secrets --jq '.secrets[].name'`
+     lists the organization secrets shared with the repository.
+     `enable-agentic-workflows.sh` checks both. Once you use organization
+     secrets, don't recreate repository copies: they would override them.
    - `gh variable list` should show `AGENTIC_WORKFLOWS` (and `SDD_DASHBOARD`
      if you use it).
    - Settings → Copilot → Cloud agent: *Require approval for workflow runs*
