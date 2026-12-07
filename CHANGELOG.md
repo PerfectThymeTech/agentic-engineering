@@ -33,9 +33,10 @@ and how to upgrade a repository created from the template.
   commit that recorded the approval. The fix reopens analyze, approval,
   implement, and converge.
   Ticking and adding tasks don't count. In the merge queue, where a squash
-  commit replaces the history, the approval comes from the pull request's head. Before, an agent could change
-  requirements after approval and leave the ledger approved (#39). Review
-  triage records evidence outside those files after approval.
+  commit replaces the history, the approval comes from the pull request's
+  head. Before, an agent could change requirements after approval and leave
+  the ledger approved (#39). Review triage records evidence outside those
+  files after approval.
 - The spec-conformance review submits **Comment** reviews only, with its
   verdict in the body and the `sdd:spec-*` label. With code review limits on,
   GitHub refused its **Request changes** review from `github-actions[bot]`,
