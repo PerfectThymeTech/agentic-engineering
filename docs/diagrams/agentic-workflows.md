@@ -30,7 +30,7 @@ flowchart TD
 | SDD daily dashboard | Daily (when `SDD_DASHBOARD` is `on`) or by hand | Secret | Create or update the dashboard issue | — |
 
 The **SDD triage sweep** (`sdd-triage-sweep.yml`) isn't an agentic workflow:
-it has no agent. Every hour it dispatches review triage for pull requests
+it has no agent. Every 15 minutes it dispatches review triage for pull requests
 whose Copilot code review threads triage hasn't handled, because GitHub
 doesn't run workflows for Copilot's review events
 ([details](../setup.md#copilot-code-reviews-and-the-triage-sweep)).

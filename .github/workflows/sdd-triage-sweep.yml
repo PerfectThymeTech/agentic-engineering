@@ -10,8 +10,11 @@ name: SDD triage sweep
 
 on:
   schedule:
-    # Hourly. On private repositories each run bills one Actions minute.
-    - cron: "23 * * * *"
+    # Every 15 minutes (minutes 8, 23, 38, 53, away from the busy top of the
+    # hour). Free in public repositories. In a private repository each run
+    # bills one Actions minute, about 2,900 a month, which is more than the
+    # 2,000 free minutes; use "23 * * * *" (hourly) there.
+    - cron: "8,23,38,53 * * * *"
   workflow_dispatch:
     inputs:
       pr:
