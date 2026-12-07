@@ -109,12 +109,17 @@ pre-agent-steps:
     # from these files, written from the checkout (the pull request's head
     # with full history).
     env:
-      BASE_BRANCH: ${{ github.event.repository.default_branch }}
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number || inputs.item_number }}
     run: |
       set -euo pipefail
       out=/tmp/gh-aw/pr
       mkdir -p "$out"
-      base="origin/${BASE_BRANCH}"
+      # The live pull request's base branch (also for manual dispatches).
+      base_ref="$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefName --jq .baseRefName)"
+      echo "$base_ref" > "$out/base.txt"
+      base="origin/${base_ref}"
+      git rev-parse --verify --quiet "$base" >/dev/null || git fetch --quiet origin "+refs/heads/${base_ref}:refs/remotes/${base}" || true
       if ! git rev-parse --verify --quiet "$base" >/dev/null; then
         echo "The base branch ${base} isn't in the checkout; use git log and git show." | tee "$out/files.txt" "$out/commits.txt" > "$out/diff.patch"
         exit 0
@@ -199,13 +204,16 @@ and `.specify/memory/constitution.md`.
 starts, the workflow writes the pull request's changes from the checkout:
 `/tmp/gh-aw/pr/files.txt` (changed files with line counts),
 `/tmp/gh-aw/pr/commits.txt`, and `/tmp/gh-aw/pr/diff.patch` (the full diff
-against `${{ github.event.repository.default_branch }}`). Read all three first.
-The workspace is the pull request's head with full history, for anything else
-(`git show`, `git log`, and the files themselves). In public repositories the
-GitHub tools withhold pull request diffs and file contents (integrity
-filtering): don't use them for code, and never report the review incomplete
-because they withheld something. Use them for the pull request, its reviews,
-comments, and labels.
+against the pull request's base branch, named in `/tmp/gh-aw/pr/base.txt`).
+Read all of them first. The workspace is the pull request's head with full
+history, for anything else (`git show`, `git log`, and the files themselves).
+One exception: the workflow restores `.github/`, `.agents/`, and `AGENTS.md`
+in the workspace from the base branch (trusted instructions), so read the
+pull request's version of a file there with `git show HEAD:<path>`. In public
+repositories the GitHub tools withhold pull request diffs and file contents
+(integrity filtering): don't use them for code, and never report the review
+incomplete because they withheld something. Use them for the pull request,
+its reviews, comments, and labels.
 
 0. If you already reviewed the current head commit of this pull request (a
    review by a bot account whose body carries gh-aw's footer for this

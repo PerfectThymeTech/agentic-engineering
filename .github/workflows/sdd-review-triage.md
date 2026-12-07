@@ -161,12 +161,17 @@ pre-agent-steps:
     # from these files, written from the checkout (the pull request's head
     # with full history).
     env:
-      BASE_BRANCH: ${{ github.event.repository.default_branch }}
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number || inputs.item_number }}
     run: |
       set -euo pipefail
       out=/tmp/gh-aw/pr
       mkdir -p "$out"
-      base="origin/${BASE_BRANCH}"
+      # The live pull request's base branch (also for manual dispatches).
+      base_ref="$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefName --jq .baseRefName)"
+      echo "$base_ref" > "$out/base.txt"
+      base="origin/${base_ref}"
+      git rev-parse --verify --quiet "$base" >/dev/null || git fetch --quiet origin "+refs/heads/${base_ref}:refs/remotes/${base}" || true
       if ! git rev-parse --verify --quiet "$base" >/dev/null; then
         echo "The base branch ${base} isn't in the checkout; use git log and git show." | tee "$out/files.txt" "$out/commits.txt" > "$out/diff.patch"
         exit 0
@@ -329,11 +334,16 @@ How this workflow carries out your decisions:
 
 - The workspace is the pull request's current head, with full history. The
   workflow also wrote its changes to `/tmp/gh-aw/pr/files.txt`,
-  `/tmp/gh-aw/pr/commits.txt`, and `/tmp/gh-aw/pr/diff.patch`. Read code from
-  these and the workspace: in public repositories the GitHub tools withhold
-  pull request diffs and file contents (integrity filtering). Use the tools
-  for threads, comments, and labels, and never stop because they withheld
-  a diff.
+  `/tmp/gh-aw/pr/commits.txt`, and `/tmp/gh-aw/pr/diff.patch` (against the
+  base branch in `/tmp/gh-aw/pr/base.txt`). Read code from these and the
+  workspace: in public repositories the GitHub tools withhold pull request
+  diffs and file contents (integrity filtering). Use the tools for threads,
+  comments, and labels, and never stop because they withheld a diff.
+- The workflow restores `.github/`, `.agents/`, and `AGENTS.md` in the
+  workspace from the base branch (trusted instructions). Read the pull
+  request's version of those files with `git show HEAD:<path>`. Stage only the
+  files you changed (`git add <path>`), never `git add -A` or `git add .`, so
+  the restored files are never committed.
 - Make fixes in the workspace and
   commit each one locally (`git add` and `git commit`). When every fix is
   committed, call `push_to_pull_request_branch` **once**. Commits are pushed
