@@ -40,6 +40,7 @@ import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
+from functools import cache
 from typing import Callable
 
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
@@ -172,7 +173,7 @@ def candidates(pr: dict, timeline: list[dict]) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]], runs: list[dict],
+def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]], load_runs: Callable[[], list[dict]],
          has_write: Callable[[str], bool]) -> tuple[str, str, str]:
     """Decide one pull request: (`skip` | `dispatch` | `ask`, reason, actor). No I/O of its own."""
     reason = precheck(pr)
@@ -186,7 +187,7 @@ def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]],
         return "skip", "no Copilot thread waits for triage", ""
     if round_started_since(timeline, since):
         return "skip", "a triage round already ran after the latest Copilot review; add `sdd:re-triage` for another", ""
-    reason = dispatched_since(runs, int(pr["number"]), since)
+    reason = dispatched_since(load_runs(), int(pr["number"]), since)
     if reason:
         return "skip", reason, ""
     for login in candidates(pr, timeline):
@@ -302,9 +303,13 @@ def main() -> int:
         return 1
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
     prs = select_prs(repo, only, head_sha)
-    ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
     has_write = permission_checker(repo)
-    runs: list[dict] | None = None
+
+    @cache
+    def load_runs() -> list[dict]:
+        return fetch_triage_runs(repo)
+
+    ref = None
     rows = []
     for pr in prs:
         number = int(pr["number"])
@@ -317,11 +322,11 @@ def main() -> int:
 
         action, reason, actor = "skip", precheck(pr), ""
         if not reason:
-            if runs is None:
-                runs = fetch_triage_runs(repo)
-            action, reason, actor = plan(pr, fetch_timeline(repo, number), load_threads, runs, has_write)
+            action, reason, actor = plan(pr, fetch_timeline(repo, number), load_threads, load_runs, has_write)
         print(f"PR #{number}: {action}: {reason}.")
         if action == "dispatch":
+            if ref is None:
+                ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
             run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor), dry_run)
         elif action == "ask":
             body = ask_comment(untriaged_copilot_threads(load_threads()))
