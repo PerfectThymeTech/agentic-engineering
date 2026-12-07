@@ -52,7 +52,7 @@
 name: "SDD daily dashboard"
 on:
   schedule:
-    - cron: "46 6 * * *"  # Friendly format: daily between 6:00 and 7:00 (scattered)
+    - cron: "34 6 * * *"  # Friendly format: daily between 6:00 and 7:00 (scattered)
   # steps: # Steps injected into pre-activation job
   # - env:
   # COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}

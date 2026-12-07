@@ -115,8 +115,8 @@ LICENSE                  MIT
 ## Requirements
 
 - GitHub Copilot with the cloud agent enabled for the repository, and two
-  personal access tokens as repository secrets for the agentic workflows
-  (`COPILOT_GITHUB_TOKEN`, `GH_AW_AGENT_TOKEN`; see
+  personal access tokens as repository or organization secrets for the
+  agentic workflows (`COPILOT_GITHUB_TOKEN`, `GH_AW_AGENT_TOKEN`; see
   [setup](docs/setup.md#secrets-for-the-agentic-workflows)).
 - To enforce the checks with rulesets: a public repository, GitHub Pro, or
   GitHub Team (see [setup](docs/setup.md)).

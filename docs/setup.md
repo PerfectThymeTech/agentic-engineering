@@ -129,8 +129,10 @@ for one pull request), or add `sdd:re-triage` to the pull request.
 The agentic workflows run on your own Copilot license: the Copilot engine
 authenticates with a personal token, not with organization billing
 (`copilot-requests: write` isn't used). Store two fine-grained personal
-access tokens as repository secrets. Nobody else can create the tokens for
-you, because they act as you.
+access tokens as repository secrets, or once as organization secrets that
+several repositories share
+([organization secrets](#share-the-secrets-across-an-organization)). Nobody
+else can create the tokens for you, because they act as you.
 
 **Placeholders.** In this repository both secrets already exist with a
 placeholder value (`PLACEHOLDER_...`, created 2026-12-05), so you only
@@ -160,7 +162,7 @@ real tokens.
 | Secret | Used by | Token | Permissions | Owner and access |
 | --- | --- | --- | --- | --- |
 | `COPILOT_GITHUB_TOKEN` (required) | All five workflows: Copilot inference, and the threat-detection pass that checks the agent's output | Fine-grained personal access token ([create it pre-filled](https://github.com/settings/personal-access-tokens/new?name=COPILOT_GITHUB_TOKEN&description=GitHub+Agentic+Workflows+-+Copilot+engine+authentication&user_copilot_requests=read)) | **Account permissions → Copilot Requests: Read**. No repository permissions | **Resource owner: your user account**, not an organization. **Repository access: Public repositories** (read-only; the token needs no repository access). The account needs an active Copilot license; its premium requests pay for the runs |
-| `GH_AW_AGENT_TOKEN` (required) | SDD intake and Assess intake: assigning Copilot (with the `sdd-developer` or `idea-assessor` custom agent) to the issue | Fine-grained personal access token ([create it pre-filled](https://github.com/settings/personal-access-tokens/new?name=GH_AW_AGENT_TOKEN&description=GitHub+Agentic+Workflows+-+Agent+assignment&actions=write&contents=write&issues=write&pull_requests=write)), or a classic token with `repo`. GitHub App tokens are rejected by the assignment API | **Repository permissions: Actions, Contents, Issues, and Pull requests: Read and write** (Metadata: Read is added automatically) | **Resource owner: your user account** (for an organization-owned repository, the organization). **Repository access: only this repository**. Copilot cloud agent sessions start as you |
+| `GH_AW_AGENT_TOKEN` (required) | SDD intake and Assess intake: assigning Copilot (with the `sdd-developer` or `idea-assessor` custom agent) to the issue | Fine-grained personal access token ([create it pre-filled](https://github.com/settings/personal-access-tokens/new?name=GH_AW_AGENT_TOKEN&description=GitHub+Agentic+Workflows+-+Agent+assignment&actions=write&contents=write&issues=write&pull_requests=write)), or a classic token with `repo`. GitHub App tokens are rejected by the assignment API | **Repository permissions: Actions, Contents, Issues, and Pull requests: Read and write** (Metadata: Read is added automatically) | **Resource owner: your user account** (for an organization-owned repository, the organization). **Repository access: only this repository** (as an organization secret: every repository that shares it). Copilot cloud agent sessions start as you |
 
 For both tokens:
 
@@ -185,6 +187,52 @@ For both tokens:
 No other secret is needed. In particular, `GH_AW_CI_TRIGGER_TOKEN` isn't: the
 review triage reruns the checks with `workflow_dispatch` instead of pushing an
 extra commit with a personal token.
+
+### Share the secrets across an organization
+
+In an organization, you can store both tokens once as **organization
+secrets** and share them with each repository that uses this baseline,
+instead of repeating them per repository. The workflows read them the same
+way (`secrets.<NAME>`), and `enable-agentic-workflows.sh` accepts them.
+
+- **Private repositories need a paid plan.** On GitHub Free, organization
+  secrets reach public repositories only. A private repository in a Free
+  organization needs repository secrets (or the organization moves to GitHub
+  Team).
+- **Repository secrets win.** A repository secret overrides the organization
+  secret with the same name. After sharing, delete the repository copies:
+  `gh secret delete <NAME> --repo <owner>/<repo>`.
+- **`COPILOT_GITHUB_TOKEN`** is the same token for every repository: it has an
+  account permission only and no repository access. Secrets can't be read
+  back, so for an existing token, select **Regenerate token** on its settings
+  page to get a value to store (the old value stops working). Every
+  repository that shares it runs on your Copilot license.
+- **`GH_AW_AGENT_TOKEN`** needs the organization as **resource owner** and
+  repository access to every repository that shares it. Prefer **Only select
+  repositories** and keep that list the same as the secret's; **All
+  repositories** is simpler, but then the token can write to every repository
+  in the organization as you.
+
+Create each secret: Organization settings → Secrets and variables → Actions →
+**New organization secret** → *Repository access*: **Selected repositories**.
+Or with the CLI, which needs the `admin:org` scope
+(`gh auth refresh -h github.com -s admin:org`) and prompts for the value:
+
+```bash
+gh secret set COPILOT_GITHUB_TOKEN --org <org> --visibility selected --repos <repo>
+gh secret set GH_AW_AGENT_TOKEN --org <org> --visibility selected --repos <repo>
+```
+
+To add another repository later, add it to `GH_AW_AGENT_TOKEN`'s repository
+access (the token's settings page → **Edit**) and share both secrets with it.
+`--repos` replaces the whole list, so add one repository with the API instead:
+
+```bash
+id="$(gh api repos/<org>/<repo> --jq .id)"
+for name in COPILOT_GITHUB_TOKEN GH_AW_AGENT_TOKEN; do
+  gh api -X PUT "orgs/<org>/actions/secrets/$name/repositories/$id"
+done
+```
 
 ## Turn on the agentic workflows
 
@@ -379,6 +427,10 @@ organization):
    git remotes redirect until someone creates a repository at the old path.
    Issue assignees who aren't organization members are cleared. Update your
    clones: `git remote set-url origin https://github.com/PerfectThymeTech/agentic-engineering.git`.
+   `gh aw compile` seeds the dashboard's daily schedule from the `origin`
+   remote's `owner/repo`, so the transfer changes that lock file: recompile
+   and commit it (or pass `--schedule-seed PerfectThymeTech/agentic-engineering`),
+   otherwise `Harness checks` reports the lock files as out of date.
 
 **After the transfer, still private:**
 
@@ -396,13 +448,24 @@ organization):
    are approved automatically. Store it with
    `gh secret set GH_AW_AGENT_TOKEN --repo PerfectThymeTech/agentic-engineering`,
    then delete the old token in your token settings.
+
+   To reuse the tokens in other repositories of the organization, store both
+   as [organization secrets](#share-the-secrets-across-an-organization)
+   instead and delete the repository copies. On GitHub Free, a private
+   repository can't read organization secrets, so do that after step 10 and
+   turn the workflows on (step 9) only then.
 6. **Keep `COPILOT_GITHUB_TOKEN` as it is.** Its only permission is an account
    permission (*Copilot Requests: Read*), which works only on a token owned by
    your user account, and it doesn't need repository access. The agentic
    workflows' Copilot usage stays on your license. Copilot cloud agent
    sessions and the Copilot code reviews you request also use your license.
 7. **Check what carried over:**
-   - `gh secret list` should show both secrets.
+   - Both secrets exist: `gh secret list --repo PerfectThymeTech/agentic-engineering`
+     lists repository secrets, and
+     `gh api repos/PerfectThymeTech/agentic-engineering/actions/organization-secrets --jq '.secrets[].name'`
+     lists the organization secrets shared with the repository.
+     `enable-agentic-workflows.sh` checks both. Once you use organization
+     secrets, don't recreate repository copies: they would override them.
    - `gh variable list` should show `AGENTIC_WORKFLOWS` (and `SDD_DASHBOARD`
      if you use it).
    - Settings → Copilot → Cloud agent: *Require approval for workflow runs*
@@ -424,7 +487,10 @@ organization):
 9. **Delete the Copilot Automations and turn the agentic workflows back on**:
    `tooling/repo/enable-agentic-workflows.sh --delete-automations PerfectThymeTech/agentic-engineering`.
    If the script can't list the Automations, delete the five disabled ones in
-   the **Agents** tab, then rerun it with `--skip-automations`.
+   the **Agents** tab, then rerun it with `--skip-automations`. In this
+   repository the transfer already removed them (2026-12-07: the Automations
+   API listed none, and their IDs returned *not found*), so only turning the
+   workflows on remained.
 
 **Make it public** (web UI):
 
@@ -475,7 +541,11 @@ organization):
    ```
 
 3. Do the [manual steps](#manual-steps), including the two secrets, then run
-   `tooling/repo/enable-agentic-workflows.sh owner/new-repo`. A new repository
+   `tooling/repo/enable-agentic-workflows.sh owner/new-repo`. If your
+   organization already has the
+   [organization secrets](#share-the-secrets-across-an-organization), share
+   them with the new repository and add it to `GH_AW_AGENT_TOKEN`'s repository
+   access instead of creating new tokens. A new repository
    has no Automations to disable: add `--skip-automations` if the script can't
    list them (for example, in a public repository).
 4. Tailor the constitution: run `/speckit-constitution` in a pull request with
