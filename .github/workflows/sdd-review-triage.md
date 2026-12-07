@@ -82,22 +82,29 @@ on:
               return done(false, "The comment isn't a person's `triage:` decision.");
             }
           }
-          const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { body author { __typename login } }";
+          const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { body createdAt author { __typename login } }";
           const threadsQuery = `query($owner: String!, $name: String!, $pr: Int!, $after: String) {
             repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
               state isDraft isCrossRepository
+              timelineItems(itemTypes: [LABELED_EVENT], last: 100) { nodes { ... on LabeledEvent { createdAt label { name } } } }
               reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
                 nodes { id isResolved comments(first: 100) { ${COMMENT_FIELDS} } } } } } }`;
           const commentsQuery = `query($id: ID!, $after: String) { node(id: $id) {
             ... on PullRequestReviewThread { comments(first: 100, after: $after) { ${COMMENT_FIELDS} } } } }`;
           let pending = 0;
           let after = null;
+          let locks = null;
           do {
             const res = await github.graphql(threadsQuery, { owner: context.repo.owner, name: context.repo.repo, pr, after });
             const p = res.repository.pullRequest;
             if (p.state !== "OPEN" || p.isDraft) return done(false, `PR #${pr} is ${p.isDraft ? "a draft" : p.state.toLowerCase()}.`);
             // Fork pull requests get no secrets, and triage can't push to them.
             if (p.isCrossRepository) return done(false, `PR #${pr} comes from a fork; agents don't run on fork pull requests.`);
+            // A round reads its threads after it adds the sdd:review-triage
+            // lock, so a decision posted after the round that wrote the last
+            // triage reply started may not have been seen yet.
+            locks ??= p.timelineItems.nodes.filter(e => e.label?.name === "sdd:review-triage").map(e => e.createdAt);
+            const roundStart = t => locks.filter(l => l <= t).reduce((a, b) => (b > a ? b : a), "") || t;
             for (const t of p.reviewThreads.nodes) {
               if (t.isResolved) continue;
               const cs = [...t.comments.nodes];
@@ -111,8 +118,11 @@ on:
               // Only replies count: a reviewer's own comment may quote the footer.
               cs.forEach((c, i) => { if (i > 0 && isTriageReply(c)) last = i; });
               let answered = false;
-              for (const c of cs.slice(last + 1)) {
-                if (await isDecision(c)) { answered = true; break; }
+              if (last !== -1) {
+                const since = roundStart(cs[last].createdAt);
+                for (const c of cs) {
+                  if (c.createdAt > since && await isDecision(c)) { answered = true; break; }
+                }
               }
               if (last === -1 || answered) pending++;
             }
@@ -303,6 +313,18 @@ pre-agent-steps:
       issue_q = f"""query($owner: String!, $name: String!, $pr: Int!, $after: String) {{
         repository(owner: $owner, name: $name) {{ pullRequest(number: $pr) {{
           comments(first: 100, after: $after) {{ {PAGE} nodes {{ body author {{ __typename login }} }} }} }} }} }}"""
+      locks_q = """query($owner: String!, $name: String!, $pr: Int!) {
+        repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+          timelineItems(itemTypes: [LABELED_EVENT], last: 100) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } }"""
+
+      # A round reads its threads after it adds the sdd:review-triage lock, so
+      # a decision posted after the round that wrote the last triage reply
+      # started may not have been seen yet.
+      locks = [e["createdAt"] for e in gql(locks_q, owner=owner, name=name, pr=pr)["repository"]["pullRequest"]["timelineItems"]["nodes"]
+               if (e.get("label") or {}).get("name") == "sdd:review-triage"]
+
+      def round_start(t):
+          return max((lock for lock in locks if lock <= t), default=t)
 
       threads, after = [], None
       while True:
@@ -319,7 +341,9 @@ pre-agent-steps:
                   continue
               # Only replies count as triage output: a reviewer may quote the footer.
               last = max((i for i, c in enumerate(comments) if i > 0 and by_triage(c)), default=-1)
-              decided = any(writer(c) and DECISION.search(c.get("body") or "") for c in comments[last + 1:])
+              since = round_start(comments[last]["createdAt"]) if last != -1 else ""
+              pending = [last != -1 and c["createdAt"] > since and writer(c) and bool(DECISION.search(c.get("body") or ""))
+                         for c in comments]
               threads.append({
                   "thread_id": t["id"],
                   "path": t["path"],
@@ -328,7 +352,7 @@ pre-agent-steps:
                   "reply_to_comment_id": comments[0]["databaseId"],
                   "reviewer": login(comments[0]),
                   "reviewer_readable": readable(comments[0]),
-                  "needs_action": last == -1 or decided,
+                  "needs_action": last == -1 or any(pending),
                   "comments": [{
                       "comment_id": c["databaseId"],
                       "author": login(c),
@@ -336,6 +360,7 @@ pre-agent-steps:
                       "readable": readable(c),
                       "writer": writer(c),
                       "triage_reply": i > 0 and by_triage(c),
+                      "pending_decision": pending[i],
                       "created_at": c["createdAt"],
                       "url": c["url"],
                       "body": (c.get("body") or "") if readable(c) else
@@ -526,9 +551,13 @@ How this workflow carries out your decisions:
   GitHub tools: in public repositories they return review comments without
   their authors. The file lists every unresolved thread with its
   `thread_id`, `path`, `line`, `reply_to_comment_id`, `needs_action` (the
-  guard 3 result), and each comment's `author`, `readable`, `writer`, and
-  `triage_reply` flags. `completed_rounds` is the guard 4 round count. Handle
-  only threads with `needs_action: true`. Use the GitHub tools for labels and
+  guard 3 result), and each comment's `author`, `readable`, `writer`,
+  `triage_reply`, and `pending_decision` flags. `completed_rounds` is the
+  guard 4 round count. Handle only threads with `needs_action: true`. In a
+  thread with a triage reply, carry out the comments with
+  `pending_decision: true` (the newest one wins); such a decision can predate
+  the last triage reply when it arrived while that round was running. Use
+  the GitHub tools for labels and
   the pull request itself. The file is a snapshot from the start of the
   round: skip procedure step 11, because the next round handles threads
   that appear later.
