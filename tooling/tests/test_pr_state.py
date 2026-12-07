@@ -142,6 +142,7 @@ class DraftDoneTest(unittest.TestCase):
 
 class StatusBlockTest(unittest.TestCase):
     QUESTIONS = "---\nfeature: 003-x\ngate: analyze\nround: 2\nstatus: open\n---\n\n# Open questions\n\n## Q1: Keep the review trigger?\n"
+    CHECKED_OUT_SHA = "a" * 40
 
     def ledger(self, tmp, questions=QUESTIONS):
         d = Path(tmp) / "specs" / "003-x"
@@ -176,7 +177,7 @@ class StatusBlockTest(unittest.TestCase):
     def test_main_writes_the_description_only_when_the_block_changed(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")
-            pr = {"head": {"ref": "copilot/x"},
+            pr = {"head": {"sha": self.CHECKED_OUT_SHA},
                   "body": "Closes #3\n\n<!-- sdd-status:start -->\nstale\n<!-- sdd-status:end -->\n\nSuffix"}
             patched = []
 
@@ -189,6 +190,7 @@ class StatusBlockTest(unittest.TestCase):
 
             env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_SERVER_URL": "https://github.com"}
             with patch.dict(os.environ, env), patch.object(status_block, "GATES", GATES), \
+                    patch.object(status_block.subprocess, "check_output", return_value=self.CHECKED_OUT_SHA + "\n"), \
                     patch.object(status_block, "gh", side_effect=gh), redirect_stdout(StringIO()):
                 status_block.main(["--number", "7", "--ledger-dir", str(d)])
                 status_block.main(["--number", "7", "--ledger-dir", str(d)])
@@ -196,7 +198,22 @@ class StatusBlockTest(unittest.TestCase):
             self.assertTrue(patched[0].startswith("Closes #3\n\n<!-- sdd-status:start -->"))
             self.assertTrue(patched[0].endswith("<!-- sdd-status:end -->\n\nSuffix"))
             self.assertIn("**Issue** #3", patched[0])
+            self.assertIn(f"/blob/{self.CHECKED_OUT_SHA}/", patched[0])
             self.assertNotIn("stale", patched[0])
+
+    def test_main_does_not_write_when_the_pull_request_head_changed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            pr = {"head": {"sha": "b" * 40},
+                  "body": "<!-- sdd-status:start -->\nnewer run\n<!-- sdd-status:end -->"}
+            with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}), \
+                    patch.object(status_block, "GATES", GATES), \
+                    patch.object(status_block.subprocess, "check_output", return_value=self.CHECKED_OUT_SHA + "\n"), \
+                    patch.object(status_block, "gh", return_value=json.dumps(pr)) as gh, \
+                    redirect_stdout(StringIO()) as stdout:
+                self.assertEqual(status_block.main(["--number", "7", "--ledger-dir", str(d)]), 0)
+            gh.assert_called_once_with("api", "repos/o/r/pulls/7")
+            self.assertIn("head changed", stdout.getvalue())
 
 
 if __name__ == "__main__":

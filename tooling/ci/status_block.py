@@ -19,7 +19,6 @@ import os
 import re
 import subprocess
 import sys
-import urllib.parse
 from pathlib import Path
 
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
@@ -81,14 +80,19 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     repo = os.environ["GITHUB_REPOSITORY"]
     ledger_dir = Path(args.ledger_dir)
+    head_sha = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"],
+                                       text=True, encoding="utf-8").strip()
     status_md = subprocess.run([sys.executable, str(GATES), "status", "--feature-dir", str(ledger_dir)],
                                check=True, capture_output=True, text=True, encoding="utf-8").stdout
-    # Read the description right before writing it, so an edit made while the
-    # gates ran survives everywhere outside the block.
-    pr = json.loads(gh("api", f"repos/{repo}/pulls/{args.number}"))
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
-    ref = urllib.parse.quote((pr.get("head") or {}).get("ref") or "HEAD", safe="/")
-    updated = replace_block(pr.get("body") or "", render(status_md, ledger_dir, f"{server}/{repo}/blob/{ref}"))
+    block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}")
+    # Read the live head and description just before the update, so an older
+    # run can skip the write and edits outside the block survive.
+    pr = json.loads(gh("api", f"repos/{repo}/pulls/{args.number}"))
+    if (pr.get("head") or {}).get("sha") != head_sha:
+        print(f"Skipping status refresh for #{args.number}: the pull request head changed.")
+        return 0
+    updated = replace_block(pr.get("body") or "", block)
     if updated is None:
         print("The status block is current, or the description has no sdd-status markers.")
         return 0
