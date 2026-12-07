@@ -41,7 +41,10 @@ gh() {
         'api -X PUT repos/example/project/private-vulnerability-reporting'|\
         'api -X PUT repos/example/project/immutable-releases') ;;
         'api -X PUT repos/example/project/actions/permissions '*) echo "$*" >>"${MOCK_LOG:-/dev/null}" ;;
-        'repo view example/project --json templateRepository '*) echo "${MOCK_TEMPLATE:-}" ;;
+        'repo view example/project --json templateRepository '*)
+            if [[ "${MOCK_TEMPLATE:-}" == 'error' ]]; then return 1; fi
+            echo "${MOCK_TEMPLATE:-}"
+            ;;
         'api repos/owner/template/contents/specs --jq '*) printf '%s\n' README.md 037-template-feature 038-other-feature ;;
         'api repos/owner/template/contents/.specify/assessments --jq '*) echo 003-template-idea ;;
         'api repos/owner/nofeatures/contents/specs --jq '*) echo 'gh: Not Found (HTTP 404)'; return 1 ;;
@@ -128,3 +131,8 @@ class SetupRepoTest(unittest.TestCase):
             self.assertIn("couldn't read specs .specify/assessments in owner/unreadable", stderr)
             self.assertNotIn("none left", output)
             self.assertIn("Check that specs .specify/assessments holds no directories copied from owner/unreadable", output)
+    def test_template_lookup_failure_is_not_reported_as_no_template(self):
+        output, stderr = self.run_setup(MOCK_TEMPLATE="error")
+        self.assertIn("couldn't tell whether example/project was created from a template", stderr)
+        self.assertNotIn("not created from a template", output)
+        self.assertIn("If this repository was created from a template, check that specs/", output)

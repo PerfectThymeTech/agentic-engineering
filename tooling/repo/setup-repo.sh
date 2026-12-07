@@ -195,9 +195,11 @@ echo "== Template history: the template's own features and assessments"
 # template's feature 037. Flag every directory that also exists in the
 # template (your own features never match by name).
 root="${SETUP_REPO_ROOT:-$(cd "$here/../.." && pwd)}"
-template="$(gh repo view "$repo" --json templateRepository \
-    --jq 'if .templateRepository then "\(.templateRepository.owner.login)/\(.templateRepository.name)" else "" end' 2>/dev/null || true)"
-if [ -z "$template" ]; then
+if ! template="$(gh repo view "$repo" --json templateRepository \
+    --jq 'if .templateRepository then "\(.templateRepository.owner.login)/\(.templateRepository.name)" else "" end' 2>/dev/null)"; then
+    warn "couldn't tell whether $repo was created from a template"
+    manual+=("If this repository was created from a template, check that specs/ and .specify/assessments/ hold no directories copied from it, and remove any (docs/setup.md#use-this-baseline-in-a-new-repository).")
+elif [ -z "$template" ]; then
     echo "  not created from a template"
 else
     copied=()
