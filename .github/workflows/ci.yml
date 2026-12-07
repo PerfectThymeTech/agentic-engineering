@@ -44,11 +44,16 @@ jobs:
       - name: ShellCheck harness scripts
         run: shellcheck tooling/speckit/extensions/agentic/scripts/bash/*.sh tooling/repo/*.sh
 
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force -Repository PSGallery
+
       - name: Lint PowerShell scripts
         # Generated upstream scripts under .specify/ are excluded; errors fail,
         # warnings are only reported.
         shell: pwsh
         run: |
+          Import-Module PSScriptAnalyzer -RequiredVersion 1.24.0
           $results = @(Invoke-ScriptAnalyzer -Path tooling -Recurse -Severity Error,Warning)
           foreach ($r in $results) {
             $level = if ($r.Severity -eq 'Error') { 'error' } else { 'warning' }
@@ -94,17 +99,43 @@ jobs:
     name: Dependency review
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The required check must report on merge_group commits too, so this job
-      # always runs and only the review step is limited to pull requests (the
-      # queued pull request was already reviewed).
+      - name: Resolve workflow-dispatch pull request refs
+        id: dispatch-refs
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prs="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls")"
+          pr="$(jq -c --arg sha "${GITHUB_SHA}" '[.[] | select(.state == "open" and .head.sha == $sha)] | if length == 1 then .[0] else empty end' <<<"${prs}")"
+          if [[ -z "${pr}" ]]; then
+            echo "::error::workflow_dispatch must target exactly one open pull request at this commit."
+            exit 1
+          fi
+          base_sha="$(jq -r '.base.sha' <<<"${pr}")"
+          head_sha="$(jq -r '.head.sha' <<<"${pr}")"
+          if [[ -z "${base_sha}" || "${base_sha}" == "null" || "${head_sha}" != "${GITHUB_SHA}" ]]; then
+            echo "::error::The selected pull request does not match the dispatched commit."
+            exit 1
+          fi
+          echo "base_ref=${base_sha}" >>"${GITHUB_OUTPUT}"
+          echo "head_ref=${head_sha}" >>"${GITHUB_OUTPUT}"
+
+      # On merge_group commits the pull request was already reviewed, so the job
+      # reports success without re-running the review. Dispatches use validated
+      # pull request refs because workflow_dispatch has no pull request context.
       - name: Review dependency changes
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
+          base-ref: ${{ steps.dispatch-refs.outputs.base_ref }}
+          head-ref: ${{ steps.dispatch-refs.outputs.head_ref }}
           fail-on-severity: high
 
   project:
