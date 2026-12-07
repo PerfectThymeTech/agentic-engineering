@@ -1,0 +1,77 @@
+# Changelog
+
+All notable changes to this template are documented here. The format is based
+on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the template
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). See
+[docs/versioning.md](docs/versioning.md) for what each version number means
+and how to upgrade a repository created from the template.
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-07
+
+The first release of the agentic engineering baseline: GitHub issues become
+merged pull requests through Spec-Driven Development, with GitHub Copilot
+agents doing the work and people making every decision from any device.
+
+### Added
+
+- **Spec-Driven Development with Spec Kit.** The `agentic-sdd` preset and the
+  `agentic` extension (`tooling/speckit/`) customize specify, clarify, plan,
+  tasks, analyze, implement, and converge without forking the core commands.
+  Each feature owns `specs/<NNN>-<slug>/` with a gate ledger (`gates.md`), so
+  `/speckit-agentic-start <issue>` resumes it from any session. The *Spec Kit
+  sync* workflow upgrades Spec Kit.
+- **Human gates that repeat until clean.** Clarify asks questions round after
+  round until a fresh scan finds nothing; analyze turns every finding into a
+  question and runs again until no findings remain; an explicit approval
+  starts implementation. Cloud agent sessions post their questions on the pull
+  request, and people answer with one comment such as `@copilot Q1: B`.
+- **Idea assessment** with Spec Kit's `assess` extension: an *Idea assessment*
+  issue, the `idea-assessor` agent, and a human-accepted `go`, `kill`, or
+  parked verdict. The *Assessment outcome* workflow opens a feature request on
+  `go`.
+- **Custom agents:** `sdd-developer`, `spec-reviewer`, `review-triager`, and
+  `idea-assessor`.
+- **GitHub Agentic Workflows** (gh-aw v1.4.4) on your own Copilot license: SDD
+  intake, Assess intake, SDD spec-conformance review, SDD review triage, and
+  the SDD daily dashboard. Read-only agents write through safe outputs, behind
+  the `AGENTIC_WORKFLOWS` kill switch, with repository or organization secrets.
+- **Review triage** applies, rejects, or escalates every review thread from
+  Copilot code review and the spec-conformance review, with a three-round
+  limit. People answer escalations with `triage: apply`,
+  `triage: reject <reason>`, or `triage: <instructions>`. The *SDD triage
+  sweep* starts triage for Copilot code reviews.
+- **Deterministic checks:** `SDD gates` (one feature per pull request, the
+  ledger, review threads, phase labels), `Harness checks` (tests, ShellCheck,
+  actionlint, SHA-pinned actions, fresh gh-aw lock files), and
+  `Project checks`.
+- **Merge queue and auto-merge.** The required checks also run on
+  `merge_group`; a maintainer selects *Merge when ready*, also from GitHub
+  Mobile. Agents never merge, enable auto-merge, or enqueue. Agent Merge is
+  documented.
+- **Notifications:** one @mention for the requester and the maintainers when
+  work starts waiting on them, and review requests when a pull request is
+  ready.
+- **A model per agent:** `claude-sonnet-5.5` for the developer and the
+  assessor, `gpt-6.2-sol` for the spec review and triage (a different family
+  than the developer), and `claude-haiku-5.5` for the intakes and the
+  dashboard.
+- **Public repository guards:** the intakes act only on maintainer-written
+  issues and lock the conversation; gh-aw integrity filtering trusts only
+  first-party bots; fork pull requests never run the agents; triage reads only
+  trusted review comments and acts only on write-access decisions;
+  `CODEOWNERS`, approval for outside contributors' runs, secret scanning with
+  push protection, CodeQL, and private vulnerability reporting.
+- **Repository setup:** `tooling/repo/setup-repo.sh` (labels, merge settings,
+  the default-branch ruleset with the merge queue, Discussions, security
+  settings) and `tooling/repo/enable-agentic-workflows.sh`.
+- **Documentation:** the [process](docs/process.md),
+  [any-device guide](docs/devices.md), [setup](docs/setup.md),
+  [idea assessment](docs/assessment.md), [research](docs/research.md),
+  [diagrams](docs/diagrams/), and [versioning](docs/versioning.md). Outside
+  ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
+  `SECURITY.md`, and the MIT license.
+
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/PerfectThymeTech/agentic-engineering/releases/tag/v1.0.0

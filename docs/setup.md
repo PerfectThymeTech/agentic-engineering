@@ -15,6 +15,7 @@ the `gh` context or the `owner/repo` argument.
 | Repository | Marked as a template repository (**Use this template**) | `gh repo edit --template` |
 | Labels | 19 `sdd:*` labels, 11 `assess:*` labels, `constitution`, and `dependencies` ([list](../tooling/repo/labels.txt)) | `tooling/repo/setup-repo.sh` |
 | Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* and auto-merge are allowed. The default branch requires a merge queue ([ruleset](#default-branch-ruleset-and-merge-queue)); maintainers merge with **Merge when ready** ([stage 9](process.md#9-merge)) | `setup-repo.sh` |
+| Discussions | On, with the *Ideas* (with a form, `.github/DISCUSSION_TEMPLATE/ideas.yml`) and *Q&A* categories for outside ideas and questions. Agents never act on Discussions; maintainers re-file accepted ideas as issues ([contributing](../CONTRIBUTING.md)) | `setup-repo.sh` |
 | Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**) | `setup-repo.sh` |
 | Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`) | `setup-repo.sh` (already the default) |
 | Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.4 (`gh aw compile`) |
@@ -657,10 +658,11 @@ organization):
     without activity; re-enable them on the workflow's page in the Actions
     tab.
 14. **Optional:**
-    - Turn on Discussions with an *Ideas* category, which `CONTRIBUTING.md`
-      mentions: `gh repo edit PerfectThymeTech/agentic-engineering --enable-discussions`.
     - Point `.github/CODEOWNERS` at an organization team.
     - Re-add issue assignees that the transfer cleared.
+
+    (`setup-repo.sh` turns on Discussions with the *Ideas* and *Q&A*
+    categories that `CONTRIBUTING.md` and the issue chooser point to.)
 
 ## Use this baseline in a new repository
 
@@ -691,12 +693,16 @@ organization):
    test commands in the `Project checks` job (`.github/workflows/ci.yml`) and
    any tools the agent needs in `copilot-setup-steps.yml`.
 6. Replace the few literals that name this repository or its maintainers:
-   the process link in `.github/ISSUE_TEMPLATE/config.yml` (issue forms need
-   an absolute URL), the `author` and `repository` fields of the manifests
+   the links in `.github/ISSUE_TEMPLATE/config.yml` (issue forms need
+   absolute URLs; they point to the process and to Discussions), the links to
+   Discussions in `CONTRIBUTING.md` and `README.md`, the `author` and
+   `repository` fields of the manifests
    under `tooling/speckit/` (the **Spec Kit sync** workflow regenerates the
    copies in `.specify/` and `.github/skills/`), the owners in
    `.github/CODEOWNERS`. Scripts and workflows find the repository from `gh`,
-   the git remote, or `${{ github.repository }}`.
+   the git remote, or `${{ github.repository }}`. Keep
+   `tooling/TEMPLATE_VERSION`: it records the template version you started
+   from ([versioning and upgrades](versioning.md)).
 7. Keep the original copyright and permission notices in `LICENSE` when
    copying the template. You may add a separate copyright notice for your own
    changes without replacing the original notice.
