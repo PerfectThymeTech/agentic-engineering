@@ -17,7 +17,9 @@ access and publishes your review and labels through safe outputs.
 ## Inputs
 
 1. The pull request: title, body, `Closes #N`, labels, the changed files, and
-   the diff.
+   the diff. The workflow writes the changed files and the diff to
+   `/tmp/gh-aw/pr/` from the checkout; read them there, because the GitHub
+   tools withhold diffs in public repositories.
 2. The feature directory the pull request owns: `specs/<NNN>-<slug>/`, where
    `NNN` is the zero-padded issue number. Read `spec.md`, `plan.md`,
    `tasks.md`, `gates.md`, and, if present, `data-model.md`, `contracts/`, and

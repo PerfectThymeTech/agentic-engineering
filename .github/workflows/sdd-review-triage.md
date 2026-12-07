@@ -154,6 +154,27 @@ tools:
     toolsets: [default]
   edit:
   bash: ["git:*", "python3:*", "python:*"]
+pre-agent-steps:
+  - name: Write the pull request's changes for the agent
+    # In public repositories gh-aw's integrity filter withholds pull request
+    # diffs and file contents from the GitHub tools, so the agent reads them
+    # from these files, written from the checkout (the pull request's head
+    # with full history).
+    env:
+      BASE_BRANCH: ${{ github.event.repository.default_branch }}
+    run: |
+      set -euo pipefail
+      out=/tmp/gh-aw/pr
+      mkdir -p "$out"
+      base="origin/${BASE_BRANCH}"
+      if ! git rev-parse --verify --quiet "$base" >/dev/null; then
+        echo "The base branch ${base} isn't in the checkout; use git log and git show." | tee "$out/files.txt" "$out/commits.txt" > "$out/diff.patch"
+        exit 0
+      fi
+      git diff --stat=200 "$base...HEAD" > "$out/files.txt"
+      git log --format='%h %s' "$base..HEAD" > "$out/commits.txt"
+      git diff "$base...HEAD" > "$out/diff.patch"
+      wc -l "$out"/*
 safe-outputs:
   push-to-pull-request-branch:
     target: ${{ github.event.pull_request.number || inputs.item_number }}
@@ -306,10 +327,13 @@ decision rubric, procedure, reply format, and round limit. Also read
 
 How this workflow carries out your decisions:
 
-- The workspace is the pull request's current head, with full history. Read
-  the changes from it (`git diff origin/${{ github.event.repository.default_branch }}...HEAD`):
-  in public repositories the GitHub tools withhold pull request diffs and file
-  contents (integrity filtering). Use them for threads, comments, and labels.
+- The workspace is the pull request's current head, with full history. The
+  workflow also wrote its changes to `/tmp/gh-aw/pr/files.txt`,
+  `/tmp/gh-aw/pr/commits.txt`, and `/tmp/gh-aw/pr/diff.patch`. Read code from
+  these and the workspace: in public repositories the GitHub tools withhold
+  pull request diffs and file contents (integrity filtering). Use the tools
+  for threads, comments, and labels, and never stop because they withheld
+  a diff.
 - Make fixes in the workspace and
   commit each one locally (`git add` and `git commit`). When every fix is
   committed, call `push_to_pull_request_branch` **once**. Commits are pushed

@@ -102,6 +102,27 @@ tools:
     toolsets: [default]
   # Read-only git: the reviewer reads the diff and files from its checkout.
   bash: ["git diff:*", "git log:*", "git show:*", "git status:*", "git ls-files:*", "git rev-parse:*", "git merge-base:*", "cat:*", "ls:*", "grep:*"]
+pre-agent-steps:
+  - name: Write the pull request's changes for the agent
+    # In public repositories gh-aw's integrity filter withholds pull request
+    # diffs and file contents from the GitHub tools, so the agent reads them
+    # from these files, written from the checkout (the pull request's head
+    # with full history).
+    env:
+      BASE_BRANCH: ${{ github.event.repository.default_branch }}
+    run: |
+      set -euo pipefail
+      out=/tmp/gh-aw/pr
+      mkdir -p "$out"
+      base="origin/${BASE_BRANCH}"
+      if ! git rev-parse --verify --quiet "$base" >/dev/null; then
+        echo "The base branch ${base} isn't in the checkout; use git log and git show." | tee "$out/files.txt" "$out/commits.txt" > "$out/diff.patch"
+        exit 0
+      fi
+      git diff --stat=200 "$base...HEAD" > "$out/files.txt"
+      git log --format='%h %s' "$base..HEAD" > "$out/commits.txt"
+      git diff "$base...HEAD" > "$out/diff.patch"
+      wc -l "$out"/*
 safe-outputs:
   create-pull-request-review-comment:
     target: ${{ github.event.pull_request.number || inputs.item_number }}
@@ -174,13 +195,17 @@ write it, and you must not change it: never edit files, push commits, or
 approve. Follow the imported spec-reviewer instructions, and read `REVIEW.md`
 and `.specify/memory/constitution.md`.
 
-The workspace is the pull request's current head, with full history. Read the
-changes from it: `git diff origin/${{ github.event.repository.default_branch }}...HEAD`
-(add `--stat` for the file list) and the files themselves. In public
-repositories the GitHub tools withhold pull request diffs and file contents
-(integrity filtering), so don't rely on them for the code; use them for the
-pull request, its reviews, comments, and labels. If something you need is
-withheld, say what in the review instead of stopping.
+**Read the changes from files, not from the GitHub tools.** Before the review
+starts, the workflow writes the pull request's changes from the checkout:
+`/tmp/gh-aw/pr/files.txt` (changed files with line counts),
+`/tmp/gh-aw/pr/commits.txt`, and `/tmp/gh-aw/pr/diff.patch` (the full diff
+against `${{ github.event.repository.default_branch }}`). Read all three first.
+The workspace is the pull request's head with full history, for anything else
+(`git show`, `git log`, and the files themselves). In public repositories the
+GitHub tools withhold pull request diffs and file contents (integrity
+filtering): don't use them for code, and never report the review incomplete
+because they withheld something. Use them for the pull request, its reviews,
+comments, and labels.
 
 0. If you already reviewed the current head commit of this pull request (a
    review by a bot account whose body carries gh-aw's footer for this
