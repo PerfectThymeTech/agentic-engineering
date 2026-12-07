@@ -204,6 +204,15 @@ inline; check them for changes before you rely on details.
   agents can't forge. The triage pre-check, the triage sweep, `SDD gates`,
   the triage round limit, and the spec review's "already reviewed" check
   recognize agent output by that footer.
+- **Integrity filtering in public repositories hides first-party bots and
+  diffs.** gh-aw's automatic `min-integrity: approved` filters content by
+  author association, and GitHub reports Copilot code review, Copilot cloud
+  agent, and `github-actions[bot]` as `NONE`. Pull request diffs and file
+  contents have baseline `none` integrity. Observed on 2026-12-07, the first
+  spec review after the repository became public: it couldn't read Copilot's
+  review or the changed files and reported itself incomplete. The workflows
+  now trust those bots explicitly (`trusted-users`) and read diffs with git
+  from their checkout.
 - **The pinned actionlint (v1.7.12) doesn't know some Actions syntax that
   gh-aw emits** (`queue:` in concurrency, `cache-mode`, `job.workflow_sha`).
   CI lints hand-written workflows with actionlint and validates the compiled

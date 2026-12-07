@@ -11,7 +11,7 @@ sdd:approval|C5DEF5|Phase: waiting for approval to implement
 sdd:implement|C5DEF5|Phase: implement and converge loop
 sdd:review|C5DEF5|Phase: ready for review and merge
 sdd:needs-input|B60205|Waiting on human answers (see questions on the pull request)
-sdd:exempt|EDEDED|Pull request doesn't change behavior; no spec required
+sdd:exempt|EDEDED|No product behavior change (docs, CI, deps, or harness); no spec required
 sdd:re-review|5319E7|Request another spec-conformance review
 sdd:review-triage|FBCA04|Review triage is running on this pull request (lock; removed when the round ends)
 sdd:re-triage|5319E7|Request another round of automated review triage

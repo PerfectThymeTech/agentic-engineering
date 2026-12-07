@@ -33,8 +33,9 @@ you contribute depends on whether you're a maintainer.
 - Keep the change small and focused, and follow the
   [pull request template](.github/pull_request_template.md). Behavior changes
   need a spec: open an issue first so a maintainer can run it through the
-  process. Documentation fixes and harness changes without behavior changes
-  use the `sdd:exempt` label.
+  process. Documentation fixes and harness changes (agents, workflows, and
+  tooling) that don't change what the repository builds use the `sdd:exempt`
+  label.
 - Use [Conventional Commits](https://www.conventionalcommits.org/) and end the
   message with `Refs #<issue>` when there is one.
 - Pin every GitHub Action to a full commit SHA with a `# vX.Y.Z` comment

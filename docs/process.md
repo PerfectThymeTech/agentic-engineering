@@ -71,8 +71,10 @@ scale. The bug gets its own feature directory; its spec states the expected
 behavior and names any requirement it restores (for example,
 `Restores FR-003 of specs/042-photo-albums`), and its first task is a failing
 test that reproduces the bug. The loops are short for a well-described bug.
-Small changes that don't alter behavior (documentation, CI, dependency bumps)
-can skip SDD: open a pull request with the `sdd:exempt` label and a reason.
+Changes that don't alter the behavior of what the repository builds
+(documentation, CI, dependency bumps, and the harness: agents, agentic
+workflows, and scripts under `.github/` and `tooling/`) can skip SDD: open a
+pull request with the `sdd:exempt` label and a reason.
 
 ## 2. Start the agent
 
@@ -277,7 +279,7 @@ model). Later changes get a new issue and a new feature directory.
 | `sdd:review-triage` | Review triage round in progress (lock). `SDD gates` blocks merging while it's present. |
 | `sdd:re-triage` | Ask the review triage to run another round |
 | `sdd:spec-conformant`, `sdd:spec-changes-requested` | Spec-conformance verdict |
-| `sdd:exempt` | The PR doesn't change behavior, so no spec is required |
+| `sdd:exempt` | The PR doesn't change product behavior (documentation, CI, dependencies, or the harness in `.github/` and `tooling/`), so no spec is required |
 | `constitution` | The PR amends the constitution |
 | `assess:*` | Idea assessment: `assess:idea`, triage, phase, and outcome labels ([list](assessment.md#labels)). Assessments use `sdd:needs-input` too. |
 
