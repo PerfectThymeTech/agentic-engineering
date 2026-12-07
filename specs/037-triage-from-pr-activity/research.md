@@ -34,3 +34,11 @@ timestamps for the following checks:
 - Record the sweep job's runner duration for a qualifying event on a PR with
   no untriaged Copilot threads; confirm no triage dispatch and less than one
   minute of runner time (SC-004).
+
+## Rollout check (post-merge)
+
+T000, SC-001, and SC-004 need live events on the default branch, so they are
+verified after merge, not before: confirm that a Copilot review's
+`Running Copilot Code Review` completion (or `CI`/`SDD gates`) starts a sweep
+that dispatches triage within 5 minutes, and that a no-work sweep finishes in
+under one minute. Adjust the `workflow_run` list if not.

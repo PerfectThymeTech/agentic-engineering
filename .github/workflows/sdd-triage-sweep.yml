@@ -12,7 +12,9 @@
 # for, and then checks only the pull request the event concerns. All of these
 # triggers run this file from the default branch (review events are left out
 # because they use the pull request branch's copy). Repeated events are
-# harmless: the script skips a pull request that has no untriaged Copilot
+# harmless: every trigger is resolved to pull request numbers, one job per
+# number runs under a shared per-pull-request concurrency key and re-reads the
+# pull request, so overlapping triggers never dispatch twice. The script skips a pull request that has no untriaged Copilot
 # thread, whose triage round started, or that it already dispatched.
 name: SDD triage sweep
 
@@ -44,15 +46,9 @@ on:
 
 permissions: {}
 
-concurrency:
-  # One group per target: a burst for one pull request queues one pending sweep
-  # behind the running one, and other pull requests don't replace it.
-  group: sdd-triage-sweep-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.head_sha || github.event.check_run.head_sha || 'all' }}
-  cancel-in-progress: false
-
 jobs:
-  sweep:
-    name: Start review triage for Copilot reviews
+  resolve:
+    name: Resolve the pull requests to check
     # Kill switch and cutover gate, like the agentic workflows.
     # Comments count only from people on pull requests, pull request pushes only
     # from this repository's branches, and checks only from other apps than
@@ -66,6 +62,42 @@ jobs:
       (github.event_name != 'check_run' || github.event.check_run.app.slug != 'github-actions')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.resolve.outputs.prs }}
+    steps:
+      - name: Check out the sweep script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: tooling/ci
+
+      - name: Resolve the trigger to pull request numbers
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr || github.event.pull_request.number || github.event.issue.number || '' }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}
+        run: python3 tooling/ci/triage_sweep.py --resolve
+
+  sweep:
+    name: Start review triage for PR #${{ matrix.pr }}
+    needs: resolve
+    if: needs.resolve.outputs.prs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One key per pull request, shared by every trigger: a burst queues one
+    # pending job behind the running one, and a running job is never cancelled.
+    concurrency:
+      group: sdd-triage-sweep-pr-${{ matrix.pr }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.resolve.outputs.prs) }}
     permissions:
       actions: write
       contents: read
@@ -81,6 +113,5 @@ jobs:
       - name: Dispatch review triage where Copilot threads wait
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ inputs.pr || github.event.pull_request.number || github.event.issue.number || '' }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}
+          PR: ${{ matrix.pr }}
         run: python3 tooling/ci/triage_sweep.py

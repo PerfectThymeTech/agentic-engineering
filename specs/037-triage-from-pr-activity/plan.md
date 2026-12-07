@@ -64,7 +64,7 @@ the same head, even if Copilot's own runs are held.
 
 ### Target selection (FR-002, Q2 = A)
 
-The workflow passes `PR` (number) or `HEAD_SHA` (head commit) to the script. A
+The `resolve` job passes `PR` (number) or `HEAD_SHA` (head commit) to the script. A
 new `select_prs` step in the script resolves a head SHA to open pull requests
 with `GET repos/{repo}/commits/{sha}/pulls`, keeping those whose head SHA
 matches. With neither variable, every open pull request is checked
@@ -82,14 +82,18 @@ matches. With neither variable, every open pull request is checked
   and its comment (`ask`) is posted at most once per review.
 - The three-round cap stays inside triage.
 
-### Concurrency and bursts (FR-003, Q3 = A)
+### Concurrency and bursts (FR-002, FR-003)
 
-Concurrency group per target (analyze Q3 = B; the schedule's `all` group can overlap an event sweep, and triage's lock label stops a duplicate dispatch): `sdd-triage-sweep-<PR number | head SHA | all>`
-with `cancel-in-progress: false`. GitHub keeps one running and one pending run
-per group, so a burst for one pull request queues at most one pending sweep
-and different pull requests don't replace each other's pending run. A scheduled
-sweep (`all`) and an event sweep can overlap; a duplicate dispatch is then
-stopped by triage's lock label and pre-check.
+Every trigger is first resolved to pull request numbers by a `resolve` job
+(`triage_sweep.py --resolve`: a number as is, a head SHA to the open
+same-repository pull requests, the schedule to all open ones). A `sweep` job
+runs once per number (matrix) under the shared group
+`sdd-triage-sweep-pr-<number>` with `cancel-in-progress: false`, so every
+trigger for one pull request, including the schedule, queues behind the same
+key: one running and at most one pending job. When a queued job starts, the
+script re-reads the pull request, timeline, threads, and triage runs, so the
+earlier dispatch is visible and the job skips. Workflow runs are read only
+after an untriaged Copilot thread is found. A test covers overlapping inputs.
 
 ### Forks and strangers (FR-005, FR-008)
 

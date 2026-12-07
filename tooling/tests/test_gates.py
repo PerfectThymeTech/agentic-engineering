@@ -544,6 +544,27 @@ class TriageSweepTest(unittest.TestCase):
             self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "", "")], [14, 15])
             self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "14", "abc123")], [14])
 
+    def test_resolves_every_trigger_to_pr_numbers_and_overlap_dedupes(self):
+        sha = "a" * 40
+        head = {"repo": {"full_name": "octo/repo"}, "sha": sha}
+        fork = self.pr(number=16, head=dict(head, repo={"full_name": "stranger/repo"}))
+        responses = {
+            ("api", "--paginate", "--slurp", f"repos/octo/repo/commits/{sha}/pulls?per_page=100"):
+                [[self.pr(head=head), fork, self.pr(number=17, state="closed", head=head)]],
+            ("api", "--paginate", "--slurp", "repos/octo/repo/pulls?state=open&per_page=100"):
+                [[self.pr(head=head), self.pr(number=15)]],
+        }
+        with patch.object(triage_sweep, "gh_text", side_effect=lambda args: json.dumps(responses[tuple(args)])):
+            self.assertEqual(triage_sweep.resolve_numbers("octo/repo", "14", ""), [14])
+            self.assertEqual(triage_sweep.resolve_numbers("octo/repo", "", sha), [14])
+            self.assertEqual(triage_sweep.resolve_numbers("octo/repo", "", ""), [14, 15])
+        # Overlapping inputs (a number, a head commit, the schedule) resolve to the same job for PR 14,
+        # and the second job re-reads the dispatch the first made, so it skips.
+        self.assertEqual(self.plan()[0], "dispatch")
+        run = {"display_title": "Running Triage PR #14", "created_at": "2099-01-01T00:00:00Z", "status": "queued",
+               "conclusion": None}
+        self.assertEqual(self.plan(runs=[run])[0], "skip")
+
     def test_head_completion_routes_only_eligible_prs_and_skips_visible_dispatch(self):
         sha = "a" * 40
         head = {"repo": {"full_name": "octo/repo"}, "sha": sha}

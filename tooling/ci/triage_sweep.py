@@ -29,7 +29,13 @@ make repeated events harmless.
 
 Environment: GITHUB_REPOSITORY, GH_TOKEN, optional PR (check one pull request),
 optional HEAD_SHA (check the open pull requests with this head commit),
-optional DRY_RUN=1, GITHUB_STEP_SUMMARY.
+optional DRY_RUN=1, GITHUB_STEP_SUMMARY, GITHUB_OUTPUT.
+
+With `--resolve` it only prints `prs=[...]` (the pull request numbers the
+trigger concerns) to GITHUB_OUTPUT. The workflow then runs one job per number
+under a per-pull-request concurrency key; each job re-reads the pull request,
+its timeline, threads, and triage runs after the queue, so overlapping triggers
+never dispatch twice.
 """
 
 from __future__ import annotations
@@ -234,6 +240,15 @@ def select_prs(repo: str, only: str, head_sha: str) -> list[dict]:
     return [pr for page in gh_pages(f"repos/{repo}/pulls?state=open&per_page=100") for pr in page]
 
 
+def resolve_numbers(repo: str, only: str, head_sha: str) -> list[int]:
+    """Every trigger resolved to pull request numbers: the one named, or the open same-repository pull requests
+    matching the commit, or all open ones. Reads nothing else, so it stays cheap and decides nothing."""
+    if only:
+        return [int(only)]
+    return [int(pr["number"]) for pr in select_prs(repo, "", head_sha)
+            if ((pr.get("head") or {}).get("repo") or {}).get("full_name", repo) == repo]
+
+
 def fetch_timeline(repo: str, number: int) -> list[dict]:
     return [event for page in gh_pages(f"repos/{repo}/issues/{number}/timeline?per_page=100") for event in page]
 
@@ -301,6 +316,15 @@ def main() -> int:
     if head_sha and not re.fullmatch(r"[0-9a-f]{40}", head_sha):
         print(f"::error::HEAD_SHA must be a full commit SHA, not '{head_sha}'.")
         return 1
+    if "--resolve" in sys.argv[1:]:
+        numbers = resolve_numbers(repo, only, head_sha)
+        line = f"prs={json.dumps(sorted(set(numbers)))}"
+        print(line)
+        output = os.environ.get("GITHUB_OUTPUT")
+        if output:
+            with open(output, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        return 0
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
     prs = select_prs(repo, only, head_sha)
     has_write = permission_checker(repo)

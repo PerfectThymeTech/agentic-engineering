@@ -7,7 +7,7 @@
 
 ## Phase 0: Confirm the review event (analyze Q1 = B)
 
-- [ ] T000 Record in `research.md` the event a Copilot review produces (done from run history: a `dynamic` run named `Running Copilot Code Review`), and verify after the workflow merges (live check left to the maintainer) that its completion starts a sweep; adjust the `workflow_run` list if not (FR-001, FR-007)
+- T000 (post-merge rollout check, tracked in `research.md`, not a merge blocker; still pending)  Record in `research.md` the event a Copilot review produces (done from run history: a `dynamic` run named `Running Copilot Code Review`), and verify after the workflow merges (live check left to the maintainer) that its completion starts a sweep; adjust the `workflow_run` list if not (FR-001, FR-007)
 
 ## Phase 1: Tests first (US1, US2, US3)
 
@@ -30,9 +30,11 @@
 
 - [x] T009 [P] Update `docs/setup.md` (table row and the triage sweep section) and `docs/process.md` (sweep paragraph and troubleshooting row) with the new triggers and the schedule as fallback (FR-011)
 
+- [x] T011 [US2] Resolve every trigger to pull request numbers (`resolve_numbers`, `--resolve`) and run one per-PR `sweep` job under the shared `sdd-triage-sweep-pr-<n>` concurrency key; add an overlapping-input test (FR-002)
+
 ## Phase 5: Verify
 
-- [ ] T010 Run the full test suite and CI checks; run `/speckit-converge`
+- [x] T010 Run the full test suite and CI checks; run `/speckit-converge`
 
 ## Dependencies
 

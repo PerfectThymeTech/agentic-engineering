@@ -122,8 +122,12 @@ secret:
   commit. All of them run the workflow from the default branch (review events
   are not triggers, because they would use the pull request branch's copy),
   and label events are not triggers either. An event checks only the pull
-  request it concerns. A pull request from a fork never starts it, and a
-  burst of events queues one pending sweep per pull request. Without an
+  request it concerns: a `resolve` job turns every trigger into pull request
+  numbers, then one job per number runs under a shared per-pull-request
+  concurrency key and re-reads the pull request, its threads, and the triage
+  runs, so overlapping triggers never dispatch twice. A pull request from a
+  fork never starts it, and a burst of events queues one pending job per pull
+  request. Without an
   untriaged Copilot thread the job ends after a few API reads.
 - The schedule (every 15 minutes) is the fallback; it checks every open pull
   request. You can also run it from the **Actions** tab, optionally for one pull

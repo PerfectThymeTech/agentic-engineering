@@ -121,14 +121,19 @@ every open pull request.
 ### Functional Requirements
 
 - **FR-001**: The sweep MUST also run on pull request activity GitHub runs
-  workflows for: a push to a pull request branch, a person's comment,
-  `ready_for_review`, and a check or workflow completing on a pull request's
-  head commit. Label events MUST NOT be triggers.
+  workflows for: a push to a pull request branch, `ready_for_review`, a pull
+  request being reopened, a person's comment, and a check or workflow
+  completing on a pull request's head commit. The `workflow_run` triggers cover
+  exactly the workflows listened to: `CI`, `SDD gates`, and `Running Copilot
+  Code Review`. Label events MUST NOT be triggers.
 - **FR-002**: An event-triggered sweep MUST check only the pull request(s) the
   event concerns, and MUST dispatch review triage for such a pull request that
-  has an untriaged Copilot thread, within 5 minutes of the event. Events for
-  the same pull request MUST queue at most one pending sweep behind a running
-  one, and a running sweep MUST NOT be cancelled.
+  has an untriaged Copilot thread, within 5 minutes of the event. Every trigger MUST
+  be resolved to pull request numbers first and dispatched from one job per
+  pull request, under a concurrency key shared by all triggers, which re-reads
+  the dedupe state (timeline, threads, triage runs) when it starts. Events for
+  the same pull request MUST queue at most one pending job behind a running
+  one, and a running job MUST NOT be cancelled.
 - **FR-003**: The sweep MUST reuse the existing decision logic (draft, fork,
   busy labels, round started, already dispatched, failed-dispatch cap) and add
   no new persistent state, so a second dispatch never follows the first for the
@@ -139,7 +144,7 @@ every open pull request.
 - **FR-005**: The sweep MUST NOT start any agent run for a fork pull request.
 - **FR-006**: Activity on a pull request without untriaged Copilot threads MUST
   NOT start an agent, and the check MUST remain a short deterministic job
-  without AI.
+  without AI that reads no workflow runs when no untriaged thread exists.
 - **FR-007**: The sweep MUST NOT depend on the held runs that Copilot's review
   events start.
 - **FR-008**: The sweep MUST NOT treat a stranger's input as instructions; the
@@ -157,6 +162,9 @@ every open pull request.
   one Copilot review.
 
 ## Success Criteria *(mandatory)*
+
+SC-001 and SC-004 are confirmed as a post-merge rollout check (T000), because
+they need live events on the default branch.
 
 ### Measurable Outcomes
 
