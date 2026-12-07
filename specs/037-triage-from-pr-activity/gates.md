@@ -1,7 +1,7 @@
 ---
 feature: 037-triage-from-pr-activity
 issue: 37
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 5
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: done
 converge: converged
 converge_passes: 2
@@ -59,3 +59,4 @@ on the human's behalf.
 - 2026-12-07 — analyze pass 4: 2 finding(s) posted as questions
 - 2026-12-07 — analyze round 3: 2 answered; best-effort dedupe clarified, T011 already complete
 - 2026-12-07 — analyze passed after 5 pass(es); waiting for renewed approval
+- 2026-12-07 — approval renewed by @marvinbuss after analyze pass 5
