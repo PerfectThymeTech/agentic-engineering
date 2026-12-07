@@ -12,20 +12,22 @@ Commands:
       LABEL is the waiting label (`sdd:needs-input`, `sdd:needs-info`,
       `assess:needs-info`). Removing LABEL starts over, and so does adding
       --round-label (the intake's ready label) again.
-  ready --number N [--requester LOGIN] [--issue N] [--phase LABEL]
+  ready --number N [--requester LOGIN] [--issue N]
       For a pull request that isn't a draft: request reviews from the
       maintainers other than its author who haven't been asked or reviewed
       since it became ready. For Copilot's pull requests (`copilot/*`
       branches), also mention the requester and the maintainers it couldn't
       request (GitHub can't request the author), once per ready round. Runs on
       every SDD gates run, so a cancelled run never loses the notification.
-      For Copilot's draft whose ledger passed every gate (LABEL `sdd:review`):
-      mention them once per draft round to select Ready for review, which a
-      cloud agent session can't do itself.
-  conflict [--number N] [--branch NAME]
+      For Copilot's draft whose ledger is ready to merge (PHASE is
+      `sdd:review` and `gates.py check --require merge` passes for
+      LEDGER_DIR): mention them once per draft round to select Ready for
+      review, which a cloud agent session can't do itself. These come from
+      the environment, so an older checked-out notify.py ignores them.
+  conflict [--number N]
       For open pull requests from this repository that conflict with their
-      base branch (the one numbered N, the one whose head is NAME, or else
-      all of them): mention the requester and the maintainers once per head
+      base branch (the one numbered N, or else all of them): mention the
+      requester and the maintainers once per head
       commit, and say how to resolve it. GitHub doesn't run pull_request
       workflows on a conflicted pull request, so CI and SDD gates stay silent
       until then (sdd-conflicts.yml).
@@ -33,7 +35,8 @@ Commands:
 Maintainers come from the SDD_MAINTAINERS variable (logins separated by
 spaces or commas), or else from the people in .github/CODEOWNERS. Only
 comments by github-actions[bot] that carry a marker count as earlier
-notifications. Environment: GH_TOKEN, GITHUB_REPOSITORY, SDD_MAINTAINERS.
+notifications. Environment: GH_TOKEN, GITHUB_REPOSITORY, SDD_MAINTAINERS,
+and for `ready` the optional PHASE and LEDGER_DIR.
 """
 
 from __future__ import annotations
@@ -45,11 +48,11 @@ import re
 import subprocess
 import sys
 import time
-import urllib.parse
 from pathlib import Path
 from typing import Callable
 
 CODEOWNERS = Path(".github/CODEOWNERS")
+GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 NOTIFIER = "github-actions[bot]"
 NOT_PEOPLE = {"copilot", "copilot-swe-agent", "github-actions", "ghost"}
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -323,10 +326,20 @@ def cmd_done(repo: str, args: argparse.Namespace, pr: dict) -> int:
     return 0
 
 
+def merge_ready(ledger_dir: str) -> bool:
+    """Whether the ledger passes the merge check: every gate, every task, no open question."""
+    if not ledger_dir:
+        return False
+    proc = subprocess.run([sys.executable, str(GATES), "check", "--feature-dir", ledger_dir, "--require", "merge"],
+                          capture_output=True, text=True, encoding="utf-8")
+    return proc.returncode == 0
+
+
 def cmd_ready(repo: str, args: argparse.Namespace) -> int:
     pr = gh_json(f"repos/{repo}/pulls/{args.number}")
     copilot = ((pr.get("head") or {}).get("ref") or "").startswith("copilot/")
-    if pr.get("state") == "open" and pr.get("draft") and copilot and args.phase == "sdd:review":
+    if (pr.get("state") == "open" and pr.get("draft") and copilot
+            and os.environ.get("PHASE") == "sdd:review" and merge_ready(os.environ.get("LEDGER_DIR", ""))):
         return cmd_done(repo, args, pr)
     if pr.get("draft") or pr.get("state") != "open":
         print("The pull request isn't open and ready.")
@@ -373,10 +386,7 @@ def cmd_conflict(repo: str, args: argparse.Namespace) -> int:
     if args.number:
         numbers = [args.number]
     else:
-        query = f"repos/{repo}/pulls?state=open&per_page=100"
-        if args.branch:
-            query += "&head=" + urllib.parse.quote(f"{repo.split('/')[0]}:{args.branch}", safe="")
-        numbers = [str(p["number"]) for p in gh_list(query)
+        numbers = [str(p["number"]) for p in gh_list(f"repos/{repo}/pulls?state=open&per_page=100")
                    if ((p.get("head") or {}).get("repo") or {}).get("full_name") == repo]
     team = None
     for number in numbers:
@@ -429,10 +439,8 @@ def main(argv: list[str] | None = None) -> int:
     ready.add_argument("--number", required=True)
     ready.add_argument("--requester", default="")
     ready.add_argument("--issue", default="")
-    ready.add_argument("--phase", default="", help="the ledger's phase label (sdd:review once every gate passed)")
     conflict = sub.add_parser("conflict")
     conflict.add_argument("--number", default="", help="check only this pull request")
-    conflict.add_argument("--branch", default="", help="check only the pull request this branch heads")
     args = parser.parse_args(argv)
     repo = os.environ["GITHUB_REPOSITORY"]
     commands = {"waiting": cmd_waiting, "ready": cmd_ready, "conflict": cmd_conflict}

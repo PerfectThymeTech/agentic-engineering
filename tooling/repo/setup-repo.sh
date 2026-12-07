@@ -112,11 +112,13 @@ if ! gh api -X PATCH "repos/$repo/copilot/code-review/settings" -F custom_instru
     warn "could not update Copilot code review settings (needs Copilot code review on this repository)"
     manual+=("Settings > Copilot > Code review: turn on 'Use custom instructions when reviewing pull requests'.")
 fi
-# Adaptive lets Copilot spend more effort on larger or riskier changes.
+# Adaptive lets Copilot spend more effort on larger or riskier changes. Its
+# maximum (Balanced) has no API; see docs/setup.md#manual-steps (step 9).
 if ! gh api -X PATCH "repos/$repo/copilot/code-review/settings" -f review_effort=adaptive >/dev/null 2>&1; then
     warn "could not set the Copilot code review effort"
     manual+=("Settings > Copilot > Code review: set the review effort to 'Adaptive'.")
 fi
+manual+=("Settings > Copilot > Code review > Maximum review effort: select 'Balanced'. Unlimited Adaptive can pick Max, whose reviews of larger pull requests can run past their credential and get lost (docs/setup.md#manual-steps).")
 
 echo "== Rulesets: the default branch (with the merge queue) and tags"
 # Creates or updates the ruleset in FILE (matched by name). If GitHub refuses

@@ -17,7 +17,7 @@ the `gh` context or the `owner/repo` argument.
 | Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* and auto-merge are allowed. The default branch requires a merge queue ([ruleset](#default-branch-ruleset-and-merge-queue)); maintainers merge with **Merge when ready** ([stage 9](process.md#9-merge)) | `setup-repo.sh` |
 | Discussions | On, with the *Ideas* (with a form, `.github/DISCUSSION_TEMPLATE/ideas.yml`) and *Q&A* categories for outside ideas and questions. Agents never act on Discussions; maintainers re-file accepted ideas as issues ([contributing](../CONTRIBUTING.md)) | `setup-repo.sh` |
 | Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**). All actions are allowed, but every action must be **pinned to a full-length commit SHA** (`sha_pinning_required`); GitHub fails any run that uses a tag or branch ref ([details](#actions-pinned-to-commit-shas)) | `setup-repo.sh` |
-| Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`); review effort **Adaptive** (more effort on larger or riskier changes) | `setup-repo.sh` |
+| Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`); review effort **Adaptive** (more effort on larger or riskier changes), capped at **Balanced** ([manual step 9](#manual-steps)) | `setup-repo.sh`; the cap in the UI |
 | Tags and releases | Only repository admins create, move, or delete tags ([tag ruleset](#tag-ruleset-and-immutable-releases)). Releases are **immutable** once published: their tag and assets can't change | `setup-repo.sh` |
 | Code scanning | CodeQL default setup with the **extended** query suite (actions and Python) | `setup-repo.sh` |
 | Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.4 (`gh aw compile`) |
@@ -365,7 +365,7 @@ model. The IDs are exact catalog IDs, verified on 2026-12-07 with
 | SDD review triage (`review-triager`) | gh-aw | `gpt-6.2-sol?effort=high` | Judges review comments on the developer's work, so also a different family; high effort because it edits code | `engine.model` in `.github/workflows/sdd-review-triage.md` (and the agent file) |
 | SDD intake, Assess intake | gh-aw | `claude-haiku-5.5?effort=low` | Cheap and fast: a completeness check and an assignment | `engine.model` in `sdd-intake.md` and `assess-intake.md` |
 | SDD daily dashboard | gh-aw | `claude-haiku-5.5?effort=low` | Cheap and fast: a summary of open work | `engine.model` in `sdd-dashboard.md` |
-| Copilot code review | GitHub | GitHub's choice, effort **Adaptive** | The model isn't configurable; the effort is (Settings → Copilot → Code review, or `review_effort` in the API) | `setup-repo.sh` |
+| Copilot code review | GitHub | GitHub's choice, effort **Adaptive** with a maximum of **Balanced** | The model isn't configurable; the effort is (Settings → Copilot → Code review, or `review_effort` in the API). The maximum is UI-only ([manual step 9](#manual-steps)) | `setup-repo.sh` |
 
 How the settings apply:
 
@@ -595,8 +595,19 @@ These settings have no API (or only a read API), so set them in the web UI:
    changes on a pull request (their review doesn't count toward merge, but it
    adds noise). There's no API for it. Copilot code review only leaves
    comment reviews, and the spec-conformance review submits as
-   `github-actions[bot]`; after turning it on, check that the next spec review
-   (which may request changes) and Copilot review still post.
+   `github-actions[bot]`. Both still post with the limit on: verified on
+   2026-12-07 with a spec review and a Copilot review on pull request #45.
+9. **Cap Copilot's review effort at Balanced.** Settings → Copilot → Code
+   review → *Maximum review effort* → **Balanced**. Keep the default effort
+   **Adaptive** (`setup-repo.sh` sets it). Without a cap, Adaptive can pick
+   **Max** for a larger pull request: an ensemble of a dozen high-reasoning
+   models. On a 500-line harness pull request (#45), such a review ran about
+   30 minutes, and then posting its findings failed with
+   `401 credential expired`, so the whole review was lost. Under the cap,
+   Adaptive picks Lite or Balanced; a Balanced review of the same pull request
+   took 15 minutes and posted. There's no API for the maximum. To review one
+   pull request at a specific effort, run
+   `gh api -X POST repos/<owner>/<repo>/pulls/<n>/copilot-code-review -f review_effort=balanced`.
 
 ## Moving to a public organization repository
 

@@ -45,6 +45,10 @@ and how to upgrade a repository created from the template.
 - Copilot's finished draft no longer waits silently: once its ledger passes
   every gate, `SDD gates` mentions the requester and the maintainers to
   select **Ready for review**, which a cloud agent session can't do.
+- Copilot code reviews of larger pull requests are no longer lost: the
+  Adaptive review effort gets a *Maximum review effort* of **Balanced** (a
+  manual step; there's no API). Unlimited Adaptive picked Max, and a
+  30-minute Max review failed to post with `401 credential expired`.
 
 ## [1.0.0] - 2026-12-07
 

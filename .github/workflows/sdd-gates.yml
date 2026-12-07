@@ -183,8 +183,9 @@ jobs:
         # Mobile. Agents refresh it with /speckit-agentic-pr, but a session can
         # end without doing so; this rewrites it from the checked-out ledger
         # when it changed (tooling/ci/status_block.py). Edits made with
-        # GITHUB_TOKEN don't start another run. Not in the queue.
-        if: always() && steps.eval.outputs.ledger_dir != '' && steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group'
+        # GITHUB_TOKEN don't start another run. Not in the queue, and not in a
+        # cancelled run (a newer one refreshes it).
+        if: ${{ !cancelled() && steps.eval.outputs.ledger_dir != '' && steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -208,6 +209,9 @@ jobs:
           AWAITING_HUMAN: ${{ steps.eval.outputs.awaiting_human }}
           WAITING_ROUND: ${{ steps.eval.outputs.waiting_round }}
           ESCALATED_IDS: ${{ steps.threads.outputs.escalated_ids }}
+          # The ready step reads PHASE and LEDGER_DIR from the environment
+          # (not flags), so a branch that still has an older notify.py works.
+          LEDGER_DIR: ${{ steps.eval.outputs.ledger_dir }}
           SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
         run: |
           set -euo pipefail
@@ -218,4 +222,4 @@ jobs:
           waiting=(--phase "${PHASE}" --round "${WAITING_ROUND}" --threads "${ESCALATED_IDS}")
           if [ "${AWAITING_HUMAN}" = "true" ]; then waiting+=(--awaiting-human); fi
           python3 tooling/ci/notify.py waiting --number "${PR}" --label sdd:needs-input "${waiting[@]}" "${who[@]}"
-          python3 tooling/ci/notify.py ready --number "${PR}" --phase "${PHASE}" "${who[@]}"
+          python3 tooling/ci/notify.py ready --number "${PR}" "${who[@]}"

@@ -90,8 +90,6 @@ class ConflictNoticeTest(unittest.TestCase):
                                             9: [pull(number=9, mergeable=True, state="blocked")]})
         self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
         self.assertIn("repos/o/r/pulls?state=open&per_page=100", listed)
-        _, listed = self.run_conflict({7: [pull()]}, argv=["--branch", "copilot/feature-x"])
-        self.assertIn("repos/o/r/pulls?state=open&per_page=100&head=o%3Acopilot%2Ffeature-x", listed)
 
     def test_peoples_own_branches_get_the_manual_steps(self):
         posted, _ = self.run_conflict({7: [pull(ref="feature", body="No issue")]}, argv=["--number", "7"])
@@ -106,10 +104,10 @@ class ConflictNoticeTest(unittest.TestCase):
 
 
 class DraftDoneTest(unittest.TestCase):
-    def run_ready(self, phase="sdd:review", ref="copilot/x", events=(), comments=()):
+    def run_ready(self, phase="sdd:review", ref="copilot/x", events=(), comments=(), ready=True):
         pr = {"draft": True, "state": "open", "user": {"login": "alice"}, "head": {"ref": ref},
               "created_at": "2026-12-07T08:00:00Z"}
-        posted = []
+        posted, checked = [], []
 
         def gh(*args, **kwargs):
             if args[:3] == ("api", "--method", "POST"):
@@ -117,12 +115,19 @@ class DraftDoneTest(unittest.TestCase):
                 return "{}"
             return json.dumps(pr if args[1] == "repos/o/r/pulls/7" else {"user": {"login": "carol"}})
 
+        def merge_ready(ledger_dir):
+            checked.append(ledger_dir)
+            return ready
+
         lists = {"/events": events, "/comments": comments}
-        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice bob"}), \
+        env = {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice bob", "PHASE": phase, "LEDGER_DIR": "specs/003-x"}
+        with patch.dict(os.environ, env), \
                 patch.object(notify, "gh", side_effect=gh), \
+                patch.object(notify, "merge_ready", side_effect=merge_ready), \
                 patch.object(notify, "gh_list", side_effect=lambda path: list(next(
                     v for k, v in lists.items() if k in path))), redirect_stdout(StringIO()):
-            notify.main(["ready", "--number", "7", "--issue", "3", "--phase", phase])
+            notify.main(["ready", "--number", "7", "--issue", "3"])
+        self.assertTrue(set(checked) <= {"specs/003-x"})
         return posted
 
     def test_asks_once_per_draft_round_to_mark_copilots_finished_draft_ready(self):
@@ -135,9 +140,29 @@ class DraftDoneTest(unittest.TestCase):
         back_to_draft = {"event": "converted_to_draft", "created_at": "2026-12-07T10:00:00Z"}
         self.assertEqual(len(self.run_ready(events=[back_to_draft], comments=[asked])), 1)
 
-    def test_only_copilots_drafts_that_passed_every_gate(self):
+    def test_only_copilots_drafts_whose_ledger_is_ready_to_merge(self):
         self.assertEqual(self.run_ready(phase="sdd:implement"), [])
         self.assertEqual(self.run_ready(ref="feature"), [])
+        self.assertEqual(self.run_ready(ready=False), [], "unchecked tasks or open questions")
+
+    def test_merge_ready_runs_the_ledgers_merge_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "specs" / "003-x"
+            d.mkdir(parents=True)
+            subprocess.run([sys.executable, str(GATES), "init", "--feature-dir", str(d), "--issue", "3"],
+                           check=True, capture_output=True)
+            with patch.object(notify, "GATES", GATES):
+                self.assertFalse(notify.merge_ready(str(d)))
+                self.assertFalse(notify.merge_ready(""))
+                passed = ["clarify=passed", "plan=done", "tasks=done", "analyze=passed", "approval=approved",
+                          "approved_by=@octocat", "implement=done", "converge=converged", "awaiting=none"]
+                subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d), *passed],
+                               check=True, capture_output=True)
+                (d / "spec.md").write_text("# Spec\n", encoding="utf-8")
+                (d / "tasks.md").write_text("- [ ] T001 Build it\n", encoding="utf-8")
+                self.assertFalse(notify.merge_ready(str(d)), "an unchecked task")
+                (d / "tasks.md").write_text("- [x] T001 Build it\n", encoding="utf-8")
+                self.assertTrue(notify.merge_ready(str(d)))
 
 
 class StatusBlockTest(unittest.TestCase):
