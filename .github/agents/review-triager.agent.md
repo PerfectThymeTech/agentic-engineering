@@ -74,8 +74,11 @@ authoritative:
   outdated.
 - The fix stays inside the approved intent. It doesn't add, remove, or change
   a requirement (`FR-###`, `SC-###`), an acceptance criterion, the scope, a
-  plan decision, or the constitution. In a feature PR, it doesn't touch shared
-  assets.
+  plan decision, or the constitution. In a feature PR, it touches a shared
+  asset (the constitution, `.specify/`, `tooling/`, `.github/`) only when the
+  feature's `plan.md` or `tasks.md` names that file: then the approved design
+  is what changes it, as in a feature that improves the harness. Any other
+  shared asset is out of scope; escalate.
 - The fix is contained and you can verify it with the repository's tests or
   checks.
 
@@ -116,7 +119,11 @@ Copilot code review and the spec-conformance reviewer.
      generated from `tooling/speckit/`. Say in the summary when *Spec Kit
      sync* must regenerate them.
    - Never edit `.github/workflows/`: the workflow's token can't push workflow
-     files. Escalate such fixes with the patch as a `suggestion` block.
+     files. Escalate such fixes with the patch as a `suggestion` block. On
+     Copilot's pull request (a `copilot/*` branch), add that a maintainer can
+     have Copilot commit it by replying in the thread
+     `@copilot apply the suggestion in this thread`, and then `triage: apply`
+     once it lands.
    - Run the relevant checks, for example
      `python3 -m unittest discover -s tooling/tests` and the project's tests
      from `plan.md`.
