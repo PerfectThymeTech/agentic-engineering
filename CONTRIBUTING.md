@@ -67,7 +67,7 @@ While you work on one area, run only its test module, for example the gate
 and triage sweep tests:
 
 ```bash
-python3 -m unittest tooling.test.test_gates -v
+python3 -m unittest tooling.tests.test_gates -v
 ```
 
 ## Security
