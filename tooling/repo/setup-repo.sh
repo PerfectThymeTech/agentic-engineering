@@ -85,20 +85,22 @@ gh api -X PUT "repos/$repo/actions/permissions/workflow" \
 echo "== Actions: require actions pinned to a full-length commit SHA"
 # Keeps the repository's enabled state and allowed-actions policy (a new
 # repository allows all actions); only adds SHA pinning.
-if policy="$(gh api "repos/$repo/actions/permissions" --jq '"\(.enabled) \(.allowed_actions // "all")"' 2>/dev/null)"; then
-    read -r enabled allowed <<<"$policy"
-    if [ "$enabled" = "true" ]; then
+policy="$(gh api "repos/$repo/actions/permissions" --jq '"\(.enabled) \(.allowed_actions)"' 2>/dev/null)" || policy=""
+case "$policy" in
+    'true all'|'true local_only'|'true selected')
         apply "Settings > Actions > General > Actions permissions: select 'Require actions to be pinned to a full-length commit SHA'." \
             -X PUT "repos/$repo/actions/permissions" \
-            -F enabled=true -f allowed_actions="$allowed" -F sha_pinning_required=true || true
-    else
+            -F enabled=true -f allowed_actions="${policy#true }" -F sha_pinning_required=true || true
+        ;;
+    'false '*)
         warn "GitHub Actions are turned off for this repository; left unchanged"
         manual+=("Settings > Actions > General: allow actions (the SDD checks and the agentic workflows need them), and select 'Require actions to be pinned to a full-length commit SHA'.")
-    fi
-else
-    warn "could not read the Actions policy; left unchanged"
-    manual+=("Settings > Actions > General > Actions permissions: select 'Require actions to be pinned to a full-length commit SHA'.")
-fi
+        ;;
+    *)
+        warn "could not read the Actions policy; left unchanged"
+        manual+=("Settings > Actions > General > Actions permissions: select 'Require actions to be pinned to a full-length commit SHA'.")
+        ;;
+esac
 
 echo "== Actions: require approval for workflow runs from all external contributors"
 apply "Settings > Actions > General > 'Approval for running fork pull request workflows from contributors': select 'Require approval for all external contributors' (GitHub offers this setting for public repositories)." \

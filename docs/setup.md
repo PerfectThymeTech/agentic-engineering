@@ -134,15 +134,19 @@ The repository's Actions policy allows all actions but requires every action
 to be **pinned to a full-length commit SHA** (`sha_pinning_required: true`);
 GitHub fails a run that references a tag or branch, also inside composite
 actions. `setup-repo.sh` only adds the pinning requirement: it keeps a
-repository's allowed-actions policy (a new repository allows all actions)
-and leaves Actions turned off if they are, with a manual step. `Harness checks` already rejects unpinned references in this
-repository's workflows (`tooling/ci/check_action_pins.py`), and Dependabot
+repository's allowed-actions policy (a new repository allows all actions).
+If Actions are off or the script cannot read the current policy, it leaves
+the policy unchanged and prints a manual step. `Harness checks` already
+rejects unpinned references in this repository's workflows
+(`tooling/ci/check_action_pins.py`), and Dependabot
 updates the SHAs. Local actions, reusable workflows, and CodeQL default setup
 aren't affected. Verified on 2026-12-07, with the setting on: `CI`, `SDD gates`,
 the SDD triage sweep, the gh-aw workflows (intake, daily dashboard, spec
 review, review triage), CodeQL default setup, Copilot cloud agent sessions,
-Copilot code review, and Dependabot all ran. To roll back:
-`gh api -X PUT repos/OWNER/REPO/actions/permissions -F enabled=true -f allowed_actions=all -F sha_pinning_required=false`.
+Copilot code review, and Dependabot all ran. To roll back only the pinning
+requirement, clear **Require actions to be pinned to a full-length commit SHA**
+under **Settings > Actions > General > Actions permissions** without changing
+whether Actions are enabled or which actions are allowed.
 
 ### Code scanning merge protection (not enabled)
 

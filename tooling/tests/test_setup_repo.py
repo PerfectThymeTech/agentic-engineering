@@ -14,7 +14,10 @@ gh() {
         'label create '*|'repo edit '*) ;;
         'api graphql '*) printf '%s\n' ideas q-a ;;
         'api repos/example/project --jq '*) echo 'enabled enabled' ;;
-        'api repos/example/project/actions/permissions --jq '*) echo "${MOCK_ACTIONS_POLICY:-true all}" ;;
+        'api repos/example/project/actions/permissions --jq '*)
+            if [[ "${MOCK_ACTIONS_POLICY:-}" == 'read error' ]]; then return 1; fi
+            echo "${MOCK_ACTIONS_POLICY:-true all}"
+            ;;
         'api repos/example/project/rulesets?includes_parents=false&per_page=100')
             python3 -c 'import json; print(json.dumps(
                 [{"name": f"unrelated {n}", "id": n} for n in range(1, 31)]
@@ -51,16 +54,28 @@ class SetupRepoTest(unittest.TestCase):
 
     def test_sha_pinning_keeps_the_existing_actions_policy(self):
         with tempfile.TemporaryDirectory() as tmp:
-            log = os.path.join(tmp, "calls.txt")
-            for policy, expected in (("true selected", "allowed_actions=selected"), ("true all", "allowed_actions=all")):
-                open(log, "w").close()
-                self.run_setup(MOCK_ACTIONS_POLICY=policy, MOCK_LOG=log)
-                self.assertIn(f"-F enabled=true -f {expected} -F sha_pinning_required=true", open(log).read())
-            open(log, "w").close()
-            output, stderr = self.run_setup(MOCK_ACTIONS_POLICY="false all", MOCK_LOG=log)
-            self.assertEqual(open(log).read(), "", "Actions that are turned off stay off")
+            log = Path(tmp) / "calls.txt"
+            for allowed in ("selected", "local_only", "all"):
+                with self.subTest(allowed=allowed):
+                    log.write_text("")
+                    self.run_setup(MOCK_ACTIONS_POLICY=f"true {allowed}", MOCK_LOG=log)
+                    self.assertIn(f"-F enabled=true -f allowed_actions={allowed} -F sha_pinning_required=true", log.read_text())
+            log.write_text("")
+            output, stderr = self.run_setup(MOCK_ACTIONS_POLICY="false null", MOCK_LOG=log)
+            self.assertEqual(log.read_text(), "", "Actions that are turned off stay off")
             self.assertIn("GitHub Actions are turned off", stderr)
             self.assertIn("allow actions (the SDD checks and the agentic workflows need them)", output)
+
+    def test_sha_pinning_skips_unreadable_or_incomplete_actions_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls.txt"
+            for policy in ("read error", "true null"):
+                with self.subTest(policy=policy):
+                    log.write_text("")
+                    output, stderr = self.run_setup(MOCK_ACTIONS_POLICY=policy, MOCK_LOG=log)
+                    self.assertEqual(log.read_text(), "", "Do not write an unknown policy")
+                    self.assertIn("could not read the Actions policy; left unchanged", stderr)
+                    self.assertIn("select 'Require actions to be pinned to a full-length commit SHA'", output)
 
     def test_updates_repository_rulesets_beyond_the_default_page(self):
         output, stderr = self.run_setup()
