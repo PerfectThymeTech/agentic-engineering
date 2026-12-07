@@ -111,6 +111,14 @@ class DependencyReviewTests(unittest.TestCase):
                 "advisory_url": "https://github.com/advisories/GHSA-abcd-1234-5678",
             }],
         }
+        critical_change = {
+            **change,
+            "vulnerabilities": [{**change["vulnerabilities"][0], "severity": "critical"}],
+        }
+        moderate_change = {
+            **change,
+            "vulnerabilities": [{**change["vulnerabilities"][0], "severity": "moderate"}],
+        }
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -137,11 +145,13 @@ class DependencyReviewTests(unittest.TestCase):
                         env[f"INPUT_{key.upper()}"] = value
                 # Keep the synthetic test offline; scorecard lookups use external services.
                 env["INPUT_SHOW-OPENSSF-SCORECARD"] = "false"
-                for changes, expected in (
-                    ([], 0),
-                    ([change], 1),
-                    ([{**change, "scope": "development"}], 1),
-                    ([{**change, "scope": "unknown"}], 1),
+                for changes, expected, assert_advisory in (
+                    ([], 0, False),
+                    ([change], 1, True),
+                    ([{**change, "scope": "development"}], 1, True),
+                    ([{**change, "scope": "unknown"}], 1, True),
+                    ([critical_change], 1, True),
+                    ([moderate_change], 0, False),
                 ):
                     with self.subTest(changes=changes):
                         server.changes = changes
@@ -154,7 +164,7 @@ class DependencyReviewTests(unittest.TestCase):
                         self.assertEqual(len(server.requests), 1, server.requests)
                         self.assertIn("/repos/example/project/dependency-graph/compare/base...head",
                                       server.requests[0])
-                        if changes:
+                        if assert_advisory:
                             self.assertIn("example-package", result.stdout)
                             self.assertIn("GHSA-abcd-1234-5678", result.stdout)
         finally:
