@@ -82,11 +82,26 @@ imports:
   - .github/agents/spec-reviewer.agent.md
 checkout:
   # Review the current head, also when the review triage pushed after the
-  # triggering event.
+  # triggering event. Full history so the agent can diff against the base
+  # branch locally: in public repositories gh-aw's integrity filter withholds
+  # pull request diffs and file contents fetched through the GitHub tools.
   pull-request-floating-head: true
+  fetch-depth: 0
 tools:
   github:
+    # Public repositories get gh-aw's integrity filtering automatically; set it
+    # explicitly to trust this repository's own automation. GitHub reports these
+    # bots with author association NONE, so `approved` would otherwise hide
+    # Copilot code reviews, Copilot cloud agent comments, and this workflow
+    # family's own replies. Strangers' issues and comments stay filtered.
+    # Add more trusted logins with the GH_AW_GITHUB_TRUSTED_USERS variable.
+    min-integrity: approved
+    trusted-users: ["Copilot", "copilot-pull-request-reviewer[bot]", "copilot-swe-agent[bot]", "github-actions[bot]"]
+    # Keep pre-agent `gh` calls unfiltered (the author gate must see every comment).
+    integrity-proxy: false
     toolsets: [default]
+  # Read-only git: the reviewer reads the diff and files from its checkout.
+  bash: ["git diff:*", "git log:*", "git show:*", "git status:*", "git ls-files:*", "git rev-parse:*", "git merge-base:*", "cat:*", "ls:*", "grep:*"]
 safe-outputs:
   create-pull-request-review-comment:
     target: ${{ github.event.pull_request.number || inputs.item_number }}
@@ -158,6 +173,14 @@ You are the independent spec-conformance reviewer for pull request
 write it, and you must not change it: never edit files, push commits, or
 approve. Follow the imported spec-reviewer instructions, and read `REVIEW.md`
 and `.specify/memory/constitution.md`.
+
+The workspace is the pull request's current head, with full history. Read the
+changes from it: `git diff origin/${{ github.event.repository.default_branch }}...HEAD`
+(add `--stat` for the file list) and the files themselves. In public
+repositories the GitHub tools withhold pull request diffs and file contents
+(integrity filtering), so don't rely on them for the code; use them for the
+pull request, its reviews, comments, and labels. If something you need is
+withheld, say what in the review instead of stopping.
 
 0. If you already reviewed the current head commit of this pull request (a
    review by a bot account whose body carries gh-aw's footer for this

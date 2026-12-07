@@ -141,6 +141,16 @@ checkout:
   fetch-depth: 0
 tools:
   github:
+    # Public repositories get gh-aw's integrity filtering automatically; set it
+    # explicitly to trust this repository's own automation. GitHub reports these
+    # bots with author association NONE, so `approved` would otherwise hide
+    # Copilot code reviews, Copilot cloud agent comments, and this workflow
+    # family's own replies. Strangers' issues and comments stay filtered.
+    # Add more trusted logins with the GH_AW_GITHUB_TRUSTED_USERS variable.
+    min-integrity: approved
+    trusted-users: ["Copilot", "copilot-pull-request-reviewer[bot]", "copilot-swe-agent[bot]", "github-actions[bot]"]
+    # Keep pre-agent `gh` calls unfiltered (the author gate must see every comment).
+    integrity-proxy: false
     toolsets: [default]
   edit:
   bash: ["git:*", "python3:*", "python:*"]
@@ -296,7 +306,11 @@ decision rubric, procedure, reply format, and round limit. Also read
 
 How this workflow carries out your decisions:
 
-- The workspace is the pull request's current head. Make fixes there and
+- The workspace is the pull request's current head, with full history. Read
+  the changes from it (`git diff origin/${{ github.event.repository.default_branch }}...HEAD`):
+  in public repositories the GitHub tools withhold pull request diffs and file
+  contents (integrity filtering). Use them for threads, comments, and labels.
+- Make fixes in the workspace and
   commit each one locally (`git add` and `git commit`). When every fix is
   committed, call `push_to_pull_request_branch` **once**. Commits are pushed
   to the pull request's head branch when the run finishes.

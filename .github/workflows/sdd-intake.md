@@ -72,6 +72,16 @@ timeout-minutes: 10
 network: defaults
 tools:
   github:
+    # Public repositories get gh-aw's integrity filtering automatically; set it
+    # explicitly to trust this repository's own automation. GitHub reports these
+    # bots with author association NONE, so `approved` would otherwise hide
+    # Copilot code reviews, Copilot cloud agent comments, and this workflow
+    # family's own replies. Strangers' issues and comments stay filtered.
+    # Add more trusted logins with the GH_AW_GITHUB_TRUSTED_USERS variable.
+    min-integrity: approved
+    trusted-users: ["Copilot", "copilot-pull-request-reviewer[bot]", "copilot-swe-agent[bot]", "github-actions[bot]"]
+    # Keep pre-agent `gh` calls unfiltered (the author gate must see every comment).
+    integrity-proxy: false
     toolsets: [issues]
 jobs:
   pre-activation:

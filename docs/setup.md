@@ -307,13 +307,29 @@ or comment. These guards keep strangers' text from steering an agent:
   feature or assessment pull requests. Copilot opens them on its own
   `copilot/*` branch, and only people with write access can start it with
   `@copilot`.
-- **Integrity filtering.** In public repositories gh-aw applies
-  `min-integrity: approved` automatically: the agentic workflows' GitHub tools
-  only return issues, pull requests, and comments written by owners, members,
-  and collaborators. This covers the five agentic workflows only. **Copilot
-  cloud agent sessions** (the `sdd-developer` and `idea-assessor` work on the
-  feature and assessment pull requests) aren't filtered, which is why the
-  author gate and the lock exist.
+- **Integrity filtering.** The five agentic workflows set gh-aw's
+  `min-integrity: approved` explicitly (gh-aw would apply it automatically in
+  public repositories): their GitHub tools only return issues, pull requests,
+  and comments written by owners, members, and collaborators, plus the
+  `trusted-users` listed in each workflow. Those are this repository's own
+  automation: `Copilot` (cloud agent comments and Copilot's inline review
+  comments), `copilot-pull-request-reviewer[bot]` (Copilot code reviews),
+  `copilot-swe-agent[bot]`, and `github-actions[bot]` (the workflows' own
+  replies and reviews). GitHub reports these bots with author association
+  `NONE`, so without the list a public repository hides Copilot's reviews from
+  the triage and the spec review (verified on 2026-12-07: the spec review
+  couldn't read Copilot's review). Add more logins with the repository or
+  organization variable `GH_AW_GITHUB_TRUSTED_USERS`.
+  - **Diffs come from the checkout.** Since gh-aw's MCP gateway v0.5.1, pull
+    request diffs and file contents at a pull request's head have baseline
+    `none` integrity, and trusted authors don't promote them. So the spec
+    review and the triage read the changes with git from their checkout (full
+    history) instead of through the GitHub tools.
+  - `integrity-proxy: false` keeps the pre-agent `gh` calls unfiltered, so the
+    intake author gate still sees every comment.
+  - **Copilot cloud agent sessions** (the `sdd-developer` and `idea-assessor`
+    work on the feature and assessment pull requests) aren't filtered, which
+    is why the author gate and the lock exist.
 - **Outside collaborators' workflow runs.** Settings → Actions → General →
   *Approval for running fork pull request workflows from contributors*:
   **Require approval for all external contributors** (API value
