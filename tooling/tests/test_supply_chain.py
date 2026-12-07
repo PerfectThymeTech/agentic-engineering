@@ -46,6 +46,7 @@ class DependencyReviewTests(unittest.TestCase):
         job_header = block.split("steps:")[0]
         self.assertNotIn("if:", job_header, "a job-level if would skip the required check")
         self.assertIn("fail-on-severity: high", block)
+        self.assertIn("fail-on-scopes: runtime, development, unknown", block)
         self.assertIn("github.event_name == 'pull_request'", block)
 
     def test_workflow_dispatch_reviews_only_the_selected_pull_request(self):
@@ -136,7 +137,12 @@ class DependencyReviewTests(unittest.TestCase):
                         env[f"INPUT_{key.upper()}"] = value
                 # Keep the synthetic test offline; scorecard lookups use external services.
                 env["INPUT_SHOW-OPENSSF-SCORECARD"] = "false"
-                for changes, expected in (([], 0), ([change], 1)):
+                for changes, expected in (
+                    ([], 0),
+                    ([change], 1),
+                    ([{**change, "scope": "development"}], 1),
+                    ([{**change, "scope": "unknown"}], 1),
+                ):
                     with self.subTest(changes=changes):
                         server.changes = changes
                         server.requests = []

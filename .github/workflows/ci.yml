@@ -147,6 +147,7 @@ jobs:
           base-ref: ${{ steps.dispatch-refs.outputs.base_ref }}
           head-ref: ${{ steps.dispatch-refs.outputs.head_ref }}
           fail-on-severity: high
+          fail-on-scopes: runtime, development, unknown
 
   project:
     name: Project checks

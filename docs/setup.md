@@ -51,6 +51,9 @@ applied since the repository became public (2026-12-07). It:
   for the checks. Only pull requests whose own checks passed are merged
   (`ALLGREEN`).
 
+For existing installations, once CI produces the `Dependency review` check,
+reapply the updated ruleset with `tooling/repo/setup-repo.sh <owner>/<repo>`.
+
 It requires no approvals or code-owner reviews, so a single maintainer can
 always merge. Two actors can bypass it, both only through a pull request
 (`bypass_mode: pull_request`):
@@ -65,8 +68,9 @@ always merge. Two actors can bypass it, both only through a pull request
   requests should get one. Not `always`, which would let the agent push to
   the default branch directly.
 
-**The merge queue and the checks.** All three required checks run on
-`merge_group` events too, on the queue's commit. `SDD gates` has no pull
+**The merge queue and the checks.** All four required checks report on
+`merge_group` events too, on the queue's commit. `Dependency review` succeeds
+without re-running the review. `SDD gates` has no pull
 request in that event: it takes the number from the queue branch
 (`gh-readonly-queue/<base>/pr-<number>-<sha>`), loads the pull request live
 (labels, body, review threads), and checks the ledger in the queued commit.
