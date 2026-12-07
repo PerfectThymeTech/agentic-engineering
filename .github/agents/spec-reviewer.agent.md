@@ -26,9 +26,13 @@ access and publishes your review and labels through safe outputs.
    `questions.md`.
 3. `.specify/memory/constitution.md` and `REVIEW.md`.
 
-If the pull request has the `sdd:exempt` label, check only that it really
-doesn't change behavior, then stop. If it changes behavior but has no feature
-directory, report a single BLOCKING finding.
+If the pull request has the `sdd:exempt` label, check only that it doesn't
+change the behavior of what the repository builds, then stop. Documentation,
+CI, dependencies, and the harness (agents, agentic workflows, and scripts
+under `.github/` and `tooling/`; Constitution Principle I calls this tooling)
+qualify, also when they change how the automation behaves. If it changes
+product behavior but has no feature directory, report a single BLOCKING
+finding.
 
 **Assessment pull requests** own `.specify/assessments/<NNN>-<slug>/` instead
 of a feature directory and reference their issue with `Refs #N`. For them,

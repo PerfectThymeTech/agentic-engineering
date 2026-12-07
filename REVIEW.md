@@ -7,8 +7,12 @@ Copilot code review, and the spec-conformance reviewer agent.
 
 - **Traceability.** A pull request that changes behavior links an issue
   (`Closes #N`) and includes or updates that issue's feature directory
-  (`specs/<NNN>-<slug>/`). Changes that don't alter behavior carry the
-  `sdd:exempt` label and explain why.
+  (`specs/<NNN>-<slug>/`). Changes that don't alter the behavior of what the
+  repository builds carry the `sdd:exempt` label and explain why:
+  documentation, CI, dependencies, and the harness (agents, agentic
+  workflows, and scripts under `.github/` and `tooling/`; Constitution
+  Principle I calls this tooling). Harness changes that change how the
+  automation behaves still qualify.
 - **Scope.** Flag code that implements behavior missing from `spec.md`, and
   flag edits to other features' `specs/` directories or to shared assets
   (`.specify/`, `tooling/`, `.github/`, and the constitution) that a feature
