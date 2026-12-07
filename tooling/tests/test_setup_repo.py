@@ -44,6 +44,9 @@ gh() {
         'repo view example/project --json templateRepository '*) echo "${MOCK_TEMPLATE:-}" ;;
         'api repos/owner/template/contents/specs --jq '*) printf '%s\n' README.md 037-template-feature 038-other-feature ;;
         'api repos/owner/template/contents/.specify/assessments --jq '*) echo 003-template-idea ;;
+        'api repos/owner/nofeatures/contents/specs --jq '*) echo 'gh: Not Found (HTTP 404)'; return 1 ;;
+        'api repos/owner/nofeatures/contents/.specify/assessments --jq '*) echo 003-template-idea ;;
+        'api repos/owner/unreadable/contents/'*) echo 'gh: Server Error (HTTP 502)'; return 1 ;;
         *) printf 'Unexpected gh call: %s\n' "$*" >&2; return 1 ;;
     esac
 }
@@ -115,3 +118,13 @@ class SetupRepoTest(unittest.TestCase):
             self.assertNotIn("001-own-feature", manual)
             output, _ = self.run_setup()
             self.assertIn("not created from a template", output)
+    def test_template_history_distinguishes_absent_from_unreadable(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, ".specify/assessments/003-template-idea").mkdir(parents=True)
+            output, stderr = self.run_setup(MOCK_TEMPLATE="owner/nofeatures", SETUP_REPO_ROOT=root)
+            self.assertIn("1 feature or assessment directories came from owner/nofeatures", stderr)
+            self.assertNotIn("couldn't read", stderr)
+            output, stderr = self.run_setup(MOCK_TEMPLATE="owner/unreadable", SETUP_REPO_ROOT=root)
+            self.assertIn("couldn't read specs .specify/assessments in owner/unreadable", stderr)
+            self.assertNotIn("none left", output)
+            self.assertIn("Check that specs .specify/assessments holds no directories copied from owner/unreadable", output)

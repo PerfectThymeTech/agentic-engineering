@@ -201,15 +201,26 @@ if [ -z "$template" ]; then
     echo "  not created from a template"
 else
     copied=()
+    unverified=()
     for dir in specs .specify/assessments; do
+        # A 404 means the template has no such directory; any other failure
+        # means its history couldn't be checked.
+        if ! names="$(gh api "repos/$template/contents/$dir" --jq '.[] | select(.type == "dir") | .name' 2>&1)"; then
+            grep -q 'HTTP 404' <<<"$names" || unverified+=("$dir")
+            continue
+        fi
         while IFS= read -r name; do
             if [ -n "$name" ] && [ -d "$root/$dir/$name" ]; then copied+=("$dir/$name"); fi
-        done < <(gh api "repos/$template/contents/$dir" --jq '.[] | select(.type == "dir") | .name' 2>/dev/null || true)
+        done <<<"$names"
     done
     if [ "${#copied[@]}" -gt 0 ]; then
         warn "${#copied[@]} feature or assessment directories came from $template"
         manual+=("Remove the template's feature history (docs/setup.md#use-this-baseline-in-a-new-repository): git rm -r ${copied[*]}, then commit in an sdd:exempt pull request. Otherwise issue #N in this repository resumes the template's specs/NNN-* directory.")
-    else
+    fi
+    if [ "${#unverified[@]}" -gt 0 ]; then
+        warn "couldn't read ${unverified[*]} in $template, so its history wasn't checked"
+        manual+=("Check that ${unverified[*]} holds no directories copied from $template, and remove any (docs/setup.md#use-this-baseline-in-a-new-repository).")
+    elif [ "${#copied[@]}" -eq 0 ]; then
         echo "  none left from $template"
     fi
 fi

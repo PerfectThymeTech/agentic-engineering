@@ -755,7 +755,7 @@ organization):
    remove them and keep the READMEs:
 
    ```bash
-   git rm -r -q specs/[0-9][0-9][0-9]-*/ .specify/assessments/[0-9][0-9][0-9]-*/ 2>/dev/null || true
+   git rm -r -q --ignore-unmatch -- 'specs/[0-9][0-9][0-9]-*' '.specify/assessments/[0-9][0-9][0-9]-*'
    ```
 
    `setup-repo.sh` warns about any directory that still matches one in the
