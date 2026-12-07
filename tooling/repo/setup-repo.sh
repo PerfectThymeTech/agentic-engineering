@@ -188,6 +188,32 @@ echo "== Releases: immutable (tag and assets can't change after publishing)"
 apply "Settings > General > Releases: turn on 'Enable release immutability'." \
     -X PUT "repos/$repo/immutable-releases" || true
 
+echo "== Template history: the template's own features and assessments"
+# A repository created from the template inherits the template's specs/NNN-*
+# and .specify/assessments/NNN-* directories. Issue numbers restart at 1, and
+# the agents map issue #N to specs/NNN-*, so your issue #37 would resume the
+# template's feature 037. Flag every directory that also exists in the
+# template (your own features never match by name).
+root="${SETUP_REPO_ROOT:-$(cd "$here/../.." && pwd)}"
+template="$(gh repo view "$repo" --json templateRepository \
+    --jq 'if .templateRepository then "\(.templateRepository.owner.login)/\(.templateRepository.name)" else "" end' 2>/dev/null || true)"
+if [ -z "$template" ]; then
+    echo "  not created from a template"
+else
+    copied=()
+    for dir in specs .specify/assessments; do
+        while IFS= read -r name; do
+            if [ -n "$name" ] && [ -d "$root/$dir/$name" ]; then copied+=("$dir/$name"); fi
+        done < <(gh api "repos/$template/contents/$dir" --jq '.[] | select(.type == "dir") | .name' 2>/dev/null || true)
+    done
+    if [ "${#copied[@]}" -gt 0 ]; then
+        warn "${#copied[@]} feature or assessment directories came from $template"
+        manual+=("Remove the template's feature history (docs/setup.md#use-this-baseline-in-a-new-repository): git rm -r ${copied[*]}, then commit in an sdd:exempt pull request. Otherwise issue #N in this repository resumes the template's specs/NNN-* directory.")
+    else
+        echo "  none left from $template"
+    fi
+fi
+
 manual+=("Settings > Copilot > Cloud agent: turn off 'Require approval for workflow runs' on Copilot pull requests so the 'SDD gates' and 'CI' checks run without a manual click. Keep it on if outside collaborators can trigger the agent. Copilot code review's events stay held either way; the SDD triage sweep starts review triage for them.")
 manual+=("Optional, per person: Agent Merge lets Copilot fix failed checks and merge conflicts on a pull request (merge box > 'Watch and fix', or Settings > Copilot > Cloud > 'Enable Agent Merge automatically for pull requests I create'). Its AI credits are billed to whoever enables it. For the per-pull-request REST API, see docs/process.md, stage 9.")
 manual+=("Settings > Copilot > Cloud agent > Internet access: add any package registries that your stack needs to the firewall allowlist.")

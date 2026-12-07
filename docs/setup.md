@@ -143,8 +143,8 @@ updates the SHAs. Local actions, reusable workflows, and CodeQL default setup
 aren't affected. Verified on 2026-12-07, with the setting on: `CI`, `SDD gates`,
 the SDD triage sweep, the gh-aw workflows (intake, daily dashboard, spec
 review, review triage), CodeQL default setup, Copilot cloud agent sessions,
-and Copilot code review all ran. Dependabot runs when its configuration
-changes on the default branch, so it's checked after this change merges. To roll back only the pinning
+and Copilot code review all ran, and so did Dependabot after its
+configuration changed (run 47814771562). To roll back only the pinning
 requirement, clear **Require actions to be pinned to a full-length commit SHA**
 under **Settings > Actions > General > Actions permissions** without changing
 whether Actions are enabled or which actions are allowed.
@@ -746,14 +746,29 @@ organization):
    files and the compiled agentic workflows come along. The agentic workflows
    run in private, internal, and public repositories; public repositories
    also get rulesets on the free plan.
-2. Make sure the Copilot cloud agent is enabled for the repository, then
+2. **Remove the template's feature history.** The template builds its own
+   improvements through the same process, so `specs/NNN-*/` and
+   `.specify/assessments/NNN-*/` hold the template's features and
+   assessments. Your repository's issue numbers start again at 1, and the
+   agents map issue #N to `specs/NNN-*`, so your issue #37 would resume the
+   template's feature 037. In your first pull request (label `sdd:exempt`),
+   remove them and keep the READMEs:
+
+   ```bash
+   git rm -r -q specs/[0-9][0-9][0-9]-*/ .specify/assessments/[0-9][0-9][0-9]-*/ 2>/dev/null || true
+   ```
+
+   `setup-repo.sh` warns about any directory that still matches one in the
+   template. `CHANGELOG.md` keeps the template's history; see
+   [versioning](versioning.md).
+3. Make sure the Copilot cloud agent is enabled for the repository, then
    apply the settings:
 
    ```bash
    tooling/repo/setup-repo.sh owner/new-repo
    ```
 
-3. Do the [manual steps](#manual-steps), including the two secrets, then run
+4. Do the [manual steps](#manual-steps), including the two secrets, then run
    `tooling/repo/enable-agentic-workflows.sh owner/new-repo`. If your
    organization already has the
    [organization secrets](#share-the-secrets-across-an-organization), share
@@ -761,13 +776,13 @@ organization):
    access instead of creating new tokens. A new repository
    has no Automations to disable: add `--skip-automations` if the script can't
    list them (for example, in a public repository).
-4. Tailor the constitution: run `/speckit-constitution` in a pull request with
+5. Tailor the constitution: run `/speckit-constitution` in a pull request with
    the `constitution` label. Keep principles I–VI and fill in *Technology
    Constraints*.
-5. When `/speckit-plan` picks a stack for the first feature, put its build and
+6. When `/speckit-plan` picks a stack for the first feature, put its build and
    test commands in the `Project checks` job (`.github/workflows/ci.yml`) and
    any tools the agent needs in `copilot-setup-steps.yml`.
-6. Replace the few literals that name this repository or its maintainers:
+7. Replace the few literals that name this repository or its maintainers:
    the links in `.github/ISSUE_TEMPLATE/config.yml` (issue forms need
    absolute URLs; they point to the process and to Discussions), the links to
    Discussions in `CONTRIBUTING.md` and `README.md`, the `author` and
@@ -778,7 +793,7 @@ organization):
    the git remote, or `${{ github.repository }}`. Keep
    `tooling/TEMPLATE_VERSION`: it records the template version you started
    from ([versioning and upgrades](versioning.md)).
-7. Keep the original copyright and permission notices in `LICENSE` when
+8. Keep the original copyright and permission notices in `LICENSE` when
    copying the template. You may add a separate copyright notice for your own
    changes without replacing the original notice.
 

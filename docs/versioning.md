@@ -41,13 +41,17 @@ changelog and record template upgrades in it.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
    to=refs/template/tags/v1.1.0
-   git diff "$from" "$to" -- .github tooling docs .specify REVIEW.md | git apply --3way
+   git diff "$from" "$to" -- .github tooling docs .specify REVIEW.md \
+     ':(exclude).specify/assessments' | git apply --3way
    ```
 
    Resolve conflicts in the files you customized. Keep your own versions of
    the constitution (`.specify/memory/constitution.md`), `.github/CODEOWNERS`,
    the URLs in `.github/ISSUE_TEMPLATE/config.yml`, and anything under
-   `specs/`. Compare `README.md`, `CONTRIBUTING.md`, and `SECURITY.md` by hand
+   `specs/`. The template's own features (`specs/NNN-*`) and assessments
+   (`.specify/assessments/NNN-*`) are its history, not part of the harness:
+   never copy them, because their numbers would collide with your issues.
+   Compare `README.md`, `CONTRIBUTING.md`, and `SECURITY.md` by hand
    (`git diff "$from" "$to" -- README.md`), since you probably rewrote them.
 3. **Regenerate and check:** run `gh aw compile` if a workflow changed (its
    `GH_AW_VERSION` is in `.github/workflows/ci.yml`), then
