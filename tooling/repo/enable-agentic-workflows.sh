@@ -5,7 +5,8 @@
 #
 # Turning on:
 #   1. Checks that the required secrets exist: COPILOT_GITHUB_TOKEN and
-#      GH_AW_AGENT_TOKEN (docs/setup.md#secrets-for-the-agentic-workflows).
+#      GH_AW_AGENT_TOKEN, as repository secrets or as organization secrets
+#      shared with the repository (docs/setup.md#secrets-for-the-agentic-workflows).
 #   2. Checks that the compiled workflows are on the default branch.
 #   3. Cutover: disables the Copilot Automations that these workflows replace
 #      (SDD intake, Assess intake, SDD spec-conformance review, SDD review
@@ -43,18 +44,33 @@ if [ "$off" = true ]; then
 fi
 
 echo "== Secrets"
-secrets="$(gh secret list --repo "$repo" --json name --jq '.[].name')"
+# Repository secrets, and organization secrets shared with this repository. A
+# repository secret overrides an organization secret with the same name.
+repo_secrets="$(gh secret list --repo "$repo" --json name --jq '.[].name')"
+org_secrets="$(gh api "repos/$repo/actions/organization-secrets" --paginate --jq '.secrets[].name' 2>/dev/null || true)"
+visibility="$(gh repo view "$repo" --json visibility --jq .visibility)"
 missing=()
 for name in COPILOT_GITHUB_TOKEN GH_AW_AGENT_TOKEN; do
-    if grep -qx "$name" <<<"$secrets"; then
-        echo "  $name: set"
+    if grep -qx "$name" <<<"$repo_secrets"; then
+        if grep -qx "$name" <<<"$org_secrets"; then
+            echo "  $name: repository secret (it overrides the organization secret with the same name)"
+        else
+            echo "  $name: repository secret"
+        fi
+    elif grep -qx "$name" <<<"$org_secrets"; then
+        echo "  $name: organization secret"
+        if [ "$visibility" = "PRIVATE" ]; then
+            echo "    ! Private repositories can read organization secrets only on a paid plan (GitHub Team or" >&2
+            echo "      Enterprise). On GitHub Free, store it as a repository secret or make the repository public." >&2
+        fi
     else
         missing+=("$name")
     fi
 done
 if [ "${#missing[@]}" -gt 0 ]; then
-    echo "Missing repository secret(s): ${missing[*]}." >&2
-    echo "Create them as described in docs/setup.md#secrets-for-the-agentic-workflows, then run this again." >&2
+    echo "Missing secret(s): ${missing[*]}." >&2
+    echo "Create them as repository secrets, or as organization secrets shared with $repo, as described in" >&2
+    echo "docs/setup.md#secrets-for-the-agentic-workflows, then run this again." >&2
     exit 1
 fi
 echo "  (Secret values can't be read here. If they still hold the PLACEHOLDER values,"
