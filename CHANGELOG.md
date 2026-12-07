@@ -42,6 +42,9 @@ and how to upgrade a repository created from the template.
   `sdd-status` markers from the ledger on every run
   (`tooling/ci/status_block.py`). The agent also refreshes the Summary
   instead of leaving it at an earlier stage.
+- Copilot's finished draft no longer waits silently: once its ledger passes
+  every gate, `SDD gates` mentions the requester and the maintainers to
+  select **Ready for review**, which a cloud agent session can't do.
 
 ## [1.0.0] - 2026-12-07
 

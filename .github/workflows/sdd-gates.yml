@@ -218,4 +218,4 @@ jobs:
           waiting=(--phase "${PHASE}" --round "${WAITING_ROUND}" --threads "${ESCALATED_IDS}")
           if [ "${AWAITING_HUMAN}" = "true" ]; then waiting+=(--awaiting-human); fi
           python3 tooling/ci/notify.py waiting --number "${PR}" --label sdd:needs-input "${waiting[@]}" "${who[@]}"
-          python3 tooling/ci/notify.py ready --number "${PR}" "${who[@]}"
+          python3 tooling/ci/notify.py ready --number "${PR}" --phase "${PHASE}" "${who[@]}"

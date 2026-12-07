@@ -12,13 +12,16 @@ Commands:
       LABEL is the waiting label (`sdd:needs-input`, `sdd:needs-info`,
       `assess:needs-info`). Removing LABEL starts over, and so does adding
       --round-label (the intake's ready label) again.
-  ready --number N [--requester LOGIN] [--issue N]
+  ready --number N [--requester LOGIN] [--issue N] [--phase LABEL]
       For a pull request that isn't a draft: request reviews from the
       maintainers other than its author who haven't been asked or reviewed
       since it became ready. For Copilot's pull requests (`copilot/*`
       branches), also mention the requester and the maintainers it couldn't
       request (GitHub can't request the author), once per ready round. Runs on
       every SDD gates run, so a cancelled run never loses the notification.
+      For Copilot's draft whose ledger passed every gate (LABEL `sdd:review`):
+      mention them once per draft round to select Ready for review, which a
+      cloud agent session can't do itself.
   conflict [--number N] [--branch NAME]
       For open pull requests from this repository that conflict with their
       base branch (the one numbered N, the one whose head is NAME, or else
@@ -220,6 +223,12 @@ def ready_body(people: list[str]) -> str:
                       "when you're satisfied.", "", marker("ready")])
 
 
+def done_body(people: list[str]) -> str:
+    return "\n".join([f"🔔 {mention_line(people)}: Copilot finished, and every gate in the ledger passed.",
+                      "Select **Ready for review** (one tap in GitHub Mobile) to start Copilot code review "
+                      "and the spec-conformance review.", "", marker("done")])
+
+
 def conflict_body(people: list[str], base: str, head_ref: str, head_sha: str) -> str:
     lines = [f"🔔 {mention_line(people)}: this pull request conflicts with `{base}`, so GitHub doesn't "
              "run its checks (CI and SDD gates) until the conflict is resolved."]
@@ -299,8 +308,26 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_done(repo: str, args: argparse.Namespace, pr: dict) -> int:
+    """Copilot's draft passed every gate: only a person can mark it ready."""
+    events = gh_list(f"repos/{repo}/issues/{args.number}/events?per_page=100")
+    since = latest(events, lambda e: e.get("event") == "converted_to_draft") or pr.get("created_at") or ""
+    if earlier(gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100"), "done", since):
+        print("Already asked to mark this draft ready.")
+        return 0
+    args.requester = args.requester or (pr.get("user") or {}).get("login", "")
+    people = unique_people([requester_of(repo, args), *load_maintainers()])
+    if people:
+        post(repo, args.number, done_body(people))
+        print(f"Asked {', '.join(people)} to mark the draft ready.")
+    return 0
+
+
 def cmd_ready(repo: str, args: argparse.Namespace) -> int:
     pr = gh_json(f"repos/{repo}/pulls/{args.number}")
+    copilot = ((pr.get("head") or {}).get("ref") or "").startswith("copilot/")
+    if pr.get("state") == "open" and pr.get("draft") and copilot and args.phase == "sdd:review":
+        return cmd_done(repo, args, pr)
     if pr.get("draft") or pr.get("state") != "open":
         print("The pull request isn't open and ready.")
         return 0
@@ -402,6 +429,7 @@ def main(argv: list[str] | None = None) -> int:
     ready.add_argument("--number", required=True)
     ready.add_argument("--requester", default="")
     ready.add_argument("--issue", default="")
+    ready.add_argument("--phase", default="", help="the ledger's phase label (sdd:review once every gate passed)")
     conflict = sub.add_parser("conflict")
     conflict.add_argument("--number", default="", help="check only this pull request")
     conflict.add_argument("--branch", default="", help="check only the pull request this branch heads")

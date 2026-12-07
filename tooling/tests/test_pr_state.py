@@ -105,6 +105,41 @@ class ConflictNoticeTest(unittest.TestCase):
         self.assertEqual(notify.closing_issue("Refs #3"), "")
 
 
+class DraftDoneTest(unittest.TestCase):
+    def run_ready(self, phase="sdd:review", ref="copilot/x", events=(), comments=()):
+        pr = {"draft": True, "state": "open", "user": {"login": "alice"}, "head": {"ref": ref},
+              "created_at": "2026-12-07T08:00:00Z"}
+        posted = []
+
+        def gh(*args, **kwargs):
+            if args[:3] == ("api", "--method", "POST"):
+                posted.append(kwargs.get("input_text", ""))
+                return "{}"
+            return json.dumps(pr if args[1] == "repos/o/r/pulls/7" else {"user": {"login": "carol"}})
+
+        lists = {"/events": events, "/comments": comments}
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice bob"}), \
+                patch.object(notify, "gh", side_effect=gh), \
+                patch.object(notify, "gh_list", side_effect=lambda path: list(next(
+                    v for k, v in lists.items() if k in path))), redirect_stdout(StringIO()):
+            notify.main(["ready", "--number", "7", "--issue", "3", "--phase", phase])
+        return posted
+
+    def test_asks_once_per_draft_round_to_mark_copilots_finished_draft_ready(self):
+        posted = self.run_ready()
+        self.assertEqual(len(posted), 1)
+        self.assertTrue(posted[0].startswith("🔔 @carol @alice @bob: Copilot finished"))
+        self.assertIn("**Ready for review**", posted[0])
+        asked = {"user": BOT, "created_at": "2026-12-07T09:00:00Z", "body": posted[0]}
+        self.assertEqual(self.run_ready(comments=[asked]), [])
+        back_to_draft = {"event": "converted_to_draft", "created_at": "2026-12-07T10:00:00Z"}
+        self.assertEqual(len(self.run_ready(events=[back_to_draft], comments=[asked])), 1)
+
+    def test_only_copilots_drafts_that_passed_every_gate(self):
+        self.assertEqual(self.run_ready(phase="sdd:implement"), [])
+        self.assertEqual(self.run_ready(ref="feature"), [])
+
+
 class StatusBlockTest(unittest.TestCase):
     QUESTIONS = "---\nfeature: 003-x\ngate: analyze\nround: 2\nstatus: open\n---\n\n# Open questions\n\n## Q1: Keep the review trigger?\n"
 
