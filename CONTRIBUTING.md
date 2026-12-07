@@ -63,7 +63,7 @@ python3 tooling/ci/check_action_pins.py
 gh aw compile --validate --no-check-update   # gh-aw version: GH_AW_VERSION in .github/workflows/ci.yml
 ```
 
-While you work on one area, run just its test module, for example the gate
+While you work on one area, run only its test module, for example the gate
 and triage sweep tests:
 
 ```bash
