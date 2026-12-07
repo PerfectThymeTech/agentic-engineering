@@ -1,34 +1,46 @@
 ---
 feature: 037-triage-from-pr-activity
 gate: analyze
-round: 2
-status: answered
+round: 3
+status: open
 ---
 
-# Open questions: analyze round 2
+# Open questions: analyze round 3
 
 The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot`, for
-  example: `@copilot Q1: B, Q2: yes, Q3: 15 minutes`.
+  example: `@copilot Q1: A, Q2: A`.
 - **In a live agent session**, answer in chat when the agent asks.
 
 `yes` or `recommended` accepts the recommended option. You can also answer in
-your own words in five words or fewer for short-answer questions. Write
-`defer Qn: <reason>` to defer a low-impact clarify question, or
-`accept Qn: <reason>` to accept a LOW or MEDIUM analyze finding as a known risk.
+your own words in five words or fewer for short-answer questions.
 
-## Q1: A person's review is no longer a direct trigger
+## Q1: Prevent duplicate dispatches across queued sweeps
 
-**Question:** The issue's acceptance criteria list "a person's comment or review" as activity that starts the check, but dropping the review triggers (analyze round 1, Q2) leaves a review with no inline or conversation comment and no later check without a trigger; is it acceptable that only comments, pushes, `ready_for_review`, and check or workflow completions start the check, with the schedule as fallback? (FR-001, spec acceptance scenario 1, MEDIUM)
+**Question:** How should the design guarantee that a queued per-pull-request sweep can see an earlier accepted triage dispatch before it decides to dispatch again? (A1, HIGH)
 
-Why it matters: The acceptance wording and the implemented triggers should agree, so a reviewer isn't surprised by a gap.
+Why it matters: The plan relies on shared concurrency and a fresh run-list read, but the current design does not ensure the earlier dispatch is visible before the running job releases the concurrency slot.
 
-**Recommended:** Option A: Accept the gap and word the spec and docs as "a person's comment" (a review's own comments are covered by the check that follows), since the review triggers would run from the branch's workflow file.
+**Recommended:** Option A: Specify and implement a coordination step that guarantees the earlier dispatch is observed before releasing the per-pull-request slot, and add a test for delayed run visibility.
 
 | Option | Description |
 | --- | --- |
-| A | Accept; update the spec and docs wording to match the triggers |
-| B | Restore `pull_request_review` as a trigger and accept running the branch's workflow file |
-| Short | Provide a different short answer (<=5 words) |
+| A | Add guaranteed coordination and a delayed-visibility test; update the affected artifacts |
+| B | Revise FR-002/FR-003 to state that dispatch deduplication is best-effort |
+| Short | Provide a different resolution (<=5 words) |
+
+## Q2: Mark the overlap-routing task complete
+
+**Question:** Should T011 be marked complete because its PR-number resolution, shared per-PR concurrency, and overlapping-input test are present in the branch? (A2, MEDIUM)
+
+Why it matters: The task is currently unchecked even though the described work is already in the branch, which conflicts with the ledger's converged state.
+
+**Recommended:** Option A: Mark T011 `[x]` and retain the converged state.
+
+| Option | Description |
+| --- | --- |
+| A | Mark T011 complete |
+| B | Keep T011 pending and correct the convergence state |
+| Short | Provide a different resolution (<=5 words) |
