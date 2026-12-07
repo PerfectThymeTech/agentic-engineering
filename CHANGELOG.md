@@ -25,6 +25,15 @@ and how to upgrade a repository created from the template.
   directories (setup docs), `setup-repo.sh` warns about any that remain, and
   template upgrades never copy them.
 
+### Fixed
+
+- Review triage applies fixes in features that change the harness: in a
+  feature PR, it may edit a shared file (`tooling/`, `.github/`, `.specify/`,
+  the constitution) when the feature's approved `plan.md` or `tasks.md` names
+  it. Before, it escalated every such finding (all 7 on #40). Fixes to
+  `.github/workflows/` files, which triage's token can't push, are escalated
+  with the patch and how to ask Copilot to commit it.
+
 ## [1.0.0] - 2026-12-07
 
 The first release of the agentic engineering baseline: GitHub issues become
