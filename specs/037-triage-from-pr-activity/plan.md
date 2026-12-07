@@ -74,7 +74,8 @@ matches. With neither variable, every open pull request is checked
 
 - `plan()` already skips when the lock label or `sdd:re-triage` is set, a
   round started after the latest Copilot review, or triage was dispatched
-  since that review (failed dispatches retried at most 3 times).
+  since that review and the dispatch is visible (failed dispatches retried at
+  most 3 times). The workflow-run lookup may not yet show an accepted dispatch.
 - Sweep dispatches and triage replies (made with `GITHUB_TOKEN`) start no
   workflows. Triage's pushes and checks can start `CI` and `SDD gates`, which
   start a sweep; that sweep skips through the lock label or the dispatched
@@ -82,7 +83,7 @@ matches. With neither variable, every open pull request is checked
   and its comment (`ask`) is posted at most once per review.
 - The three-round cap stays inside triage.
 
-### Concurrency and bursts (FR-002, FR-003)
+### Concurrency and bursts (FR-002, FR-003; analyze Q1 = B)
 
 Every trigger is first resolved to pull request numbers by a `resolve` job
 (`triage_sweep.py --resolve`: a number as is, a head SHA to the open
@@ -91,9 +92,12 @@ runs once per number (matrix) under the shared group
 `sdd-triage-sweep-pr-<number>` with `cancel-in-progress: false`, so every
 trigger for one pull request, including the schedule, queues behind the same
 key: one running and at most one pending job. When a queued job starts, the
-script re-reads the pull request, timeline, threads, and triage runs, so the
-earlier dispatch is visible and the job skips. Workflow runs are read only
-after an untriaged Copilot thread is found. A test covers overlapping inputs.
+script re-reads the pull request, timeline, threads, and triage runs. This
+fresh read suppresses a duplicate when the earlier dispatch is visible, but
+GitHub may delay workflow-run visibility; shared concurrency therefore makes
+deduplication best-effort rather than guaranteeing that the queued job sees an
+accepted dispatch before it decides. Workflow runs are read only after an
+untriaged Copilot thread is found. A test covers overlapping inputs.
 
 ### Forks and strangers (FR-005, FR-008)
 

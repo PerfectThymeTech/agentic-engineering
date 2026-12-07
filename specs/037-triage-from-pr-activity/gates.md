@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 4
+analyze: passed
+analyze_passes: 5
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -57,3 +57,5 @@ on the human's behalf.
 - 2026-12-07 — converge pass 2: Converged; live trigger verification (T000, SC-001, SC-004) remains a post-merge rollout check
 - 2026-12-07 — review round 3: 5 applied, 5 rejected, 3 escalated
 - 2026-12-07 — analyze pass 4: 2 finding(s) posted as questions
+- 2026-12-07 — analyze round 3: 2 answered; best-effort dedupe clarified, T011 already complete
+- 2026-12-07 — analyze passed after 5 pass(es); waiting for renewed approval

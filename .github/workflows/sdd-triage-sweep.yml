@@ -11,11 +11,12 @@
 # sweep also starts on pull request activity that GitHub does run workflows
 # for, and then checks only the pull request the event concerns. All of these
 # triggers run this file from the default branch (review events are left out
-# because they use the pull request branch's copy). Repeated events are
-# harmless: every trigger is resolved to pull request numbers, one job per
-# number runs under a shared per-pull-request concurrency key and re-reads the
-# pull request, so overlapping triggers never dispatch twice. The script skips a pull request that has no untriaged Copilot
-# thread, whose triage round started, or that it already dispatched.
+# because they use the pull request branch's copy). Every trigger is resolved
+# to pull request numbers, then one job per number runs under a shared
+# per-pull-request concurrency key and re-reads the pull request and dispatch
+# state. This best-effort dedupe can miss a recent dispatch if run visibility
+# is delayed. The script skips a pull request that has no untriaged Copilot
+# thread, whose triage round started, or whose dispatch is visible.
 name: SDD triage sweep
 
 on:

@@ -27,20 +27,24 @@ review triage is dispatched once within 5 minutes.
 **Acceptance Scenarios**:
 
 1. **Given** an open same-repository pull request with an untriaged Copilot
-   review thread, **When** activity occurs that GitHub runs workflows for (a
-   push to its branch, a person's comment, `ready_for_review`, or a
-   check or workflow completing on its head commit), **Then** the sweep checks
-   that pull request and dispatches review triage within 5 minutes.
+   review thread, **When** a push to its branch, a person's comment,
+   `ready_for_review`, reopening, or a check or workflow completing on its head
+   commit occurs, **Then** the sweep checks that pull request and dispatches
+   review triage within 5 minutes.
 2. **Given** triage was already started or dispatched after the latest Copilot
-   review, **When** more activity arrives, **Then** no second triage run is
-   dispatched.
+   review, **When** more activity arrives, **Then** the sweep re-reads dedupe
+   state and avoids a second dispatch when the earlier dispatch is visible.
+   Duplicate suppression is best-effort because GitHub may delay workflow-run
+   visibility.
 
 ---
 
 ### User Story 2 - No loops, no cost on unrelated activity (Priority: P1)
 
-A maintainer never sees duplicate or endless triage runs, and activity on pull
-requests that need no triage costs only a short deterministic check.
+A maintainer avoids duplicate or endless triage runs in ordinary overlapping
+activity, and activity on pull requests that need no triage costs only a short
+deterministic check. Dispatch deduplication remains best-effort if GitHub delays
+workflow-run visibility.
 
 **Why this priority**: Event-driven starts can feed themselves; safety is a
 constitutional concern.
@@ -89,7 +93,9 @@ every open pull request.
 
 - GitHub holds the runs that Copilot's own review events start
   (`action_required`, no jobs); the feature must work without them.
-- A burst of events for one pull request produces at most one dispatch.
+- A burst of events for one pull request queues behind shared concurrency and
+  re-reads dedupe state, but delayed workflow-run visibility can still produce
+  duplicate dispatches.
 - Events from the sweep's own actions (dispatch, comment) and from triage
   (replies, pushes, labels, checks) arrive while a sweep is running.
 - A pull request is a draft, closed, or carries `sdd:review-triage` or
@@ -103,6 +109,11 @@ every open pull request.
 ### Session 2026-12-07 (analyze round 2)
 
 - Q: A person's review alone is no longer a direct trigger? → A: accepted; wording says "a person's comment" (a review's own comments and later checks are covered; the schedule is the fallback) (@marvinbuss).
+
+### Session 2026-12-07 (analyze round 3)
+
+- Q1: How should the design guarantee that a queued per-pull-request sweep can see an earlier accepted triage dispatch before it decides to dispatch again? → B: Revise FR-002/FR-003 to state that dispatch deduplication is best-effort (@marvinbuss).
+- Q2: Should T011 be marked complete because its PR-number resolution, shared per-PR concurrency, and overlapping-input test are present in the branch? → A: Mark T011 complete (@marvinbuss).
 
 ### Session 2026-12-07 (analyze round 1)
 
@@ -128,16 +139,19 @@ every open pull request.
   Code Review`. Label events MUST NOT be triggers.
 - **FR-002**: An event-triggered sweep MUST check only the pull request(s) the
   event concerns, and MUST dispatch review triage for such a pull request that
-  has an untriaged Copilot thread, within 5 minutes of the event. Every trigger MUST
-  be resolved to pull request numbers first and dispatched from one job per
+  has an untriaged Copilot thread, within 5 minutes of the event. Every trigger
+  MUST be resolved to pull request numbers first and dispatched from one job per
   pull request, under a concurrency key shared by all triggers, which re-reads
   the dedupe state (timeline, threads, triage runs) when it starts. Events for
   the same pull request MUST queue at most one pending job behind a running
-  one, and a running job MUST NOT be cancelled.
+  one, and a running job MUST NOT be cancelled. Dispatch deduplication is
+  best-effort: an accepted dispatch may not yet be visible in the workflow-run
+  lookup when a queued job checks.
 - **FR-003**: The sweep MUST reuse the existing decision logic (draft, fork,
   busy labels, round started, already dispatched, failed-dispatch cap) and add
-  no new persistent state, so a second dispatch never follows the first for the
-  same Copilot review.
+  no new persistent state, making a best-effort attempt to suppress a second
+  dispatch for the same Copilot review without guaranteeing that suppression
+  when the workflow-run lookup is delayed.
 - **FR-004**: Events produced by the sweep and by triage MUST NOT cause an
   endless chain; the lock label, three-round cap, and failed-dispatch cap MUST
   still apply.
@@ -170,8 +184,10 @@ they need live events on the default branch.
 
 - **SC-001**: Triage starts within 5 minutes of qualifying activity on a pull
   request with an untriaged Copilot thread.
-- **SC-002**: Zero duplicate dispatches for the same Copilot review across a
-  burst of events.
+- **SC-002**: The overlapping-input test confirms that a pull-request number, a
+  matching head commit, and the all-open schedule can resolve to the same pull
+  request, and that a visible earlier dispatch is skipped; delayed
+  workflow-run visibility may still permit duplicate dispatches.
 - **SC-003**: Zero agent runs for fork pull requests and for pull requests
   without untriaged Copilot threads.
 - **SC-004**: An event-triggered sweep without triage work finishes in under
@@ -182,5 +198,5 @@ they need live events on the default branch.
 - The repository keeps the existing kill switch (`AGENTIC_WORKFLOWS`).
 - The change is limited to the sweep workflow, its script, tests, and docs; the
   triage rubric and Copilot settings are unchanged.
-- Events are deduplicated through the existing sweep concurrency and dispatch
-  lookups.
+- Events use shared sweep concurrency and existing dispatch lookups for
+  best-effort deduplication.

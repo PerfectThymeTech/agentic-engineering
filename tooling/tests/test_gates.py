@@ -558,8 +558,8 @@ class TriageSweepTest(unittest.TestCase):
             self.assertEqual(triage_sweep.resolve_numbers("octo/repo", "14", ""), [14])
             self.assertEqual(triage_sweep.resolve_numbers("octo/repo", "", sha), [14])
             self.assertEqual(triage_sweep.resolve_numbers("octo/repo", "", ""), [14, 15])
-        # Overlapping inputs (a number, a head commit, the schedule) resolve to the same job for PR 14,
-        # and the second job re-reads the dispatch the first made, so it skips.
+        # Overlapping inputs resolve to the same PR job. A later execution skips
+        # when the earlier dispatch is visible; delayed visibility may still permit duplicates.
         self.assertEqual(self.plan()[0], "dispatch")
         run = {"display_title": "Running Triage PR #14", "created_at": "2099-01-01T00:00:00Z", "status": "queued",
                "conclusion": None}

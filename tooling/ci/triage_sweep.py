@@ -34,8 +34,8 @@ optional DRY_RUN=1, GITHUB_STEP_SUMMARY, GITHUB_OUTPUT.
 With `--resolve` it only prints `prs=[...]` (the pull request numbers the
 trigger concerns) to GITHUB_OUTPUT. The workflow then runs one job per number
 under a per-pull-request concurrency key; each job re-reads the pull request,
-its timeline, threads, and triage runs after the queue, so overlapping triggers
-never dispatch twice.
+its timeline, threads, and triage runs after the queue. This best-effort dedupe
+may miss an earlier dispatch if GitHub delays workflow-run visibility.
 """
 
 from __future__ import annotations
