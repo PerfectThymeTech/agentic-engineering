@@ -12,7 +12,8 @@ sdd_gates = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sdd_gates)
 GATES = ROOT / "tooling/speckit/extensions/agentic/scripts/python/gates.py"
 FEATURE = "specs/007-login"
-TASKS = "# Tasks\n\n- [ ] T001 Build the form\n- [ ] T002 Validate input\n"
+TASKS = ("# Tasks\n\n- T000 Record the event\n- [ ] T001 Build the form\n  Require MFA.\n"
+         "- [ ] T002 Validate input\n  No authentication required.\n\n## Docs\n\n- [ ] T003 Update the guide\n")
 
 
 class ApprovalDriftTest(unittest.TestCase):
@@ -52,12 +53,14 @@ class ApprovalDriftTest(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", message)
 
-    def test_unchanged_artifacts_ticked_and_appended_tasks_pass(self):
+    def test_unchanged_artifacts_ticked_and_added_tasks_pass(self):
         self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
-        self.write("tasks.md", TASKS.replace("- [ ] T001", "- [x] T001") + "- [ ] T003 Fix a converge gap\n")
+        tasks = TASKS.replace("- [ ] T001", "- [x] T001").replace("- T000", "- [x] T000")
+        tasks = tasks.replace("\n## Docs", "- [ ] T011 Fix a converge gap\n  Under T002's phase.\n\n## Docs")
+        self.write("tasks.md", tasks + "- [ ] T012 Another gap\n")
         self.write("spec.md", "# Spec\r\n\r\nFR-001 Log in.  \r\n")
         self.commit("implement and converge")
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "ticks, appended tasks, and CRLF don't count")
+        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "ticks, added tasks, and CRLF don't count")
 
     def test_changed_spec_plan_or_reworded_task_fails(self):
         self.write("plan.md", "# Plan\n\nUse a form and a captcha.\n")
@@ -68,6 +71,20 @@ class ApprovalDriftTest(unittest.TestCase):
         self.assertIn("analyze=in-progress approval=pending implement=pending converge=pending", problems[0])
         Path(FEATURE, "spec.md").unlink()
         self.assertIn("`spec.md`", sdd_gates.approval_drift(FEATURE)[0], "a deleted artifact counts")
+
+    def test_moved_task_details_and_blank_lines_in_examples_count(self):
+        swapped = TASKS.replace("Require MFA.", "@").replace("No authentication required.", "Require MFA.")
+        self.write("tasks.md", swapped.replace("@", "No authentication required."))
+        self.assertIn("`tasks.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
+        self.write("tasks.md", TASKS)
+        self.write("plan.md", "# Plan\n\nUse a form.\n\n```text\nalpha\n\nbeta\n```\n")
+        self.commit("plan example")
+        self.ledger("pending")
+        self.commit("reopen")
+        self.ledger("approved")
+        self.commit("approve the example")
+        self.write("plan.md", "# Plan\n\nUse a form.\n\n```text\nalpha\nbeta\n```\n")
+        self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
 
     def test_artifact_added_after_approval_counts(self):
         self.ledger("pending")

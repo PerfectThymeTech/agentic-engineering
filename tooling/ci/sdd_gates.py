@@ -13,7 +13,7 @@ Rules:
   * A feature whose ledger says ``approval: approved`` fails when spec.md or
     plan.md changed, or a task in tasks.md was removed or reworded, since the
     commit that recorded the approval (git history of gates.md). Such changes
-    reopen analyze and approval; ticking or appending tasks doesn't count.
+    reopen analyze and approval; ticking or adding tasks doesn't count.
   * Ready pull requests (exempt ones included) need every review thread
     resolved and no review triage in progress. The SDD review triage resolves
     the threads it applies or rejects; escalated threads wait for a human.
@@ -120,7 +120,8 @@ def run_gates(*args: str) -> tuple[int, str]:
 
 
 APPROVED_ARTIFACTS = ("spec.md", "plan.md", "tasks.md")
-CHECKBOX_RE = re.compile(r"^(\s*[-*] )\[[ xX]\]")
+CHECKBOX_RE = re.compile(r"^(\s*[-*] )\[[ xX]\] ")
+TASK_RE = re.compile(r"^\s*[-*] (T\d+)\b")
 
 
 def _git(*args: str) -> Optional[str]:
@@ -154,18 +155,39 @@ def approved_commit(feature_dir: str) -> str:
     return approved
 
 
-def _lines(text: str, checkboxes: bool = False) -> list[str]:
-    lines = [line.rstrip() for line in (text or "").replace("\r\n", "\n").split("\n")]
-    if checkboxes:
-        lines = [CHECKBOX_RE.sub(r"\1[ ]", line) for line in lines]
-    return [line for line in lines if line]
+def _lines(text: str) -> list[str]:
+    """Lines without line-ending, trailing-space, or leading and trailing blank-line
+    differences. Blank lines inside the text count (fenced examples)."""
+    return [line.rstrip() for line in (text or "").replace("\r\n", "\n").strip("\n").split("\n")]
+
+
+def _task_blocks(text: str) -> tuple[dict[str, list[str]], list[str]]:
+    """Each task's lines by task ID (its line and the indented lines under it, with
+    checkboxes removed), and the other non-blank lines."""
+    blocks: dict[str, list[str]] = {}
+    other: list[str] = []
+    current: Optional[list[str]] = None
+    for line in _lines(text):
+        line = CHECKBOX_RE.sub(r"\1", line)
+        task = TASK_RE.match(line)
+        if task:
+            current = blocks.setdefault(task.group(1), [])
+            current.append(line)
+        elif not line:
+            continue
+        elif current is not None and line[0].isspace():
+            current.append(line)
+        else:
+            current = None
+            other.append(line)
+    return blocks, other
 
 
 def approval_drift(feature_dir: str) -> list[str]:
     """The approved artifacts that changed since approval while the ledger still
     says `approved`. Requirement, plan, or task changes reopen analyze and
     approval (docs/process.md), so an agent can't skip re-approval. Ticking a
-    task and appending a task (converge does both) don't count."""
+    task and adding a task (converge does both) don't count."""
     ledger = Path(feature_dir) / "gates.md"
     if not ledger.exists() or _approval(ledger.read_text(encoding="utf-8")) != "approved":
         return []
@@ -183,8 +205,9 @@ def approval_drift(feature_dir: str) -> list[str]:
             changed.append(name)
             continue
         if name == "tasks.md":
-            remaining = _lines(now, checkboxes=True)
-            if any(line not in remaining for line in _lines(then, checkboxes=True)):
+            (then_tasks, then_other), (now_tasks, now_other) = _task_blocks(then), _task_blocks(now)
+            if (any(now_tasks.get(task) != block for task, block in then_tasks.items())
+                    or any(line not in now_other for line in then_other)):
                 changed.append(name)
         elif _lines(then) != _lines(now):
             changed.append(name)

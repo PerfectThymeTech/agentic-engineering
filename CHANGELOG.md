@@ -32,7 +32,7 @@ and how to upgrade a repository created from the template.
   added or deleted), or an existing task was removed or reworded, since the
   commit that recorded the approval. The fix reopens analyze, approval,
   implement, and converge.
-  Ticking and appending tasks don't count. Before, an agent could change
+  Ticking and adding tasks don't count. Before, an agent could change
   requirements after approval and leave the ledger approved (#39). Review
   triage records evidence outside those files after approval.
 - The spec-conformance review submits **Comment** reviews only, with its

@@ -147,11 +147,11 @@ code. Then it runs `/speckit-tasks`. If the plan or tasks change after you
 approved them, the ledger resets the analyze gate and the approval, so you
 always approve what actually gets built. `SDD gates` enforces this: while the
 ledger says `approved`, it fails when `spec.md` or `plan.md` changed (or was
-added or deleted), or a task was removed or reworded, since the commit that
-recorded your approval. It
+added or deleted), or a task was removed or reworded (including the indented
+lines under it), since the commit that recorded your approval. It
 compares against the history of `gates.md`; adding or removing quotes around
 `approved` does not change which commit recorded the approval. Ticking tasks
-off and appending tasks (which converge does) don't count. The agent then
+off and adding new tasks (which converge does) don't count. The agent then
 reopens analyze, approval, implement, and converge, asks you to approve
 again, and implements and converges the changed design.
 
