@@ -136,7 +136,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
              unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
              references: Optional[set[int]] = None) -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
-              "phase_labels": [], "needs_input": escalated > 0, "issue": "", "status_md": ""}
+              "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "issue": "",
+              "status_md": ""}
     behavioral = [p for p in paths if is_behavioral(p)]
     dirs = feature_dirs(paths)
     assessments = assessment_dirs(paths)
@@ -198,6 +199,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
                 phase = json.loads(phase_json)
                 result.update(phase=phase["phase"], label=phase["label"],
                               phase_labels=phase.get("phase_labels", []),
+                              awaiting_human=result["awaiting_human"] or phase["needs_input"],
                               needs_input=result["needs_input"] or phase["needs_input"])
             code, issue = run_gates("get", "--feature-dir", d, "issue")
             if code == 0 and issue.strip().isdigit():
@@ -246,6 +248,7 @@ def main() -> int:
             fh.write(f"phase={result['phase']}\nlabel={result['label']}\n")
             fh.write(f"phase_labels={' '.join(result['phase_labels'])}\n")
             fh.write(f"needs_input={'true' if result['needs_input'] else 'false'}\n")
+            fh.write(f"awaiting_human={'true' if result['awaiting_human'] else 'false'}\n")
             fh.write(f"issue={result['issue']}\n")
     return 0 if result["ok"] else 1
 

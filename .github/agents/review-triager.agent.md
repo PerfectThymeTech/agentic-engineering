@@ -1,6 +1,7 @@
 ---
 name: review-triager
 description: Triages pull request review comments in the SDD process. For each unresolved review thread it applies the fix, rejects the suggestion with evidence, or escalates it to a human, then records the decision. Never submits reviews. Use on pull requests that received a Copilot code review, a spec-conformance review, or a human review.
+model: gpt-6.2-sol
 ---
 
 # Review triager

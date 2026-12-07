@@ -45,6 +45,12 @@ GitHub Mobile.
 `NNN` is the issue number, zero-padded to three digits. Issue #42 becomes
 `specs/042-<slug>/`.
 
+Whenever a stage waits on a person (clarify or analyze questions, the
+approval, an escalated review thread, an intake's request for more
+information, or a pull request ready for review), a 🔔 comment @mentions the
+requester and the maintainers once per round, so you hear about it on any
+device ([Notifications](setup.md#notifications)).
+
 ## 0. Assess an idea first (optional)
 
 When it isn't yet clear that an idea is worth building, open an issue with

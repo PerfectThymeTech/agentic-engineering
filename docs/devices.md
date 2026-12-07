@@ -27,7 +27,7 @@ that state, and resumes exactly where the last session stopped. See the
 | Answer questions asynchronously (`@copilot Q1: B …`) | ✅ | ✅ | ✅ | ✅ | `gh pr comment` |
 | Answer questions live, one at a time | — | via CLI remote control | ✅ local session | ✅ agent mode | ✅ |
 | Review, request changes, merge | ✅ | ✅ | ✅ (via GitHub) | ✅ | `gh pr merge` |
-| Get notified when you're needed | ✅ | ✅ push notifications | ✅ | — | — |
+| Get notified when you're needed (a 🔔 comment @mentions you once per waiting round; see [Notifications](setup.md#notifications)) | ✅ | ✅ push notifications | ✅ | — | — |
 
 ## Two kinds of cloud sessions
 
@@ -56,7 +56,9 @@ request, and you answer with a comment whenever it suits you.
 
 ### Answer questions while away from your desk
 
-1. Open the pull request from the notification, or from your saved filter
+1. Open the pull request from the 🔔 mention notification (the agent's
+   questions, an approval, or an escalated review thread mentions you and the
+   maintainers once per round), or from your saved filter
    `is:open label:sdd:needs-input`.
 2. Read the **SDD status** block. It lists each question with the recommended
    option. The full context is in `specs/<feature>/questions.md`.

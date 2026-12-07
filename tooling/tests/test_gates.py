@@ -17,6 +17,7 @@ PINS_PATH = ROOT / "tooling/ci/check_action_pins.py"
 OUTCOME_PATH = ROOT / "tooling/ci/assess_outcome.py"
 AUTHOR_GATE_PATH = ROOT / "tooling/ci/author_gate.py"
 TRIAGE_SWEEP_PATH = ROOT / "tooling/ci/triage_sweep.py"
+NOTIFY_PATH = ROOT / "tooling/ci/notify.py"
 
 
 def load(name, path):
@@ -32,6 +33,7 @@ pins = load("check_action_pins", PINS_PATH)
 outcome = load("assess_outcome", OUTCOME_PATH)
 author_gate = load("author_gate", AUTHOR_GATE_PATH)
 triage_sweep = load("triage_sweep", TRIAGE_SWEEP_PATH)
+notify = load("notify", NOTIFY_PATH)
 
 PASSED = [
     "clarify=passed", "plan=done", "tasks=done", "analyze=passed",
@@ -499,6 +501,69 @@ class TriageSweepTest(unittest.TestCase):
         self.assertEqual(self.plan(pr=assigned, writers=())[0], "ask")
         asked = {"event": "commented", "created_at": "2026-12-05T22:23:00Z", "body": triage_sweep.ask_comment(1)}
         self.assertEqual(self.plan(pr=assigned, timeline=self.timeline(asked), writers=())[0], "skip")
+
+
+class NotifyTest(unittest.TestCase):
+    BOT = {"login": "github-actions[bot]"}
+
+    def comment(self, kind, at, user=None):
+        return {"user": user or self.BOT, "created_at": at, "body": f"🔔 @a\n\n{notify.marker(kind)}"}
+
+    def test_maintainers_from_the_variable_or_codeowners(self):
+        self.assertEqual(notify.maintainers("@alice, bob  org/team bob github-actions[bot]", ""), ["alice", "bob"])
+        codeowners = "# owners\n/.github/ @alice @org/team\n/tooling/ @Alice dev@example.com @carol # x\n"
+        self.assertEqual(notify.maintainers("", codeowners), ["alice", "carol"])
+        self.assertEqual(notify.unique_people(["Copilot", "", "dave", "Dave"]), ["dave"])
+
+    def test_one_notification_per_waiting_round(self):
+        kind, reset = "waiting:sdd:needs-input", notify.label_removed("sdd:needs-input")
+        cleared = {"event": "unlabeled", "label": {"name": "sdd:needs-input"}, "created_at": "2026-12-07T10:00:00Z"}
+        before, after = self.comment(kind, "2026-12-07T09:00:00Z"), self.comment(kind, "2026-12-07T11:00:00Z")
+        self.assertFalse(notify.notified_this_round([], [], kind, reset))
+        self.assertTrue(notify.notified_this_round([], [before], kind, reset))
+        self.assertFalse(notify.notified_this_round([cleared], [before], kind, reset))
+        self.assertTrue(notify.notified_this_round([cleared], [before, after], kind, reset))
+        forged = self.comment(kind, "2026-12-07T11:00:00Z", user={"login": "someone"})
+        self.assertFalse(notify.notified_this_round([cleared], [forged], kind, reset))
+        self.assertFalse(notify.notified_this_round([cleared], [self.comment("ready", "2026-12-07T11:00:00Z")], kind, reset))
+        # An intake round also starts when the ready label is added again.
+        intake = notify.label_removed("sdd:needs-info", "sdd:ready")
+        again = {"event": "labeled", "label": {"name": "sdd:ready"}, "created_at": "2026-12-07T12:00:00Z"}
+        self.assertFalse(notify.notified_this_round([again], [after], "waiting:sdd:needs-info", intake))
+
+    def test_reasons_say_how_to_answer(self):
+        self.assertEqual(notify.waiting_reasons("sdd:implement", False, 0, False), [])
+        approval = " ".join(notify.waiting_reasons("sdd:approval", True, 2, False))
+        self.assertIn("`@copilot approve`", approval)
+        self.assertIn("2 escalated review thread(s)", approval)
+        self.assertIn("assessment", notify.waiting_reasons("assess:approval", True, 0, False)[0])
+        body = notify.waiting_body(["alice", "bob"], ["x"], "sdd:needs-input")
+        self.assertTrue(body.startswith("🔔 @alice @bob:"))
+        self.assertIn(notify.marker("waiting:sdd:needs-input"), body)
+
+    def test_ready_requests_other_maintainers_and_mentions_for_copilot_work(self):
+        calls = []
+
+        def run(*args, n="7", author="alice", copilot=True, team="alice bob", events=(), comments=()):
+            calls.clear()
+            argv = ["ready", "--number", n, "--author", author, "--requester", "carol"] + (["--copilot"] if copilot else [])
+            with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": team}), \
+                    patch.object(notify, "gh", side_effect=lambda *a, **k: calls.append(a) or ""), \
+                    patch.object(notify, "gh_list", side_effect=lambda path: list(events if "/events" in path else comments)), \
+                    redirect_stdout(StringIO()):
+                notify.main(argv)
+            return calls
+
+        made = run()
+        self.assertIn(("pr", "edit", "7", "--repo", "o/r", "--add-reviewer", "bob"), made)
+        posted = [c for c in made if c[:3] == ("api", "--method", "POST")]
+        self.assertEqual(len(posted), 1)
+        # A sole maintainer who is also the author (Copilot works with their token) gets a mention.
+        made = run(team="alice")
+        self.assertFalse(any(c[:2] == ("pr", "edit") for c in made))
+        self.assertEqual(len([c for c in made if c[:3] == ("api", "--method", "POST")]), 1)
+        self.assertEqual(run(team="alice", copilot=False), [])
+        self.assertEqual(run(team="alice", comments=[self.comment("ready", "2026-12-07T11:00:00Z")]), [])
 
 
 if __name__ == "__main__":
