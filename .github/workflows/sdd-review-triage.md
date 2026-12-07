@@ -462,10 +462,11 @@ jobs:
   agent:
     needs: [lock]
   finish:
-    # Runs after every round, even a failed one: releases the lock, then
-    # reruns the checks that GITHUB_TOKEN pushes and label changes don't
-    # trigger, and restarts the spec-conformance review when triage asked
-    # for it.
+    # Runs after every round, even a failed one: releases the lock, approves
+    # the pull request runs that a triage push started where GitHub holds them
+    # (public repositories), then reruns the checks that GITHUB_TOKEN pushes
+    # and label changes don't trigger, and restarts the spec-conformance
+    # review when triage asked for it.
     needs: [lock, agent, safe_outputs]
     detection-gate: status-only
     if: always() && needs.lock.result == 'success'
@@ -483,6 +484,8 @@ jobs:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       EVENT_ACTOR: ${{ github.actor }}
       AW_CONTEXT: ${{ inputs.aw_context }}
+      # The commit this round pushed (empty when it pushed nothing).
+      PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
     steps:
       - name: Release the lock and rerun checks
         run: |
@@ -496,12 +499,46 @@ jobs:
           fi
           head_ref="$(jq -r .headRefName <<<"${info}")"
           head_sha="$(jq -r .headRefOid <<<"${info}")"
+          # In public repositories, the pull request runs that a triage push
+          # starts wait for approval (github-actions[bot] counts as an outside
+          # contributor), and the merge box counts only those runs. Approve
+          # them only when the head is the commit this round pushed.
+          approved_gates=""
+          approved_ci=""
+          if [ -n "${PUSHED_SHA}" ] && [ "${PUSHED_SHA}" = "${head_sha}" ]; then
+            # Poll the whole window: the held runs can appear at different times.
+            seen=" "
+            refused=""
+            for _ in $(seq 1 6); do
+              while read -r id name; do
+                [ -n "${id}" ] || continue
+                case "${seen}" in *" ${id} "*) continue ;; esac
+                seen="${seen}${id} "
+                if gh api --method POST "repos/${repo}/actions/runs/${id}/approve" >/dev/null 2>&1; then
+                  echo "Approved held run ${id} (${name})."
+                  case "${name}" in "SDD gates") approved_gates=1 ;; CI) approved_ci=1 ;; esac
+                else
+                  refused="${refused} ${id}"
+                fi
+              done < <(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&event=pull_request&status=action_required" \
+                --jq ".workflow_runs[] | select(.head_repository.full_name == \"${repo}\") | \"\(.id) \(.name)\"")
+              sleep 10
+            done
+            if [ -n "${refused}" ]; then
+              echo "::warning::GitHub refused to approve the held runs${refused} with GITHUB_TOKEN."
+              gh pr comment "${PR}" --repo "${repo}" --body "Review triage pushed \`${head_sha:0:7}\`. GitHub holds the checks that this push started until someone with write access approves them: select **Approve workflows to run** in the merge box."
+            fi
+          fi
           # SDD gates recomputes review threads, the lock, and sdd:needs-input.
-          gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
-            || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
+          # Skip it when its pull request run was just approved: both share a
+          # cancel-in-progress group, so a dispatch would cancel the merge box's run.
+          if [ -z "${approved_gates}" ]; then
+            gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
+              || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
+          fi
           # CI runs only when nothing has checked the head commit yet (a triage push).
           ci_runs="$(gh api "repos/${repo}/commits/${head_sha}/check-runs?check_name=Harness%20checks" --jq .total_count)"
-          if [ "${ci_runs}" = "0" ]; then
+          if [ -z "${approved_ci}" ] && [ "${ci_runs}" = "0" ]; then
             gh workflow run ci.yml --repo "${repo}" --ref "${head_ref}" \
               || echo "::warning::Couldn't dispatch CI on ${head_ref}. Rerun it from the pull request."
           fi

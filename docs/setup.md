@@ -137,7 +137,10 @@ Actions minute: about 2,900 a month at this cadence, more than the plan's
 2,000 free minutes, so switch the `cron` line to hourly (`23 * * * *`, about
 720 minutes a month) in private copies of this template. GitHub can take hours to start a new schedule,
 especially in a new private repository (in this repository, no scheduled run
-had started 2 hours after the merge). Until it does, and whenever you don't
+had started 2 hours after the merge). GitHub also runs schedules on a
+best-effort basis: after the move to the public organization the hourly
+sweep started about every 8 hours, and the 15-minute schedule hadn't started
+at all 2 hours after it was merged (2026-12-07). Until it does, and whenever you don't
 want to wait, run **SDD triage sweep** from the **Actions** tab (optionally
 for one pull request), or add `sdd:re-triage` to the pull request.
 
