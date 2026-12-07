@@ -571,6 +571,8 @@ class NotifyTest(unittest.TestCase):
         body = notify.waiting_body(["alice", "bob"], ["x"], "sdd:needs-input", "sdd:approval| |x", ["T1"])
         self.assertTrue(body.startswith("🔔 @alice @bob:"))
         self.assertIn("<!-- sdd-notify:waiting:sdd:needs-input round=sdd:approval||x threads=T1 -->", body)
+        many = [f"user{i}" for i in range(15)]
+        self.assertTrue(all(f"@{p} " in notify.ready_body(many) or f"@{p}:" in notify.ready_body(many) for p in many))
 
     def test_requester_falls_back_when_the_issue_is_unreadable(self):
         def gh(*args, **kwargs):

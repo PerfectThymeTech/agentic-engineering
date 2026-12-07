@@ -40,7 +40,6 @@ from typing import Callable
 CODEOWNERS = Path(".github/CODEOWNERS")
 NOTIFIER = "github-actions[bot]"
 NOT_PEOPLE = {"copilot", "copilot-swe-agent", "github-actions", "ghost"}
-MAX_MENTIONS = 10
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 MARKER_RE = re.compile(r"<!-- sdd-notify:(?P<kind>\S+)(?P<attrs>(?: [a-z]+=\S*)*) -->")
 SAFE_VALUE_RE = re.compile(r"[^A-Za-z0-9:._|,=-]")
@@ -189,7 +188,7 @@ def docs_base(repo: str) -> str:
 
 
 def mention_line(people: list[str]) -> str:
-    return " ".join(f"@{p}" for p in people[:MAX_MENTIONS])
+    return " ".join(f"@{p}" for p in people)
 
 
 def waiting_body(people: list[str], reasons: list[str], label: str, round_key: str = "",
