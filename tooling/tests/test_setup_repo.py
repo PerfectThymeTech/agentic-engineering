@@ -107,7 +107,7 @@ class SetupRepoTest(unittest.TestCase):
     def test_manual_summary_includes_public_repository_code_review_limits(self):
         output, _ = self.run_setup()
         manual = output.split("== Manual steps (not performed by this script)\n", 1)[1]
-        self.assertIn("For public repositories: Settings > Moderation options > Code review limits", manual)
+        self.assertIn("Optional, for public repositories: Settings > Moderation options > Code review limits", manual)
         self.assertIn("Limit to users explicitly granted read or higher access", manual)
 
     def test_flags_only_the_template_history_in_a_repository_created_from_it(self):
