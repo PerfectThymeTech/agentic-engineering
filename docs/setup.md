@@ -320,6 +320,11 @@ or comment. These guards keep strangers' text from steering an agent:
   the triage and the spec review (verified on 2026-12-07: the spec review
   couldn't read Copilot's review). Add more logins with the repository or
   organization variable `GH_AW_GITHUB_TRUSTED_USERS`.
+  - **Repository scope.** `allowed-repos: ${{ github.repository }}` keeps the
+    agents' GitHub reads in private copies to their own repository. In public
+    repositories, or when the visibility can't be determined, gh-aw's gateway
+    replaces it with *public repositories only*, so private data is never
+    readable.
   - **Diffs come from the checkout.** Since gh-aw's MCP gateway v0.5.1, pull
     request diffs and file contents at a pull request's head have baseline
     `none` integrity, and trusted authors don't promote them. So before the
