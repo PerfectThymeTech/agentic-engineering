@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -705,6 +706,24 @@ class TriageSweepTest(unittest.TestCase):
             with patch.object(triage_sweep.os, "environ", env), redirect_stdout(StringIO()), \
                     patch.object(sys, "argv", ["triage_sweep.py", "--wait-review"]):
                 self.assertEqual(triage_sweep.main(), 1)
+
+
+class AgentModelTest(unittest.TestCase):
+    """The cloud agent's model and effort: each intake assigns its custom agent with the profile's model."""
+
+    def test_intakes_assign_the_profile_model_at_high_effort(self):
+        for agent, intake in (("sdd-developer", "sdd-intake"), ("idea-assessor", "assess-intake")):
+            with self.subTest(agent=agent):
+                profile = (ROOT / f".github/agents/{agent}.agent.md").read_text(encoding="utf-8")
+                model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
+                source = (ROOT / f".github/workflows/{intake}.md").read_text(encoding="utf-8")
+                block = source.split("  assign-to-agent:\n", 1)[1].split("\n---\n", 1)[0]
+                fields = dict(re.findall(r"^    ([\w-]+):\s*(\S.*)$", block, re.M))
+                self.assertEqual((fields["custom-agent"], fields["model"], fields["reasoning-effort"]),
+                                 (agent, model, "high"))
+                lock = (ROOT / f".github/workflows/{intake}.lock.yml").read_text(encoding="utf-8")
+                self.assertIn(f'\\"model\\":\\"{model}\\"', lock)
+                self.assertIn('\\"reasoning-effort\\":\\"high\\"', lock)
 
 
 class NotifyTest(unittest.TestCase):

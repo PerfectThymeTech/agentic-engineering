@@ -142,8 +142,9 @@ safe-outputs:
     allowed: [copilot]
     custom-agent: sdd-developer
     # Same model as the custom agent's profile, at high reasoning effort
-    # (docs/setup.md#models-per-agent). gh-aw passes the effort as
-    # agent_assignment.reasoning_effort.
+    # (docs/setup.md#cloud-agent-model-and-effort). gh-aw passes the effort as
+    # agent_assignment.reasoning_effort, which GitHub ignores for now (the
+    # session runs at medium); kept so it applies once GitHub honors it.
     model: claude-opus-5.5
     reasoning-effort: high
     custom-instructions: "Run /speckit-agentic-start #${{ github.event.issue.number }}. Follow the human-gated SDD process in docs/process.md: post clarify and analyze questions on the pull request and stop whenever a human must answer."
