@@ -30,9 +30,9 @@ events harmless.
 
 When a Copilot review is requested, `--wait-review` polls the pull request's
 timeline until Copilot submits a review at or after its latest request, for up
-to WAIT_SECONDS (10 minutes), and prints `landed=true` or `landed=false` to
-GITHUB_OUTPUT. The workflow then sweeps that pull request as usual. It decides
-and writes nothing else.
+to WAIT_SECONDS (10 minutes, including timeline reads), and prints `landed=true`
+or `landed=false` to GITHUB_OUTPUT. The workflow then sweeps that pull request
+as usual. It decides and writes nothing else.
 
 Environment: GITHUB_REPOSITORY, GH_TOKEN, optional PR (check one pull request),
 optional HEAD_SHA (check the open pull requests with this head commit),
@@ -135,16 +135,22 @@ def review_landed(timeline: list[dict]) -> bool:
     return bool(requested) and latest_copilot_review(timeline) >= requested
 
 
-def wait_for_review(load_timeline: Callable[[], list[dict]], sleep: Callable[[float], None],
+def wait_for_review(load_timeline: Callable[[float], list[dict]], sleep: Callable[[float], None],
                     timeout: int = WAIT_SECONDS, interval: int = POLL_SECONDS) -> bool:
     """Polls until the requested Copilot review lands (True) or `timeout` seconds pass (False)."""
-    waited = 0
-    while not review_landed(load_timeline()):
-        if waited >= timeout:
+    deadline = time.monotonic() + timeout
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            landed = review_landed(load_timeline(remaining))
+        except subprocess.TimeoutExpired:
             return False
-        sleep(interval)
-        waited += interval
-    return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        if landed:
+            return True
+        sleep(min(interval, remaining))
+    return False
 
 
 def is_triage_reply(comment: dict) -> bool:
@@ -258,12 +264,13 @@ def ask_comment(pending: int) -> str:
     )
 
 
-def gh_text(args: list[str]) -> str:
-    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, encoding="utf-8").stdout
+def gh_text(args: list[str], *, timeout: float | None = None) -> str:
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, encoding="utf-8",
+                          timeout=timeout).stdout
 
 
-def gh_pages(path: str) -> list:
-    return json.loads(gh_text(["api", "--paginate", "--slurp", path]) or "[]")
+def gh_pages(path: str, *, timeout: float | None = None) -> list:
+    return json.loads(gh_text(["api", "--paginate", "--slurp", path], timeout=timeout) or "[]")
 
 
 def select_prs(repo: str, only: str, head_sha: str) -> list[dict]:
@@ -285,8 +292,9 @@ def resolve_numbers(repo: str, only: str, head_sha: str) -> list[int]:
             if ((pr.get("head") or {}).get("repo") or {}).get("full_name", repo) == repo]
 
 
-def fetch_timeline(repo: str, number: int) -> list[dict]:
-    return [event for page in gh_pages(f"repos/{repo}/issues/{number}/timeline?per_page=100") for event in page]
+def fetch_timeline(repo: str, number: int, *, timeout: float | None = None) -> list[dict]:
+    pages = gh_pages(f"repos/{repo}/issues/{number}/timeline?per_page=100", timeout=timeout)
+    return [event for page in pages for event in page]
 
 
 def fetch_threads(repo: str, number: int) -> list[dict]:
@@ -365,7 +373,8 @@ def main() -> int:
             print("::error::--wait-review needs PR.")
             return 1
         timeout = int(os.environ.get("WAIT_SECONDS") or WAIT_SECONDS)
-        landed = wait_for_review(lambda: fetch_timeline(repo, int(only)), time.sleep, timeout)
+        landed = wait_for_review(lambda remaining: fetch_timeline(repo, int(only), timeout=remaining),
+                                 time.sleep, timeout)
         print(f"PR #{only}: " + ("Copilot's review landed." if landed else
                                  f"Copilot's review didn't land within {timeout} seconds; the next activity "
                                  "or the schedule starts triage."))
