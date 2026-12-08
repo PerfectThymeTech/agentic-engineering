@@ -197,9 +197,11 @@ secret:
   merge commit (its branch merged into `main`). Fork and draft pull requests
   are skipped; Dependabot's runs get the permissions each job declares.
 - The other activity triggers are a person's comment on a pull request, and a
-  check or a `CI` or `SDD gates` run completing on its head commit. These run
-  the workflow from the default branch, and the completions cover pushes,
-  `ready_for_review`, and reopening. `pull_request_target` is not used:
+  check or a `CI`, `SDD gates`, or `SDD review triage` run completing on its
+  head commit. These run the workflow from the default branch, and the
+  completions cover pushes, `ready_for_review`, reopening, and `triage:`
+  replies (a reply's review event runs `SDD gates` and `SDD review triage`).
+  Runs that the sweep dispatches with the `GITHUB_TOKEN` start no sweep. `pull_request_target` is not used:
   GitHub's [default policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)
   blocks it on public repositories (since 2026-12-02), and its runs end as
   *startup_failure*. `Running Copilot Code Review` completions aren't used
@@ -222,6 +224,16 @@ secret:
   dispatched triage since then (the triage's run name carries the pull request
   number). A dispatch that failed before its round started is retried, up to
   3 times per review.
+- It also dispatches triage, acting for the person, when a person with write
+  access (not in `GH_AW_GITHUB_BLOCKED_USERS`) replied `triage: ...` in an
+  unresolved thread and no triage reply followed: the same rule as the
+  triage's pre-check, including the round that wrote the thread's last triage
+  reply and answered `triage: explain` questions. The reply's own run usually
+  handles it, but it uses the triage workflow from the pull request's merge
+  commit, and on a pull request behind `main` an older copy can skip it
+  (seen on #63). The sweep waits while a triage run for the pull request is
+  still going (that run's completion starts a sweep), and skips after a
+  round started or a dispatch is visible since the reply.
 - It dispatches triage with `aw_context` naming the first person with write
   access among: whoever requested the Copilot review, the author, an assignee,
   and the people whose review was requested. If there's nobody, it comments

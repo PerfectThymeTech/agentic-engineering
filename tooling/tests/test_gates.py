@@ -465,10 +465,26 @@ class TriageSweepTest(unittest.TestCase):
         comments = [{"body": "Off by one.", "author": {"login": author, "__typename": "Bot"}}, *replies]
         return {"isResolved": resolved, "comments": comments}
 
-    def plan(self, pr=None, timeline=None, threads=None, runs=(), writers=("requester", "maintainer")):
+    def plan(self, pr=None, timeline=None, threads=None, runs=(), writers=("requester", "maintainer"), recent=()):
         threads = [self.thread()] if threads is None else threads
         return triage_sweep.plan(pr or self.pr(), self.timeline() if timeline is None else timeline,
-                                 lambda: threads, lambda: list(runs), lambda login: login in writers)
+                                 lambda: threads, lambda: list(runs), lambda login: login in writers,
+                                 lambda since: list(recent))
+
+    FOOTER = ("<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, "
+              "workflow_id: sdd-review-triage, run: https://example.test/run -->")
+    # A round took the lock at 21:45 and escalated the Copilot thread at 21:50.
+    LOCK = {"event": "labeled", "created_at": "2026-12-05T21:45:00Z", "label": {"name": "sdd:review-triage"}}
+
+    @staticmethod
+    def reply(at, body, login="maintainer", kind="User", rid=0):
+        return {"databaseId": rid, "createdAt": at, "body": body, "author": {"login": login, "__typename": kind}}
+
+    def triaged(self, at, body="Escalated."):
+        return self.reply(at, f"{body}\n\n{self.FOOTER}", "github-actions", "Bot")
+
+    def escalated(self, *replies, resolved=False):
+        return self.thread("copilot-pull-request-reviewer", resolved, self.triaged("2026-12-05T21:50:00Z"), *replies)
 
     def test_dispatches_for_the_copilot_review_requester(self):
         action, _, actor = self.plan()
@@ -531,6 +547,88 @@ class TriageSweepTest(unittest.TestCase):
         self.assertEqual(self.plan(pr=assigned, writers=())[0], "ask")
         asked = {"event": "commented", "created_at": "2026-12-05T22:23:00Z", "body": triage_sweep.ask_comment(1)}
         self.assertEqual(self.plan(pr=assigned, timeline=self.timeline(asked), writers=())[0], "skip")
+
+    def test_dispatches_for_a_triage_reply_that_no_triage_reply_followed(self):
+        timeline = self.timeline(self.LOCK)
+        decision = self.reply("2026-12-05T22:00:00Z", "triage: apply")
+        self.assertEqual(self.plan(timeline=timeline, threads=[self.escalated()])[0], "skip")
+        action, reason, actor = self.plan(timeline=timeline, threads=[self.escalated(decision)])
+        self.assertEqual((action, actor), ("dispatch", "maintainer"))
+        self.assertIn("`triage:` reply", reason)
+        # Also without a Copilot review, and for a question.
+        self.assertEqual(self.plan(timeline=[self.LOCK], threads=[self.thread("a-person", False, self.triaged(
+            "2026-12-05T21:50:00Z"), self.reply("2026-12-05T22:00:00Z", "  Triage: explain the cost"))])[0], "dispatch")
+        # A reply posted after the round took the lock may not have been read: it still counts.
+        self.assertEqual(self.plan(timeline=timeline, threads=[self.thread(
+            "copilot-pull-request-reviewer", False, self.reply("2026-12-05T21:47:00Z", "triage: reject No."),
+            self.triaged("2026-12-05T21:50:00Z"))])[0], "dispatch")
+        handled = self.escalated(decision, self.triaged("2026-12-05T22:10:00Z", "Applied."))
+        not_counted = [self.escalated(decision, resolved=True), self.escalated(dict(decision, body="Looks fine; triage: apply")),
+                       self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply", "a-reader")),
+                       self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply", "some-app", "Bot"))]
+        lock = dict(self.LOCK, created_at="2026-12-05T22:05:00Z")
+        self.assertEqual(self.plan(timeline=self.timeline(self.LOCK, lock), threads=[handled])[0], "skip")
+        for thread in not_counted:
+            self.assertEqual(self.plan(timeline=timeline, threads=[thread])[0], "skip")
+
+    def test_an_answered_explain_question_isnt_pending_again(self):
+        timeline = self.timeline(self.LOCK)
+        question = self.reply("2026-12-05T21:47:00Z", "triage: explain why", rid=77)
+        answer = self.triaged("2026-12-05T21:50:00Z", "Answer to [the question](https://x.test/pull/14#discussion_r77).")
+        self.assertEqual(self.plan(timeline=timeline, threads=[self.thread(
+            "copilot-pull-request-reviewer", False, question, answer)])[0], "skip")
+        unlinked = dict(answer, body=answer["body"].replace("discussion_r77", "discussion_r770"))
+        self.assertEqual(self.plan(timeline=timeline, threads=[self.thread(
+            "copilot-pull-request-reviewer", False, question, unlinked)])[0], "dispatch")
+        # The newest reply wins: a decision after the answered question is pending.
+        decision = self.reply("2026-12-05T21:55:00Z", "triage: apply")
+        self.assertEqual(self.plan(timeline=timeline, threads=[self.thread(
+            "copilot-pull-request-reviewer", False, question, answer, decision)])[0], "dispatch")
+
+    def test_a_pending_triage_reply_waits_for_running_triage_and_dedupes(self):
+        timeline = self.timeline(self.LOCK)
+        threads = [self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply"))]
+        running = {"display_title": "SDD review triage: PR #14", "created_at": "2026-12-05T22:00:04Z", "status": "in_progress"}
+        action, reason, _ = self.plan(timeline=timeline, threads=threads, recent=[running])
+        self.assertEqual(action, "skip")
+        self.assertIn("still going", reason)
+        # The reply's own run ended without a round (an older pre-check skipped it), or another pull request's runs.
+        for recent in ([dict(running, status="completed", conclusion="success")],
+                       [dict(running, display_title="SDD review triage: PR #140")]):
+            self.assertEqual(self.plan(timeline=timeline, threads=threads, recent=recent)[0], "dispatch")
+        dispatched = dict(running, status="queued")
+        action, reason, _ = self.plan(timeline=timeline, threads=threads, runs=[dispatched])
+        self.assertEqual((action, reason), ("skip", "triage was already started after the latest `triage:` reply"))
+        self.assertEqual(self.plan(timeline=timeline, threads=threads,
+                                   runs=[dict(dispatched, created_at="2026-12-05T21:59:00Z")])[0], "dispatch")
+        round_lock = dict(self.LOCK, created_at="2026-12-05T22:01:00Z")
+        action, reason, _ = self.plan(timeline=self.timeline(self.LOCK, round_lock), threads=threads)
+        self.assertEqual(action, "skip")
+        self.assertIn("add `sdd:re-triage`", reason)
+
+    def test_main_never_acts_for_a_blocked_person(self):
+        threads = [self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply"))]
+        responses = {
+            ("api", "repos/octo/repo/pulls/14"): json.dumps(self.pr()),
+            ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
+            ("api", "repos/octo/repo/collaborators/maintainer/permission"): '{"permission":"admin"}',
+        }
+        for blocked, dispatched in (("", True), ("someone, Maintainer", False)):
+            env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "BLOCKED_USERS": blocked}
+            with self.subTest(blocked=blocked), patch.object(triage_sweep.os, "environ", env), \
+                    redirect_stdout(StringIO()), \
+                    patch.object(triage_sweep, "gh_text", side_effect=lambda args, **kw: responses[tuple(args)]), \
+                    patch.object(triage_sweep, "fetch_timeline", return_value=self.timeline(self.LOCK)), \
+                    patch.object(triage_sweep, "fetch_threads", return_value=threads), \
+                    patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]) as recent, \
+                    patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
+                    patch.object(triage_sweep, "run_gh") as dispatch:
+                self.assertEqual(triage_sweep.main(), 0)
+                self.assertEqual(dispatch.called, dispatched)
+                if dispatched:
+                    dispatch.assert_called_once_with(
+                        triage_sweep.dispatch_command("octo/repo", "main", 14, "abc123", "maintainer"), False)
+                    recent.assert_called_once_with("octo/repo", "2026-12-05T22:00:00Z")
 
     def test_selects_the_pull_requests_an_event_concerns(self):
         other = self.pr(number=15, head={"repo": {"full_name": "octo/repo"}, "sha": "def456"})

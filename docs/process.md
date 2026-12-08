@@ -227,12 +227,15 @@ runs that Copilot's review events trigger for approval (they show as
 sweep** starts triage for it. The sweep is a plain workflow with no AI. When
 a Copilot review is requested, it waits up to 10 minutes for the review and
 starts triage as soon as it lands. It also runs when a person comments on a
-pull request, and when a non-Actions check or `CI` or `SDD gates` completes on
-the head commit, which covers pushes, `ready_for_review`, and reopening. The
+pull request, and when a non-Actions check or `CI`, `SDD gates`, or
+`SDD review triage` completes on the head commit, which covers pushes,
+`ready_for_review`, reopening, and `triage:` replies. The
 sweep still runs every 15 minutes and can be started manually. It dispatches triage for each
 eligible open pull request with an unresolved Copilot thread that triage
 hasn't handled yet, acting for whoever requested the Copilot review (or the
-author or an assignee with write access).
+author or an assignee with write access). It also dispatches triage for a
+person's `triage:` reply that no triage reply followed, acting for that
+person, once no triage run for the pull request is still going.
 Add `sdd:re-triage` to start triage right away. A deterministic pre-check runs first
 and starts the agent only when an unresolved thread has no triage reply yet,
 or a person with write access answered `triage: ...` since the last one. Triage takes each unresolved thread and decides, using the
@@ -327,7 +330,10 @@ run another round by hand.
 
 Each `triage:` reply starts one triage run. A reply in a thread also submits
 a review made of only that reply (or belongs to the review you submit it
-with, also an approval), and that review event starts the run.
+with, also an approval), and that review event starts the run. That run uses
+the triage workflow from the pull request's merge commit, so a pull request
+behind `main` runs an older copy, which can miss the reply. The triage sweep,
+which runs from `main`, then starts triage for the reply once that run ends.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage only acts on threads that are still unresolved.
@@ -503,6 +509,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
+| A `triage:` reply got no response | Add `sdd:re-triage`. The reply's own run uses the triage workflow from the pull request's merge commit, so on a pull request behind `main` an older copy can skip it (#63). The triage sweep also starts triage for a reply that no triage reply followed, within minutes or by schedule (best effort). Updating the branch from `main` avoids the older copy. |
 | Triage answered my `triage: explain` and nothing else happened | Expected: an explanation isn't a decision, so the thread stays escalated. Reply in the thread with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. |
 | Triage says it couldn't finish a round | Some or all of its push and replies were rejected, usually because someone (often Copilot) pushed to the branch during the round. Threads it couldn't answer still need action. Add `sdd:re-triage` to run it again. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |
