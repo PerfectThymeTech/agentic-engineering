@@ -1154,7 +1154,12 @@ class NotifyTest(unittest.TestCase):
                 source = (ROOT / f".github/workflows/{intake}.md").read_text(encoding="utf-8")
                 block = source.split("  assign-to-agent:\n", 1)[1].split("\n---\n", 1)[0]
                 self.assertIn("    staged: ${{ vars.SDD_INTAKE_ASSIGN == 'manual' }}\n", block)
-                self.assertIn("  SDD_INTAKE_ASSIGN: ${{ vars.SDD_INTAKE_ASSIGN || 'auto' }}\n", source)
+                # One normalized value (Actions compares case-insensitively) for the prompt, `staged`, and the
+                # notify job's case-sensitive shell check.
+                normalized = "SDD_INTAKE_ASSIGN: ${{ vars.SDD_INTAKE_ASSIGN == 'manual' && 'manual' || 'auto' }}\n"
+                self.assertIn(f"\n  {normalized}", source)
+                self.assertIn(f"\n      {normalized}", source)
+                self.assertNotIn("${{ vars.SDD_INTAKE_ASSIGN }}", source)
                 self.assertIn(
                     f"""elif [ "${{SDD_INTAKE_ASSIGN}}" = manual ] && grep -qx '{phase}' <<<"${{labels}}"; then\n"""
                     f"""            python3 tooling/ci/notify.py waiting --number "${{ISSUE}}" --label {ready} \\\n"""

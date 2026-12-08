@@ -65,7 +65,8 @@ env:
   # `manual`: the intake checks the issue as usual but doesn't assign Copilot;
   # it asks a maintainer to assign Copilot from the issue, where they choose the
   # model and effort (docs/setup.md#intake-assignment). Anything else: `auto`.
-  SDD_INTAKE_ASSIGN: ${{ vars.SDD_INTAKE_ASSIGN || 'auto' }}
+  # Normalized with the same (case-insensitive) comparison as `staged` below.
+  SDD_INTAKE_ASSIGN: ${{ vars.SDD_INTAKE_ASSIGN == 'manual' && 'manual' || 'auto' }}
 permissions:
   contents: read
   issues: read
@@ -115,7 +116,7 @@ jobs:
       ISSUE: ${{ github.event.issue.number }}
       REQUESTER: ${{ github.event.issue.user.login }}
       SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
-      SDD_INTAKE_ASSIGN: ${{ vars.SDD_INTAKE_ASSIGN }}
+      SDD_INTAKE_ASSIGN: ${{ vars.SDD_INTAKE_ASSIGN == 'manual' && 'manual' || 'auto' }}
     steps:
       - name: Check out the notifier
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

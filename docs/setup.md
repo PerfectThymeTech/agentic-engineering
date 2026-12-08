@@ -497,7 +497,7 @@ current value, it warns and leaves the variable unchanged. To change it later, r
 
 | Value | After its checks, the intake… |
 | --- | --- |
-| `auto` (the default; also when unset or any other value) | Assigns Copilot with the `sdd-developer` (or `idea-assessor`) agent and Claude Opus 5.5. Hands-off from any device, but the session runs at the model's default effort. |
+| `auto` (the default; also when unset or any value other than `manual`, in any letter case) | Assigns Copilot with the `sdd-developer` (or `idea-assessor`) agent and Claude Opus 5.5. Hands-off from any device, but the session runs at the model's default effort. |
 | `manual` | Labels the issue (`sdd:specify` or `assess:running`) and comments as usual, but doesn't assign Copilot. Instead it posts a 🔔 mention: "Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `sdd-developer` agent, Claude Opus 5.5, and High". A maintainer then assigns Copilot from the issue's dialog, which sets the effort. |
 
 Both values run the same checks first: the author gate and conversation lock,
@@ -505,9 +505,16 @@ the completeness check, and the `needs-info` round. With `manual`, the
 intake's `assign-to-agent` output is `staged` (only previewed in the run's
 summary), so no assignment happens even if the intake agent asks for one.
 
-Trade-off: `auto` starts work without anyone at a computer, at default
-effort; `manual` costs one extra step on GitHub.com (the dialog's effort
-picker) for every feature or idea.
+**Recommended: `manual`** when you want the strongest runs. A task keeps the
+effort it started with: on #81 (2026-12-08) a dialog assignment at High ran
+`resolved="high"`, and a later `@copilot` comment without a model choice ran
+`resolved="high"` too, so one choice in the dialog covers the clarify and
+analyze answers and the approval. With `auto` every session of the task runs
+at the default effort (medium), because GitHub ignores the effort the intake
+asks for. The cost of `manual` is one step on GitHub.com (or anywhere the
+dialog offers the effort picker) per feature or idea, and High effort uses more
+AI credits per session (#81's first session: about 95 AIC). Keep `auto` for
+hands-off starts from any device.
 
 ### Reasoning effort, measured
 
