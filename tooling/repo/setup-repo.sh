@@ -211,8 +211,9 @@ configure_intake_assignment() {
         current=""
     fi
     wanted="${wanted:-${current:-auto}}"
+    # Match the intakes' case-insensitive check without rewriting the value.
     case "$wanted" in
-        auto|manual) ;;
+        [Aa][Uu][Tt][Oo]|[Mm][Aa][Nn][Uu][Aa][Ll]) ;;
         *) warn "SDD_INTAKE_ASSIGN must be 'auto' or 'manual', not '$wanted'; using 'auto'"; wanted=auto ;;
     esac
     if [ "$current" = "$wanted" ]; then

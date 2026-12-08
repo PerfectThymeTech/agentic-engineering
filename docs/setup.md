@@ -492,7 +492,8 @@ The repository variable `SDD_INTAKE_ASSIGN` chooses how the SDD intake
 `tooling/repo/setup-repo.sh` sets it: to the `SDD_INTAKE_ASSIGN` environment
 variable when you pass one. Without an override, setup keeps the current
 value or sets `auto` if the variable is absent; if it cannot read the
-current value, it warns and leaves the variable unchanged. To change it later, run
+current value, it warns and leaves the variable unchanged. Setup and both
+intakes accept `auto` and `manual` regardless of case. To change it later, run
 `gh variable set SDD_INTAKE_ASSIGN --body manual` (or `auto`).
 
 | Value | After its checks, the intake… |

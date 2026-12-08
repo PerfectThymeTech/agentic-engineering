@@ -77,7 +77,11 @@ class SetupRepoTest(unittest.TestCase):
             for current, requested, expected, logged in (
                 ("", "", "auto", "variable set SDD_INTAKE_ASSIGN --repo example/project --body auto"),
                 ("manual", "", "manual (unchanged)", ""),
+                ("MANUAL", "", "MANUAL (unchanged)", ""),
+                ("Manual", "", "Manual (unchanged)", ""),
+                ("AUTO", "", "AUTO (unchanged)", ""),
                 ("auto", "manual", "manual", "variable set SDD_INTAKE_ASSIGN --repo example/project --body manual"),
+                ("auto", "Manual", "Manual", "variable set SDD_INTAKE_ASSIGN --repo example/project --body Manual"),
                 ("manual", "sometimes", "auto", "variable set SDD_INTAKE_ASSIGN --repo example/project --body auto"),
             ):
                 with self.subTest(current=current, requested=requested):
