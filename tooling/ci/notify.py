@@ -32,6 +32,15 @@ Commands:
       commit, and say how to resolve it. GitHub doesn't run pull_request
       workflows on a conflicted pull request, so CI and SDD gates stay silent
       until then (sdd-conflicts.yml).
+  harness [--number N]
+      For open, mergeable pull requests from this repository into the default
+      branch, drafts excluded, whose merge commit predates the newest change
+      to a workflow that pull request events run from it (HARNESS_WORKFLOWS:
+      review triage, the spec-conformance review, the triage sweep): mention
+      the requester and the maintainers once per such change and ask them to
+      update the branch, or, while a Copilot session works on the pull
+      request, to ask Copilot to merge the default branch
+      (sdd-conflicts.yml, on pushes to the default branch).
 
 Maintainers come from the SDD_MAINTAINERS variable (logins separated by
 spaces or commas), or else from the people in .github/CODEOWNERS. Only
@@ -455,6 +464,113 @@ def cmd_conflict(repo: str, args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+# --- Older review automation (`harness`) ---------------------------------------
+
+# Workflows that pull request events run from the pull request's merge commit,
+# which GitHub rebuilds only when the pull request's head changes, not when the
+# base branch moves (#63). A change to one of them reaches a pull request only
+# after its branch is updated. (SDD gates takes its scripts from the default
+# branch, so its fixes reach every pull request at once.)
+HARNESS_WORKFLOWS = (
+    ".github/workflows/sdd-review-triage.lock.yml",
+    ".github/workflows/sdd-spec-review.lock.yml",
+    ".github/workflows/sdd-triage-sweep.yml",
+)
+
+
+def copilot_working(events: list[dict]) -> bool:
+    """Whether a Copilot cloud agent session on the pull request is still running."""
+    started = latest(events, lambda e: e.get("event") == "copilot_work_started")
+    finished = latest(events, lambda e: (e.get("event") or "").startswith("copilot_work_finished"))
+    return bool(started) and started > finished
+
+
+def harness_body(people: list[str], base: str, sha: str, working: bool) -> str:
+    lines = [f"🔔 {mention_line(people)}: this pull request still runs an older copy of the review automation. "
+             "GitHub runs review triage, the spec-conformance review, and the triage sweep's review waiter from the "
+             f"pull request's merge commit, and that predates `{sha[:7]}` on `{base}`, so they can follow outdated "
+             "rules until the branch is updated."]
+    if working:
+        lines += [f"Copilot is still working on this pull request, so don't push to its branch now. Comment "
+                  f"`@copilot merge {base} into this branch` instead, or add it to your next answer."]
+    else:
+        lines += [f"Select **Update branch** on the pull request, or merge `{base}` into the branch."]
+    return "\n".join([*lines, "", marker("harness", sha=sha)])
+
+
+def latest_harness_change(repo: str, base: str) -> dict:
+    """The newest commit on `base` that changed a HARNESS_WORKFLOWS file: {sha, date}, or {}."""
+    newest: dict = {}
+    for path in HARNESS_WORKFLOWS:
+        commits = json.loads(gh("api", f"repos/{repo}/commits?sha={base}&path={path}&per_page=1") or "[]")
+        if commits:
+            date = ((commits[0].get("commit") or {}).get("committer") or {}).get("date") or ""
+            if date > newest.get("date", ""):
+                newest = {"sha": commits[0]["sha"], "date": date}
+    return newest
+
+
+def merge_ref_contains(repo: str, number: str, sha: str) -> bool | None:
+    """Whether the pull request's merge commit contains `sha`; None when it has no merge commit."""
+    try:
+        merge = gh_json(f"repos/{repo}/git/ref/pull/{number}/merge")["object"]["sha"]
+    except subprocess.CalledProcessError:
+        return None
+    return gh_json(f"repos/{repo}/compare/{sha}...{merge}?per_page=1").get("status") in ("ahead", "identical")
+
+
+def cmd_harness(repo: str, args: argparse.Namespace) -> int:
+    """Ask once per harness change to update pull requests that still run an older copy of it."""
+    base = gh_json(f"repos/{repo}").get("default_branch") or "main"
+    change = latest_harness_change(repo, base)
+    if not change:
+        print("No change to the review automation found.")
+        return 0
+    sha = change["sha"]
+    if args.number:
+        numbers = [args.number]
+    else:
+        numbers = [str(p["number"]) for p in gh_list(f"repos/{repo}/pulls?state=open&base={base}&per_page=100")
+                   if ((p.get("head") or {}).get("repo") or {}).get("full_name") == repo and not p.get("draft")]
+    team, failed = None, []
+    for number in numbers:
+        try:
+            pr = known_mergeability(repo, number)
+            head = pr.get("head") or {}
+            if (pr.get("state") != "open" or pr.get("draft") or (head.get("repo") or {}).get("full_name") != repo
+                    or (pr.get("base") or {}).get("ref") != base):
+                print(f"#{number}: not an open, ready pull request from this repository into {base}; skipped.")
+                continue
+            if pr.get("mergeable") is not True:
+                # A conflict gets its own notice (conflict), and an unknown state is checked on the next push.
+                print(f"#{number}: mergeability is {pr.get('mergeable_state') or 'unknown'}; skipped.")
+                continue
+            comments = gh_list(f"repos/{repo}/issues/{number}/comments?per_page=100")
+            if any(p.get("sha") == clean(sha) for p in earlier(comments, "harness", "")):
+                print(f"#{number}: already asked to update for {sha[:7]}.")
+                continue
+            fresh = merge_ref_contains(repo, number, sha)
+            if fresh is not False:
+                print(f"#{number}: {'runs the current review automation' if fresh else 'has no merge commit'}.")
+                continue
+            working = (head.get("ref") or "").startswith("copilot/") and copilot_working(
+                gh_list(f"repos/{repo}/issues/{number}/timeline?per_page=100"))
+            team = load_maintainers() if team is None else team
+            who = argparse.Namespace(issue=closing_issue(pr.get("body") or ""),
+                                     requester=(pr.get("user") or {}).get("login", ""))
+            people = unique_people([requester_of(repo, who), *team])
+            if not people:
+                print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
+                return 0
+            post(repo, number, harness_body(people, base, sha, working))
+        except subprocess.CalledProcessError as err:
+            print(f"::warning::Couldn't check or comment on #{number}: {(err.stderr or '').strip()}")
+            failed.append(number)
+            continue
+        print(f"#{number}: asked {', '.join(people)} to update the branch for {sha[:7]}.")
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -479,9 +595,11 @@ def main(argv: list[str] | None = None) -> int:
     ready.add_argument("--issue", default="")
     conflict = sub.add_parser("conflict")
     conflict.add_argument("--number", default="", help="check only this pull request")
+    harness = sub.add_parser("harness", help="ask to update pull requests that run an older review automation")
+    harness.add_argument("--number", default="", help="check only this pull request")
     args = parser.parse_args(argv)
     repo = os.environ["GITHUB_REPOSITORY"]
-    commands = {"waiting": cmd_waiting, "ready": cmd_ready, "conflict": cmd_conflict}
+    commands = {"waiting": cmd_waiting, "ready": cmd_ready, "conflict": cmd_conflict, "harness": cmd_harness}
     return commands[args.command](repo, args)
 
 

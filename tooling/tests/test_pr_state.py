@@ -121,6 +121,94 @@ class ConflictNoticeTest(unittest.TestCase):
         self.assertEqual(notify.closing_issue("Refs #3"), "")
 
 
+class HarnessNoticeTest(unittest.TestCase):
+    CHANGE = "c" * 40
+    MERGE = "m" * 40
+
+    def run_harness(self, pr, status="behind", comments=(), timeline=(), merge_ref=True, argv=("--number", "7")):
+        """Runs `notify.py harness` for one pull request whose merge commit compares to the newest harness change
+        with `status` (`behind` or `diverged`: older; `ahead` or `identical`: current)."""
+        posted, calls = [], []
+
+        def gh(*args, **kwargs):
+            calls.append(args)
+            if args[:3] == ("api", "--method", "POST"):
+                posted.append((args[3], kwargs.get("input_text", "")))
+                return "{}"
+            path = args[1]
+            if path == "repos/o/r":
+                return json.dumps({"default_branch": "main"})
+            if path.startswith("repos/o/r/commits?sha=main&path="):
+                # The triage lock changed last; the other workflows earlier.
+                date = "2026-12-08T12:00:00Z" if "sdd-review-triage" in path else "2026-12-01T00:00:00Z"
+                return json.dumps([{"sha": self.CHANGE if "sdd-review-triage" in path else "d" * 40,
+                                    "commit": {"committer": {"date": date}}}])
+            if path == "repos/o/r/issues/3":
+                return json.dumps({"user": {"login": "carol"}})
+            if path == "repos/o/r/git/ref/pull/7/merge":
+                if not merge_ref:
+                    raise subprocess.CalledProcessError(1, args, stderr="HTTP 404: Not Found")
+                return json.dumps({"object": {"sha": self.MERGE}})
+            if path == f"repos/o/r/compare/{self.CHANGE}...{self.MERGE}?per_page=1":
+                return json.dumps({"status": status})
+            if path == "repos/o/r/pulls/7":
+                return json.dumps(pr)
+            raise AssertionError(f"unexpected gh call: {args}")
+
+        def gh_list(path):
+            if path.endswith("/comments?per_page=100"):
+                return list(comments)
+            if path.endswith("/timeline?per_page=100"):
+                return list(timeline)
+            if path == "repos/o/r/pulls?state=open&base=main&per_page=100":
+                return [pr]
+            raise AssertionError(f"unexpected list: {path}")
+
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice bob"}), \
+                patch.object(notify, "gh", side_effect=gh), patch.object(notify, "gh_list", side_effect=gh_list), \
+                patch.object(notify.time, "sleep"), redirect_stdout(StringIO()):
+            self.code = notify.main(["harness", *argv])
+        return posted, calls
+
+    def test_asks_once_per_change_to_update_a_pull_request_with_an_older_merge_commit(self):
+        ready = pull(mergeable=True, state="clean", ref="feature/x")
+        posted, _ = self.run_harness(ready)
+        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
+        body = posted[0][1]
+        self.assertTrue(body.startswith("🔔 @carol @alice @bob: this pull request still runs an older copy"))
+        self.assertIn(f"predates `{self.CHANGE[:7]}` on `main`", body)
+        self.assertIn("Select **Update branch**", body)
+        self.assertIn(f"<!-- sdd-notify:harness sha={self.CHANGE} -->", body)
+        announced = {"user": BOT, "created_at": "2026-12-08T13:00:00Z", "body": body}
+        self.assertEqual(self.run_harness(ready, comments=[announced])[0], [], "once per change")
+        older = {**announced, "body": body.replace(self.CHANGE, "e" * 40)}
+        self.assertEqual(len(self.run_harness(ready, status="diverged", comments=[older])[0]), 1)
+        self.assertEqual(self.run_harness(pull(mergeable=True, state="clean"), argv=())[0][0][0],
+                         "repos/o/r/issues/7/comments", "the scan lists open pull requests into main")
+
+    def test_skips_current_conflicted_draft_and_unmerged_pull_requests(self):
+        ready = pull(mergeable=True, state="clean")
+        for status in ("ahead", "identical"):
+            self.assertEqual(self.run_harness(ready, status=status)[0], [])
+        self.assertEqual(self.run_harness(ready, merge_ref=False)[0], [])
+        for pr in (pull(), pull(mergeable=None, state="unknown"), pull(mergeable=True, state="clean", draft=True),
+                   pull(mergeable=True, state="clean", repo="fork/r"),
+                   {**ready, "base": {"ref": "release"}}):
+            posted, calls = self.run_harness(pr)
+            self.assertEqual(posted, [])
+            self.assertFalse(any("compare/" in c[1] for c in calls if len(c) > 1))
+
+    def test_asks_copilot_to_merge_while_its_session_works(self):
+        ready = pull(mergeable=True, state="clean")
+        working = [{"event": "copilot_work_started", "created_at": "2026-12-08T13:00:00Z"}]
+        body = self.run_harness(ready, timeline=working)[0][0][1]
+        self.assertIn("Copilot is still working on this pull request, so don't push to its branch now", body)
+        self.assertIn("`@copilot merge main into this branch`", body)
+        self.assertNotIn("Update branch", body)
+        done = [*working, {"event": "copilot_work_finished", "created_at": "2026-12-08T13:05:00Z"}]
+        self.assertIn("Select **Update branch**", self.run_harness(ready, timeline=done)[0][0][1])
+
+
 class DraftDoneTest(unittest.TestCase):
     CHECKED_OUT_SHA = "a" * 40
 

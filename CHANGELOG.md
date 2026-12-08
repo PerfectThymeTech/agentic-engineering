@@ -10,6 +10,13 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- *SDD conflicts* asks once per change to update a pull request that still
+  runs an older copy of the review automation (review triage, the
+  spec-conformance review, the triage sweep), and suggests
+  `@copilot merge main into this branch` while a Copilot session works on it.
+  Pull request events run those workflows from the pull request's merge
+  commit, which GitHub rebuilds only when the branch changes (#63).
+
 - `SDD_INTAKE_ASSIGN` repository variable (`auto` by default, or `manual`).
   With `manual`, the SDD and Assess intakes run their checks as before but
   don't assign Copilot: they post a 🔔 asking a maintainer to assign it from
@@ -68,6 +75,12 @@ and how to upgrade a repository created from the template.
   it. `docs/setup.md` shows how to check a session's model and effort, and
   notes the higher credit cost.
 ### Fixed
+
+- `SDD gates` runs its scripts (`tooling/ci`) from the default branch, so a
+  harness fix reaches every open pull request at once instead of after its
+  branch is updated; the ledger, specs, and `gates.py` still come from the
+  pull request. A pull request that changes `tooling/ci` runs its own copy,
+  and the merge queue runs the queued commit's.
 
 - The triage sweep also starts triage for a person's `triage:` reply that no
   triage reply followed. The reply's own run uses the triage workflow from the
