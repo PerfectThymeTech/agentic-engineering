@@ -41,7 +41,7 @@ The development cycle:
   drives adjustments.
 - **New gaps go back to the customer.** Gaps and unclear details found during
   implementation and integration are documented and handed to the customer
-  lifecycle.
+  lifecycle. They can also lead to new or updated issues.
 - **Many issues run at once.** Issues move through this loop in parallel or
   one after another, so the loop never really stops.
 
@@ -68,7 +68,8 @@ flowchart LR
         MO["Monitor progress from any device<br/>engineer and customer<br/>feedback drives adjustments"]
         NG["New gaps and<br/>unclear details"]
         IS ~~~ NG ~~~ MO ~~~ SP
-        IS --> TG --> SP --> IM --> MO --> NG --> IS
+        IS --> TG --> SP --> IM --> MO --> NG
+        NG -->|"new or updated issues"| IS
     end
     MC ==>|"tasks, plus feedback as<br/>issue and PR comments"| IS
     NG -.->|"learnings"| MC
@@ -92,13 +93,13 @@ The loops connect in two directions:
 ![Two connected loops with product icons. Left, the customer lifecycle: technical user, customer or partner, document it (Microsoft Teams), Microsoft Copilot or Cowork, and gaps and unclear details. Right, the development cycle: GitHub issues, triage and assign, spec to tasks (GitHub Copilot agents), implement and integrate (GitHub Actions), monitor and feedback (GitHub Mobile, VS Code, Copilot CLI), and new gaps and unclear details. Green arrows connect the loops.](diagrams/assets/lifecycle-detailed.svg)
 
 Both rings run clockwise. Green arrows connect the loops: the solid arrow
-hands off work to GitHub issues, and the dashed arrows carry feedback. New
-gaps and learnings flow back to Microsoft Copilot or Cowork, which shares
-feedback and insights with the technical user alongside questions for the
-next customer conversation. The bottom arrow shows the monitoring exchange:
-feedback from the technical user and customer drives adjustments. The cards
-in the middle of the development cycle stand for many issues at different
-stages.
+hands off work to GitHub issues, and the dashed arrows carry feedback. In
+the development cycle, new gaps can lead to new or updated issues. Gaps and
+learnings also flow back to Microsoft Copilot or Cowork, which shares feedback
+and insights with the technical user alongside questions for the next customer
+conversation. The bottom arrow shows the monitoring exchange: feedback from
+the technical user and customer drives adjustments. The cards in the middle
+of the development cycle stand for many issues at different stages.
 
 **Customer lifecycle**
 
@@ -119,7 +120,7 @@ stages.
 | Go from spec to tasks with the human gates | GitHub Copilot agents, technical user | This repository (Spec Kit) | Spec, plan, and tasks |
 | Implement and integrate | GitHub Copilot agents, reviewers | GitHub Actions, pull requests | Checked, reviewed, merged changes |
 | Monitor progress and give feedback | Technical user, customer | GitHub Mobile, GitHub web, VS Code, Copilot CLI | Adjustments to the running work |
-| Document new gaps and unclear details | Agents, technical user | Issues and pull requests | Learnings for the customer lifecycle |
+| Document new gaps and unclear details | Agents, technical user | Issues and pull requests | New or updated issues; learnings for the customer lifecycle |
 
 ## The technical process
 

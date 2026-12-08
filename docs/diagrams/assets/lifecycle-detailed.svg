@@ -31,6 +31,7 @@
 <path d="M1364.4 522.0 A245 245 0 0 1 1309.9 630.7" fill="none" stroke="#0969da" stroke-width="3" marker-end="url(#0969da)"/>
 <path d="M1142.1 714.4 A245 245 0 0 1 1107.9 714.4" fill="none" stroke="#0969da" stroke-width="3" marker-end="url(#0969da)"/>
 <path d="M940.1 630.7 A245 245 0 0 1 885.6 522.0" fill="none" stroke="#0969da" stroke-width="3" marker-end="url(#0969da)"/>
+<text x="931" y="583" font-size="12.5" fill="#0969da">new or updated issues</text>
 <!-- Customer lifecycle center -->
 <path d="M364 448 A34 34 0 1 1 356 476" fill="none" stroke="#8250df" stroke-width="4" marker-end="url(#8250df)"/>
 <text x="390" y="532" text-anchor="middle" font-size="13" fill="#57606a">each conversation</text>
