@@ -1,18 +1,18 @@
 ---
 feature: 061-vision-lifecycle-docs
 issue: 61
-awaiting: none
-clarify: passed
+awaiting: human
+clarify: in-progress
 clarify_rounds: 1
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 1
 review_rounds: 0
 updated: 2026-12-08
@@ -49,3 +49,5 @@ on the human's behalf.
 - 2026-12-08 — approved for implementation by @marvinbuss
 - 2026-12-08 — implementation complete
 - 2026-12-08 — converge pass 1: Converged; all FR-001 to FR-011 built, no tasks appended
+- 2026-12-08 — spec revised after approval (two connected loops, FR-012 to FR-015); gates reopened: clarify, plan, tasks, analyze, approval, implement, converge
+- 2026-12-08 — clarify round 2: 2 question(s) posted

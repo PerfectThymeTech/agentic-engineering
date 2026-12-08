@@ -6,7 +6,7 @@
 
 **Issue**: #61
 
-**Status**: Clarified
+**Status**: Draft (reopened 2026-12-08 for the two-loop revision)
 
 **Input**: User description: "Issue #61: Vision and lifecycle documentation for agent-driven engineering projects"
 
@@ -37,8 +37,10 @@ As a stakeholder (customer, partner, maintainer, or new adopter of this template
 
 **Acceptance Scenarios**:
 
-1. **Given** the document, **When** a reader opens it on GitHub, **Then** a Mermaid lifecycle diagram renders.
-2. **Given** the document, **When** a reader views the detailed diagram, **Then** it shows product icons for the technical user, agents, Microsoft Copilot or Cowork, GitHub Copilot in this repository, and other integrated tools and services.
+1. **Given** the document, **When** a reader opens it on GitHub, **Then** a Mermaid lifecycle diagram renders and shows two connected, continuously running loops: the customer lifecycle and the development cycle.
+2. **Given** the document, **When** a reader views the detailed diagram, **Then** it shows product icons for the technical user, agents, Microsoft Copilot or Cowork, GitHub Copilot in this repository, and other integrated tools and services, arranged as the same two connected loops.
+3. **Given** either diagram, **When** a reader follows the arrows, **Then** they can trace the hand-off from the customer lifecycle to the development cycle through GitHub issues, and the return path from the development cycle to the customer lifecycle through Cowork and the technical user.
+4. **Given** either diagram, **When** a reader looks at the development cycle, **Then** it shows many issues running through the loop at the same time or in sequence.
 
 ---
 
@@ -54,14 +56,18 @@ As a stakeholder (customer, partner, maintainer, or new adopter of this template
 - **FR-001**: The documentation MUST describe the vision of an agent-driven engineering project.
 - **FR-002**: The documentation MUST describe the processes and workflows involved, using this repository's existing lifecycle (`docs/process.md`) as the baseline for the technical process, with GitHub Copilot usable from any device and cloud-based environments keeping the process running 24/7.
 - **FR-003**: The documentation MUST describe the role of this repository in supporting the end-to-end lifecycle, from architecture design and technical MVP to production-grade systems, including enabling collaboration, task management, progress tracking, and tool integration.
-- **FR-004**: The documentation MUST include a Mermaid diagram of the lifecycle.
+- **FR-004**: The documentation MUST include a Mermaid diagram of the lifecycle that shows a cyclic process of two connected loops that run continuously (see FR-012 and FR-013).
 - **FR-005**: The documentation MUST include a detailed diagram that uses product icons to show the interactions between the technical user, agents, Microsoft Copilot or Cowork, GitHub Copilot in this repository, and other integrated tools and services.
-- **FR-006**: The detailed diagram MUST show: the technical user gathering requirements from the customer; transcription and documentation of discussions; documented requirements guiding development; Microsoft Copilot or Cowork creating tasks, plans, and documentation; one GitHub issue per actionable task; triage, structuring, and assignment of tasks to agents with progress monitoring; continuous agent interaction with the technical user and customer using spec-driven development; the feedback loop to the technical user and Microsoft Copilot or Cowork for the next customer iteration; the repository's support from architecture to production; and the integration of tools and services.
+- **FR-006**: The detailed diagram MUST be arranged as the two connected loops of FR-012 to FR-014 and MUST show: the technical user gathering requirements from the customer; transcription and documentation of discussions; documented requirements guiding development; Microsoft Copilot or Cowork creating tasks, plans, and documentation; one GitHub issue per actionable task; triage, structuring, and assignment of tasks to agents with progress monitoring; continuous agent interaction with the technical user and customer using spec-driven development; the feedback loop to the technical user and Microsoft Copilot or Cowork for the next customer iteration; the repository's support from architecture to production; and the integration of tools and services.
 - **FR-007**: The documentation MUST live in `docs/vision.md` and be linked from the README documentation table and `docs/process.md`.
 - **FR-008**: This feature MUST change documentation only; no code, workflows, or configuration are added.
 - **FR-009**: The detailed diagram MUST be a hand-authored SVG file with embedded product icons, linked from the document, and the document MUST give a text description of it.
 - **FR-010**: Product icons MUST be official icons stored in the repository where the license allows; where no official icon is available, an unofficial icon MAY be used. The document MUST name the source and license of each icon.
 - **FR-011**: The detailed diagram MUST show only tools this repository already uses or documents (Microsoft Teams for meeting transcripts, GitHub Issues and Pull Requests, GitHub Actions, GitHub Mobile, VS Code or Copilot CLI) alongside Microsoft Copilot or Cowork and GitHub Copilot.
+- **FR-012**: The customer lifecycle (loop 1) MUST be shown as: the engineer (technical user) talks to the customer and asks questions; the conversation is documented and turned into actionable tasks tracked as GitHub issues; Cowork picks up learnings from the implementation cycle and communicates feedback and insights back to the agents and the technical user; gaps and unclear details found there are combined with those from implementation and integration and inform the next customer conversation.
+- **FR-013**: The development cycle (loop 2) MUST be shown as: issues are triaged and assigned to agents; each issue goes from spec to tasks to implementation and integration (this repository's SDD lifecycle); progress is monitored continuously, and feedback from the technical user and the customer drives adjustments; new gaps and unclear details found during implementation and integration are documented and fed back into the customer lifecycle; many issues run through this loop at the same time or in sequence.
+- **FR-014**: Both diagrams MUST show that the loops connect through GitHub issues (customer lifecycle to development cycle) and through Cowork and the technical user (development cycle to customer lifecycle), closing a loop for continuous improvement, and MUST show both loops as continuous rather than as a one-way sequence ending in delivery.
+- **FR-015**: The document text (vision, lifecycle table, and diagram description) MUST describe the same two loops and connections as the diagrams.
 
 ### Key Entities
 
@@ -72,7 +78,8 @@ As a stakeholder (customer, partner, maintainer, or new adopter of this template
 
 ### Measurable Outcomes
 
-- **SC-001**: Every FR-006 element appears in the detailed diagram, verified by a checklist walk-through.
+- **SC-001**: Every FR-006 and FR-012 to FR-014 element appears in the detailed diagram, verified by a checklist walk-through.
+- **SC-005**: A reader can name both loops and the two connection points (GitHub issues, and Cowork with the technical user) from the Mermaid diagram alone.
 - **SC-002**: The Mermaid diagram renders on GitHub without errors.
 - **SC-003**: The document is linked from at least one existing entry point.
 - **SC-004**: The diff touches only documentation files plus this feature's directory.
