@@ -123,11 +123,12 @@ class ConflictNoticeTest(unittest.TestCase):
 
 class HarnessNoticeTest(unittest.TestCase):
     CHANGE = "c" * 40
+    OTHER_CHANGE = "d" * 40
     MERGE = "m" * 40
 
-    def run_harness(self, pr, status="behind", comments=(), timeline=(), merge_ref=True, argv=("--number", "7")):
-        """Runs `notify.py harness` for one pull request whose merge commit compares to the newest harness change
-        with `status` (`behind` or `diverged`: older; `ahead` or `identical`: current)."""
+    def run_harness(self, pr, status="behind", comments=(), timeline=(), merge_ref=True, argv=("--number", "7"),
+                    history="behind", other_status="ahead", same_timestamp=False):
+        """Mock the relationship of OTHER_CHANGE to CHANGE (`history`) and of the PR merge to each."""
         posted, calls = [], []
 
         def gh(*args, **kwargs):
@@ -139,9 +140,9 @@ class HarnessNoticeTest(unittest.TestCase):
             if path == "repos/o/r":
                 return json.dumps({"default_branch": "main"})
             if path.startswith("repos/o/r/commits?sha=main&path="):
-                # The triage lock changed last; the other workflows earlier.
-                date = "2026-12-08T12:00:00Z" if "sdd-review-triage" in path else "2026-12-01T00:00:00Z"
-                return json.dumps([{"sha": self.CHANGE if "sdd-review-triage" in path else "d" * 40,
+                triage = "sdd-review-triage" in path
+                date = "2026-12-08T12:00:00Z" if same_timestamp or triage else "2026-12-01T00:00:00Z"
+                return json.dumps([{"sha": self.CHANGE if triage else self.OTHER_CHANGE,
                                     "commit": {"committer": {"date": date}}}])
             if path == "repos/o/r/issues/3":
                 return json.dumps({"user": {"login": "carol"}})
@@ -151,6 +152,10 @@ class HarnessNoticeTest(unittest.TestCase):
                 return json.dumps({"object": {"sha": self.MERGE}})
             if path == f"repos/o/r/compare/{self.CHANGE}...{self.MERGE}?per_page=1":
                 return json.dumps({"status": status})
+            if path == f"repos/o/r/compare/{self.OTHER_CHANGE}...{self.MERGE}?per_page=1":
+                return json.dumps({"status": other_status})
+            if path == f"repos/o/r/compare/{self.CHANGE}...{self.OTHER_CHANGE}?per_page=1":
+                return json.dumps({"status": history})
             if path == "repos/o/r/pulls/7":
                 return json.dumps(pr)
             raise AssertionError(f"unexpected gh call: {args}")
@@ -176,7 +181,7 @@ class HarnessNoticeTest(unittest.TestCase):
         self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
         body = posted[0][1]
         self.assertTrue(body.startswith("🔔 @carol @alice @bob: this pull request still runs an older copy"))
-        self.assertIn(f"predates `{self.CHANGE[:7]}` on `main`", body)
+        self.assertIn(f"does not include `{self.CHANGE[:7]}` from `main`", body)
         self.assertIn("Select **Update branch**", body)
         self.assertIn(f"<!-- sdd-notify:harness sha={self.CHANGE} -->", body)
         announced = {"user": BOT, "created_at": "2026-12-08T13:00:00Z", "body": body}
@@ -185,6 +190,28 @@ class HarnessNoticeTest(unittest.TestCase):
         self.assertEqual(len(self.run_harness(ready, status="diverged", comments=[older])[0]), 1)
         self.assertEqual(self.run_harness(pull(mergeable=True, state="clean"), argv=())[0][0][0],
                          "repos/o/r/issues/7/comments", "the scan lists open pull requests into main")
+
+    def test_notices_the_descendant_when_watched_changes_have_the_same_timestamp(self):
+        ready = pull(mergeable=True, state="clean")
+        posted, _ = self.run_harness(ready, status="ahead", history="ahead", other_status="behind",
+                                     same_timestamp=True)
+        self.assertEqual(len(posted), 1)
+        self.assertIn(f"<!-- sdd-notify:harness sha={self.OTHER_CHANGE} -->", posted[0][1])
+        self.assertNotIn(self.CHANGE, posted[0][1])
+
+    def test_checks_both_changes_from_divergent_histories(self):
+        ready = pull(mergeable=True, state="clean")
+        posted, _ = self.run_harness(ready, status="ahead", history="diverged", other_status="diverged")
+        self.assertEqual(len(posted), 1)
+        self.assertIn(f"<!-- sdd-notify:harness sha={self.OTHER_CHANGE} -->", posted[0][1])
+        self.assertNotIn(self.CHANGE, posted[0][1])
+        posted, _ = self.run_harness(ready, status="behind", history="diverged", other_status="behind")
+        self.assertEqual(len(posted), 1, "group missing changes in a single comment")
+        for sha in (self.CHANGE, self.OTHER_CHANGE):
+            self.assertIn(f"<!-- sdd-notify:harness sha={sha} -->", posted[0][1])
+        announced = {"user": BOT, "created_at": "2026-12-08T13:00:00Z", "body": posted[0][1]}
+        self.assertEqual(self.run_harness(ready, history="diverged", other_status="behind",
+                                          comments=[announced])[0], [])
 
     def test_skips_current_conflicted_draft_and_unmerged_pull_requests(self):
         ready = pull(mergeable=True, state="clean")
@@ -196,7 +223,7 @@ class HarnessNoticeTest(unittest.TestCase):
                    {**ready, "base": {"ref": "release"}}):
             posted, calls = self.run_harness(pr)
             self.assertEqual(posted, [])
-            self.assertFalse(any("compare/" in c[1] for c in calls if len(c) > 1))
+            self.assertFalse(any("/git/ref/pull/" in c[1] for c in calls if len(c) > 1))
 
     def test_asks_copilot_to_merge_while_its_session_works(self):
         ready = pull(mergeable=True, state="clean")

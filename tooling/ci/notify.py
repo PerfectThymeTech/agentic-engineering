@@ -34,7 +34,7 @@ Commands:
       until then (sdd-conflicts.yml).
   harness [--number N]
       For open, mergeable pull requests from this repository into the default
-      branch, drafts excluded, whose merge commit predates the newest change
+      branch, drafts excluded, whose merge commit lacks a latest change
       to a workflow that pull request events run from it (HARNESS_WORKFLOWS:
       review triage, the spec-conformance review, the triage sweep): mention
       the requester and the maintainers once per such change and ask them to
@@ -58,6 +58,7 @@ import re
 import subprocess
 import sys
 import time
+from itertools import combinations
 from pathlib import Path
 from typing import Callable
 
@@ -485,48 +486,58 @@ def copilot_working(events: list[dict]) -> bool:
     return bool(started) and started > finished
 
 
-def harness_body(people: list[str], base: str, sha: str, working: bool) -> str:
+def harness_body(people: list[str], base: str, changes: list[str], working: bool) -> str:
+    commits = ", ".join(f"`{sha[:7]}`" for sha in changes)
     lines = [f"🔔 {mention_line(people)}: this pull request still runs an older copy of the review automation. "
              "GitHub runs review triage, the spec-conformance review, and the triage sweep's review waiter from the "
-             f"pull request's merge commit, and that predates `{sha[:7]}` on `{base}`, so they can follow outdated "
+             f"pull request's merge commit, which does not include {commits} from `{base}`, so they can follow outdated "
              "rules until the branch is updated."]
     if working:
         lines += [f"Copilot is still working on this pull request, so don't push to its branch now. Comment "
                   f"`@copilot merge {base} into this branch` instead, or add it to your next answer."]
     else:
         lines += [f"Select **Update branch** on the pull request, or merge `{base}` into the branch."]
-    return "\n".join([*lines, "", marker("harness", sha=sha)])
+    return "\n".join([*lines, "", *(marker("harness", sha=sha) for sha in changes)])
 
 
-def latest_harness_change(repo: str, base: str) -> dict:
-    """The newest commit on `base` that changed a HARNESS_WORKFLOWS file: {sha, date}, or {}."""
-    newest: dict = {}
+def compare_status(repo: str, base: str, head: str) -> str:
+    return gh_json(f"repos/{repo}/compare/{base}...{head}?per_page=1")["status"]
+
+
+def latest_harness_changes(repo: str, base: str) -> list[str]:
+    """Latest watched changes, omitting ancestors already covered by another watched change."""
+    changes: dict[str, None] = {}
     for path in HARNESS_WORKFLOWS:
         commits = json.loads(gh("api", f"repos/{repo}/commits?sha={base}&path={path}&per_page=1") or "[]")
         if commits:
-            date = ((commits[0].get("commit") or {}).get("committer") or {}).get("date") or ""
-            if date > newest.get("date", ""):
-                newest = {"sha": commits[0]["sha"], "date": date}
-    return newest
+            changes[commits[0]["sha"]] = None
+    # Commit dates do not imply ancestry. Diverged changes must both be checked.
+    superseded = set()
+    for first, second in combinations(changes, 2):
+        status = compare_status(repo, first, second)
+        if status == "ahead":
+            superseded.add(first)
+        elif status == "behind":
+            superseded.add(second)
+    return [sha for sha in changes if sha not in superseded]
 
 
-def merge_ref_contains(repo: str, number: str, sha: str) -> bool | None:
-    """Whether the pull request's merge commit contains `sha`; None when it has no merge commit."""
+def missing_harness_changes(repo: str, number: str, changes: list[str]) -> list[str] | None:
+    """Which changes the pull request's merge commit lacks; None when it has no merge commit."""
     try:
         merge = gh_json(f"repos/{repo}/git/ref/pull/{number}/merge")["object"]["sha"]
     except subprocess.CalledProcessError:
         return None
-    return gh_json(f"repos/{repo}/compare/{sha}...{merge}?per_page=1").get("status") in ("ahead", "identical")
+    return [sha for sha in changes if compare_status(repo, sha, merge) in ("behind", "diverged")]
 
 
 def cmd_harness(repo: str, args: argparse.Namespace) -> int:
     """Ask once per harness change to update pull requests that still run an older copy of it."""
     base = gh_json(f"repos/{repo}").get("default_branch") or "main"
-    change = latest_harness_change(repo, base)
-    if not change:
+    changes = latest_harness_changes(repo, base)
+    if not changes:
         print("No change to the review automation found.")
         return 0
-    sha = change["sha"]
     if args.number:
         numbers = [args.number]
     else:
@@ -546,12 +557,17 @@ def cmd_harness(repo: str, args: argparse.Namespace) -> int:
                 print(f"#{number}: mergeability is {pr.get('mergeable_state') or 'unknown'}; skipped.")
                 continue
             comments = gh_list(f"repos/{repo}/issues/{number}/comments?per_page=100")
-            if any(p.get("sha") == clean(sha) for p in earlier(comments, "harness", "")):
-                print(f"#{number}: already asked to update for {sha[:7]}.")
+            announced = {p.get("sha") for p in earlier(comments, "harness", "")}
+            unannounced = [sha for sha in changes if clean(sha) not in announced]
+            if not unannounced:
+                print(f"#{number}: already asked to update for the latest changes.")
                 continue
-            fresh = merge_ref_contains(repo, number, sha)
-            if fresh is not False:
-                print(f"#{number}: {'runs the current review automation' if fresh else 'has no merge commit'}.")
+            missing = missing_harness_changes(repo, number, unannounced)
+            if missing is None:
+                print(f"#{number}: has no merge commit.")
+                continue
+            if not missing:
+                print(f"#{number}: no new review automation changes to notify about.")
                 continue
             working = (head.get("ref") or "").startswith("copilot/") and copilot_working(
                 gh_list(f"repos/{repo}/issues/{number}/timeline?per_page=100"))
@@ -562,12 +578,12 @@ def cmd_harness(repo: str, args: argparse.Namespace) -> int:
             if not people:
                 print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
                 return 0
-            post(repo, number, harness_body(people, base, sha, working))
+            post(repo, number, harness_body(people, base, missing, working))
         except subprocess.CalledProcessError as err:
             print(f"::warning::Couldn't check or comment on #{number}: {(err.stderr or '').strip()}")
             failed.append(number)
             continue
-        print(f"#{number}: asked {', '.join(people)} to update the branch for {sha[:7]}.")
+        print(f"#{number}: asked {', '.join(people)} to update the branch for {', '.join(sha[:7] for sha in missing)}.")
     return 1 if failed else 0
 
 
