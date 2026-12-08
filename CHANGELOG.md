@@ -10,6 +10,14 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- `triage: explain <question>`: a maintainer can ask review triage for more
+  detail on an escalated thread before deciding. Triage answers in the thread
+  (what each option means and does, manual steps, extra review or Copilot
+  rounds, cost, and risk, with evidence) and changes nothing else: no files,
+  no push, no resolve. The thread stays escalated with `sdd:needs-input`. An
+  explanation isn't a round, so it also works after the round limit. The
+  pre-check now skips the review event that a reply in a thread also creates,
+  so each `triage:` reply starts one triage run instead of two.
 - A tag ruleset (`tooling/repo/rulesets/tags.json`): only repository admins
   create, move, or delete tags.
 - Immutable releases, Adaptive Copilot code review effort, and CodeQL's
@@ -25,6 +33,16 @@ and how to upgrade a repository created from the template.
   directories (setup docs), `setup-repo.sh` warns about any that remain, and
   template upgrades never copy them.
 
+### Changed
+
+- Implementation (`sdd-developer`) and assessment (`idea-assessor`) run on
+  **Claude Opus 5.5** (`claude-opus-5.5`, was `claude-sonnet-5.5`), with
+  `reasoning-effort: high` in both intakes' `assign-to-agent`. Verified live:
+  the model applies to intake sessions and to the `@copilot` comment sessions
+  that join their task, but GitHub ignores the effort for now and runs
+  medium; pick High in the assign dialog or the comment model picker to get
+  it. `docs/setup.md` shows how to check a session's model and effort, and
+  notes the higher credit cost.
 ### Fixed
 
 - The triage sweep starts triage after a Copilot review again (#56). Its
