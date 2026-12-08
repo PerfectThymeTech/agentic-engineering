@@ -7,8 +7,8 @@ intake: done
 research: done
 define: done
 shape: done
-decide: pending
-verdict: pending
+decide: done
+verdict: kill
 clarify_rounds: 0
 approval: pending
 approved_by:
@@ -38,3 +38,4 @@ merge. Don't set `approval` on the human's behalf.
 - 2026-12-08 — research done
 - 2026-12-08 — define done
 - 2026-12-08 — shape done
+- 2026-12-08 — decide done: verdict kill
