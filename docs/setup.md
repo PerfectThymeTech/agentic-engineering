@@ -192,8 +192,8 @@ secret:
   author, not to Copilot. Verified live in #56 for a pull request becoming
   ready, a push by a person, and a push by review triage (`GITHUB_TOKEN`). Like
   every `pull_request` run, it uses the workflow file from the pull request's
-  merge commit (its branch merged into `main`). Fork, draft, and Dependabot
-  pull requests are skipped.
+  merge commit (its branch merged into `main`). Fork and draft pull requests
+  are skipped; Dependabot's runs get the permissions each job declares.
 - The other activity triggers are a person's comment on a pull request, and a
   check or a `CI` or `SDD gates` run completing on its head commit. These run
   the workflow from the default branch, and the completions cover pushes,

@@ -630,6 +630,26 @@ class TriageSweepTest(unittest.TestCase):
             self.assertTrue(triage_sweep.wait_for_review(lambda remaining: next(polls), sleep))
         self.assertEqual([call.args[0] for call in sleep.call_args_list], [20, 20])
 
+    def test_wait_ignores_a_stale_timeline_without_the_triggering_request(self):
+        # The previous request (21:27) and its review (21:29:06) are all the first poll sees.
+        new_request = {"event": "review_requested", "created_at": "2026-12-05T21:50:02Z",
+                       "requested_reviewer": self.COPILOT}
+        new_review = {"event": "reviewed", "submitted_at": "2026-12-05T21:53:00Z", "user": self.COPILOT}
+        floor = "2026-12-05T21:49:35Z"
+        self.assertTrue(triage_sweep.review_landed(self.timeline()))
+        self.assertFalse(triage_sweep.review_landed(self.timeline(), floor))
+        self.assertFalse(triage_sweep.review_landed(self.timeline(new_request), floor))
+        self.assertTrue(triage_sweep.review_landed(self.timeline(new_request, new_review), floor))
+        polls = iter([self.timeline(), self.timeline(new_request), self.timeline(new_request, new_review)])
+        with patch.object(triage_sweep.time, "monotonic", return_value=0), \
+                patch.object(triage_sweep.time, "sleep") as sleep:
+            self.assertTrue(triage_sweep.wait_for_review(lambda remaining: next(polls), sleep, not_before=floor))
+        self.assertEqual(sleep.call_count, 2)
+        with patch.object(triage_sweep, "gh_text", return_value="2026-12-05T21:50:05Z\n") as gh:
+            self.assertEqual(triage_sweep.request_floor("octo/repo", "99"), floor)
+        gh.assert_called_once_with(["api", "repos/octo/repo/actions/runs/99", "--jq", ".created_at"])
+        self.assertEqual(triage_sweep.request_floor("octo/repo", ""), "")
+
     def test_wait_deadline_includes_timeline_reads_and_caps_the_last_sleep(self):
         now = 100
         budgets, sleeps = [], []

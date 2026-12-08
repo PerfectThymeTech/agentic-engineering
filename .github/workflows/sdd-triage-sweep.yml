@@ -62,14 +62,13 @@ jobs:
   wait:
     name: Wait for Copilot's review
     # Only Copilot review requests on ready pull requests from this repository's
-    # branches. Not Dependabot's: its runs get a read-only token, and the other
-    # triggers cover its pull requests.
+    # branches. Dependabot's runs get the permissions each job declares.
     if: >-
       vars.AGENTIC_WORKFLOWS == 'on' && github.event_name == 'pull_request' &&
       contains(fromJSON('["Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"]'),
         github.event.requested_reviewer.login) &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.pull_request.draft && github.actor != 'dependabot[bot]'
+      !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # The script waits at most 10 minutes (WAIT_SECONDS). In a private
     # repository this bills up to about 10 Actions minutes per Copilot review.
@@ -79,6 +78,8 @@ jobs:
       group: sdd-triage-wait-pr-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     permissions:
+      # actions: read for this run's creation time (which review request it's for).
+      actions: read
       contents: read
       issues: read
       pull-requests: read
