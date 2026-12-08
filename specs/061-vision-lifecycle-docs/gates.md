@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: in-progress
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -56,3 +56,4 @@ on the human's behalf.
 - 2026-12-08 — clarify round 3: 1 answered, 0 deferred (live session with @marvinbuss)
 - 2026-12-08 — clarify passed after 3 round(s); fresh scan found no remaining questions
 - 2026-12-08 — plan and tasks updated for the two-loop revision (T007 to T012 added)
+- 2026-12-08 — analyze pass 2: 3 finding(s) (2 MEDIUM, 1 LOW) asked live; all 3 resolved by @marvinbuss (spec SC-001, SC-006; tasks T010)

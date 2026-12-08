@@ -79,9 +79,9 @@ As a stakeholder (customer, partner, maintainer, or new adopter of this template
 
 ### Measurable Outcomes
 
-- **SC-001**: Every FR-006 and FR-012 to FR-014 element appears in the detailed diagram as a node or a labeled arrow, verified by a checklist walk-through.
+- **SC-001**: Every FR-006 and FR-012 to FR-014 element appears in the detailed diagram as a node, a labeled arrow, a caption, or a product icon, verified by a checklist walk-through.
 - **SC-005**: A reader can name both loops and the two connection points (GitHub issues, and Microsoft Copilot or Cowork with the technical user) from the Mermaid diagram alone.
-- **SC-006**: Each diagram (Mermaid and detailed SVG) is a single figure with at most 15 nodes that shows both loops side by side and connected; finer detail lives in the document text.
+- **SC-006**: Each diagram (Mermaid and detailed SVG) is a single figure with at most 15 nodes that shows both loops side by side and connected; finer detail lives in the document text. A node is a labeled stage box; the legend, loop titles, captions, and decorative issue cards don't count.
 - **SC-002**: The Mermaid diagram renders on GitHub without errors.
 - **SC-003**: The document is linked from at least one existing entry point.
 - **SC-004**: The diff touches only documentation files plus this feature's directory.
@@ -103,3 +103,5 @@ As a stakeholder (customer, partner, maintainer, or new adopter of this template
 - Q: Should the diagrams and document name the product "Cowork" alone, or keep "Microsoft Copilot or Cowork"? → A: "Microsoft Copilot or Cowork" everywhere (FR-005, FR-012, FR-014)
 - Q: How does Microsoft Copilot or Cowork communicate feedback and insights back to the agents? → A: Through GitHub issue and pull request comments, including new or updated issues (FR-012, FR-014)
 - Q: How large may each diagram be: one figure that shows both loops together, or an overview plus a separate detail figure per loop? → A: One figure per diagram, at most about 15 nodes, both loops side by side and connected (SC-006)
+- Q: How should SC-001 count FR-006 elements that the diagram shows as captions or icons? → A: An element counts when it appears as a node, a labeled arrow, a caption, or a product icon (SC-001; analyze pass 2, I1)
+- Q: What counts as a "node" for SC-006's limit of at most 15 nodes per diagram? → A: Only labeled stage boxes; the legend, loop titles, captions, and decorative issue cards don't count (SC-006; analyze pass 2, A1)

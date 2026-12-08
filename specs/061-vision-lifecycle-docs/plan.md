@@ -46,7 +46,7 @@ Edges:
 - **Customer to development (FR-014)**: Microsoft Copilot or Cowork → GitHub issues, labeled "actionable tasks; feedback as issue and PR comments" (clarify round 2, Q2).
 - **Development to customer (FR-014)**: new gaps → Microsoft Copilot or Cowork ("learnings"), and monitor and feedback ↔ technical user ("progress, questions, feedback").
 
-FR-006 coverage: "documented requirements guide development" and "the repository's support from architecture to production" are captions on the development cycle, not nodes; "integration of tools and services" is the product icons on each node (SC-001 allows labeled arrows and captions).
+FR-006 coverage: "documented requirements guide development" and "the repository's support from architecture to production" are captions on the development cycle, not nodes; "integration of tools and services" is the product icons on each node (SC-001 counts nodes, labeled arrows, captions, and product icons).
 
 ### Artifacts
 
