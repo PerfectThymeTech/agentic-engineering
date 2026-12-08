@@ -4,7 +4,7 @@ assessment: 069-weekly-sdd-digest
 issue: 69
 awaiting: agent
 intake: done
-research: pending
+research: done
 define: pending
 shape: pending
 decide: pending
@@ -35,3 +35,4 @@ merge. Don't set `approval` on the human's behalf.
 ## History
 
 - 2026-12-08 — intake done
+- 2026-12-08 — research done
