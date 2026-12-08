@@ -10,6 +10,14 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- The repository instructions carry the agents' essential rules (resume with
+  `/speckit-agentic-start`, reopen gates with `gates.py set` when an approved
+  design changes, push after each phase, keep the branch mergeable, finish
+  with **How to continue**, and the assessor's write scope and evidence
+  rules). `@copilot` follow-up sessions run without the custom agent, even
+  when the task started with one, and keep only the task's model and effort
+  (verified on #81).
+
 - How to run the cloud agent at high effort, verified in the UI: start a
   feature from the issue's **Assign** → **Copilot** dialog (`sdd-developer`,
   Claude Opus 5.5, High or Extra High) instead of `sdd:ready`, and approve
