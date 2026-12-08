@@ -312,7 +312,7 @@ def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]],
         if round_started_since(timeline, decided_at):
             held = f"a triage round already started after {what}; add `sdd:re-triage` for another"
         elif any(run.get("status") != "completed" for run in _runs_for(load_recent_runs(decided_at), number)):
-            held = f"a triage run for it is still going; the sweep checks {what} again when it ends"
+            return "skip", f"a triage run for it is still going; the sweep checks {what} again when it ends", ""
         else:
             held = dispatched_since(load_runs(), number, decided_at, what)
         if not held:

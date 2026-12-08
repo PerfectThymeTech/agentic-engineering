@@ -235,7 +235,8 @@ eligible open pull request with an unresolved Copilot thread that triage
 hasn't handled yet, acting for whoever requested the Copilot review (or the
 author or an assignee with write access). It also dispatches triage for a
 person's `triage:` reply that no triage reply followed, acting for that
-person, once no triage run for the pull request is still going.
+person, once no triage run for the pull request is still going. While the
+sweep waits for that run, it doesn't start another one for a newer Copilot review.
 Add `sdd:re-triage` to start triage right away. A deterministic pre-check runs first
 and starts the agent only when an unresolved thread has no triage reply yet,
 or a person with write access answered `triage: ...` since the last one. Triage takes each unresolved thread and decides, using the

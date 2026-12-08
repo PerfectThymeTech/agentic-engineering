@@ -606,6 +606,20 @@ class TriageSweepTest(unittest.TestCase):
         self.assertEqual(action, "skip")
         self.assertIn("add `sdd:re-triage`", reason)
 
+    def test_pending_reply_run_blocks_dispatch_for_a_newer_copilot_review(self):
+        timeline = self.timeline(self.LOCK, {"event": "reviewed", "submitted_at": "2026-12-05T22:01:00Z",
+                                             "user": self.COPILOT})
+        threads = [self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply")), self.thread()]
+        run = {"display_title": "SDD review triage: PR #14", "created_at": "2026-12-05T22:00:04Z"}
+        for status in ("queued", "in_progress"):
+            with self.subTest(status=status):
+                action, reason, actor = self.plan(timeline=timeline, threads=threads, recent=[dict(run, status=status)])
+                self.assertEqual((action, actor), ("skip", ""))
+                self.assertIn("still going", reason)
+        completed = dict(run, status="completed", conclusion="success")
+        action, _, actor = self.plan(timeline=timeline, threads=threads, recent=[completed])
+        self.assertEqual((action, actor), ("dispatch", "maintainer"))
+
     def test_main_never_acts_for_a_blocked_person(self):
         threads = [self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply"))]
         responses = {
