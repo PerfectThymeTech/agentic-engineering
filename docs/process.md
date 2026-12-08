@@ -110,7 +110,12 @@ pushed.
 
 The agent scans the spec across Spec Kit's ambiguity taxonomy (scope, data,
 UX, non-functional, integration, edge cases, constraints, terminology, and
-done criteria) and asks up to five questions per round. Each question comes
+done criteria) and asks up to five questions per round. When the feature
+produces diagrams, UI, or other visual output, clarify always asks at least
+one question about the structure, the layout, and what a reader should see
+at a glance, even when the issue describes them (it then asks you to confirm
+that reading). Fill in the optional *Expected visuals or UX* field on the
+feature form to give it a starting point. Each question comes
 with a recommended answer. The loop repeats with a fresh scan after every
 round, and ends only when a scan finds nothing left to ask.
 
@@ -137,7 +142,7 @@ round, and ends only when a scan finds nothing left to ask.
 | `Q1: B` | Choose option B |
 | `Q2: yes` (or `recommended`) | Accept the agent's recommendation |
 | `Q3: 15 minutes` | A short custom answer (five words or fewer) |
-| `defer Q4: <reason>` | Defer a low-impact question. Scope, security, data, and acceptance questions can't be deferred. |
+| `defer Q4: <reason>` | Defer a low-impact question. Scope, security, data, acceptance, and visual structure questions can't be deferred. |
 
 ## 5. Plan and tasks
 

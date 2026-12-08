@@ -282,6 +282,7 @@ Strong demand from field teams.
 - **Chosen approach**: Option A — local queue with background sync
 - **In scope / out of scope**: In: forms. Out: attachments.
 - **Success metrics**: 95% of offline edits sync within 5 minutes.
+- **Expected visuals**: A sync badge on each form shows queued, syncing, or synced.
 - **Carried-forward open questions**: Conflict policy?
 """
 
@@ -305,7 +306,8 @@ Strong demand from field teams.
         self.assertEqual(create["labels"], ["sdd:feature", "sdd:triage"])
         for expected in ("<!-- assess-handoff:42 -->", "### Problem and desired outcome",
                          "Field teams lose work", "field technicians", "95% of offline edits",
-                         "Option A", "Conflict policy?"):
+                         "Option A", "Conflict policy?",
+                         "### Expected visuals or UX (optional)\n\nA sync badge on each form"):
             self.assertIn(expected, create["body"])
         self.assertEqual(actions[-1], {"type": "close", "issue": 42, "reason": "completed"})
         again = outcome.plan(self.dir, self.ledger, 50, "o/r", existing_handoff=77)

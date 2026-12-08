@@ -8,7 +8,7 @@ them, so Spec Kit upgrades keep flowing through.
 | Command | Strategy | Change |
 | --- | --- | --- |
 | `speckit.specify` | prepend | The issue number becomes the feature number (`specs/042-slug/`). One feature per issue. Cloud agent sessions reuse their `copilot/*` branch. |
-| `speckit.clarify` | wrap | Rounds of up to five questions repeat until a fresh scan finds nothing to ask. Questions are asked live or posted to `questions.md` for an `@copilot` reply. |
+| `speckit.clarify` | wrap | Rounds of up to five questions repeat until a fresh scan finds nothing to ask. Questions are asked live or posted to `questions.md` for an `@copilot` reply. When the feature produces diagrams, UI, or other visual output, at least one question covers its structure, layout, and intended reading. |
 | `speckit.plan`, `speckit.tasks` | append | Update the gate ledger. A plan or task change after approval invalidates the approval. |
 | `speckit.analyze` | wrap | Each finding becomes a question for the human. Answers are applied at the source, and passes repeat until clean. Ends with an explicit approval question. |
 | `speckit.implement` | wrap | Refuses to run without a clean analyze loop and approval, and tracks progress in the ledger. |
