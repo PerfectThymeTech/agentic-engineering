@@ -53,8 +53,8 @@ authoritative:
    or it consists only of replies to existing threads.
 3. No unresolved thread needs action. A thread needs action when it's
    unresolved and either has no triage reply yet, or a person with write
-   access replied `triage: ...` after the last triage reply. Other people's
-   `triage:` replies don't count.
+   access replied `triage: ...` (a decision, or `triage: explain <question>`)
+   after the last triage reply. Other people's `triage:` replies don't count.
 4. **Round limit.** Count the PR comments by `github-actions[bot]` that are triage
    round summaries: a `### Review triage: round` heading, and gh-aw's footer
    for this workflow as the last footer.
@@ -63,7 +63,8 @@ authoritative:
    resolve), or `triage: apply` when the fix is already at the head (reply
    with the commit and resolve). Escalate every other thread that needs
    action, giving the reason "triage round limit reached", post the summary,
-   and stop.
+   and stop. Answer `triage: explain` requests at any round count (step 7):
+   they change nothing and aren't a round.
 
 ## Decision rubric
 
@@ -148,7 +149,8 @@ Copilot code review and the spec-conformance reviewer.
    - The decision you need, a **Recommended** option, and one to three
      options with their trade-offs.
    - How to answer: reply in this thread with `triage: apply`,
-     `triage: reject <reason>`, or `triage: <instructions>`.
+     `triage: reject <reason>`, or `triage: <instructions>`, or ask
+     `triage: explain <question>` for more detail before deciding.
 
    Leave the thread unresolved, and add the `sdd:needs-input` label to the
    pull request.
@@ -158,9 +160,18 @@ Copilot code review and the spec-conformance reviewer.
      thread.
    - `triage: <instructions>`: follow the instructions if they stay inside
      the rubric's apply limits. Otherwise, escalate again and explain why.
+   - `triage: explain <question>`: a question, not a decision. Reply in the
+     thread, starting with `💬 **Explained:**`, and answer the question. Cover
+     what each option means and what happens with it, any manual steps for
+     the maintainer, extra review or Copilot rounds it causes, cost, and risk.
+     Cite evidence: code with file and line, docs, and measurements from the
+     pull request or its runs. Don't change files, push, resolve the thread,
+     or add labels. End with the same "How to answer" line as the
+     escalation. The thread stays escalated until a person decides.
 
    A person's decision is final.
-8. **Feature and assessment PRs.** Record the round in the ledger, and commit
+8. **Feature and assessment PRs.** Unless the run only answered
+   `triage: explain` requests, record the round in the ledger, and commit
    the change with your fixes:
    `python3 .specify/extensions/agentic/scripts/python/gates.py set --feature-dir <dir> review_rounds=<n>`
    and
@@ -169,7 +180,9 @@ Copilot code review and the spec-conformance reviewer.
    rerun the project's tests.
 9. If you applied fixes for findings from a spec-conformance review, add the
    `sdd:re-review` label. The workflow then starts that review again.
-10. Post one summary comment on the pull request:
+10. Post one summary comment on the pull request, unless the run only
+    answered `triage: explain` requests (then it isn't a round: post no
+    summary):
 
     ```markdown
     ### Review triage: round <n>
