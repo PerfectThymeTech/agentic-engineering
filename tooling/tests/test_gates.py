@@ -722,8 +722,17 @@ class AgentModelTest(unittest.TestCase):
                 self.assertEqual((fields["custom-agent"], fields["model"], fields["reasoning-effort"]),
                                  (agent, model, "high"))
                 lock = (ROOT / f".github/workflows/{intake}.lock.yml").read_text(encoding="utf-8")
-                self.assertIn(f'\\"model\\":\\"{model}\\"', lock)
-                self.assertIn('\\"reasoning-effort\\":\\"high\\"', lock)
+                for key in ("GH_AW_SAFE_OUTPUTS_CONFIG", "GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG"):
+                    with self.subTest(config=key):
+                        configs = re.findall(rf'^ +{key}: (".*")$', lock, re.M)
+                        self.assertEqual(len(configs), 1)
+                        # The lock stores a JSON object inside a quoted YAML scalar.
+                        assignment = json.loads(json.loads(configs[0]))["assign_to_agent"]
+                        self.assertEqual(
+                            (assignment.get("custom-agent"), assignment.get("model"),
+                             assignment.get("reasoning-effort")),
+                            (agent, model, "high"),
+                        )
 
 
 class NotifyTest(unittest.TestCase):
