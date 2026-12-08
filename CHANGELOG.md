@@ -10,6 +10,14 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- Clarify asks about visual output: when a feature produces diagrams, UI, or
+  other visual output, the `agentic-sdd` preset's clarify loop (1.1.0) asks at
+  least one question about its structure, layout, and what a reader should
+  see at a glance, and that question can't be deferred. The *Feature request
+  (SDD)* form has an optional *Expected visuals or UX* field (also in the
+  feature issue an accepted assessment opens), which clarify asks you to
+  confirm. In #61 the first diagrams missed the intended reading (two
+  connected cycles) because clarify never asked.
 - `triage: explain <question>`: a maintainer can ask review triage for more
   detail on an escalated thread before deciding. Triage answers in the thread
   (what each option means and does, manual steps, extra review or Copilot
