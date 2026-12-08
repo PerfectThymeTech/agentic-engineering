@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -705,6 +706,175 @@ class TriageSweepTest(unittest.TestCase):
             with patch.object(triage_sweep.os, "environ", env), redirect_stdout(StringIO()), \
                     patch.object(sys, "argv", ["triage_sweep.py", "--wait-review"]):
                 self.assertEqual(triage_sweep.main(), 1)
+
+
+class TriageWorkflowTest(unittest.TestCase):
+    """The deterministic steps inline in .github/workflows/sdd-review-triage.md."""
+
+    WORKFLOW = (ROOT / ".github/workflows/sdd-review-triage.md").read_text(encoding="utf-8")
+    FOOTER = "\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: x -->"
+    COPILOT = {"__typename": "Bot", "login": "copilot-pull-request-reviewer"}
+    TRIAGE = {"__typename": "Bot", "login": "github-actions"}
+    OWNER = {"__typename": "User", "login": "owner"}
+    STRANGER = {"__typename": "User", "login": "stranger"}
+
+    @classmethod
+    def block(cls, start, end, indent):
+        body = cls.WORKFLOW.split(start, 1)[1].split(end, 1)[0]
+        return "\n".join(line[indent:] for line in body.splitlines())
+
+    def comment(self, n, author, at, body):
+        return {"databaseId": n, "url": f"u{n}", "createdAt": at, "body": body,
+                "authorAssociation": "OWNER" if author is self.OWNER else "NONE", "author": author}
+
+    def thread(self, tid, *comments):
+        return {"id": tid, "isResolved": False, "isOutdated": False, "path": "a.py", "line": 1, "originalLine": 1,
+                "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": list(comments)}}
+
+    def escalated(self, tid, *replies):
+        return self.thread(tid, self.comment(1, self.COPILOT, "2026-12-08T00:50:00Z", "Bug."),
+                           self.comment(2, self.TRIAGE, "2026-12-08T01:05:00Z", "🙋 **Escalated:** pick one." + self.FOOTER),
+                           *replies)
+
+    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",)):
+        """Runs the thread snapshot step against fake `gh` responses and returns threads.json."""
+        def gh(args, **kwargs):
+            query = next((a[6:] for a in args if a.startswith("query=")), "")
+            if args[:3] == ["gh", "api", "repos/octo/repo/collaborators/owner/permission"]:
+                data = {"permission": "admin"}
+            elif args[:2] == ["gh", "api"] and "/collaborators/" in args[2]:
+                data = {"permission": "read"}
+            elif "LABELED_EVENT" in query:
+                data = {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": [
+                    {"createdAt": t, "label": {"name": "sdd:review-triage"}} for t in locks]}}}}}
+            elif "reviewThreads" in query:
+                data = {"data": {"repository": {"pullRequest": {"reviewThreads": {
+                    "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": threads}}}}}
+            else:
+                data = {"data": {"repository": {"pullRequest": {"comments": {
+                    "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}}}
+            return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data), stderr="")
+
+        script = self.block("python3 -I - <<'PY'\n", "\n      PY\n", 6)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, "threads.json")
+            env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "THREADS_JSON": str(out),
+                   "TRUSTED_USERS": "Copilot copilot-pull-request-reviewer github-actions", "BLOCKED_USERS": ""}
+            with patch.dict(os.environ, env), patch("subprocess.run", side_effect=gh), redirect_stdout(StringIO()):
+                exec(compile(script, "snapshot", "exec"), {"__name__": "__main__"})
+            return json.loads(out.read_text(encoding="utf-8"))
+
+    def test_snapshot_marks_explain_requests_and_explain_only_runs(self):
+        explain = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: explain what does option B cost?")
+        data = self.snapshot([self.escalated("A", explain)])
+        thread = data["unresolved_threads"][0]
+        self.assertTrue(thread["needs_action"] and thread["explain_only"] and data["explain_only"])
+        self.assertEqual([c["explain_request"] for c in thread["comments"]], [False, False, True])
+        self.assertEqual([c["pending_decision"] for c in thread["comments"]], [False, False, True])
+        # A decision after the question wins, and a stranger's question isn't pending.
+        decided = self.escalated("B", explain, self.comment(4, self.OWNER, "2026-12-08T01:12:00Z", "triage: apply"))
+        stranger = self.escalated("C", self.comment(3, self.STRANGER, "2026-12-08T01:10:00Z", "triage: explain why?"))
+        data = self.snapshot([self.escalated("A", explain), decided, stranger])
+        flags = {t["thread_id"]: (t["needs_action"], t["explain_only"]) for t in data["unresolved_threads"]}
+        self.assertEqual(flags, {"A": (True, True), "B": (True, False), "C": (False, False)})
+        self.assertFalse(data["explain_only"], "a run with a decision is a round")
+
+    def test_an_answered_explain_request_gets_no_second_answer(self):
+        locks = ("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")
+        explain = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: explain the risk of option A")
+        answer = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained** ([question](u#discussion_r3)): ..." + self.FOOTER)
+        # The explain run took the lock at 01:15, after the question.
+        data = self.snapshot([self.escalated("A", explain, answer)], locks=locks)
+        thread = data["unresolved_threads"][0]
+        self.assertEqual((thread["needs_action"], thread["explain_only"], data["explain_only"]), (False, False, False))
+        # A question that arrived after that lock (01:16) but was answered (linked) by the same run.
+        late = self.comment(3, self.OWNER, "2026-12-08T01:16:00Z", "triage: explain the risk of option A")
+        data = self.snapshot([self.escalated("A", late, answer)], locks=locks)
+        self.assertFalse(data["unresolved_threads"][0]["needs_action"])
+        # Another question asked after the answering run's snapshot stays pending, alone.
+        other = self.comment(5, self.OWNER, "2026-12-08T01:18:00Z", "triage: explain and option B?")
+        data = self.snapshot([self.escalated("A", late, other, answer)], locks=locks)
+        thread = data["unresolved_threads"][0]
+        self.assertTrue(thread["explain_only"] and data["explain_only"])
+        self.assertEqual([c["explain_request"] for c in thread["comments"]], [False, False, False, True, False])
+        answer30 = dict(answer, body="💬 **Explained** ([question](u#discussion_r30)): ..." + self.FOOTER)
+        data = self.snapshot([self.escalated("A", late, answer30)], locks=locks)
+        self.assertTrue(data["unresolved_threads"][0]["needs_action"], "r30 doesn't answer r3")
+        unlinked = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained:** ..." + self.FOOTER)
+        data = self.snapshot([self.escalated("A", late, unlinked)], locks=locks)
+        self.assertTrue(data["unresolved_threads"][0]["explain_only"], "without the link the question may be unseen")
+        # The newest reply wins: an answered question doesn't revive the older decision it superseded.
+        apply = self.comment(6, self.OWNER, "2026-12-08T01:16:00Z", "triage: apply")
+        asked = self.comment(7, self.OWNER, "2026-12-08T01:18:00Z", "triage: explain first, what does it break?")
+        answered = self.comment(8, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained** ([question](u#discussion_r7)): ..." + self.FOOTER)
+        data = self.snapshot([self.escalated("A", apply, asked, answered)], locks=locks)
+        thread = data["unresolved_threads"][0]
+        self.assertFalse(thread["needs_action"])
+        self.assertFalse(any(c["pending_decision"] for c in thread["comments"]))
+
+    def precheck(self, event, payload, review_comments=(), threads=(), locks=()):
+        if not shutil.which("node"):
+            self.skipTest("node isn't installed")
+        script = self.block("        script: |\n", "\n    - name: Check required secrets", 10)
+        harness = """
+const out = { info: [] };
+const fixtures = JSON.parse(process.argv[1]);
+const core = { info: m => out.info.push(m), setOutput: (k, v) => { out[k] = v; } };
+const github = {
+  paginate: async (fn, args) => fn(args),
+  rest: {
+    pulls: { listCommentsForReview: async () => fixtures.reviewComments },
+    repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission: "admin" } }) },
+  },
+  graphql: async () => ({ repository: { pullRequest: {
+    state: "OPEN", isDraft: false, isCrossRepository: false,
+    timelineItems: { nodes: fixtures.locks.map(t => ({ createdAt: t, label: { name: "sdd:review-triage" } })) },
+    reviewThreads: { pageInfo: { hasNextPage: false }, nodes: fixtures.threads } } } }),
+};
+const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { owner: "octo", repo: "repo" } };
+(async () => {
+%s
+})().then(() => console.log(JSON.stringify(out)));
+""" % script
+        fixtures = {"event": event, "payload": payload, "reviewComments": list(review_comments), "threads": list(threads),
+                    "locks": list(locks)}
+        res = subprocess.run(["node", "-e", harness, json.dumps(fixtures)], capture_output=True, text=True,
+                             encoding="utf-8", check=True)
+        return json.loads(res.stdout)
+
+    def test_precheck_runs_once_per_triage_reply(self):
+        explain = {"body": "triage: explain option B", "createdAt": "2026-12-08T01:10:00Z", "author": {"__typename": "User", "login": "owner"}}
+        thread = {"id": "A", "isResolved": False, "comments": {"pageInfo": {"hasNextPage": False}, "nodes": [
+            {"body": "Bug.", "createdAt": "2026-12-08T00:50:00Z", "author": {"__typename": "Bot", "login": "copilot"}},
+            {"body": "Escalated." + self.FOOTER, "createdAt": "2026-12-08T01:05:00Z", "author": {"__typename": "Bot", "login": "github-actions"}},
+            explain]}}
+        review = {"pull_request": {"number": 14}, "review": {"id": 7, "state": "commented", "user": {"type": "User"}}}
+        out = self.precheck("pull_request_review", review, review_comments=[{"in_reply_to_id": 1}], threads=[thread])
+        self.assertEqual(out["needs_triage"], "false")
+        self.assertIn("only replies", out["info"][-1])
+        out = self.precheck("pull_request_review_comment",
+                            {"pull_request": {"number": 14}, "comment": {"body": explain["body"], "user": {"type": "User"}}},
+                            threads=[thread])
+        self.assertEqual(out["needs_triage"], "true", "the explain reply's own event starts triage")
+        # A review with a new comment (not only replies) is still triaged.
+        out = self.precheck("pull_request_review", review, review_comments=[{"in_reply_to_id": None}], threads=[thread])
+        self.assertEqual(out["needs_triage"], "true")
+        # Answered (linked) by the run that took the lock at 01:05, though asked after it: no second run.
+        answer = {"body": "💬 **Explained** ([question](u#discussion_r9)): ..." + self.FOOTER, "createdAt": "2026-12-08T01:20:00Z",
+                  "author": {"__typename": "Bot", "login": "github-actions"}}
+        thread["comments"]["nodes"] = [*thread["comments"]["nodes"][:2], dict(explain, databaseId=9), answer]
+        comment = {"pull_request": {"number": 14}, "comment": {"body": explain["body"], "user": {"type": "User"}}}
+        out = self.precheck("pull_request_review_comment", comment, threads=[thread], locks=["2026-12-08T01:05:00Z"])
+        self.assertEqual(out["needs_triage"], "false")
+        answer["body"] = "💬 **Explained:** ..." + self.FOOTER
+        out = self.precheck("pull_request_review_comment", comment, threads=[thread], locks=["2026-12-08T01:05:00Z"])
+        self.assertEqual(out["needs_triage"], "true", "without the link the question may be unseen")
+        # An older `triage: apply` superseded by the answered question stays superseded.
+        apply = {"body": "triage: apply", "createdAt": "2026-12-08T01:08:00Z", "author": {"__typename": "User", "login": "owner"}}
+        answer["body"] = "💬 **Explained** ([question](u#discussion_r9)): ..." + self.FOOTER
+        thread["comments"]["nodes"] = [*thread["comments"]["nodes"][:2], apply, dict(explain, databaseId=9), answer]
+        out = self.precheck("pull_request_review_comment", comment, threads=[thread], locks=["2026-12-08T01:05:00Z"])
+        self.assertEqual(out["needs_triage"], "false")
 
 
 class NotifyTest(unittest.TestCase):

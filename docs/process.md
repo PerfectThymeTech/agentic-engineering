@@ -265,10 +265,20 @@ anywhere else. Two limits remain:
 triage: apply
 triage: reject <reason>
 triage: <instructions>
+triage: explain <question>
 ```
 
 Triage carries out your decision and resolves the thread. You can also
-resolve the thread yourself. Only replies from people with write permission
+resolve the thread yourself.
+
+`triage: explain <question>` isn't a decision: it asks for more detail first.
+Triage answers in the same thread (`💬 Explained:`): what each option means
+and what happens with it, manual steps for you, extra review or Copilot
+rounds, cost, and risk, with evidence (code and lines, docs, measurements).
+It changes no files and doesn't resolve the thread, which stays escalated
+with `sdd:needs-input` until you reply with a decision. An explanation isn't
+a round, so it also works after the round limit. Each explain reply gets one
+answer. Only replies from people with write permission
 count. Triage doesn't read or act on review comments from people outside the
 repository (anyone who isn't an owner, member, or collaborator): it escalates
 a thread such a person started, so a maintainer can reject it or restate the
@@ -304,8 +314,8 @@ output never starts another round, and the pre-check skips the agent when
 nothing needs action. It stops changing code after 3 rounds per PR and
 escalates whatever is still open, but it still carries out your decisions
 that need no code change (`triage: reject`, or `triage: apply` for a fix
-that already landed). Add `sdd:re-triage` to run another round by
-hand.
+that already landed) and answers `triage: explain` questions. Add
+`sdd:re-triage` to run another round by hand.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage only acts on threads that are still unresolved.
@@ -480,7 +490,8 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | The session ended mid-task (Actions sessions stop at 59 minutes) | Comment `@copilot continue`. The ledger and commits make resuming safe. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
-| `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`). For threads that triage hasn't handled, add `sdd:re-triage`. |
+| `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
+| Triage answered my `triage: explain` and nothing else happened | Expected: an explanation isn't a decision, so the thread stays escalated. Reply in the thread with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. |
 | Triage says it couldn't finish a round | Some or all of its push and replies were rejected, usually because someone (often Copilot) pushed to the branch during the round. Threads it couldn't answer still need action. Add `sdd:re-triage` to run it again. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |
 | The merge box stays blocked by a failed or cancelled `SDD gates` check, though a later one passed | The merge box counts only the runs from the pull request's own events (a push, review, label, or edit), not dispatched ones, and an older run failed (threads were still open) or a newer event cancelled it. Triage's last job reruns these after each round. Otherwise open the check from the merge box and select **Re-run jobs**. Rerun one at a time: two reruns cancel each other. |

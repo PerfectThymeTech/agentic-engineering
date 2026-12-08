@@ -43,7 +43,8 @@ on:
           // own token) whose last gh-aw footer names this workflow (gh-aw
           // strips HTML comments that agents write outside code, so only its
           // own footer is trustworthy); a person's decision is a reply that
-          // starts with `triage:`.
+          // starts with `triage:` (also `triage: explain <question>`, which
+          // asks for more detail before deciding).
           const GH_AW_FOOTER = /<!--\s*gh-aw-agentic-workflow:([^>]*?)-->/g;
           const TRIAGE_FOOTER = /workflow_id:\s*sdd-review-triage[\s,]/;
           const isTriageReply = c => {
@@ -52,6 +53,13 @@ on:
             return footers.length > 0 && TRIAGE_FOOTER.test(footers[footers.length - 1][1] + " ");
           };
           const DECISION = /^\s*triage:/im;
+          // `triage: explain <question>` (the first `triage:` line) asks for
+          // more detail. Its answer, a triage reply, links the question
+          // (`discussion_r<id>`), so an answered question never counts again,
+          // also when it arrived after the answering round took the lock.
+          const KIND = /^\s*triage:\s*(\w*)/im;
+          const isExplain = c => (KIND.exec(c.body || "")?.[1] || "").toLowerCase() === "explain";
+          const answered = (cs, c) => cs.some(r => r.createdAt > c.createdAt && isTriageReply(r) && new RegExp(`discussion_r${c.databaseId}\\b`).test(r.body || ""));
           // gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
           const blocked = new Set((process.env.BLOCKED_USERS || "").split(/[\s,]+/).filter(Boolean).map(u => u.toLowerCase().replace(/\[bot\]$/, "")));
           // Only people whose repository permission is write or higher decide
@@ -76,13 +84,24 @@ on:
           if (context.eventName === "pull_request_review" && context.payload.review?.state === "approved") {
             return done(false, "Approvals aren't triaged.");
           }
+          if (context.eventName === "pull_request_review" && context.payload.review?.user?.type === "User") {
+            // A reply in a thread also submits a review made of only that reply,
+            // so a `triage:` reply starts two runs. Its review comment event
+            // starts triage; skip the review event (one reply, one run).
+            const replies = await github.paginate(github.rest.pulls.listCommentsForReview, {
+              owner: context.repo.owner, repo: context.repo.repo, pull_number: pr,
+              review_id: context.payload.review.id, per_page: 100 });
+            if (replies.length > 0 && replies.every(c => c.in_reply_to_id)) {
+              return done(false, "The review only replies to existing threads; their review comment events start triage.");
+            }
+          }
           if (context.eventName === "pull_request_review_comment") {
             const c = context.payload.comment || {};
             if (c.user?.type === "Bot" || !DECISION.test(c.body || "")) {
               return done(false, "The comment isn't a person's `triage:` decision.");
             }
           }
-          const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { body createdAt author { __typename login } }";
+          const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { databaseId body createdAt author { __typename login } }";
           const threadsQuery = `query($owner: String!, $name: String!, $pr: Int!, $after: String) {
             repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
               state isDraft isCrossRepository
@@ -117,14 +136,16 @@ on:
               let last = -1;
               // Only replies count: a reviewer's own comment may quote the footer.
               cs.forEach((c, i) => { if (i > 0 && isTriageReply(c)) last = i; });
-              let answered = false;
+              // The newest person's `triage:` reply since the round wins; an
+              // answered question leaves nothing pending, not an older decision.
+              let newest = null;
               if (last !== -1) {
                 const since = roundStart(cs[last].createdAt);
                 for (const c of cs) {
-                  if (c.createdAt > since && await isDecision(c)) { answered = true; break; }
+                  if (c.createdAt > since && await isDecision(c)) newest = c;
                 }
               }
-              if (last === -1 || answered) pending++;
+              if (last === -1 || (newest && !(isExplain(newest) && answered(cs, newest)))) pending++;
             }
             after = p.reviewThreads.pageInfo.hasNextPage ? p.reviewThreads.pageInfo.endCursor : null;
           } while (after);
@@ -237,7 +258,8 @@ pre-agent-steps:
     # author, whether its text is readable (gh-aw's `approved` level: owners,
     # members, collaborators, and trusted-users), and whether its author has
     # write access (checked with the permission API; only they decide
-    # escalations). It withholds unreadable text and counts completed rounds.
+    # escalations). It withholds unreadable text, marks `triage: explain`
+    # requests, and counts completed rounds.
     env:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number || inputs.item_number }}
@@ -263,6 +285,9 @@ pre-agent-steps:
       FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
       TRIAGE = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
       DECISION = re.compile(r"^\s*triage:", re.I | re.M)
+      # The first `triage:` line names the kind: `triage: explain <question>`
+      # asks for more detail and is no decision.
+      KIND = re.compile(r"^\s*triage:\s*(\w*)", re.I | re.M)
       FIELDS = "databaseId url createdAt body authorAssociation author { __typename login }"
       PAGE = "pageInfo { hasNextPage endCursor }"
       permissions = {}
@@ -300,6 +325,15 @@ pre-agent-steps:
           if blocked(c):
               return False
           return c.get("authorAssociation") in APPROVED or login(c).lower().removesuffix("[bot]") in allowlist or writer(c)
+
+      def is_explain(c):
+          kind = KIND.search(c.get("body") or "")
+          return bool(kind) and kind.group(1).lower() == "explain"
+
+      def answered(comments, c):
+          """An explain request whose answer (a later triage reply) links it."""
+          link = re.compile(rf"discussion_r{c['databaseId']}\b")
+          return any(r["createdAt"] > c["createdAt"] and by_triage(r) and link.search(r.get("body") or "") for r in comments)
 
       def by_triage(c):
           # Only the workflows' own token (github-actions[bot]) posts triage
@@ -345,8 +379,17 @@ pre-agent-steps:
               # Only replies count as triage output: a reviewer may quote the footer.
               last = max((i for i, c in enumerate(comments) if i > 0 and by_triage(c)), default=-1)
               since = round_start(comments[last]["createdAt"]) if last != -1 else ""
-              pending = [last != -1 and c["createdAt"] > since and writer(c) and bool(DECISION.search(c.get("body") or ""))
+              replies = [last != -1 and c["createdAt"] > since and writer(c) and bool(DECISION.search(c.get("body") or ""))
                          for c in comments]
+              # The newest person's `triage:` reply wins. When it's a question
+              # already answered, nothing is pending (an older decision it
+              # superseded doesn't come back), and answered questions never are.
+              newest = max((i for i, r in enumerate(replies) if r), default=-1)
+              if newest != -1 and is_explain(comments[newest]) and answered(comments, comments[newest]):
+                  newest = -1
+              pending = [newest != -1 and r and not (is_explain(c) and answered(comments, c))
+                         for c, r in zip(comments, replies)]
+              explain = [pending[i] and is_explain(c) for i, c in enumerate(comments)]
               threads.append({
                   "thread_id": t["id"],
                   "path": t["path"],
@@ -356,6 +399,8 @@ pre-agent-steps:
                   "reviewer": login(comments[0]),
                   "reviewer_readable": readable(comments[0]),
                   "needs_action": last == -1 or any(pending),
+                  # The newest pending reply only asks a question: answer it, change nothing.
+                  "explain_only": newest != -1 and explain[newest],
                   "comments": [{
                       "comment_id": c["databaseId"],
                       "author": login(c),
@@ -364,6 +409,7 @@ pre-agent-steps:
                       "writer": writer(c),
                       "triage_reply": i > 0 and by_triage(c),
                       "pending_decision": pending[i],
+                      "explain_request": explain[i],
                       "created_at": c["createdAt"],
                       "url": c["url"],
                       "body": (c.get("body") or "") if readable(c) else
@@ -382,10 +428,14 @@ pre-agent-steps:
               break
           after = page["pageInfo"]["endCursor"]
 
-      with open("/tmp/gh-aw/pr/threads.json", "w", encoding="utf-8") as f:
-          json.dump({"pull_request": pr, "completed_rounds": rounds, "unresolved_threads": threads}, f, indent=2)
-      print(f"{len(threads)} unresolved thread(s), {sum(t['needs_action'] for t in threads)} need action, "
-            f"{rounds} completed round(s).")
+      acting = [t for t in threads if t["needs_action"]]
+      # A run that only answers `triage: explain` requests isn't a round.
+      explain_only = bool(acting) and all(t["explain_only"] for t in acting)
+      with open(os.environ.get("THREADS_JSON", "/tmp/gh-aw/pr/threads.json"), "w", encoding="utf-8") as f:
+          json.dump({"pull_request": pr, "completed_rounds": rounds, "explain_only": explain_only,
+                     "unresolved_threads": threads}, f, indent=2)
+      print(f"{len(threads)} unresolved thread(s), {len(acting)} need action, {rounds} completed round(s)"
+            + (", only explain requests." if explain_only else "."))
       PY
 safe-outputs:
   # Always publish as github-actions[bot], even if a GH_AW_GITHUB_TOKEN secret
@@ -647,11 +697,23 @@ How this workflow carries out your decisions:
   their authors. The file lists every unresolved thread with its
   `thread_id`, `path`, `line`, `reply_to_comment_id`, `needs_action` (the
   guard 3 result), and each comment's `author`, `readable`, `writer`,
-  `triage_reply`, and `pending_decision` flags. `completed_rounds` is the
-  guard 4 round count. Handle only threads with `needs_action: true`. In a
-  thread with a triage reply, carry out the comments with
-  `pending_decision: true` (the newest one wins); such a decision can predate
-  the last triage reply when it arrived while that round was running. Use
+  `triage_reply`, `pending_decision`, and `explain_request` flags.
+  `completed_rounds` is the guard 4 round count. Handle only threads with
+  `needs_action: true`. In a thread with a triage reply, carry out the
+  comments with `pending_decision: true` (the newest one wins); such a
+  decision can predate the last triage reply when it arrived while that round
+  was running.
+- A pending comment with `explain_request: true` is a
+  `triage: explain <question>`: no decision. When it's a thread's newest
+  pending reply (`explain_only: true` on the thread), answer it as in
+  procedure step 7 and leave the thread unresolved. Link the question in the
+  answer's first line with its `url` (`💬 **Explained** ([question](<url>)):`):
+  the workflow counts a question as answered only when a triage reply links it. When the file's top-level
+  `explain_only` is true, this run only answers questions and isn't a round:
+  reply in each of those threads and stop. Don't change or commit files,
+  don't call `push_to_pull_request_branch`, `resolve_pull_request_review_thread`,
+  or `add_labels`, don't post a round summary, and don't record a ledger
+  round. Answer explain requests also after the round limit. Use
   the GitHub tools for labels and
   the pull request itself. The file is a snapshot from the start of the
   round: skip procedure step 11, because the next round handles threads
