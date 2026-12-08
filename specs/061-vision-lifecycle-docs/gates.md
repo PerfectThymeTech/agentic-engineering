@@ -4,8 +4,8 @@ issue: 61
 awaiting: agent
 clarify: passed
 clarify_rounds: 3
-plan: pending
-tasks: pending
+plan: done
+tasks: done
 analyze: pending
 analyze_passes: 1
 accepted_risks: 0
@@ -55,3 +55,4 @@ on the human's behalf.
 - 2026-12-08 — clarify round 3: 1 question(s) asked live
 - 2026-12-08 — clarify round 3: 1 answered, 0 deferred (live session with @marvinbuss)
 - 2026-12-08 — clarify passed after 3 round(s); fresh scan found no remaining questions
+- 2026-12-08 — plan and tasks updated for the two-loop revision (T007 to T012 added)
