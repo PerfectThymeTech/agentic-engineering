@@ -316,11 +316,18 @@ before the agent starts, so the gate fails for the whole round. It removes the
 label afterward, even when the round fails. Rounds for the same PR queue instead of overlapping. Replies, labels,
 and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
 output never starts another round, and the pre-check skips the agent when
-nothing needs action. It stops changing code after 3 rounds per PR and
-escalates whatever is still open, but it still carries out your decisions
-that need no code change (`triage: reject`, or `triage: apply` for a fix
-that already landed) and answers `triage: explain` questions. Add
-`sdd:re-triage` to run another round by hand.
+nothing needs action. After 3 rounds per PR, triage stops deciding on its
+own and escalates threads nobody has decided yet. Your decisions still get
+carried out in full: `triage: apply` (it commits and pushes the fix, or
+resolves the thread when a commit already fixed it), `triage: reject`, and
+`triage: <instructions>`. It escalates a decided thread again only when it
+can't carry the decision out (for example a fix in `.github/workflows/`), and
+says why. It also answers `triage: explain` questions. Add `sdd:re-triage` to
+run another round by hand.
+
+Each `triage:` reply starts one triage run. A reply in a thread also submits
+a review made of only that reply (or belongs to the review you submit it
+with, also an approval), and that review event starts the run.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage only acts on threads that are still unresolved.
