@@ -1,8 +1,8 @@
 ---
 feature: 068-latest-ledger-change
 issue: 68
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -41,3 +41,4 @@ on the human's behalf.
 
 ## History
 
+- 2026-12-08 — clarify round 1: 3 question(s) posted
