@@ -199,7 +199,8 @@ def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info
                        f"for example `{example}` ([how to answer]({docs}{doc}))")
     if escalated:
         reasons.append(f"{escalated} escalated review thread(s). Answer each in its thread with "
-                       "`triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`")
+                       "`triage: apply`, `triage: reject <reason>`, or `triage: <instructions>` "
+                       "(`triage: explain <question>` for more detail first)")
     return reasons
 
 
