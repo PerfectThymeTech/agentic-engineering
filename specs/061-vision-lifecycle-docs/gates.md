@@ -1,9 +1,9 @@
 ---
 feature: 061-vision-lifecycle-docs
 issue: 61
-awaiting: human
-clarify: in-progress
-clarify_rounds: 1
+awaiting: agent
+clarify: passed
+clarify_rounds: 3
 plan: pending
 tasks: pending
 analyze: pending
@@ -51,3 +51,7 @@ on the human's behalf.
 - 2026-12-08 — converge pass 1: Converged; all FR-001 to FR-011 built, no tasks appended
 - 2026-12-08 — spec revised after approval (two connected loops, FR-012 to FR-015); gates reopened: clarify, plan, tasks, analyze, approval, implement, converge
 - 2026-12-08 — clarify round 2: 2 question(s) posted
+- 2026-12-08 — clarify round 2: 2 answered, 0 deferred (live session with @marvinbuss)
+- 2026-12-08 — clarify round 3: 1 question(s) asked live
+- 2026-12-08 — clarify round 3: 1 answered, 0 deferred (live session with @marvinbuss)
+- 2026-12-08 — clarify passed after 3 round(s); fresh scan found no remaining questions

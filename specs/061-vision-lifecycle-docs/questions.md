@@ -1,38 +1,28 @@
 ---
 feature: 061-vision-lifecycle-docs
 gate: clarify
-round: 2
-status: open
+round: 3
+status: answered
 ---
 
-# Open questions: clarify round 2
+# Questions: clarify round 3
 
-The revised spec (FR-012 to FR-015) needs two decisions before planning. Answer in one pull request comment that starts with `@copilot`, for example `@copilot Q1: A, Q2: A`. `yes` accepts the recommended options.
+Asked and answered in a live session with @marvinbuss on 2026-12-08. Round 2
+(Q1 product naming: B, Q2 feedback channel: A) is in this file's git history
+and in the spec's `## Clarifications` section.
 
-## Q1: Product naming
+## Q1: Diagram size
 
-**Question:** Should the diagrams and document name the product "Cowork" alone, or keep "Microsoft Copilot or Cowork"? (FR-005, FR-012, FR-014)
+**Question:** How large may each diagram be: one figure that shows both loops together, or an overview plus a separate detail figure per loop? (FR-004, FR-009, FR-014)
 
-Why it matters: The loops name Cowork as the connection point, and mixed naming makes the diagram ambiguous.
+Why it matters: Showing all FR-006 and FR-012 to FR-014 elements in one figure risks clutter, and the spec had no readability limit to test against.
 
-**Recommended:** Option A: Use "Cowork" in the loops and note once in the text that Microsoft Copilot can fill the same role. This keeps the diagrams uncluttered and the issue's wording intact.
-
-| Option | Description |
-| --- | --- |
-| A | "Cowork" in diagrams; the text notes Microsoft Copilot can fill the same role |
-| B | "Microsoft Copilot or Cowork" everywhere |
-| Short | Provide a different short answer (<=5 words) |
-
-## Q2: Feedback channel to agents
-
-**Question:** How does Cowork communicate feedback and insights to the agents in the development cycle? (FR-012, FR-014)
-
-Why it matters: The diagram needs one concrete channel on the return arrow, and the repository's process only has issues and pull request comments.
-
-**Recommended:** Option A: Through GitHub issue and pull request comments (new or updated issues), which agents already read.
+**Recommended:** Option A: One figure per diagram, at most about 15 nodes, both loops side by side. The whole cycle is visible at once; details go into the text.
 
 | Option | Description |
 | --- | --- |
-| A | GitHub issue and pull request comments, including new or updated issues |
-| B | Only new issues; feedback never goes into existing pull requests |
-| Short | Provide a different short answer (<=5 words) |
+| A | One figure per diagram (Mermaid and SVG), at most about 15 nodes, both loops side by side and connected |
+| B | An overview figure with both loops, plus one detail figure per loop |
+| C | No node limit; one figure with every element |
+
+**Answer (@marvinbuss, live session 2026-12-08):** A
