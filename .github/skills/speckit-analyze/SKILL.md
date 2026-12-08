@@ -6,7 +6,7 @@ compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: github-spec-kit
   source: preset:agentic-sdd
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Speckit Analyze Skill

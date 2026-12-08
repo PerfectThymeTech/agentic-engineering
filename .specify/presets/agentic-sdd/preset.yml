@@ -3,7 +3,7 @@ schema_version: "1.0"
 preset:
   id: "agentic-sdd"
   name: "Agentic SDD (human-gated loops)"
-  version: "1.0.0"
+  version: "1.1.0"
   description: "Issue-linked feature identity, repeat-until-clean clarify loop, interactive analyze loop with approval, converge loop, and a gate ledger that works live or asynchronously through pull request comments"
   author: "PerfectThymeTech/agentic-engineering"
   repository: "https://github.com/PerfectThymeTech/agentic-engineering"
@@ -27,7 +27,7 @@ provides:
       name: "speckit.clarify"
       file: "commands/speckit.clarify.wrap.md"
       strategy: "wrap"
-      description: "Repeat clarify rounds until a fresh scan finds no remaining questions (live or async)"
+      description: "Repeat clarify rounds until a fresh scan finds no remaining questions (live or async); always ask about the structure of visual output"
 
     - type: "command"
       name: "speckit.plan"
