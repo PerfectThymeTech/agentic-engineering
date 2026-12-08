@@ -1,8 +1,8 @@
 ---
 feature: 081-review-guidelines-link
 issue: 81
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -41,3 +41,4 @@ on the human's behalf.
 
 ## History
 
+- 2026-12-08 — clarify round 1: 2 question(s) posted
