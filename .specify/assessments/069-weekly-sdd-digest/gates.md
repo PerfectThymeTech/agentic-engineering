@@ -6,7 +6,7 @@ awaiting: agent
 intake: done
 research: done
 define: done
-shape: pending
+shape: done
 decide: pending
 verdict: pending
 clarify_rounds: 0
@@ -37,3 +37,4 @@ merge. Don't set `approval` on the human's behalf.
 - 2026-12-08 — intake done
 - 2026-12-08 — research done
 - 2026-12-08 — define done
+- 2026-12-08 — shape done
