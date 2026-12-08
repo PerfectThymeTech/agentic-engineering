@@ -136,14 +136,16 @@ on:
               let last = -1;
               // Only replies count: a reviewer's own comment may quote the footer.
               cs.forEach((c, i) => { if (i > 0 && isTriageReply(c)) last = i; });
-              let decided = false;
+              // The newest person's `triage:` reply since the round wins; an
+              // answered question leaves nothing pending, not an older decision.
+              let newest = null;
               if (last !== -1) {
                 const since = roundStart(cs[last].createdAt);
                 for (const c of cs) {
-                  if (c.createdAt > since && !(isExplain(c) && answered(cs, c)) && await isDecision(c)) { decided = true; break; }
+                  if (c.createdAt > since && await isDecision(c)) newest = c;
                 }
               }
-              if (last === -1 || decided) pending++;
+              if (last === -1 || (newest && !(isExplain(newest) && answered(cs, newest)))) pending++;
             }
             after = p.reviewThreads.pageInfo.hasNextPage ? p.reviewThreads.pageInfo.endCursor : null;
           } while (after);
@@ -377,10 +379,17 @@ pre-agent-steps:
               # Only replies count as triage output: a reviewer may quote the footer.
               last = max((i for i, c in enumerate(comments) if i > 0 and by_triage(c)), default=-1)
               since = round_start(comments[last]["createdAt"]) if last != -1 else ""
-              pending = [last != -1 and c["createdAt"] > since and writer(c) and bool(DECISION.search(c.get("body") or ""))
-                         and not (is_explain(c) and answered(comments, c)) for c in comments]
+              replies = [last != -1 and c["createdAt"] > since and writer(c) and bool(DECISION.search(c.get("body") or ""))
+                         for c in comments]
+              # The newest person's `triage:` reply wins. When it's a question
+              # already answered, nothing is pending (an older decision it
+              # superseded doesn't come back), and answered questions never are.
+              newest = max((i for i, r in enumerate(replies) if r), default=-1)
+              if newest != -1 and is_explain(comments[newest]) and answered(comments, comments[newest]):
+                  newest = -1
+              pending = [newest != -1 and r and not (is_explain(c) and answered(comments, c))
+                         for c, r in zip(comments, replies)]
               explain = [pending[i] and is_explain(c) for i, c in enumerate(comments)]
-              newest = max((i for i, p in enumerate(pending) if p), default=-1)
               threads.append({
                   "thread_id": t["id"],
                   "path": t["path"],

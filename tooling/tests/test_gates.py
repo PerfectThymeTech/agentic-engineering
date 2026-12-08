@@ -803,6 +803,14 @@ class TriageWorkflowTest(unittest.TestCase):
         unlinked = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained:** ..." + self.FOOTER)
         data = self.snapshot([self.escalated("A", late, unlinked)], locks=locks)
         self.assertTrue(data["unresolved_threads"][0]["explain_only"], "without the link the question may be unseen")
+        # The newest reply wins: an answered question doesn't revive the older decision it superseded.
+        apply = self.comment(6, self.OWNER, "2026-12-08T01:16:00Z", "triage: apply")
+        asked = self.comment(7, self.OWNER, "2026-12-08T01:18:00Z", "triage: explain first, what does it break?")
+        answered = self.comment(8, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained** ([question](u#discussion_r7)): ..." + self.FOOTER)
+        data = self.snapshot([self.escalated("A", apply, asked, answered)], locks=locks)
+        thread = data["unresolved_threads"][0]
+        self.assertFalse(thread["needs_action"])
+        self.assertFalse(any(c["pending_decision"] for c in thread["comments"]))
 
     def precheck(self, event, payload, review_comments=(), threads=(), locks=()):
         if not shutil.which("node"):
@@ -861,6 +869,12 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         answer["body"] = "💬 **Explained:** ..." + self.FOOTER
         out = self.precheck("pull_request_review_comment", comment, threads=[thread], locks=["2026-12-08T01:05:00Z"])
         self.assertEqual(out["needs_triage"], "true", "without the link the question may be unseen")
+        # An older `triage: apply` superseded by the answered question stays superseded.
+        apply = {"body": "triage: apply", "createdAt": "2026-12-08T01:08:00Z", "author": {"__typename": "User", "login": "owner"}}
+        answer["body"] = "💬 **Explained** ([question](u#discussion_r9)): ..." + self.FOOTER
+        thread["comments"]["nodes"] = [*thread["comments"]["nodes"][:2], apply, dict(explain, databaseId=9), answer]
+        out = self.precheck("pull_request_review_comment", comment, threads=[thread], locks=["2026-12-08T01:05:00Z"])
+        self.assertEqual(out["needs_triage"], "false")
 
 
 class NotifyTest(unittest.TestCase):
