@@ -49,8 +49,9 @@ authoritative:
 
 1. The pull request is closed, merged, or a draft.
 2. The triggering review was produced by triage itself: its body or every one
-   of its comments is a triage reply (see *How triage output is recognized*),
-   or it consists only of replies to existing threads.
+   of its comments is a triage reply (see *How triage output is recognized*).
+   A review made up only of maintainer replies can still carry a decision or
+   question; check those replies under guard 3.
 3. No unresolved thread needs action. A thread needs action when it's
    unresolved and either has no triage reply yet, or a person with write
    access replied `triage: ...` (a decision, or `triage: explain <question>`)
