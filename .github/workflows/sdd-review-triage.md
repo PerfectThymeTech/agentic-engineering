@@ -53,6 +53,13 @@ on:
             return footers.length > 0 && TRIAGE_FOOTER.test(footers[footers.length - 1][1] + " ");
           };
           const DECISION = /^\s*triage:/im;
+          // `triage: explain <question>` (the first `triage:` line) asks for
+          // more detail. Its answer, a triage reply, links the question
+          // (`discussion_r<id>`), so an answered question never counts again,
+          // also when it arrived after the answering round took the lock.
+          const KIND = /^\s*triage:\s*(\w*)/im;
+          const isExplain = c => (KIND.exec(c.body || "")?.[1] || "").toLowerCase() === "explain";
+          const answered = (cs, c) => cs.some(r => r.createdAt > c.createdAt && isTriageReply(r) && new RegExp(`discussion_r${c.databaseId}\\b`).test(r.body || ""));
           // gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
           const blocked = new Set((process.env.BLOCKED_USERS || "").split(/[\s,]+/).filter(Boolean).map(u => u.toLowerCase().replace(/\[bot\]$/, "")));
           // Only people whose repository permission is write or higher decide
@@ -94,7 +101,7 @@ on:
               return done(false, "The comment isn't a person's `triage:` decision.");
             }
           }
-          const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { body createdAt author { __typename login } }";
+          const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { databaseId body createdAt author { __typename login } }";
           const threadsQuery = `query($owner: String!, $name: String!, $pr: Int!, $after: String) {
             repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
               state isDraft isCrossRepository
@@ -129,14 +136,14 @@ on:
               let last = -1;
               // Only replies count: a reviewer's own comment may quote the footer.
               cs.forEach((c, i) => { if (i > 0 && isTriageReply(c)) last = i; });
-              let answered = false;
+              let decided = false;
               if (last !== -1) {
                 const since = roundStart(cs[last].createdAt);
                 for (const c of cs) {
-                  if (c.createdAt > since && await isDecision(c)) { answered = true; break; }
+                  if (c.createdAt > since && !(isExplain(c) && answered(cs, c)) && await isDecision(c)) { decided = true; break; }
                 }
               }
-              if (last === -1 || answered) pending++;
+              if (last === -1 || decided) pending++;
             }
             after = p.reviewThreads.pageInfo.hasNextPage ? p.reviewThreads.pageInfo.endCursor : null;
           } while (after);
@@ -321,6 +328,11 @@ pre-agent-steps:
           kind = KIND.search(c.get("body") or "")
           return bool(kind) and kind.group(1).lower() == "explain"
 
+      def answered(comments, c):
+          """An explain request whose answer (a later triage reply) links it."""
+          link = re.compile(rf"discussion_r{c['databaseId']}\b")
+          return any(r["createdAt"] > c["createdAt"] and by_triage(r) and link.search(r.get("body") or "") for r in comments)
+
       def by_triage(c):
           # Only the workflows' own token (github-actions[bot]) posts triage
           # output; another app could copy the footer.
@@ -366,7 +378,7 @@ pre-agent-steps:
               last = max((i for i, c in enumerate(comments) if i > 0 and by_triage(c)), default=-1)
               since = round_start(comments[last]["createdAt"]) if last != -1 else ""
               pending = [last != -1 and c["createdAt"] > since and writer(c) and bool(DECISION.search(c.get("body") or ""))
-                         for c in comments]
+                         and not (is_explain(c) and answered(comments, c)) for c in comments]
               explain = [pending[i] and is_explain(c) for i, c in enumerate(comments)]
               newest = max((i for i, p in enumerate(pending) if p), default=-1)
               threads.append({
@@ -685,7 +697,9 @@ How this workflow carries out your decisions:
 - A pending comment with `explain_request: true` is a
   `triage: explain <question>`: no decision. When it's a thread's newest
   pending reply (`explain_only: true` on the thread), answer it as in
-  procedure step 7 and leave the thread unresolved. When the file's top-level
+  procedure step 7 and leave the thread unresolved. Link the question in the
+  answer's first line with its `url` (`💬 **Explained** ([question](<url>)):`):
+  the workflow counts a question as answered only when a triage reply links it. When the file's top-level
   `explain_only` is true, this run only answers questions and isn't a round:
   reply in each of those threads and stop. Don't change or commit files,
   don't call `push_to_pull_request_branch`, `resolve_pull_request_review_thread`,

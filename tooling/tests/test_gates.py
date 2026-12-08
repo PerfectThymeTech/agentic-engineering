@@ -780,14 +780,31 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertFalse(data["explain_only"], "a run with a decision is a round")
 
     def test_an_answered_explain_request_gets_no_second_answer(self):
+        locks = ("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")
         explain = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: explain the risk of option A")
-        answer = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained:** ..." + self.FOOTER)
+        answer = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained** ([question](u#discussion_r3)): ..." + self.FOOTER)
         # The explain run took the lock at 01:15, after the question.
-        data = self.snapshot([self.escalated("A", explain, answer)], locks=("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z"))
+        data = self.snapshot([self.escalated("A", explain, answer)], locks=locks)
         thread = data["unresolved_threads"][0]
         self.assertEqual((thread["needs_action"], thread["explain_only"], data["explain_only"]), (False, False, False))
+        # A question that arrived after that lock (01:16) but was answered (linked) by the same run.
+        late = self.comment(3, self.OWNER, "2026-12-08T01:16:00Z", "triage: explain the risk of option A")
+        data = self.snapshot([self.escalated("A", late, answer)], locks=locks)
+        self.assertFalse(data["unresolved_threads"][0]["needs_action"])
+        # Another question asked after the answering run's snapshot stays pending, alone.
+        other = self.comment(5, self.OWNER, "2026-12-08T01:18:00Z", "triage: explain and option B?")
+        data = self.snapshot([self.escalated("A", late, other, answer)], locks=locks)
+        thread = data["unresolved_threads"][0]
+        self.assertTrue(thread["explain_only"] and data["explain_only"])
+        self.assertEqual([c["explain_request"] for c in thread["comments"]], [False, False, False, True, False])
+        answer30 = dict(answer, body="💬 **Explained** ([question](u#discussion_r30)): ..." + self.FOOTER)
+        data = self.snapshot([self.escalated("A", late, answer30)], locks=locks)
+        self.assertTrue(data["unresolved_threads"][0]["needs_action"], "r30 doesn't answer r3")
+        unlinked = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained:** ..." + self.FOOTER)
+        data = self.snapshot([self.escalated("A", late, unlinked)], locks=locks)
+        self.assertTrue(data["unresolved_threads"][0]["explain_only"], "without the link the question may be unseen")
 
-    def precheck(self, event, payload, review_comments=(), threads=()):
+    def precheck(self, event, payload, review_comments=(), threads=(), locks=()):
         if not shutil.which("node"):
             self.skipTest("node isn't installed")
         script = self.block("        script: |\n", "\n    - name: Check required secrets", 10)
@@ -802,7 +819,8 @@ const github = {
     repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission: "admin" } }) },
   },
   graphql: async () => ({ repository: { pullRequest: {
-    state: "OPEN", isDraft: false, isCrossRepository: false, timelineItems: { nodes: [] },
+    state: "OPEN", isDraft: false, isCrossRepository: false,
+    timelineItems: { nodes: fixtures.locks.map(t => ({ createdAt: t, label: { name: "sdd:review-triage" } })) },
     reviewThreads: { pageInfo: { hasNextPage: false }, nodes: fixtures.threads } } } }),
 };
 const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { owner: "octo", repo: "repo" } };
@@ -810,7 +828,8 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
 %s
 })().then(() => console.log(JSON.stringify(out)));
 """ % script
-        fixtures = {"event": event, "payload": payload, "reviewComments": list(review_comments), "threads": list(threads)}
+        fixtures = {"event": event, "payload": payload, "reviewComments": list(review_comments), "threads": list(threads),
+                    "locks": list(locks)}
         res = subprocess.run(["node", "-e", harness, json.dumps(fixtures)], capture_output=True, text=True,
                              encoding="utf-8", check=True)
         return json.loads(res.stdout)
@@ -832,6 +851,16 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         # A review with a new comment (not only replies) is still triaged.
         out = self.precheck("pull_request_review", review, review_comments=[{"in_reply_to_id": None}], threads=[thread])
         self.assertEqual(out["needs_triage"], "true")
+        # Answered (linked) by the run that took the lock at 01:05, though asked after it: no second run.
+        answer = {"body": "💬 **Explained** ([question](u#discussion_r9)): ..." + self.FOOTER, "createdAt": "2026-12-08T01:20:00Z",
+                  "author": {"__typename": "Bot", "login": "github-actions"}}
+        thread["comments"]["nodes"] = [*thread["comments"]["nodes"][:2], dict(explain, databaseId=9), answer]
+        comment = {"pull_request": {"number": 14}, "comment": {"body": explain["body"], "user": {"type": "User"}}}
+        out = self.precheck("pull_request_review_comment", comment, threads=[thread], locks=["2026-12-08T01:05:00Z"])
+        self.assertEqual(out["needs_triage"], "false")
+        answer["body"] = "💬 **Explained:** ..." + self.FOOTER
+        out = self.precheck("pull_request_review_comment", comment, threads=[thread], locks=["2026-12-08T01:05:00Z"])
+        self.assertEqual(out["needs_triage"], "true", "without the link the question may be unseen")
 
 
 class NotifyTest(unittest.TestCase):

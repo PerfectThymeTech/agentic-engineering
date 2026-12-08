@@ -161,9 +161,11 @@ Copilot code review and the spec-conformance reviewer.
    - `triage: <instructions>`: follow the instructions if they stay inside
      the rubric's apply limits. Otherwise, escalate again and explain why.
    - `triage: explain <question>`: a question, not a decision. Reply in the
-     thread, starting with `💬 **Explained:**`, and answer the question. Cover
-     what each option means and what happens with it, any manual steps for
-     the maintainer, extra review or Copilot rounds it causes, cost, and risk.
+     thread, starting with `💬 **Explained** ([question](<url>)):` (the link
+     to the question comment tells the workflow it's answered), and answer
+     the question. Cover what each option means and what happens with it,
+     any manual steps for the maintainer, extra review or Copilot rounds it
+     causes, cost, and risk.
      Cite evidence: code with file and line, docs, and measurements from the
      pull request or its runs. Don't change files, push, resolve the thread,
      or add labels. End with the same "How to answer" line as the
