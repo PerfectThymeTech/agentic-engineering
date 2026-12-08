@@ -141,8 +141,11 @@ safe-outputs:
     name: copilot
     allowed: [copilot]
     custom-agent: idea-assessor
-    # Same model as the custom agent's profile (docs/setup.md#models-per-agent).
-    model: claude-sonnet-5.5
+    # Same model as the custom agent's profile, at high reasoning effort
+    # (docs/setup.md#models-per-agent). gh-aw passes the effort as
+    # agent_assignment.reasoning_effort.
+    model: claude-opus-5.5
+    reasoning-effort: high
     custom-instructions: "Run /speckit-agentic-assess #${{ github.event.issue.number }}. Follow docs/assessment.md: write only .specify/assessments/<NNN>-<slug>/, post blocking questions and the verdict question on the pull request, and stop whenever a human must answer."
     required-labels: [assess:ready]
     target: triggering
