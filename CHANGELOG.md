@@ -27,6 +27,15 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- The triage sweep starts triage after a Copilot review again (#56). Its
+  `pull_request_target` runs ended as *startup_failure*, because GitHub's
+  default policy blocks the event on public repositories since 2026-12-02,
+  and the sweeps from `Running Copilot Code Review` completions were held as
+  *action_required*. Both triggers are gone: pushes, `ready_for_review`, and
+  reopening are covered by the `CI` and `SDD gates` completions, and when a
+  Copilot review is requested, a new `wait` job polls for up to 10 minutes
+  and sweeps the pull request as soon as the review lands. Review requests
+  aren't held, because GitHub attributes them to a person.
 - Approval can't be skipped: while a feature's ledger says `approved`,
   `SDD gates` fails when `spec.md` or `plan.md` changed (including being
   added or deleted), or an existing task was removed or reworded, since the

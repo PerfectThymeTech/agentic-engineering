@@ -36,6 +36,10 @@
 
 - [x] T010 Run the full test suite and CI checks; run `/speckit-converge`
 
+## Amendment (#56)
+
+- [x] T012 Drop `pull_request_target` and the `Running Copilot Code Review` trigger; add the `review_requested` wait job and `--wait-review` with tests; update spec, plan, research, and docs (FR-001, FR-007)
+
 ## Dependencies
 
 T001-T004 before T005; T005 before T006-T007; T009 after T006.

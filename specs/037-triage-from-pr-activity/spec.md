@@ -92,7 +92,12 @@ every open pull request.
 ### Edge Cases
 
 - GitHub holds the runs that Copilot's own review events start
-  (`action_required`, no jobs); the feature must work without them.
+  (`action_required`, no jobs), and the `Running Copilot Code Review`
+  completions (their triggering actor is Copilot); the feature must work
+  without them. A Copilot review request is not held: GitHub attributes it to
+  a person (#56).
+- GitHub's default policy blocks `pull_request_target` on public repositories
+  (since 2026-12-02), so the sweep can't use it (#56).
 - A burst of events for one pull request queues behind shared concurrency and
   re-reads dedupe state, but delayed workflow-run visibility can still produce
   duplicate dispatches.
@@ -105,6 +110,11 @@ every open pull request.
   person's input.
 
 ## Clarifications
+
+### Session 2026-12-08 (rollout defects, #56)
+
+- Q1: `pull_request_target` runs end as `startup_failure` on this public repository. → A: drop it; the `CI` and `SDD gates` completions cover pushes, `ready_for_review`, and reopening (@marvinbuss).
+- Q2: The `Running Copilot Code Review` completion's sweeps are held. → B: when a Copilot review is requested, poll for up to about 10 minutes and start triage as soon as the review lands; drop the held trigger (@marvinbuss).
 
 ### Session 2026-12-07 (analyze round 2)
 
@@ -133,10 +143,14 @@ every open pull request.
 
 - **FR-001**: The sweep MUST also run on pull request activity GitHub runs
   workflows for: a push to a pull request branch, `ready_for_review`, a pull
-  request being reopened, a person's comment, and a check or workflow
-  completing on a pull request's head commit. The `workflow_run` triggers cover
-  exactly the workflows listened to: `CI`, `SDD gates`, and `Running Copilot
-  Code Review`. Label events MUST NOT be triggers.
+  request being reopened, a person's comment, a check or workflow completing
+  on a pull request's head commit, and a Copilot review being requested. The
+  `workflow_run` triggers cover exactly the workflows listened to: `CI` and
+  `SDD gates`; their completions cover pushes, `ready_for_review`, and
+  reopening. For a Copilot review request, the sweep MUST wait up to about 10
+  minutes for the review and check the pull request as soon as it lands. Label
+  events MUST NOT be triggers. *(Amended 2026-12-08 by maintainer decision on
+  #56.)*
 - **FR-002**: An event-triggered sweep MUST check only the pull request(s) the
   event concerns, and MUST dispatch review triage for such a pull request that
   has an untriaged Copilot thread, within 5 minutes of the event. Every trigger

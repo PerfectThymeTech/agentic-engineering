@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 review_rounds: 3
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # Gate ledger: 037-triage-from-pr-activity
@@ -60,3 +60,4 @@ on the human's behalf.
 - 2026-12-07 — analyze round 3: 2 answered; best-effort dedupe clarified, T011 already complete
 - 2026-12-07 — analyze passed after 5 pass(es); waiting for renewed approval
 - 2026-12-07 — approval renewed by @marvinbuss after analyze pass 5
+- 2026-12-08 — FR-001 amended by maintainer decision on #56: pull_request_target and the Running Copilot Code Review trigger dropped; review_requested wait added (harness PR, sdd:exempt)

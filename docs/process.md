@@ -219,12 +219,12 @@ itself when it finishes, because reviews posted with `GITHUB_TOKEN` don't
 trigger workflows). Copilot code review is the exception: GitHub holds the
 runs that Copilot's review events trigger for approval (they show as
 *action_required* with no jobs, and can't be approved), so the **SDD triage
-sweep** starts triage for it. The sweep is a plain workflow with no AI. It
-runs when a pull request receives a push or a person's comment, is marked
-ready for review (`ready_for_review`), or is reopened. It also runs when a
-non-Actions check or one of these workflows completes on the head commit:
-`CI`, `SDD gates`, or `Running Copilot Code Review`. The sweep still runs
-every 15 minutes and can be started manually. It dispatches triage for each
+sweep** starts triage for it. The sweep is a plain workflow with no AI. When
+a Copilot review is requested, it waits up to 10 minutes for the review and
+starts triage as soon as it lands. It also runs when a person comments on a
+pull request, and when a non-Actions check or `CI` or `SDD gates` completes on
+the head commit, which covers pushes, `ready_for_review`, and reopening. The
+sweep still runs every 15 minutes and can be started manually. It dispatches triage for each
 eligible open pull request with an unresolved Copilot thread that triage
 hasn't handled yet, acting for whoever requested the Copilot review (or the
 author or an assignee with write access).
@@ -474,7 +474,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | --- | --- |
 | Copilot didn't react to my comment | Start the comment with `@copilot`. Only people with write access can trigger the agent. Look for the 👀 reaction. |
 | Checks don't run on Copilot's PR | Approve the workflow run in the PR, or turn off *Require approval for workflow runs* (see [setup](setup.md#manual-steps)). |
-| Runs from a Copilot code review show *action_required* | Expected: GitHub holds runs that Copilot's reviews trigger, even with that setting off. The *SDD triage sweep* starts triage within minutes of the next pull request activity, or within 15 minutes (best effort) by schedule; add `sdd:re-triage` to start it now. |
+| Runs from a Copilot code review show *action_required* | Expected: GitHub holds runs that Copilot's reviews trigger, even with that setting off. The *SDD triage sweep* starts triage as soon as the requested review lands (it waits up to 10 minutes), or within minutes of the next pull request activity, or by schedule (best effort); add `sdd:re-triage` to start it now. |
 | Triage escalates every fix with "automatic push unavailable" on a test PR | gh-aw's push tool refuses branches and pull requests that look like probes or experiments. Name test branches and titles like real work. |
 | "No active feature found" | Run `/speckit-agentic-start <issue>`, or set `SPECIFY_FEATURE_DIRECTORY=specs/<feature>`. |
 | The session ended mid-task (Actions sessions stop at 59 minutes) | Comment `@copilot continue`. The ledger and commits make resuming safe. |

@@ -42,3 +42,19 @@ verified after merge, not before: confirm that a Copilot review's
 `Running Copilot Code Review` completion (or `CI`/`SDD gates`) starts a sweep
 that dispatches triage within 5 minutes, and that a no-work sweep finishes in
 under one minute. Adjust the `workflow_run` list if not.
+
+## Rollout result and amendment (2026-12-08, #53, #56)
+
+- The `Running Copilot Code Review` completion does start sweeps, but GitHub
+  holds them (`action_required`, triggering actor `Copilot`). The first live
+  dispatch came from `CI` completing one second after the review.
+- `pull_request_target` runs end as `startup_failure`: GitHub's default policy
+  blocks the event on public repositories since 2026-12-02.
+- A Copilot review request (`pull_request` `review_requested`) is not held.
+  The ruleset's requests are attributed to the pull request's author: checked
+  on a throwaway pull request for becoming ready, a push by a person, and a
+  push with `GITHUB_TOKEN` (#56), and seen on Copilot's own pull request #40.
+
+Decision (maintainer, #56): drop `pull_request_target` and the
+`Running Copilot Code Review` trigger; on a Copilot review request, wait up to
+10 minutes for the review and sweep the pull request as soon as it lands.

@@ -50,14 +50,17 @@ Added to `.github/workflows/sdd-triage-sweep.yml`, besides `schedule` and `workf
 
 | Activity | Trigger | Target |
 | --- | --- | --- |
-| Push, `ready_for_review`, reopen | `pull_request_target` (`synchronize`, `ready_for_review`, `reopened`); runs from the default branch and never checks out PR code | `pull_request.number` |
+| Push, `ready_for_review`, reopen | Covered by the `CI` and `SDD gates` completions below. `pull_request_target` was dropped (#56): GitHub's default policy blocks it on public repositories since 2026-12-02 | `HEAD_SHA` of the run |
+| Copilot review requested | `pull_request` (`review_requested`, Copilot as reviewer, added by #56); a `wait` job polls the timeline for up to 10 minutes until Copilot's review lands, then the sweep runs for that pull request. Not held: GitHub attributes the request to a person | `pull_request.number` |
 | Person's comment | `issue_comment` (`created`), only when `github.event.issue.pull_request` is set | `issue.number` |
-| Check or workflow completing on the head commit | `workflow_run` (`completed`) for `CI`, `SDD gates`, and `Running Copilot Code Review` (not the sweep itself), and `check_run` (`completed`) | `HEAD_SHA` of the run |
+| Check or workflow completing on the head commit | `workflow_run` (`completed`) for `CI` and `SDD gates` (not the sweep itself; `Running Copilot Code Review` was dropped in #56 because its runs are held), and `check_run` (`completed`) | `HEAD_SHA` of the run |
 
 Label events are not triggers. The review events
 `pull_request_review` and `pull_request_review_comment` are deliberately not
 triggers: their runs use the workflow file from the pull request branch, so
-every trigger here runs from the default branch (analyze Q2 = B). See
+every trigger here runs from the default branch (analyze Q2 = B). The
+`review_requested` trigger added by #56 is the exception: its `wait` job only
+reads, and the sweep that follows checks out the default branch. See
 [research.md](research.md) for the event a Copilot review produces (analyze Q1 = B). `workflow_run` is not held by GitHub for
 approval, so a Copilot review is caught when `CI` or `SDD gates` completes on
 the same head, even if Copilot's own runs are held.
