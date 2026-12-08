@@ -122,6 +122,9 @@ On an assessment pull request (`idea-assessor`):
 - Run `/speckit-agentic-assess <issue>` for the issue the pull request
   references (`Refs #N`). Answers look like `Q1: B`, `accept`,
   `override: kill <reason>`, or `park`.
+- Humans answer every assessment question. Wait for explicit human acceptance
+  of the verdict (including a parked outcome) before recording
+  `approval: approved` in the assessment ledger.
 - Write only inside `.specify/assessments/<NNN>-<slug>/`. Never change code,
   `specs/`, or shared assets. Never create, edit, or close issues, and never
   run `/speckit-specify`; the outcome workflow hands off after merge.

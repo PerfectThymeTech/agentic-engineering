@@ -882,6 +882,17 @@ class RepositoryInstructionsTest(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
 
+    def test_assessment_instructions_require_human_answers_and_verdict_acceptance(self):
+        text = (ROOT / ".github/copilot-instructions.md").read_text(encoding="utf-8")
+        assessment = text.split("On an assessment pull request (`idea-assessor`):\n", 1)[1]
+        assessment = " ".join(assessment.split())
+        self.assertIn("Humans answer every assessment question.", assessment)
+        self.assertIn(
+            "Wait for explicit human acceptance of the verdict (including a parked outcome) "
+            "before recording `approval: approved` in the assessment ledger.",
+            assessment,
+        )
+
     def test_agent_profiles_stay_under_the_prompt_limit(self):
         # GitHub caps a custom agent profile's prompt at 30,000 characters.
         for agent in sorted((ROOT / ".github/agents").glob("*.agent.md")):
