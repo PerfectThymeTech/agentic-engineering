@@ -490,8 +490,9 @@ agent tasks API before you plan a budget.
 The repository variable `SDD_INTAKE_ASSIGN` chooses how the SDD intake
 (`sdd:ready`) and the Assess intake (`assess:ready`) start Copilot.
 `tooling/repo/setup-repo.sh` sets it: to the `SDD_INTAKE_ASSIGN` environment
-variable when you pass one, otherwise it keeps the current value, or sets
-`auto`. To change it later, run
+variable when you pass one. Without an override, setup keeps the current
+value or sets `auto` if the variable is absent; if it cannot read the
+current value, it warns and leaves the variable unchanged. To change it later, run
 `gh variable set SDD_INTAKE_ASSIGN --body manual` (or `auto`).
 
 | Value | After its checks, the intake… |

@@ -14,9 +14,9 @@ gh() {
         'label create '*|'repo edit '*) ;;
         'api graphql '*) printf '%s\n' ideas q-a ;;
         'api repos/example/project --jq '*) echo 'enabled enabled' ;;
-        'variable get SDD_INTAKE_ASSIGN --repo example/project')
-            if [[ -z "${MOCK_INTAKE_ASSIGN:-}" ]]; then return 1; fi
-            echo "$MOCK_INTAKE_ASSIGN"
+        'api --paginate repos/example/project/actions/variables?per_page=100 --jq .variables[] | select(.name == "SDD_INTAKE_ASSIGN") | .value')
+            if [[ "${MOCK_INTAKE_READ_FAIL:-}" == 1 ]]; then return 1; fi
+            if [[ -n "${MOCK_INTAKE_ASSIGN:-}" ]]; then echo "$MOCK_INTAKE_ASSIGN"; fi
             ;;
         'variable set SDD_INTAKE_ASSIGN --repo example/project --body '*) echo "$*" >>"${MOCK_VAR_LOG:-/dev/null}" ;;
         'api repos/example/project/actions/permissions --jq '*)
@@ -89,6 +89,24 @@ class SetupRepoTest(unittest.TestCase):
                     self.assertEqual([line for line in log.read_text().splitlines() if "SDD_INTAKE_ASSIGN" in line],
                                      [logged] if logged else [])
                     self.assertEqual("must be 'auto' or 'manual'" in stderr, requested == "sometimes")
+
+    def test_intake_assignment_leaves_the_existing_value_alone_when_lookup_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls.txt"
+            log.write_text("")
+            output, stderr = self.run_setup(MOCK_INTAKE_ASSIGN="manual", MOCK_INTAKE_READ_FAIL="1",
+                                            SDD_INTAKE_ASSIGN="", MOCK_VAR_LOG=str(log))
+            self.assertEqual(log.read_text(), "", "A failed read is not an absent setting")
+            self.assertIn("couldn't read the SDD_INTAKE_ASSIGN variable; left unchanged", stderr)
+            self.assertIn("Variables: set SDD_INTAKE_ASSIGN to 'auto' or 'manual'", output)
+
+    def test_intake_assignment_honors_an_explicit_override_when_lookup_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls.txt"
+            _, stderr = self.run_setup(MOCK_INTAKE_ASSIGN="auto", MOCK_INTAKE_READ_FAIL="1",
+                                       SDD_INTAKE_ASSIGN="manual", MOCK_VAR_LOG=str(log))
+            self.assertEqual(log.read_text(), "variable set SDD_INTAKE_ASSIGN --repo example/project --body manual\n")
+            self.assertIn("using the explicit override", stderr)
 
     def test_sha_pinning_keeps_the_existing_actions_policy(self):
         with tempfile.TemporaryDirectory() as tmp:
