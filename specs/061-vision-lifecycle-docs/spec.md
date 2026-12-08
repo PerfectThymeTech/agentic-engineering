@@ -6,7 +6,7 @@
 
 **Issue**: #61
 
-**Status**: Draft
+**Status**: Clarified
 
 **Input**: User description: "Issue #61: Vision and lifecycle documentation for agent-driven engineering projects"
 
@@ -57,8 +57,11 @@ As a stakeholder (customer, partner, maintainer, or new adopter of this template
 - **FR-004**: The documentation MUST include a Mermaid diagram of the lifecycle.
 - **FR-005**: The documentation MUST include a detailed diagram that uses product icons to show the interactions between the technical user, agents, Microsoft Copilot or Cowork, GitHub Copilot in this repository, and other integrated tools and services.
 - **FR-006**: The detailed diagram MUST show: the technical user gathering requirements from the customer; transcription and documentation of discussions; documented requirements guiding development; Microsoft Copilot or Cowork creating tasks, plans, and documentation; one GitHub issue per actionable task; triage, structuring, and assignment of tasks to agents with progress monitoring; continuous agent interaction with the technical user and customer using spec-driven development; the feedback loop to the technical user and Microsoft Copilot or Cowork for the next customer iteration; the repository's support from architecture to production; and the integration of tools and services.
-- **FR-007**: The documentation MUST be reachable from the existing documentation entry points (README and docs).
+- **FR-007**: The documentation MUST live in `docs/vision.md` and be linked from the README documentation table and `docs/process.md`.
 - **FR-008**: This feature MUST change documentation only; no code, workflows, or configuration are added.
+- **FR-009**: The detailed diagram MUST be a hand-authored SVG file with embedded product icons, linked from the document, and the document MUST give a text description of it.
+- **FR-010**: Product icons MUST be official icons stored in the repository where the license allows; where no official icon is available, an unofficial icon MAY be used. The document MUST name the source and license of each icon.
+- **FR-011**: The detailed diagram MUST show only tools this repository already uses or documents (Microsoft Teams for meeting transcripts, GitHub Issues and Pull Requests, GitHub Actions, GitHub Mobile, VS Code or Copilot CLI) alongside Microsoft Copilot or Cowork and GitHub Copilot.
 
 ### Key Entities
 
@@ -77,9 +80,14 @@ As a stakeholder (customer, partner, maintainer, or new adopter of this template
 ## Assumptions
 
 - The document lives under `docs/` and follows the style of the existing docs.
-- Product icons are image assets stored in the repository, or referenced from a source with a license permitting use.
+- Product icons are image assets stored under `docs/diagrams/assets/`.
 - Existing lifecycle documentation is the baseline and isn't rewritten.
 
 ## Clarifications
 
-_None yet._
+### Session 2026-12-08
+
+- Q: Where should the product icons come from? → A: Official icons stored in the repository; unofficial icons where no official icon is available (FR-010)
+- Q: In which format should the detailed diagram be authored? → A: Hand-authored SVG with embedded icons plus a text description (FR-009)
+- Q: Where should the document live? → A: `docs/vision.md`, linked from the README and `docs/process.md` (FR-007)
+- Q: Which other tools should the diagram show? → A: Only tools this repository already uses or documents (FR-011)
