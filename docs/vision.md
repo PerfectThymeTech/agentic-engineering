@@ -1,99 +1,147 @@
 # Vision: agent-driven engineering projects
 
-This guide describes the way of working that this repository supports: a
-technical user talks to customers or partners, and agents turn what was
-agreed into tracked, reviewed, working systems. It sets the vision and the
-lifecycle; the [development cycle](process.md) describes the technical
-process in detail.
+This guide describes the way of working that this repository supports. A
+technical user works with a customer or partner, and agents turn what was
+agreed into tracked, reviewed, working systems. The work runs as two
+connected loops that never stop: the **customer lifecycle** and the
+**development cycle**. Each loop feeds the other. The
+[development cycle](process.md) describes the technical process in detail.
 
 ## The vision
 
-- **A technical user owns the conversation.** They discuss requirements,
-  constraints, and feedback with the customer or partner (internal or
-  external), so the project fits the customer's needs and its technical
-  constraints are stated clearly.
-- **Meetings become records.** Each meeting is transcribed and documented, so
-  requirements, constraints, and decisions can be referenced throughout the
-  project.
-- **Records become tasks.** Microsoft Copilot or Cowork turns the meeting
-  outcomes into actionable tasks, a project plan, and documentation. Each
-  actionable task becomes a GitHub issue, which gives tracking and
-  accountability.
-- **Agents execute.** Tasks are triaged, structured, and put in order. Agents
-  are assigned, do the work using spec-driven development, monitor progress,
-  and report back.
-- **Everyone stays in the loop.** Agents keep interacting with the technical
-  user and the customer to collect feedback and adjust. The engineering cycle
-  also reports gaps and unclear requirements to the technical user and to the
-  Microsoft Copilot or Cowork workstream. They are raised in the next
-  customer conversation and flow into the next iteration.
+The customer lifecycle:
 
-## Lifecycle at a glance
+- **The engineer owns the conversation.** The technical user talks to the
+  customer or partner (internal or external) and asks questions about
+  requirements, constraints, and feedback.
+- **Conversations become records.** Each conversation is documented, for
+  example from the Microsoft Teams transcript, so requirements, constraints,
+  and decisions can be referenced later.
+- **Records become issues.** Microsoft Copilot or Cowork turns the record
+  into actionable tasks, a project plan, and documentation. Each actionable
+  task becomes a GitHub issue, which gives tracking and accountability.
+- **Learnings come back.** Microsoft Copilot or Cowork picks up what the
+  development cycle learned and passes feedback and insights to the
+  technical user and, through GitHub issue and pull request comments
+  (including new or updated issues), to the agents.
+- **Gaps start the next conversation.** Gaps and unclear details found with
+  the customer are combined with those found during implementation and
+  integration. They shape the next conversation with the customer.
+
+The development cycle:
+
+- **Issues are triaged and assigned.** Issues are ordered and assigned to
+  agents.
+- **Each issue runs through spec-driven development.** Agents go from spec to
+  tasks to implementation and integration, with a person answering questions
+  and approving at each gate.
+- **Progress is monitored all the time.** The technical user follows the work
+  from any device, and feedback from the technical user and the customer
+  drives adjustments.
+- **New gaps go back to the customer.** Gaps and unclear details found during
+  implementation and integration are documented and handed to the customer
+  lifecycle.
+- **Many issues run at once.** Issues move through this loop in parallel or
+  one after another, so the loop never really stops.
+
+## Two connected loops
 
 ```mermaid
 flowchart LR
-    CU["Customer or partner"] <--> TU["Technical user<br/>requirements and feedback"]
-    TU --> TR["Transcribe and document<br/>requirements, constraints, decisions"]
-    TR --> MC["Microsoft Copilot or Cowork<br/>tasks, plans, documentation"]
-    MC --> IS["GitHub issues<br/>one per actionable task"]
-    IS --> TG["Triage, structure, order<br/>assign agents"]
-    TG --> SDD["Spec-driven development<br/>GitHub Copilot agents in this repository"]
-    SDD --> DL["Delivery<br/>architecture, MVP, production"]
-    SDD <-->|"questions and answers"| TU
-    SDD -.->|"gaps and unclear requirements"| TU
-    SDD -.->|"gaps and unclear requirements"| MC
-    DL -.->|"next customer iteration"| CU
+    subgraph CL["Customer lifecycle (continuous)"]
+        TU["Technical user<br/>talks to the customer,<br/>asks questions"]
+        CU["Customer or partner<br/>answers, gives feedback"]
+        DOC["Document the conversation<br/>Microsoft Teams transcript"]
+        MC["Microsoft Copilot or Cowork<br/>tasks, plans, docs;<br/>picks up learnings"]
+        GAP["Gaps and unclear details<br/>combined from both loops"]
+        TU ~~~ GAP ~~~ DOC
+        TU --> CU --> DOC --> MC --> GAP --> TU
+    end
+    subgraph DC["Development cycle (continuous): many issues, in parallel or in sequence"]
+        IS["GitHub issues<br/>one per actionable task"]
+        TG["Triage and assign<br/>to agents"]
+        SP["Spec to tasks<br/>GitHub Copilot agents"]
+        IM["Implement and integrate<br/>checks, review, merge"]
+        MO["Monitor and feedback<br/>adjust from any device"]
+        NG["New gaps and<br/>unclear details"]
+        IS ~~~ NG ~~~ MO ~~~ SP
+        IS --> TG --> SP --> IM --> MO --> NG --> IS
+    end
+    MC ==>|"tasks, plus feedback as<br/>issue and PR comments"| IS
+    NG -.->|"learnings"| MC
+    TU <-.->|"progress, questions, feedback"| MO
 ```
+
+The loops connect in two directions:
+
+- **Customer lifecycle to development cycle: GitHub issues.** Microsoft
+  Copilot or Cowork creates one issue per actionable task, and adds feedback
+  as issue and pull request comments.
+- **Development cycle to customer lifecycle: Microsoft Copilot or Cowork and
+  the technical user.** New gaps and learnings return to Microsoft Copilot or
+  Cowork, and the technical user exchanges progress, questions, and feedback
+  with the running work.
 
 ## Detailed view
 
-![Detailed lifecycle diagram with product icons: the customer, technical user, Microsoft Teams, Microsoft Copilot or Cowork, GitHub Issues, GitHub Copilot agents, this repository, GitHub Actions, GitHub Mobile, VS Code or Copilot CLI, and delivery, connected by ten numbered flows](diagrams/assets/lifecycle-detailed.svg)
+![Two connected loops with product icons. Left, the customer lifecycle: technical user, customer or partner, document it (Microsoft Teams), Microsoft Copilot or Cowork, and gaps and unclear details. Right, the development cycle: GitHub issues, triage and assign, spec to tasks (GitHub Copilot agents), implement and integrate (GitHub Actions), monitor and feedback (GitHub Mobile, VS Code, Copilot CLI), and new gaps and unclear details. Green arrows connect the loops.](diagrams/assets/lifecycle-detailed.svg)
 
-The numbers in the diagram match the steps below. Solid arrows are the
-forward flow, and dashed arrows are feedback.
+Both rings run clockwise. Green arrows connect the loops: the solid arrow is
+the hand-off of work, and the dashed arrows are feedback. The cards in the
+middle of the development cycle stand for many issues at different stages.
 
-| # | Step | Who | Tool |
+**Customer lifecycle**
+
+| Stage | Who | Tool | Output |
 | --- | --- | --- | --- |
-| 1 | Discuss and gather requirements, constraints, and feedback | Technical user, customer or partner | Meetings |
-| 2 | Transcribe and document the discussion | Technical user | Microsoft Teams transcript |
-| 3 | Create tasks, a project plan, and documentation from the outcome | Microsoft Copilot or Cowork | Microsoft Copilot or Cowork |
-| 4 | Create one GitHub issue per actionable task | Microsoft Copilot or Cowork, technical user | GitHub Issues |
-| 5 | Triage, structure, order, and assign tasks to agents | Technical user, agents | GitHub Issues |
-| 6 | Specify, clarify, plan, implement, and converge with the human gates | GitHub Copilot agents | This repository (Spec Kit) |
-| 7 | Check every change before merge | Automation, reviewers | GitHub Actions |
-| 8 | Follow and steer the work from anywhere | Technical user | GitHub web, GitHub Mobile, VS Code, Copilot CLI |
-| 9 | Deliver, from architecture design and technical MVP to production-grade systems | Agents, maintainers | This repository |
-| 10 | Report gaps and unclear requirements for the next customer iteration | Agents | Pull requests, issues, and Microsoft Copilot or Cowork |
+| Talk to the customer and ask questions | Technical user | Meetings | Answers, requirements, constraints, feedback |
+| Answer and give feedback | Customer or partner | Meetings | Decisions and priorities |
+| Document the conversation | Technical user | Microsoft Teams transcript | A record to refer back to |
+| Turn the record into tasks, plans, and documentation; pick up learnings from the development cycle | Microsoft Copilot or Cowork | Microsoft Copilot or Cowork | GitHub issues, and feedback as issue and pull request comments |
+| Combine gaps and unclear details from both loops | Technical user, Microsoft Copilot or Cowork | Microsoft Copilot or Cowork | Questions for the next conversation |
+
+**Development cycle**
+
+| Stage | Who | Tool | Output |
+| --- | --- | --- | --- |
+| Track each actionable task | Microsoft Copilot or Cowork, technical user | GitHub Issues | One issue per task |
+| Triage, order, and assign to agents | Technical user, agents | GitHub Issues | Assigned issues |
+| Go from spec to tasks with the human gates | GitHub Copilot agents, technical user | This repository (Spec Kit) | Spec, plan, and tasks |
+| Implement and integrate | GitHub Copilot agents, reviewers | GitHub Actions, pull requests | Checked, reviewed, merged changes |
+| Monitor progress and give feedback | Technical user, customer | GitHub Mobile, GitHub web, VS Code, Copilot CLI | Adjustments to the running work |
+| Document new gaps and unclear details | Agents, technical user | Issues and pull requests | Learnings for the customer lifecycle |
 
 ## The technical process
 
-The lifecycle from step 5 onward is the one this repository defines in
+The development cycle is the one this repository defines in
 [the development cycle](process.md): each issue gets one feature directory,
 one branch, and one pull request. Agents specify, clarify, plan, implement,
 and converge, and people answer questions, approve, and merge. Because the
 work runs in GitHub Copilot's cloud environments, it keeps going around the
 clock, and you can follow and steer it from any device
 ([devices](devices.md), [any-device diagram](diagrams/any-device.md)).
-Meeting outcomes enter this process as issues, and clarify questions are the
-channel through which agents ask the technical user about unclear
-requirements.
+Work from the customer lifecycle enters this process as GitHub issues.
+Clarify questions and review comments are how agents ask the technical user
+about unclear details, and the gaps they find flow back to the customer
+lifecycle.
 
 ## What this repository provides
 
-- **Structure for the cycle.** Issue forms, the specification-first pipeline,
-  the gate ledger, and the constitution turn each task into a reviewable
-  specification, plan, and implementation.
+- **Structure for the development cycle.** Issue forms, the
+  specification-first pipeline, the gate ledger, and the constitution turn
+  each issue into a reviewable specification, plan, and implementation.
 - **Automation.** GitHub Actions and agentic workflows run the checks, gates,
-  reviews, and review triage, so progress doesn't depend on someone being
+  reviews, and review triage, so the cycle doesn't depend on someone being
   online.
 - **Collaboration and tracking.** Issues, pull requests, and the status block
   on each pull request show who is doing what, what is waiting for a human,
-  and how to continue.
-- **Integration points.** Microsoft Copilot or Cowork feeds issues in, and
-  GitHub Copilot, the web, GitHub Mobile, VS Code, and the Copilot CLI work
-  on them.
-- **A path to production.** The same cycle carries a project from architecture
-  design to a technical MVP and on to production-grade systems.
+  and how to continue. They are also where feedback from the customer
+  lifecycle lands.
+- **Integration points.** Microsoft Copilot or Cowork feeds issues and
+  comments in and picks learnings up. GitHub Copilot, the web, GitHub Mobile,
+  VS Code, and the Copilot CLI work on the issues.
+- **A path to production.** The same two loops carry a project from
+  architecture design to a technical MVP and on to production-grade systems.
 
 See [the overview diagram](diagrams/overview.md) for the issue-to-merge flow
 and [setup](setup.md) for what is configured.
@@ -105,8 +153,8 @@ Icons live in [`diagrams/assets/icons/`](diagrams/assets/icons/).
 | Icon | Source | License |
 | --- | --- | --- |
 | GitHub, GitHub Copilot, GitHub Actions | [Simple Icons](https://simpleicons.org) 13.21.0 (unofficial third-party copies of the brand marks) | CC0 for the files; the marks remain trademarks of GitHub, Inc. |
-| Person, meeting (for Microsoft Teams), Copilot or Cowork spark, editor (for VS Code or Copilot CLI), phone (for GitHub Mobile) | Drawn for this repository as generic stand-ins, because no suitable official or Simple Icons file was available | Same license as this repository |
+| Person, meeting (for Microsoft Teams), Copilot or Cowork spark, editor (for VS Code or Copilot CLI), phone (for GitHub Mobile), question mark (for gaps and unclear details) | Drawn for this repository as generic stand-ins, because no suitable official or Simple Icons file was available | Same license as this repository |
 
 The diagram labels each product in text, so its meaning doesn't depend on the
-icons. Swap in official icons by replacing the files and regenerating the
-SVG, if a product's brand guidelines allow it.
+icons. Swap in official icons by replacing the files and updating the inline
+copies in the SVG, if a product's brand guidelines allow it.
