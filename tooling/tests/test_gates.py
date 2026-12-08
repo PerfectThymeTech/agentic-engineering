@@ -1134,6 +1134,43 @@ class NotifyTest(unittest.TestCase):
         model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
         self.assertIn(f"choose {model.replace('-', ' ').title()} and High in the comment box's model picker", approval)
         self.assertNotIn("model picker", " ".join(notify.waiting_reasons("sdd:clarify", True, 0, False)))
+
+    def test_manual_intake_assignment_asks_for_the_agent_model_and_effort(self):
+        for agent in ("sdd-developer", "idea-assessor"):
+            with self.subTest(agent=agent):
+                profile = (ROOT / f".github/agents/{agent}.agent.md").read_text(encoding="utf-8")
+                model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
+                reasons = notify.waiting_reasons("", False, 0, False, "https://h/o/r/blob/HEAD/", agent)
+                self.assertEqual(reasons, [
+                    f"Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `{agent}` agent, "
+                    f"{model.replace('-', ' ').title()}, and High "
+                    "([how](https://h/o/r/blob/HEAD/docs/setup.md#intake-assignment))"])
+        self.assertEqual(notify.waiting_reasons("", False, 0, False), [])
+
+    def test_intakes_hand_assignment_to_a_person_when_manual(self):
+        for intake, ready, phase, agent in (("sdd-intake", "sdd:ready", "sdd:specify", "sdd-developer"),
+                                            ("assess-intake", "assess:ready", "assess:running", "idea-assessor")):
+            with self.subTest(intake=intake):
+                source = (ROOT / f".github/workflows/{intake}.md").read_text(encoding="utf-8")
+                block = source.split("  assign-to-agent:\n", 1)[1].split("\n---\n", 1)[0]
+                self.assertIn("    staged: ${{ vars.SDD_INTAKE_ASSIGN == 'manual' }}\n", block)
+                # One normalized value (Actions compares case-insensitively) for the prompt, `staged`, and the
+                # notify job's case-sensitive shell check.
+                normalized = "SDD_INTAKE_ASSIGN: ${{ vars.SDD_INTAKE_ASSIGN == 'manual' && 'manual' || 'auto' }}\n"
+                self.assertIn(f"\n  {normalized}", source)
+                self.assertIn(f"\n      {normalized}", source)
+                self.assertNotIn("${{ vars.SDD_INTAKE_ASSIGN }}", source)
+                self.assertIn(
+                    f"""elif [ "${{SDD_INTAKE_ASSIGN}}" = manual ] && grep -qx '{phase}' <<<"${{labels}}"; then\n"""
+                    f"""            python3 tooling/ci/notify.py waiting --number "${{ISSUE}}" --label {ready} \\\n"""
+                    f"""              --round-label {ready} --requester "${{REQUESTER}}" --assign {agent}\n""", source)
+                prompt = source.split("\n---\n", 1)[1]
+                branches = prompt.split("{{#if env.SDD_INTAKE_ASSIGN == 'manual'}}", 1)[1].split("{{/if}}", 1)[0]
+                manual, auto = branches.split("{{#else}}")
+                self.assertIn("don't call `assign_to_agent`", manual)
+                self.assertIn("Assign Copilot to the issue with `assign_to_agent`", auto)
+                lock = (ROOT / f".github/workflows/{intake}.lock.yml").read_text(encoding="utf-8")
+                self.assertIn(r'\"staged\":\"${{ vars.SDD_INTAKE_ASSIGN == ' + "'manual'" + r' }}\"', lock)
         self.assertIn("assessment", notify.waiting_reasons("assess:approval", True, 0, False)[0])
         body = notify.waiting_body(["alice", "bob"], ["x"], "sdd:needs-input", "sdd:approval| |x", ["T1"])
         self.assertTrue(body.startswith("🔔 @alice @bob:"))

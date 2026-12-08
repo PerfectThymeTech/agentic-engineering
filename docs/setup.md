@@ -485,6 +485,38 @@ specify and clarify, an answer, implement and converge). Working Opus
 sessions cost more than that; check the first feature's sessions in the
 agent tasks API before you plan a budget.
 
+### Intake assignment
+
+The repository variable `SDD_INTAKE_ASSIGN` chooses how the SDD intake
+(`sdd:ready`) and the Assess intake (`assess:ready`) start Copilot.
+`tooling/repo/setup-repo.sh` sets it: to the `SDD_INTAKE_ASSIGN` environment
+variable when you pass one. Without an override, setup keeps the current
+value or sets `auto` if the variable is absent; if it cannot read the
+current value, it warns and leaves the variable unchanged. Setup and both
+intakes accept `auto` and `manual` regardless of case. To change it later, run
+`gh variable set SDD_INTAKE_ASSIGN --body manual` (or `auto`).
+
+| Value | After its checks, the intake… |
+| --- | --- |
+| `auto` (the default; also when unset or any value other than `manual`, in any letter case) | Assigns Copilot with the `sdd-developer` (or `idea-assessor`) agent and Claude Opus 5.5. Hands-off from any device, but the session runs at the model's default effort. |
+| `manual` | Labels the issue (`sdd:specify` or `assess:running`) and comments as usual, but doesn't assign Copilot. Instead it posts a 🔔 mention: "Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `sdd-developer` agent, Claude Opus 5.5, and High". A maintainer then assigns Copilot from the issue's dialog, which sets the effort. |
+
+Both values run the same checks first: the author gate and conversation lock,
+the completeness check, and the `needs-info` round. With `manual`, the
+intake's `assign-to-agent` output is `staged` (only previewed in the run's
+summary), so no assignment happens even if the intake agent asks for one.
+
+**Recommended: `manual`** when you want the strongest runs. A task keeps the
+effort it started with: on #81 (2026-12-08) a dialog assignment at High ran
+`resolved="high"`, and a later `@copilot` comment without a model choice ran
+`resolved="high"` too, so one choice in the dialog covers the clarify and
+analyze answers and the approval. With `auto` every session of the task runs
+at the default effort (medium), because GitHub ignores the effort the intake
+asks for. The cost of `manual` is one step on GitHub.com (or anywhere the
+dialog offers the effort picker) per feature or idea, and High effort uses more
+AI credits per session (#81's first session: about 95 AIC). Keep `auto` for
+hands-off starts from any device.
+
 ### Reasoning effort, measured
 
 The effort levels above were tuned during the first real feature run (#37
@@ -819,8 +851,8 @@ organization):
      lists the organization secrets shared with the repository.
      `enable-agentic-workflows.sh` checks both. Once you use organization
      secrets, don't recreate repository copies: they would override them.
-   - `gh variable list` should show `AGENTIC_WORKFLOWS` (and `SDD_DASHBOARD`
-     if you use it).
+   - `gh variable list` should show `AGENTIC_WORKFLOWS` and
+     `SDD_INTAKE_ASSIGN` (and `SDD_DASHBOARD` if you use it).
    - Settings → Copilot → Cloud agent: *Require approval for workflow runs*
      and the firewall allowlist ([manual steps](#manual-steps)).
 
