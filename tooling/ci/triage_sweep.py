@@ -33,7 +33,8 @@ timeline until Copilot submits a review after its latest request and after this
 run (GITHUB_RUN_ID) was created, for up
 to WAIT_SECONDS (10 minutes, including timeline reads), and prints `landed=true`
 or `landed=false` to GITHUB_OUTPUT. The workflow then sweeps that pull request
-as usual. It decides and writes nothing else.
+as usual either way: after a timeout the sweep still catches a review that
+finished before this run started (#59). It decides and writes nothing else.
 
 Environment: GITHUB_REPOSITORY, GH_TOKEN, optional PR (check one pull request),
 optional HEAD_SHA (check the open pull requests with this head commit),
@@ -389,8 +390,8 @@ def main() -> int:
         landed = wait_for_review(lambda remaining: fetch_timeline(repo, int(only), timeout=remaining),
                                  time.sleep, timeout, not_before=floor)
         print(f"PR #{only}: " + ("Copilot's review landed." if landed else
-                                 f"Copilot's review didn't land within {timeout} seconds; the next activity "
-                                 "or the schedule starts triage."))
+                                 f"Copilot's review didn't land within {timeout} seconds; sweeping anyway, "
+                                 "which catches a review that finished before this run started."))
         write_output(f"landed={str(landed).lower()}")
         return 0
     if "--resolve" in sys.argv[1:]:

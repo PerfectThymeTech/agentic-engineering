@@ -9,7 +9,8 @@
 #
 # When a Copilot review is requested (by a person, or by the ruleset when a
 # pull request becomes ready or receives a push), the `wait` job polls for up
-# to 10 minutes and sweeps that pull request as soon as the review lands. These
+# to 10 minutes and sweeps that pull request as soon as the review lands, or
+# when the wait ends. These
 # runs aren't held, because GitHub attributes the request to a person, not to
 # Copilot. Like every pull_request run, they use this file from the pull
 # request's merge commit. The sweep also starts on other pull request activity
@@ -106,13 +107,16 @@ jobs:
     name: Resolve the pull requests to check
     needs: wait
     # Kill switch and cutover gate, like the agentic workflows. A review request
-    # goes on only when the review landed (`wait` is skipped for every other
-    # trigger, hence !cancelled()). Comments count only from people on pull
-    # requests, and checks only from other apps than Actions (their runs
-    # already trigger workflow_run).
+    # goes on once `wait` finished: when the review landed, and also after the
+    # 10-minute wait, which catches a review that finished before this run
+    # started (#59); the sweep skips what's already handled. Not when a newer
+    # request cancelled `wait`. (`wait` is skipped for every other trigger,
+    # hence !cancelled().) Comments count only from people on pull requests,
+    # and checks only from other apps than Actions (their runs already
+    # trigger workflow_run).
     if: >-
       vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() &&
-      (github.event_name != 'pull_request' || needs.wait.outputs.landed == 'true') &&
+      (github.event_name != 'pull_request' || needs.wait.result == 'success') &&
       (github.event_name != 'issue_comment' ||
         (github.event.issue.pull_request && github.event.comment.user.type == 'User')) &&
       (github.event_name != 'check_run' || github.event.check_run.app.slug != 'github-actions')

@@ -5,10 +5,11 @@ description: For each unresolved review thread on a pull request, applies the fi
 # from the run name to see whether triage was already started.
 run-name: "SDD review triage: PR #${{ github.event.pull_request.number || inputs.item_number }}"
 on:
+  # A reply in a review thread (a `triage:` decision) also submits a review
+  # made of only that reply, so the review event covers replies too: one
+  # reply, one run. There's no pull_request_review_comment trigger.
   pull_request_review:
     types: [submitted]
-  pull_request_review_comment:
-    types: [created]
   pull_request:
     types: [labeled]
     names: [sdd:re-triage]
@@ -83,23 +84,6 @@ on:
           if (!pr) return done(false, "No pull request number.");
           if (context.eventName === "pull_request_review" && context.payload.review?.state === "approved") {
             return done(false, "Approvals aren't triaged.");
-          }
-          if (context.eventName === "pull_request_review" && context.payload.review?.user?.type === "User") {
-            // A reply in a thread also submits a review made of only that reply,
-            // so a `triage:` reply starts two runs. Its review comment event
-            // starts triage; skip the review event (one reply, one run).
-            const replies = await github.paginate(github.rest.pulls.listCommentsForReview, {
-              owner: context.repo.owner, repo: context.repo.repo, pull_number: pr,
-              review_id: context.payload.review.id, per_page: 100 });
-            if (replies.length > 0 && replies.every(c => c.in_reply_to_id)) {
-              return done(false, "The review only replies to existing threads; their review comment events start triage.");
-            }
-          }
-          if (context.eventName === "pull_request_review_comment") {
-            const c = context.payload.comment || {};
-            if (c.user?.type === "Bot" || !DECISION.test(c.body || "")) {
-              return done(false, "The comment isn't a person's `triage:` decision.");
-            }
           }
           const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { databaseId body createdAt author { __typename login } }";
           const threadsQuery = `query($owner: String!, $name: String!, $pr: Int!, $after: String) {
@@ -285,6 +269,8 @@ pre-agent-steps:
       FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
       TRIAGE = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
       DECISION = re.compile(r"^\s*triage:", re.I | re.M)
+      # Guard 4 in .github/agents/review-triager.agent.md.
+      ROUND_LIMIT = 3
       # The first `triage:` line names the kind: `triage: explain <question>`
       # asks for more detail and is no decision.
       KIND = re.compile(r"^\s*triage:\s*(\w*)", re.I | re.M)
@@ -326,9 +312,14 @@ pre-agent-steps:
               return False
           return c.get("authorAssociation") in APPROVED or login(c).lower().removesuffix("[bot]") in allowlist or writer(c)
 
+      def kind(c):
+          """The kind of a `triage:` reply: apply, reject, explain, or instructions."""
+          found = KIND.search(c.get("body") or "")
+          word = found.group(1).lower() if found else ""
+          return word if word in ("apply", "reject", "explain") else "instructions"
+
       def is_explain(c):
-          kind = KIND.search(c.get("body") or "")
-          return bool(kind) and kind.group(1).lower() == "explain"
+          return kind(c) == "explain"
 
       def answered(comments, c):
           """An explain request whose answer (a later triage reply) links it."""
@@ -401,6 +392,8 @@ pre-agent-steps:
                   "needs_action": last == -1 or any(pending),
                   # The newest pending reply only asks a question: answer it, change nothing.
                   "explain_only": newest != -1 and explain[newest],
+                  # The person's decision to carry out (also at the round limit), or null.
+                  "decision": kind(comments[newest]) if newest != -1 else None,
                   "comments": [{
                       "comment_id": c["databaseId"],
                       "author": login(c),
@@ -432,8 +425,8 @@ pre-agent-steps:
       # A run that only answers `triage: explain` requests isn't a round.
       explain_only = bool(acting) and all(t["explain_only"] for t in acting)
       with open(os.environ.get("THREADS_JSON", "/tmp/gh-aw/pr/threads.json"), "w", encoding="utf-8") as f:
-          json.dump({"pull_request": pr, "completed_rounds": rounds, "explain_only": explain_only,
-                     "unresolved_threads": threads}, f, indent=2)
+          json.dump({"pull_request": pr, "completed_rounds": rounds, "round_limit_reached": rounds >= ROUND_LIMIT,
+                     "explain_only": explain_only, "unresolved_threads": threads}, f, indent=2)
       print(f"{len(threads)} unresolved thread(s), {len(acting)} need action, {rounds} completed round(s)"
             + (", only explain requests." if explain_only else "."))
       PY
@@ -624,6 +617,14 @@ jobs:
                 idle=1
                 break
               fi
+              # A push during the loop moves the head; its own SDD gates runs then
+              # gate the merge box, and rerunning an old-head run (same
+              # cancel-in-progress group) would cancel them. Stop instead (#52).
+              current="$(gh pr view "${PR}" --repo "${repo}" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
+              if [ -n "${current}" ] && [ "${current}" != "${head_sha}" ]; then
+                echo "The head moved to ${current:0:7}; stopped rerunning SDD gates for ${head_sha:0:7}."
+                break
+              fi
               tried="${tried}${id} "
               if gh run rerun "${id}" --repo "${repo}" >/dev/null 2>&1; then
                 echo "Reran SDD gates run ${id} for the merge box."
@@ -698,11 +699,22 @@ How this workflow carries out your decisions:
   `thread_id`, `path`, `line`, `reply_to_comment_id`, `needs_action` (the
   guard 3 result), and each comment's `author`, `readable`, `writer`,
   `triage_reply`, `pending_decision`, and `explain_request` flags.
-  `completed_rounds` is the guard 4 round count. Handle only threads with
+  `completed_rounds` is the guard 4 round count, and `round_limit_reached`
+  says whether it's 3 or more. Handle only threads with
   `needs_action: true`. In a thread with a triage reply, carry out the
   comments with `pending_decision: true` (the newest one wins); such a
   decision can predate the last triage reply when it arrived while that round
-  was running.
+  was running. The thread's `decision` names it: `apply`, `reject`,
+  `instructions`, or `explain`.
+- **At the round limit** (`round_limit_reached: true`), stop deciding on
+  your own, but carry out every person's pending decision exactly as in any
+  other round: `apply` (commit the fix and push, or reply with the commit
+  that already fixed it and resolve), `reject` (reply and resolve), and
+  `instructions` (follow them within the rubric). Never answer a decision
+  with "triage round limit reached" or "resolve manually". Escalate a decided
+  thread only when you can't carry the decision out (for example a fix in
+  `.github/workflows/`), and say what blocks it. Escalate threads without a
+  decision, giving the reason "triage round limit reached".
 - A pending comment with `explain_request: true` is a
   `triage: explain <question>`: no decision. When it's a thread's newest
   pending reply (`explain_only: true` on the thread), answer it as in

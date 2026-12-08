@@ -764,7 +764,7 @@ class TriageWorkflowTest(unittest.TestCase):
                            self.comment(2, self.TRIAGE, "2026-12-08T01:05:00Z", "🙋 **Escalated:** pick one." + self.FOOTER),
                            *replies)
 
-    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",)):
+    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0):
         """Runs the thread snapshot step against fake `gh` responses and returns threads.json."""
         def gh(args, **kwargs):
             query = next((a[6:] for a in args if a.startswith("query=")), "")
@@ -779,8 +779,9 @@ class TriageWorkflowTest(unittest.TestCase):
                 data = {"data": {"repository": {"pullRequest": {"reviewThreads": {
                     "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": threads}}}}}
             else:
+                summary = {"body": "### Review triage: round 1" + self.FOOTER, "author": self.TRIAGE}
                 data = {"data": {"repository": {"pullRequest": {"comments": {
-                    "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}}}
+                    "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [summary] * rounds}}}}}
             return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data), stderr="")
 
         script = self.block("python3 -I - <<'PY'\n", "\n      PY\n", 6)
@@ -806,6 +807,62 @@ class TriageWorkflowTest(unittest.TestCase):
         flags = {t["thread_id"]: (t["needs_action"], t["explain_only"]) for t in data["unresolved_threads"]}
         self.assertEqual(flags, {"A": (True, True), "B": (True, False), "C": (False, False)})
         self.assertFalse(data["explain_only"], "a run with a decision is a round")
+
+    def test_snapshot_names_each_decision_and_the_round_limit(self):
+        replies = {"A": "triage: apply", "B": "triage: reject Not reachable.", "C": "triage: use a constant instead",
+                   "D": "triage: explain why?"}
+        threads = [self.escalated(t, self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", body)) for t, body in replies.items()]
+        threads.append(self.escalated("E"))
+        data = self.snapshot(threads, rounds=3)
+        self.assertEqual((data["completed_rounds"], data["round_limit_reached"]), (3, True))
+        decisions = {t["thread_id"]: (t["needs_action"], t["decision"]) for t in data["unresolved_threads"]}
+        self.assertEqual(decisions, {"A": (True, "apply"), "B": (True, "reject"), "C": (True, "instructions"),
+                                     "D": (True, "explain"), "E": (False, None)})
+        self.assertFalse(self.snapshot(threads, rounds=2)["round_limit_reached"])
+
+    def finish(self, current_head):
+        """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
+        bash, jq = shutil.which("bash"), shutil.which("jq")
+        if not bash or not jq:
+            self.skipTest("bash or jq isn't installed")
+        script = self.block("      - name: Release the lock and rerun checks\n        run: |\n", "\n---\n", 10)
+        self.assertNotIn("${{", script)
+        old = "a" * 40
+        fake = r'''#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
+case "$*" in
+  "pr edit"*|"run rerun"*|"workflow run"*) ;;
+  "pr view 14 --repo octo/repo --json state,headRefName,headRefOid,labels")
+    echo '{"state":"OPEN","headRefName":"feature","headRefOid":"'"$OLD_HEAD"'","labels":[]}' ;;
+  "pr view 14 --repo octo/repo --json headRefOid --jq .headRefOid") echo "$CURRENT_HEAD" ;;
+  "api repos/octo/repo/actions/runs?head_sha=$OLD_HEAD&per_page=100")
+    echo '{"workflow_runs":[{"id":111,"name":"SDD gates","event":"pull_request","status":"completed","conclusion":"failure","created_at":"2026-12-08T01:00:00Z"}]}' ;;
+  "api repos/octo/repo/commits/"*) echo 1 ;;
+  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp, "bin")
+            bin_dir.mkdir()
+            Path(bin_dir, "gh").write_bytes(fake.encode("utf-8"))
+            Path(bin_dir, "sleep").write_bytes(b"#!/usr/bin/env bash\n")
+            Path(tmp, "step.sh").write_bytes(script.encode("utf-8"))
+            log = Path(tmp, "gh.log")
+            env = dict(os.environ, PATH=os.pathsep.join([str(bin_dir), os.path.dirname(jq), os.environ.get("PATH", "")]),
+                       GH_LOG=str(log), OLD_HEAD=old, CURRENT_HEAD=current_head or old, PR="14",
+                       GITHUB_REPOSITORY="octo/repo", PUSHED_SHA="", SAFE_OUTPUTS_RESULT="success", RUN_URL="u",
+                       DEFAULT_BRANCH="main", EVENT_ACTOR="owner", AW_CONTEXT="")
+            subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
+                           capture_output=True, text=True, encoding="utf-8")
+            return log.read_text(encoding="utf-8").splitlines()
+
+    def test_finish_reruns_failed_gates_but_stops_when_the_head_moves(self):
+        calls = self.finish(current_head=None)
+        self.assertIn("run rerun 111 --repo octo/repo", calls)
+        self.assertFalse(any(c.startswith("workflow run sdd-gates") for c in calls), "a rerun replaces the dispatch")
+        # A push moved the head during the loop: rerunning the old head's run would cancel the new head's (#52).
+        calls = self.finish(current_head="b" * 40)
+        self.assertFalse(any(c.startswith(("run rerun", "workflow run")) for c in calls), calls)
 
     def test_an_answered_explain_request_gets_no_second_answer(self):
         locks = ("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")
@@ -840,7 +897,7 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertFalse(thread["needs_action"])
         self.assertFalse(any(c["pending_decision"] for c in thread["comments"]))
 
-    def precheck(self, event, payload, review_comments=(), threads=(), locks=()):
+    def precheck(self, event, payload, threads=(), locks=()):
         if not shutil.which("node"):
             self.skipTest("node isn't installed")
         script = self.block("        script: |\n", "\n    - name: Check required secrets", 10)
@@ -851,7 +908,6 @@ const core = { info: m => out.info.push(m), setOutput: (k, v) => { out[k] = v; }
 const github = {
   paginate: async (fn, args) => fn(args),
   rest: {
-    pulls: { listCommentsForReview: async () => fixtures.reviewComments },
     repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission: "admin" } }) },
   },
   graphql: async () => ({ repository: { pullRequest: {
@@ -864,46 +920,38 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
 %s
 })().then(() => console.log(JSON.stringify(out)));
 """ % script
-        fixtures = {"event": event, "payload": payload, "reviewComments": list(review_comments), "threads": list(threads),
-                    "locks": list(locks)}
+        fixtures = {"event": event, "payload": payload, "threads": list(threads), "locks": list(locks)}
         res = subprocess.run(["node", "-e", harness, json.dumps(fixtures)], capture_output=True, text=True,
                              encoding="utf-8", check=True)
         return json.loads(res.stdout)
 
-    def test_precheck_runs_once_per_triage_reply(self):
+    def test_precheck_routes_a_triage_reply_by_its_review_event(self):
+        # A reply in a thread submits a review made of only that reply; that review event is the one run.
         explain = {"body": "triage: explain option B", "createdAt": "2026-12-08T01:10:00Z", "author": {"__typename": "User", "login": "owner"}}
         thread = {"id": "A", "isResolved": False, "comments": {"pageInfo": {"hasNextPage": False}, "nodes": [
             {"body": "Bug.", "createdAt": "2026-12-08T00:50:00Z", "author": {"__typename": "Bot", "login": "copilot"}},
             {"body": "Escalated." + self.FOOTER, "createdAt": "2026-12-08T01:05:00Z", "author": {"__typename": "Bot", "login": "github-actions"}},
             explain]}}
         review = {"pull_request": {"number": 14}, "review": {"id": 7, "state": "commented", "user": {"type": "User"}}}
-        out = self.precheck("pull_request_review", review, review_comments=[{"in_reply_to_id": 1}], threads=[thread])
-        self.assertEqual(out["needs_triage"], "false")
-        self.assertIn("only replies", out["info"][-1])
-        out = self.precheck("pull_request_review_comment",
-                            {"pull_request": {"number": 14}, "comment": {"body": explain["body"], "user": {"type": "User"}}},
-                            threads=[thread])
-        self.assertEqual(out["needs_triage"], "true", "the explain reply's own event starts triage")
-        # A review with a new comment (not only replies) is still triaged.
-        out = self.precheck("pull_request_review", review, review_comments=[{"in_reply_to_id": None}], threads=[thread])
+        out = self.precheck("pull_request_review", review, threads=[thread])
         self.assertEqual(out["needs_triage"], "true")
+        approved = {"pull_request": {"number": 14}, "review": {"id": 8, "state": "approved", "user": {"type": "User"}}}
+        self.assertEqual(self.precheck("pull_request_review", approved, threads=[thread])["needs_triage"], "false")
         # Answered (linked) by the run that took the lock at 01:05, though asked after it: no second run.
         answer = {"body": "💬 **Explained** ([question](u#discussion_r9)): ..." + self.FOOTER, "createdAt": "2026-12-08T01:20:00Z",
                   "author": {"__typename": "Bot", "login": "github-actions"}}
         thread["comments"]["nodes"] = [*thread["comments"]["nodes"][:2], dict(explain, databaseId=9), answer]
-        comment = {"pull_request": {"number": 14}, "comment": {"body": explain["body"], "user": {"type": "User"}}}
-        out = self.precheck("pull_request_review_comment", comment, threads=[thread], locks=["2026-12-08T01:05:00Z"])
+        out = self.precheck("pull_request_review", review, threads=[thread], locks=["2026-12-08T01:05:00Z"])
         self.assertEqual(out["needs_triage"], "false")
         answer["body"] = "💬 **Explained:** ..." + self.FOOTER
-        out = self.precheck("pull_request_review_comment", comment, threads=[thread], locks=["2026-12-08T01:05:00Z"])
+        out = self.precheck("pull_request_review", review, threads=[thread], locks=["2026-12-08T01:05:00Z"])
         self.assertEqual(out["needs_triage"], "true", "without the link the question may be unseen")
         # An older `triage: apply` superseded by the answered question stays superseded.
         apply = {"body": "triage: apply", "createdAt": "2026-12-08T01:08:00Z", "author": {"__typename": "User", "login": "owner"}}
         answer["body"] = "💬 **Explained** ([question](u#discussion_r9)): ..." + self.FOOTER
         thread["comments"]["nodes"] = [*thread["comments"]["nodes"][:2], apply, dict(explain, databaseId=9), answer]
-        out = self.precheck("pull_request_review_comment", comment, threads=[thread], locks=["2026-12-08T01:05:00Z"])
+        out = self.precheck("pull_request_review", review, threads=[thread], locks=["2026-12-08T01:05:00Z"])
         self.assertEqual(out["needs_triage"], "false")
-
 
 class NotifyTest(unittest.TestCase):
     BOT = {"login": "github-actions[bot]"}

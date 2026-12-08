@@ -186,7 +186,9 @@ secret:
   schedule.
 - When a Copilot review is requested (by a person, or by the ruleset when a
   pull request becomes ready or receives a push), a `wait` job polls the pull
-  request for up to 10 minutes and sweeps it as soon as the review lands. This
+  request for up to 10 minutes and sweeps it as soon as the review lands, or
+  when the 10 minutes are over (which catches a review that finished before
+  the job started; the sweep skips what's already handled). This
   `review_requested` run isn't held: GitHub attributes the request to the
   person who requested it, or for the ruleset's requests to the pull request's
   author, not to Copilot. Verified live in #56 for a pull request becoming
