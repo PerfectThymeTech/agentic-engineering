@@ -57,7 +57,7 @@ The form adds the `assess:idea` and `assess:triage` labels.
 
 | Start from | How |
 | --- | --- |
-| Any device, hands-off | Add the `assess:ready` label. The **Assess intake** workflow checks that a collaborator wrote the issue and that the idea can be assessed, and locks the conversation to collaborators. If it can't be assessed yet, it comments with up to three questions and adds `assess:needs-info`. Otherwise it adds `assess:running` and assigns Copilot with the `idea-assessor` agent. |
+| Any device, hands-off | Add the `assess:ready` label. The **Assess intake** workflow checks that a collaborator wrote the issue and that the idea can be assessed, and locks the conversation to collaborators. If it can't be assessed yet, it comments with up to three questions and adds `assess:needs-info`. Otherwise it adds `assess:running` and assigns Copilot with the `idea-assessor` agent. With `SDD_INTAKE_ASSIGN` set to `manual`, it posts a 🔔 asking a maintainer to assign Copilot from the issue's dialog instead ([setup](setup.md#intake-assignment)). |
 | Web or GitHub Mobile | Assign the issue to **Copilot** and pick the `idea-assessor` custom agent. |
 | VS Code, the Copilot CLI, or the Copilot app | In a checkout, run `/speckit-agentic-assess 57`. In a live session, the agent asks its questions in the chat. |
 | Terminal | `gh agent-task create "Run /speckit-agentic-assess #57" --custom-agent idea-assessor` (preview) |

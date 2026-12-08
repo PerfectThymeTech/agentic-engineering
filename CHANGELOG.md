@@ -17,6 +17,11 @@ and how to upgrade a repository created from the template.
   rules). `@copilot` follow-up sessions run without the custom agent, even
   when the task started with one, and keep only the task's model and effort
   (verified on #81).
+- `SDD_INTAKE_ASSIGN` repository variable (`auto` by default, or `manual`).
+  With `manual`, the SDD and Assess intakes run their checks as before but
+  don't assign Copilot: they post a 🔔 asking a maintainer to assign it from
+  the issue's dialog with the agent, Claude Opus 5.5, and High, because only
+  the dialog sets the effort. `tooling/repo/setup-repo.sh` sets the variable.
 
 - How to run the cloud agent at high effort, verified in the UI: start a
   feature from the issue's **Assign** → **Copilot** dialog (`sdd-developer`,

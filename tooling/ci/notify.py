@@ -81,6 +81,10 @@ HINTS = {
     "sdd:approval": "On GitHub.com, choose Claude Opus 5.5 and High in the comment box's model picker "
                     "before you send it, so implementation runs at high effort",
 }
+# SDD_INTAKE_ASSIGN=manual: the intake asks a person to assign Copilot with the
+# agent, its profile's model (tests check that), and High effort.
+AGENT_MODELS = {"sdd-developer": "Claude Opus 5.5", "idea-assessor": "Claude Opus 5.5"}
+ASSIGN_DOC = "docs/setup.md#intake-assignment"
 ASSESS_ANSWER = ("the assessment's questions or verdict", "@copilot Q1: B, Q2: accept",
                  "docs/assessment.md#4-answer-questions-human-loop")
 
@@ -193,9 +197,13 @@ def handled_reviewers(events: list[dict], reviews: list[dict], since: str) -> se
 # --- Messages ------------------------------------------------------------------
 
 def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info: bool,
-                    docs: str = "") -> list[str]:
-    """Why people are needed. `docs` is the base URL for links into the repository's docs."""
+                    docs: str = "", assign: str = "") -> list[str]:
+    """Why people are needed. `docs` is the base URL for links into the repository's docs. `assign` is the
+    custom agent a person should assign Copilot with (the intake found the issue ready but doesn't assign)."""
     reasons = []
+    if assign:
+        reasons.append(f"Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `{assign}` agent, "
+                       f"{AGENT_MODELS.get(assign, 'its profile model')}, and High ([how]({docs}{ASSIGN_DOC}))")
     if needs_info:
         reasons.append("The intake's questions in the comment above. Edit the issue to answer them, "
                        "then add the ready label again")
@@ -302,7 +310,7 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     threads = [t for t in (args.threads or "").split(",") if t]
     escalated = len(threads) or args.escalated
     reasons = waiting_reasons(args.phase or "", args.awaiting_human, escalated, args.needs_info,
-                              docs_base(repo))
+                              docs_base(repo), args.assign)
     if not reasons:
         print("Nothing is waiting on a person.")
         return 0
@@ -461,6 +469,8 @@ def main(argv: list[str] | None = None) -> int:
     waiting.add_argument("--threads", default="", help="IDs of the escalated review threads, comma-separated")
     waiting.add_argument("--escalated", type=int, default=0)
     waiting.add_argument("--needs-info", action="store_true")
+    waiting.add_argument("--assign", default="", choices=["", *AGENT_MODELS],
+                         help="the intake found the issue ready: ask for Copilot with this custom agent")
     waiting.add_argument("--round-label", default="",
                          help="adding this label (the intake's ready label) also starts a new round")
     ready = sub.add_parser("ready")

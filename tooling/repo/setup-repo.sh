@@ -11,6 +11,9 @@
 # vulnerability reporting, and immutable releases. Some of these need a public
 # repository (or a paid plan); when GitHub refuses one, the script says why and
 # lists the matching web UI step at the end instead of failing.
+# It also sets the repository variable SDD_INTAKE_ASSIGN (how the intakes start
+# Copilot): from the SDD_INTAKE_ASSIGN environment variable when set, else it
+# keeps the current value, else `auto`.
 # Requires: gh (authenticated as a repository admin).
 set -euo pipefail
 
@@ -189,6 +192,43 @@ echo "== Releases: immutable (tag and assets can't change after publishing)"
 # Applies to releases published from now on; earlier releases stay mutable.
 apply "Settings > General > Releases: turn on 'Enable release immutability'." \
     -X PUT "repos/$repo/immutable-releases" || true
+
+echo "== Intake assignment (repository variable SDD_INTAKE_ASSIGN)"
+# auto: the SDD and Assess intakes assign Copilot themselves (the model's
+# default effort). manual: they check the issue, then ask a maintainer to assign
+# Copilot from the issue with the agent, model, and effort
+# (docs/setup.md#intake-assignment).
+configure_intake_assignment() {
+    local current wanted="${SDD_INTAKE_ASSIGN:-}"
+    # A failed lookup is not evidence that the setting is absent.
+    if ! current="$(gh api --paginate "repos/$repo/actions/variables?per_page=100" \
+        --jq '.variables[] | select(.name == "SDD_INTAKE_ASSIGN") | .value' 2>/dev/null)"; then
+        if [ -z "$wanted" ]; then
+            warn "couldn't read the SDD_INTAKE_ASSIGN variable; left unchanged"
+            return 1
+        fi
+        warn "couldn't read the SDD_INTAKE_ASSIGN variable; using the explicit override"
+        current=""
+    fi
+    wanted="${wanted:-${current:-auto}}"
+    # Match the intakes' case-insensitive check without rewriting the value.
+    case "$wanted" in
+        [Aa][Uu][Tt][Oo]|[Mm][Aa][Nn][Uu][Aa][Ll]) ;;
+        *) warn "SDD_INTAKE_ASSIGN must be 'auto' or 'manual', not '$wanted'; using 'auto'"; wanted=auto ;;
+    esac
+    if [ "$current" = "$wanted" ]; then
+        echo "  $wanted (unchanged)"
+        return 0
+    fi
+    if gh variable set SDD_INTAKE_ASSIGN --repo "$repo" --body "$wanted" >/dev/null; then
+        echo "  $wanted"
+        return 0
+    fi
+    warn "couldn't set the SDD_INTAKE_ASSIGN variable"
+    return 1
+}
+configure_intake_assignment || \
+    manual+=("Settings > Secrets and variables > Actions > Variables: set SDD_INTAKE_ASSIGN to 'auto' or 'manual' (docs/setup.md#intake-assignment).")
 
 echo "== Template history: the template's own features and assessments"
 # A repository created from the template inherits the template's specs/NNN-*
