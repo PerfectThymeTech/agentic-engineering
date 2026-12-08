@@ -598,6 +598,15 @@ jobs:
             # cancelled one not tried yet. Each run is rerun at most once, so
             # a run that fails for a real reason (an open escalation) stays failed.
             gates='.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or .event == "pull_request_review"))'
+            # A push during the loop moves the head; its own SDD gates runs then
+            # gate the merge box, and a rerun or dispatch (same cancel-in-progress
+            # group) would cancel them (#52). Both need a fresh read that confirms
+            # the head; a failed or empty read counts as moved.
+            head_unchanged() {
+              local current
+              current="$(gh pr view "${PR}" --repo "${repo}" --json headRefOid --jq .headRefOid 2>/dev/null)" || return 1
+              [ -n "${current}" ] && [ "${current}" = "${head_sha}" ]
+            }
             reran=""
             idle=""
             tried=" "
@@ -617,12 +626,8 @@ jobs:
                 idle=1
                 break
               fi
-              # A push during the loop moves the head; its own SDD gates runs then
-              # gate the merge box, and rerunning an old-head run (same
-              # cancel-in-progress group) would cancel them. Stop instead (#52).
-              current="$(gh pr view "${PR}" --repo "${repo}" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
-              if [ -n "${current}" ] && [ "${current}" != "${head_sha}" ]; then
-                echo "The head moved to ${current:0:7}; stopped rerunning SDD gates for ${head_sha:0:7}."
+              if ! head_unchanged; then
+                echo "Couldn't confirm the head is still ${head_sha:0:7}; stopped rerunning SDD gates."
                 break
               fi
               tried="${tried}${id} "
@@ -640,7 +645,9 @@ jobs:
             # Dispatch only when a listing just showed no active run and nothing
             # to rerun: a dispatch shares the cancel-in-progress group, so after
             # a timeout or a failed listing it could cancel a run still going.
-            if [ -z "${reran}" ] && [ -n "${idle}" ]; then
+            if [ -z "${reran}" ] && [ -n "${idle}" ] && ! head_unchanged; then
+              echo "Couldn't confirm the head is still ${head_sha:0:7}; didn't dispatch SDD gates."
+            elif [ -z "${reran}" ] && [ -n "${idle}" ]; then
               gh workflow run sdd-gates.yml --repo "${repo}" --ref "${head_ref}" -f pr="${PR}" \
                 || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
             fi

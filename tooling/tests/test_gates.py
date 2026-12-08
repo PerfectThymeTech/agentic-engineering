@@ -820,7 +820,7 @@ class TriageWorkflowTest(unittest.TestCase):
                                      "D": (True, "explain"), "E": (False, None)})
         self.assertFalse(self.snapshot(threads, rounds=2)["round_limit_reached"])
 
-    def finish(self, current_head):
+    def finish(self, current_head, failed_run=True):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
@@ -834,9 +834,16 @@ case "$*" in
   "pr edit"*|"run rerun"*|"workflow run"*) ;;
   "pr view 14 --repo octo/repo --json state,headRefName,headRefOid,labels")
     echo '{"state":"OPEN","headRefName":"feature","headRefOid":"'"$OLD_HEAD"'","labels":[]}' ;;
-  "pr view 14 --repo octo/repo --json headRefOid --jq .headRefOid") echo "$CURRENT_HEAD" ;;
+  "pr view 14 --repo octo/repo --json headRefOid --jq .headRefOid")
+    [ "$CURRENT_HEAD" = fail ] && exit 1
+    [ "$CURRENT_HEAD" = none ] && { echo; exit 0; }
+    echo "$CURRENT_HEAD" ;;
   "api repos/octo/repo/actions/runs?head_sha=$OLD_HEAD&per_page=100")
-    echo '{"workflow_runs":[{"id":111,"name":"SDD gates","event":"pull_request","status":"completed","conclusion":"failure","created_at":"2026-12-08T01:00:00Z"}]}' ;;
+    if [ "$FAILED_RUN" = 1 ]; then
+      echo '{"workflow_runs":[{"id":111,"name":"SDD gates","event":"pull_request","status":"completed","conclusion":"failure","created_at":"2026-12-08T01:00:00Z"}]}'
+    else
+      echo '{"workflow_runs":[]}'
+    fi ;;
   "api repos/octo/repo/commits/"*) echo 1 ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
 esac
@@ -850,6 +857,7 @@ esac
             log = Path(tmp, "gh.log")
             env = dict(os.environ, PATH=os.pathsep.join([str(bin_dir), os.path.dirname(jq), os.environ.get("PATH", "")]),
                        GH_LOG=str(log), OLD_HEAD=old, CURRENT_HEAD=current_head or old, PR="14",
+                       FAILED_RUN="1" if failed_run else "0",
                        GITHUB_REPOSITORY="octo/repo", PUSHED_SHA="", SAFE_OUTPUTS_RESULT="success", RUN_URL="u",
                        DEFAULT_BRANCH="main", EVENT_ACTOR="owner", AW_CONTEXT="")
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
@@ -860,9 +868,17 @@ esac
         calls = self.finish(current_head=None)
         self.assertIn("run rerun 111 --repo octo/repo", calls)
         self.assertFalse(any(c.startswith("workflow run sdd-gates") for c in calls), "a rerun replaces the dispatch")
-        # A push moved the head during the loop: rerunning the old head's run would cancel the new head's (#52).
-        calls = self.finish(current_head="b" * 40)
-        self.assertFalse(any(c.startswith(("run rerun", "workflow run")) for c in calls), calls)
+        # A push moved the head during the loop, or the head can't be read: rerunning the old head's run
+        # would cancel the new head's (#52).
+        for head in ("b" * 40, "fail", "none"):
+            calls = self.finish(current_head=head)
+            self.assertFalse(any(c.startswith(("run rerun", "workflow run")) for c in calls), (head, calls))
+        # Nothing to rerun: dispatch only when the head is confirmed.
+        self.assertIn("workflow run sdd-gates.yml --repo octo/repo --ref feature -f pr=14",
+                      self.finish(current_head=None, failed_run=False))
+        for head in ("b" * 40, "fail"):
+            calls = self.finish(current_head=head, failed_run=False)
+            self.assertFalse(any(c.startswith("workflow run") for c in calls), (head, calls))
 
     def test_an_answered_explain_request_gets_no_second_answer(self):
         locks = ("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")
