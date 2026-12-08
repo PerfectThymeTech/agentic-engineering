@@ -10,6 +10,14 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- `triage: explain <question>`: a maintainer can ask review triage for more
+  detail on an escalated thread before deciding. Triage answers in the thread
+  (what each option means and does, manual steps, extra review or Copilot
+  rounds, cost, and risk, with evidence) and changes nothing else: no files,
+  no push, no resolve. The thread stays escalated with `sdd:needs-input`. An
+  explanation isn't a round, so it also works after the round limit. The
+  pre-check now skips the review event that a reply in a thread also creates,
+  so each `triage:` reply starts one triage run instead of two.
 - A tag ruleset (`tooling/repo/rulesets/tags.json`): only repository admins
   create, move, or delete tags.
 - Immutable releases, Adaptive Copilot code review effort, and CodeQL's
