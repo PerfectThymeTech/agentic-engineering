@@ -225,6 +225,14 @@ class HarnessNoticeTest(unittest.TestCase):
             self.assertEqual(posted, [])
             self.assertFalse(any("/git/ref/pull/" in c[1] for c in calls if len(c) > 1))
 
+    def test_the_scan_runs_in_its_own_job_on_default_branch_pushes(self):
+        workflow = (ROOT / ".github/workflows/sdd-conflicts.yml").read_text(encoding="utf-8")
+        conflicts, harness = workflow.split("\n  conflicts:\n", 1)[1].split("\n  harness:\n", 1)
+        self.assertNotIn("notify.py harness", conflicts)
+        self.assertIn("group: sdd-harness-freshness\n", harness)
+        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", harness)
+        self.assertIn("python3 tooling/ci/notify.py harness\n", harness)
+
     def test_asks_copilot_to_merge_while_its_session_works(self):
         ready = pull(mergeable=True, state="clean")
         working = [{"event": "copilot_work_started", "created_at": "2026-12-08T13:00:00Z"}]
