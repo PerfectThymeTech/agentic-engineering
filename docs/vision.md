@@ -33,8 +33,9 @@ The development cycle:
 - **Issues are triaged and assigned.** Issues are ordered and assigned to
   agents.
 - **Each issue runs through spec-driven development.** Agents go from spec to
-  tasks to implementation and integration, with a person answering questions
-  and approving at each gate.
+  tasks to implementation and integration. People answer clarification
+  questions and address analysis findings, approve work before implementation,
+  decide escalated review threads, and merge.
 - **Progress is monitored all the time.** The technical user follows the work
   from any device, and feedback from the technical user and the customer
   drives adjustments.
