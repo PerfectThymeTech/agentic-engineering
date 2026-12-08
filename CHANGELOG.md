@@ -10,6 +10,14 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- How to run the cloud agent at high effort, verified in the UI: start a
+  feature from the issue's **Assign** → **Copilot** dialog (`sdd-developer`,
+  Claude Opus 5.5, High or Extra High) instead of `sdd:ready`, and approve
+  implementation with `@copilot approve` after choosing Claude Opus 5.5 and
+  High in the comment box's model picker. The approval's 🔔 notification
+  says so. The `sdd:ready` intake runs at the model's default effort, because
+  GitHub ignores the effort an API assignment asks for.
+
 - Clarify asks about visual output: when a feature produces diagrams, UI, or
   other visual output, the `agentic-sdd` preset's clarify loop (1.1.0) asks at
   least one question about its structure, layout, and what a reader should
