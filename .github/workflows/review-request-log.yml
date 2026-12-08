@@ -20,4 +20,4 @@ jobs:
           REVIEWER: ${{ github.event.requested_reviewer.login }}
           ACTOR: ${{ github.actor }}
           TRIGGERING: ${{ github.triggering_actor }}
-        run: echo "action=${ACTION} sender=${SENDER} (${SENDER_TYPE}) reviewer=${REVIEWER} actor=${ACTOR} triggering=${TRIGGERING}"
+        run: echo "action=${ACTION} sender=${SENDER} (${SENDER_TYPE}) reviewer=${REVIEWER} actor=${ACTOR} triggering=${TRIGGERING}"# Push probe.
