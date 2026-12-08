@@ -2,10 +2,10 @@
 feature: 061-vision-lifecycle-docs
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: analyze round 1
+# Answered questions: analyze round 1
 
 Analyze pass 1 found no unresolved findings (every FR maps to a task; no constitution conflicts; all checklist items are checked). Approve from the pull request with a comment that starts with `@copilot`, for example `@copilot approve`, or `@copilot Q1: B <changes>`.
 

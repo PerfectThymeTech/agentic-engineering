@@ -6,6 +6,7 @@ reviews. People make every decision: they answer the questions, approve the
 plan, and merge. You can do every human step from a laptop, the web, or
 GitHub Mobile.
 
+- [Vision and lifecycle](vision.md)
 - [Overview diagram](diagrams/overview.md)
 - [Clarify and analyze loops](diagrams/human-loops.md)
 - [Review and merge](diagrams/review-and-merge.md)
