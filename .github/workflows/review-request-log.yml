@@ -20,4 +20,26 @@ jobs:
           REVIEWER: ${{ github.event.requested_reviewer.login }}
           ACTOR: ${{ github.actor }}
           TRIGGERING: ${{ github.triggering_actor }}
-        run: echo "action=${ACTION} sender=${SENDER} (${SENDER_TYPE}) reviewer=${REVIEWER} actor=${ACTOR} triggering=${TRIGGERING}"# Push probe.
+        run: echo "action=${ACTION} sender=${SENDER} (${SENDER_TYPE}) reviewer=${REVIEWER} actor=${ACTOR} triggering=${TRIGGERING}"
+
+  bot-push:
+    # Like review triage: push one commit with GITHUB_TOKEN, then see whether the
+    # ruleset's review request after it starts a run.
+    if: github.event.action == 'synchronize'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: Push an empty commit with GITHUB_TOKEN
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 --branch "${BRANCH}" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" w
+          cd w
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet --allow-empty -m "ci: bot push probe"
+          git push --quiet origin "HEAD:${BRANCH}"
+          date -u +%H:%M:%S
