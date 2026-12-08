@@ -1,0 +1,23 @@
+# Throwaway: logs who sends review_requested events (#56). Deleted with the branch.
+name: Review request log
+
+on:
+  pull_request:
+    types: [review_requested, ready_for_review, synchronize]
+
+permissions: {}
+
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Log the event
+        env:
+          ACTION: ${{ github.event.action }}
+          SENDER: ${{ github.event.sender.login }}
+          SENDER_TYPE: ${{ github.event.sender.type }}
+          REVIEWER: ${{ github.event.requested_reviewer.login }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING: ${{ github.triggering_actor }}
+        run: echo "action=${ACTION} sender=${SENDER} (${SENDER_TYPE}) reviewer=${REVIEWER} actor=${ACTOR} triggering=${TRIGGERING}"
