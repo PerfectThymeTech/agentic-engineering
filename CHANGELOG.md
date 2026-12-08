@@ -10,14 +10,32 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- How to run the cloud agent at high effort, verified in the UI: start a
+  feature from the issue's **Assign** → **Copilot** dialog (`sdd-developer`,
+  Claude Opus 5.5, High or Extra High) instead of `sdd:ready`, and approve
+  implementation with `@copilot approve` after choosing Claude Opus 5.5 and
+  High in the comment box's model picker. The approval's 🔔 notification
+  says so. The `sdd:ready` intake runs at the model's default effort, because
+  GitHub ignores the effort an API assignment asks for.
+
+- Clarify asks about visual output: when a feature produces diagrams, UI, or
+  other visual output, the `agentic-sdd` preset's clarify loop (1.1.0) asks at
+  least one question about its structure, layout, and what a reader should
+  see at a glance, and that question can't be deferred. The *Feature request
+  (SDD)* form has an optional *Expected visuals or UX* field (also in the
+  feature issue an accepted assessment opens), which clarify asks you to
+  confirm. In #61 the first diagrams missed the intended reading (two
+  connected cycles) because clarify never asked.
 - `triage: explain <question>`: a maintainer can ask review triage for more
   detail on an escalated thread before deciding. Triage answers in the thread
   (what each option means and does, manual steps, extra review or Copilot
   rounds, cost, and risk, with evidence) and changes nothing else: no files,
   no push, no resolve. The thread stays escalated with `sdd:needs-input`. An
-  explanation isn't a round, so it also works after the round limit. The
-  pre-check now skips the review event that a reply in a thread also creates,
-  so each `triage:` reply starts one triage run instead of two.
+  explanation isn't a round, so it also works after the round limit. Each
+  `triage:` reply starts one triage run instead of two: the workflow no longer
+  listens to `pull_request_review_comment`, because a reply in a thread also
+  submits a review made of only that reply, and that review event starts the
+  run.
 - A tag ruleset (`tooling/repo/rulesets/tags.json`): only repository admins
   create, move, or delete tags.
 - Immutable releases, Adaptive Copilot code review effort, and CodeQL's
@@ -45,6 +63,26 @@ and how to upgrade a repository created from the template.
   notes the higher credit cost.
 ### Fixed
 
+- The triage sweep also starts triage for a person's `triage:` reply that no
+  triage reply followed. The reply's own run uses the triage workflow from the
+  pull request's merge commit, so on #63, which was behind `main`, an older
+  pre-check skipped it while `main` no longer listened to the review comment
+  event it counted on, and the decision was dropped. The sweep also runs when
+  an `SDD review triage` run completes, and it waits while one is still going.
+- At the round limit, review triage still carries out a maintainer's decision
+  in full (`triage: apply` commits and pushes the fix, `triage: reject`
+  resolves, `triage: <instructions>`), instead of escalating it again with
+  "resolve manually" (#40, #58). The thread snapshot names each thread's
+  `decision` and whether `round_limit_reached`. `triage: apply` on a thread
+  whose finding a commit already addressed differently resolves it.
+- Review triage's last job stops rerunning `SDD gates` when the pull request's
+  head moves during its loop, so it no longer cancels the new head's runs
+  (#52).
+- The triage sweep's review waiter sweeps also when its 10-minute wait ends,
+  so a Copilot review that finished before the waiter started still gets
+  triaged (#59).
+- *Spec Kit sync* no longer runs on merge queue branches
+  (`gh-readonly-queue/**`).
 - The triage sweep starts triage after a Copilot review again (#56). Its
   `pull_request_target` runs ended as *startup_failure*, because GitHub's
   default policy blocks the event on public repositories since 2026-12-02,

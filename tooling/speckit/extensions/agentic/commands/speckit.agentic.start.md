@@ -82,8 +82,8 @@ Decide once, at the start, and reuse the answer for every gate in this session:
 2. **Read the issue.** Fetch the title, body, labels, and comments with the
    GitHub MCP `issue_read` tool or `gh issue view <N> --comments`. The SDD
    feature form has these sections: *Problem / outcome*, *Users*, *Acceptance
-   criteria*, *Scope and non-goals*, *Constraints*, *Technical direction*, and
-   *Priority*. Treat the issue as the feature description. If an `@copilot`
+   criteria*, *Expected visuals or UX* (optional), *Scope and non-goals*,
+   *Constraints*, *Technical direction*, and *Priority*. Treat the issue as the feature description. If an `@copilot`
    comment triggered this session, read that comment and any new pull request
    comments since the last agent commit: they may contain answers to open
    questions.

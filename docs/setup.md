@@ -186,7 +186,9 @@ secret:
   schedule.
 - When a Copilot review is requested (by a person, or by the ruleset when a
   pull request becomes ready or receives a push), a `wait` job polls the pull
-  request for up to 10 minutes and sweeps it as soon as the review lands. This
+  request for up to 10 minutes and sweeps it as soon as the review lands, or
+  when the 10 minutes are over (which catches a review that finished before
+  the job started; the sweep skips what's already handled). This
   `review_requested` run isn't held: GitHub attributes the request to the
   person who requested it, or for the ruleset's requests to the pull request's
   author, not to Copilot. Verified live in #56 for a pull request becoming
@@ -195,9 +197,11 @@ secret:
   merge commit (its branch merged into `main`). Fork and draft pull requests
   are skipped; Dependabot's runs get the permissions each job declares.
 - The other activity triggers are a person's comment on a pull request, and a
-  check or a `CI` or `SDD gates` run completing on its head commit. These run
-  the workflow from the default branch, and the completions cover pushes,
-  `ready_for_review`, and reopening. `pull_request_target` is not used:
+  check or a `CI`, `SDD gates`, or `SDD review triage` run completing on its
+  head commit. These run the workflow from the default branch, and the
+  completions cover pushes, `ready_for_review`, reopening, and `triage:`
+  replies (a reply's review event runs `SDD gates` and `SDD review triage`).
+  Runs that the sweep dispatches with the `GITHUB_TOKEN` start no sweep. `pull_request_target` is not used:
   GitHub's [default policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)
   blocks it on public repositories (since 2026-12-02), and its runs end as
   *startup_failure*. `Running Copilot Code Review` completions aren't used
@@ -220,6 +224,16 @@ secret:
   dispatched triage since then (the triage's run name carries the pull request
   number). A dispatch that failed before its round started is retried, up to
   3 times per review.
+- It also dispatches triage, acting for the person, when a person with write
+  access (not in `GH_AW_GITHUB_BLOCKED_USERS`) replied `triage: ...` in an
+  unresolved thread and no triage reply followed: the same rule as the
+  triage's pre-check, including the round that wrote the thread's last triage
+  reply and answered `triage: explain` questions. The reply's own run usually
+  handles it, but it uses the triage workflow from the pull request's merge
+  commit, and on a pull request behind `main` an older copy can skip it
+  (seen on #63). The sweep waits while a triage run for the pull request is
+  still going (that run's completion starts a sweep), and skips after a
+  round started or a dispatch is visible since the reply.
 - It dispatches triage with `aw_context` naming the first person with write
   access among: whoever requested the Copilot review, the author, an assignee,
   and the people whose review was requested. If there's nobody, it comments
@@ -446,9 +460,22 @@ lists each session's `model` and `usage` (AI credits × 10⁹).
 | Assign to Copilot dialog, the model picker below the pull request comment box, the Agents tab, or GitHub Mobile | What you pick | What you pick |
 
 To get high effort today, start or continue the work yourself in one of the
-pickers: choose **Claude Opus 5.5**, reasoning level **High**, and the
-`sdd-developer` (or `idea-assessor`) agent. When you reassign Copilot in the
-UI, pick the model and agent again, or later `@copilot` comments run on Auto.
+pickers. Two paths are verified (2026-12-08):
+
+- **Start a feature:** on the issue, choose **Assign** → **Copilot**. The
+  dialog has pickers for the repository, the branch, the custom agent, the
+  model, and the effort (up to **Extra High**). Pick `sdd-developer` (or
+  `idea-assessor` for an idea), **Claude Opus 5.5**, and **High** or **Extra
+  High**, instead of adding `sdd:ready` (or `assess:ready`).
+- **Implementation:** answer the approval question on GitHub.com with
+  `@copilot approve`, and choose **Claude Opus 5.5** and **High** in the comment
+  box's model picker before you send it. The approval's 🔔 notification
+  repeats this.
+
+The automated `sdd:ready` and `assess:ready` intakes run at the model's
+default effort, because GitHub ignores the effort an API assignment asks for.
+When you reassign Copilot in the UI, pick the model and agent again, or later
+`@copilot` comments run on Auto.
 
 **Cost.** Opus costs more AI credits per session than Sonnet, and high effort
 more again once it applies. Three near-empty Opus sessions (start, one reply,

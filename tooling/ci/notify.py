@@ -74,6 +74,13 @@ ANSWERS = {
     "sdd:approval": ("the approval question", "@copilot approve",
                      f"{PROCESS}#6-analyze-loop-and-approval-human"),
 }
+# The approval starts implementation. Only the comment's model picker sets its
+# effort (GitHub ignores the effort an API assignment asks for); the model is
+# the sdd-developer profile's (tests check that).
+HINTS = {
+    "sdd:approval": "On GitHub.com, choose Claude Opus 5.5 and High in the comment box's model picker "
+                    "before you send it, so implementation runs at high effort",
+}
 ASSESS_ANSWER = ("the assessment's questions or verdict", "@copilot Q1: B, Q2: accept",
                  "docs/assessment.md#4-answer-questions-human-loop")
 
@@ -197,6 +204,8 @@ def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info
             phase, ("the agent's questions", "@copilot Q1: B", PROCESS))
         reasons.append(f"{what[0].upper()}{what[1:]} in this pull request. Answer them with one comment, "
                        f"for example `{example}` ([how to answer]({docs}{doc}))")
+        if phase in HINTS:
+            reasons.append(HINTS[phase])
     if escalated:
         reasons.append(f"{escalated} escalated review thread(s). Answer each in its thread with "
                        "`triage: apply`, `triage: reject <reason>`, or `triage: <instructions>` "

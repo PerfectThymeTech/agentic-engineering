@@ -7,7 +7,7 @@ compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: github-spec-kit
   source: preset:agentic-sdd
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Speckit Clarify Skill
@@ -28,9 +28,21 @@ the core text, these rules take precedence:
   candidate questions remain, don't stop silently. List the remaining items
   and ask whether to defer them. Only low-impact items can be deferred
   (terminology, minor UX copy, observability detail). Items that affect
-  scope, security or privacy, the data model, or acceptance criteria can't be
-  deferred: the gate stays open. Record each deferral in the spec's
+  scope, security or privacy, the data model, acceptance criteria, or the
+  structure of visual output can't be deferred: the gate stays open. Record each deferral in the spec's
   `## Clarifications` section as `- Deferred: <item> (reason: <reason>)`.
+- **Visual output.** Add a category to the core coverage scan: *Visual
+  structure and intended reading*. It applies when the feature produces
+  diagrams, UI, or other visual output, including documentation with
+  diagrams. Then the loop must ask at least one question about the
+  structure (what the parts are and how they connect), the layout, and what
+  a reader should see at a glance. The category stays Partial until a human
+  has answered such a question (a session bullet under `## Clarifications`).
+  Put the question in the first round, ahead of lower-impact categories.
+  When the issue's *Expected visuals or UX* section describes the visuals,
+  ask to confirm that reading, with it as the **Recommended** option and
+  structural alternatives as the other options; don't treat the description
+  as already confirmed. This question can't be deferred.
 
 ### Interaction mode
 

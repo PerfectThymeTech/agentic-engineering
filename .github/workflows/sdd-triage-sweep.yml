@@ -4,18 +4,24 @@
 # itself. This sweep has no AI: tooling/ci/triage_sweep.py finds open pull
 # requests with unresolved Copilot review threads that triage hasn't handled
 # and dispatches the triage for each, on behalf of the person who requested the
-# review (or the author or an assignee with write access). Add `sdd:re-triage`
-# to a pull request to start triage right away instead of waiting.
+# review (or the author or an assignee with write access). It also dispatches
+# the triage for a person's `triage:` reply that no triage reply followed: the
+# reply's own run can miss it, for example when the pull request is behind the
+# default branch and runs an older copy of the triage workflow. Add
+# `sdd:re-triage` to a pull request to start triage right away instead of
+# waiting.
 #
 # When a Copilot review is requested (by a person, or by the ruleset when a
 # pull request becomes ready or receives a push), the `wait` job polls for up
-# to 10 minutes and sweeps that pull request as soon as the review lands. These
+# to 10 minutes and sweeps that pull request as soon as the review lands, or
+# when the wait ends. These
 # runs aren't held, because GitHub attributes the request to a person, not to
 # Copilot. Like every pull_request run, they use this file from the pull
 # request's merge commit. The sweep also starts on other pull request activity
 # and then checks only the pull request the event concerns: a person's comment,
-# and a check or a CI or SDD gates run completing on the head commit, which
-# covers pushes, ready_for_review, and reopening. These run this file from the
+# and a check or a CI, SDD gates, or SDD review triage run completing on the
+# head commit, which covers pushes, ready_for_review, reopening, `triage:`
+# replies, and a triage run that ends. These run this file from the
 # default branch. pull_request_target isn't used: GitHub's default policy
 # blocks it on public repositories (since 2026-12-02), and its runs end as
 # startup_failure. The schedule is only the fallback: GitHub runs it on a
@@ -25,7 +31,8 @@
 # runs under a shared per-pull-request concurrency key and re-reads the pull
 # request and dispatch state. This best-effort dedupe can miss a recent dispatch if run visibility
 # is delayed. The script skips a pull request that has no untriaged Copilot
-# thread, whose triage round started, or whose dispatch is visible.
+# thread or pending `triage:` reply, whose triage round started, or whose
+# dispatch is visible, and waits while a triage run for it is still going.
 name: SDD triage sweep
 
 on:
@@ -42,10 +49,13 @@ on:
     types: [created]
   workflow_run:
     # Pushes, ready_for_review, and reopening end in these runs completing on
-    # the head commit. Not this workflow, so a sweep never starts a sweep. Not
-    # Running Copilot Code Review either: GitHub holds the runs it triggers
-    # (action_required), because their triggering actor is Copilot.
-    workflows: [CI, SDD gates]
+    # the head commit; a `triage:` reply ends in SDD gates and SDD review
+    # triage runs completing (runs that the sweep dispatches with the
+    # GITHUB_TOKEN start no workflow_run). Not this workflow, so a sweep never
+    # starts a sweep. Not Running Copilot Code Review either: GitHub holds the
+    # runs it triggers (action_required), because their triggering actor is
+    # Copilot.
+    workflows: [CI, SDD gates, SDD review triage]
     types: [completed]
   check_run:
     types: [completed]
@@ -106,13 +116,16 @@ jobs:
     name: Resolve the pull requests to check
     needs: wait
     # Kill switch and cutover gate, like the agentic workflows. A review request
-    # goes on only when the review landed (`wait` is skipped for every other
-    # trigger, hence !cancelled()). Comments count only from people on pull
-    # requests, and checks only from other apps than Actions (their runs
-    # already trigger workflow_run).
+    # goes on once `wait` finished: when the review landed, and also after the
+    # 10-minute wait, which catches a review that finished before this run
+    # started (#59); the sweep skips what's already handled. Not when a newer
+    # request cancelled `wait`. (`wait` is skipped for every other trigger,
+    # hence !cancelled().) Comments count only from people on pull requests,
+    # and checks only from other apps than Actions (their runs already
+    # trigger workflow_run).
     if: >-
       vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() &&
-      (github.event_name != 'pull_request' || needs.wait.outputs.landed == 'true') &&
+      (github.event_name != 'pull_request' || needs.wait.result == 'success') &&
       (github.event_name != 'issue_comment' ||
         (github.event.issue.pull_request && github.event.comment.user.type == 'User')) &&
       (github.event_name != 'check_run' || github.event.check_run.app.slug != 'github-actions')
@@ -167,8 +180,10 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: tooling/ci
 
-      - name: Dispatch review triage where Copilot threads wait
+      - name: Dispatch review triage where Copilot threads or triage replies wait
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ matrix.pr }}
+          # Like the triage's pre-check: a blocked person's `triage:` reply never counts.
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
         run: python3 tooling/ci/triage_sweep.py

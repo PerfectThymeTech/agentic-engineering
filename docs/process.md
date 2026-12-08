@@ -90,13 +90,18 @@ Choose one way to start:
 | Start from | How |
 | --- | --- |
 | Any device, hands-off | Add the `sdd:ready` label. The **SDD intake** agentic workflow checks that a collaborator wrote the issue and that it's complete, then locks the conversation to collaborators. If information is missing, it comments with questions and adds `sdd:needs-info`. Otherwise, it assigns Copilot with the `sdd-developer` agent. |
-| Web or GitHub Mobile | Assign the issue to **Copilot** and pick the `sdd-developer` custom agent in the dialog. |
+| Web, with the effort you choose | On the issue, choose **Assign** → **Copilot**. In the dialog, pick the repository and branch (`main`), the `sdd-developer` custom agent, **Claude Opus 5.5**, and effort **High** or **Extra High**. Use this instead of `sdd:ready` when you want more than the default effort. |
+| GitHub Mobile | Assign the issue to **Copilot** and pick the `sdd-developer` custom agent. |
 | VS Code, the Copilot CLI, or the Copilot app | In a checkout, run `/speckit-agentic-start 42`. |
 | Terminal | `gh agent-task create "Run /speckit-agentic-start #42" --custom-agent sdd-developer` (preview) |
 
 The agent runs `/speckit-agentic-start`. That command reads the gate ledger
 and continues from wherever the feature stands, so the same command works for
 a new feature and for resuming one.
+
+The `sdd:ready` intake assigns Claude Opus 5.5 but runs at the model's
+default effort: GitHub ignores the effort an API assignment asks for, so only
+the pickers set it ([setup](setup.md#cloud-agent-model-and-effort)).
 
 ## 3. Specify
 
@@ -111,7 +116,12 @@ pushed.
 
 The agent scans the spec across Spec Kit's ambiguity taxonomy (scope, data,
 UX, non-functional, integration, edge cases, constraints, terminology, and
-done criteria) and asks up to five questions per round. Each question comes
+done criteria) and asks up to five questions per round. When the feature
+produces diagrams, UI, or other visual output, clarify always asks at least
+one question about the structure, the layout, and what a reader should see
+at a glance, even when the issue describes them (it then asks you to confirm
+that reading). Fill in the optional *Expected visuals or UX* field on the
+feature form to give it a starting point. Each question comes
 with a recommended answer. The loop repeats with a fresh scan after every
 round, and ends only when a scan finds nothing left to ask.
 
@@ -138,7 +148,7 @@ round, and ends only when a scan finds nothing left to ask.
 | `Q1: B` | Choose option B |
 | `Q2: yes` (or `recommended`) | Accept the agent's recommendation |
 | `Q3: 15 minutes` | A short custom answer (five words or fewer) |
-| `defer Q4: <reason>` | Defer a low-impact question. Scope, security, data, and acceptance questions can't be deferred. |
+| `defer Q4: <reason>` | Defer a low-impact question. Scope, security, data, acceptance, and visual structure questions can't be deferred. |
 
 ## 5. Plan and tasks
 
@@ -178,7 +188,9 @@ known risk with `accept Q3: <reason>`; the agent records it in `gates.md`.
 
 The loop ends with an explicit approval question. Answer
 `@copilot approve` (or `Q1: A`) to start implementation, or describe the
-changes you want.
+changes you want. On GitHub.com, choose **Claude Opus 5.5** and **High** in the
+comment box's model picker before you send the approval, so implementation
+runs at high effort. The 🔔 notification for the approval says so too.
 
 ## 7. Implement and converge
 
@@ -223,12 +235,16 @@ runs that Copilot's review events trigger for approval (they show as
 sweep** starts triage for it. The sweep is a plain workflow with no AI. When
 a Copilot review is requested, it waits up to 10 minutes for the review and
 starts triage as soon as it lands. It also runs when a person comments on a
-pull request, and when a non-Actions check or `CI` or `SDD gates` completes on
-the head commit, which covers pushes, `ready_for_review`, and reopening. The
+pull request, and when a non-Actions check or `CI`, `SDD gates`, or
+`SDD review triage` completes on the head commit, which covers pushes,
+`ready_for_review`, reopening, and `triage:` replies. The
 sweep still runs every 15 minutes and can be started manually. It dispatches triage for each
 eligible open pull request with an unresolved Copilot thread that triage
 hasn't handled yet, acting for whoever requested the Copilot review (or the
-author or an assignee with write access).
+author or an assignee with write access). It also dispatches triage for a
+person's `triage:` reply that no triage reply followed, acting for that
+person, once no triage run for the pull request is still going. While the
+sweep waits for that run, it doesn't start another one for a newer Copilot review.
 Add `sdd:re-triage` to start triage right away. A deterministic pre-check runs first
 and starts the agent only when an unresolved thread has no triage reply yet,
 or a person with write access answered `triage: ...` since the last one. Triage takes each unresolved thread and decides, using the
@@ -312,11 +328,21 @@ before the agent starts, so the gate fails for the whole round. It removes the
 label afterward, even when the round fails. Rounds for the same PR queue instead of overlapping. Replies, labels,
 and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
 output never starts another round, and the pre-check skips the agent when
-nothing needs action. It stops changing code after 3 rounds per PR and
-escalates whatever is still open, but it still carries out your decisions
-that need no code change (`triage: reject`, or `triage: apply` for a fix
-that already landed) and answers `triage: explain` questions. Add
-`sdd:re-triage` to run another round by hand.
+nothing needs action. After 3 rounds per PR, triage stops deciding on its
+own and escalates threads nobody has decided yet. Your decisions still get
+carried out in full: `triage: apply` (it commits and pushes the fix, or
+resolves the thread when a commit already fixed it), `triage: reject`, and
+`triage: <instructions>`. It escalates a decided thread again only when it
+can't carry the decision out (for example a fix in `.github/workflows/`), and
+says why. It also answers `triage: explain` questions. Add `sdd:re-triage` to
+run another round by hand.
+
+Each `triage:` reply starts one triage run. A reply in a thread also submits
+a review made of only that reply (or belongs to the review you submit it
+with, also an approval), and that review event starts the run. That run uses
+the triage workflow from the pull request's merge commit, so a pull request
+behind `main` runs an older copy, which can miss the reply. The triage sweep,
+which runs from `main`, then starts triage for the reply once that run ends.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage only acts on threads that are still unresolved.
@@ -492,6 +518,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
+| A `triage:` reply got no response | Add `sdd:re-triage`. The reply's own run uses the triage workflow from the pull request's merge commit, so on a pull request behind `main` an older copy can skip it (#63). The triage sweep also starts triage for a reply that no triage reply followed, within minutes or by schedule (best effort). Updating the branch from `main` avoids the older copy. |
 | Triage answered my `triage: explain` and nothing else happened | Expected: an explanation isn't a decision, so the thread stays escalated. Reply in the thread with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. |
 | Triage says it couldn't finish a round | Some or all of its push and replies were rejected, usually because someone (often Copilot) pushed to the branch during the round. Threads it couldn't answer still need action. Add `sdd:re-triage` to run it again. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |

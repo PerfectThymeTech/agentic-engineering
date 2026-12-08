@@ -13,6 +13,9 @@ on:
   push:
     branches-ignore:
       - main
+      # Merge queue branches: the queued commit already holds the pull
+      # request's generated files, and the queue rejects pushes to them.
+      - "gh-readonly-queue/**"
     paths:
       - "tooling/speckit/**"
       - ".github/workflows/speckit-sync.yml"
@@ -117,6 +120,7 @@ jobs:
           expect() { grep -q "$2" "$skills/$1/SKILL.md" || { echo "::error::$1 is missing '$2'"; exit 1; }; }
           expect speckit-specify "issue-linked feature identity"
           expect speckit-clarify "repeat-until-clean clarify loop"
+          expect speckit-clarify "structure and intended reading"
           expect speckit-analyze "interactive, repeat-until-clean analyze loop"
           expect speckit-implement "implementation gate"
           expect speckit-converge "repeat-until-converged loop"
