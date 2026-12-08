@@ -14,7 +14,7 @@ approved_by: marvinbuss
 implement: done
 converge: converged
 converge_passes: 2
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-08
 ---
 
@@ -62,3 +62,5 @@ on the human's behalf.
 - 2026-12-08 — implementation complete (T007 to T012: two-loop Mermaid and SVG diagrams, vision.md rewrite)
 - 2026-12-08 — converge pass 2: Converged; FR-001 to FR-015 and SC-001 to SC-006 built, no tasks appended; tests green (97 OK)
 - 2026-12-08 — review round 1: 1 applied, 0 rejected, 0 escalated
+- 2026-12-08 — review round 2: 1 applied, 0 rejected, 1 escalated
+- 2026-12-08 — round 2 verification: detailed SVG parsed and rendered locally; both diagram sources retain two connected cycles and 11 stages. Mermaid rendering and side-by-side layout on GitHub (SC-002 and SC-006) still need verification on the updated PR head. The tooling suite ran 97 tests with the same two CI-prerequisite failures before and after the docs changes (dependency-review-action fixture path and PSScriptAnalyzer 1.24.0).

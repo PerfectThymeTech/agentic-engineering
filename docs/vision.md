@@ -56,14 +56,16 @@ flowchart LR
         MC["Microsoft Copilot or Cowork<br/>tasks, plans, docs;<br/>picks up learnings"]
         GAP["Gaps and unclear details<br/>combined from both loops"]
         TU ~~~ GAP ~~~ DOC
-        TU --> CU --> DOC --> MC --> GAP --> TU
+        TU --> CU --> DOC --> MC
+        MC -->|"shares learnings"| GAP
+        GAP -->|"insights for the engineer;<br/>questions for next time"| TU
     end
     subgraph DC["Development cycle (continuous): many issues, in parallel or in sequence"]
         IS["GitHub issues<br/>one per actionable task"]
         TG["Triage and assign<br/>to agents"]
         SP["Spec to tasks<br/>GitHub Copilot agents"]
         IM["Implement and integrate<br/>checks, review, merge"]
-        MO["Monitor and feedback<br/>adjust from any device"]
+        MO["Monitor progress from any device<br/>engineer and customer<br/>feedback drives adjustments"]
         NG["New gaps and<br/>unclear details"]
         IS ~~~ NG ~~~ MO ~~~ SP
         IS --> TG --> SP --> IM --> MO --> NG --> IS
@@ -80,16 +82,23 @@ The loops connect in two directions:
   as issue and pull request comments.
 - **Development cycle to customer lifecycle: Microsoft Copilot or Cowork and
   the technical user.** New gaps and learnings return to Microsoft Copilot or
-  Cowork, and the technical user exchanges progress, questions, and feedback
-  with the running work.
+  Cowork, which relays feedback and insights to the technical user alongside
+  questions for the next customer conversation. The technical user exchanges
+  progress, questions, and feedback with the running work. Feedback from
+  the technical user and customer drives adjustments.
 
 ## Detailed view
 
 ![Two connected loops with product icons. Left, the customer lifecycle: technical user, customer or partner, document it (Microsoft Teams), Microsoft Copilot or Cowork, and gaps and unclear details. Right, the development cycle: GitHub issues, triage and assign, spec to tasks (GitHub Copilot agents), implement and integrate (GitHub Actions), monitor and feedback (GitHub Mobile, VS Code, Copilot CLI), and new gaps and unclear details. Green arrows connect the loops.](diagrams/assets/lifecycle-detailed.svg)
 
-Both rings run clockwise. Green arrows connect the loops: the solid arrow is
-the hand-off of work, and the dashed arrows are feedback. The cards in the
-middle of the development cycle stand for many issues at different stages.
+Both rings run clockwise. Green arrows connect the loops: the solid arrow
+hands off work to GitHub issues, and the dashed arrows carry feedback. New
+gaps and learnings flow back to Microsoft Copilot or Cowork, which shares
+feedback and insights with the technical user alongside questions for the
+next customer conversation. The bottom arrow shows the monitoring exchange:
+feedback from the technical user and customer drives adjustments. The cards
+in the middle of the development cycle stand for many issues at different
+stages.
 
 **Customer lifecycle**
 
@@ -98,7 +107,7 @@ middle of the development cycle stand for many issues at different stages.
 | Talk to the customer and ask questions | Technical user | Meetings | Answers, requirements, constraints, feedback |
 | Answer and give feedback | Customer or partner | Meetings | Decisions and priorities |
 | Document the conversation | Technical user | Microsoft Teams transcript | A record to refer back to |
-| Turn the record into tasks, plans, and documentation; pick up learnings from the development cycle | Microsoft Copilot or Cowork | Microsoft Copilot or Cowork | GitHub issues, and feedback as issue and pull request comments |
+| Turn the record into tasks, plans, and documentation; relay learnings from the development cycle | Microsoft Copilot or Cowork | Microsoft Copilot or Cowork | GitHub issues; feedback and insights for the technical user; feedback for agents in issue and pull request comments |
 | Combine gaps and unclear details from both loops | Technical user, Microsoft Copilot or Cowork | Microsoft Copilot or Cowork | Questions for the next conversation |
 
 **Development cycle**

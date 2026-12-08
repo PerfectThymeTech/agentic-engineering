@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 900" width="1500" height="900" font-family="Segoe UI, Helvetica, Arial, sans-serif">
 <title>Agent-driven engineering: the customer lifecycle and the development cycle</title>
-<desc>Two connected loops that run continuously. Customer lifecycle: the technical user talks to the customer and asks questions, the customer answers, the conversation is documented from the Microsoft Teams transcript, Microsoft Copilot or Cowork turns it into tasks, plans, and docs and picks up learnings, and gaps and unclear details from both loops lead to the next conversation. Development cycle: GitHub issues are triaged and assigned to agents, go from spec to tasks with GitHub Copilot agents, are implemented and integrated, monitored with feedback from any device, and new gaps lead to new or updated issues; many issues run at once. Connections: Microsoft Copilot or Cowork sends tasks and feedback to GitHub issues; new gaps return to Microsoft Copilot or Cowork as learnings; the technical user and monitoring exchange progress, questions, and feedback.</desc>
+<desc>Two connected loops that run continuously. Customer lifecycle: the technical user talks to the customer and asks questions, the customer answers, the conversation is documented from the Microsoft Teams transcript, Microsoft Copilot or Cowork turns it into tasks, plans, and docs and relays learnings as feedback and insights to the technical user, and gaps and unclear details from both loops lead to the next conversation. Development cycle: GitHub issues are triaged and assigned to agents, go from spec to tasks with GitHub Copilot agents, are implemented and integrated, and are monitored from any device. Feedback from the technical user and customer drives adjustments. New gaps lead to new or updated issues; many issues run at once. Connections: Microsoft Copilot or Cowork sends tasks and feedback to GitHub issues; new gaps return to Microsoft Copilot or Cowork as learnings; the technical user and monitoring exchange progress, questions, and feedback.</desc>
 <defs>
 <marker id="8250df" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8250df"/></marker>
 <marker id="0969da" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0969da"/></marker>
@@ -18,6 +18,9 @@
 <!-- Customer lifecycle ring (clockwise) -->
 <path d="M573.5 521.7 A210 210 0 0 1 518.5 618.5" fill="none" stroke="#8250df" stroke-width="3" marker-end="url(#8250df)"/>
 <path d="M329.0 676.0 A210 210 0 0 1 253.3 644.6" fill="none" stroke="#8250df" stroke-width="3" marker-end="url(#8250df)"/>
+<text x="572" y="586" font-size="12.5" fill="#8250df">shares learnings</text>
+<text x="320" y="703" text-anchor="end" font-size="12.5" fill="#8250df">insights for the engineer;</text>
+<text x="320" y="719" text-anchor="end" font-size="12.5" fill="#8250df">questions for next time</text>
 <path d="M172.7 541.8 A210 210 0 0 1 172.7 398.2" fill="none" stroke="#8250df" stroke-width="3" marker-end="url(#8250df)"/>
 <path d="M253.3 295.4 A210 210 0 0 1 329.0 264.0" fill="none" stroke="#8250df" stroke-width="3" marker-end="url(#8250df)"/>
 <path d="M518.5 321.5 A210 210 0 0 1 573.5 418.3" fill="none" stroke="#8250df" stroke-width="3" marker-end="url(#8250df)"/>
@@ -120,7 +123,8 @@
 <text x="892" y="738" text-anchor="end" font-size="12.5" fill="#1a7f37">new gaps</text>
 <!-- Connection 3: the technical user and monitoring exchange progress and feedback -->
 <path d="M150 641 V790 H1288 V730" stroke="#1a7f37" stroke-width="3" stroke-dasharray="8 6" fill="none" marker-start="url(#1a7f37)" marker-end="url(#1a7f37)"/>
-<text x="719" y="814" text-anchor="middle" font-size="13" fill="#1a7f37">progress, questions, and feedback from the technical user and the customer</text>
+<text x="719" y="812" text-anchor="middle" font-size="13" fill="#1a7f37">progress, questions, and feedback</text>
+<text x="719" y="829" text-anchor="middle" font-size="13" fill="#1a7f37">feedback from the technical user and customer drives adjustments</text>
 <!-- Footer: repository role and legend -->
 <text x="750" y="852" text-anchor="middle" font-size="14" fill="#24292f">This repository carries a project around both loops: from architecture design and a technical MVP to production-grade systems.</text>
 <path d="M40 878 H76" stroke="#8250df" stroke-width="3" marker-end="url(#8250df)"/>
