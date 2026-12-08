@@ -1,0 +1,23 @@
+# Checks that the Unreleased section of CHANGELOG.md isn't empty before a release.
+name: Release notes check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latst
+    timeout-minutes: 2
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the Unreleased section
+        run: |
+          set -euo pipefail
+          awk '/^## \[Unreleased\]/{f=1;next} /^## \[/{f=0} f && /^- /{n++} END{exit n==0}' CHANGELOG.md
