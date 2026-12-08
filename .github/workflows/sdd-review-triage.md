@@ -82,9 +82,10 @@ on:
           };
           const isDecision = async c => c.author?.__typename === "User" && !!c.author.login && !blocked.has(c.author.login.toLowerCase()) && DECISION.test(c.body || "") && await hasWrite(c.author.login);
           if (!pr) return done(false, "No pull request number.");
-          if (context.eventName === "pull_request_review" && context.payload.review?.state === "approved") {
-            return done(false, "Approvals aren't triaged.");
-          }
+          // An approval isn't triaged itself, but it can carry `triage:` replies
+          // (submitted with the review), and this event is their only trigger.
+          // So for an approval, count only threads with a pending decision.
+          const decisionsOnly = context.eventName === "pull_request_review" && context.payload.review?.state === "approved";
           const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { databaseId body createdAt author { __typename login } }";
           const threadsQuery = `query($owner: String!, $name: String!, $pr: Int!, $after: String) {
             repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
@@ -129,7 +130,7 @@ on:
                   if (c.createdAt > since && await isDecision(c)) newest = c;
                 }
               }
-              if (last === -1 || (newest && !(isExplain(newest) && answered(cs, newest)))) pending++;
+              if ((last === -1 && !decisionsOnly) || (newest && !(isExplain(newest) && answered(cs, newest)))) pending++;
             }
             after = p.reviewThreads.pageInfo.hasNextPage ? p.reviewThreads.pageInfo.endCursor : null;
           } while (after);

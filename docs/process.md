@@ -321,7 +321,8 @@ says why. It also answers `triage: explain` questions. Add `sdd:re-triage` to
 run another round by hand.
 
 Each `triage:` reply starts one triage run. A reply in a thread also submits
-a review made of only that reply, and that review event starts the run.
+a review made of only that reply (or belongs to the review you submit it
+with, also an approval), and that review event starts the run.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage only acts on threads that are still unresolved.

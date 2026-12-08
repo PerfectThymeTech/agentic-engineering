@@ -951,8 +951,13 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         review = {"pull_request": {"number": 14}, "review": {"id": 7, "state": "commented", "user": {"type": "User"}}}
         out = self.precheck("pull_request_review", review, threads=[thread])
         self.assertEqual(out["needs_triage"], "true")
+        # An approval can carry `triage:` replies too; it starts triage only for a pending decision.
         approved = {"pull_request": {"number": 14}, "review": {"id": 8, "state": "approved", "user": {"type": "User"}}}
-        self.assertEqual(self.precheck("pull_request_review", approved, threads=[thread])["needs_triage"], "false")
+        self.assertEqual(self.precheck("pull_request_review", approved, threads=[thread])["needs_triage"], "true")
+        untriaged = {"id": "B", "isResolved": False, "comments": {"pageInfo": {"hasNextPage": False}, "nodes": [
+            {"body": "Bug.", "createdAt": "2026-12-08T00:50:00Z", "author": {"__typename": "Bot", "login": "copilot"}}]}}
+        self.assertEqual(self.precheck("pull_request_review", approved, threads=[untriaged])["needs_triage"], "false")
+        self.assertEqual(self.precheck("pull_request_review", review, threads=[untriaged])["needs_triage"], "true")
         # Answered (linked) by the run that took the lock at 01:05, though asked after it: no second run.
         answer = {"body": "💬 **Explained** ([question](u#discussion_r9)): ..." + self.FOOTER, "createdAt": "2026-12-08T01:20:00Z",
                   "author": {"__typename": "Bot", "login": "github-actions"}}
