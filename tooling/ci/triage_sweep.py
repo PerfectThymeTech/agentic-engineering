@@ -29,8 +29,8 @@ checked; the schedule checks all of them. The checks above make repeated
 events harmless.
 
 When a Copilot review is requested, `--wait-review` polls the pull request's
-timeline until Copilot submits a review at or after its latest request (one made
-no earlier than this run, GITHUB_RUN_ID, less 30 seconds), for up
+timeline until Copilot submits a review after its latest request and after this
+run (GITHUB_RUN_ID) was created, for up
 to WAIT_SECONDS (10 minutes, including timeline reads), and prints `landed=true`
 or `landed=false` to GITHUB_OUTPUT. The workflow then sweeps that pull request
 as usual. It decides and writes nothing else.
@@ -80,10 +80,6 @@ MAX_FAILED_DISPATCHES = 3
 # --wait-review: how long to wait for a requested Copilot review, and how often to look.
 WAIT_SECONDS = 600
 POLL_SECONDS = 20
-# GitHub creates the run 2 to 3 seconds after the review request it's for, and
-# a new request comes only after the previous review, so an earlier request is
-# never this recent.
-REQUEST_SLACK_SECONDS = 30
 
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
@@ -135,11 +131,12 @@ def latest_copilot_request(timeline: list[dict]) -> str:
 
 
 def review_landed(timeline: list[dict], not_before: str = "") -> bool:
-    """Whether Copilot submitted a review at or after its latest review request. Only a request at or
-    after `not_before` counts, so a timeline that doesn't show the triggering request yet (still the
-    previous request and its review) isn't mistaken for the new review."""
+    """Whether Copilot submitted a review at or after its latest review request and at or after
+    `not_before`: the creation time of the run that waits. GitHub creates that run within seconds of
+    the request and a review takes minutes, so the review the run waits for lands after it, and an
+    earlier review (one a stale timeline still shows) lands before it. No request identifier needed."""
     requested = latest_copilot_request(timeline)
-    return bool(requested) and requested >= not_before and latest_copilot_review(timeline) >= requested
+    return bool(requested) and latest_copilot_review(timeline) >= max(requested, not_before)
 
 
 def wait_for_review(load_timeline: Callable[[float], list[dict]], sleep: Callable[[float], None],
@@ -355,14 +352,12 @@ def run_gh(args: list[str], dry_run: bool) -> None:
         subprocess.run(["gh", *args], check=True)
 
 
-def request_floor(repo: str, run_id: str) -> str:
-    """The earliest time the review request that started this run can have: the run's creation time,
-    less REQUEST_SLACK_SECONDS. Empty outside Actions."""
+def run_created(repo: str, run_id: str) -> str:
+    """When this workflow run was created (shortly after the review request that started it); empty
+    outside Actions."""
     if not run_id:
         return ""
-    created = gh_text(["api", f"repos/{repo}/actions/runs/{run_id}", "--jq", ".created_at"]).strip()
-    at = datetime.strptime(created, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    return (at - timedelta(seconds=REQUEST_SLACK_SECONDS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return gh_text(["api", f"repos/{repo}/actions/runs/{run_id}", "--jq", ".created_at"]).strip()
 
 
 def write_output(line: str) -> None:
@@ -390,7 +385,7 @@ def main() -> int:
             print("::error::--wait-review needs PR.")
             return 1
         timeout = int(os.environ.get("WAIT_SECONDS") or WAIT_SECONDS)
-        floor = request_floor(repo, os.environ.get("GITHUB_RUN_ID", ""))
+        floor = run_created(repo, os.environ.get("GITHUB_RUN_ID", ""))
         landed = wait_for_review(lambda remaining: fetch_timeline(repo, int(only), timeout=remaining),
                                  time.sleep, timeout, not_before=floor)
         print(f"PR #{only}: " + ("Copilot's review landed." if landed else

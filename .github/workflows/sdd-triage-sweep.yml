@@ -78,7 +78,7 @@ jobs:
       group: sdd-triage-wait-pr-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     permissions:
-      # actions: read for this run's creation time (which review request it's for).
+      # actions: read for this run's creation time: only a later review counts.
       actions: read
       contents: read
       issues: read
