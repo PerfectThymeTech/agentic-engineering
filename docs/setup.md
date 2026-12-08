@@ -448,9 +448,22 @@ lists each session's `model` and `usage` (AI credits × 10⁹).
 | Assign to Copilot dialog, the model picker below the pull request comment box, the Agents tab, or GitHub Mobile | What you pick | What you pick |
 
 To get high effort today, start or continue the work yourself in one of the
-pickers: choose **Claude Opus 5.5**, reasoning level **High**, and the
-`sdd-developer` (or `idea-assessor`) agent. When you reassign Copilot in the
-UI, pick the model and agent again, or later `@copilot` comments run on Auto.
+pickers. Two paths are verified (2026-12-08):
+
+- **Start a feature:** on the issue, choose **Assign** → **Copilot**. The
+  dialog has pickers for the repository, the branch, the custom agent, the
+  model, and the effort (up to **Extra High**). Pick `sdd-developer` (or
+  `idea-assessor` for an idea), **Claude Opus 5.5**, and **High** or **Extra
+  High**, instead of adding `sdd:ready` (or `assess:ready`).
+- **Implementation:** answer the approval question on GitHub.com with
+  `@copilot approve`, and choose **Claude Opus 5.5** and **High** in the comment
+  box's model picker before you send it. The approval's 🔔 notification
+  repeats this.
+
+The automated `sdd:ready` and `assess:ready` intakes run at the model's
+default effort, because GitHub ignores the effort an API assignment asks for.
+When you reassign Copilot in the UI, pick the model and agent again, or later
+`@copilot` comments run on Auto.
 
 **Cost.** Opus costs more AI credits per session than Sonnet, and high effort
 more again once it applies. Three near-empty Opus sessions (start, one reply,

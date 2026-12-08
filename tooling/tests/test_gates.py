@@ -1017,6 +1017,11 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("`@copilot approve`", approval)
         self.assertIn("(https://h/o/r/blob/HEAD/docs/process.md#6-analyze-loop-and-approval-human)", approval)
         self.assertIn("2 escalated review thread(s)", approval)
+        # The approval hint names the implementing agent's model, at high effort.
+        profile = (ROOT / ".github/agents/sdd-developer.agent.md").read_text(encoding="utf-8")
+        model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
+        self.assertIn(f"choose {model.replace('-', ' ').title()} and High in the comment box's model picker", approval)
+        self.assertNotIn("model picker", " ".join(notify.waiting_reasons("sdd:clarify", True, 0, False)))
         self.assertIn("assessment", notify.waiting_reasons("assess:approval", True, 0, False)[0])
         body = notify.waiting_body(["alice", "bob"], ["x"], "sdd:needs-input", "sdd:approval| |x", ["T1"])
         self.assertTrue(body.startswith("🔔 @alice @bob:"))
