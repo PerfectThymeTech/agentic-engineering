@@ -11,6 +11,9 @@
 # vulnerability reporting, and immutable releases. Some of these need a public
 # repository (or a paid plan); when GitHub refuses one, the script says why and
 # lists the matching web UI step at the end instead of failing.
+# It also sets the repository variable SDD_INTAKE_ASSIGN (how the intakes start
+# Copilot): from the SDD_INTAKE_ASSIGN environment variable when set, else it
+# keeps the current value, else `auto`.
 # Requires: gh (authenticated as a repository admin).
 set -euo pipefail
 
@@ -189,6 +192,26 @@ echo "== Releases: immutable (tag and assets can't change after publishing)"
 # Applies to releases published from now on; earlier releases stay mutable.
 apply "Settings > General > Releases: turn on 'Enable release immutability'." \
     -X PUT "repos/$repo/immutable-releases" || true
+
+echo "== Intake assignment (repository variable SDD_INTAKE_ASSIGN)"
+# auto: the SDD and Assess intakes assign Copilot themselves (the model's
+# default effort). manual: they check the issue, then ask a maintainer to assign
+# Copilot from the issue with the agent, model, and effort
+# (docs/setup.md#intake-assignment).
+current="$(gh variable get SDD_INTAKE_ASSIGN --repo "$repo" 2>/dev/null || true)"
+wanted="${SDD_INTAKE_ASSIGN:-${current:-auto}}"
+case "$wanted" in
+    auto|manual) ;;
+    *) warn "SDD_INTAKE_ASSIGN must be 'auto' or 'manual', not '$wanted'; using 'auto'"; wanted=auto ;;
+esac
+if [ "$current" = "$wanted" ]; then
+    echo "  $wanted (unchanged)"
+elif gh variable set SDD_INTAKE_ASSIGN --repo "$repo" --body "$wanted" >/dev/null; then
+    echo "  $wanted"
+else
+    warn "couldn't set the SDD_INTAKE_ASSIGN variable"
+    manual+=("Settings > Secrets and variables > Actions > Variables: set SDD_INTAKE_ASSIGN to 'auto' or 'manual' (docs/setup.md#intake-assignment).")
+fi
 
 echo "== Template history: the template's own features and assessments"
 # A repository created from the template inherits the template's specs/NNN-*

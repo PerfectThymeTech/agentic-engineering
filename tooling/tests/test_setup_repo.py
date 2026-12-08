@@ -14,6 +14,11 @@ gh() {
         'label create '*|'repo edit '*) ;;
         'api graphql '*) printf '%s\n' ideas q-a ;;
         'api repos/example/project --jq '*) echo 'enabled enabled' ;;
+        'variable get SDD_INTAKE_ASSIGN --repo example/project')
+            if [[ -z "${MOCK_INTAKE_ASSIGN:-}" ]]; then return 1; fi
+            echo "$MOCK_INTAKE_ASSIGN"
+            ;;
+        'variable set SDD_INTAKE_ASSIGN --repo example/project --body '*) echo "$*" >>"${MOCK_VAR_LOG:-/dev/null}" ;;
         'api repos/example/project/actions/permissions --jq '*)
             if [[ "${MOCK_ACTIONS_POLICY:-}" == 'read error' ]]; then return 1; fi
             echo "${MOCK_ACTIONS_POLICY:-true all}"
@@ -65,6 +70,25 @@ class SetupRepoTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout, result.stderr
+
+    def test_intake_assignment_variable_keeps_the_current_value_or_sets_the_requested_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls.txt"
+            for current, requested, expected, logged in (
+                ("", "", "auto", "variable set SDD_INTAKE_ASSIGN --repo example/project --body auto"),
+                ("manual", "", "manual (unchanged)", ""),
+                ("auto", "manual", "manual", "variable set SDD_INTAKE_ASSIGN --repo example/project --body manual"),
+                ("manual", "sometimes", "auto", "variable set SDD_INTAKE_ASSIGN --repo example/project --body auto"),
+            ):
+                with self.subTest(current=current, requested=requested):
+                    log.write_text("")
+                    output, stderr = self.run_setup(MOCK_INTAKE_ASSIGN=current, SDD_INTAKE_ASSIGN=requested,
+                                                    MOCK_VAR_LOG=str(log))
+                    section = output.split("== Intake assignment (repository variable SDD_INTAKE_ASSIGN)\n", 1)[1]
+                    self.assertEqual(section.splitlines()[0], f"  {expected}")
+                    self.assertEqual([line for line in log.read_text().splitlines() if "SDD_INTAKE_ASSIGN" in line],
+                                     [logged] if logged else [])
+                    self.assertEqual("must be 'auto' or 'manual'" in stderr, requested == "sometimes")
 
     def test_sha_pinning_keeps_the_existing_actions_policy(self):
         with tempfile.TemporaryDirectory() as tmp:

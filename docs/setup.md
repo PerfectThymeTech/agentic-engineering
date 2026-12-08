@@ -485,6 +485,29 @@ specify and clarify, an answer, implement and converge). Working Opus
 sessions cost more than that; check the first feature's sessions in the
 agent tasks API before you plan a budget.
 
+### Intake assignment
+
+The repository variable `SDD_INTAKE_ASSIGN` chooses how the SDD intake
+(`sdd:ready`) and the Assess intake (`assess:ready`) start Copilot.
+`tooling/repo/setup-repo.sh` sets it: to the `SDD_INTAKE_ASSIGN` environment
+variable when you pass one, otherwise it keeps the current value, or sets
+`auto`. To change it later, run
+`gh variable set SDD_INTAKE_ASSIGN --body manual` (or `auto`).
+
+| Value | After its checks, the intake… |
+| --- | --- |
+| `auto` (the default; also when unset or any other value) | Assigns Copilot with the `sdd-developer` (or `idea-assessor`) agent and Claude Opus 5.5. Hands-off from any device, but the session runs at the model's default effort. |
+| `manual` | Labels the issue (`sdd:specify` or `assess:running`) and comments as usual, but doesn't assign Copilot. Instead it posts a 🔔 mention: "Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `sdd-developer` agent, Claude Opus 5.5, and High". A maintainer then assigns Copilot from the issue's dialog, which sets the effort. |
+
+Both values run the same checks first: the author gate and conversation lock,
+the completeness check, and the `needs-info` round. With `manual`, the
+intake's `assign-to-agent` output is `staged` (only previewed in the run's
+summary), so no assignment happens even if the intake agent asks for one.
+
+Trade-off: `auto` starts work without anyone at a computer, at default
+effort; `manual` costs one extra step on GitHub.com (the dialog's effort
+picker) for every feature or idea.
+
 ### Reasoning effort, measured
 
 The effort levels above were tuned during the first real feature run (#37
@@ -819,8 +842,8 @@ organization):
      lists the organization secrets shared with the repository.
      `enable-agentic-workflows.sh` checks both. Once you use organization
      secrets, don't recreate repository copies: they would override them.
-   - `gh variable list` should show `AGENTIC_WORKFLOWS` (and `SDD_DASHBOARD`
-     if you use it).
+   - `gh variable list` should show `AGENTIC_WORKFLOWS` and
+     `SDD_INTAKE_ASSIGN` (and `SDD_DASHBOARD` if you use it).
    - Settings → Copilot → Cloud agent: *Require approval for workflow runs*
      and the firewall allowlist ([manual steps](#manual-steps)).
 
