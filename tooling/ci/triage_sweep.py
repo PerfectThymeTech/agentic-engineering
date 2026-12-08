@@ -8,6 +8,17 @@ Copilot review never starts the review triage by itself. This sweep runs on a
 schedule, without AI, and dispatches the triage for each open pull request
 with an unresolved Copilot review thread that has no triage reply yet.
 
+It also dispatches the triage when a person's `triage:` reply (a decision
+or a `triage: explain` question) in an unresolved thread waits without a
+later triage reply. That reply's own review event normally starts triage,
+but it can be lost: a pull request behind the default branch runs its own,
+older copy of the triage workflow, and an event can be dropped. The sweep
+runs from the default branch, so it catches those. It waits while a triage
+run for the pull request is still going (a run that a person's event
+started sweeps its pull request when it ends; the schedule catches the
+rest), and skips when a round already started after the reply or a dispatch
+since then is visible.
+
 It skips a pull request that is a draft or comes from a fork, whose triage
 round is running or requested (`sdd:review-triage`, `sdd:re-triage`), where a
 round already started after the latest Copilot review (the lock label was
@@ -38,6 +49,7 @@ finished before this run started (#59). It decides and writes nothing else.
 
 Environment: GITHUB_REPOSITORY, GH_TOKEN, optional PR (check one pull request),
 optional HEAD_SHA (check the open pull requests with this head commit),
+optional BLOCKED_USERS (gh-aw's GH_AW_GITHUB_BLOCKED_USERS: never acted for),
 optional DRY_RUN=1, GITHUB_STEP_SUMMARY, GITHUB_OUTPUT.
 
 With `--resolve` it only prints `prs=[...]` (the pull request numbers the
@@ -78,6 +90,12 @@ RUN_TITLE = re.compile(r"\bPR #(\d+)\s*$")
 RUN_LOOKBACK_DAYS = 30
 FAILED_CONCLUSIONS = frozenset({"failure", "cancelled", "timed_out", "startup_failure"})
 MAX_FAILED_DISPATCHES = 3
+# A person's reply that starts with `triage:`; its first word names the kind
+# (`triage: explain <question>` asks for more detail).
+DECISION = re.compile(r"^\s*triage:", re.I | re.M)
+KIND = re.compile(r"^\s*triage:\s*(\w*)", re.I | re.M)
+# Triage runs created this long before a pending reply may still be going.
+ACTIVE_RUN_WINDOW = timedelta(hours=3)
 # --wait-review: how long to wait for a requested Copilot review, and how often to look.
 WAIT_SECONDS = 600
 POLL_SECONDS = 20
@@ -86,10 +104,10 @@ THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: Str
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
       nodes { id isResolved comments(first: 100) { pageInfo { hasNextPage endCursor }
-        nodes { body author { login __typename } } } } } } } }"""
+        nodes { databaseId createdAt body author { login __typename } } } } } } } }"""
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
-    nodes { body author { login __typename } } } } } }"""
+    nodes { databaseId createdAt body author { login __typename } } } } } }"""
 
 
 def _login(user: dict | None) -> str:
@@ -183,12 +201,64 @@ def untriaged_copilot_threads(threads: list[dict]) -> int:
     return count
 
 
+def lock_times(timeline: list[dict]) -> list[str]:
+    return [event.get("created_at") or "" for event in timeline
+            if event.get("event") == "labeled" and (event.get("label") or {}).get("name") == LOCK_LABEL]
+
+
+def _is_explain(comment: dict) -> bool:
+    kind = KIND.search(comment.get("body") or "")
+    return bool(kind) and kind.group(1).lower() == "explain"
+
+
+def _answered(comments: list[dict], question: dict) -> bool:
+    """A `triage: explain` question whose answer, a later triage reply, links it."""
+    link = re.compile(rf"discussion_r{question.get('databaseId')}\b")
+    return any((c.get("createdAt") or "") > (question.get("createdAt") or "") and is_triage_reply(c)
+               and link.search(c.get("body") or "") for c in comments)
+
+
+def pending_decision(threads: list[dict], timeline: list[dict], decides: Callable[[str], bool]) -> tuple[str, str]:
+    """The newest person's `triage:` reply that no triage reply has handled: (its time, its author), or
+    ("", ""). Mirrors the triage workflow's pre-check: in each unresolved thread, a reply by someone who
+    `decides` (write access) counts after the start of the round that wrote the thread's last triage reply
+    (a round reads the threads after taking the lock), the newest one wins, and an answered `triage:
+    explain` question doesn't count."""
+    locks = lock_times(timeline)
+    found = ("", "")
+    for thread in threads:
+        comments = thread.get("comments") or []
+        if thread.get("isResolved") or not comments:
+            continue
+        # Only replies count as triage output: a reviewer's own comment may quote the footer.
+        last = max((i for i, c in enumerate(comments) if i > 0 and is_triage_reply(c)), default=-1)
+        since = ""
+        if last != -1:
+            replied = comments[last].get("createdAt") or ""
+            since = max((lock for lock in locks if lock <= replied), default=replied)
+        replies = [c for c in comments
+                   if (c.get("createdAt") or "") > since and DECISION.search(c.get("body") or "")
+                   and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c.get("author")))]
+        if not replies:
+            continue
+        newest = max(replies, key=lambda c: c.get("createdAt") or "")
+        if _is_explain(newest) and _answered(comments, newest):
+            continue
+        if (newest.get("createdAt") or "") > found[0]:
+            found = (newest.get("createdAt") or "", _login(newest.get("author")))
+    return found
+
+
+def _runs_for(runs: list[dict], number: int) -> list[dict]:
+    return [run for run in runs if (m := RUN_TITLE.search(run.get("display_title") or "")) and int(m.group(1)) == number]
+
+
 def round_started_since(timeline: list[dict], since: str) -> bool:
     return any(event.get("event") == "labeled" and (event.get("label") or {}).get("name") == LOCK_LABEL
                and (event.get("created_at") or "") >= since for event in timeline)
 
 
-def dispatched_since(runs: list[dict], number: int, since: str) -> str:
+def dispatched_since(runs: list[dict], number: int, since: str, what: str = "the latest Copilot review") -> str:
     """Why triage needn't be dispatched again for the pull request; empty if it should be.
 
     A dispatched run that ended unsuccessfully doesn't count, so a transient
@@ -202,9 +272,9 @@ def dispatched_since(runs: list[dict], number: int, since: str) -> str:
         if run.get("status") == "completed" and run.get("conclusion") in FAILED_CONCLUSIONS:
             failed += 1
         else:
-            return "triage was already started after the latest Copilot review"
+            return f"triage was already started after {what}"
     if failed >= MAX_FAILED_DISPATCHES:
-        return f"triage failed {failed} times after the latest Copilot review; check its runs, then add `sdd:re-triage`"
+        return f"triage failed {failed} times after {what}; check its runs, then add `sdd:re-triage`"
     return ""
 
 
@@ -227,11 +297,33 @@ def candidates(pr: dict, timeline: list[dict]) -> list[str]:
 
 
 def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]], load_runs: Callable[[], list[dict]],
-         has_write: Callable[[str], bool]) -> tuple[str, str, str]:
-    """Decide one pull request: (`skip` | `dispatch` | `ask`, reason, actor). No I/O of its own."""
+         has_write: Callable[[str], bool],
+         load_recent_runs: Callable[[str], list[dict]] = lambda since: []) -> tuple[str, str, str]:
+    """Decide one pull request: (`skip` | `dispatch` | `ask`, reason, actor). No I/O of its own.
+    `load_recent_runs(since)` returns the triage runs of every event created around `since`."""
     reason = precheck(pr)
     if reason:
         return "skip", reason, ""
+    number = int(pr["number"])
+    decided_at, decider = pending_decision(load_threads(), timeline, has_write)
+    held = ""
+    if decided_at:
+        what = "the latest `triage:` reply"
+        if round_started_since(timeline, decided_at):
+            held = f"a triage round already started after {what}; add `sdd:re-triage` for another"
+        elif any(run.get("status") != "completed" for run in _runs_for(load_recent_runs(decided_at), number)):
+            return "skip", f"a triage run for it is still going; the sweep checks {what} again when it ends", ""
+        else:
+            held = dispatched_since(load_runs(), number, decided_at, what)
+        if not held:
+            return "dispatch", f"a `triage:` reply waits for triage; started for @{decider}", decider
+    action, reason, actor = copilot_plan(pr, timeline, load_threads, load_runs, has_write)
+    return ("skip", held, "") if action == "skip" and held else (action, reason, actor)
+
+
+def copilot_plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]],
+                 load_runs: Callable[[], list[dict]], has_write: Callable[[str], bool]) -> tuple[str, str, str]:
+    """The Copilot code review part of `plan`, after the pre-check."""
     since = latest_copilot_review(timeline)
     if not since:
         return "skip", "no Copilot code review", ""
@@ -331,6 +423,14 @@ def fetch_triage_runs(repo: str) -> list[dict]:
     return [run for page in pages for run in page.get("workflow_runs", [])]
 
 
+def fetch_recent_triage_runs(repo: str, since: str) -> list[dict]:
+    """Triage runs of every event created from ACTIVE_RUN_WINDOW before `since` on."""
+    start = datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - ACTIVE_RUN_WINDOW
+    pages = gh_pages(f"repos/{repo}/actions/workflows/{TRIAGE_WORKFLOW}/runs"
+                     f"?created=%3E%3D{start.strftime('%Y-%m-%dT%H:%M:%SZ')}&per_page=100")
+    return [run for page in pages for run in page.get("workflow_runs", [])]
+
+
 def permission_checker(repo: str) -> Callable[[str], bool]:
     cache: dict[str, bool] = {}
 
@@ -400,7 +500,12 @@ def main() -> int:
         return 0
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
     prs = select_prs(repo, only, head_sha)
-    has_write = permission_checker(repo)
+    writer = permission_checker(repo)
+    # gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
+    blocked = {u.lower().removesuffix("[bot]") for u in re.split(r"[\s,]+", os.environ.get("BLOCKED_USERS", "")) if u}
+
+    def has_write(login: str) -> bool:
+        return login.lower().removesuffix("[bot]") not in blocked and writer(login)
 
     @cache
     def load_runs() -> list[dict]:
@@ -410,16 +515,17 @@ def main() -> int:
     rows = []
     for pr in prs:
         number = int(pr["number"])
-        threads: list[dict] = []
+        threads: list[list[dict]] = []
 
         def load_threads(n: int = number) -> list[dict]:
             if not threads:
-                threads.extend(fetch_threads(repo, n))
-            return threads
+                threads.append(fetch_threads(repo, n))
+            return threads[0]
 
         action, reason, actor = "skip", precheck(pr), ""
         if not reason:
-            action, reason, actor = plan(pr, fetch_timeline(repo, number), load_threads, load_runs, has_write)
+            action, reason, actor = plan(pr, fetch_timeline(repo, number), load_threads, load_runs, has_write,
+                                         lambda since: fetch_recent_triage_runs(repo, since))
         print(f"PR #{number}: {action}: {reason}.")
         if action == "dispatch":
             if ref is None:

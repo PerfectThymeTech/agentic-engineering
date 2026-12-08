@@ -55,6 +55,12 @@ and how to upgrade a repository created from the template.
   notes the higher credit cost.
 ### Fixed
 
+- The triage sweep also starts triage for a person's `triage:` reply that no
+  triage reply followed. The reply's own run uses the triage workflow from the
+  pull request's merge commit, so on #63, which was behind `main`, an older
+  pre-check skipped it while `main` no longer listened to the review comment
+  event it counted on, and the decision was dropped. The sweep also runs when
+  an `SDD review triage` run completes, and it waits while one is still going.
 - At the round limit, review triage still carries out a maintainer's decision
   in full (`triage: apply` commits and pushes the fix, `triage: reject`
   resolves, `triage: <instructions>`), instead of escalating it again with
