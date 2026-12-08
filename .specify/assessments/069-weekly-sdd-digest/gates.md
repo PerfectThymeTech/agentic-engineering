@@ -2,7 +2,7 @@
 kind: assess
 assessment: 069-weekly-sdd-digest
 issue: 69
-awaiting: agent
+awaiting: human
 intake: done
 research: done
 define: done
@@ -39,3 +39,4 @@ merge. Don't set `approval` on the human's behalf.
 - 2026-12-08 — define done
 - 2026-12-08 — shape done
 - 2026-12-08 — decide done: verdict kill
+- 2026-12-08 — verdict question posted (round 1)
