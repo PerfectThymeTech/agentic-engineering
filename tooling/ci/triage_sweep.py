@@ -21,11 +21,18 @@ write access: whoever requested the Copilot review, the pull request's
 author, an assignee, or a person whose review was requested. When nobody
 qualifies, it comments once and asks for the `sdd:re-triage` label.
 
-The workflow also runs on pull request activity (a push, a person's comment,
-`ready_for_review`, a check or workflow finishing). It then passes PR (the
-pull request) or HEAD_SHA (the commit) so that only the pull requests the
-event concerns are checked; the schedule checks all of them. The checks above
-make repeated events harmless.
+The workflow also runs on pull request activity (a person's comment, or a
+check or workflow finishing on the head commit, which covers pushes,
+`ready_for_review`, and reopening). It then passes PR (the pull request) or
+HEAD_SHA (the commit) so that only the pull requests the event concerns are
+checked; the schedule checks all of them. The checks above make repeated
+events harmless.
+
+When a Copilot review is requested, `--wait-review` polls the pull request's
+timeline until Copilot submits a review at or after its latest request, for up
+to WAIT_SECONDS (10 minutes), and prints `landed=true` or `landed=false` to
+GITHUB_OUTPUT. The workflow then sweeps that pull request as usual. It decides
+and writes nothing else.
 
 Environment: GITHUB_REPOSITORY, GH_TOKEN, optional PR (check one pull request),
 optional HEAD_SHA (check the open pull requests with this head commit),
@@ -45,6 +52,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from functools import cache
 from typing import Callable
@@ -68,6 +76,9 @@ RUN_TITLE = re.compile(r"\bPR #(\d+)\s*$")
 RUN_LOOKBACK_DAYS = 30
 FAILED_CONCLUSIONS = frozenset({"failure", "cancelled", "timed_out", "startup_failure"})
 MAX_FAILED_DISPATCHES = 3
+# --wait-review: how long to wait for a requested Copilot review, and how often to look.
+WAIT_SECONDS = 600
+POLL_SECONDS = 20
 
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
@@ -109,6 +120,31 @@ def latest_copilot_review(timeline: list[dict]) -> str:
     times = [event.get("submitted_at") or "" for event in timeline
              if event.get("event") == "reviewed" and _login(event.get("user")) in COPILOT_REVIEWERS]
     return max(times, default="")
+
+
+def latest_copilot_request(timeline: list[dict]) -> str:
+    """Time of the latest request for a Copilot code review, or empty."""
+    times = [event.get("created_at") or "" for event in timeline
+             if event.get("event") == "review_requested" and _login(event.get("requested_reviewer")) in COPILOT_REVIEWERS]
+    return max(times, default="")
+
+
+def review_landed(timeline: list[dict]) -> bool:
+    """Whether Copilot submitted a review at or after its latest review request."""
+    requested = latest_copilot_request(timeline)
+    return bool(requested) and latest_copilot_review(timeline) >= requested
+
+
+def wait_for_review(load_timeline: Callable[[], list[dict]], sleep: Callable[[float], None],
+                    timeout: int = WAIT_SECONDS, interval: int = POLL_SECONDS) -> bool:
+    """Polls until the requested Copilot review lands (True) or `timeout` seconds pass (False)."""
+    waited = 0
+    while not review_landed(load_timeline()):
+        if waited >= timeout:
+            return False
+        sleep(interval)
+        waited += interval
+    return True
 
 
 def is_triage_reply(comment: dict) -> bool:
@@ -304,6 +340,14 @@ def run_gh(args: list[str], dry_run: bool) -> None:
         subprocess.run(["gh", *args], check=True)
 
 
+def write_output(line: str) -> None:
+    print(line)
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output:
+        with open(output, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -316,14 +360,20 @@ def main() -> int:
     if head_sha and not re.fullmatch(r"[0-9a-f]{40}", head_sha):
         print(f"::error::HEAD_SHA must be a full commit SHA, not '{head_sha}'.")
         return 1
+    if "--wait-review" in sys.argv[1:]:
+        if not only:
+            print("::error::--wait-review needs PR.")
+            return 1
+        timeout = int(os.environ.get("WAIT_SECONDS") or WAIT_SECONDS)
+        landed = wait_for_review(lambda: fetch_timeline(repo, int(only)), time.sleep, timeout)
+        print(f"PR #{only}: " + ("Copilot's review landed." if landed else
+                                 f"Copilot's review didn't land within {timeout} seconds; the next activity "
+                                 "or the schedule starts triage."))
+        write_output(f"landed={str(landed).lower()}")
+        return 0
     if "--resolve" in sys.argv[1:]:
         numbers = resolve_numbers(repo, only, head_sha)
-        line = f"prs={json.dumps(sorted(set(numbers)))}"
-        print(line)
-        output = os.environ.get("GITHUB_OUTPUT")
-        if output:
-            with open(output, "a", encoding="utf-8") as fh:
-                fh.write(line + "\n")
+        write_output(f"prs={json.dumps(sorted(set(numbers)))}")
         return 0
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
     prs = select_prs(repo, only, head_sha)

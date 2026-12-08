@@ -615,6 +615,46 @@ class TriageSweepTest(unittest.TestCase):
         threads.assert_called_once_with("octo/repo", 14)
         self.assertIn("PR #14: skip: no Copilot thread waits for triage", out.getvalue())
 
+    def test_waits_for_the_requested_copilot_review(self):
+        requested = {"event": "review_requested", "created_at": "2026-12-05T21:40:00Z",
+                     "actor": {"login": "requester", "type": "User"}, "requested_reviewer": self.COPILOT}
+        person = dict(requested, created_at="2026-12-05T21:45:00Z", requested_reviewer={"login": "a-person"})
+        landed = {"event": "reviewed", "submitted_at": "2026-12-05T21:42:00Z", "user": self.COPILOT}
+        self.assertTrue(triage_sweep.review_landed(self.timeline()))
+        self.assertFalse(triage_sweep.review_landed(self.timeline(requested, person)), "an earlier review doesn't count")
+        self.assertFalse(triage_sweep.review_landed(self.timeline()[1:]), "no request seen yet")
+        self.assertTrue(triage_sweep.review_landed(self.timeline(requested, person, landed)), "only Copilot's request counts")
+        polls = iter([self.timeline(requested), self.timeline(requested), self.timeline(requested, landed)])
+        sleeps = []
+        self.assertTrue(triage_sweep.wait_for_review(lambda: next(polls), sleeps.append, timeout=600, interval=20))
+        self.assertEqual(sleeps, [20, 20])
+        sleeps.clear()
+        self.assertFalse(triage_sweep.wait_for_review(lambda: self.timeline(requested), sleeps.append, 60, 20))
+        self.assertEqual(sleeps, [20, 20, 20])
+
+    def test_wait_review_reports_whether_the_review_landed_and_writes_nothing(self):
+        requested = {"event": "review_requested", "created_at": "2026-12-05T21:40:00Z", "requested_reviewer": self.COPILOT}
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp, "out")
+            env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "GITHUB_OUTPUT": str(output), "WAIT_SECONDS": "40"}
+            with patch.object(triage_sweep.os, "environ", env), redirect_stdout(StringIO()) as out, \
+                    patch.object(sys, "argv", ["triage_sweep.py", "--wait-review"]), \
+                    patch.object(triage_sweep.time, "sleep") as sleep, \
+                    patch.object(triage_sweep, "run_gh", side_effect=AssertionError("unexpected write")), \
+                    patch.object(triage_sweep, "fetch_timeline", side_effect=[self.timeline(), self.timeline(requested),
+                                                                              self.timeline(requested),
+                                                                              self.timeline(requested)]) as timeline:
+                self.assertEqual(triage_sweep.main(), 0)
+                self.assertEqual(triage_sweep.main(), 0)
+            self.assertEqual(output.read_text(encoding="utf-8"), "landed=true\nlanded=false\n")
+            self.assertEqual([entry.args for entry in timeline.call_args_list], [("octo/repo", 14)] * 4)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertIn("didn't land within 40 seconds", out.getvalue())
+            env.pop("PR")
+            with patch.object(triage_sweep.os, "environ", env), redirect_stdout(StringIO()), \
+                    patch.object(sys, "argv", ["triage_sweep.py", "--wait-review"]):
+                self.assertEqual(triage_sweep.main(), 1)
+
 
 class NotifyTest(unittest.TestCase):
     BOT = {"login": "github-actions[bot]"}

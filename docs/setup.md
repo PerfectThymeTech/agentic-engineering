@@ -21,7 +21,7 @@ the `gh` context or the `owner/repo` argument.
 | Tags and releases | Only repository admins create, move, or delete tags ([tag ruleset](#tag-ruleset-and-immutable-releases)). Releases are **immutable** once published: their tag and assets can't change | `setup-repo.sh` |
 | Code scanning | CodeQL default setup with the **extended** query suite (actions and Python) | `setup-repo.sh` |
 | Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.4 (`gh aw compile`) |
-| Triage sweep | **SDD triage sweep** starts review triage within minutes of pull request activity, and every 15 minutes as a fallback, for Copilot code reviews, whose events GitHub doesn't run workflows for ([why](#copilot-code-reviews-and-the-triage-sweep)). No AI; off unless `AGENTIC_WORKFLOWS=on` | `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py` |
+| Triage sweep | **SDD triage sweep** starts review triage as soon as a requested Copilot review lands, within minutes of other pull request activity, and every 15 minutes as a fallback, for Copilot code reviews, whose events GitHub doesn't run workflows for ([why](#copilot-code-reviews-and-the-triage-sweep)). No AI; off unless `AGENTIC_WORKFLOWS=on` | `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py` |
 | Spec Kit | 1.4.7 with the Copilot integration (skills), the `git`, `github`, and `assess` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
 | Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two | `.github/agents/` |
@@ -183,14 +183,28 @@ test pull request. So a Copilot review can't start `SDD review triage` or
 secret:
 
 - It runs when `AGENTIC_WORKFLOWS` is `on`, on pull request activity and on a
-  schedule. The activity triggers are a push to a pull request branch, its
-  `ready_for_review` or reopening, a person's comment on it, and a check or a
-  `CI`, `SDD gates`, or `Running Copilot Code Review` run completing on its head
-  commit. All of them run the workflow from the default branch (review events
-  are not triggers, because they would use the pull request branch's copy),
-  and label events are not triggers either. An event checks only the pull
-  request it concerns: a `resolve` job turns every trigger into pull request
-  numbers, then one job per number runs under a shared per-pull-request
+  schedule.
+- When a Copilot review is requested (by a person, or by the ruleset when a
+  pull request becomes ready or receives a push), a `wait` job polls the pull
+  request for up to 10 minutes and sweeps it as soon as the review lands. This
+  `review_requested` run isn't held: GitHub attributes the request to the
+  person who requested it, or for the ruleset's requests to the pull request's
+  author, not to Copilot. Verified live in #56 for a pull request becoming
+  ready, a push by a person, and a push by review triage (`GITHUB_TOKEN`). Like
+  every `pull_request` run, it uses the workflow file from the pull request's
+  merge commit (its branch merged into `main`). Fork, draft, and Dependabot
+  pull requests are skipped.
+- The other activity triggers are a person's comment on a pull request, and a
+  check or a `CI` or `SDD gates` run completing on its head commit. These run
+  the workflow from the default branch, and the completions cover pushes,
+  `ready_for_review`, and reopening. `pull_request_target` is not used:
+  GitHub's [default policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)
+  blocks it on public repositories (since 2026-12-02), and its runs end as
+  *startup_failure*. `Running Copilot Code Review` completions aren't used
+  either: their runs are held like Copilot's review events. Review and label
+  events are not triggers.
+- An event checks only the pull request it concerns: a `resolve` job turns
+  every trigger into pull request numbers, then one job per number runs under a shared per-pull-request
   concurrency key and re-reads the pull request, its threads, and the triage
   runs to avoid duplicate dispatches. This deduplication is best-effort because
   GitHub may delay workflow-run visibility. A pull request from a fork never
@@ -215,7 +229,10 @@ secret:
   held gate run.
 
 Public repositories don't pay for GitHub-hosted Actions minutes, so the sweep
-runs every 15 minutes. On a private repository each sweep run bills one
+runs every 15 minutes, and the `wait` job can wait up to 10 minutes for each
+Copilot review. In a private repository that wait bills up to about 10 Actions
+minutes per review (usually 2 to 5, how long a review at the Balanced cap
+takes). On a private repository each sweep run bills one
 Actions minute: about 2,900 a month at this cadence, more than the plan's
 2,000 free minutes, so switch the `cron` line to hourly (`23 * * * *`, about
 720 minutes a month) in private copies of this template. GitHub can take hours to start a new schedule,
