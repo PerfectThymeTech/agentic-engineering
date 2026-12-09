@@ -234,9 +234,12 @@ class GateScriptsSourceTest(unittest.TestCase):
         for call in calls:
             with self.subTest(call=call):
                 self.assertTrue(call.startswith('"${HARNESS}/'), call)
-        self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 3)
+        self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 4)
 
-    def pick(self, event="pull_request", change_ci=False, has_base=True):
+    def pick(self, event="pull_request", change_ci=False, has_base=True, from_merge=True):
+        """Runs the step in a temporary repository: main changed gate.py after the feature branched; the
+        feature optionally changed other.py in tooling/ci. GITHUB_SHA is their merge commit (a pull request
+        event) or the feature's head (`from_merge=False`, a dispatched run)."""
         bash, git = shutil.which("bash"), shutil.which("git")
         if not bash or not git:
             self.skipTest("bash or git isn't installed")
@@ -244,47 +247,62 @@ class GateScriptsSourceTest(unittest.TestCase):
         script = "\n".join(line[10:] for line in script.split("\n\n      - name:", 1)[0].splitlines())
         with tempfile.TemporaryDirectory() as tmp:
             def git_(*args):
-                subprocess.run([git, *args], cwd=tmp, check=True, capture_output=True)
+                return subprocess.run([git, *args], cwd=tmp, check=True, capture_output=True, text=True).stdout.strip()
             git_("init", "-q", "-b", "main")
             git_("config", "user.email", "t@example.com")
             git_("config", "user.name", "t")
             Path(tmp, "tooling/ci").mkdir(parents=True)
             Path(tmp, "tooling/ci/gate.py").write_text("old\n")
+            Path(tmp, "tooling/ci/other.py").write_text("old\n")
             git_("add", "-A")
             git_("commit", "-q", "-m", "base")
             git_("switch", "-q", "-c", "feature")
             Path(tmp, "specs").mkdir()
             Path(tmp, "specs/spec.md").write_text("spec\n")
             if change_ci:
-                Path(tmp, "tooling/ci/gate.py").write_text("feature\n")
+                Path(tmp, "tooling/ci/other.py").write_text("feature\n")
             git_("add", "-A")
             git_("commit", "-q", "-m", "feature")
+            head = git_("rev-parse", "HEAD")
             git_("switch", "-q", "main")
             Path(tmp, "tooling/ci/gate.py").write_text("main\n")
             git_("commit", "-q", "-am", "harness fix")
+            git_("switch", "-q", "-c", "merge", head)
+            git_("merge", "-q", "--no-edit", "main")
+            merge = git_("rev-parse", "HEAD")
             if has_base:
                 git_("update-ref", "refs/remotes/origin/main", "main")
-            git_("switch", "-q", "--detach", "feature")
+            git_("switch", "-q", "--detach", head)
+            git_("branch", "-q", "-D", "merge")
             Path(tmp, "step.sh").write_text(script, encoding="utf-8")
             Path(tmp, "runner").mkdir()
             # Relative paths: Git Bash's tar on Windows reads `C:` as a remote host.
-            env = {**os.environ, "DEFAULT_BRANCH": "main", "GITHUB_EVENT_NAME": event,
+            env = {**os.environ, "DEFAULT_BRANCH": "main", "GITHUB_EVENT_NAME": event, "GH_TOKEN": "x",
+                   "GITHUB_SHA": merge if from_merge else head, "GITHUB_SERVER_URL": "https://invalid.example",
                    "RUNNER_TEMP": "runner", "GITHUB_OUTPUT": "out.txt"}
             result = subprocess.run([bash, "step.sh"], cwd=tmp, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             picked = Path(tmp, "out.txt").read_text().strip().removeprefix("dir=")
             directory = Path(picked) if Path(picked).is_absolute() else Path(tmp, picked)
-            return picked, Path(directory, "gate.py").read_text().strip(), result.stdout
+            contents = tuple(Path(directory, name).read_text().strip() for name in ("gate.py", "other.py"))
+            return picked, contents, result.stdout
 
     def test_uses_the_default_branch_scripts_unless_the_pull_request_changes_them(self):
-        picked, content, _ = self.pick()
+        picked, contents, _ = self.pick()
         self.assertTrue(picked.endswith("harness/tooling/ci"), picked)
-        self.assertEqual(content, "main")
-        self.assertEqual(self.pick(change_ci=True)[:2], ("tooling/ci", "feature"))
-        self.assertEqual(self.pick(event="merge_group")[:2], ("tooling/ci", "old"))
-        picked, content, out = self.pick(has_base=False)
-        self.assertEqual((picked, content), ("tooling/ci", "old"))
+        self.assertEqual(contents, ("main", "old"))
+        # A pull request that changes tooling/ci: the merge commit's scripts, which match the workflow (#89).
+        picked, contents, out = self.pick(change_ci=True)
+        self.assertTrue(picked.endswith("harness/tooling/ci"), picked)
+        self.assertEqual(contents, ("main", "feature"))
+        self.assertIn("from the merge commit", out)
+        # Dispatched on the head branch, the workflow comes from the head, and so do the scripts.
+        self.assertEqual(self.pick(change_ci=True, from_merge=False)[:2], ("tooling/ci", ("old", "feature")))
+        self.assertEqual(self.pick(event="merge_group")[:2], ("tooling/ci", ("old", "old")))
+        picked, contents, out = self.pick(has_base=False)
+        self.assertEqual((picked, contents), ("tooling/ci", ("old", "old")))
         self.assertIn("::warning::", out)
+
 
 class AssessLedgerTest(unittest.TestCase):
     def setUp(self):
@@ -724,6 +742,259 @@ class TriageSweepTest(unittest.TestCase):
                         triage_sweep.dispatch_command("octo/repo", "main", 14, "abc123", "maintainer"), False)
                     recent.assert_called_once_with("octo/repo", "2026-12-05T22:00:00Z")
 
+    def escalation(self, at="2026-12-05T21:50:00Z"):
+        return self.triaged(at, "🙋 **Escalated:** needs a person.")
+
+    def resolved_escalation(self, *replies, by="Copilot"):
+        thread = self.thread("copilot-pull-request-reviewer", True, self.escalation(), *replies)
+        return dict(thread, id="T1", resolvedBy={"login": by})
+
+    def test_finds_escalations_resolved_without_a_decision(self):
+        decides = lambda login: login == "maintainer"
+        later = "2026-12-05T22:00:00Z"
+        undecided = [
+            self.resolved_escalation(),
+            self.resolved_escalation(self.reply(later, "triage: explain why")),
+            self.resolved_escalation(self.reply(later, "triage: apply", "a-reader")),
+            self.resolved_escalation(self.reply(later, "triage: apply", "some-app", "Bot")),
+            self.resolved_escalation(self.reply(later, "Looks fine to me")),
+            # A decision before the latest escalation doesn't decide it.
+            dict(self.thread("copilot-pull-request-reviewer", True, self.escalation("2026-12-05T21:40:00Z"),
+                             self.reply("2026-12-05T21:45:00Z", "triage: apply"), self.escalation()),
+                 id="T1", resolvedBy={"login": "maintainer"}),
+        ]
+        for thread in undecided:
+            with self.subTest(thread=thread["comments"][-1]["body"][:30]):
+                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread])
+        decided = [
+            self.resolved_escalation(self.reply(later, "triage: apply"), by="github-actions"),
+            self.resolved_escalation(self.reply(later, "triage: reject Not reachable."), by="maintainer"),
+            dict(self.resolved_escalation(), isResolved=False),
+            # Applied or rejected by triage on its own (no escalation), or never answered by triage.
+            dict(self.thread("copilot-pull-request-reviewer", True, self.triaged("2026-12-05T21:50:00Z", "Applied.")),
+                 id="T2", resolvedBy={"login": "github-actions"}),
+            dict(self.thread("copilot-pull-request-reviewer", True), id="T3", resolvedBy={"login": "Copilot"}),
+            # A reviewer's own comment that quotes an escalation isn't one.
+            dict(self.thread("copilot-pull-request-reviewer", True), id="T4", resolvedBy={"login": "Copilot"},
+                 comments=[self.escalation()]),
+        ]
+        for thread in decided:
+            with self.subTest(thread=thread.get("id")):
+                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [])
+
+    def test_newest_eligible_reply_controls_whether_to_reopen(self):
+        decides = lambda login: login == "maintainer"
+        apply = self.reply("2026-12-05T22:00:00Z", "triage: apply")
+        explain = self.reply("2026-12-05T22:01:00Z", "triage: explain why", rid=77)
+        answer = self.triaged("2026-12-05T22:02:00Z",
+                              "💬 **Explained** ([question](https://example.test/#discussion_r77)): Details.")
+        later_apply = self.reply("2026-12-05T22:03:00Z", "triage: apply")
+        reader_question = self.reply("2026-12-05T22:01:00Z", "triage: explain why", "a-reader")
+
+        for label, replies, reopen in (
+            ("newer question", (apply, explain), True),
+            ("answered newer question", (apply, explain, answer), True),
+            ("newer decision", (apply, explain, answer, later_apply), False),
+            ("question from a non-writer", (apply, reader_question), False),
+        ):
+            with self.subTest(label=label):
+                thread = self.resolved_escalation(*replies)
+                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if reopen else [])
+
+    def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None,
+                   gates_pages=None, live_head="abc123", failed_read=None):
+        calls = []
+        runs_api = "repos/octo/repo/actions/workflows/sdd-gates.yml/runs?head_sha=abc123&per_page=100"
+        pr_api = "repos/octo/repo/pulls/14"
+        if gates_pages is None:
+            gates_pages = [{"workflow_runs": []}]
+        responses = {
+            ("api", pr_api): json.dumps(self.pr(
+                body="Closes #3", labels=[{"name": name} for name in labels],
+                head={"repo": {"full_name": "octo/repo"}, "sha": "abc123", "ref": "feature/x"})),
+            ("api", pr_api, "--jq", ".head.sha"): live_head + "\n",
+            ("api", "--paginate", "--slurp", runs_api): json.dumps(gates_pages),
+            ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
+            ("api", "repos/octo/repo/collaborators/maintainer/permission"): '{"permission":"admin"}',
+        }
+
+        def gh_text(args, **kwargs):
+            if failed_read and args[-1] == {"head": ".head.sha", "runs": runs_api}[failed_read]:
+                raise subprocess.CalledProcessError(1, args, stderr=f"HTTP 502: {failed_read} read failed")
+            return responses[tuple(args)]
+
+        def run_gh(args, dry):
+            if fail and fail in args:
+                raise subprocess.CalledProcessError(1, args, stderr=f"HTTP 502: {fail} failed")
+            calls.append(args)
+
+        environ = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", **(env or {})}
+        with patch.object(triage_sweep.os, "environ", environ), patch.object(triage_sweep.sys, "argv", ["x", *argv]), \
+                redirect_stdout(StringIO()) as out, \
+                patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
+                patch.object(triage_sweep, "fetch_threads", return_value=threads), \
+                patch.object(triage_sweep, "fetch_timeline",
+                             return_value=self.timeline() if timeline is None else timeline), \
+                patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "run_gh", side_effect=run_gh):
+            self.assertEqual(triage_sweep.main(), 0)
+        return calls, out.getvalue()
+
+    def test_sweep_reruns_gates_until_needs_input_is_set(self):
+        # Copilot resolved the escalation without a decision, and no event ran SDD gates since.
+        calls, out = self.run_reopen([], [self.resolved_escalation()])
+        self.assertEqual(calls, [["workflow", "run", "sdd-gates.yml", "--repo", "octo/repo", "--ref", "feature/x",
+                                  "-f", "pr=14"]])
+        self.assertIn("PR #14: skip:", out)
+        # Once SDD gates set sdd:needs-input, nothing more; nor for a decided thread.
+        self.assertEqual(self.run_reopen([], [self.resolved_escalation()], labels=["sdd:needs-input"])[0], [])
+        decided = self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply"))
+        self.assertEqual(self.run_reopen([], [decided])[0], [])
+        # A blocked person's decision doesn't count.
+        calls, _ = self.run_reopen([], [decided], {"BLOCKED_USERS": "maintainer"})
+        self.assertEqual([c[:2] for c in calls], [["workflow", "run"]])
+        # A failed dispatch is retried on the next sweep and doesn't stop the rest of the sweep.
+        calls, out = self.run_reopen([], [self.resolved_escalation()], fail="workflow")
+        self.assertEqual(calls, [])
+        self.assertIn("::warning::PR #14: couldn't rerun SDD gates", out)
+        self.assertIn("PR #14: skip:", out)
+
+    def test_sweep_defers_gates_refresh_if_any_page_has_an_active_run(self):
+        failed = {"event": "pull_request", "status": "completed", "conclusion": "failure", "id": 1}
+        for event, status in (("pull_request", "in_progress"), ("pull_request_review", "queued"),
+                              ("workflow_dispatch", "queued")):
+            with self.subTest(event=event, status=status):
+                active = {"event": event, "status": status, "id": 2}
+                calls, out = self.run_reopen([], [self.resolved_escalation()], gates_pages=[
+                    {"workflow_runs": [failed]}, {"workflow_runs": [active]},
+                ])
+                self.assertEqual(calls, [])
+                self.assertIn("an SDD gates run is already going", out)
+
+    def test_sweep_prefers_rerunning_the_oldest_failed_or_cancelled_pr_run(self):
+        def run(run_id, event, conclusion, timestamp):
+            return {"id": run_id, "event": event, "status": "completed", "conclusion": conclusion,
+                    "created_at": f"2026-12-05T22:{timestamp}:00Z"}
+
+        for conclusion, event in (("failure", "pull_request"), ("cancelled", "pull_request_review")):
+            with self.subTest(conclusion=conclusion, event=event):
+                pages = [{"workflow_runs": [run(4, "pull_request", "failure", "10"),
+                                           run(3, "workflow_dispatch", "cancelled", "01"),
+                                           run(2, event, conclusion, "05"),
+                                           run(1, "pull_request_review", "success", "00")]}]
+                threads = [self.resolved_escalation()]
+                self.assertEqual(self.run_reopen([], threads, gates_pages=pages)[0],
+                                 [["run", "rerun", "2", "--repo", "octo/repo"]])
+                # A failed rerun is deferred, not replaced with a dispatch.
+                calls, out = self.run_reopen([], threads, gates_pages=pages, fail="rerun")
+                self.assertEqual(calls, [])
+                self.assertIn("::warning::PR #14: couldn't rerun SDD gates", out)
+
+    def test_sweep_dispatches_when_only_ineligible_completed_runs_exist(self):
+        pages = [{"workflow_runs": [
+            {"event": "workflow_dispatch", "status": "completed", "conclusion": "failure", "id": 1},
+            {"event": "pull_request", "status": "completed", "conclusion": "success", "id": 2},
+            {"event": "pull_request", "status": "completed", "conclusion": "failure", "id": 3,
+             "pull_requests": [{"number": 15}]},
+        ]}]
+        calls, _ = self.run_reopen([], [self.resolved_escalation()], gates_pages=pages)
+        self.assertEqual(calls, [["workflow", "run", "sdd-gates.yml", "--repo", "octo/repo", "--ref", "feature/x",
+                                  "-f", "pr=14"]])
+
+    def test_sweep_requires_a_confirmed_live_head_and_a_successful_run_listing(self):
+        threads = [self.resolved_escalation()]
+        for pages in ([{"workflow_runs": []}], [{"workflow_runs": [
+            {"event": "pull_request", "status": "completed", "conclusion": "cancelled", "id": 1},
+        ]}]):
+            for head, failed_read in (("def456", None), ("", None), ("abc123", "head"), ("abc123", "runs")):
+                with self.subTest(pages=pages, head=head, failed_read=failed_read):
+                    calls, out = self.run_reopen([], threads, gates_pages=pages, live_head=head,
+                                                 failed_read=failed_read)
+                    self.assertEqual(calls, [])
+                    self.assertIn("PR #14: skip:", out)
+        for pages in ([], [{}]):
+            with self.subTest(pages=pages):
+                calls, out = self.run_reopen([], threads, gates_pages=pages)
+                self.assertEqual(calls, [])
+                self.assertIn("::warning::PR #14:", out)
+
+    def test_a_decision_after_the_round_started_counts_even_before_the_escalation(self):
+        # The round took its lock at 21:45 and escalated at 21:50; the 21:47 decision may not have been read.
+        early = self.reply("2026-12-05T21:47:00Z", "triage: apply")
+        thread = dict(self.thread("copilot-pull-request-reviewer", True, early, self.escalation()), id="T5",
+                      resolvedBy={"login": "github-actions"})
+        decides = lambda login: login == "maintainer"
+        self.assertEqual(triage_sweep.undecided_resolutions([thread], decides, ["2026-12-05T21:45:00Z"]), [])
+        self.assertEqual(triage_sweep.review_thread_counts([dict(thread, isResolved=False)], decides,
+                                                           ["2026-12-05T21:45:00Z"]), (1, []))
+        # Before that round started, it was read: it doesn't count.
+        self.assertEqual(triage_sweep.undecided_resolutions([thread], decides, ["2026-12-05T21:48:00Z"]), [thread])
+
+    def test_gates_count_flags_escalations_resolved_without_a_decision(self):
+        decides = lambda login: login == "maintainer"
+        undecided = self.resolved_escalation()
+        decided = dict(self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply")), id="T2")
+        open_escalation = dict(self.thread("copilot-pull-request-reviewer", False, self.escalation()), id="T3")
+        self.assertEqual(triage_sweep.review_thread_counts([undecided, decided, open_escalation], decides),
+                         (2, ["T1", "T3"]))
+    def test_counts_escalations_that_wait_on_a_person(self):
+        decides = lambda login: login == "maintainer"
+        later, answer = "2026-12-05T22:00:00Z", "2026-12-05T22:05:00Z"
+
+        def open_thread(tid, *replies):
+            return dict(self.thread("copilot-pull-request-reviewer", False, *replies), id=tid)
+
+        threads = [
+            open_thread("A", self.escalation()),
+            # A plain reply used to hide the escalation from SDD gates (#89).
+            open_thread("B", self.escalation(), self.reply(later, "Looks fine to me")),
+            open_thread("C", self.escalation(), self.reply(later, "triage: explain why"),
+                        self.triaged(answer, "💬 **Explained** ([question](u)): because.")),
+            open_thread("D", self.escalation(), self.reply(later, "triage: apply", "a-reader")),
+            # Waiting on triage, not on a person: a decision since the escalation.
+            open_thread("E", self.escalation(), self.reply(later, "triage: apply")),
+            open_thread("F", self.escalation(), self.reply(later, "triage: apply"),
+                        self.reply(answer, "triage: explain the cost")),
+            open_thread("G", self.triaged(later, "Applied.")),
+            open_thread("H"),
+            dict(self.resolved_escalation(), id="I"),
+        ]
+        # I: resolved without a decision, so it's flagged: unresolved and escalated.
+        self.assertEqual(triage_sweep.review_thread_counts(threads, decides), (9, ["A", "B", "C", "D", "F", "I"]))
+
+    def test_reopened_escalation_waits_for_a_decision_after_a_new_question(self):
+        decides = lambda login: login == "maintainer"
+        apply = self.reply("2026-12-05T22:00:00Z", "triage: apply")
+        applied = self.triaged("2026-12-05T22:01:00Z", "Applied in fix(ci): handled.")
+        question = self.reply("2026-12-05T22:02:00Z", "triage: explain why", rid=77)
+        answer = self.triaged("2026-12-05T22:03:00Z",
+                              "💬 **Explained** ([question](https://example.test/#discussion_r77)): Details.")
+        decision = self.reply("2026-12-05T22:04:00Z", "triage: reject superseded")
+        reader_question = self.reply(question["createdAt"], "triage: explain why", "a-reader")
+
+        for label, replies, waiting in (
+            ("no new question", (), False),
+            ("question from a non-writer", (reader_question,), False),
+            ("new question", (question,), True),
+            ("answered question", (question, answer), True),
+            ("newer decision", (question, answer, decision), False),
+        ):
+            with self.subTest(label=label):
+                thread = self.resolved_escalation(apply, applied, *replies)
+                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if waiting else [])
+                self.assertEqual(triage_sweep.review_thread_counts([dict(thread, isResolved=False)], decides),
+                                 (1, [thread["id"]] if waiting else []))
+
+        never_escalated = dict(self.thread("copilot-pull-request-reviewer", False, applied, question), id="T2")
+        self.assertEqual(triage_sweep.review_thread_counts([never_escalated], decides), (1, []))
+
+    def test_gates_count_mode_writes_its_outputs(self):
+        threads = [dict(self.thread("copilot-pull-request-reviewer", False, self.escalation()), id="T9"),
+                   dict(self.thread(), id="T8")]
+        calls, out = self.run_reopen(["--count-review-threads"], threads)
+        self.assertEqual(calls, [])
+        self.assertIn("unresolved=2\nescalated=1\nescalated_ids=T9\n", out)
     def test_selects_the_pull_requests_an_event_concerns(self):
         other = self.pr(number=15, head={"repo": {"full_name": "octo/repo"}, "sha": "def456"})
         closed = self.pr(number=16, state="closed")

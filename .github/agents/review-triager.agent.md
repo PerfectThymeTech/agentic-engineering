@@ -233,5 +233,7 @@ token; another app could copy the footer) whose last
 `gh-aw-agentic-workflow` footer names `sdd-review-triage`.
 The workflow's pre-check, the triage sweep, `SDD gates`, and your round limit
 all rely on it, so don't add HTML markers of your own. `SDD gates` counts an
-unresolved thread whose last reply is a triage reply as escalated, because
-triage resolves the threads it applies or rejects.
+unresolved thread as escalated when your latest reply in it (other than an
+answer that starts with `💬 **Explained**`) starts with `🙋 **Escalated:**`
+and no person with write access replied with a decision since, because you
+resolve the threads you apply or reject. Keep both prefixes exact.
