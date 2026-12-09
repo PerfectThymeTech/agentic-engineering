@@ -219,10 +219,12 @@ secret:
   every trigger into pull request numbers, then one job per number runs under a shared per-pull-request
   concurrency key and re-reads the pull request, its threads, and the triage
   runs to avoid duplicate dispatches. A job that dispatched triage keeps its
-  slot until GitHub lists the new run (up to 30 seconds), so the next job for
-  the same pull request sees it and skips. Deduplication stays best-effort if
-  GitHub lists the run later than that. A pull request from a fork never
-  starts it, and a burst of events queues one pending job per pull request.
+  slot until GitHub lists a run for that pull request with an ID not seen
+  before dispatch (up to 30 seconds). This prevents a recent failed run from
+  counting as its own retry.
+  Deduplication stays best-effort if GitHub lists the run later than that.
+  A pull request from a fork never starts it, and a burst of events queues
+  one pending job per pull request.
   Without an untriaged Copilot thread the job ends after a few API reads.
 - The schedule (every 15 minutes) is the fallback; it checks every open pull
   request. You can also run it from the **Actions** tab, optionally for one pull

@@ -803,6 +803,7 @@ class TriageSweepTest(unittest.TestCase):
                     patch.object(triage_sweep, "fetch_threads", return_value=threads), \
                     patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]) as recent, \
                     patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
+                    patch.object(triage_sweep, "fetch_dispatched_triage_runs", return_value=[]), \
                     patch.object(triage_sweep, "wait_until_dispatched", return_value=True), \
                     patch.object(triage_sweep, "run_gh") as dispatch:
                 self.assertEqual(triage_sweep.main(), 0)
@@ -872,7 +873,8 @@ class TriageSweepTest(unittest.TestCase):
                 self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if reopen else [])
 
     def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None,
-                   gates_pages=None, live_head="abc123", failed_read=None, sweep_runs=(), dispatched=None):
+                   gates_pages=None, live_head="abc123", failed_read=None, sweep_runs=(), dispatched=None,
+                   triage_runs=()):
         calls = []
         runs_api = "repos/octo/repo/actions/workflows/sdd-gates.yml/runs?head_sha=abc123&per_page=100"
         pr_api = "repos/octo/repo/pulls/14"
@@ -906,7 +908,7 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_threads", return_value=threads), \
                 patch.object(triage_sweep, "fetch_timeline",
                              return_value=self.timeline() if timeline is None else timeline), \
-                patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "fetch_triage_runs", return_value=list(triage_runs)), \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
                 patch.object(triage_sweep, "fetch_sweep_runs", return_value=list(sweep_runs)), \
                 patch.object(triage_sweep, "fetch_dispatched_triage_runs",
@@ -924,8 +926,8 @@ class TriageSweepTest(unittest.TestCase):
         requested = dict(self.timeline()[0], actor={"login": "maintainer", "type": "User"})
         timeline = [requested, self.timeline()[1]]
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        listed = {"display_title": "SDD review triage: PR #14", "created_at": now}
-        calls, out = self.run_reopen([], [self.thread()], timeline=timeline, dispatched=[[], [], [listed]])
+        listed = {"id": 2, "display_title": "SDD review triage: PR #14", "created_at": now}
+        calls, out = self.run_reopen([], [self.thread()], timeline=timeline, dispatched=[[], [], [], [listed]])
         self.assertEqual([c[:3] for c in calls], [["workflow", "run", "sdd-review-triage.lock.yml"]])
         self.assertEqual(self.waited, 10)
         self.assertNotIn("::warning::", out)
@@ -935,11 +937,26 @@ class TriageSweepTest(unittest.TestCase):
         self.assertEqual(self.waited, 30)
         self.assertIn("::warning::PR #14: the dispatched triage run wasn't listed within 30 seconds", out)
 
+    def test_a_retry_does_not_release_the_slot_for_a_recent_failed_run(self):
+        requested = dict(self.timeline()[0], actor={"login": "maintainer", "type": "User"})
+        timeline = [requested, self.timeline()[1]]
+        now = datetime(2026, 12, 9, 15, 40, 31, tzinfo=timezone.utc)
+        failed = {"id": 1, "display_title": "SDD review triage: PR #14", "created_at": "2026-12-09T15:40:26Z",
+                  "status": "completed", "conclusion": "startup_failure"}
+        retry = dict(failed, id=2, created_at="2026-12-09T15:40:33Z", status="queued", conclusion=None)
+        with patch.object(triage_sweep, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = now
+            calls, out = self.run_reopen([], [self.thread()], timeline=timeline, triage_runs=[failed],
+                                         dispatched=[[failed], [failed], [failed, retry]])
+        self.assertEqual([c[:3] for c in calls], [["workflow", "run", "sdd-review-triage.lock.yml"]])
+        self.assertEqual(self.waited, 5)
+        self.assertNotIn("::warning::", out)
+
     def test_only_a_new_run_for_the_pull_request_counts_as_dispatched(self):
         since = "2026-12-09T15:40:21Z"
-        other = {"display_title": "SDD review triage: PR #15", "created_at": "2026-12-09T15:40:31Z"}
-        older = {"display_title": "SDD review triage: PR #14", "created_at": "2026-12-09T15:30:00Z"}
-        new = {"display_title": "SDD review triage: PR #14", "created_at": "2026-12-09T15:40:31Z"}
+        other = {"id": 3, "display_title": "SDD review triage: PR #15", "created_at": "2026-12-09T15:40:31Z"}
+        older = {"id": 1, "display_title": "SDD review triage: PR #14", "created_at": "2026-12-09T15:30:00Z"}
+        new = {"id": 2, "display_title": "SDD review triage: PR #14", "created_at": "2026-12-09T15:40:31Z"}
 
         def failed():
             raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
@@ -947,7 +964,7 @@ class TriageSweepTest(unittest.TestCase):
         polls = iter([lambda: [other, older], failed, lambda: [older, new]])
         with patch.object(triage_sweep.time, "monotonic", return_value=0):
             sleeps = []
-            self.assertTrue(triage_sweep.wait_until_dispatched(lambda: next(polls)(), 14, since, sleeps.append))
+            self.assertTrue(triage_sweep.wait_until_dispatched(lambda: next(polls)(), 14, since, set(), sleeps.append))
         self.assertEqual(sleeps, [5, 5])
 
     def copilot_request(self, at):
@@ -1220,6 +1237,7 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_timeline", return_value=self.timeline()) as timeline, \
                 patch.object(triage_sweep, "fetch_threads", return_value=[self.thread()]) as threads, \
                 patch.object(triage_sweep, "fetch_triage_runs", side_effect=lambda repo: list(runs)), \
+                patch.object(triage_sweep, "fetch_dispatched_triage_runs", return_value=[]), \
                 patch.object(triage_sweep, "wait_until_dispatched", return_value=True), \
                 patch.object(triage_sweep, "run_gh") as dispatch:
             self.assertEqual(triage_sweep.main(), 0)

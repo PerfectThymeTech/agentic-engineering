@@ -228,17 +228,19 @@ def wait_for_review(load_timeline: Callable[[float], list[dict]], sleep: Callabl
 
 
 def wait_until_dispatched(load_runs: Callable[[], list[dict]], number: int, since: str,
-                          sleep: Callable[[float], None], timeout: int = DISPATCH_VISIBLE_SECONDS,
+                          known_ids: set[int], sleep: Callable[[float], None], timeout: int = DISPATCH_VISIBLE_SECONDS,
                           interval: int = DISPATCH_POLL_SECONDS) -> bool:
-    """Polls until a triage run for the pull request created at or after `since` is listed (True), or
-    `timeout` seconds pass (False). A failed listing counts as not listed yet."""
+    """Polls until a triage run for the pull request created at or after `since` with an ID not
+    seen before dispatch is listed (True), or `timeout` seconds pass (False). A failed listing
+    counts as not listed yet."""
     deadline = time.monotonic() + timeout
     while True:
         try:
             runs = load_runs()
         except (subprocess.CalledProcessError, json.JSONDecodeError):
             runs = []
-        if any((run.get("created_at") or "") >= since for run in _runs_for(runs, number)):
+        if any((run_id := run.get("id")) is not None and run_id not in known_ids
+               and (run.get("created_at") or "") >= since for run in _runs_for(runs, number)):
             return True
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -748,11 +750,14 @@ def main() -> int:
             if ref is None:
                 ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
             since = (datetime.now(timezone.utc) - DISPATCH_CLOCK_SKEW).strftime("%Y-%m-%dT%H:%M:%SZ")
+            # A failed run inside the clock-skew window can trigger a retry but isn't the new run.
+            known_ids = set() if dry_run else {run["id"] for run in _runs_for(
+                fetch_dispatched_triage_runs(repo, since), number) if "id" in run}
             run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor), dry_run)
             # Hold this pull request's slot until the run is listed: the next queued sweep job for it reads
             # the same list and would otherwise start triage again (#99 got two runs 9 seconds apart).
             if not dry_run and not wait_until_dispatched(lambda: fetch_dispatched_triage_runs(repo, since),
-                                                         number, since, time.sleep):
+                                                         number, since, known_ids, time.sleep):
                 print(f"::warning::PR #{number}: the dispatched triage run wasn't listed within "
                       f"{DISPATCH_VISIBLE_SECONDS} seconds; a sweep right after this one may start it again.")
         elif action == "ask":
