@@ -321,17 +321,17 @@ counts as an outside contributor); the last job then approves them when the
 head is the commit that round pushed. If runs for that commit are still held
 when the job ends (GitHub refused, or they appeared late), it posts a 🔔
 asking you to select **Approve workflows to run** in the merge box, or to
-close and reopen the pull request. The last job also reruns `SDD gates`,
-which failed during the round because of the lock, and starts the
-spec-conformance review again when triage added `sdd:re-review`. It reruns
-the pull request's own `SDD gates` runs on the head that failed or were
-cancelled, because the merge box ignores dispatched runs. It first waits for any of those runs that are still active, and
-reruns each one at most once. Without that, a pull request whose last thread a round resolved would
-stay blocked. When no person can be named for the round (gh-aw needs a
-person with write access to act for), the workflow can't start the next
-review for you; it comments and asks you to add `sdd:re-review`. Rounds that
-the triage sweep starts act for the person who requested the Copilot review,
-so they can. The same applies to starting triage after
+close and reopen the pull request. The last job also starts the
+spec-conformance review again when triage added `sdd:re-review`. For
+`SDD gates`, it waits for active runs on the head to finish, then reruns the
+pull request's own failed or cancelled runs at most once each. The lock can
+cause these runs to fail during the round, and the merge box ignores
+dispatched runs. Without these reruns, a pull request whose last thread a
+round resolved would stay blocked. When no person can be named for the round
+(gh-aw needs a person with write access to act for), the workflow can't start
+the next review for you; it comments and asks you to add `sdd:re-review`.
+Rounds that the triage sweep starts act for the person who requested the
+Copilot review, so they can. The same applies to starting triage after
 a spec-conformance review that nobody started by hand: add `sdd:re-triage`.
 
 **Loop guards.** Triage never submits reviews. While a round runs, the
