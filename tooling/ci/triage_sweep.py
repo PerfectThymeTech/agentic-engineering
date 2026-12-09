@@ -64,8 +64,11 @@ optional DRY_RUN=1, GITHUB_STEP_SUMMARY, GITHUB_OUTPUT.
 With `--resolve` it only prints `prs=[...]` (the pull request numbers the
 trigger concerns) to GITHUB_OUTPUT. The workflow then runs one job per number
 under a per-pull-request concurrency key; each job re-reads the pull request,
-its timeline, threads, and triage runs after the queue. This best-effort dedupe
-may miss an earlier dispatch if GitHub delays workflow-run visibility.
+its timeline, threads, and triage runs after the queue. After dispatching
+triage, a job keeps its slot until the new run shows in the runs list (up to
+DISPATCH_VISIBLE_SECONDS), so the next queued job for the same pull request
+sees it and skips. Dedupe stays best-effort if GitHub takes longer than that
+to list the run.
 """
 
 from __future__ import annotations
@@ -109,6 +112,11 @@ ACTIVE_RUN_WINDOW = timedelta(hours=3)
 WAIT_SECONDS = 600
 POLL_SECONDS = 20
 SWEEP_WORKFLOW = "sdd-triage-sweep.yml"
+# After a triage dispatch: how long to hold this pull request's sweep slot until the new run is listed, how
+# often to look, and how far before the dispatch a listed run may start (runner and GitHub clocks differ).
+DISPATCH_VISIBLE_SECONDS = 30
+DISPATCH_POLL_SECONDS = 5
+DISPATCH_CLOCK_SKEW = timedelta(seconds=10)
 # The run name of a sweep run that waits for a pull request's Copilot review (sdd-triage-sweep.yml run-name).
 WAITER_TITLE = re.compile(r"\bwait for PR #(\d+)\s*$")
 # A review_requested run appears within seconds; give it this long before starting a waiting run instead.
@@ -217,6 +225,25 @@ def wait_for_review(load_timeline: Callable[[float], list[dict]], sleep: Callabl
             return True
         sleep(min(interval, remaining))
     return False
+
+
+def wait_until_dispatched(load_runs: Callable[[], list[dict]], number: int, since: str,
+                          sleep: Callable[[float], None], timeout: int = DISPATCH_VISIBLE_SECONDS,
+                          interval: int = DISPATCH_POLL_SECONDS) -> bool:
+    """Polls until a triage run for the pull request created at or after `since` is listed (True), or
+    `timeout` seconds pass (False). A failed listing counts as not listed yet."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            runs = load_runs()
+        except (subprocess.CalledProcessError, json.JSONDecodeError):
+            runs = []
+        if any((run.get("created_at") or "") >= since for run in _runs_for(runs, number)):
+            return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        sleep(min(interval, remaining))
 
 
 def is_triage_reply(comment: dict) -> bool:
@@ -568,6 +595,13 @@ def fetch_recent_triage_runs(repo: str, since: str) -> list[dict]:
     return [run for page in pages for run in page.get("workflow_runs", [])]
 
 
+def fetch_dispatched_triage_runs(repo: str, since: str) -> list[dict]:
+    """Dispatched triage runs created at or after `since`, from the list the next sweep's dedupe reads."""
+    pages = gh_pages(f"repos/{repo}/actions/workflows/{TRIAGE_WORKFLOW}/runs"
+                     f"?event=workflow_dispatch&created=%3E%3D{since}&per_page=100")
+    return [run for page in pages for run in page.get("workflow_runs", [])]
+
+
 def fetch_sweep_runs(repo: str, since: str) -> list[dict]:
     """This workflow's runs of every event created at or after `since`."""
     pages = gh_pages(f"repos/{repo}/actions/workflows/{SWEEP_WORKFLOW}/runs?created=%3E%3D{since}&per_page=100")
@@ -713,7 +747,14 @@ def main() -> int:
         if action == "dispatch":
             if ref is None:
                 ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
+            since = (datetime.now(timezone.utc) - DISPATCH_CLOCK_SKEW).strftime("%Y-%m-%dT%H:%M:%SZ")
             run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor), dry_run)
+            # Hold this pull request's slot until the run is listed: the next queued sweep job for it reads
+            # the same list and would otherwise start triage again (#99 got two runs 9 seconds apart).
+            if not dry_run and not wait_until_dispatched(lambda: fetch_dispatched_triage_runs(repo, since),
+                                                         number, since, time.sleep):
+                print(f"::warning::PR #{number}: the dispatched triage run wasn't listed within "
+                      f"{DISPATCH_VISIBLE_SECONDS} seconds; a sweep right after this one may start it again.")
         elif action == "ask":
             body = ask_comment(untriaged_copilot_threads(load_threads()))
             run_gh(["pr", "comment", str(number), "--repo", repo, "--body", body], dry_run)

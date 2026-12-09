@@ -218,8 +218,10 @@ secret:
 - An event checks only the pull request it concerns: a `resolve` job turns
   every trigger into pull request numbers, then one job per number runs under a shared per-pull-request
   concurrency key and re-reads the pull request, its threads, and the triage
-  runs to avoid duplicate dispatches. This deduplication is best-effort because
-  GitHub may delay workflow-run visibility. A pull request from a fork never
+  runs to avoid duplicate dispatches. A job that dispatched triage keeps its
+  slot until GitHub lists the new run (up to 30 seconds), so the next job for
+  the same pull request sees it and skips. Deduplication stays best-effort if
+  GitHub lists the run later than that. A pull request from a fork never
   starts it, and a burst of events queues one pending job per pull request.
   Without an untriaged Copilot thread the job ends after a few API reads.
 - The schedule (every 15 minutes) is the fallback; it checks every open pull

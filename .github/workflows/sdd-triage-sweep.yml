@@ -32,8 +32,9 @@
 #
 # Every trigger is resolved to pull request numbers, then one job per number
 # runs under a shared per-pull-request concurrency key and re-reads the pull
-# request and dispatch state. This best-effort dedupe can miss a recent dispatch if run visibility
-# is delayed. The script skips a pull request that has no untriaged Copilot
+# request and dispatch state. A job that dispatched triage holds its slot
+# until the new run is listed (up to 30 seconds), so the next job sees it;
+# dedupe stays best-effort if GitHub lists the run later than that. The script skips a pull request that has no untriaged Copilot
 # thread or pending `triage:` reply, whose triage round started, or whose
 # dispatch is visible, and waits while a triage run for it is still going.
 name: SDD triage sweep
