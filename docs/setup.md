@@ -234,19 +234,20 @@ secret:
   (seen on #63). The sweep waits while a triage run for the pull request is
   still going (that run's completion starts a sweep), and skips after a
   round started or a dispatch is visible since the reply.
-- It reopens a resolved escalation if nobody with write access (and not
-  blocked) replied `triage: ...` since the round that wrote the latest
-  escalation started (as in the triage's pre-check), or if the newest such
-  reply is `triage: explain`, even after triage answers it. Copilot code
-  review resolves its own threads once a push makes them outdated, and a
-  person's **Resolve** doesn't decide either. It first mentions the requester
-  and the maintainers, once per escalation (from `SDD_MAINTAINERS` or
-  `.github/CODEOWNERS`), then reopens. While a thread waits on a person and
-  `sdd:needs-input` isn't set, it reruns `SDD gates`. Each step is retried on
-  the next sweep if it fails, without mentioning anyone twice.
-  `SDD gates` runs the same reopening before it counts review threads
-  (`triage_sweep.py --reopen-undecided`), and counts with the same rule
-  (`--count-review-threads`).
+- `SDD gates` counts review threads with the same rules
+  (`triage_sweep.py --count-review-threads`). An escalated thread waits on a
+  person until somebody with write access (and not blocked) replies with a
+  `triage:` decision since the round that wrote the latest escalation started
+  (as in the triage's pre-check); a newer `triage: explain` waits again, even
+  after triage answers it. An escalation resolved without such a decision
+  (Copilot code review resolves its own threads once a push makes them
+  outdated, and a person's **Resolve** doesn't decide either) still counts as
+  unresolved and escalated. The workflows' `GITHUB_TOKEN` can't unresolve a
+  thread that someone else resolved, so it's flagged instead of reopened.
+- While a thread waits on a person but `sdd:needs-input` isn't set (no event
+  runs `SDD gates` when Copilot resolves a thread, or a dispatch was lost),
+  the sweep reruns `SDD gates`, which sets the label and mentions the people
+  it waits on. A failed dispatch is retried on the next sweep.
 - It dispatches triage with `aw_context` naming the first person with write
   access among: whoever requested the Copilot review, the author, an assignee,
   and the people whose review was requested. If there's nobody, it comments

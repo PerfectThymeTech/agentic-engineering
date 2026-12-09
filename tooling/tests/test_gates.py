@@ -234,7 +234,7 @@ class GateScriptsSourceTest(unittest.TestCase):
         for call in calls:
             with self.subTest(call=call):
                 self.assertTrue(call.startswith('"${HARNESS}/'), call)
-        self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 5)
+        self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 4)
 
     def pick(self, event="pull_request", change_ci=False, has_base=True, from_merge=True):
         """Runs the step in a temporary repository: main changed gate.py after the feature branched; the
@@ -758,8 +758,8 @@ class TriageSweepTest(unittest.TestCase):
                 thread = self.resolved_escalation(*replies)
                 self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if reopen else [])
 
-    def run_reopen(self, argv, threads, env=None, comments=(), labels=(), fail=None, timeline=None):
-        """Runs triage_sweep.main(). `fail` names a gh call ("POST", "graphql", "workflow") that fails."""
+    def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None):
+        """Runs triage_sweep.main(). `fail` names a gh call argument ("workflow") whose call fails."""
         calls = []
         responses = {
             ("api", "repos/octo/repo/pulls/14"): json.dumps(self.pr(
@@ -774,74 +774,37 @@ class TriageSweepTest(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, args, stderr=f"HTTP 502: {fail} failed")
             calls.append(args)
 
-        notify_module = triage_sweep._notify_module()
-        environ = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "SDD_MAINTAINERS": "maintainer", **(env or {})}
+        environ = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", **(env or {})}
         with patch.object(triage_sweep.os, "environ", environ), patch.object(triage_sweep.sys, "argv", ["x", *argv]), \
                 redirect_stdout(StringIO()) as out, \
                 patch.object(triage_sweep, "gh_text", side_effect=lambda args, **kw: responses[tuple(args)]), \
                 patch.object(triage_sweep, "fetch_threads", return_value=threads), \
-                patch.object(triage_sweep, "fetch_comments", return_value=list(comments)), \
                 patch.object(triage_sweep, "fetch_timeline",
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
-                patch.object(triage_sweep, "_notify_module", return_value=notify_module), \
-                patch.object(notify_module, "requester_of", return_value="carol"), \
                 patch.object(triage_sweep, "run_gh", side_effect=run_gh):
             self.assertEqual(triage_sweep.main(), 0)
         return calls, out.getvalue()
 
-    @staticmethod
-    def posted(body):
-        return {"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-05T23:00:00Z", "body": body}
-
-    def test_gates_mode_mentions_once_per_escalation_then_reopens(self):
-        calls, out = self.run_reopen(["--reopen-undecided"], [self.resolved_escalation()])
-        self.assertEqual(calls[0][:4], ["api", "--method", "POST", "repos/octo/repo/issues/14/comments"])
-        body = next(a for a in calls[0] if a.startswith("body="))
-        self.assertTrue(body.startswith("body=🔔 @carol @maintainer: reopening 1 escalated review thread(s) that @Copilot"))
-        self.assertIn("<!-- sdd-notify:reopened threads=T1 escalations=0 -->", body)
-        self.assertIn("<!-- sdd-notify:waiting:sdd:needs-input threads=T1 -->", body)
-        self.assertEqual(calls[1][:2], ["api", "graphql"])
-        self.assertIn("id=T1", calls[1])
-        self.assertIn("unresolveReviewThread", calls[1][3])
-        self.assertEqual(len(calls), 2)
-        self.assertIn("reopened=1", out)
-        # Copilot resolves it again after the next push: reopen, but don't mention people again.
-        calls, _ = self.run_reopen(["--reopen-undecided"], [self.resolved_escalation()], comments=[self.posted(body[5:])])
-        self.assertEqual([c[:2] for c in calls], [["api", "graphql"]])
-        decided = self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply"))
-        calls, out = self.run_reopen(["--reopen-undecided"], [decided])
-        self.assertEqual(calls, [])
-        self.assertIn("reopened=0", out)
-
-    def test_sweep_reopens_then_reruns_gates_until_needs_input_is_set(self):
+    def test_sweep_reruns_gates_until_needs_input_is_set(self):
+        # Copilot resolved the escalation without a decision, and no event ran SDD gates since.
         calls, out = self.run_reopen([], [self.resolved_escalation()])
-        self.assertEqual([c[:2] for c in calls], [["api", "--method"], ["api", "graphql"], ["workflow", "run"]])
-        self.assertEqual(calls[2], ["workflow", "run", "sdd-gates.yml", "--repo", "octo/repo", "--ref", "feature/x",
-                                    "-f", "pr=14"])
+        self.assertEqual(calls, [["workflow", "run", "sdd-gates.yml", "--repo", "octo/repo", "--ref", "feature/x",
+                                  "-f", "pr=14"]])
         self.assertIn("PR #14: skip:", out)
-        # Once SDD gates set sdd:needs-input, an open escalation needs nothing more.
-        open_escalation = dict(self.resolved_escalation(), isResolved=False)
-        self.assertEqual(self.run_reopen([], [open_escalation], labels=["sdd:needs-input"])[0], [])
-        # A blocked person's decision doesn't count either.
+        # Once SDD gates set sdd:needs-input, nothing more; nor for a decided thread.
+        self.assertEqual(self.run_reopen([], [self.resolved_escalation()], labels=["sdd:needs-input"])[0], [])
         decided = self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply"))
+        self.assertEqual(self.run_reopen([], [decided])[0], [])
+        # A blocked person's decision doesn't count.
         calls, _ = self.run_reopen([], [decided], {"BLOCKED_USERS": "maintainer"})
-        self.assertIn(["workflow", "run"], [c[:2] for c in calls])
-
-    def test_sweep_retries_each_reopening_step_independently(self):
-        # The notice fails: nothing is reopened, so the next sweep finds the thread and tries again.
-        calls, out = self.run_reopen([], [self.resolved_escalation()], fail="--method")
-        self.assertEqual(calls, [])
-        self.assertIn("::warning::PR #14: couldn't finish reopening", out)
-        self.assertIn("PR #14: skip:", out)
-        # The notice went out, but reopening failed: the next sweep reopens without mentioning anyone again.
-        notice = self.posted("🔔 x\n\n<!-- sdd-notify:reopened threads=T1 escalations=0 -->")
-        calls, _ = self.run_reopen([], [self.resolved_escalation()], comments=[notice])
-        self.assertEqual([c[:2] for c in calls], [["api", "graphql"], ["workflow", "run"]])
-        # Reopened, but the gates dispatch was lost: the open escalation without sdd:needs-input reruns gates.
-        calls, _ = self.run_reopen([], [dict(self.resolved_escalation(), isResolved=False)], comments=[notice])
         self.assertEqual([c[:2] for c in calls], [["workflow", "run"]])
+        # A failed dispatch is retried on the next sweep and doesn't stop the rest of the sweep.
+        calls, out = self.run_reopen([], [self.resolved_escalation()], fail="workflow")
+        self.assertEqual(calls, [])
+        self.assertIn("::warning::PR #14: couldn't rerun SDD gates", out)
+        self.assertIn("PR #14: skip:", out)
 
     def test_a_decision_after_the_round_started_counts_even_before_the_escalation(self):
         # The round took its lock at 21:45 and escalated at 21:50; the 21:47 decision may not have been read.
@@ -854,6 +817,14 @@ class TriageSweepTest(unittest.TestCase):
                                                            ["2026-12-05T21:45:00Z"]), (1, []))
         # Before that round started, it was read: it doesn't count.
         self.assertEqual(triage_sweep.undecided_resolutions([thread], decides, ["2026-12-05T21:48:00Z"]), [thread])
+
+    def test_gates_count_flags_escalations_resolved_without_a_decision(self):
+        decides = lambda login: login == "maintainer"
+        undecided = self.resolved_escalation()
+        decided = dict(self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply")), id="T2")
+        open_escalation = dict(self.thread("copilot-pull-request-reviewer", False, self.escalation()), id="T3")
+        self.assertEqual(triage_sweep.review_thread_counts([undecided, decided, open_escalation], decides),
+                         (2, ["T1", "T3"]))
     def test_counts_escalations_that_wait_on_a_person(self):
         decides = lambda login: login == "maintainer"
         later, answer = "2026-12-05T22:00:00Z", "2026-12-05T22:05:00Z"
@@ -876,7 +847,8 @@ class TriageSweepTest(unittest.TestCase):
             open_thread("H"),
             dict(self.resolved_escalation(), id="I"),
         ]
-        self.assertEqual(triage_sweep.review_thread_counts(threads, decides), (8, ["A", "B", "C", "D", "F"]))
+        # I: resolved without a decision, so it's flagged: unresolved and escalated.
+        self.assertEqual(triage_sweep.review_thread_counts(threads, decides), (9, ["A", "B", "C", "D", "F", "I"]))
 
     def test_reopened_escalation_waits_for_a_decision_after_a_new_question(self):
         decides = lambda login: login == "maintainer"
