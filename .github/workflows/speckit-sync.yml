@@ -46,10 +46,12 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # On push, regenerate from the branch tip at run time, not the
-          # triggering commit, so a run that waited for approval doesn't
-          # regenerate from stale sources or fail to push.
-          ref: ${{ github.event_name == 'push' && github.ref || '' }}
+          # When committing to a branch (a push, or a manual run on a branch
+          # other than the default), regenerate from the branch tip at run
+          # time, not the triggering commit, so a run that waited for
+          # approval or queued behind another sync doesn't regenerate from
+          # stale sources or fail to push.
+          ref: ${{ (github.event_name == 'push' || github.ref_name != github.event.repository.default_branch) && github.ref || '' }}
           # Pushes and pull requests made with GITHUB_TOKEN don't start other
           # workflows, so bot commits would get no `SDD gates` or `CI` runs.
           # Set the optional SPECKIT_SYNC_TOKEN secret (a GitHub App token or
