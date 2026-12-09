@@ -111,6 +111,14 @@ without action or stays off until you turn it on. Then:
   spec-conformance review, and the triage sweep's waiter run from each pull
   request's merge commit. *SDD conflicts* asks once per change on pull
   requests that still run an older copy.
+- **Review triage pushes with `GH_AW_AGENT_TOKEN`.** No new secret: the
+  token you already have for the intakes now also pushes triage's validated
+  fixes, so their checks start and count in the merge box like your own
+  pushes. Its permissions already cover this (Contents and Pull requests:
+  write; no Workflows, so workflow files stay escalated). gh-aw's
+  `Commit pushed:` link on the pull request appears as the token's owner.
+  Without the secret, triage pushes with `GITHUB_TOKEN` and a 🔔 asks a
+  maintainer to approve any runs GitHub holds.
 - **What people notice in review triage:** `triage: explain <question>` asks
   for more detail before deciding; at the round limit triage still carries out
   a decision; one reply starts one run; and an escalated thread that someone
