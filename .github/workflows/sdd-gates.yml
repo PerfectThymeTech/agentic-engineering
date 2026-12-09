@@ -144,6 +144,24 @@ jobs:
             echo "approval_history=${head}" >> "${GITHUB_OUTPUT}"
           fi
 
+      - name: Reopen escalated threads resolved without a decision
+        # An escalated thread waits for a person's `triage:` decision. Copilot
+        # code review resolves its own threads once a push makes them outdated,
+        # and anyone can select Resolve; neither decides it. Reopen such
+        # threads (the ruleset then blocks the merge until they're resolved),
+        # and mention the requester and the maintainers once, before the
+        # threads are counted (tooling/ci/triage_sweep.py --reopen-undecided).
+        # Fails closed: a thread that can't be checked must not pass. Not in
+        # the queue, and not for forks (read-only token).
+        if: steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+          HARNESS: ${{ steps.harness.outputs.dir }}
+        run: python3 "${HARNESS}/triage_sweep.py" --reopen-undecided
+
       - name: Count review threads
         id: threads
         env:

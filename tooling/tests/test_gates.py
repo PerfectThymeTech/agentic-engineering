@@ -234,7 +234,7 @@ class GateScriptsSourceTest(unittest.TestCase):
         for call in calls:
             with self.subTest(call=call):
                 self.assertTrue(call.startswith('"${HARNESS}/'), call)
-        self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 3)
+        self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 4)
 
     def pick(self, event="pull_request", change_ci=False, has_base=True):
         bash, git = shutil.which("bash"), shutil.which("git")
@@ -707,6 +707,95 @@ class TriageSweepTest(unittest.TestCase):
                         triage_sweep.dispatch_command("octo/repo", "main", 14, "abc123", "maintainer"), False)
                     recent.assert_called_once_with("octo/repo", "2026-12-05T22:00:00Z")
 
+    def escalation(self, at="2026-12-05T21:50:00Z"):
+        return self.triaged(at, "🙋 **Escalated:** needs a person.")
+
+    def resolved_escalation(self, *replies, by="Copilot"):
+        thread = self.thread("copilot-pull-request-reviewer", True, self.escalation(), *replies)
+        return dict(thread, id="T1", resolvedBy={"login": by})
+
+    def test_finds_escalations_resolved_without_a_decision(self):
+        decides = lambda login: login == "maintainer"
+        later = "2026-12-05T22:00:00Z"
+        undecided = [
+            self.resolved_escalation(),
+            self.resolved_escalation(self.reply(later, "triage: explain why")),
+            self.resolved_escalation(self.reply(later, "triage: apply", "a-reader")),
+            self.resolved_escalation(self.reply(later, "triage: apply", "some-app", "Bot")),
+            self.resolved_escalation(self.reply(later, "Looks fine to me")),
+            # A decision before the latest escalation doesn't decide it.
+            dict(self.thread("copilot-pull-request-reviewer", True, self.escalation("2026-12-05T21:40:00Z"),
+                             self.reply("2026-12-05T21:45:00Z", "triage: apply"), self.escalation()),
+                 id="T1", resolvedBy={"login": "maintainer"}),
+        ]
+        for thread in undecided:
+            with self.subTest(thread=thread["comments"][-1]["body"][:30]):
+                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread])
+        decided = [
+            self.resolved_escalation(self.reply(later, "triage: apply"), by="github-actions"),
+            self.resolved_escalation(self.reply(later, "triage: reject Not reachable."), by="maintainer"),
+            dict(self.resolved_escalation(), isResolved=False),
+            # Applied or rejected by triage on its own (no escalation), or never answered by triage.
+            dict(self.thread("copilot-pull-request-reviewer", True, self.triaged("2026-12-05T21:50:00Z", "Applied.")),
+                 id="T2", resolvedBy={"login": "github-actions"}),
+            dict(self.thread("copilot-pull-request-reviewer", True), id="T3", resolvedBy={"login": "Copilot"}),
+            # A reviewer's own comment that quotes an escalation isn't one.
+            dict(self.thread("copilot-pull-request-reviewer", True), id="T4", resolvedBy={"login": "Copilot"},
+                 comments=[self.escalation()]),
+        ]
+        for thread in decided:
+            with self.subTest(thread=thread.get("id")):
+                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [])
+
+    def run_reopen(self, argv, threads, env=None):
+        calls = []
+        responses = {
+            ("api", "repos/octo/repo/pulls/14"): json.dumps(self.pr(
+                body="Closes #3", head={"repo": {"full_name": "octo/repo"}, "sha": "abc123", "ref": "feature/x"})),
+            ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
+            ("api", "repos/octo/repo/collaborators/maintainer/permission"): '{"permission":"admin"}',
+        }
+        notify_module = triage_sweep._notify_module()
+        environ = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "SDD_MAINTAINERS": "maintainer", **(env or {})}
+        with patch.object(triage_sweep.os, "environ", environ), patch.object(triage_sweep.sys, "argv", ["x", *argv]), \
+                redirect_stdout(StringIO()) as out, \
+                patch.object(triage_sweep, "gh_text", side_effect=lambda args, **kw: responses[tuple(args)]), \
+                patch.object(triage_sweep, "fetch_threads", return_value=threads), \
+                patch.object(triage_sweep, "fetch_timeline", return_value=self.timeline()), \
+                patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "_notify_module", return_value=notify_module), \
+                patch.object(notify_module, "requester_of", return_value="carol"), \
+                patch.object(triage_sweep, "run_gh", side_effect=lambda args, dry: calls.append(args)):
+            self.assertEqual(triage_sweep.main(), 0)
+        return calls, out.getvalue()
+
+    def test_gates_mode_reopens_and_mentions_once(self):
+        calls, out = self.run_reopen(["--reopen-undecided"], [self.resolved_escalation()])
+        self.assertEqual(calls[0][:2], ["api", "graphql"])
+        self.assertIn("id=T1", calls[0])
+        self.assertIn("unresolveReviewThread", calls[0][3])
+        body = next(a for a in calls[1] if a.startswith("body="))
+        self.assertEqual(calls[1][:4], ["api", "--method", "POST", "repos/octo/repo/issues/14/comments"])
+        self.assertTrue(body.startswith("body=🔔 @carol @maintainer: reopened 1 escalated review thread(s) that @Copilot"))
+        self.assertIn("<!-- sdd-notify:waiting:sdd:needs-input threads=T1 -->", body)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("reopened=1", out)
+        decided = self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply"))
+        calls, out = self.run_reopen(["--reopen-undecided"], [decided])
+        self.assertEqual(calls, [])
+        self.assertIn("reopened=0", out)
+
+    def test_sweep_reopens_then_reruns_gates_without_dispatching_triage(self):
+        calls, out = self.run_reopen([], [self.resolved_escalation()])
+        self.assertEqual([c[:2] for c in calls], [["api", "graphql"], ["api", "--method"], ["workflow", "run"]])
+        self.assertEqual(calls[2], ["workflow", "run", "sdd-gates.yml", "--repo", "octo/repo", "--ref", "feature/x",
+                                    "-f", "pr=14"])
+        self.assertIn("PR #14: skip:", out)
+        # A blocked person's decision doesn't count either.
+        decided = self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply"))
+        calls, _ = self.run_reopen([], [decided], {"BLOCKED_USERS": "maintainer"})
+        self.assertIn(["workflow", "run"], [c[:2] for c in calls])
     def test_selects_the_pull_requests_an_event_concerns(self):
         other = self.pr(number=15, head={"repo": {"full_name": "octo/repo"}, "sha": "def456"})
         closed = self.pr(number=16, state="closed")

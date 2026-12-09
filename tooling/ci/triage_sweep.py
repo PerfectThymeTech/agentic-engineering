@@ -61,6 +61,7 @@ may miss an earlier dispatch if GitHub delays workflow-run visibility.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -103,7 +104,7 @@ POLL_SECONDS = 20
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
-      nodes { id isResolved comments(first: 100) { pageInfo { hasNextPage endCursor }
+      nodes { id isResolved resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
         nodes { databaseId createdAt body author { login __typename } } } } } } } }"""
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
@@ -394,6 +395,82 @@ def fetch_timeline(repo: str, number: int, *, timeout: float | None = None) -> l
     return [event for page in pages for event in page]
 
 
+# --- Escalated threads resolved without a decision --------------------------------
+
+# Triage's escalation reply starts with this (review-triager.agent.md, step 6).
+ESCALATION = re.compile(r"\s*🙋\s*\*\*Escalated")
+UNRESOLVE_MUTATION = "mutation($id: ID!) { unresolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }"
+
+
+def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool]) -> list[dict]:
+    """Resolved threads whose latest triage escalation has no later `triage:` decision by a person who
+    `decides` (write access, not blocked). A `triage: explain` question isn't a decision. Copilot code
+    review, for one, resolves its own threads once a push makes them outdated, and a person can click
+    Resolve; neither decides an escalation (docs/process.md, Automated review triage)."""
+    found = []
+    for thread in threads:
+        comments = thread.get("comments") or []
+        if not thread.get("isResolved"):
+            continue
+        # Only replies count: a reviewer's own comment may quote an escalation.
+        escalations = [i for i, c in enumerate(comments)
+                       if i > 0 and is_triage_reply(c) and ESCALATION.match(c.get("body") or "")]
+        if not escalations:
+            continue
+        decided = any(DECISION.search(c.get("body") or "") and not _is_explain(c)
+                      and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c.get("author")))
+                      for c in comments[escalations[-1] + 1:])
+        if not decided:
+            found.append(thread)
+    return found
+
+
+def _notify_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("notify", os.path.join(os.path.dirname(__file__), "notify.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def reopen_body(people: list[str], resolved: list[dict]) -> str:
+    notify = _notify_module()
+    who = sorted({_login(t.get("resolvedBy")) or "someone" for t in resolved})
+    ids = ",".join(t["id"] for t in resolved)
+    lines = [f"🔔 {notify.mention_line(people)}: reopened {len(resolved)} escalated review thread(s) that "
+             f"{', '.join('@' + w for w in who)} resolved without a `triage:` decision. Escalated threads wait "
+             "for a person with write access. Answer each in its thread with `triage: apply`, "
+             "`triage: reject <reason>`, or `triage: <instructions>` (`triage: explain <question>` for more "
+             "detail first)."]
+    # The waiting marker lists the threads as announced, so SDD gates' waiting notice doesn't repeat them.
+    return "\n".join([*lines, "", notify.marker("reopened", threads=ids),
+                      notify.marker("waiting:sdd:needs-input", threads=ids)])
+
+
+def reopen_undecided(repo: str, pr: dict, threads: list[dict], decides: Callable[[str], bool],
+                     dry_run: bool) -> list[str]:
+    """Reopens escalated threads resolved without a decision and mentions the requester and the
+    maintainers once. Returns the reopened thread IDs."""
+    resolved = undecided_resolutions(threads, decides)
+    if not resolved:
+        return []
+    number = str(pr["number"])
+    for thread in resolved:
+        run_gh(["api", "graphql", "-f", f"query={UNRESOLVE_MUTATION}", "-f", f"id={thread['id']}",
+                "--silent"], dry_run)
+        thread["isResolved"] = False
+    notify = _notify_module()
+    who = argparse.Namespace(issue=notify.closing_issue(pr.get("body") or ""),
+                             requester=_login(pr.get("user")))
+    people = notify.unique_people([notify.requester_of(repo, who), *notify.load_maintainers()])
+    if people:
+        run_gh(["api", "--method", "POST", f"repos/{repo}/issues/{number}/comments", "-f",
+                f"body={reopen_body(people, resolved)}", "--silent"], dry_run)
+    else:
+        print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
+    return [t["id"] for t in resolved]
+
+
 def fetch_threads(repo: str, number: int) -> list[dict]:
     owner, name = repo.split("/", 1)
     threads, after = [], None
@@ -410,7 +487,8 @@ def fetch_threads(repo: str, number: int) -> list[dict]:
                                            "-f", f"after={page['endCursor']}"]))["data"]["node"]["comments"]
                 comments += more["nodes"]
                 page = more["pageInfo"]
-            threads.append({"isResolved": node["isResolved"], "comments": comments})
+            threads.append({"id": node["id"], "isResolved": node["isResolved"], "resolvedBy": node.get("resolvedBy"),
+                            "comments": comments})
         if not conn["pageInfo"]["hasNextPage"]:
             return threads
         after = conn["pageInfo"]["endCursor"]
@@ -499,13 +577,26 @@ def main() -> int:
         write_output(f"prs={json.dumps(sorted(set(numbers)))}")
         return 0
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
-    prs = select_prs(repo, only, head_sha)
     writer = permission_checker(repo)
     # gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
     blocked = {u.lower().removesuffix("[bot]") for u in re.split(r"[\s,]+", os.environ.get("BLOCKED_USERS", "")) if u}
 
     def has_write(login: str) -> bool:
         return login.lower().removesuffix("[bot]") not in blocked and writer(login)
+
+    if "--reopen-undecided" in sys.argv[1:]:
+        # SDD gates runs this before it counts review threads.
+        if not only:
+            print("::error::--reopen-undecided needs PR.")
+            return 1
+        pr = json.loads(gh_text(["api", f"repos/{repo}/pulls/{only}"]))
+        reopened = reopen_undecided(repo, pr, fetch_threads(repo, int(only)), has_write, dry_run)
+        print(f"PR #{only}: " + (f"reopened {len(reopened)} escalated thread(s) resolved without a decision: "
+                                 f"{', '.join(reopened)}." if reopened else
+                                 "no escalated thread was resolved without a decision."))
+        write_output(f"reopened={len(reopened)}")
+        return 0
+    prs = select_prs(repo, only, head_sha)
 
     @cache
     def load_runs() -> list[dict]:
@@ -524,6 +615,12 @@ def main() -> int:
 
         action, reason, actor = "skip", precheck(pr), ""
         if not reason:
+            reopened = reopen_undecided(repo, pr, load_threads(), has_write, dry_run)
+            if reopened:
+                print(f"PR #{number}: reopened {len(reopened)} escalated thread(s) resolved without a decision.")
+                # SDD gates then counts them, sets sdd:needs-input, and refreshes the status block.
+                run_gh(["workflow", "run", "sdd-gates.yml", "--repo", repo, "--ref", pr["head"]["ref"],
+                        "-f", f"pr={number}"], dry_run)
             action, reason, actor = plan(pr, fetch_timeline(repo, number), load_threads, load_runs, has_write,
                                          lambda since: fetch_recent_triage_runs(repo, since))
         print(f"PR #{number}: {action}: {reason}.")

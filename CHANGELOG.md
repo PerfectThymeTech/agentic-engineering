@@ -81,6 +81,13 @@ and how to upgrade a repository created from the template.
   notes the higher credit cost.
 ### Fixed
 
+- An escalated review thread no longer counts as decided when someone
+  resolves it without a decision. Copilot code review resolves its own
+  threads once a push makes them outdated, which let #88's escalated thread
+  pass `SDD gates` without a person's `triage:` reply. `SDD gates` and the
+  triage sweep now reopen such a thread and mention the requester and the
+  maintainers once.
+
 - `SDD gates` runs its scripts (`tooling/ci`) from the default branch, so a
   harness fix reaches every open pull request at once instead of after its
   branch is updated; the ledger, specs, and `gates.py` still come from the
