@@ -429,6 +429,41 @@ class ActionPinsTest(unittest.TestCase):
                          [f"- {{uses: actions/checkout@{self.SHA}}} # v7.0.1"])
         self.assertEqual(self.refs("  # uses: actions/checkout@main\n"), [])
 
+    def test_uses_text_in_block_scalars_is_ignored_until_dedent(self):
+        text = (
+            "steps:\n"
+            "  - run: |\n"
+            "      echo 'uses: is a workflow key'\n"
+            "\n"
+            "      uses: just script text\n"
+            "  - run: >2- # folded\n"
+            "      uses: more script text\n"
+            "  - uses: actions/checkout@main\n"
+        )
+        self.assertEqual(pins.problems_in(text), [
+            (8, "actions/checkout@main", "pin to a full 40-character commit SHA"),
+        ])
+
+    def test_uses_text_in_inline_comments_and_quoted_values_is_ignored(self):
+        text = (
+            "- run: echo ok # uses: example\n"
+            '- name: "Text containing uses: example"\n'
+            '- {name: "Text containing # and uses: example"} # uses: example\n'
+        )
+        self.assertEqual(self.refs(text), [])
+        flow = '- {name: "Text containing #", "uses": actions/checkout@main} # still checked'
+        self.assertEqual(self.refs(flow), [flow])
+
+    def test_scalar_quotes_do_not_hide_action_keys_on_following_lines(self):
+        flow = '  with a # character", "uses": actions/checkout@main}'
+        text = (
+            '- run: echo {,"text\n'
+            '- uses: actions/checkout@main\n'
+            '- {name: "Multiline value\n'
+            f'{flow}\n'
+        )
+        self.assertEqual(self.refs(text), ["actions/checkout@main", flow.strip()])
+
 
 class AuthorGateTest(unittest.TestCase):
     def event(self, association, login="someone", number=7):
