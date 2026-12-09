@@ -187,7 +187,9 @@ and HIGH findings must be fixed. You can accept a MEDIUM or LOW finding as a
 known risk with `accept Q3: <reason>`; the agent records it in `gates.md`.
 When an answer changes the plan or the tasks, the questions still open about
 the old version are marked superseded and analysis starts over on the new
-one, so you're never asked about a task list that no longer exists.
+one, so you're never asked about a task list that no longer exists. Open
+analyze questions are superseded on task regeneration even if the ledger
+already shows `analyze: pending` from a previous regeneration.
 
 The loop ends with an explicit approval question. Answer
 `@copilot approve` (or `Q1: A`) to start implementation, or describe the
