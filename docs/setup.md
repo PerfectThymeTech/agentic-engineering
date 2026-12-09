@@ -455,9 +455,15 @@ lists each session's `model` and `usage` (AI credits × 10⁹).
 | Entry point | Model | Effort |
 | --- | --- | --- |
 | SDD intake or Assess intake assigns the agent (gh-aw `assign-to-agent`) | `assign-to-agent.model`: `claude-opus-5.5`. It overrides the agent profile's `model:` | **medium**. gh-aw forwards `reasoning-effort: high` as `agent_assignment.reasoning_effort`, but GitHub ignores it (also as `reasoning_level`). It stays set so it applies once GitHub honors it |
-| `@copilot` comment on the pull request | The model of the task it joins: the intake's assignment, so `claude-opus-5.5` (not the agent profile) | **medium** |
+| `@copilot` comment on the pull request | The model of the task it joins (`claude-opus-5.5` from the intake or the dialog), but **without the custom agent**: every such session logs "Proceeding without custom agent." The repository instructions (`.github/copilot-instructions.md`) therefore carry the agents' essential rules | The task's effort: **high** after a dialog start at High (#81), **medium** after an intake start |
 | `@copilot` comment that starts a new task (seen after someone reassigned Copilot in the UI without choosing a model or agent) | **Auto** (for example `gpt-6-luna`), without the custom agent | **medium** |
 | Assign to Copilot dialog, the model picker below the pull request comment box, the Agents tab, or GitHub Mobile | What you pick | What you pick |
+
+Verified on #81 (2026-12-08): a dialog assignment with `sdd-developer`,
+Claude Opus 5.5, and High logged `Selecting custom agent "sdd-developer"` and
+`resolved="high"`; a later `@copilot` comment without a model choice logged
+`Proceeding without custom agent.` and `resolved="high"`. Earlier follow-ups on
+intake-started tasks (#63, #65) also ran without the custom agent, at medium.
 
 To get high effort today, start or continue the work yourself in one of the
 pickers. Two paths are verified (2026-12-08):
