@@ -296,14 +296,16 @@ real tokens.
 | Secret | Used by | Token | Permissions | Owner and access |
 | --- | --- | --- | --- | --- |
 | `COPILOT_GITHUB_TOKEN` (required) | All five workflows: Copilot inference, and the threat-detection pass that checks the agent's output | Fine-grained personal access token ([create it pre-filled](https://github.com/settings/personal-access-tokens/new?name=COPILOT_GITHUB_TOKEN&description=GitHub+Agentic+Workflows+-+Copilot+engine+authentication&user_copilot_requests=read)) | **Account permissions → Copilot Requests: Read**. No repository permissions | **Resource owner: your user account**, not an organization. **Repository access: Public repositories** (read-only; the token needs no repository access). The account needs an active Copilot license; its premium requests pay for the runs |
-| `GH_AW_AGENT_TOKEN` (required) | SDD intake and Assess intake: assigning Copilot (with the `sdd-developer` or `idea-assessor` custom agent) to the issue | Fine-grained personal access token ([create it pre-filled](https://github.com/settings/personal-access-tokens/new?name=GH_AW_AGENT_TOKEN&description=GitHub+Agentic+Workflows+-+Agent+assignment&actions=write&contents=write&issues=write&pull_requests=write)), or a classic token with `repo`. GitHub App tokens are rejected by the assignment API | **Repository permissions: Actions, Contents, Issues, and Pull requests: Read and write** (Metadata: Read is added automatically) | **Resource owner: your user account** (for an organization-owned repository, the organization). **Repository access: only this repository** (as an organization secret: every repository that shares it). Copilot cloud agent sessions start as you |
+| `GH_AW_AGENT_TOKEN` (required) | SDD intake and Assess intake: assigning Copilot (with the `sdd-developer` or `idea-assessor` custom agent) to the issue. Review triage: pushing its validated fixes, so the pull request's checks start and count in the merge box (its replies stay `github-actions[bot]`'s) | Fine-grained personal access token ([create it pre-filled](https://github.com/settings/personal-access-tokens/new?name=GH_AW_AGENT_TOKEN&description=GitHub+Agentic+Workflows+-+Agent+assignment&actions=write&contents=write&issues=write&pull_requests=write)), or a classic token with `repo`. GitHub App tokens are rejected by the assignment API | **Repository permissions: Actions, Contents, Issues, and Pull requests: Read and write** (Metadata: Read is added automatically) | **Resource owner: your user account** (for an organization-owned repository, the organization). **Repository access: only this repository** (as an organization secret: every repository that shares it). Copilot cloud agent sessions start as you |
 
 For both tokens:
 
 - **Expiry.** Pick an expiration date your policy allows (for example
   90 days) and set a reminder. An expired `COPILOT_GITHUB_TOKEN` fails at the
   Copilot step with an authentication error; an expired `GH_AW_AGENT_TOKEN`
-  leaves the issue unassigned and the run reports `Bad credentials`. Replace
+  leaves the issue unassigned, fails review triage's push (the round
+  comments that its push was rejected), and the run reports
+  `Bad credentials`. Replace
   the value with `gh secret set <NAME>`.
 - **Format.** gh-aw rejects OAuth tokens (`gho_...`), such as the one
   `gh auth token` prints. Use a personal access token.

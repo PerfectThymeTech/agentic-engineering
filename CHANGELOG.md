@@ -81,6 +81,14 @@ and how to upgrade a repository created from the template.
   notes the higher credit cost.
 ### Fixed
 
+- Review triage pushes its validated fixes with `GH_AW_AGENT_TOKEN`, so the
+  push starts the pull request's checks like a person's push and the merge
+  box counts them. Pushes with `GITHUB_TOKEN` started runs that GitHub could
+  hold for approval until they expired, which left the pull request blocked.
+  Only the push uses the token; triage's replies and labels still come from
+  `github-actions[bot]`. Without the secret it falls back to `GITHUB_TOKEN`,
+  and a 🔔 asks a maintainer to approve runs still held for triage's push.
+  The finish job no longer dispatches CI, whose dispatched runs never counted.
 - A converge answer that changes scope reopens clarify, plan, tasks,
   analyze, approval, implement, and converge, and goes back through
   `/speckit-agentic-start`, instead of continuing under the approval that

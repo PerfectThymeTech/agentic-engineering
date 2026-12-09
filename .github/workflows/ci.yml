@@ -1,9 +1,9 @@
 # Repository checks. Add your project's build, lint, and test commands to the
 # `project` job; the constitution requires CI to be green before merge.
-# The SDD review triage workflow dispatches this workflow on a pull request's
-# head branch after it pushes fixes, because pushes made with GITHUB_TOKEN
-# don't trigger workflows. `merge_group` runs both required checks on the
-# merge queue's commit (base plus the queued pull request).
+# SDD review triage pushes its fixes with GH_AW_AGENT_TOKEN, so they start
+# this workflow like a person's push and count in the merge box.
+# `merge_group` runs both required checks on the merge queue's commit (base
+# plus the queued pull request).
 name: CI
 
 on:

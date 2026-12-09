@@ -41,6 +41,12 @@ Commands:
       update the branch, or, while a Copilot session works on the pull
       request, to ask Copilot to merge the default branch
       (sdd-conflicts.yml, on pushes to the default branch).
+  held --number N --sha SHA
+      After review triage pushed SHA: while it's still the head of the open
+      pull request and GitHub holds pull request runs for it (approval
+      required), mention the requester and the maintainers once per commit to
+      approve them. The merge box counts only those runs, so a dispatched
+      rerun can't replace them (sdd-review-triage.md, finish job).
 
 Maintainers come from the SDD_MAINTAINERS variable (logins separated by
 spaces or commas), or else from the people in .github/CODEOWNERS. Only
@@ -590,6 +596,41 @@ def cmd_harness(repo: str, args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+
+def held_body(people: list[str], sha: str, runs: list[dict]) -> str:
+    names = ", ".join(f"[{r.get('name') or r.get('id')}]({r.get('html_url')})" for r in runs)
+    return "\n".join([
+        f"🔔 {mention_line(people)}: GitHub holds the checks that review triage's push `{sha[:7]}` started "
+        f"({names}) until someone with write access approves them, and the merge box counts only those runs.",
+        "Select **Approve workflows to run** in the merge box. If it isn't offered, close and reopen the pull "
+        "request, or push a commit, to start them again.", "", marker("held", head=sha)])
+
+
+def cmd_held(repo: str, args: argparse.Namespace) -> int:
+    """Mention people once per pushed commit whose pull request runs wait for approval."""
+    pr = gh_json(f"repos/{repo}/pulls/{args.number}")
+    if pr.get("state") != "open" or (pr.get("head") or {}).get("sha") != args.sha:
+        print(f"#{args.number} isn't open at {args.sha[:7]} anymore; nothing to check.")
+        return 0
+    runs = [r for r in gh_json(f"repos/{repo}/actions/runs?head_sha={args.sha}&event=pull_request"
+                               "&status=action_required&per_page=100").get("workflow_runs", [])
+            if ((r.get("head_repository") or {}).get("full_name") or "") == repo]
+    if not runs:
+        print(f"No pull request run for {args.sha[:7]} waits for approval.")
+        return 0
+    comments = gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100")
+    if clean(args.sha) in {p.get("head") for p in earlier(comments, "held", "")}:
+        print(f"Already asked to approve the runs for {args.sha[:7]}.")
+        return 0
+    who = argparse.Namespace(issue=closing_issue(pr.get("body") or ""), requester=(pr.get("user") or {}).get("login", ""))
+    people = unique_people([requester_of(repo, who), *load_maintainers()])
+    if not people:
+        print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
+        return 0
+    post(repo, args.number, held_body(people, args.sha, runs))
+    print(f"Asked {', '.join(people)} to approve {len(runs)} held run(s) for {args.sha[:7]}.")
+    return 0
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -616,9 +657,13 @@ def main(argv: list[str] | None = None) -> int:
     conflict.add_argument("--number", default="", help="check only this pull request")
     harness = sub.add_parser("harness", help="ask to update pull requests that run an older review automation")
     harness.add_argument("--number", default="", help="check only this pull request")
+    held = sub.add_parser("held", help="ask to approve the held pull request runs of review triage's push")
+    held.add_argument("--number", required=True)
+    held.add_argument("--sha", required=True, help="the commit review triage pushed")
     args = parser.parse_args(argv)
     repo = os.environ["GITHUB_REPOSITORY"]
-    commands = {"waiting": cmd_waiting, "ready": cmd_ready, "conflict": cmd_conflict, "harness": cmd_harness}
+    commands = {"waiting": cmd_waiting, "ready": cmd_ready, "conflict": cmd_conflict, "harness": cmd_harness,
+                "held": cmd_held}
     return commands[args.command](repo, args)
 
 

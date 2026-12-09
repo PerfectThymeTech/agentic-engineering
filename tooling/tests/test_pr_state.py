@@ -262,6 +262,64 @@ class HarnessNoticeTest(unittest.TestCase):
         self.assertIn("Select **Update branch**", self.run_harness(ready, timeline=done)[0][0][1])
 
 
+
+class HeldRunsNoticeTest(unittest.TestCase):
+    PUSHED = "a" * 40
+
+    def run_held(self, pr=None, runs=(), comments=()):
+        """Runs `notify.py held` for triage's push PUSHED on #7 with the given held runs."""
+        pr = pr or {**pull(mergeable=True, state="blocked", ref="feature"), "state": "open"}
+        posted = []
+
+        def gh(*args, **kwargs):
+            if args[:3] == ("api", "--method", "POST"):
+                posted.append((args[3], kwargs.get("input_text", "")))
+                return "{}"
+            path = args[1]
+            if path == "repos/o/r/pulls/7":
+                return json.dumps(pr)
+            if path == "repos/o/r/issues/3":
+                return json.dumps({"user": {"login": "carol"}})
+            if path == (f"repos/o/r/actions/runs?head_sha={self.PUSHED}&event=pull_request"
+                        "&status=action_required&per_page=100"):
+                return json.dumps({"workflow_runs": list(runs)})
+            raise AssertionError(f"unexpected gh call: {args}")
+
+        def gh_list(path):
+            if path == "repos/o/r/issues/7/comments?per_page=100":
+                return list(comments)
+            raise AssertionError(f"unexpected list: {path}")
+
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice bob"}), \
+                patch.object(notify, "gh", side_effect=gh), patch.object(notify, "gh_list", side_effect=gh_list), \
+                redirect_stdout(StringIO()):
+            self.assertEqual(notify.main(["held", "--number", "7", "--sha", self.PUSHED]), 0)
+        return posted
+
+    def held_run(self, run_id, name, repo="o/r"):
+        return {"id": run_id, "name": name, "html_url": f"https://github.com/o/r/actions/runs/{run_id}",
+                "head_repository": {"full_name": repo}}
+
+    def test_asks_once_per_pushed_commit_to_approve_its_held_runs(self):
+        runs = [self.held_run(1, "CI"), self.held_run(2, "SDD gates"), self.held_run(3, "CI", repo="fork/r")]
+        posted = self.run_held(runs=runs)
+        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
+        body = posted[0][1]
+        self.assertTrue(body.startswith("🔔 @carol @alice @bob: GitHub holds the checks that review triage's push "
+                                        "`aaaaaaa` started ([CI](https://github.com/o/r/actions/runs/1), "
+                                        "[SDD gates](https://github.com/o/r/actions/runs/2))"), body)
+        self.assertIn("**Approve workflows to run**", body)
+        self.assertIn(f"<!-- sdd-notify:held head={self.PUSHED} -->", body)
+        announced = {"user": BOT, "created_at": "2026-12-09T10:00:00Z", "body": body}
+        self.assertEqual(self.run_held(runs=runs, comments=[announced]), [], "once per pushed commit")
+
+    def test_stays_quiet_without_held_runs_or_once_the_head_moved(self):
+        self.assertEqual(self.run_held(runs=[self.held_run(3, "CI", repo="fork/r")]), [])
+        moved = {**pull(mergeable=True, state="blocked", sha="b" * 40), "state": "open"}
+        self.assertEqual(self.run_held(pr=moved, runs=[self.held_run(1, "CI")]), [])
+        closed = {**pull(mergeable=True, state="blocked"), "state": "closed"}
+        self.assertEqual(self.run_held(pr=closed, runs=[self.held_run(1, "CI")]), [])
+
 class DraftDoneTest(unittest.TestCase):
     CHECKED_OUT_SHA = "a" * 40
 
