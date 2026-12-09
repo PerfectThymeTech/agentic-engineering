@@ -467,6 +467,10 @@ class ActionPinsTest(unittest.TestCase):
         self.assertEqual(self.refs(doubled), [doubled.strip()])
         self.assertEqual(self.refs('- {"name": "Check uses: pinning", "run": "echo ok"}\n'), [])
         self.assertEqual(self.refs('- {"uses": actions/checkout@main}\n'), ['- {"uses": actions/checkout@main}'])
+        # An apostrophe in plain text isn't a quote (Copilot review on #90).
+        plain = "- {name: Don't skip pins, uses: actions/checkout@main}\n"
+        self.assertEqual(self.refs(plain), [plain.strip()])
+        self.assertEqual(self.refs("- name: Don't use: old pins\n  run: echo ok\n"), [])
         # A `#` inside quotes isn't a comment.
         self.assertEqual(self.refs("- {name: 'a # b', uses: actions/checkout@main}\n"),
                          ["- {name: 'a # b', uses: actions/checkout@main}"])

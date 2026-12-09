@@ -36,13 +36,16 @@ def _code(line: str) -> str:
     """The line as the fallback key search sees it: the YAML comment removed (a `#` at the start or after
     whitespace, outside quotes), and quoted scalars blanked unless they are keys (followed by `:`), so text
     such as `"Check uses: pinning"` isn't a key while `"uses": ...` stays one. Double-quoted scalars honor
-    backslash escapes, single-quoted ones `''`."""
+    backslash escapes, single-quoted ones `''`; a quote inside plain text doesn't start one."""
     out, i, n = [], 0, len(line)
     while i < n:
         ch = line[i]
         if ch == "#" and (i == 0 or line[i - 1].isspace()):
             break
-        if ch in "'\"":
+        # A quote opens a quoted scalar only where a node starts (after `{ [ , : - ?` or at the start);
+        # inside plain text, as in `Don't`, it's an ordinary character.
+        before = "".join(out).rstrip()
+        if ch in "'\"" and (not before or before[-1] in "{[,:-?"):
             j, text = i + 1, []
             while j < n:
                 if ch == '"' and line[j] == "\\" and j + 1 < n:
