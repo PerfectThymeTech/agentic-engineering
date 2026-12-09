@@ -312,7 +312,8 @@ change in their own words with `triage: <instructions>`.
 **After each round.** Triage commits its fixes, and the workflow pushes them
 to the PR branch with `GH_AW_AGENT_TOKEN`, after gh-aw has validated the
 patch. Only that push uses the token; triage's replies, resolutions,
-labels, and comments still come from `github-actions[bot]`. The push counts
+labels, and comments still come from `github-actions[bot]`; only gh-aw's
+`Commit pushed:` link, posted with the push, appears as you. The push counts
 as yours, so it starts the pull request's checks (`CI`, `SDD gates`) and
 Copilot code review like any push of yours, and the merge box counts them.
 Without that secret the workflow pushes with `GITHUB_TOKEN`, and in public
