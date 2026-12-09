@@ -86,7 +86,9 @@ and how to upgrade a repository created from the template.
   threads once a push makes them outdated, which let #88's escalated thread
   pass `SDD gates` without a person's `triage:` reply. `SDD gates` and the
   triage sweep now reopen such a thread and mention the requester and the
-  maintainers once.
+  maintainers once. `SDD gates` also counts an open thread as escalated when
+  triage's latest outcome in it is an escalation and no person decided since,
+  reading every comment: a plain reply after an escalation used to hide it.
 
 - `SDD gates` runs its scripts (`tooling/ci`) from the default branch, so a
   harness fix reaches every open pull request at once instead of after its

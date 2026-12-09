@@ -428,6 +428,32 @@ def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool]) -
     return found
 
 
+# Triage's answer to a `triage: explain` question starts with this; it leaves the thread escalated.
+EXPLAINED = re.compile(r"\s*💬\s*\*\*Explained")
+
+
+def waits_on_a_person(thread: dict, decides: Callable[[str], bool]) -> bool:
+    """Whether an open thread is escalated: triage's latest outcome in it (an answer to a question doesn't
+    count) is an escalation, and no person who `decides` replied with a decision since. A plain reply or a
+    `triage: explain` question leaves it escalated; a decision hands it back to triage."""
+    comments = thread.get("comments") or []
+    outcomes = [i for i, c in enumerate(comments)
+                if i > 0 and is_triage_reply(c) and not EXPLAINED.match(c.get("body") or "")]
+    if not outcomes or not ESCALATION.match(comments[outcomes[-1]].get("body") or ""):
+        return False
+    newest = next((c for c in reversed(comments[outcomes[-1] + 1:])
+                   if DECISION.search(c.get("body") or "")
+                   and (c.get("author") or {}).get("__typename") == "User"
+                   and decides(_login(c.get("author")))), None)
+    return newest is None or _is_explain(newest)
+
+
+def review_thread_counts(threads: list[dict], decides: Callable[[str], bool]) -> tuple[int, list[str]]:
+    """SDD gates' counts: (unresolved threads, IDs of the escalated ones)."""
+    open_threads = [t for t in threads if not t.get("isResolved")]
+    return len(open_threads), sorted(t["id"] for t in open_threads if waits_on_a_person(t, decides))
+
+
 def _notify_module():
     import importlib.util
     spec = importlib.util.spec_from_file_location("notify", os.path.join(os.path.dirname(__file__), "notify.py"))
@@ -587,6 +613,17 @@ def main() -> int:
     def has_write(login: str) -> bool:
         return login.lower().removesuffix("[bot]") not in blocked and writer(login)
 
+    if "--count-review-threads" in sys.argv[1:]:
+        # SDD gates: unresolved threads, and the escalated ones that wait on a person. Reads every page of
+        # threads and comments, so a plain reply after an escalation doesn't hide it.
+        if not only:
+            print("::error::--count-review-threads needs PR.")
+            return 1
+        unresolved, escalated = review_thread_counts(fetch_threads(repo, int(only)), has_write)
+        write_output(f"unresolved={unresolved}")
+        write_output(f"escalated={len(escalated)}")
+        write_output(f"escalated_ids={','.join(escalated)}")
+        return 0
     if "--reopen-undecided" in sys.argv[1:]:
         # SDD gates runs this before it counts review threads.
         if not only:

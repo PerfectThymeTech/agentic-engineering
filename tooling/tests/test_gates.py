@@ -234,7 +234,7 @@ class GateScriptsSourceTest(unittest.TestCase):
         for call in calls:
             with self.subTest(call=call):
                 self.assertTrue(call.startswith('"${HARNESS}/'), call)
-        self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 4)
+        self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 5)
 
     def pick(self, event="pull_request", change_ci=False, has_base=True):
         bash, git = shutil.which("bash"), shutil.which("git")
@@ -815,6 +815,36 @@ class TriageSweepTest(unittest.TestCase):
         decided = self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply"))
         calls, _ = self.run_reopen([], [decided], {"BLOCKED_USERS": "maintainer"})
         self.assertIn(["workflow", "run"], [c[:2] for c in calls])
+    def test_counts_escalations_that_wait_on_a_person(self):
+        decides = lambda login: login == "maintainer"
+        later, answer = "2026-12-05T22:00:00Z", "2026-12-05T22:05:00Z"
+
+        def open_thread(tid, *replies):
+            return dict(self.thread("copilot-pull-request-reviewer", False, *replies), id=tid)
+
+        threads = [
+            open_thread("A", self.escalation()),
+            # A plain reply used to hide the escalation from SDD gates (#89).
+            open_thread("B", self.escalation(), self.reply(later, "Looks fine to me")),
+            open_thread("C", self.escalation(), self.reply(later, "triage: explain why"),
+                        self.triaged(answer, "💬 **Explained** ([question](u)): because.")),
+            open_thread("D", self.escalation(), self.reply(later, "triage: apply", "a-reader")),
+            # Waiting on triage, not on a person: a decision since the escalation.
+            open_thread("E", self.escalation(), self.reply(later, "triage: apply")),
+            open_thread("F", self.escalation(), self.reply(later, "triage: apply"),
+                        self.reply(answer, "triage: explain the cost")),
+            open_thread("G", self.triaged(later, "Applied.")),
+            open_thread("H"),
+            dict(self.resolved_escalation(), id="I"),
+        ]
+        self.assertEqual(triage_sweep.review_thread_counts(threads, decides), (8, ["A", "B", "C", "D", "F"]))
+
+    def test_gates_count_mode_writes_its_outputs(self):
+        threads = [dict(self.thread("copilot-pull-request-reviewer", False, self.escalation()), id="T9"),
+                   dict(self.thread(), id="T8")]
+        calls, out = self.run_reopen(["--count-review-threads"], threads)
+        self.assertEqual(calls, [])
+        self.assertIn("unresolved=2\nescalated=1\nescalated_ids=T9\n", out)
     def test_selects_the_pull_requests_an_event_concerns(self):
         other = self.pr(number=15, head={"repo": {"full_name": "octo/repo"}, "sha": "def456"})
         closed = self.pr(number=16, state="closed")
