@@ -26,7 +26,7 @@ the `gh` context or the `owner/repo` argument.
 | Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two | `.github/agents/` |
 | Instructions | `.github/copilot-instructions.md`, `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
-| Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions | File |
+| Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions. Its `timeout-minutes: 59` (the maximum) limits the whole agent session, setup steps included | File |
 | Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Dependency review`, `Project checks` | `.github/workflows/` |
 | Dependency review | The required `Dependency review` job in `ci.yml` runs GitHub's dependency review action on pull requests and fails when they add or update a dependency with a known high or critical vulnerability; the log and job summary name the package and the advisory. On merge-queue commits the job reports success without re-running the review, so the queue doesn't wait for it. It needs the dependency graph, which is on for public repositories. To resolve a finding, update to a fixed version or replace the dependency. If a maintainer confirms an advisory doesn't apply, document the exception by adding its GHSA ID to the action's `allow-ghsas` input; dismissing a pull-request review does not suppress this check | `.github/workflows/ci.yml` |
@@ -992,7 +992,11 @@ organization):
    Constraints*.
 6. When `/speckit-plan` picks a stack for the first feature, put its build and
    test commands in the `Project checks` job (`.github/workflows/ci.yml`) and
-   any tools the agent needs in `copilot-setup-steps.yml`.
+   any tools the agent needs in `copilot-setup-steps.yml`. Keep its
+   `timeout-minutes` at 59, the maximum: Copilot applies it to the whole
+   agent session, so the time your setup steps take comes out of the agent's
+   working time, and a session that reaches the limit is cancelled with its
+   unpushed work.
 7. Replace the few literals that name this repository or its maintainers:
    the links in `.github/ISSUE_TEMPLATE/config.yml` (issue forms need
    absolute URLs; they point to the process and to Discussions), the links to

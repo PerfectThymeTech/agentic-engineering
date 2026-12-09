@@ -18,7 +18,11 @@ jobs:
   # The job name must be exactly `copilot-setup-steps`.
   copilot-setup-steps:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Copilot applies this limit to the whole agent session, setup steps
+    # included (COPILOT_AGENT_TIMEOUT_MIN in the session log), not only to
+    # these steps. A session that reaches it is cancelled and loses any work it
+    # hasn't pushed. 59 is the maximum GitHub allows for this job.
+    timeout-minutes: 59
     permissions:
       contents: read
     steps:

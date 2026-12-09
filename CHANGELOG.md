@@ -8,6 +8,15 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- Copilot cloud agent sessions on GitHub Actions get the full 59 minutes:
+  `copilot-setup-steps.yml` set `timeout-minutes: 15`, and Copilot applies
+  that value to the whole session, setup included, so longer `@copilot`
+  revisions were cancelled after 15 minutes with their unpushed work lost
+  (#101). The job comment and `docs/setup.md` now say that it limits the
+  whole session and that 59 is the maximum.
+
 ## [1.1.1] - 2026-12-09
 
 ### Fixed
