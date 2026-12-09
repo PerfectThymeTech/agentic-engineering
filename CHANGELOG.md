@@ -81,6 +81,14 @@ and how to upgrade a repository created from the template.
   notes the higher credit cost.
 ### Fixed
 
+- Review triage pushes its validated fixes with `GH_AW_AGENT_TOKEN`, so the
+  push starts the pull request's checks like a person's push and the merge
+  box counts them. Pushes with `GITHUB_TOKEN` started runs that GitHub could
+  hold for approval until they expired, which left the pull request blocked.
+  Only the push uses the token; triage's replies and labels still come from
+  `github-actions[bot]`. Without the secret it falls back to `GITHUB_TOKEN`,
+  and a 🔔 asks a maintainer to approve runs still held for triage's push.
+  The finish job no longer dispatches CI, whose dispatched runs never counted.
 - `tooling/ci/check_action_pins.py` also checks quoted `uses` keys
   (`- "uses": ...`) and fails on `uses` keys it can't parse, such as flow
   mappings (`- {uses: ...}`) and keys spelled with YAML escapes, instead of

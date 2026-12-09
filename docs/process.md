@@ -310,24 +310,29 @@ a thread such a person started, so a maintainer can reject it or restate the
 change in their own words with `triage: <instructions>`.
 
 **After each round.** Triage commits its fixes, and the workflow pushes them
-to the PR branch. Pushes with `GITHUB_TOKEN` don't start workflows, so the
-workflow's last job dispatches `SDD gates` and `CI` on the PR's head branch,
-and starts the spec-conformance review again when triage added
-`sdd:re-review`. In public repositories the push does start the pull
-request's checks, but GitHub holds them for approval (`github-actions[bot]`
-counts as an outside contributor), and the merge box counts only those runs.
-The last job approves them when the head is the commit that round pushed; if GitHub
-refuses, it comments, and you select **Approve workflows to run** in the
-merge box. When the round pushed nothing (it only replied and resolved
-threads), the last job reruns the pull request's own `SDD gates` runs on the
-head that failed or were cancelled, because the merge box ignores dispatched
-runs. It first waits for any of those runs that are still active, and
-reruns each one at most once. Without that, a pull request whose last thread a round resolved would
-stay blocked. When no person can be named for the round (gh-aw needs a
-person with write access to act for), the workflow can't start the next
-review for you; it comments and asks you to add `sdd:re-review`. Rounds that
-the triage sweep starts act for the person who requested the Copilot review,
-so they can. The same applies to starting triage after
+to the PR branch with `GH_AW_AGENT_TOKEN`, after gh-aw has validated the
+patch. Only that push uses the token; triage's replies, resolutions,
+labels, and comments still come from `github-actions[bot]`; only gh-aw's
+`Commit pushed:` link, posted with the push, appears as you. The push counts
+as yours, so it starts the pull request's checks (`CI`, `SDD gates`) and
+Copilot code review like any push of yours, and the merge box counts them.
+Without that secret the workflow pushes with `GITHUB_TOKEN`, and in public
+repositories GitHub may hold those runs for approval (`github-actions[bot]`
+counts as an outside contributor); the last job then approves them when the
+head is the commit that round pushed. If runs for that commit are still held
+when the job ends (GitHub refused, or they appeared late), it posts a 🔔
+asking you to select **Approve workflows to run** in the merge box, or to
+close and reopen the pull request. The last job also starts the
+spec-conformance review again when triage added `sdd:re-review`. For
+`SDD gates`, it waits for active runs on the head to finish, then reruns the
+pull request's own failed or cancelled runs at most once each. The lock can
+cause these runs to fail during the round, and the merge box ignores
+dispatched runs. Without these reruns, a pull request whose last thread a
+round resolved would stay blocked. When no person can be named for the round
+(gh-aw needs a person with write access to act for), the workflow can't start
+the next review for you; it comments and asks you to add `sdd:re-review`.
+Rounds that the triage sweep starts act for the person who requested the
+Copilot review, so they can. The same applies to starting triage after
 a spec-conformance review that nobody started by hand: add `sdd:re-triage`.
 
 **Loop guards.** Triage never submits reviews. While a round runs, the

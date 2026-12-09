@@ -441,7 +441,15 @@ safe-outputs:
     if-no-changes: ignore
     # Never open a separate pull request: escalate instead (agent policy).
     fallback-as-pull-request: false
-    # SDD gates and CI are dispatched by the finish job instead.
+    # Push as the maintainer whose token this is, only here and only after
+    # gh-aw validated the patch (the agent never sees it). A GITHUB_TOKEN push
+    # starts pull request runs that GitHub may hold for approval, and the merge
+    # box counts only those runs; a person's push starts them normally (CI, SDD
+    # gates, Copilot code review). No Workflows permission, so
+    # .github/workflows/ stays escalated. Falls back to GITHUB_TOKEN when the
+    # secret isn't set; the finish job then approves or reports held runs.
+    github-token: ${{ secrets.GH_AW_AGENT_TOKEN || secrets.GITHUB_TOKEN }}
+    # The push itself starts the checks; no extra empty commit.
     github-token-for-extra-empty-commit: none
     protected-files:
       policy: request-review
@@ -511,9 +519,9 @@ jobs:
   finish:
     # Runs after every round, even a failed one: releases the lock, approves
     # the pull request runs that a triage push started where GitHub holds them
-    # (public repositories), then reruns the checks that GITHUB_TOKEN pushes
-    # and label changes don't trigger, and restarts the spec-conformance
-    # review when triage asked for it.
+    # (a GITHUB_TOKEN push, when GH_AW_AGENT_TOKEN isn't set), reruns SDD gates,
+    # which label changes don't trigger, restarts the spec-conformance review
+    # when triage asked for it, and asks a person to approve runs still held.
     needs: [lock, agent, safe_outputs]
     detection-gate: status-only
     if: always() && needs.lock.result == 'success'
@@ -555,12 +563,14 @@ jobs:
           fi
           head_ref="$(jq -r .headRefName <<<"${info}")"
           head_sha="$(jq -r .headRefOid <<<"${info}")"
-          # In public repositories, the pull request runs that a triage push
-          # starts wait for approval (github-actions[bot] counts as an outside
-          # contributor), and the merge box counts only those runs. Approve
-          # them only when the head is the commit this round pushed.
+          # Triage pushes with GH_AW_AGENT_TOKEN, so its pull request runs start
+          # like a person's. Without that secret it pushes with GITHUB_TOKEN,
+          # and in public repositories GitHub may hold those runs for approval
+          # (github-actions[bot] counts as an outside contributor), while the
+          # merge box counts only them. Approve them only when the head is the
+          # commit this round pushed. The poll also lets a push's runs appear
+          # before SDD gates is rerun or dispatched below.
           approved_gates=""
-          approved_ci=""
           if [ -n "${PUSHED_SHA}" ] && [ "${PUSHED_SHA}" = "${head_sha}" ]; then
             # Poll the whole window: the held runs can appear at different times.
             seen=" "
@@ -572,7 +582,7 @@ jobs:
                 seen="${seen}${id} "
                 if gh api --method POST "repos/${repo}/actions/runs/${id}/approve" >/dev/null 2>&1; then
                   echo "Approved held run ${id} (${name})."
-                  case "${name}" in "SDD gates") approved_gates=1 ;; CI) approved_ci=1 ;; esac
+                  [ "${name}" = "SDD gates" ] && approved_gates=1
                 else
                   refused="${refused} ${id}"
                 fi
@@ -581,8 +591,7 @@ jobs:
               sleep 10
             done
             if [ -n "${refused}" ]; then
-              echo "::warning::GitHub refused to approve the held runs${refused} with GITHUB_TOKEN."
-              gh pr comment "${PR}" --repo "${repo}" --body "Review triage pushed \`${head_sha:0:7}\`. GitHub holds the checks that this push started until someone with write access approves them: select **Approve workflows to run** in the merge box."
+              echo "::warning::GitHub refused to approve the held runs${refused} with GITHUB_TOKEN; the last step asks a person."
             fi
           fi
           # SDD gates recomputes review threads, the lock, and sdd:needs-input.
@@ -653,12 +662,6 @@ jobs:
                 || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
             fi
           fi
-          # CI runs only when nothing has checked the head commit yet (a triage push).
-          ci_runs="$(gh api "repos/${repo}/commits/${head_sha}/check-runs?check_name=Harness%20checks" --jq .total_count)"
-          if [ -z "${approved_ci}" ] && [ "${ci_runs}" = "0" ]; then
-            gh workflow run ci.yml --repo "${repo}" --ref "${head_ref}" \
-              || echo "::warning::Couldn't dispatch CI on ${head_ref}. Rerun it from the pull request."
-          fi
           # Restart the spec-conformance review when this round added sdd:re-review.
           # A person adding the label starts that review directly.
           if jq -e '.labels | any(.name == "sdd:re-review")' <<<"${info}" >/dev/null; then
@@ -682,6 +685,23 @@ jobs:
               fi
             fi
           fi
+      # A safety net: runs still held for this round's push (approval refused,
+      # or they appeared late) block the merge box until a person acts.
+      - name: Check out the notifier
+        id: notifier
+        if: always() && needs.safe_outputs.outputs.push_commit_sha != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tooling/ci
+            .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
+      - name: Ask a person to approve held checks
+        if: always() && steps.notifier.outcome == 'success'
+        env:
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+        run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}"
 ---
 
 # SDD review triage

@@ -1408,7 +1408,8 @@ class TriageWorkflowTest(unittest.TestCase):
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
             self.skipTest("bash or jq isn't installed")
-        script = self.block("      - name: Release the lock and rerun checks\n        run: |\n", "\n---\n", 10)
+        script = self.block("      - name: Release the lock and rerun checks\n        run: |\n",
+                            "\n      # A safety net", 10)
         self.assertNotIn("${{", script)
         old = "a" * 40
         fake = r'''#!/usr/bin/env bash
@@ -1427,7 +1428,6 @@ case "$*" in
     else
       echo '{"workflow_runs":[]}'
     fi ;;
-  "api repos/octo/repo/commits/"*) echo 1 ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
 esac
 '''
@@ -1462,6 +1462,20 @@ esac
         for head in ("b" * 40, "fail"):
             calls = self.finish(current_head=head, failed_run=False)
             self.assertFalse(any(c.startswith("workflow run") for c in calls), (head, calls))
+        # Triage's push starts CI like a person's push; a dispatched CI run wouldn't count in the merge box.
+        self.assertFalse(any("ci.yml" in c for c in self.finish(current_head=None, failed_run=False)))
+
+    def test_triage_pushes_as_the_maintainer_and_asks_about_held_runs(self):
+        frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
+        push = frontmatter.split("  push-to-pull-request-branch:\n", 1)[1].split("\n  reply-to-", 1)[0]
+        self.assertIn("    github-token: ${{ secrets.GH_AW_AGENT_TOKEN || secrets.GITHUB_TOKEN }}\n", push)
+        # Replies, resolutions, labels, and comments stay github-actions[bot]'s (how triage output is recognized).
+        self.assertIn("safe-outputs:\n", frontmatter)
+        self.assertEqual(frontmatter.count("secrets.GH_AW_AGENT_TOKEN"), 1)
+        self.assertIn("  github-token: ${{ secrets.GITHUB_TOKEN }}\n  push-to-pull-request-branch:", frontmatter)
+        held = frontmatter.split("      # A safety net", 1)[1]
+        self.assertIn("if: always() && needs.safe_outputs.outputs.push_commit_sha != ''", held)
+        self.assertIn('run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}"', held)
 
     def test_an_answered_explain_request_gets_no_second_answer(self):
         locks = ("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")
