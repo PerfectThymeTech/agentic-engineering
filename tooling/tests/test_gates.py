@@ -747,6 +747,25 @@ class TriageSweepTest(unittest.TestCase):
             with self.subTest(thread=thread.get("id")):
                 self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [])
 
+    def test_newest_eligible_reply_controls_whether_to_reopen(self):
+        decides = lambda login: login == "maintainer"
+        apply = self.reply("2026-12-05T22:00:00Z", "triage: apply")
+        explain = self.reply("2026-12-05T22:01:00Z", "triage: explain why", rid=77)
+        answer = self.triaged("2026-12-05T22:02:00Z",
+                              "💬 **Explained** ([question](https://example.test/#discussion_r77)): Details.")
+        later_apply = self.reply("2026-12-05T22:03:00Z", "triage: apply")
+        reader_question = self.reply("2026-12-05T22:01:00Z", "triage: explain why", "a-reader")
+
+        for label, replies, reopen in (
+            ("newer question", (apply, explain), True),
+            ("answered newer question", (apply, explain, answer), True),
+            ("newer decision", (apply, explain, answer, later_apply), False),
+            ("question from a non-writer", (apply, reader_question), False),
+        ):
+            with self.subTest(label=label):
+                thread = self.resolved_escalation(*replies)
+                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if reopen else [])
+
     def run_reopen(self, argv, threads, env=None):
         calls = []
         responses = {

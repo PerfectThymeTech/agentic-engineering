@@ -403,10 +403,12 @@ UNRESOLVE_MUTATION = "mutation($id: ID!) { unresolveReviewThread(input: {threadI
 
 
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool]) -> list[dict]:
-    """Resolved threads whose latest triage escalation has no later `triage:` decision by a person who
-    `decides` (write access, not blocked). A `triage: explain` question isn't a decision. Copilot code
-    review, for one, resolves its own threads once a push makes them outdated, and a person can click
-    Resolve; neither decides an escalation (docs/process.md, Automated review triage)."""
+    """Resolved escalations whose newest eligible `triage:` reply is missing or asks a question.
+
+    Only people who `decides` allows (write access, not blocked) can reply with a decision.
+    A newer `triage: explain` supersedes an earlier decision even after triage answers it.
+    Resolving the thread doesn't decide an escalation (docs/process.md, Automated review triage).
+    """
     found = []
     for thread in threads:
         comments = thread.get("comments") or []
@@ -417,10 +419,11 @@ def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool]) -
                        if i > 0 and is_triage_reply(c) and ESCALATION.match(c.get("body") or "")]
         if not escalations:
             continue
-        decided = any(DECISION.search(c.get("body") or "") and not _is_explain(c)
-                      and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c.get("author")))
-                      for c in comments[escalations[-1] + 1:])
-        if not decided:
+        newest = next((c for c in reversed(comments[escalations[-1] + 1:])
+                       if DECISION.search(c.get("body") or "")
+                       and (c.get("author") or {}).get("__typename") == "User"
+                       and decides(_login(c.get("author")))), None)
+        if newest is None or _is_explain(newest):
             found.append(thread)
     return found
 

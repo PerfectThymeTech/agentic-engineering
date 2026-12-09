@@ -234,12 +234,13 @@ secret:
   (seen on #63). The sweep waits while a triage run for the pull request is
   still going (that run's completion starts a sweep), and skips after a
   round started or a dispatch is visible since the reply.
-- It reopens an escalated thread that was resolved without a decision: no
-  person with write access (not blocked) replied `triage: ...` (other than
-  `triage: explain`) after the latest escalation. Copilot code review resolves
-  its own threads once a push makes them outdated, and a person's **Resolve**
-  doesn't decide either. It mentions the requester and the maintainers once
-  (from `SDD_MAINTAINERS` or `.github/CODEOWNERS`) and reruns `SDD gates`.
+- It reopens a resolved escalation if nobody with write access (and not
+  blocked) replied `triage: ...` after the latest escalation, or if the newest
+  such reply is `triage: explain`, even after triage answers it. Copilot code
+  review resolves its own threads once a push makes them outdated, and a
+  person's **Resolve** doesn't decide either. It mentions the requester and
+  the maintainers once (from `SDD_MAINTAINERS` or `.github/CODEOWNERS`) and
+  reruns `SDD gates`.
   `SDD gates` runs the same check before it counts review threads
   (`triage_sweep.py --reopen-undecided`).
 - It dispatches triage with `aw_context` naming the first person with write

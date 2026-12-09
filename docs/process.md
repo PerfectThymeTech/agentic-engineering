@@ -344,9 +344,9 @@ the triage workflow from the pull request's merge commit, so a pull request
 behind `main` runs an older copy, which can miss the reply. The triage sweep,
 which runs from `main`, then starts triage for the reply once that run ends.
 
-An escalated thread counts as decided only when a person with write access
-answered it in the thread with `triage: ...` (`triage: explain` asks, it
-doesn't decide), and triage then resolves it. Anyone else's **Resolve**
+An escalated thread counts as decided only when the newest `triage:` reply
+from a person with write access after the escalation is a decision, not a
+`triage: explain` question. Triage then resolves it. Anyone else's **Resolve**
 doesn't decide it: Copilot code review, for one, resolves its own threads
 once a push makes them outdated (seen on #88). `SDD gates` and the triage
 sweep reopen such a thread, which blocks the merge again, and mention the
