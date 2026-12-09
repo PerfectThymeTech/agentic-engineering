@@ -452,6 +452,17 @@ class ActionPinsTest(unittest.TestCase):
                 step = f"- {{name: {name}, uses: owner/example@{self.SHA}}} # v1.0.0"
                 self.assertEqual(self.refs(step), [step])
 
+    def test_escaped_uses_keys_require_a_literal_block_key(self):
+        for key in (r'"us\x65s"', r'"us\u0065s"', r'"us\U00000065s"', r'"\x75\u0073\U00000065s"'):
+            with self.subTest(key=key):
+                block = f"- {key}: owner/example@{self.SHA} # v1.0.0"
+                flow = f"- {{{key}: owner/example@{self.SHA}}} # v1.0.0"
+                self.assertEqual(self.refs(block), [block])
+                self.assertEqual(self.refs(flow), [flow])
+        self.assertEqual(self.refs(r'- name: "Text with us\u0065s: in it"'), [])
+        self.assertEqual(self.refs(r'- with: {"us\\u0065s": literal}'), [])
+        self.assertEqual(self.refs(r'- with: {"Text with us\u0065s: in it": literal}'), [])
+
     def test_uses_text_in_scripts_and_comments_isnt_a_key(self):
         # Copilot review on #90: the fail-closed fallback must not flag `uses:` that isn't a mapping key.
         script = "- run: |\n    echo 'uses: is a workflow key'\n    uses: not a key either\n"

@@ -23,6 +23,7 @@ USES_RE = re.compile(r"""^\s*(?:-\s+)?(["']?)uses\1:\s*["']?([^"'\s#]+)["']?\s*(
 # Any other `uses` key, for example in a flow mapping (`- {uses: ...}`). Those forms aren't parsed,
 # so they fail closed instead of passing unchecked.
 USES_KEY_RE = re.compile(r"""(?:^|[\s{\[,])["']?uses["']?\s*:""")
+HEX_ESCAPE_RE = re.compile(r"\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})")
 SHA_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?@[0-9a-f]{40}$")
 DOCKER_RE = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
 VERSION_COMMENT_RE = re.compile(r"^#\s*v?\d+(?:\.\d+)*\S*")
@@ -34,9 +35,8 @@ BLOCK_SCALAR_RE = re.compile(r"""(?:^\s*-\s+|:\s*)[|>][-+0-9]*\s*$""")
 
 def _code(line: str) -> str:
     """The line as the fallback key search sees it: the YAML comment removed (a `#` at the start or after
-    whitespace, outside quotes), and quoted scalars blanked unless they are keys (followed by `:`), so text
-    such as `"Check uses: pinning"` isn't a key while `"uses": ...` stays one. Double-quoted scalars honor
-    backslash escapes, single-quoted ones `''`; a quote inside plain text doesn't start one."""
+    whitespace, outside quotes), and quoted scalars blanked unless they are `uses` keys. Double-quoted
+    keys may encode letters with numeric escapes. A quote inside plain text doesn't start a quoted scalar."""
     out, i, n = [], 0, len(line)
     plain, flow_depth = False, 0
     while i < n:
@@ -47,8 +47,14 @@ def _code(line: str) -> str:
             j, text = i + 1, []
             while j < n:
                 if ch == '"' and line[j] == "\\" and j + 1 < n:
-                    text.append(line[j:j + 2])
-                    j += 2
+                    escape = HEX_ESCAPE_RE.match(line, j)
+                    if escape:
+                        codepoint = int(escape[0][2:], 16)
+                        text.append(chr(codepoint) if codepoint <= 0x10FFFF else escape[0])
+                        j = escape.end()
+                    else:
+                        text.append(line[j:j + 2])
+                        j += 2
                     continue
                 if line[j] == ch:
                     if ch == "'" and j + 1 < n and line[j + 1] == "'":
@@ -59,7 +65,8 @@ def _code(line: str) -> str:
                 text.append(line[j])
                 j += 1
             rest = line[j + 1:].lstrip()
-            out.append(ch + ("".join(text) if rest.startswith(":") else "") + ch)
+            is_uses_key = rest.startswith(":") and "".join(text) == "uses"
+            out.append(ch + ("uses" if is_uses_key else "") + ch)
             i = j + 1
             continue
         following = line[i + 1:i + 2]
