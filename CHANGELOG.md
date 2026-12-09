@@ -8,6 +8,30 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- `gates.py progress` (tasks done and total, the next open task, and this
+  session's scope) and `gates.py budget` (minutes left in a cloud agent
+  session on GitHub Actions; it exits non-zero under a 12-minute reserve).
+  `copilot-setup-steps.yml` records the session start in
+  `SDD_SESSION_START`, and Copilot sets the limit in
+  `COPILOT_AGENT_TIMEOUT_MIN`. The status block shows the task count, and
+  ⏸️ **Paused** while a session has stopped with agent work left.
+
+### Changed
+
+- Implementation runs in bounded, pushed steps (`agentic-sdd` preset 1.3.0,
+  `agentic` extension 1.3.0). One commit per task, with the task ticked in
+  `tasks.md`, pushed right away (`report_progress` in a cloud session). One
+  session takes one `tasks.md` phase, at most 10 of its tasks, and checks the
+  time budget before each task; the clarify, analyze, and converge loops
+  check it before each round or pass. When the scope or the budget is used
+  up, the session pauses cleanly (merges `main`, logs `paused ...`, pushes,
+  refreshes the status block), and `@copilot continue` starts the next one.
+  The rules for every session (`.github/copilot-instructions.md`) and the
+  `sdd-developer` profile say the same for revision and follow-up sessions,
+  so a time limit loses at most the step in progress.
+
 ### Fixed
 
 - Copilot cloud agent sessions on GitHub Actions get the full 59 minutes:

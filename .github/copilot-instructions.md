@@ -103,8 +103,20 @@ On an SDD pull request (`sdd-developer`):
   Removing or rewording a task sets `analyze` and `approval` to `pending`.
   After implementation started, also set `implement=pending converge=pending`.
   Ticking off or adding tasks reopens nothing. `SDD gates` fails otherwise.
-- Commit and push after each phase, and refresh the pull request status block
-  with `/speckit-agentic-pr`.
+- Push after every logical step: one commit per task (ticked `[X]` in
+  `tasks.md` in the same commit), per round of integrated answers, or per
+  review fix. In a cloud agent session, push with `report_progress` (you
+  can't run `git push`); elsewhere, `git push`. Work you haven't pushed is
+  lost when a session on GitHub Actions hits its time limit (59 minutes,
+  setup included). Refresh the pull request status block with
+  `/speckit-agentic-pr` after each phase.
+- Respect the session budget: run `gates.py budget --feature-dir <dir>` before
+  each task and each clarify, analyze, or converge round. When it exits
+  non-zero, pause cleanly: merge the default branch,
+  `gates.py log "paused after <step>: session time budget"`, push, refresh
+  the status block, and end with **How to continue** (`@copilot continue`).
+  One implement session takes at most one `tasks.md` phase, and at most 10 of
+  its tasks (`gates.py progress`).
 - Keep the branch mergeable. When you resume a branch, and before you end a
   session that pushed, merge the default branch: `git fetch origin main` and
   `git merge --no-edit origin/main`. Never rebase or force-push. Resolve

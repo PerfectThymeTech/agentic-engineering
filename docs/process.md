@@ -109,8 +109,8 @@ the pickers set it ([setup](setup.md#cloud-agent-model-and-effort)).
 records `**Issue**: #NNN`, creates the gate ledger `gates.md`, and opens a
 draft pull request titled `[#NNN] <title>` that closes the issue. Locally, the
 branch is `<NNN>-<slug>`. Cloud agent sessions keep their own `copilot/*`
-branch. The `git` extension commits after each phase, so progress is always
-pushed.
+branch. The agent pushes after every logical step (each task, each round of
+answers), so progress is always on GitHub, even if a session ends early.
 
 ## 4. Clarify loop (human)
 
@@ -200,7 +200,15 @@ runs at high effort. The 🔔 notification for the approval says so too.
 ## 7. Implement and converge
 
 `/speckit-implement` works through `tasks.md` phase by phase, writing tests
-first where the constitution requires them, and commits after each phase.
+first where the constitution requires them. It makes one commit per task, with
+the task ticked in `tasks.md`, and pushes it right away. Each session takes
+one phase, at most 10 tasks of it, and checks its time budget before each
+task ([details](setup.md#session-time-limit-and-budget)). When the phase is
+done, or less than 12 minutes of the session remain, it pauses cleanly: the
+status block shows ⏸️ **Paused** and the task count (for example
+`12/30 tasks; next T013`). Comment `@copilot continue` on the pull request to
+start the next session, which resumes from the ticked tasks. Large features
+take several sessions this way.
 Then `/speckit-converge` compares the code with the spec, plan, and tasks. Any
 gap becomes a new task, the agent implements it, and converge runs again,
 until the result is `Converged`. After five passes without converging, the
@@ -555,7 +563,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | Runs from a Copilot code review show *action_required* | Expected: GitHub holds runs that Copilot's reviews trigger, even with that setting off. The *SDD triage sweep* starts triage as soon as the requested review lands (it waits up to 10 minutes), or within minutes of the next pull request activity, or by schedule (best effort); add `sdd:re-triage` to start it now. |
 | Triage escalates every fix with "automatic push unavailable" on a test PR | gh-aw's push tool refuses branches and pull requests that look like probes or experiments. Name test branches and titles like real work. |
 | "No active feature found" | Run `/speckit-agentic-start <issue>`, or set `SPECIFY_FEATURE_DIRECTORY=specs/<feature>`. |
-| The session ended mid-task (Actions sessions stop at 59 minutes, setup steps included: the `timeout-minutes` in `copilot-setup-steps.yml`) | Comment `@copilot continue`. The ledger and commits make resuming safe; work the session hadn't pushed is lost. |
+| The session ended mid-task (Actions sessions stop at 59 minutes, setup steps included: the `timeout-minutes` in `copilot-setup-steps.yml`), or the status block shows ⏸️ **Paused** | Comment `@copilot continue`. The agent pushes each task as it finishes and pauses before the limit, so the next session resumes from the ticked tasks; at most the task in progress is lost. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `SDD gates` counts an escalated thread that I (or Copilot) resolved | Expected: an escalated thread needs a person's decision in the thread. Expand it and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. To have triage change code for it, select **Unresolve** first. |
