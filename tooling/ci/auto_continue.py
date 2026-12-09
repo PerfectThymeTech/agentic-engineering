@@ -229,8 +229,11 @@ def status_note(enabled_value: str | None, ledger: dict, earlier: list[dict], de
     if not decision.get("expected"):
         return ""
     used = len(this_approval(ledger, earlier))
-    return (f"{CONTINUES_MARK}: when the current session ends, the next one starts by itself "
-            f"({used} of up to {cap} automatic sessions used since the approval). No comment needed.")
+    # The renderer can't check the relay token's owner (the sweep does, with the token), so the manual
+    # fallback always stays visible.
+    return (f"{CONTINUES_MARK}: when the current session ends, the sweep starts the next one "
+            f"({used} of up to {cap} automatic sessions used since the approval). If no session starts "
+            f"within about {int(NO_START.total_seconds() // 60)} minutes, comment `@copilot continue`.")
 
 
 def apply_note(status_md: str, note: str) -> str:
@@ -238,7 +241,7 @@ def apply_note(status_md: str, note: str) -> str:
     if not note:
         return status_md
     if note.startswith(CONTINUES_MARK) and MANUAL_HINT in status_md:
-        return status_md.replace(MANUAL_HINT, "It continues automatically.").rstrip() + "\n\n" + note
+        return status_md.replace(MANUAL_HINT, "It should continue automatically (see below).").rstrip() + "\n\n" + note
     return status_md.rstrip() + "\n\n" + note
 
 

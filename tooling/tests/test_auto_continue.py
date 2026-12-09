@@ -162,7 +162,10 @@ class StatusNoteTest(unittest.TestCase):
         note = self.note()
         updated = auto_continue.apply_note(self.STATUS, note)
         self.assertNotIn("comment `@copilot continue`", updated.split("\n\n🔁")[0])
-        self.assertIn("It continues automatically.", updated)
+        self.assertIn("It should continue automatically (see below).", updated)
+        # The manual fallback stays visible: the renderer can't verify the relay token's owner.
+        self.assertIn("If no session starts within about 20 minutes, comment `@copilot continue`.", note)
+        self.assertNotIn("No comment needed", note)
         self.assertTrue(updated.endswith(note))
         self.assertEqual(auto_continue.apply_note(self.STATUS, ""), self.STATUS)
         stopped = self.note(earlier=[relay(7, 1, 3, at="2026-12-10T11:30:00Z")])

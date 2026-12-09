@@ -583,8 +583,8 @@ session without a person:
   over a continuation. When continuation stops, it posts one 🔔 to the
   requester and the maintainers; comment `@copilot continue` to go on.
 - **What you see.** The status block shows 🔁 **Continues automatically**
-  (how many of the 8 automatic sessions are used) instead of the manual
-  hint, and the pull request timeline shows each relay comment. After a
+  (how many of the 8 automatic sessions are used), with the manual
+  `@copilot continue` fallback if no session starts within about 20 minutes, and the pull request timeline shows each relay comment. After a
   stop, it shows ⏹️ **Automatic continuation stopped** with the reason and
   the manual hint. `SDD gates` renders this from the sweep's own decision
   and trust rule (only relays by people with write access who aren't in
