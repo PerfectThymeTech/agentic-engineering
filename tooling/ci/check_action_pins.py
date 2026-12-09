@@ -22,7 +22,7 @@ from pathlib import Path
 USES_RE = re.compile(r"""^\s*(?:-\s+)?(["']?)uses\1:\s*["']?([^"'\s#]+)["']?\s*(#.*)?$""")
 # Any other `uses` key, for example in a flow mapping (`- {uses: ...}`). Those forms aren't parsed,
 # so they fail closed instead of passing unchecked.
-USES_KEY_RE = re.compile(r"""(?:^|[\s{,])["']?uses["']?\s*:""")
+USES_KEY_RE = re.compile(r"""(?:^|[\s{\[,])["']?uses["']?\s*:""")
 SHA_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?@[0-9a-f]{40}$")
 DOCKER_RE = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
 VERSION_COMMENT_RE = re.compile(r"^#\s*v?\d+(?:\.\d+)*\S*")
@@ -33,17 +33,37 @@ BLOCK_SCALAR_RE = re.compile(r"""(?:^\s*-\s+|:\s*)[|>][-+0-9]*\s*$""")
 
 
 def _code(line: str) -> str:
-    """The line without its YAML comment: a `#` at the start or after whitespace, outside quotes."""
-    quote = ""
-    for i, ch in enumerate(line):
-        if quote:
-            if ch == quote:
-                quote = ""
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "#" and (i == 0 or line[i - 1].isspace()):
-            return line[:i]
-    return line
+    """The line as the fallback key search sees it: the YAML comment removed (a `#` at the start or after
+    whitespace, outside quotes), and quoted scalars blanked unless they are keys (followed by `:`), so text
+    such as `"Check uses: pinning"` isn't a key while `"uses": ...` stays one. Double-quoted scalars honor
+    backslash escapes, single-quoted ones `''`."""
+    out, i, n = [], 0, len(line)
+    while i < n:
+        ch = line[i]
+        if ch == "#" and (i == 0 or line[i - 1].isspace()):
+            break
+        if ch in "'\"":
+            j, text = i + 1, []
+            while j < n:
+                if ch == '"' and line[j] == "\\" and j + 1 < n:
+                    text.append(line[j:j + 2])
+                    j += 2
+                    continue
+                if line[j] == ch:
+                    if ch == "'" and j + 1 < n and line[j + 1] == "'":
+                        text.append("''")
+                        j += 2
+                        continue
+                    break
+                text.append(line[j])
+                j += 1
+            rest = line[j + 1:].lstrip()
+            out.append(ch + ("".join(text) if rest.startswith(":") else "") + ch)
+            i = j + 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def _key_column(line: str) -> int:

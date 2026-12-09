@@ -459,6 +459,14 @@ class ActionPinsTest(unittest.TestCase):
         self.assertEqual(self.refs("- run: |\n    echo\n  uses: actions/checkout@main\n"), ["actions/checkout@main"])
         self.assertEqual(self.refs("args:\n  - |\n    uses: text\n  - uses: actions/checkout@main\n"),
                          ["actions/checkout@main"])
+        # Copilot review on #90: flow sequences, escaped quotes, and quoted text.
+        self.assertEqual(self.refs("steps: [uses: actions/checkout@main]\n"), ["steps: [uses: actions/checkout@main]"])
+        escaped = '- {name: "a \\" # b", uses: actions/checkout@main}\n'
+        self.assertEqual(self.refs(escaped), [escaped.strip()])
+        doubled = "- {name: 'it''s # here', uses: actions/checkout@main}\n"
+        self.assertEqual(self.refs(doubled), [doubled.strip()])
+        self.assertEqual(self.refs('- {"name": "Check uses: pinning", "run": "echo ok"}\n'), [])
+        self.assertEqual(self.refs('- {"uses": actions/checkout@main}\n'), ['- {"uses": actions/checkout@main}'])
         # A `#` inside quotes isn't a comment.
         self.assertEqual(self.refs("- {name: 'a # b', uses: actions/checkout@main}\n"),
                          ["- {name: 'a # b', uses: actions/checkout@main}"])
