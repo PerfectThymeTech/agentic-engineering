@@ -84,7 +84,13 @@ and how to upgrade a repository created from the template.
 - `tooling/ci/check_action_pins.py` also checks quoted `uses` keys
   (`- "uses": ...`) and fails on `uses` keys it can't parse, such as flow
   mappings (`- {uses: ...}`), instead of letting them pass unchecked
-  (#79, ported from PerfectThymeTech/allegro@187965b).
+  (#79, ported from PerfectThymeTech/allegro@187965b). `uses:` text in YAML
+  comments and in block scalars such as `run: |` scripts isn't a key and
+  doesn't fail the check.
+- *Assessment outcome* stops with a clear message for an assessment pull
+  request from a fork, whose run has a read-only token, and points to the
+  `workflow_dispatch` re-run that applies the verdict (#78). It still uses
+  `pull_request`, not `pull_request_target`.
 
 - `SDD gates` runs its scripts (`tooling/ci`) from the default branch, so a
   harness fix reaches every open pull request at once instead of after its

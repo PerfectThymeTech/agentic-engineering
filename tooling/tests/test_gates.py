@@ -329,6 +329,23 @@ class AssessLedgerTest(unittest.TestCase):
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
 
 
+class AssessOutcomeWorkflowTest(unittest.TestCase):
+    """.github/workflows/assess-outcome.yml (#78)."""
+
+    WORKFLOW = (ROOT / ".github/workflows/assess-outcome.yml").read_text(encoding="utf-8")
+
+    def test_a_forks_pull_request_stops_with_the_re_run_instead_of_writing(self):
+        on = self.WORKFLOW.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertIn("  pull_request:\n", on)
+        self.assertNotIn("pull_request_target", on)
+        steps = self.WORKFLOW.split("    steps:\n", 1)[1]
+        first = steps.split("\n      - name: ", 2)[0]
+        self.assertIn("- name: Stop for a pull request from a fork", first)
+        self.assertIn("github.event.pull_request.head.repo.full_name != github.repository", first)
+        self.assertIn("gh workflow run assess-outcome.yml -f pr=${PR}", first)
+        self.assertIn("exit 1", first)
+
+
 class AssessOutcomeTest(unittest.TestCase):
     DECISION = """# Decision: Offline sync
 
@@ -428,6 +445,23 @@ class ActionPinsTest(unittest.TestCase):
         self.assertEqual(self.refs(f"- {{uses: actions/checkout@{self.SHA}}} # v7.0.1\n"),
                          [f"- {{uses: actions/checkout@{self.SHA}}} # v7.0.1"])
         self.assertEqual(self.refs("  # uses: actions/checkout@main\n"), [])
+
+    def test_uses_text_in_scripts_and_comments_isnt_a_key(self):
+        # Copilot review on #90: the fail-closed fallback must not flag `uses:` that isn't a mapping key.
+        script = "- run: |\n    echo 'uses: is a workflow key'\n    uses: not a key either\n"
+        self.assertEqual(self.refs(script), [])
+        self.assertEqual(self.refs("- run: echo ok # uses: example\n"), [])
+        self.assertEqual(self.refs("- run: >-\n    see {uses: x}\n"), [])
+        # After the script ends, keys are checked again, also right after a blank line.
+        after = "- run: |\n    echo hi\n\n- uses: actions/checkout@main\n- {uses: actions/checkout@main}\n"
+        self.assertEqual(self.refs(after), ["actions/checkout@main", "- {uses: actions/checkout@main}"])
+        # A sibling key of the script's step ends the script; a bare `- |` item's text is indented past its dash.
+        self.assertEqual(self.refs("- run: |\n    echo\n  uses: actions/checkout@main\n"), ["actions/checkout@main"])
+        self.assertEqual(self.refs("args:\n  - |\n    uses: text\n  - uses: actions/checkout@main\n"),
+                         ["actions/checkout@main"])
+        # A `#` inside quotes isn't a comment.
+        self.assertEqual(self.refs("- {name: 'a # b', uses: actions/checkout@main}\n"),
+                         ["- {name: 'a # b', uses: actions/checkout@main}"])
 
 
 class AuthorGateTest(unittest.TestCase):

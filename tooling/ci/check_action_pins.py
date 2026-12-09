@@ -28,13 +28,54 @@ DOCKER_RE = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
 VERSION_COMMENT_RE = re.compile(r"^#\s*v?\d+(?:\.\d+)*\S*")
 
 
+# A line that starts a block scalar (`run: |`, `- >-`): the more indented lines after it are text.
+BLOCK_SCALAR_RE = re.compile(r"""(?:^\s*-\s+|:\s*)[|>][-+0-9]*\s*$""")
+
+
+def _code(line: str) -> str:
+    """The line without its YAML comment: a `#` at the start or after whitespace, outside quotes."""
+    quote = ""
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+            return line[:i]
+    return line
+
+
+def _key_column(line: str) -> int:
+    """The column a block scalar's text must be indented beyond: the key's (after `- `), or the dash's
+    for a bare `- |` item."""
+    indent = len(line) - len(line.lstrip())
+    rest = line.lstrip()
+    if rest.startswith("-") and rest[1:2] in (" ", ""):
+        inner = rest[1:].lstrip()
+        if inner[:1] in ("|", ">"):
+            return indent
+        return indent + len(rest) - len(inner)
+    return indent
+
+
 def problems_in(text: str) -> list[tuple[int, str, str]]:
     found = []
+    scalar_indent = None
     for lineno, line in enumerate(text.splitlines(), start=1):
+        indent = len(line) - len(line.lstrip())
+        if scalar_indent is not None:
+            # Inside a block scalar (for example a `run: |` script), `uses:` is text, not a key.
+            if not line.strip() or indent > scalar_indent:
+                continue
+            scalar_indent = None
         match = USES_RE.match(line)
         if not match:
-            if not line.lstrip().startswith("#") and USES_KEY_RE.search(line):
+            code = _code(line)
+            if USES_KEY_RE.search(code):
                 found.append((lineno, line.strip(), "write `uses:` as a block mapping key on its own line"))
+            if BLOCK_SCALAR_RE.search(code):
+                scalar_indent = _key_column(line)
             continue
         ref, comment = match.group(2), (match.group(3) or "").strip()
         if ref.startswith("./"):
