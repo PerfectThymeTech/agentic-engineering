@@ -40,6 +40,9 @@ NO_START = timedelta(minutes=20)
 AGENT_PATH = "dynamic/copilot-swe-agent/copilot"
 ENABLED_VALUES = frozenset({"on", "true", "1", "yes"})
 WRITE_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+NEEDS_INPUT_LABEL = "sdd:needs-input"
+TRIAGE_LOCK_LABEL = "sdd:review-triage"
+TRIAGE_BUSY_LABELS = (TRIAGE_LOCK_LABEL, "sdd:re-triage")
 
 FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
 LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*?)\s*$")
@@ -243,6 +246,11 @@ def branch_runs(repo: str, branch: str) -> list[dict]:
     return [run for page in pages for run in page.get("workflow_runs", [])]
 
 
+def triage_busy_reason(pr: dict) -> str:
+    labels = {label.get("name") for label in pr.get("labels") or []}
+    return next((f"`{label}` is set" for label in TRIAGE_BUSY_LABELS if label in labels), "")
+
+
 def pr_skip_reason(repo: str, pr: dict) -> str:
     """Why the pull request itself is ineligible for a relay, or '' when eligible."""
     head = pr.get("head") or {}
@@ -250,9 +258,9 @@ def pr_skip_reason(repo: str, pr: dict) -> str:
         return "not an open Copilot pull request"
     if (head.get("repo") or {}).get("full_name") != repo:
         return "the branch isn't in this repository"
-    if any(label.get("name") == "sdd:needs-input" for label in pr.get("labels") or []):
+    if any(label.get("name") == NEEDS_INPUT_LABEL for label in pr.get("labels") or []):
         return "`sdd:needs-input` is set; waiting for a human decision"
-    return ""
+    return triage_busy_reason(pr)
 
 
 def check_pr(repo: str, pr: dict, has_write: Callable[[str], bool], relay_token: str, dry_run: bool,

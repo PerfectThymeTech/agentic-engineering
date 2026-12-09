@@ -97,8 +97,7 @@ GH_AW_FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
 TRIAGE_FOOTER = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
 TRIAGE_AUTHORS = frozenset({"github-actions", "github-actions[bot]"})
 MARKER = "<!-- sdd-triage-sweep -->"
-LOCK_LABEL = "sdd:review-triage"
-BUSY_LABELS = (LOCK_LABEL, "sdd:re-triage")
+LOCK_LABEL = auto_continue.TRIAGE_LOCK_LABEL
 WRITE_ROLES = frozenset({"admin", "maintain", "write"})
 TRIAGE_WORKFLOW = "sdd-review-triage.lock.yml"
 # The triage's run-name ends with "PR #<number>".
@@ -154,11 +153,7 @@ def precheck(pr: dict) -> str:
     base = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
     if not head or head != base:
         return "the branch isn't in this repository"
-    labels = {label.get("name") for label in pr.get("labels") or []}
-    busy = [name for name in BUSY_LABELS if name in labels]
-    if busy:
-        return f"`{busy[0]}` is set"
-    return ""
+    return auto_continue.triage_busy_reason(pr)
 
 
 def latest_copilot_review(timeline: list[dict]) -> str:
@@ -474,7 +469,7 @@ def fetch_timeline(repo: str, number: int, *, timeout: float | None = None) -> l
 
 # Triage's escalation reply starts with this (review-triager.agent.md, step 6).
 ESCALATION = re.compile(r"\s*🙋\s*\*\*Escalated")
-NEEDS_INPUT = "sdd:needs-input"
+NEEDS_INPUT = auto_continue.NEEDS_INPUT_LABEL
 
 
 def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
@@ -714,15 +709,6 @@ def main() -> int:
     rows = []
     for pr in prs:
         number = int(pr["number"])
-        if continue_on and ((pr.get("head") or {}).get("ref") or "").startswith("copilot/"):
-            # Paused SDD work on Copilot's pull requests, drafts included (auto_continue.py).
-            try:
-                done, why = auto_continue.check_pr(repo, pr, has_write, relay_token, dry_run)
-            except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError, ValueError) as err:
-                done, why = "skip", f"couldn't check: {(getattr(err, 'stderr', None) or '').strip() or err}"
-                print(f"::warning::PR #{number}: automatic continuation {why}")
-            print(f"PR #{number}: continue: {done}: {why}.")
-            rows.append(f"| #{number} | continue: {done} | {why} |")
         threads: list[list[dict]] = []
 
         def load_threads(n: int = number) -> list[dict]:
@@ -731,11 +717,13 @@ def main() -> int:
             return threads[0]
 
         action, reason, actor = "skip", precheck(pr), ""
+        waiting_for_input = False
         if not reason:
             timeline = fetch_timeline(repo, number)
             locks = lock_times(timeline)
             try:
-                if gates_stale(pr, load_threads(), has_write, locks):
+                waiting_for_input = gates_stale(pr, load_threads(), has_write, locks)
+                if waiting_for_input:
                     # SDD gates counts the threads, sets sdd:needs-input, and mentions the people it waits on.
                     refresh_gates(repo, pr, dry_run)
             except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
@@ -786,6 +774,26 @@ def main() -> int:
             body = ask_comment(untriaged_copilot_threads(load_threads()))
             run_gh(["pr", "comment", str(number), "--repo", repo, "--body", body], dry_run)
         rows.append(f"| #{number} | {action} | {reason} |")
+        if continue_on and ((pr.get("head") or {}).get("ref") or "").startswith("copilot/"):
+            # Give triage priority; a queued run may not have taken the label lock yet.
+            done = "skip"
+            try:
+                if action == "dispatch":
+                    why = "review triage was dispatched in this sweep"
+                elif waiting_for_input:
+                    why = "an escalated review thread waits for a human decision"
+                elif not (why := auto_continue.pr_skip_reason(repo, pr)):
+                    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    runs = _runs_for(fetch_recent_triage_runs(repo, now), number)
+                    if any(run.get("status") != "completed" for run in runs):
+                        why = "a review triage run is queued or active"
+                    else:
+                        done, why = auto_continue.check_pr(repo, pr, has_write, relay_token, dry_run)
+            except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError, ValueError) as err:
+                done, why = "skip", f"couldn't check: {(getattr(err, 'stderr', None) or '').strip() or err}"
+                print(f"::warning::PR #{number}: automatic continuation {why}")
+            print(f"PR #{number}: continue: {done}: {why}.")
+            rows.append(f"| #{number} | continue: {done} | {why} |")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         table = "| PR | Result | Why |\n| --- | --- | --- |\n" + "\n".join(rows) if rows else "No open pull requests."

@@ -213,6 +213,13 @@ class CheckPrTest(unittest.TestCase):
                 self.assertIn("sdd:needs-input", reason)
                 self.assertEqual(posted, [])
 
+    def test_does_not_post_when_triage_locks_the_pr_during_the_check(self):
+        locked = dict(self.PR, labels=[{"name": "sdd:review-triage"}])
+        (action, reason), posted, _ = self.check(live_pr=locked)
+        self.assertEqual(action, "skip")
+        self.assertIn("sdd:review-triage", reason)
+        self.assertEqual(posted, [])
+
     def test_skips_without_token_ledger_or_copilot_branch(self):
         self.assertEqual(self.check(token="")[0][0], "skip")
         self.assertEqual(self.check(files=("README.md",))[0], ("skip", "no single feature ledger in the pull request"))
@@ -274,22 +281,53 @@ class StatusEligibilityTest(unittest.TestCase):
 
 
 class SweepWiringTest(unittest.TestCase):
-    def test_the_sweep_runs_continuation_only_when_turned_on(self):
+    def sweep(self, value="on", draft=False, labels=(), triage_action="skip", runs=(), stale=False):
         import triage_sweep
-        pr = {"number": 14, "state": "open", "draft": True, "labels": [],
+        pr = {"number": 14, "state": "open", "draft": draft, "labels": [{"name": name} for name in labels],
               "head": {"ref": "copilot/x", "sha": "abc", "repo": {"full_name": "o/r"}}, "base": {"repo": {"full_name": "o/r"}}}
+        env = {"GITHUB_REPOSITORY": "o/r", "PR": "14", "SDD_AUTO_CONTINUE": value, "RELAY_TOKEN": "pat", "DRY_RUN": "true"}
+        with patch.dict(os.environ, env, clear=True), patch.object(triage_sweep.sys, "argv", ["x"]), \
+                patch.object(triage_sweep, "select_prs", return_value=[pr]), \
+                patch.object(triage_sweep, "permission_checker", return_value=lambda login: True), \
+                patch.object(triage_sweep, "fetch_timeline", return_value=[]), \
+                patch.object(triage_sweep, "fetch_threads", return_value=[]), \
+                patch.object(triage_sweep, "gates_stale", return_value=stale), \
+                patch.object(triage_sweep, "refresh_gates"), \
+                patch.object(triage_sweep, "plan", return_value=(triage_action, "why", "owner")), \
+                patch.object(triage_sweep, "gh_text", return_value="main\n"), \
+                patch.object(triage_sweep, "run_gh") as dispatch, \
+                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=runs), \
+                patch.object(triage_sweep.auto_continue, "check_pr", return_value=("relay", "why")) as check, \
+                redirect_stdout(StringIO()) as out:
+            self.assertEqual(triage_sweep.main(), 0)
+        return check, dispatch, out.getvalue()
+
+    def test_the_sweep_runs_continuation_only_when_turned_on_even_for_drafts(self):
         for value, called in (("on", True), ("", False), ("off", False)):
-            env = {"GITHUB_REPOSITORY": "o/r", "PR": "14", "SDD_AUTO_CONTINUE": value, "RELAY_TOKEN": "pat"}
-            with self.subTest(value=value), patch.dict(os.environ, env, clear=True), \
-                    patch.object(triage_sweep.sys, "argv", ["x"]), \
-                    patch.object(triage_sweep, "select_prs", return_value=[pr]), \
-                    patch.object(triage_sweep, "permission_checker", return_value=lambda login: True), \
-                    patch.object(triage_sweep.auto_continue, "check_pr", return_value=("relay", "why")) as check, \
-                    redirect_stdout(StringIO()):
-                self.assertEqual(triage_sweep.main(), 0)
+            with self.subTest(value=value):
+                check, _, _ = self.sweep(value=value, draft=True)
                 self.assertEqual(check.called, called)
                 if called:
                     self.assertEqual(check.call_args.args[3], "pat")
+
+    def test_defers_continuation_while_triage_is_locked_queued_or_dispatched(self):
+        queued = {"display_title": "SDD review triage: PR #14", "status": "queued"}
+        cases = (({"labels": ["sdd:review-triage"]}, "sdd:review-triage"),
+                 ({"labels": ["sdd:re-triage"]}, "sdd:re-triage"),
+                 ({"runs": [queued]}, "a review triage run is queued or active"),
+                 ({"triage_action": "dispatch"}, "review triage was dispatched in this sweep"),
+                 ({"stale": True}, "an escalated review thread waits for a human decision"))
+        for kwargs, reason in cases:
+            with self.subTest(kwargs=kwargs):
+                check, dispatch, out = self.sweep(**kwargs)
+                check.assert_not_called()
+                self.assertIn(reason, out)
+                self.assertEqual(dispatch.called, kwargs.get("triage_action") == "dispatch")
+
+        completed = dict(queued, status="completed")
+        other_pr = dict(queued, display_title="SDD review triage: PR #15")
+        check, _, _ = self.sweep(runs=[completed, other_pr])
+        check.assert_called_once()
 
     def test_the_workflows_pass_the_variable_and_token(self):
         sweep = (ROOT / ".github/workflows/sdd-triage-sweep.yml").read_text(encoding="utf-8")
