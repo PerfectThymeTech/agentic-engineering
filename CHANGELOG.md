@@ -8,6 +8,8 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-09
+
 ### Added
 
 - *SDD conflicts* asks once per change to update a pull request that still
@@ -279,5 +281,6 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/PerfectThymeTech/agentic-engineering/releases/tag/v1.0.0

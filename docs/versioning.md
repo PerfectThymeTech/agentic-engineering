@@ -65,3 +65,63 @@ changelog and record template upgrades in it.
    usual reviews. Agentic workflow prompts take effect after the merge, so
    trigger one cheap live event afterwards (for example, an incomplete test
    issue with `sdd:ready`), then delete it.
+
+## Upgrade notes
+
+### 1.0.0 to 1.1.0
+
+Nothing breaks if you only bring in the changes: every new behavior works
+without action or stays off until you turn it on. Then:
+
+- **Re-run `tooling/repo/setup-repo.sh owner/repo`.** It now also requires
+  actions pinned to full-length commit SHAs (keeping your allowed-actions
+  policy). The [tag ruleset](setup.md#tag-ruleset-and-immutable-releases)
+  it creates lets only repository admins create, update, or delete any tag,
+  not just `v*` release tags. The script also turns on immutable releases,
+  sets Copilot code review to **Adaptive** effort, uses CodeQL's extended
+  queries, and sets the repository variable `SDD_INTAKE_ASSIGN` (below). Do
+  the new manual steps it prints: cap Copilot's review effort at **Balanced**,
+  and optionally limit code reviews to people with explicit access.
+- **Choose how the intakes start Copilot** with `SDD_INTAKE_ASSIGN`
+  ([setup](setup.md#intake-assignment)). `auto`, the default, keeps 1.0.0's
+  behavior: `sdd:ready` and `assess:ready` assign Copilot, which runs at the
+  model's default effort because GitHub ignores the effort an API assignment
+  asks for. `manual` keeps every intake check but asks a maintainer, with a
+  🔔, to assign Copilot from the issue's **Assign** → **Copilot** dialog with
+  the agent, Claude Opus 5.5, and High. Later `@copilot` comments keep the
+  task's model and effort (verified on #81), so one choice covers the whole
+  feature. This repository uses `manual`. To switch:
+  `SDD_INTAKE_ASSIGN=manual tooling/repo/setup-repo.sh owner/repo`.
+- **Models and cost.** `sdd-developer` and `idea-assessor` now run on Claude
+  Opus 5.5 (their agent profiles and the intakes). Opus at High uses more AI
+  credits than 1.0.0's Sonnet: #81's first session cost about 95 AIC, where
+  Sonnet sessions cost 18 to 58. To stay on Sonnet, change `model:` in the two
+  profiles and in `sdd-intake.md` and `assess-intake.md`, then run
+  `gh aw compile` ([models per agent](setup.md#models-per-agent)).
+- **Follow-up sessions drop the custom agent.** An `@copilot` comment starts a
+  session without `sdd-developer` or `idea-assessor`, so the agents' essential
+  rules are now also in `.github/copilot-instructions.md`. If you customized
+  that file, merge the new *Every agent session* section into your copy.
+- **Run *Spec Kit sync* after merging.** The `agentic-sdd` preset is 1.2.0:
+  clarify asks about the structure of visual output, a converge answer that
+  changes scope reopens the design gates, and changed tasks supersede open
+  analyze questions. The *Feature request (SDD)* form has an optional
+  *Expected visuals or UX* field.
+- **Update open pull requests' branches** after the upgrade merges. `SDD
+  gates` now runs its scripts from the default branch, but review triage, the
+  spec-conformance review, and the triage sweep's waiter run from each pull
+  request's merge commit. *SDD conflicts* asks once per change on pull
+  requests that still run an older copy.
+- **Review triage pushes with `GH_AW_AGENT_TOKEN`.** No new secret: the
+  token you already have for the intakes now also pushes triage's validated
+  fixes, so their checks start and count in the merge box like your own
+  pushes. Its permissions already cover this (Contents and Pull requests:
+  write; no Workflows, so workflow files stay escalated). gh-aw's
+  `Commit pushed:` link on the pull request appears as the token's owner.
+  Without the secret, triage pushes with `GITHUB_TOKEN` and a 🔔 asks a
+  maintainer to approve any runs GitHub holds.
+- **What people notice in review triage:** `triage: explain <question>` asks
+  for more detail before deciding; at the round limit triage still carries out
+  a decision; one reply starts one run; and an escalated thread that someone
+  resolves without a `triage:` decision (Copilot code review resolves its own
+  outdated threads) keeps failing `SDD gates` until a person decides it.
