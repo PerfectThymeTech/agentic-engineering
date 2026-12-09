@@ -185,6 +185,11 @@ Your answer is applied where the problem originates: the spec, plan, or
 tasks. Then analysis runs again, until a pass reports no findings. CRITICAL
 and HIGH findings must be fixed. You can accept a MEDIUM or LOW finding as a
 known risk with `accept Q3: <reason>`; the agent records it in `gates.md`.
+When an answer changes the plan or the tasks, the questions still open about
+the old version are marked superseded and analysis starts over on the new
+one, so you're never asked about a task list that no longer exists. Open
+analyze questions are superseded on task regeneration even if the ledger
+already shows `analyze: pending` from a previous regeneration.
 
 The loop ends with an explicit approval question. Answer
 `@copilot approve` (or `Q1: A`) to start implementation, or describe the
@@ -199,7 +204,10 @@ first where the constitution requires them, and commits after each phase.
 Then `/speckit-converge` compares the code with the spec, plan, and tasks. Any
 gap becomes a new task, the agent implements it, and converge runs again,
 until the result is `Converged`. After five passes without converging, the
-agent stops and asks you how to proceed.
+agent stops and asks you how to proceed. If your answer changes the scope,
+the agent records it in the spec and reopens clarify, plan, tasks, analyze,
+and approval, so the changed design is analyzed and approved again before
+anything else is built.
 
 When every gate passes, `/speckit-agentic-pr` refreshes the status block.
 (`SDD gates` also refreshes the block from the ledger when the checked-out

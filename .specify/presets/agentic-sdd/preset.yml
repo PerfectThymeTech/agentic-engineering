@@ -3,7 +3,7 @@ schema_version: "1.0"
 preset:
   id: "agentic-sdd"
   name: "Agentic SDD (human-gated loops)"
-  version: "1.1.0"
+  version: "1.2.0"
   description: "Issue-linked feature identity, repeat-until-clean clarify loop, interactive analyze loop with approval, converge loop, and a gate ledger that works live or asynchronously through pull request comments"
   author: "PerfectThymeTech/agentic-engineering"
   repository: "https://github.com/PerfectThymeTech/agentic-engineering"
@@ -57,7 +57,7 @@ provides:
       name: "speckit.converge"
       file: "commands/speckit.converge.wrap.md"
       strategy: "wrap"
-      description: "Repeat converge and implement until Converged, with a five-pass safety valve"
+      description: "Repeat converge and implement until Converged, with a five-pass safety valve; a scope change reopens the design gates"
 
     - type: "command"
       name: "speckit.git.feature"
