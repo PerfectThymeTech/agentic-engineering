@@ -38,13 +38,19 @@ BLOCK_SCALAR_RE = re.compile(r"""(?:^\s*-\s+|:\s+)[|>][-+0-9]*\s*$""")
 def _code(line: str) -> str:
     """The line as the fallback key search sees it: the YAML comment removed (a `#` at the start or after
     whitespace, outside quotes), and quoted scalars blanked unless they are `uses` keys. Double-quoted
-    keys may encode letters with numeric escapes. A quote inside plain text doesn't start a quoted scalar."""
+    keys may encode letters with numeric escapes. A quote inside plain text doesn't start a quoted scalar
+    and is blanked, so quoted text in a plain value never reads as a key."""
     out, i, n = [], 0, len(line)
     plain, flow_depth = False, 0
     while i < n:
         ch = line[i]
         if ch == "#" and (i == 0 or line[i - 1].isspace()):
             break
+        if plain and ch in "'\"":
+            # Text inside a plain scalar, for example JSON in `run: echo '{"uses":"x"}'`: never a quoted key.
+            out.append("_")
+            i += 1
+            continue
         if not plain and ch in "'\"":
             j, text = i + 1, []
             while j < n:

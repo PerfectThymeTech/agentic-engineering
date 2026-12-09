@@ -488,6 +488,9 @@ class ActionPinsTest(unittest.TestCase):
         plain = "- {name: Don't skip pins, uses: actions/checkout@main}\n"
         self.assertEqual(self.refs(plain), [plain.strip()])
         self.assertEqual(self.refs("- name: Don't use: old pins\n  run: echo ok\n"), [])
+        # Quoted text inside a plain value isn't a key either (Copilot review on #90).
+        self.assertEqual(self.refs("- run: echo '{\"uses\":\"example\"}'\n"), [])
+        self.assertEqual(self.refs("- run: curl -d {'uses':x} example\n"), [])
         # A key's colon is followed by whitespace (or a flow indicator); `a:|` isn't a block scalar header.
         self.assertEqual(self.refs("- run: echo uses:x\n"), [])
         self.assertEqual(self.refs("- name: a:|\n  uses: actions/checkout@main\n"), ["actions/checkout@main"])
