@@ -80,8 +80,12 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from functools import cache
 from typing import Callable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import auto_continue  # noqa: E402  (tooling/ci, next to this script)
 
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
 # GraphQL, and the app's bot login in REST reviews.
@@ -705,9 +709,20 @@ def main() -> int:
 
     ref = None
     start_waiter = os.environ.get("START_WAITER", "") == "true"
+    continue_on = auto_continue.enabled(os.environ.get("SDD_AUTO_CONTINUE"))
+    relay_token = os.environ.get("RELAY_TOKEN", "")
     rows = []
     for pr in prs:
         number = int(pr["number"])
+        if continue_on and ((pr.get("head") or {}).get("ref") or "").startswith("copilot/"):
+            # Paused SDD work on Copilot's pull requests, drafts included (auto_continue.py).
+            try:
+                done, why = auto_continue.check_pr(repo, pr, has_write, relay_token, dry_run)
+            except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError, ValueError) as err:
+                done, why = "skip", f"couldn't check: {(getattr(err, 'stderr', None) or '').strip() or err}"
+                print(f"::warning::PR #{number}: automatic continuation {why}")
+            print(f"PR #{number}: continue: {done}: {why}.")
+            rows.append(f"| #{number} | continue: {done} | {why} |")
         threads: list[list[dict]] = []
 
         def load_threads(n: int = number) -> list[dict]:

@@ -263,6 +263,8 @@ jobs:
           PR: ${{ steps.pr.outputs.number }}
           LEDGER_DIR: ${{ steps.eval.outputs.ledger_dir }}
           HARNESS: ${{ steps.harness.outputs.dir }}
+          # With automatic continuation on, the block says the next session starts by itself.
+          SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}
         run: python3 "${HARNESS}/status_block.py" --number "${PR}" --ledger-dir "${LEDGER_DIR}"
 
       - name: Notify the people this waits on

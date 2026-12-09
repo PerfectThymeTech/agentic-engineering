@@ -1,0 +1,271 @@
+import json
+import os
+import subprocess
+import sys
+import unittest
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tooling/ci"))
+
+import auto_continue  # noqa: E402
+import notify  # noqa: E402
+
+NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+AGENT = auto_continue.AGENT_PATH
+
+
+def ledger_text(implement="in-progress", converge="pending", awaiting="agent", approval="approved",
+                passes=0, history=("approved for implementation by @owner",)):
+    front = (f"---\nfeature: 042-x\nissue: 42\nawaiting: {awaiting}\napproval: {approval}\n"
+             f"implement: {implement}\nconverge: {converge}\nconverge_passes: {passes}\n---\n")
+    return front + "\n# Gate ledger\n\n## History\n\n" + "".join(f"- 2026-12-10 — {h}\n" for h in history)
+
+
+def tasks_text(done, total):
+    return "## Phase 1\n" + "".join(f"- [{'X' if n <= done else ' '}] T{n:03d} task\n" for n in range(1, total + 1))
+
+
+def ledger(done=3, total=20, questions="", **kw):
+    return auto_continue.parse_ledger(ledger_text(**kw), tasks_text(done, total), questions)
+
+
+def run(run_id, status="completed", conclusion="success", at="2026-12-10T11:00:00Z", path=AGENT):
+    return {"id": run_id, "path": path, "status": status, "conclusion": conclusion, "created_at": at}
+
+
+def relay(after, session, tasks, approval=1, passes=0, at="2026-12-10T11:30:00Z"):
+    return {"after": str(after), "session": str(session), "tasks": str(tasks), "approval": str(approval),
+            "passes": str(passes), "created_at": at}
+
+
+class LedgerTest(unittest.TestCase):
+    def test_parses_the_fields_the_relay_needs(self):
+        parsed = ledger(done=4, total=9, history=("approved for implementation by @a", "paused after T004: Phase 1 done",
+                                                  "approved for implementation by @a"), passes=2)
+        self.assertEqual((parsed["tasks_done"], parsed["tasks_total"], parsed["approval_round"], parsed["converge_passes"]),
+                         (4, 9, 2, 2))
+        self.assertEqual(parsed["history"][-1], "approved for implementation by @a")
+        self.assertFalse(parsed["questions_open"])
+        self.assertTrue(ledger(questions="---\ngate: implement\nstatus: open\n---\n## Q1: x\n")["questions_open"])
+
+    def test_waits_only_on_approved_agent_work_without_open_questions(self):
+        self.assertEqual(auto_continue.waiting_reason(ledger()), "")
+        self.assertEqual(auto_continue.waiting_reason(ledger(implement="done", converge="in-progress")), "")
+        for kw, reason in (({"awaiting": "human"}, "waits on `human`"),
+                           ({"approval": "pending"}, "isn't approved"),
+                           ({"implement": "done", "converge": "converged"}, "no implement or converge work"),
+                           ({"questions": "---\nstatus: open\n---\n"}, "open questions")):
+            with self.subTest(kw=kw):
+                self.assertIn(reason, auto_continue.waiting_reason(ledger(**kw)))
+        assess = auto_continue.parse_ledger("---\nkind: assess\nawaiting: agent\n---\n")
+        self.assertEqual(auto_continue.waiting_reason(assess), "not a feature ledger")
+
+
+class DecideTest(unittest.TestCase):
+    def decide(self, led=None, runs=(run(7),), earlier=(), now=NOW):
+        return auto_continue.decide(led or ledger(), list(runs), list(earlier), now)
+
+    def test_relays_once_per_ended_session(self):
+        decision = self.decide()
+        self.assertEqual((decision["action"], decision["after"], decision["session"]), ("relay", "7", 1))
+        # A session cancelled at the time limit counts like a clean pause.
+        self.assertEqual(self.decide(runs=[run(7, conclusion="cancelled")])["action"], "relay")
+        self.assertEqual(self.decide(runs=[run(7, conclusion="failure")])["action"], "relay")
+        # Already relayed after this run: wait for Copilot to start.
+        decision = self.decide(earlier=[relay(7, 1, 3, at="2026-12-10T11:50:00Z")])
+        self.assertEqual(decision["action"], "skip")
+        self.assertIn("waiting for Copilot to start", decision["reason"])
+
+    def test_never_relays_while_a_session_runs_or_before_any_session(self):
+        for status in ("queued", "in_progress"):
+            self.assertEqual(self.decide(runs=[run(7), run(8, status=status, at="2026-12-10T11:40:00Z")])["action"], "skip")
+        # Code review and other dynamic runs on the branch aren't Copilot's sessions.
+        decision = self.decide(runs=[run(9, path="dynamic/agents/copilot-pull-request-reviewer", status="in_progress")])
+        self.assertEqual((decision["action"], decision["reason"]), ("skip", "no Copilot session has run on this branch"))
+
+    def test_progress_must_rise_between_relays(self):
+        earlier = [relay(7, 1, tasks=3)]
+        self.assertEqual(self.decide(led=ledger(done=5), runs=[run(7), run(8, at="2026-12-10T11:40:00Z")],
+                                     earlier=earlier)["session"], 2)
+        stall = self.decide(led=ledger(done=3), runs=[run(7), run(8, at="2026-12-10T11:40:00Z")], earlier=earlier)
+        self.assertEqual((stall["action"], stall["key"]), ("stop", "stall-8"))
+        # In converge, a new pass counts as progress.
+        converging = ledger(done=3, implement="done", converge="in-progress", passes=2)
+        self.assertEqual(self.decide(led=converging, runs=[run(7), run(8, at="2026-12-10T11:40:00Z")],
+                                     earlier=earlier)["action"], "relay")
+
+    def test_stops_at_the_cap_per_approval(self):
+        runs = [run(n, at=f"2026-12-10T1{n % 10}:00:00Z") for n in range(1, 10)]
+        earlier = [relay(n, n, tasks=n) for n in range(1, 9)]
+        decision = self.decide(led=ledger(done=12), runs=runs, earlier=earlier)
+        self.assertEqual((decision["action"], decision["key"]), ("stop", "cap-1"))
+        # A new approval starts a new count.
+        reapproved = ledger(done=12, history=("approved for implementation by @a", "approved for implementation by @a"))
+        self.assertEqual(self.decide(led=reapproved, runs=runs, earlier=earlier)["session"], 1)
+
+    def test_stops_when_copilot_never_starts_the_relayed_session(self):
+        earlier = [relay(7, 1, 3, at="2026-12-10T11:30:00Z")]
+        self.assertEqual(self.decide(earlier=earlier, now=NOW - timedelta(minutes=10))["action"], "skip")
+        decision = self.decide(earlier=earlier, now=NOW)
+        self.assertEqual((decision["action"], decision["key"]), ("stop", "nostart-7"))
+
+    def test_relay_body_names_the_issue_and_carries_its_marker(self):
+        led = ledger(done=3, total=20)
+        body = auto_continue.relay_body(led, {"after": "7", "session": 2})
+        self.assertTrue(body.startswith("@copilot continue: run `/speckit-agentic-start 42`"))
+        self.assertIn("Automatic continuation 2 of up to 8", body)
+        self.assertIn("3/20 tasks done", body)
+        trusted = lambda c: True
+        parsed = auto_continue.relays([{"body": body, "created_at": "2026-12-10T11:30:00Z"}], trusted)
+        self.assertEqual(parsed, [relay(7, 2, 3, at="2026-12-10T11:30:00Z")])
+        # Only trusted authors' markers count.
+        self.assertEqual(auto_continue.relays([{"body": body, "created_at": "x"}], lambda c: False), [])
+
+
+class StatusNoteTest(unittest.TestCase):
+    def test_says_when_the_next_session_starts_by_itself(self):
+        note = auto_continue.status_note("on", ledger(), [relay(7, 1, 3)])
+        self.assertIn("automatic session 2 of up to 8", note)
+        self.assertEqual(auto_continue.status_note("off", ledger(), []), "")
+        self.assertEqual(auto_continue.status_note("on", ledger(awaiting="human"), []), "")
+        capped = auto_continue.status_note("on", ledger(), [relay(n, n, n) for n in range(1, 9)])
+        self.assertIn("reached its cap", capped)
+
+    def test_replaces_the_manual_pause_hint(self):
+        status = ("| Implement | 🔄 in-progress | 3/20 tasks; next T004 |\n\n⏸️ **Paused** after T003: Phase 1 done. "
+                  + auto_continue.MANUAL_HINT)
+        note = auto_continue.status_note("on", ledger(), [])
+        updated = auto_continue.apply_note(status, note)
+        self.assertNotIn("comment `@copilot continue`", updated.split("\n\n🔁")[0])
+        self.assertIn("It continues automatically.", updated)
+        self.assertTrue(updated.endswith(note))
+        self.assertEqual(auto_continue.apply_note(status, ""), status)
+
+
+class CheckPrTest(unittest.TestCase):
+    PR = {"number": 14, "state": "open", "head": {"ref": "copilot/x", "sha": "abc", "repo": {"full_name": "o/r"}}}
+
+    def check(self, pr=None, gates=ledger_text(), runs=(run(7),), comments=(), token="pat", files=("specs/042-x/gates.md",)):
+        posted, notified = [], []
+
+        def gh_text(args, token=None):
+            if args[:3] == ["api", "--method", "POST"]:
+                posted.append((args, token))
+                return "{}"
+            path = args[1] if args[0] == "api" else ""
+            if "/contents/specs/042-x/gates.md" in path:
+                return gates
+            if "/contents/specs/042-x/tasks.md" in path:
+                return tasks_text(3, 20)
+            if "/contents/" in path:
+                raise subprocess.CalledProcessError(1, args, stderr="gh: Not Found (HTTP 404)")
+            raise AssertionError(f"unexpected gh call: {args}")
+
+        def gh_pages(path):
+            if path.startswith("repos/o/r/pulls/14/files"):
+                return [[{"filename": f} for f in files]]
+            if path.startswith("repos/o/r/issues/14/comments"):
+                return [list(comments)]
+            if path.startswith("repos/o/r/actions/runs?branch=copilot%2Fx&event=dynamic"):
+                return [{"workflow_runs": list(runs)}]
+            raise AssertionError(f"unexpected list: {path}")
+
+        with patch.object(auto_continue, "gh_text", side_effect=gh_text), \
+                patch.object(auto_continue, "gh_pages", side_effect=gh_pages), \
+                patch.object(auto_continue.subprocess, "run", side_effect=lambda a, **k: notified.append(a)), \
+                redirect_stdout(StringIO()):
+            result = auto_continue.check_pr("o/r", pr or self.PR, lambda login: login == "owner", token, False, NOW)
+        return result, posted, notified
+
+    def test_posts_the_relay_with_the_maintainer_token(self):
+        (action, _), posted, _ = self.check()
+        self.assertEqual(action, "relay")
+        (args, token), = posted
+        self.assertEqual((args[3], token), ("repos/o/r/issues/14/comments", "pat"))
+        self.assertIn("@copilot continue", args[-1])
+
+    def test_skips_without_token_ledger_or_copilot_branch(self):
+        self.assertEqual(self.check(token="")[0][0], "skip")
+        self.assertEqual(self.check(files=("README.md",))[0], ("skip", "no single feature ledger in the pull request"))
+        self.assertEqual(self.check(files=("specs/042-x/gates.md", "specs/043-y/gates.md"))[0][0], "skip")
+        other = dict(self.PR, head=dict(self.PR["head"], ref="feature/x"))
+        self.assertEqual(self.check(pr=other)[0][0], "skip")
+        closed = dict(self.PR, state="closed")
+        self.assertEqual(self.check(pr=closed)[1], [])
+        fork = dict(self.PR, head=dict(self.PR["head"], repo={"full_name": "fork/r"}))
+        self.assertEqual(self.check(pr=fork)[0][0], "skip")
+
+    def test_counts_only_relays_from_people_with_write_access(self):
+        body = auto_continue.relay_body(ledger(), {"after": "7", "session": 1})
+        forged = {"body": body, "created_at": "2026-12-10T11:30:00Z", "user": {"login": "stranger", "type": "User"}}
+        self.assertEqual(self.check(comments=[forged])[0][0], "relay")
+        real = dict(forged, user={"login": "owner", "type": "User"}, created_at="2026-12-10T11:55:00Z")
+        self.assertEqual(self.check(comments=[real])[0][0], "skip")
+
+    def test_a_stop_rings_the_bell(self):
+        body = auto_continue.relay_body(ledger(), {"after": "7", "session": 1})
+        old = {"body": body, "created_at": "2026-12-10T11:00:00Z", "user": {"login": "owner", "type": "User"}}
+        (action, _), posted, notified = self.check(comments=[old])
+        self.assertEqual((action, posted), ("stop", []))
+        self.assertEqual(notified[0][2:6], ["continue-stopped", "--number", "14", "--key"])
+        self.assertEqual(notified[0][6], "nostart-7")
+
+
+class SweepWiringTest(unittest.TestCase):
+    def test_the_sweep_runs_continuation_only_when_turned_on(self):
+        import triage_sweep
+        pr = {"number": 14, "state": "open", "draft": True, "labels": [],
+              "head": {"ref": "copilot/x", "sha": "abc", "repo": {"full_name": "o/r"}}, "base": {"repo": {"full_name": "o/r"}}}
+        for value, called in (("on", True), ("", False), ("off", False)):
+            env = {"GITHUB_REPOSITORY": "o/r", "PR": "14", "SDD_AUTO_CONTINUE": value, "RELAY_TOKEN": "pat"}
+            with self.subTest(value=value), patch.dict(os.environ, env, clear=True), \
+                    patch.object(triage_sweep.sys, "argv", ["x"]), \
+                    patch.object(triage_sweep, "select_prs", return_value=[pr]), \
+                    patch.object(triage_sweep, "permission_checker", return_value=lambda login: True), \
+                    patch.object(triage_sweep.auto_continue, "check_pr", return_value=("relay", "why")) as check, \
+                    redirect_stdout(StringIO()):
+                self.assertEqual(triage_sweep.main(), 0)
+                self.assertEqual(check.called, called)
+                if called:
+                    self.assertEqual(check.call_args.args[3], "pat")
+
+    def test_the_workflows_pass_the_variable_and_token(self):
+        sweep = (ROOT / ".github/workflows/sdd-triage-sweep.yml").read_text(encoding="utf-8")
+        self.assertIn("SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}", sweep)
+        self.assertIn("RELAY_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}", sweep)
+        gates = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+        self.assertIn("SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}", gates)
+
+
+class StoppedNoticeTest(unittest.TestCase):
+    def test_mentions_people_once_per_stop(self):
+        pr = {"state": "open", "user": {"login": "alice"}, "body": "Closes #3"}
+        posted = []
+
+        def gh(*args, **kwargs):
+            if args[:3] == ("api", "--method", "POST"):
+                posted.append(kwargs.get("input_text", ""))
+                return "{}"
+            return json.dumps(pr if args[1] == "repos/o/r/pulls/14" else {"user": {"login": "carol"}})
+
+        def run(comments):
+            with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "bob"}), \
+                    patch.object(notify, "gh", side_effect=gh), \
+                    patch.object(notify, "gh_list", return_value=list(comments)), redirect_stdout(StringIO()):
+                notify.main(["continue-stopped", "--number", "14", "--key", "cap-1", "--reason", "it reached its cap"])
+
+        run([])
+        self.assertEqual(len(posted), 1)
+        self.assertTrue(posted[0].startswith("🔔 @carol @bob: automatic continuation stopped: it reached its cap."))
+        self.assertIn("<!-- sdd-notify:continue-stopped key=cap-1 -->", posted[0])
+        run([{"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-10T12:00:00Z", "body": posted[0]}])
+        self.assertEqual(len(posted), 1, "once per stop")
+
+
+if __name__ == "__main__":
+    unittest.main()

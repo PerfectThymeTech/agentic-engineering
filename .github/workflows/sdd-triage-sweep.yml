@@ -30,6 +30,11 @@
 # startup_failure. The schedule is only the fallback: GitHub runs it on a
 # best-effort basis.
 #
+# With SDD_AUTO_CONTINUE=on, each job also continues paused SDD work on
+# Copilot's pull requests (tooling/ci/auto_continue.py): when Copilot's session
+# ended with implement or converge work left, it posts one `@copilot continue`
+# with GH_AW_AGENT_TOKEN, up to 8 per approval, and a 🔔 when it stops.
+#
 # Every trigger is resolved to pull request numbers, then one job per number
 # runs under a shared per-pull-request concurrency key and re-reads the pull
 # request and dispatch state. A job that dispatched triage holds its slot
@@ -201,7 +206,11 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: tooling/ci
+          # CODEOWNERS names the maintainers when automatic continuation stops.
+          sparse-checkout: |
+            tooling/ci
+            .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
 
       - name: Dispatch review triage where Copilot threads or triage replies wait
         env:
@@ -209,6 +218,13 @@ jobs:
           PR: ${{ matrix.pr }}
           # Like the triage's pre-check: a blocked person's `triage:` reply never counts.
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          # Automatic continuation (tooling/ci/auto_continue.py): when a Copilot
+          # session pauses with SDD work left, post `@copilot continue` as the
+          # maintainer whose token this is, so Copilot starts the next session.
+          # Only the relay comment uses the token.
+          SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}
+          RELAY_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
           # Activity and schedule runs start a waiting run for a Copilot review
           # request that started none. Waiting and other dispatched runs never
           # do, so a review that never lands can't start them in a loop.

@@ -21,6 +21,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import auto_continue  # noqa: E402  (tooling/ci, next to this script)
+
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 START, END = "<!-- sdd-status:start -->", "<!-- sdd-status:end -->"
 BLOCK_RE = re.compile(re.escape(START) + r".*?" + re.escape(END), re.S)
@@ -80,6 +83,20 @@ def render(status_md: str, ledger_dir: Path, blob_base: str) -> str:
     return "\n".join([*lines, END])
 
 
+def continuation_note(repo: str, number: str, ledger_dir: Path) -> str:
+    """The status line about automatic continuation (SDD_AUTO_CONTINUE), or ''."""
+    if not auto_continue.enabled(os.environ.get("SDD_AUTO_CONTINUE")):
+        return ""
+    read = lambda name: (ledger_dir / name).read_text(encoding="utf-8") if (ledger_dir / name).exists() else ""
+    ledger = auto_continue.parse_ledger(read("gates.md"), read("tasks.md"), read("questions.md"))
+    if auto_continue.waiting_reason(ledger):
+        return ""
+    comments = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/issues/{number}/comments?per_page=100") or "[]")
+    trusted = lambda c: c.get("author_association") in auto_continue.WRITE_ASSOCIATIONS
+    earlier = auto_continue.relays([c for page in comments for c in page], trusted)
+    return auto_continue.status_note(os.environ.get("SDD_AUTO_CONTINUE"), ledger, earlier)
+
+
 def replace_block(body: str, block: str) -> str | None:
     """The description with `block` in place of the current one, or None when it
     has no markers or already shows `block`."""
@@ -105,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
                                        text=True, encoding="utf-8").strip()
     status_md = subprocess.run([sys.executable, str(GATES), "status", "--feature-dir", str(ledger_dir)],
                                check=True, capture_output=True, text=True, encoding="utf-8").stdout
+    status_md = auto_continue.apply_note(status_md, continuation_note(repo, args.number, ledger_dir))
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
     block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}")
     # Read the live head and description just before the update, so an older

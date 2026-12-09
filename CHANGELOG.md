@@ -10,6 +10,16 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- Automatic continuation (`SDD_AUTO_CONTINUE=on`, off by default): when a
+  Copilot session ends with implement or converge work left, the triage
+  sweep posts one `@copilot continue` with `GH_AW_AGENT_TOKEN`, so the next
+  session starts by itself (`tooling/ci/auto_continue.py`). Up to 8 sessions
+  per approval; the ticked tasks or converge passes must rise between
+  relays; it never relays while a human gate or questions are open; it stops
+  with one 🔔 at the cap, on a stall, or when Copilot doesn't start. The
+  status block shows 🔁 **Continues automatically**. `setup-repo.sh` sets the
+  variable (`SDD_AUTO_CONTINUE=on` to turn it on).
+
 - `gates.py progress` (tasks done and total, the next open task, and this
   session's scope) and `gates.py budget` (minutes left in a cloud agent
   session on GitHub Actions; it exits non-zero under a 12-minute reserve).
