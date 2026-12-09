@@ -801,16 +801,27 @@ class TriageSweepTest(unittest.TestCase):
                 thread = self.resolved_escalation(*replies)
                 self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if reopen else [])
 
-    def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None, gates_running=False):
-        """Runs triage_sweep.main(). `fail` names a gh call argument ("workflow") whose call fails."""
+    def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None,
+                   gates_pages=None, live_head="abc123", failed_read=None):
         calls = []
+        runs_api = "repos/octo/repo/actions/workflows/sdd-gates.yml/runs?head_sha=abc123&per_page=100"
+        pr_api = "repos/octo/repo/pulls/14"
+        if gates_pages is None:
+            gates_pages = [{"workflow_runs": []}]
         responses = {
-            ("api", "repos/octo/repo/pulls/14"): json.dumps(self.pr(
+            ("api", pr_api): json.dumps(self.pr(
                 body="Closes #3", labels=[{"name": name} for name in labels],
                 head={"repo": {"full_name": "octo/repo"}, "sha": "abc123", "ref": "feature/x"})),
+            ("api", pr_api, "--jq", ".head.sha"): live_head + "\n",
+            ("api", "--paginate", "--slurp", runs_api): json.dumps(gates_pages),
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
             ("api", "repos/octo/repo/collaborators/maintainer/permission"): '{"permission":"admin"}',
         }
+
+        def gh_text(args, **kwargs):
+            if failed_read and args[-1] == {"head": ".head.sha", "runs": runs_api}[failed_read]:
+                raise subprocess.CalledProcessError(1, args, stderr=f"HTTP 502: {failed_read} read failed")
+            return responses[tuple(args)]
 
         def run_gh(args, dry):
             if fail and fail in args:
@@ -820,13 +831,12 @@ class TriageSweepTest(unittest.TestCase):
         environ = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", **(env or {})}
         with patch.object(triage_sweep.os, "environ", environ), patch.object(triage_sweep.sys, "argv", ["x", *argv]), \
                 redirect_stdout(StringIO()) as out, \
-                patch.object(triage_sweep, "gh_text", side_effect=lambda args, **kw: responses[tuple(args)]), \
+                patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
                 patch.object(triage_sweep, "fetch_threads", return_value=threads), \
                 patch.object(triage_sweep, "fetch_timeline",
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
-                patch.object(triage_sweep, "gates_running", return_value=gates_running), \
                 patch.object(triage_sweep, "run_gh", side_effect=run_gh):
             self.assertEqual(triage_sweep.main(), 0)
         return calls, out.getvalue()
@@ -844,15 +854,70 @@ class TriageSweepTest(unittest.TestCase):
         # A blocked person's decision doesn't count.
         calls, _ = self.run_reopen([], [decided], {"BLOCKED_USERS": "maintainer"})
         self.assertEqual([c[:2] for c in calls], [["workflow", "run"]])
-        # A running SDD gates run sets the label; a dispatch could cancel it (shared group).
-        calls, out = self.run_reopen([], [self.resolved_escalation()], gates_running=True)
-        self.assertEqual(calls, [])
-        self.assertIn("an SDD gates run is already going", out)
         # A failed dispatch is retried on the next sweep and doesn't stop the rest of the sweep.
         calls, out = self.run_reopen([], [self.resolved_escalation()], fail="workflow")
         self.assertEqual(calls, [])
         self.assertIn("::warning::PR #14: couldn't rerun SDD gates", out)
         self.assertIn("PR #14: skip:", out)
+
+    def test_sweep_defers_gates_refresh_if_any_page_has_an_active_run(self):
+        failed = {"event": "pull_request", "status": "completed", "conclusion": "failure", "id": 1}
+        for event, status in (("pull_request", "in_progress"), ("pull_request_review", "queued"),
+                              ("workflow_dispatch", "queued")):
+            with self.subTest(event=event, status=status):
+                active = {"event": event, "status": status, "id": 2}
+                calls, out = self.run_reopen([], [self.resolved_escalation()], gates_pages=[
+                    {"workflow_runs": [failed]}, {"workflow_runs": [active]},
+                ])
+                self.assertEqual(calls, [])
+                self.assertIn("an SDD gates run is already going", out)
+
+    def test_sweep_prefers_rerunning_the_oldest_failed_or_cancelled_pr_run(self):
+        def run(run_id, event, conclusion, timestamp):
+            return {"id": run_id, "event": event, "status": "completed", "conclusion": conclusion,
+                    "created_at": f"2026-12-05T22:{timestamp}:00Z"}
+
+        for conclusion, event in (("failure", "pull_request"), ("cancelled", "pull_request_review")):
+            with self.subTest(conclusion=conclusion, event=event):
+                pages = [{"workflow_runs": [run(4, "pull_request", "failure", "10"),
+                                           run(3, "workflow_dispatch", "cancelled", "01"),
+                                           run(2, event, conclusion, "05"),
+                                           run(1, "pull_request_review", "success", "00")]}]
+                threads = [self.resolved_escalation()]
+                self.assertEqual(self.run_reopen([], threads, gates_pages=pages)[0],
+                                 [["run", "rerun", "2", "--repo", "octo/repo"]])
+                # A failed rerun is deferred, not replaced with a dispatch.
+                calls, out = self.run_reopen([], threads, gates_pages=pages, fail="rerun")
+                self.assertEqual(calls, [])
+                self.assertIn("::warning::PR #14: couldn't rerun SDD gates", out)
+
+    def test_sweep_dispatches_when_only_ineligible_completed_runs_exist(self):
+        pages = [{"workflow_runs": [
+            {"event": "workflow_dispatch", "status": "completed", "conclusion": "failure", "id": 1},
+            {"event": "pull_request", "status": "completed", "conclusion": "success", "id": 2},
+            {"event": "pull_request", "status": "completed", "conclusion": "failure", "id": 3,
+             "pull_requests": [{"number": 15}]},
+        ]}]
+        calls, _ = self.run_reopen([], [self.resolved_escalation()], gates_pages=pages)
+        self.assertEqual(calls, [["workflow", "run", "sdd-gates.yml", "--repo", "octo/repo", "--ref", "feature/x",
+                                  "-f", "pr=14"]])
+
+    def test_sweep_requires_a_confirmed_live_head_and_a_successful_run_listing(self):
+        threads = [self.resolved_escalation()]
+        for pages in ([{"workflow_runs": []}], [{"workflow_runs": [
+            {"event": "pull_request", "status": "completed", "conclusion": "cancelled", "id": 1},
+        ]}]):
+            for head, failed_read in (("def456", None), ("", None), ("abc123", "head"), ("abc123", "runs")):
+                with self.subTest(pages=pages, head=head, failed_read=failed_read):
+                    calls, out = self.run_reopen([], threads, gates_pages=pages, live_head=head,
+                                                 failed_read=failed_read)
+                    self.assertEqual(calls, [])
+                    self.assertIn("PR #14: skip:", out)
+        for pages in ([], [{}]):
+            with self.subTest(pages=pages):
+                calls, out = self.run_reopen([], threads, gates_pages=pages)
+                self.assertEqual(calls, [])
+                self.assertIn("::warning::PR #14:", out)
 
     def test_a_decision_after_the_round_started_counts_even_before_the_escalation(self):
         # The round took its lock at 21:45 and escalated at 21:50; the 21:47 decision may not have been read.

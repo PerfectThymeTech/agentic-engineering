@@ -246,8 +246,11 @@ secret:
   thread that someone else resolved, so it's flagged instead of reopened.
 - While a thread waits on a person but `sdd:needs-input` isn't set (no event
   runs `SDD gates` when Copilot resolves a thread, or a dispatch was lost),
-  the sweep reruns `SDD gates`, which sets the label and mentions the people
-  it waits on. A failed dispatch is retried on the next sweep.
+  the sweep refreshes `SDD gates`, which sets the label and mentions the
+  people it waits on. The sweep defers if a gates run is active or it can't
+  confirm the PR head is unchanged. Otherwise, it reruns the oldest failed
+  or cancelled PR-triggered gates run, or dispatches one if none qualifies.
+  A failed refresh is retried on the next sweep while the label is missing.
 - It dispatches triage with `aw_context` naming the first person with write
   access among: whoever requested the Copilot review, the author, an assignee,
   and the people whose review was requested. If there's nobody, it comments

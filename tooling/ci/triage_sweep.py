@@ -452,11 +452,39 @@ def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], l
     return NEEDS_INPUT not in labels and bool(review_thread_counts(threads, decides, locks)[1])
 
 
-def gates_running(repo: str, head_sha: str) -> bool:
-    """Whether an SDD gates run for the head commit is queued or in progress. A dispatch shares its
-    cancel-in-progress group, so it could cancel that run, which may be the required check."""
+def refresh_gates(repo: str, pr: dict, dry_run: bool) -> None:
+    """Refresh stale gates once, using the run-selection policy of triage's finish job."""
+    number, head_sha = pr["number"], pr["head"]["sha"]
     pages = gh_pages(f"repos/{repo}/actions/workflows/sdd-gates.yml/runs?head_sha={head_sha}&per_page=100")
-    return any(run.get("status") != "completed" for page in pages for run in page.get("workflow_runs", []))
+    if not pages or any(not isinstance(page, dict) or not isinstance(page.get("workflow_runs"), list)
+                        for page in pages):
+        print(f"::warning::PR #{number}: couldn't list SDD gates runs; deferring refresh.")
+        return
+    runs = [run for page in pages for run in page["workflow_runs"]]
+    if any(run.get("status") != "completed" for run in runs):
+        print(f"PR #{number}: an SDD gates run is already going; deferring refresh.")
+        return
+
+    # A dispatch can't repair the merge-box check. Prefer rerunning a failed or cancelled PR event.
+    eligible = (
+        run for run in runs
+        if run.get("event") in ("pull_request", "pull_request_review")
+        and run.get("conclusion") in ("failure", "cancelled")
+        and (not run.get("pull_requests") or any(link.get("number") == number for link in run["pull_requests"]))
+    )
+    rerun = min(eligible, key=lambda run: run.get("created_at", ""), default=None)
+    # Both actions share the PR's cancel-in-progress group, including with runs on a newer head.
+    current = gh_text(["api", f"repos/{repo}/pulls/{number}", "--jq", ".head.sha"]).strip()
+    if not current or current != head_sha:
+        print(f"PR #{number}: couldn't confirm the head is still {head_sha[:7]}; deferring SDD gates refresh.")
+        return
+    if rerun:
+        print(f"PR #{number}: rerunning SDD gates run {rerun['id']} for the merge box.")
+        run_gh(["run", "rerun", str(rerun["id"]), "--repo", repo], dry_run)
+    else:
+        print(f"PR #{number}: no PR run to rerun; dispatching SDD gates.")
+        run_gh(["workflow", "run", "sdd-gates.yml", "--repo", repo, "--ref", pr["head"]["ref"],
+                "-f", f"pr={number}"], dry_run)
 
 
 def fetch_threads(repo: str, number: int) -> list[dict]:
@@ -606,19 +634,13 @@ def main() -> int:
             timeline = fetch_timeline(repo, number)
             locks = lock_times(timeline)
             try:
-                if gates_stale(pr, load_threads(), has_write, locks) and gates_running(repo, pr["head"]["sha"]):
-                    print(f"PR #{number}: an escalated thread waits on a person; an SDD gates run is already "
-                          "going, so it sets the label.")
-                elif gates_stale(pr, load_threads(), has_write, locks):
+                if gates_stale(pr, load_threads(), has_write, locks):
                     # SDD gates counts the threads, sets sdd:needs-input, and mentions the people it waits on.
-                    # Checked on every sweep until the label is set, so a lost dispatch is retried.
-                    print(f"PR #{number}: an escalated thread waits on a person, but `{NEEDS_INPUT}` isn't set; "
-                          "rerunning SDD gates.")
-                    run_gh(["workflow", "run", "sdd-gates.yml", "--repo", repo, "--ref", pr["head"]["ref"],
-                            "-f", f"pr={number}"], dry_run)
-            except subprocess.CalledProcessError as err:
+                    refresh_gates(repo, pr, dry_run)
+            except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
                 # Retried on the next sweep; triage dispatch below doesn't depend on it.
-                print(f"::warning::PR #{number}: couldn't rerun SDD gates: {(err.stderr or '').strip() or err}")
+                print(f"::warning::PR #{number}: couldn't rerun SDD gates: "
+                      f"{(getattr(err, 'stderr', None) or '').strip() or err}")
             action, reason, actor = plan(pr, timeline, load_threads, load_runs, has_write,
                                          lambda since: fetch_recent_triage_runs(repo, since))
         print(f"PR #{number}: {action}: {reason}.")
