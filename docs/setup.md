@@ -26,7 +26,7 @@ the `gh` context or the `owner/repo` argument.
 | Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two | `.github/agents/` |
 | Instructions | `.github/copilot-instructions.md`, `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
-| Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions. Its `timeout-minutes: 59` (the maximum) limits the whole agent session, setup steps included | File |
+| Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions and records the session start for the [time budget](#session-time-limit-and-budget). Its `timeout-minutes: 59` (the maximum) limits the whole agent session, setup steps included | File |
 | Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Dependency review`, `Project checks` | `.github/workflows/` |
 | Dependency review | The required `Dependency review` job in `ci.yml` runs GitHub's dependency review action on pull requests and fails when they add or update a dependency with a known high or critical vulnerability; the log and job summary name the package and the advisory. On merge-queue commits the job reports success without re-running the review, so the queue doesn't wait for it. It needs the dependency graph, which is on for public repositories. To resolve a finding, update to a fixed version or replace the dependency. If a maintainer confirms an advisory doesn't apply, document the exception by adding its GHSA ID to the action's `allow-ghsas` input; dismissing a pull-request review does not suppress this check | `.github/workflows/ci.yml` |
@@ -521,6 +521,38 @@ session did in the first feature run (18–58 AIC per session, 11 sessions:
 specify and clarify, an answer, implement and converge). Working Opus
 sessions cost more than that; check the first feature's sessions in the
 agent tasks API before you plan a budget.
+
+### Session time limit and budget
+
+A cloud agent session that runs on GitHub Actions (issue assignment, an
+`@copilot` comment) ends at the `copilot-setup-steps` job's
+`timeout-minutes`, setup included. 59 is the maximum, and the session is
+cancelled when it runs out: anything it hasn't pushed is lost. So the agent
+works in small, pushed steps and stops early:
+
+- **One pushed commit per task.** Each task is a Conventional Commit with the
+  task ticked `[X]` in `tasks.md`, pushed right away (`report_progress` in a
+  cloud session; the agent can't run `git push` there).
+- **One phase per session.** `gates.py progress` names the session's scope:
+  the open tasks of the `tasks.md` phase that holds the next open task, at
+  most 10. Long runs also lose quality near context compaction, which is why
+  Spec Kit recommends bounded runs.
+- **A time budget.** The first setup step writes `SDD_SESSION_START` to
+  `GITHUB_ENV`, and Copilot sets the session limit in
+  `COPILOT_AGENT_TIMEOUT_MIN`. `gates.py budget` reports the minutes left and
+  exits non-zero under a 12-minute reserve, enough to merge `main`, run the
+  tests, push, and refresh the status block. The agent checks it before each
+  task and before each clarify, analyze, or converge round. Without
+  `SDD_SESSION_START` (a local or live session) there's no time limit; the
+  phase bound still applies.
+- **A clean pause.** When the scope or the budget is used up, the agent
+  merges `main`, logs `paused after T0xx: <reason>` in the ledger, keeps
+  `awaiting=agent`, pushes, and refreshes the status block, which shows
+  ⏸️ **Paused** and the task count. Comment `@copilot continue` to start the
+  next session; it resumes from the ticked tasks.
+
+If you add slow setup steps (installing a toolchain, warming caches), their
+time comes out of the agent's 59 minutes.
 
 ### Intake assignment
 

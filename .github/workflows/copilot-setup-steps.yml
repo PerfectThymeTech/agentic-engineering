@@ -26,6 +26,12 @@ jobs:
     permissions:
       contents: read
     steps:
+      # The session time budget (`gates.py budget`) counts from here. Copilot
+      # starts its own setup seconds earlier and sets the limit in
+      # COPILOT_AGENT_TIMEOUT_MIN; variables in GITHUB_ENV reach the agent.
+      - name: Record the session start
+        run: echo "SDD_SESSION_START=$(date -u +%s)" >> "$GITHUB_ENV"
+
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -47,4 +53,5 @@ jobs:
           python3 --version
           git --version
           python3 .specify/extensions/agentic/scripts/python/gates.py --help > /dev/null
+          python3 .specify/extensions/agentic/scripts/python/gates.py budget || true
           bash .specify/extensions/agentic/scripts/bash/resolve-feature.sh --hook

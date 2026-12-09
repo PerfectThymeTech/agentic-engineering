@@ -96,6 +96,103 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
         self.assertEqual(run("get", "--feature-dir", str(self.dir), "approved_by")[1].strip(), "octocat")
 
+    def write_tasks(self, open_in_phase_two=13):
+        lines = ["# Tasks", "", "## Format: `[ID] [P?] [Story] Description`", "", "## Phase 1: Setup", "",
+                 "- [X] T001 Create the project", "- [x] T002 [P] Configure linting", "", "## Phase 2: User Story 1", ""]
+        lines += [f"- [ ] T{n:03d} [US1] Task {n}" for n in range(3, 3 + open_in_phase_two)]
+        lines += ["", "## Phase 3: Polish", "", f"- [ ] T{3 + open_in_phase_two:03d} Update the docs", ""]
+        (self.dir / "tasks.md").write_text("\n".join(lines), encoding="utf-8")
+
+    def test_progress_names_one_phase_of_at_most_ten_tasks_as_the_session_scope(self):
+        self.write_tasks()
+        progress = json.loads(run("progress", "--feature-dir", str(self.dir), "--format", "json")[1])
+        self.assertEqual((progress["done"], progress["total"], progress["next"], progress["phase"], progress["phase_open"]),
+                         (2, 16, "T003", "Phase 2: User Story 1", 13))
+        self.assertEqual(progress["scope"], [f"T{n:03d}" for n in range(3, 13)], "a long phase is cut into ranges")
+        self.assertIn("session scope: T003–T012 (10 of 13 open task(s) in this phase)",
+                      run("progress", "--feature-dir", str(self.dir))[1])
+        # A short phase is taken whole, and never more than that phase.
+        self.write_tasks(open_in_phase_two=4)
+        self.assertEqual(gates.task_progress(self.dir)["scope"], ["T003", "T004", "T005", "T006"])
+        (self.dir / "tasks.md").write_text("## Phase 1\n- [X] T001 a\n", encoding="utf-8")
+        self.assertIn("1/1 done; none open", run("progress", "--feature-dir", str(self.dir))[1])
+        (self.dir / "tasks.md").unlink()
+        self.assertEqual(run("progress", "--feature-dir", str(self.dir))[1].strip(), "tasks.md is missing")
+
+    def test_budget_counts_down_from_the_recorded_session_start(self):
+        start = 1_000_000
+        budget = gates.session_budget({"SDD_SESSION_START": str(start), "COPILOT_AGENT_TIMEOUT_MIN": "59"}, start + 40 * 60)
+        self.assertEqual((budget["minutes_left"], budget["stop"]), (19, False))
+        budget = gates.session_budget({"SDD_SESSION_START": str(start), "COPILOT_AGENT_TIMEOUT_MIN": "59"}, start + 48 * 60)
+        self.assertEqual((budget["minutes_left"], budget["stop"]), (11, True), "under the 12-minute reserve")
+        # Copilot's limit wins; without it (or with a bad value), the 59-minute maximum.
+        self.assertEqual(gates.session_budget({"SDD_SESSION_START": str(start), "COPILOT_AGENT_TIMEOUT_MIN": "15"},
+                                              start + 60)["minutes_left"], 14)
+        for limit in ("", "soon", "0"):
+            self.assertEqual(gates.session_budget({"SDD_SESSION_START": str(start), "COPILOT_AGENT_TIMEOUT_MIN": limit},
+                                                  start)["minutes_total"], 59)
+        self.assertEqual(gates.session_budget({"SDD_SESSION_START": str(start)}, start + 99 * 60)["minutes_left"], 0)
+        # Outside a cloud agent session on GitHub Actions there's no time limit.
+        for environ in ({}, {"SDD_SESSION_START": "yesterday"}):
+            self.assertFalse(gates.session_budget(environ, start)["stop"])
+
+    def test_budget_exits_non_zero_under_the_reserve(self):
+        with patch.object(gates.time, "time", return_value=1_000_000 + 50 * 60):
+            for environ, code, text in (({}, 0, "no session time limit"),
+                                        ({"SDD_SESSION_START": "1000000"}, 1, "stop: 9 of 59 minutes left"),
+                                        ({"SDD_SESSION_START": "1000000", "COPILOT_AGENT_TIMEOUT_MIN": "70"}, 0,
+                                         "continue: 20 of 70 minutes left (reserve 12)")):
+                with self.subTest(environ=environ), patch.dict(os.environ, environ, clear=True):
+                    self.assertEqual(run("budget", "--feature-dir", str(self.dir))[0], code)
+                    self.assertIn(text, run("budget")[1])
+            with patch.dict(os.environ, {"SDD_SESSION_START": "1000000"}, clear=True):
+                self.assertEqual(run("budget", "--reserve", "5")[0], 0)
+
+    def test_the_setup_steps_record_the_start_the_budget_reads(self):
+        setup = (ROOT / ".github/workflows/copilot-setup-steps.yml").read_text(encoding="utf-8")
+        self.assertIn(f'echo "{gates.SESSION_START_ENV}=$(date -u +%s)" >> "$GITHUB_ENV"', setup)
+
+    def test_converge_limit_survives_pauses_until_the_human_answers(self):
+        feature = ("--feature-dir", str(self.dir))
+        ledger = self.dir / "gates.md"
+        # Ledgers created before the safety valve was persisted may have only the lifetime total.
+        ledger.write_text(ledger.read_text(encoding="utf-8").replace("converge_gap_passes: 0\n", ""), encoding="utf-8")
+        self.assertEqual(run("converge-limit", *feature), (0, "0/5 nonconverging passes\n"))
+        run("set", *feature, "converge_passes=8")
+        self.assertEqual(run("converge-limit", *feature)[0], 0, "the lifetime total is not the limit")
+
+        for count in range(1, 6):
+            run("set", *feature, f"converge_passes={8 + count}", f"converge_gap_passes={count}")
+            self.assertEqual(run("converge-limit", *feature), (int(count == 5), f"{count}/5 nonconverging passes\n"))
+            if count < 5:
+                run("log", *feature, f"paused in converge after pass {8 + count}: session time budget")
+                run("log", *feature, "resumed: converge")
+
+        run("set", *feature, "awaiting=human")
+        self.assertEqual(run("converge-limit", *feature)[0], 1)
+        run("set", *feature, "converge_gap_passes=0", "awaiting=agent")
+        self.assertEqual(run("converge-limit", *feature)[0], 0)
+        self.assertEqual(run("get", *feature, "converge_passes")[1].strip(), "13")
+        with self.assertRaisesRegex(SystemExit, "must be a non-negative integer"):
+            run("set", *feature, "converge_gap_passes=-1")
+
+    def test_status_shows_task_progress_and_a_pause_until_the_next_session_logs(self):
+        self.write_tasks(open_in_phase_two=4)
+        run("set", "--feature-dir", str(self.dir), "implement=in-progress", "awaiting=agent")
+        run("log", "--feature-dir", str(self.dir), "paused after T002: Phase 1: Setup done")
+        status = run("status", "--feature-dir", str(self.dir))[1]
+        self.assertIn("| Implement | 🔄 in-progress | 2/7 tasks; next T003 |", status)
+        self.assertIn("⏸️ **Paused** after T002: Phase 1: Setup done. To continue, comment `@copilot continue`", status)
+        payload = json.loads(run("status", "--feature-dir", str(self.dir), "--format", "json")[1])
+        self.assertEqual((payload["tasks_done"], payload["tasks_total"], payload["paused"]),
+                         (2, 7, "paused after T002: Phase 1: Setup done"))
+        # Waiting on a person isn't a pause, and the next session's log entry ends it.
+        run("set", "--feature-dir", str(self.dir), "awaiting=human")
+        self.assertNotIn("Paused", run("status", "--feature-dir", str(self.dir))[1])
+        run("set", "--feature-dir", str(self.dir), "awaiting=agent")
+        run("log", "--feature-dir", str(self.dir), "resumed: T003")
+        self.assertNotIn("Paused", run("status", "--feature-dir", str(self.dir))[1])
+
     def test_merge_check_rejects_unresolved_clarification_markers(self):
         (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
         (self.dir / "spec.md").write_text("FR-001 [NEEDS CLARIFICATION: auth?]\n", encoding="utf-8")
@@ -1415,7 +1512,10 @@ class RepositoryInstructionsTest(unittest.TestCase):
             "converge until `Converged`",
             "gates.py set --feature-dir <dir>",
             "`implement=pending converge=pending`",
-            "Commit and push after each phase",
+            "Push after every logical step",
+            "push with `report_progress`",
+            "gates.py budget --feature-dir <dir>",
+            "One implement session takes at most one `tasks.md` phase",
             "/speckit-agentic-pr",
             "`git merge --no-edit origin/main`. Never rebase or force-push.",
             "**How to continue**",
