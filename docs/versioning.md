@@ -40,7 +40,7 @@ changelog and record template upgrades in it.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v1.1.0
+   to=refs/template/tags/v1.1.1
    git diff "$from" "$to" -- .github tooling docs .specify REVIEW.md \
      ':(exclude).specify/assessments' | git apply --3way
    ```
@@ -67,6 +67,23 @@ changelog and record template upgrades in it.
    issue with `sdd:ready`), then delete it.
 
 ## Upgrade notes
+
+Upgrading across several releases? Follow every section from your version on.
+
+### 1.1.0 to 1.1.1
+
+A patch release: bring in the changes; there's no new secret, variable,
+label, or setting, so `setup-repo.sh` doesn't need a re-run. If you edited
+`sdd-review-triage.md` or `sdd-triage-sweep.yml`, merge your changes and run
+`gh aw compile`. What changes:
+
+- A 🔔 names the `[review]` pull request when threat detection keeps review
+  triage's fixes off the branch.
+- The triage sweep starts a waiting run for a Copilot review request that
+  started none, and no longer starts review triage twice for one pull
+  request. Waiting runs are named `SDD triage sweep: wait for PR #N`.
+- *Spec Kit sync* run by hand on a branch other than the default commits to
+  that branch instead of opening a pull request into it.
 
 ### 1.0.0 to 1.1.0
 
