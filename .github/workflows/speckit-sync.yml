@@ -124,8 +124,10 @@ jobs:
           expect speckit-analyze "interactive, repeat-until-clean analyze loop"
           expect speckit-implement "implementation gate"
           expect speckit-converge "repeat-until-converged loop"
+          expect speckit-converge "A scope change reopens the design"
           expect speckit-plan "Agentic SDD: ledger update"
           expect speckit-tasks "Agentic SDD: ledger update"
+          expect speckit-tasks "nothing waits for answers about the old task"
           expect speckit-git-feature "issue-linked numbering"
           for s in speckit-agentic-start speckit-agentic-status speckit-agentic-pr speckit-agentic-context speckit-agentic-assess \
                    speckit-github-taskstoissues speckit-assess-intake speckit-assess-research speckit-assess-define \
