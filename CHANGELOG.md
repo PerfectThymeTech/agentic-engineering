@@ -81,6 +81,14 @@ and how to upgrade a repository created from the template.
   notes the higher credit cost.
 ### Fixed
 
+- A converge answer that changes scope reopens clarify, plan, tasks,
+  analyze, approval, implement, and converge, and goes back through
+  `/speckit-agentic-start`, instead of continuing under the approval that
+  predates the change (#76). When tasks change while analysis is in progress
+  or after it passed, open analyze questions are marked superseded and the
+  ledger waits on the agent again, so nobody is asked about the old task list
+  (#77). `agentic-sdd` preset 1.2.0.
+
 - `SDD gates` runs its scripts (`tooling/ci`) from the default branch, so a
   harness fix reaches every open pull request at once instead of after its
   branch is updated; the ledger, specs, and `gates.py` still come from the
