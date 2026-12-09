@@ -75,12 +75,13 @@ without action or stays off until you turn it on. Then:
 
 - **Re-run `tooling/repo/setup-repo.sh owner/repo`.** It now also requires
   actions pinned to full-length commit SHAs (keeping your allowed-actions
-  policy), creates the tag ruleset (only admins create `v*` tags), turns on
-  immutable releases, sets Copilot code review to **Adaptive** effort, uses
-  CodeQL's extended queries, and sets the repository variable
-  `SDD_INTAKE_ASSIGN` (below). Do the new manual steps it prints: cap
-  Copilot's review effort at **Balanced**, and optionally limit code reviews
-  to people with explicit access.
+  policy). The [tag ruleset](setup.md#tag-ruleset-and-immutable-releases)
+  it creates lets only repository admins create, update, or delete any tag,
+  not just `v*` release tags. The script also turns on immutable releases,
+  sets Copilot code review to **Adaptive** effort, uses CodeQL's extended
+  queries, and sets the repository variable `SDD_INTAKE_ASSIGN` (below). Do
+  the new manual steps it prints: cap Copilot's review effort at **Balanced**,
+  and optionally limit code reviews to people with explicit access.
 - **Choose how the intakes start Copilot** with `SDD_INTAKE_ASSIGN`
   ([setup](setup.md#intake-assignment)). `auto`, the default, keeps 1.0.0's
   behavior: `sdd:ready` and `assess:ready` assign Copilot, which runs at the
