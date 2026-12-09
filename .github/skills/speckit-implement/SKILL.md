@@ -6,7 +6,7 @@ compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: github-spec-kit
   source: preset:agentic-sdd
-  version: 1.3.0
+  version: 1.3.1
 ---
 
 # Speckit Implement Skill
@@ -78,7 +78,9 @@ In this section, `gates.py <subcommand>` means
    - Commit and push the ledger, run `/speckit-agentic-pr` so the
      status block shows the progress and the pause, and end the session.
    - Under **How to continue**, say that the next session resumes from the
-     ticked tasks: comment `@copilot continue` on the pull request, or run
+     ticked tasks. When the repository has automatic continuation on (the
+     status block shows 🔁 **Continues automatically**), it starts by itself.
+     Otherwise, comment `@copilot continue` on the pull request, or run
      `/speckit-agentic-start` in a live session.
 
 **After the core procedure:**
