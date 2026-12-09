@@ -22,6 +22,10 @@
 # ledger is checked in the queued commit. A squash queue commit has no feature
 # history, so the approval baseline (re-approval check) comes from the pull
 # request's head commit.
+# The gate scripts (tooling/ci) come from the default branch, so a harness fix
+# reaches every open pull request at once; the ledger, specs, and gates.py come
+# from the checked-out commit. A pull request that changes tooling/ci runs its
+# own scripts, and the merge queue runs the queued commit's.
 name: SDD gates
 
 on:
@@ -63,6 +67,35 @@ jobs:
           # The gates run code from the checked-out commit (also queued pull
           # requests from forks); don't leave this job's write token in .git.
           persist-credentials: false
+
+      - name: Pick the gate scripts
+        # A pull request's runs used its own copy of tooling/ci, so harness
+        # fixes reached it only after its branch was updated (#63). Use the
+        # default branch's copy instead (fetch-depth 0 fetched it), unless the
+        # pull request changes tooling/ci itself: then its own scripts are the
+        # newer ones and match its workflow. The merge queue's commit already
+        # contains the default branch. Scripts keep accepting the arguments
+        # that older copies of this workflow pass.
+        id: harness
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          dir="tooling/ci"
+          base="refs/remotes/origin/${DEFAULT_BRANCH}"
+          if [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then
+            echo "Merge queue: the queued commit's scripts."
+          elif ! git rev-parse -q --verify "${base}^{commit}" >/dev/null; then
+            echo "::warning::${base} isn't available; using the pull request's own gate scripts."
+          elif ! git diff --quiet "$(git merge-base "${base}" HEAD)" HEAD -- tooling/ci; then
+            echo "This pull request changes tooling/ci: its own gate scripts run."
+          else
+            mkdir -p "${RUNNER_TEMP}/harness"
+            git archive "${base}" tooling/ci | tar -x -C "${RUNNER_TEMP}/harness"
+            dir="${RUNNER_TEMP}/harness/tooling/ci"
+            echo "Gate scripts from ${DEFAULT_BRANCH} at $(git rev-parse --short "${base}")."
+          fi
+          echo "dir=${dir}" >> "${GITHUB_OUTPUT}"
 
       - name: Load the pull request
         id: pr
@@ -154,6 +187,7 @@ jobs:
           UNRESOLVED_THREADS: ${{ steps.threads.outputs.unresolved }}
           ESCALATED_THREADS: ${{ steps.threads.outputs.escalated }}
           CHANGED_FILES: ${{ steps.pr.outputs.changed_files }}
+          HARNESS: ${{ steps.harness.outputs.dir }}
           APPROVAL_HISTORY: ${{ steps.pr.outputs.approval_history }}
         run: |
           set -euo pipefail
@@ -164,7 +198,7 @@ jobs:
           TRIAGE_RUNNING="$(jq -r '[.labels[].name] | index("sdd:review-triage") != null' "${pr}")"
           PR_BODY="$(jq -r '.body // ""' "${pr}")"
           export BASE_SHA IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY
-          python3 tooling/ci/sdd_gates.py
+          python3 "${HARNESS}/sdd_gates.py"
 
       - name: Sync phase and needs-input labels
         # Not in the merge queue: the pull request's own runs keep its labels.
@@ -210,7 +244,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.pr.outputs.number }}
           LEDGER_DIR: ${{ steps.eval.outputs.ledger_dir }}
-        run: python3 tooling/ci/status_block.py --number "${PR}" --ledger-dir "${LEDGER_DIR}"
+          HARNESS: ${{ steps.harness.outputs.dir }}
+        run: python3 "${HARNESS}/status_block.py" --number "${PR}" --ledger-dir "${LEDGER_DIR}"
 
       - name: Notify the people this waits on
         # Mentions the requester and the maintainers when something new waits
@@ -232,6 +267,7 @@ jobs:
           # (not flags), so a branch that still has an older notify.py works.
           LEDGER_DIR: ${{ steps.eval.outputs.ledger_dir }}
           SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+          HARNESS: ${{ steps.harness.outputs.dir }}
         run: |
           set -euo pipefail
           # The requester is the author of the issue the ledger names, or else
@@ -240,5 +276,5 @@ jobs:
           if [ -n "${ISSUE}" ]; then who+=(--issue "${ISSUE}"); fi
           waiting=(--phase "${PHASE}" --round "${WAITING_ROUND}" --threads "${ESCALATED_IDS}")
           if [ "${AWAITING_HUMAN}" = "true" ]; then waiting+=(--awaiting-human); fi
-          python3 tooling/ci/notify.py waiting --number "${PR}" --label sdd:needs-input "${waiting[@]}" "${who[@]}"
-          python3 tooling/ci/notify.py ready --number "${PR}" "${who[@]}"
+          python3 "${HARNESS}/notify.py" waiting --number "${PR}" --label sdd:needs-input "${waiting[@]}" "${who[@]}"
+          python3 "${HARNESS}/notify.py" ready --number "${PR}" "${who[@]}"

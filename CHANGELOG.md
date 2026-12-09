@@ -10,6 +10,12 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- *SDD conflicts* asks once per change to update a pull request that still
+  runs an older copy of the review automation (review triage, the
+  spec-conformance review, the triage sweep), and suggests
+  `@copilot merge main into this branch` while a Copilot session works on it.
+  Pull request events run those workflows from the pull request's merge
+  commit, which GitHub doesn't reliably rebuild when `main` moves (#63).
 - The repository instructions carry the agents' essential rules (resume with
   `/speckit-agentic-start`, reopen gates with `gates.py set` when an approved
   design changes, push after each phase, keep the branch mergeable, finish
@@ -22,7 +28,6 @@ and how to upgrade a repository created from the template.
   don't assign Copilot: they post a 🔔 asking a maintainer to assign it from
   the issue's dialog with the agent, Claude Opus 5.5, and High, because only
   the dialog sets the effort. `tooling/repo/setup-repo.sh` sets the variable.
-
 - How to run the cloud agent at high effort, verified in the UI: start a
   feature from the issue's **Assign** → **Copilot** dialog (`sdd-developer`,
   Claude Opus 5.5, High or Extra High) instead of `sdd:ready`, and approve
@@ -75,6 +80,12 @@ and how to upgrade a repository created from the template.
   it. `docs/setup.md` shows how to check a session's model and effort, and
   notes the higher credit cost.
 ### Fixed
+
+- `SDD gates` runs its scripts (`tooling/ci`) from the default branch, so a
+  harness fix reaches every open pull request at once instead of after its
+  branch is updated; the ledger, specs, and `gates.py` still come from the
+  pull request. A pull request that changes `tooling/ci` runs its own copy,
+  and the merge queue runs the queued commit's.
 
 - The triage sweep also starts triage for a person's `triage:` reply that no
   triage reply followed. The reply's own run uses the triage workflow from the

@@ -223,6 +223,69 @@ class SddGatesTest(unittest.TestCase):
                                            existed_before=lambda d: True)["ok"])
 
 
+class GateScriptsSourceTest(unittest.TestCase):
+    """SDD gates runs tooling/ci from the default branch, so harness fixes reach open pull requests at once."""
+
+    WORKFLOW = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+
+    def test_every_gate_script_runs_from_the_picked_directory(self):
+        calls = re.findall(r"python3 (\S+)", self.WORKFLOW)
+        self.assertTrue(calls)
+        for call in calls:
+            with self.subTest(call=call):
+                self.assertTrue(call.startswith('"${HARNESS}/'), call)
+        self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 3)
+
+    def pick(self, event="pull_request", change_ci=False, has_base=True):
+        bash, git = shutil.which("bash"), shutil.which("git")
+        if not bash or not git:
+            self.skipTest("bash or git isn't installed")
+        script = self.WORKFLOW.split("      - name: Pick the gate scripts\n", 1)[1].split("        run: |\n", 1)[1]
+        script = "\n".join(line[10:] for line in script.split("\n\n      - name:", 1)[0].splitlines())
+        with tempfile.TemporaryDirectory() as tmp:
+            def git_(*args):
+                subprocess.run([git, *args], cwd=tmp, check=True, capture_output=True)
+            git_("init", "-q", "-b", "main")
+            git_("config", "user.email", "t@example.com")
+            git_("config", "user.name", "t")
+            Path(tmp, "tooling/ci").mkdir(parents=True)
+            Path(tmp, "tooling/ci/gate.py").write_text("old\n")
+            git_("add", "-A")
+            git_("commit", "-q", "-m", "base")
+            git_("switch", "-q", "-c", "feature")
+            Path(tmp, "specs").mkdir()
+            Path(tmp, "specs/spec.md").write_text("spec\n")
+            if change_ci:
+                Path(tmp, "tooling/ci/gate.py").write_text("feature\n")
+            git_("add", "-A")
+            git_("commit", "-q", "-m", "feature")
+            git_("switch", "-q", "main")
+            Path(tmp, "tooling/ci/gate.py").write_text("main\n")
+            git_("commit", "-q", "-am", "harness fix")
+            if has_base:
+                git_("update-ref", "refs/remotes/origin/main", "main")
+            git_("switch", "-q", "--detach", "feature")
+            Path(tmp, "step.sh").write_text(script, encoding="utf-8")
+            Path(tmp, "runner").mkdir()
+            # Relative paths: Git Bash's tar on Windows reads `C:` as a remote host.
+            env = {**os.environ, "DEFAULT_BRANCH": "main", "GITHUB_EVENT_NAME": event,
+                   "RUNNER_TEMP": "runner", "GITHUB_OUTPUT": "out.txt"}
+            result = subprocess.run([bash, "step.sh"], cwd=tmp, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            picked = Path(tmp, "out.txt").read_text().strip().removeprefix("dir=")
+            directory = Path(picked) if Path(picked).is_absolute() else Path(tmp, picked)
+            return picked, Path(directory, "gate.py").read_text().strip(), result.stdout
+
+    def test_uses_the_default_branch_scripts_unless_the_pull_request_changes_them(self):
+        picked, content, _ = self.pick()
+        self.assertTrue(picked.endswith("harness/tooling/ci"), picked)
+        self.assertEqual(content, "main")
+        self.assertEqual(self.pick(change_ci=True)[:2], ("tooling/ci", "feature"))
+        self.assertEqual(self.pick(event="merge_group")[:2], ("tooling/ci", "old"))
+        picked, content, out = self.pick(has_base=False)
+        self.assertEqual((picked, content), ("tooling/ci", "old"))
+        self.assertIn("::warning::", out)
+
 class AssessLedgerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

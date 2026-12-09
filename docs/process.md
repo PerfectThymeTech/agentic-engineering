@@ -474,6 +474,15 @@ SDD gates) until that's resolved:
   request, comment `@copilot merge main into this branch and resolve the
   conflicts`; for your own, merge `main` or select **Resolve conflicts**.
 
+Harness fixes reach open pull requests in two ways. `SDD gates` runs its
+scripts from `main`, so its fixes apply at once. Review triage, the
+spec-conformance review, and the triage sweep's waiter run from the pull
+request's merge commit. GitHub rebuilds that when the branch changes, but not
+reliably when `main` moves (on #63 it stayed five hours old through two merges
+to `main`). So after a change to one of those on `main`, **SDD conflicts** asks once to select
+**Update branch** (or, while Copilot works on the pull request, to comment
+`@copilot merge main into this branch`).
+
 ## Public repositories
 
 The same process works in a public repository, with guards against text from
@@ -518,6 +527,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
+| A 🔔 says the pull request runs an older copy of the review automation | Select **Update branch** on the pull request (or merge `main` into it). While a Copilot session works on it, comment `@copilot merge main into this branch` instead, so you don't push under the session. Until then, triage and the spec-conformance review follow the rules from before the change (#63). |
 | A `triage:` reply got no response | Add `sdd:re-triage`. The reply's own run uses the triage workflow from the pull request's merge commit, so on a pull request behind `main` an older copy can skip it (#63). The triage sweep also starts triage for a reply that no triage reply followed, within minutes or by schedule (best effort). Updating the branch from `main` avoids the older copy. |
 | Triage answered my `triage: explain` and nothing else happened | Expected: an explanation isn't a decision, so the thread stays escalated. Reply in the thread with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. |
 | Triage says it couldn't finish a round | Some or all of its push and replies were rejected, usually because someone (often Copilot) pushed to the branch during the round. Threads it couldn't answer still need action. Add `sdd:re-triage` to run it again. |
