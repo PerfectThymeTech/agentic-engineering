@@ -81,6 +81,12 @@ and how to upgrade a repository created from the template.
   notes the higher credit cost.
 ### Fixed
 
+- `tooling/ci/check_action_pins.py` also checks quoted `uses` keys
+  (`- "uses": ...`) and fails on `uses` keys it can't parse, such as flow
+  mappings (`- {uses: ...}`) and keys spelled with YAML escapes, instead of
+  letting them pass unchecked (#79, ported from PerfectThymeTech/allegro@187965b).
+  `uses:` text in YAML comments and block scalars such as `run: |` scripts
+  isn't a key and doesn't fail the check.
 - An escalated review thread no longer counts as decided when someone
   resolves it without a decision. Copilot code review resolves its own
   threads once a push makes them outdated, which let #88's escalated thread

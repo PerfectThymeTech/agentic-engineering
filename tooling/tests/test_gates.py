@@ -454,6 +454,74 @@ class ActionPinsTest(unittest.TestCase):
         text = f"- uses: ./.github/actions/x\n- uses: docker://alpine@sha256:{digest}\n- uses: docker://alpine:3\n"
         self.assertEqual(self.refs(text), ["docker://alpine:3"])
 
+    def test_quoted_keys_are_checked_and_flow_mappings_fail_closed(self):
+        # Ported from PerfectThymeTech/allegro@187965b (#79).
+        self.assertEqual(self.refs('- "uses": actions/checkout@main\n'), ["actions/checkout@main"])
+        self.assertEqual(self.refs(f"- 'uses': actions/checkout@{self.SHA} # v7.0.1\n"), [])
+        flow = "- {uses: actions/checkout@main}\n"
+        self.assertEqual(self.refs(flow), [flow.strip()])
+        self.assertEqual(self.refs(f"- {{uses: actions/checkout@{self.SHA}}} # v7.0.1\n"),
+                         [f"- {{uses: actions/checkout@{self.SHA}}} # v7.0.1"])
+        self.assertEqual(self.refs("  # uses: actions/checkout@main\n"), [])
+
+    def test_quotes_after_plain_scalar_punctuation_do_not_hide_flow_keys(self):
+        for name in ("release-'candidate", 'release-"candidate', 'ready? "candidate', "release:'candidate"):
+            with self.subTest(name=name):
+                step = f"- {{name: {name}, uses: owner/example@{self.SHA}}} # v1.0.0"
+                self.assertEqual(self.refs(step), [step])
+
+    def test_escaped_uses_keys_require_a_literal_block_key(self):
+        for key in (r'"us\x65s"', r'"us\u0065s"', r'"us\U00000065s"', r'"\x75\u0073\U00000065s"'):
+            with self.subTest(key=key):
+                block = f"- {key}: owner/example@{self.SHA} # v1.0.0"
+                flow = f"- {{{key}: owner/example@{self.SHA}}} # v1.0.0"
+                self.assertEqual(self.refs(block), [block])
+                self.assertEqual(self.refs(flow), [flow])
+        self.assertEqual(self.refs(r'- name: "Text with us\u0065s: in it"'), [])
+        self.assertEqual(self.refs(r'- with: {"us\\u0065s": literal}'), [])
+        self.assertEqual(self.refs(r'- with: {"Text with us\u0065s: in it": literal}'), [])
+
+    def test_uses_text_in_scripts_and_comments_isnt_a_key(self):
+        # Copilot review on #90: the fail-closed fallback must not flag `uses:` that isn't a mapping key.
+        script = "- run: |\n    echo 'uses: is a workflow key'\n    uses: not a key either\n"
+        self.assertEqual(self.refs(script), [])
+        self.assertEqual(self.refs("- run: echo ok # uses: example\n"), [])
+        self.assertEqual(self.refs("- run: >-\n    see {uses: x}\n"), [])
+        # After the script ends, keys are checked again, also right after a blank line.
+        after = "- run: |\n    echo hi\n\n- uses: actions/checkout@main\n- {uses: actions/checkout@main}\n"
+        self.assertEqual(self.refs(after), ["actions/checkout@main", "- {uses: actions/checkout@main}"])
+        # A sibling key of the script's step ends the script; a bare `- |` item's text is indented past its dash.
+        self.assertEqual(self.refs("- run: |\n    echo\n  uses: actions/checkout@main\n"), ["actions/checkout@main"])
+        self.assertEqual(self.refs("args:\n  - |\n    uses: text\n  - uses: actions/checkout@main\n"),
+                         ["actions/checkout@main"])
+        # Copilot review on #90: flow sequences, escaped quotes, and quoted text.
+        self.assertEqual(self.refs("steps: [uses: actions/checkout@main]\n"), ["steps: [uses: actions/checkout@main]"])
+        escaped = '- {name: "a \\" # b", uses: actions/checkout@main}\n'
+        self.assertEqual(self.refs(escaped), [escaped.strip()])
+        doubled = "- {name: 'it''s # here', uses: actions/checkout@main}\n"
+        self.assertEqual(self.refs(doubled), [doubled.strip()])
+        self.assertEqual(self.refs('- {"name": "Check uses: pinning", "run": "echo ok"}\n'), [])
+        self.assertEqual(self.refs('- {"uses": actions/checkout@main}\n'), ['- {"uses": actions/checkout@main}'])
+        # An apostrophe in plain text isn't a quote (Copilot review on #90).
+        plain = "- {name: Don't skip pins, uses: actions/checkout@main}\n"
+        self.assertEqual(self.refs(plain), [plain.strip()])
+        self.assertEqual(self.refs("- name: Don't use: old pins\n  run: echo ok\n"), [])
+        # Quoted text inside a plain value isn't a key either (Copilot review on #90).
+        self.assertEqual(self.refs("- run: echo '{\"uses\":\"example\"}'\n"), [])
+        self.assertEqual(self.refs("- run: curl -d {'uses':x} example\n"), [])
+        # A key's colon is followed by whitespace (or a flow indicator); `a:|` isn't a block scalar header.
+        self.assertEqual(self.refs("- run: echo uses:x\n"), [])
+        self.assertEqual(self.refs("- name: a:|\n  uses: actions/checkout@main\n"), ["actions/checkout@main"])
+        self.assertEqual(self.refs("- {uses: actions/checkout@main}\n"), ["- {uses: actions/checkout@main}"])
+        # After a quoted key, the value may follow the colon directly (Copilot review on #90).
+        compact = '- {"uses":"actions/checkout@main"}\n'
+        self.assertEqual(self.refs(compact), [compact.strip()])
+        escaped = '- {"\\x75ses":"actions/checkout@main"}\n'
+        self.assertEqual(self.refs(escaped), [escaped.strip()])
+        # A `#` inside quotes isn't a comment.
+        self.assertEqual(self.refs("- {name: 'a # b', uses: actions/checkout@main}\n"),
+                         ["- {name: 'a # b', uses: actions/checkout@main}"])
+
 
 class AuthorGateTest(unittest.TestCase):
     def event(self, association, login="someone", number=7):
