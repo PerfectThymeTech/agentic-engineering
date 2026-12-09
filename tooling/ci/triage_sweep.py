@@ -103,7 +103,7 @@ POLL_SECONDS = 20
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
-      nodes { id isResolved comments(first: 100) { pageInfo { hasNextPage endCursor }
+      nodes { id isResolved resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
         nodes { databaseId createdAt body author { login __typename } } } } } } } }"""
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
@@ -394,6 +394,99 @@ def fetch_timeline(repo: str, number: int, *, timeout: float | None = None) -> l
     return [event for page in pages for event in page]
 
 
+# --- Escalated threads that wait on a person ---------------------------------------
+
+# Triage's escalation reply starts with this (review-triager.agent.md, step 6).
+ESCALATION = re.compile(r"\s*🙋\s*\*\*Escalated")
+NEEDS_INPUT = "sdd:needs-input"
+
+
+def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
+    """The escalation reply a thread waits on a person for, or None. One rule for SDD gates' count and for
+    reopening: the newest `triage:` reply by a person who `decides` (write access, not blocked) since the
+    round that wrote the thread's latest escalation started is missing, or is a `triage: explain` question
+    (a newer question waits on a person again, even after an earlier decision was carried out). Like the
+    triage pre-check, a reply posted after that round took its lock counts even if it predates the
+    escalation: the round may not have read it. A decision hands the thread to triage."""
+    comments = thread.get("comments") or []
+    # Only replies count: a reviewer's own comment may quote an escalation.
+    escalations = [c for i, c in enumerate(comments)
+                   if i > 0 and is_triage_reply(c) and ESCALATION.match(c.get("body") or "")]
+    if not escalations:
+        return None
+    escalation = escalations[-1]
+    escalated_at = escalation.get("createdAt") or ""
+    since = max((lock for lock in locks if lock <= escalated_at), default=escalated_at)
+    newest = next((c for c in reversed(comments)
+                   if (c.get("createdAt") or "") > since and DECISION.search(c.get("body") or "")
+                   and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c.get("author")))),
+                  None)
+    return escalation if newest is None or _is_explain(newest) else None
+
+
+def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
+                          locks: list[str] = ()) -> list[dict]:
+    """Resolved threads that still wait on a person (pending_escalation): Copilot code review resolves its
+    own threads once a push makes them outdated, and a person can select Resolve; neither decides.
+    (The workflows' GITHUB_TOKEN can't unresolve a thread someone else resolved, so they're flagged
+    instead: SDD gates keeps counting them.)"""
+    return [t for t in threads if t.get("isResolved") and pending_escalation(t, decides, list(locks))]
+
+
+def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
+                         locks: list[str] = ()) -> tuple[int, list[str]]:
+    """SDD gates' counts: (threads that block the merge, IDs of the escalated ones, which wait on a person).
+    An escalation resolved without a decision still counts as both: unresolved and escalated."""
+    locks = list(locks)
+    open_threads = [t for t in threads if not t.get("isResolved")]
+    undecided = undecided_resolutions(threads, decides, locks)
+    escalated = [t["id"] for t in open_threads if pending_escalation(t, decides, locks)] + [t["id"] for t in undecided]
+    return len(open_threads) + len(undecided), sorted(escalated)
+
+
+def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], locks: list[str]) -> bool:
+    """Whether SDD gates should run again: a thread waits on a person (also one resolved without a
+    decision), but `sdd:needs-input` isn't set, because SDD gates' last run predates it (no event runs it
+    when Copilot resolves a thread) or a dispatch was lost. Checked on every sweep."""
+    labels = {label.get("name") for label in pr.get("labels") or []}
+    return NEEDS_INPUT not in labels and bool(review_thread_counts(threads, decides, locks)[1])
+
+
+def refresh_gates(repo: str, pr: dict, dry_run: bool) -> None:
+    """Refresh stale gates once, using the run-selection policy of triage's finish job."""
+    number, head_sha = pr["number"], pr["head"]["sha"]
+    pages = gh_pages(f"repos/{repo}/actions/workflows/sdd-gates.yml/runs?head_sha={head_sha}&per_page=100")
+    if not pages or any(not isinstance(page, dict) or not isinstance(page.get("workflow_runs"), list)
+                        for page in pages):
+        print(f"::warning::PR #{number}: couldn't list SDD gates runs; deferring refresh.")
+        return
+    runs = [run for page in pages for run in page["workflow_runs"]]
+    if any(run.get("status") != "completed" for run in runs):
+        print(f"PR #{number}: an SDD gates run is already going; deferring refresh.")
+        return
+
+    # A dispatch can't repair the merge-box check. Prefer rerunning a failed or cancelled PR event.
+    eligible = (
+        run for run in runs
+        if run.get("event") in ("pull_request", "pull_request_review")
+        and run.get("conclusion") in ("failure", "cancelled")
+        and (not run.get("pull_requests") or any(link.get("number") == number for link in run["pull_requests"]))
+    )
+    rerun = min(eligible, key=lambda run: run.get("created_at", ""), default=None)
+    # Both actions share the PR's cancel-in-progress group, including with runs on a newer head.
+    current = gh_text(["api", f"repos/{repo}/pulls/{number}", "--jq", ".head.sha"]).strip()
+    if not current or current != head_sha:
+        print(f"PR #{number}: couldn't confirm the head is still {head_sha[:7]}; deferring SDD gates refresh.")
+        return
+    if rerun:
+        print(f"PR #{number}: rerunning SDD gates run {rerun['id']} for the merge box.")
+        run_gh(["run", "rerun", str(rerun["id"]), "--repo", repo], dry_run)
+    else:
+        print(f"PR #{number}: no PR run to rerun; dispatching SDD gates.")
+        run_gh(["workflow", "run", "sdd-gates.yml", "--repo", repo, "--ref", pr["head"]["ref"],
+                "-f", f"pr={number}"], dry_run)
+
+
 def fetch_threads(repo: str, number: int) -> list[dict]:
     owner, name = repo.split("/", 1)
     threads, after = [], None
@@ -410,7 +503,8 @@ def fetch_threads(repo: str, number: int) -> list[dict]:
                                            "-f", f"after={page['endCursor']}"]))["data"]["node"]["comments"]
                 comments += more["nodes"]
                 page = more["pageInfo"]
-            threads.append({"isResolved": node["isResolved"], "comments": comments})
+            threads.append({"id": node["id"], "isResolved": node["isResolved"], "resolvedBy": node.get("resolvedBy"),
+                            "comments": comments})
         if not conn["pageInfo"]["hasNextPage"]:
             return threads
         after = conn["pageInfo"]["endCursor"]
@@ -499,13 +593,26 @@ def main() -> int:
         write_output(f"prs={json.dumps(sorted(set(numbers)))}")
         return 0
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
-    prs = select_prs(repo, only, head_sha)
     writer = permission_checker(repo)
     # gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
     blocked = {u.lower().removesuffix("[bot]") for u in re.split(r"[\s,]+", os.environ.get("BLOCKED_USERS", "")) if u}
 
     def has_write(login: str) -> bool:
         return login.lower().removesuffix("[bot]") not in blocked and writer(login)
+
+    if "--count-review-threads" in sys.argv[1:]:
+        # SDD gates: unresolved threads, and the escalated ones that wait on a person. Reads every page of
+        # threads and comments, so a plain reply after an escalation doesn't hide it.
+        if not only:
+            print("::error::--count-review-threads needs PR.")
+            return 1
+        locks = lock_times(fetch_timeline(repo, int(only)))
+        unresolved, escalated = review_thread_counts(fetch_threads(repo, int(only)), has_write, locks)
+        write_output(f"unresolved={unresolved}")
+        write_output(f"escalated={len(escalated)}")
+        write_output(f"escalated_ids={','.join(escalated)}")
+        return 0
+    prs = select_prs(repo, only, head_sha)
 
     @cache
     def load_runs() -> list[dict]:
@@ -524,7 +631,17 @@ def main() -> int:
 
         action, reason, actor = "skip", precheck(pr), ""
         if not reason:
-            action, reason, actor = plan(pr, fetch_timeline(repo, number), load_threads, load_runs, has_write,
+            timeline = fetch_timeline(repo, number)
+            locks = lock_times(timeline)
+            try:
+                if gates_stale(pr, load_threads(), has_write, locks):
+                    # SDD gates counts the threads, sets sdd:needs-input, and mentions the people it waits on.
+                    refresh_gates(repo, pr, dry_run)
+            except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
+                # Retried on the next sweep; triage dispatch below doesn't depend on it.
+                print(f"::warning::PR #{number}: couldn't rerun SDD gates: "
+                      f"{(getattr(err, 'stderr', None) or '').strip() or err}")
+            action, reason, actor = plan(pr, timeline, load_threads, load_runs, has_write,
                                          lambda since: fetch_recent_triage_runs(repo, since))
         print(f"PR #{number}: {action}: {reason}.")
         if action == "dispatch":
