@@ -7,7 +7,7 @@ compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: github-spec-kit
   source: preset:agentic-sdd
-  version: 1.1.0
+  version: 1.2.0
 ---
 
 # Speckit Converge Skill
@@ -28,9 +28,16 @@ In this section, `gates.py <subcommand>` means
    `gate: converge` and `status: open`, read the human's direction from the
    user input or the triggering pull request comment. For example: `continue`
    (run another set of passes), guidance on the remaining gaps (add it as
-   Convergence tasks), or a scope change (record it in `spec.md` and go back
-   through `/speckit-clarify`). Set `status: answered` and log the
+   Convergence tasks), or a scope change. Set `status: answered` and log the
    decision. If there is no answer yet, stop.
+   **A scope change reopens the design.** Record it in `spec.md`, then run
+   `gates.py set clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
+   and `gates.py log "converge answer changed scope; design gates reopened"`.
+   Commit, then continue with `/speckit-agentic-start`, which
+   runs clarify, plan, tasks, and the analyze loop again and asks the human to
+   approve before anything is implemented. Never keep converging under the
+   approval that predates the scope change, even if clarify later finds
+   nothing more to change.
 1. **Precondition.** The ledger must show `approval=approved` and
    `implement=done`. Otherwise, stop and point to
    `/speckit-implement`. Run
