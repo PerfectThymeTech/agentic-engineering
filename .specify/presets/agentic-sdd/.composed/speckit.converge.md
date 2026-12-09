@@ -40,7 +40,9 @@ In this section, `gates.py <subcommand>` means
    `implement=done`. Otherwise, stop and point to
    `__SPECKIT_COMMAND_IMPLEMENT__`. Run
    `gates.py set converge=in-progress awaiting=agent`.
-2. **Pass.** Run the core procedure once, then increment `converge_passes`
+2. **Pass.** First check the time budget: `gates.py budget`. When it exits
+   non-zero, pause (step 6) before the pass. Otherwise run the core procedure
+   once, then increment `converge_passes`
    (a running total across sessions; also count the passes in this session).
 3. **Converged.** Run the project's tests and linters, as defined by the
    constitution and `plan.md`. If they pass, run
@@ -49,15 +51,27 @@ In this section, `gates.py <subcommand>` means
    final ledger and other convergence changes before the post-execution
    hooks, which refresh the pull request and mark it ready. If tests fail,
    treat each failure like an appended task (step 4).
-4. **Tasks appended.** Run `gates.py set converge=in-progress implement=in-progress`,
-   then run `__SPECKIT_COMMAND_IMPLEMENT__` scoped to the new tasks under the
-   Convergence section. The implement gate accepts this because approval
-   already exists. Then run the next pass (step 2).
+4. **Tasks appended.** Run `gates.py set converge=in-progress implement=in-progress`
+   and commit and push the appended tasks. If this session already
+   implemented tasks (a phase, or an earlier Convergence section), pause
+   (step 6) so the new tasks start in a fresh session. Otherwise run
+   `__SPECKIT_COMMAND_IMPLEMENT__` for the new tasks under the Convergence
+   section; its session scope and budget apply. The implement gate accepts
+   this because approval already exists. Then run the next pass (step 2).
 5. **Safety valve.** After five passes **in this session** without
    convergence, stop. Run `gates.py set awaiting=human` and log the remaining
    gaps, then ask the human how to proceed (live) or post the question to
    `questions.md` with `gate: converge` (async). Never stop the loop by
    declaring the remaining gaps acceptable on your own.
+6. **Pause cleanly** (the budget said stop, or appended tasks wait for a fresh
+   session): commit and push everything, merge the default branch
+   (`git fetch origin <default>` and `git merge --no-edit origin/<default>`;
+   run the tests again when the merge changed anything), keep
+   `converge=in-progress awaiting=agent`, and run
+   `gates.py log "paused in converge after pass <n>: <reason>"`. Push again, run
+   `__SPECKIT_COMMAND_AGENTIC_PR__`, and end the session. Under **How to
+   continue**, say: comment `@copilot continue` on the pull request, or run
+   `__SPECKIT_COMMAND_AGENTIC_START__` in a live session.
 
 ---
 
