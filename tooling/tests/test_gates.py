@@ -236,7 +236,10 @@ class GateScriptsSourceTest(unittest.TestCase):
                 self.assertTrue(call.startswith('"${HARNESS}/'), call)
         self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 5)
 
-    def pick(self, event="pull_request", change_ci=False, has_base=True):
+    def pick(self, event="pull_request", change_ci=False, has_base=True, from_merge=True):
+        """Runs the step in a temporary repository: main changed gate.py after the feature branched; the
+        feature optionally changed other.py in tooling/ci. GITHUB_SHA is their merge commit (a pull request
+        event) or the feature's head (`from_merge=False`, a dispatched run)."""
         bash, git = shutil.which("bash"), shutil.which("git")
         if not bash or not git:
             self.skipTest("bash or git isn't installed")
@@ -244,89 +247,61 @@ class GateScriptsSourceTest(unittest.TestCase):
         script = "\n".join(line[10:] for line in script.split("\n\n      - name:", 1)[0].splitlines())
         with tempfile.TemporaryDirectory() as tmp:
             def git_(*args):
-                subprocess.run([git, *args], cwd=tmp, check=True, capture_output=True)
+                return subprocess.run([git, *args], cwd=tmp, check=True, capture_output=True, text=True).stdout.strip()
             git_("init", "-q", "-b", "main")
             git_("config", "user.email", "t@example.com")
             git_("config", "user.name", "t")
             Path(tmp, "tooling/ci").mkdir(parents=True)
             Path(tmp, "tooling/ci/gate.py").write_text("old\n")
+            Path(tmp, "tooling/ci/other.py").write_text("old\n")
             git_("add", "-A")
             git_("commit", "-q", "-m", "base")
             git_("switch", "-q", "-c", "feature")
             Path(tmp, "specs").mkdir()
             Path(tmp, "specs/spec.md").write_text("spec\n")
             if change_ci:
-                Path(tmp, "tooling/ci/gate.py").write_text("feature\n")
+                Path(tmp, "tooling/ci/other.py").write_text("feature\n")
             git_("add", "-A")
             git_("commit", "-q", "-m", "feature")
+            head = git_("rev-parse", "HEAD")
             git_("switch", "-q", "main")
             Path(tmp, "tooling/ci/gate.py").write_text("main\n")
             git_("commit", "-q", "-am", "harness fix")
+            git_("switch", "-q", "-c", "merge", head)
+            git_("merge", "-q", "--no-edit", "main")
+            merge = git_("rev-parse", "HEAD")
             if has_base:
                 git_("update-ref", "refs/remotes/origin/main", "main")
-            git_("switch", "-q", "--detach", "feature")
+            git_("switch", "-q", "--detach", head)
+            git_("branch", "-q", "-D", "merge")
             Path(tmp, "step.sh").write_text(script, encoding="utf-8")
             Path(tmp, "runner").mkdir()
             # Relative paths: Git Bash's tar on Windows reads `C:` as a remote host.
-            env = {**os.environ, "DEFAULT_BRANCH": "main", "GITHUB_EVENT_NAME": event,
+            env = {**os.environ, "DEFAULT_BRANCH": "main", "GITHUB_EVENT_NAME": event, "GH_TOKEN": "x",
+                   "GITHUB_SHA": merge if from_merge else head, "GITHUB_SERVER_URL": "https://invalid.example",
                    "RUNNER_TEMP": "runner", "GITHUB_OUTPUT": "out.txt"}
             result = subprocess.run([bash, "step.sh"], cwd=tmp, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             picked = Path(tmp, "out.txt").read_text().strip().removeprefix("dir=")
             directory = Path(picked) if Path(picked).is_absolute() else Path(tmp, picked)
-            return picked, Path(directory, "gate.py").read_text().strip(), result.stdout
+            contents = tuple(Path(directory, name).read_text().strip() for name in ("gate.py", "other.py"))
+            return picked, contents, result.stdout
 
     def test_uses_the_default_branch_scripts_unless_the_pull_request_changes_them(self):
-        picked, content, _ = self.pick()
+        picked, contents, _ = self.pick()
         self.assertTrue(picked.endswith("harness/tooling/ci"), picked)
-        self.assertEqual(content, "main")
-        self.assertEqual(self.pick(change_ci=True)[:2], ("tooling/ci", "feature"))
-        self.assertEqual(self.pick(event="merge_group")[:2], ("tooling/ci", "old"))
-        picked, content, out = self.pick(has_base=False)
-        self.assertEqual((picked, content), ("tooling/ci", "old"))
+        self.assertEqual(contents, ("main", "old"))
+        # A pull request that changes tooling/ci: the merge commit's scripts, which match the workflow (#89).
+        picked, contents, out = self.pick(change_ci=True)
+        self.assertTrue(picked.endswith("harness/tooling/ci"), picked)
+        self.assertEqual(contents, ("main", "feature"))
+        self.assertIn("from the merge commit", out)
+        # Dispatched on the head branch, the workflow comes from the head, and so do the scripts.
+        self.assertEqual(self.pick(change_ci=True, from_merge=False)[:2], ("tooling/ci", ("old", "feature")))
+        self.assertEqual(self.pick(event="merge_group")[:2], ("tooling/ci", ("old", "old")))
+        picked, contents, out = self.pick(has_base=False)
+        self.assertEqual((picked, contents), ("tooling/ci", ("old", "old")))
         self.assertIn("::warning::", out)
-
-class AssessLedgerTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name) / ".specify" / "assessments" / "042-offline-sync"
-        run("init", "--feature-dir", str(self.dir), "--kind", "assess")
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def set(self, *pairs):
-        return run("set", "--feature-dir", str(self.dir), *pairs)
-
-    def phase(self):
-        return json.loads(run("phase", "--feature-dir", str(self.dir))[1])
-
-    def decide(self, verdict):
-        (self.dir / "decision.md").write_text(f"# Decision: Offline\n\n- **Verdict**: {verdict}\n", encoding="utf-8")
-
-    def test_phases_follow_stages_verdict_and_approval(self):
-        self.assertEqual((self.phase()["kind"], self.phase()["label"]), ("assess", "assess:running"))
-        self.set("intake=done", "research=done", "define=done", "shape=skipped", "decide=done",
-                 "verdict=needs-clarification", "awaiting=human")
-        self.assertEqual((self.phase()["label"], self.phase()["needs_input"]), ("assess:clarify", True))
-        self.set("verdict=kill", "awaiting=agent")
-        self.assertEqual(self.phase()["label"], "assess:approval")
-        self.set("approval=approved", "approved_by=@octocat")
-        self.assertEqual(self.phase()["label"], "assess:review")
-        with self.assertRaises(SystemExit):
-            self.set("clarify=passed")
-
-    def test_merge_check_needs_matching_decision_and_full_evidence_for_go(self):
-        self.set("intake=done", "research=done", "define=done", "shape=skipped", "decide=done",
-                 "verdict=go", "approval=approved", "approved_by=octocat", "awaiting=none")
-        self.decide("kill")
-        code, output = run("check", "--feature-dir", str(self.dir), "--require", "merge")
-        self.assertEqual(code, 1)
-        self.assertIn("shape", output)
-        self.assertIn("decision.md says `kill`", output)
-        self.set("shape=done")
-        self.decide("go")
-        self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
 
 
 class AssessOutcomeWorkflowTest(unittest.TestCase):

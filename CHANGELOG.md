@@ -97,8 +97,9 @@ and how to upgrade a repository created from the template.
 - `SDD gates` runs its scripts (`tooling/ci`) from the default branch, so a
   harness fix reaches every open pull request at once instead of after its
   branch is updated; the ledger, specs, and `gates.py` still come from the
-  pull request. A pull request that changes `tooling/ci` runs its own copy,
-  and the merge queue runs the queued commit's.
+  pull request. A pull request that changes `tooling/ci` runs the copy in its
+  merge commit, which also holds the workflow file that runs, and the merge
+  queue runs the queued commit's.
 
 - The triage sweep also starts triage for a person's `triage:` reply that no
   triage reply followed. The reply's own run uses the triage workflow from the

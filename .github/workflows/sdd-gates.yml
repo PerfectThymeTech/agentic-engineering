@@ -72,27 +72,52 @@ jobs:
         # A pull request's runs used its own copy of tooling/ci, so harness
         # fixes reached it only after its branch was updated (#63). Use the
         # default branch's copy instead (fetch-depth 0 fetched it), unless the
-        # pull request changes tooling/ci itself: then its own scripts are the
-        # newer ones and match its workflow. The merge queue's commit already
+        # pull request changes tooling/ci itself: then use the copy from the
+        # commit this workflow file comes from (github.sha: the merge commit
+        # for pull request events, the head for dispatched runs), so the
+        # workflow and its scripts always match, also on a branch whose own
+        # scripts predate this workflow. The merge queue's commit already
         # contains the default branch. Scripts keep accepting the arguments
         # that older copies of this workflow pass.
         id: harness
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           dir="tooling/ci"
           base="refs/remotes/origin/${DEFAULT_BRANCH}"
+          extract() { # extract REF: tooling/ci at REF into the runner's temp directory
+            rm -rf "${RUNNER_TEMP}/harness" && mkdir -p "${RUNNER_TEMP}/harness"
+            git archive "$1" tooling/ci | tar -x -C "${RUNNER_TEMP}/harness"
+            dir="${RUNNER_TEMP}/harness/tooling/ci"
+          }
           if [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then
             echo "Merge queue: the queued commit's scripts."
           elif ! git rev-parse -q --verify "${base}^{commit}" >/dev/null; then
             echo "::warning::${base} isn't available; using the pull request's own gate scripts."
           elif ! git diff --quiet "$(git merge-base "${base}" HEAD)" HEAD -- tooling/ci; then
-            echo "This pull request changes tooling/ci: its own gate scripts run."
+            if [ "${GITHUB_SHA}" = "$(git rev-parse HEAD)" ]; then
+              echo "This pull request changes tooling/ci: its own gate scripts run."
+            else
+              if ! git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null; then
+                # The merge commit isn't on a branch. The token is passed
+                # through the environment, so it isn't stored in .git.
+                basic="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+                echo "::add-mask::${basic}"
+                GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL:-https://github.com}/.extraheader" \
+                  GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${basic}" \
+                  git fetch --no-tags --quiet origin "${GITHUB_SHA}" || true
+              fi
+              if git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null; then
+                extract "${GITHUB_SHA}"
+                echo "This pull request changes tooling/ci: gate scripts from the merge commit ${GITHUB_SHA:0:7}, which this workflow comes from."
+              else
+                echo "::warning::Can't load the merge commit ${GITHUB_SHA}; using the pull request's own gate scripts."
+              fi
+            fi
           else
-            mkdir -p "${RUNNER_TEMP}/harness"
-            git archive "${base}" tooling/ci | tar -x -C "${RUNNER_TEMP}/harness"
-            dir="${RUNNER_TEMP}/harness/tooling/ci"
+            extract "${base}"
             echo "Gate scripts from ${DEFAULT_BRANCH} at $(git rev-parse --short "${base}")."
           fi
           echo "dir=${dir}" >> "${GITHUB_OUTPUT}"
