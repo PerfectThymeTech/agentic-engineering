@@ -81,6 +81,11 @@ and how to upgrade a repository created from the template.
   notes the higher credit cost.
 ### Fixed
 
+- `tooling/ci/check_action_pins.py` also checks quoted `uses` keys
+  (`- "uses": ...`) and fails on `uses` keys it can't parse, such as flow
+  mappings (`- {uses: ...}`), instead of letting them pass unchecked
+  (#79, ported from PerfectThymeTech/allegro@187965b).
+
 - `SDD gates` runs its scripts (`tooling/ci`) from the default branch, so a
   harness fix reaches every open pull request at once instead of after its
   branch is updated; the ledger, specs, and `gates.py` still come from the
