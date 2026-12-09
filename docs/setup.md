@@ -234,6 +234,23 @@ secret:
   (seen on #63). The sweep waits while a triage run for the pull request is
   still going (that run's completion starts a sweep), and skips after a
   round started or a dispatch is visible since the reply.
+- `SDD gates` counts review threads with the same rules
+  (`triage_sweep.py --count-review-threads`). An escalated thread waits on a
+  person until somebody with write access (and not blocked) replies with a
+  `triage:` decision since the round that wrote the latest escalation started
+  (as in the triage's pre-check); a newer `triage: explain` waits again, even
+  after triage answers it. An escalation resolved without such a decision
+  (Copilot code review resolves its own threads once a push makes them
+  outdated, and a person's **Resolve** doesn't decide either) still counts as
+  unresolved and escalated. The workflows' `GITHUB_TOKEN` can't unresolve a
+  thread that someone else resolved, so it's flagged instead of reopened.
+- While a thread waits on a person but `sdd:needs-input` isn't set (no event
+  runs `SDD gates` when Copilot resolves a thread, or a dispatch was lost),
+  the sweep refreshes `SDD gates`, which sets the label and mentions the
+  people it waits on. The sweep defers if a gates run is active or it can't
+  confirm the PR head is unchanged. Otherwise, it reruns the oldest failed
+  or cancelled PR-triggered gates run, or dispatches one if none qualifies.
+  A failed refresh is retried on the next sweep while the label is missing.
 - It dispatches triage with `aw_context` naming the first person with write
   access among: whoever requested the Copilot review, the author, an assignee,
   and the people whose review was requested. If there's nobody, it comments
@@ -1028,7 +1045,7 @@ cost by default. All five workflows name a model (see
 | How clarify, analyze, implement, or converge behave | `tooling/speckit/presets/agentic-sdd/commands/` | Push a branch. **Spec Kit sync** regenerates `.github/skills/` on it. |
 | Agentic commands, ledger, or feature resolver | `tooling/speckit/extensions/agentic/` | Same as above. `python3 -m unittest discover -s tooling/tests` runs the tests. |
 | Commit and branch behavior | `tooling/speckit/config/git-config.yml` | Same as above |
-| Merge gating rules | `tooling/ci/sdd_gates.py` | The CI unit tests cover it. `SDD gates` runs `tooling/ci` from the default branch (a pull request that changes `tooling/ci` runs its own copy), so a merged fix reaches every open pull request at once. Keep the scripts accepting the arguments that older copies of `sdd-gates.yml` pass |
+| Merge gating rules | `tooling/ci/sdd_gates.py` | The CI unit tests cover it. `SDD gates` runs `tooling/ci` from the default branch (a pull request that changes `tooling/ci` runs the copy in its merge commit, which also holds the workflow file that runs), so a merged fix reaches every open pull request at once. Keep the scripts accepting the arguments that older copies of `sdd-gates.yml` pass |
 | What happens when an assessment merges | `tooling/ci/assess_outcome.py`, `.github/workflows/assess-outcome.yml` | The CI unit tests cover it; rerun the workflow with a PR number to test |
 | A workflow or action version | `.github/workflows/*.yml`: pin to the release's commit SHA (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`) and add a `# vX.Y.Z` comment | `Harness checks` rejects tags; Dependabot keeps pins current |
 | Agent personas | `.github/agents/*.agent.md` | Take effect after merge to the default branch. The review workflows import `spec-reviewer` and `review-triager` at run time from the pull request's base commit (the default branch for dispatched runs), so a pull request can't rewrite its own reviewer and no recompile is needed |

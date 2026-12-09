@@ -89,6 +89,22 @@ and how to upgrade a repository created from the template.
   `github-actions[bot]`. Without the secret it falls back to `GITHUB_TOKEN`,
   and a 🔔 asks a maintainer to approve runs still held for triage's push.
   The finish job no longer dispatches CI, whose dispatched runs never counted.
+- `tooling/ci/check_action_pins.py` also checks quoted `uses` keys
+  (`- "uses": ...`) and fails on `uses` keys it can't parse, such as flow
+  mappings (`- {uses: ...}`) and keys spelled with YAML escapes, instead of
+  letting them pass unchecked (#79, ported from PerfectThymeTech/allegro@187965b).
+  `uses:` text in YAML comments and block scalars such as `run: |` scripts
+  isn't a key and doesn't fail the check.
+- An escalated review thread no longer counts as decided when someone
+  resolves it without a decision. Copilot code review resolves its own
+  threads once a push makes them outdated, which let #88's escalated thread
+  pass `SDD gates` without a person's `triage:` reply. `SDD gates` now keeps
+  counting such a thread as unresolved and escalated until a person decides
+  it, and the triage sweep reruns `SDD gates` when `sdd:needs-input` is
+  missing. (The workflows' token can't unresolve threads that someone else
+  resolved.) `SDD gates` also counts an open thread as escalated when
+  triage's latest outcome in it is an escalation and no person decided since,
+  reading every comment: a plain reply after an escalation used to hide it.
 - A converge answer that changes scope reopens clarify, plan, tasks,
   analyze, approval, implement, and converge, and goes back through
   `/speckit-agentic-start`, instead of continuing under the approval that
@@ -104,8 +120,9 @@ and how to upgrade a repository created from the template.
 - `SDD gates` runs its scripts (`tooling/ci`) from the default branch, so a
   harness fix reaches every open pull request at once instead of after its
   branch is updated; the ledger, specs, and `gates.py` still come from the
-  pull request. A pull request that changes `tooling/ci` runs its own copy,
-  and the merge queue runs the queued commit's.
+  pull request. A pull request that changes `tooling/ci` runs the copy in its
+  merge commit, which also holds the workflow file that runs, and the merge
+  queue runs the queued commit's.
 
 - The triage sweep also starts triage for a person's `triage:` reply that no
   triage reply followed. The reply's own run uses the triage workflow from the
