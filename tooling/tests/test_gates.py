@@ -758,7 +758,7 @@ class TriageSweepTest(unittest.TestCase):
                 thread = self.resolved_escalation(*replies)
                 self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if reopen else [])
 
-    def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None):
+    def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None, gates_running=False):
         """Runs triage_sweep.main(). `fail` names a gh call argument ("workflow") whose call fails."""
         calls = []
         responses = {
@@ -783,6 +783,7 @@ class TriageSweepTest(unittest.TestCase):
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "gates_running", return_value=gates_running), \
                 patch.object(triage_sweep, "run_gh", side_effect=run_gh):
             self.assertEqual(triage_sweep.main(), 0)
         return calls, out.getvalue()
@@ -800,6 +801,10 @@ class TriageSweepTest(unittest.TestCase):
         # A blocked person's decision doesn't count.
         calls, _ = self.run_reopen([], [decided], {"BLOCKED_USERS": "maintainer"})
         self.assertEqual([c[:2] for c in calls], [["workflow", "run"]])
+        # A running SDD gates run sets the label; a dispatch could cancel it (shared group).
+        calls, out = self.run_reopen([], [self.resolved_escalation()], gates_running=True)
+        self.assertEqual(calls, [])
+        self.assertIn("an SDD gates run is already going", out)
         # A failed dispatch is retried on the next sweep and doesn't stop the rest of the sweep.
         calls, out = self.run_reopen([], [self.resolved_escalation()], fail="workflow")
         self.assertEqual(calls, [])

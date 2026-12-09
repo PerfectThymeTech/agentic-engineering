@@ -452,6 +452,13 @@ def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], l
     return NEEDS_INPUT not in labels and bool(review_thread_counts(threads, decides, locks)[1])
 
 
+def gates_running(repo: str, head_sha: str) -> bool:
+    """Whether an SDD gates run for the head commit is queued or in progress. A dispatch shares its
+    cancel-in-progress group, so it could cancel that run, which may be the required check."""
+    pages = gh_pages(f"repos/{repo}/actions/workflows/sdd-gates.yml/runs?head_sha={head_sha}&per_page=100")
+    return any(run.get("status") != "completed" for page in pages for run in page.get("workflow_runs", []))
+
+
 def fetch_threads(repo: str, number: int) -> list[dict]:
     owner, name = repo.split("/", 1)
     threads, after = [], None
@@ -599,7 +606,10 @@ def main() -> int:
             timeline = fetch_timeline(repo, number)
             locks = lock_times(timeline)
             try:
-                if gates_stale(pr, load_threads(), has_write, locks):
+                if gates_stale(pr, load_threads(), has_write, locks) and gates_running(repo, pr["head"]["sha"]):
+                    print(f"PR #{number}: an escalated thread waits on a person; an SDD gates run is already "
+                          "going, so it sets the label.")
+                elif gates_stale(pr, load_threads(), has_write, locks):
                     # SDD gates counts the threads, sets sdd:needs-input, and mentions the people it waits on.
                     # Checked on every sweep until the label is set, so a lost dispatch is retried.
                     print(f"PR #{number}: an escalated thread waits on a person, but `{NEEDS_INPUT}` isn't set; "

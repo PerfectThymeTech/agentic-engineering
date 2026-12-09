@@ -113,7 +113,10 @@ jobs:
                 extract "${GITHUB_SHA}"
                 echo "This pull request changes tooling/ci: gate scripts from the merge commit ${GITHUB_SHA:0:7}, which this workflow comes from."
               else
-                echo "::warning::Can't load the merge commit ${GITHUB_SHA}; using the pull request's own gate scripts."
+                # Fail closed: the pull request's own scripts may predate this
+                # workflow's arguments and misread them.
+                echo "::error::Can't load the merge commit ${GITHUB_SHA} for this pull request's gate scripts. Rerun the check."
+                exit 1
               fi
             fi
           else
@@ -184,7 +187,15 @@ jobs:
           PR: ${{ steps.pr.outputs.number }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
           HARNESS: ${{ steps.harness.outputs.dir }}
-        run: python3 "${HARNESS}/triage_sweep.py" --count-review-threads
+        run: |
+          set -euo pipefail
+          python3 "${HARNESS}/triage_sweep.py" --count-review-threads
+          # Fail closed if the scripts didn't write the counts (a copy that
+          # predates --count-review-threads ignores it).
+          if ! grep -q '^escalated_ids=' "${GITHUB_OUTPUT}"; then
+            echo "::error::The gate scripts didn't count the review threads. Update the branch from the default branch."
+            exit 1
+          fi
 
       - name: Evaluate gates
         id: eval
