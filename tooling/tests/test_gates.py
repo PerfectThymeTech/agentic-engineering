@@ -856,6 +856,32 @@ class TriageSweepTest(unittest.TestCase):
         ]
         self.assertEqual(triage_sweep.review_thread_counts(threads, decides), (8, ["A", "B", "C", "D", "F"]))
 
+    def test_reopened_escalation_waits_for_a_decision_after_a_new_question(self):
+        decides = lambda login: login == "maintainer"
+        apply = self.reply("2026-12-05T22:00:00Z", "triage: apply")
+        applied = self.triaged("2026-12-05T22:01:00Z", "Applied in fix(ci): handled.")
+        question = self.reply("2026-12-05T22:02:00Z", "triage: explain why", rid=77)
+        answer = self.triaged("2026-12-05T22:03:00Z",
+                              "💬 **Explained** ([question](https://example.test/#discussion_r77)): Details.")
+        decision = self.reply("2026-12-05T22:04:00Z", "triage: reject superseded")
+        reader_question = self.reply(question["createdAt"], "triage: explain why", "a-reader")
+
+        for label, replies, waiting in (
+            ("no new question", (), False),
+            ("question from a non-writer", (reader_question,), False),
+            ("new question", (question,), True),
+            ("answered question", (question, answer), True),
+            ("newer decision", (question, answer, decision), False),
+        ):
+            with self.subTest(label=label):
+                thread = self.resolved_escalation(apply, applied, *replies)
+                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if waiting else [])
+                self.assertEqual(triage_sweep.review_thread_counts([dict(thread, isResolved=False)], decides),
+                                 (1, [thread["id"]] if waiting else []))
+
+        never_escalated = dict(self.thread("copilot-pull-request-reviewer", False, applied, question), id="T2")
+        self.assertEqual(triage_sweep.review_thread_counts([never_escalated], decides), (1, []))
+
     def test_gates_count_mode_writes_its_outputs(self):
         threads = [dict(self.thread("copilot-pull-request-reviewer", False, self.escalation()), id="T9"),
                    dict(self.thread(), id="T8")]

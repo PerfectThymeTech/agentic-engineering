@@ -402,6 +402,22 @@ ESCALATION = re.compile(r"\s*🙋\s*\*\*Escalated")
 UNRESOLVE_MUTATION = "mutation($id: ID!) { unresolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }"
 
 
+def _replies_since_escalation(thread: dict) -> list[dict] | None:
+    comments = thread.get("comments") or []
+    # Only replies count: a reviewer's own comment may quote an escalation.
+    for i in range(len(comments) - 1, 0, -1):
+        if ESCALATION.match(comments[i].get("body") or "") and is_triage_reply(comments[i]):
+            return comments[i + 1:]
+    return None
+
+
+def _latest_eligible_reply(replies: list[dict], decides: Callable[[str], bool]) -> dict | None:
+    return next((c for c in reversed(replies)
+                 if DECISION.search(c.get("body") or "")
+                 and (c.get("author") or {}).get("__typename") == "User"
+                 and decides(_login(c.get("author")))), None)
+
+
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool]) -> list[dict]:
     """Resolved escalations whose newest eligible `triage:` reply is missing or asks a question.
 
@@ -411,18 +427,12 @@ def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool]) -
     """
     found = []
     for thread in threads:
-        comments = thread.get("comments") or []
         if not thread.get("isResolved"):
             continue
-        # Only replies count: a reviewer's own comment may quote an escalation.
-        escalations = [i for i, c in enumerate(comments)
-                       if i > 0 and is_triage_reply(c) and ESCALATION.match(c.get("body") or "")]
-        if not escalations:
+        replies = _replies_since_escalation(thread)
+        if replies is None:
             continue
-        newest = next((c for c in reversed(comments[escalations[-1] + 1:])
-                       if DECISION.search(c.get("body") or "")
-                       and (c.get("author") or {}).get("__typename") == "User"
-                       and decides(_login(c.get("author")))), None)
+        newest = _latest_eligible_reply(replies, decides)
         if newest is None or _is_explain(newest):
             found.append(thread)
     return found
@@ -433,19 +443,15 @@ EXPLAINED = re.compile(r"\s*💬\s*\*\*Explained")
 
 
 def waits_on_a_person(thread: dict, decides: Callable[[str], bool]) -> bool:
-    """Whether an open thread is escalated: triage's latest outcome in it (an answer to a question doesn't
-    count) is an escalation, and no person who `decides` replied with a decision since. A plain reply or a
-    `triage: explain` question leaves it escalated; a decision hands it back to triage."""
-    comments = thread.get("comments") or []
-    outcomes = [i for i, c in enumerate(comments)
-                if i > 0 and is_triage_reply(c) and not EXPLAINED.match(c.get("body") or "")]
-    if not outcomes or not ESCALATION.match(comments[outcomes[-1]].get("body") or ""):
+    """Whether an open escalation still needs a person's decision, even after a question is answered."""
+    replies = _replies_since_escalation(thread)
+    if replies is None:
         return False
-    newest = next((c for c in reversed(comments[outcomes[-1] + 1:])
-                   if DECISION.search(c.get("body") or "")
-                   and (c.get("author") or {}).get("__typename") == "User"
-                   and decides(_login(c.get("author")))), None)
-    return newest is None or _is_explain(newest)
+    newest = _latest_eligible_reply(replies, decides)
+    if newest is not None:
+        return _is_explain(newest)
+    # Without an eligible reply, the last triage outcome still stands. An explanation isn't an outcome.
+    return not any(is_triage_reply(c) and not EXPLAINED.match(c.get("body") or "") for c in replies)
 
 
 def review_thread_counts(threads: list[dict], decides: Callable[[str], bool]) -> tuple[int, list[str]]:

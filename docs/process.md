@@ -346,11 +346,14 @@ which runs from `main`, then starts triage for the reply once that run ends.
 
 An escalated thread counts as decided only when the newest `triage:` reply
 from a person with write access after the escalation is a decision, not a
-`triage: explain` question. Triage then resolves it. Anyone else's **Resolve**
-doesn't decide it: Copilot code review, for one, resolves its own threads
-once a push makes them outdated (seen on #88). `SDD gates` and the triage
-sweep reopen such a thread, which blocks the merge again, and mention the
-requester and the maintainers once.
+`triage: explain` question. A newer question supersedes an earlier decision
+even if triage already applied or rejected the finding, and answering the
+question doesn't change that. Triage resolves the thread once it carries out
+the decision. Anyone else's **Resolve** doesn't decide the escalation:
+Copilot code review, for one, resolves its own threads once a push makes them
+outdated (seen on #88). `SDD gates` and the triage sweep reopen such a thread,
+which blocks the merge again, and mention the requester and the maintainers
+once.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage only acts on threads that are still unresolved.
