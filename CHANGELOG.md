@@ -88,6 +88,10 @@ and how to upgrade a repository created from the template.
   or after it passed, open analyze questions are marked superseded and the
   ledger waits on the agent again, so nobody is asked about the old task list
   (#77). `agentic-sdd` preset 1.2.0.
+- *Assessment outcome* stops with a clear message for an assessment pull
+  request from a fork, whose run has a read-only token, and points to the
+  `workflow_dispatch` re-run that applies the verdict (#78). It still uses
+  `pull_request`, not `pull_request_target`.
 
 - `SDD gates` runs its scripts (`tooling/ci`) from the default branch, so a
   harness fix reaches every open pull request at once instead of after its
