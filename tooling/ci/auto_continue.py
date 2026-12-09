@@ -269,6 +269,9 @@ def check_pr(repo: str, pr: dict, has_write: Callable[[str], bool], relay_token:
         if dry_run:
             print("DRY RUN: gh " + " ".join(args[:4]))
         else:
+            live = json.loads(gh_text(["api", f"repos/{repo}/pulls/{number}"]))
+            if live.get("state") != "open" or (live.get("head") or {}).get("sha") != head["sha"]:
+                return "skip", "the pull request closed or its head changed while checking continuation"
             gh_text(args, token=relay_token)
     elif decision["action"] == "stop":
         args = [sys.executable, str(Path(__file__).with_name("notify.py")), "continue-stopped", "--number", str(number),

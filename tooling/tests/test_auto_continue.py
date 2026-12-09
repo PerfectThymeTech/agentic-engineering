@@ -150,14 +150,19 @@ class StatusNoteTest(unittest.TestCase):
 class CheckPrTest(unittest.TestCase):
     PR = {"number": 14, "state": "open", "head": {"ref": "copilot/x", "sha": "abc", "repo": {"full_name": "o/r"}}}
 
-    def check(self, pr=None, gates=ledger_text(), runs=(run(7),), comments=(), token="pat", files=("specs/042-x/gates.md",)):
+    def check(self, pr=None, gates=ledger_text(), runs=(run(7),), comments=(), token="pat",
+              files=("specs/042-x/gates.md",), live_pr=None):
         posted, notified = [], []
+        pr = self.PR if pr is None else pr
 
         def gh_text(args, token=None):
             if args[:3] == ["api", "--method", "POST"]:
                 posted.append((args, token))
                 return "{}"
             path = args[1] if args[0] == "api" else ""
+            if path == "repos/o/r/pulls/14":
+                self.assertIsNone(token, "the maintainer token is only for posting the relay")
+                return json.dumps(pr if live_pr is None else live_pr)
             if "/contents/specs/042-x/gates.md" in path:
                 return gates
             if "/contents/specs/042-x/tasks.md" in path:
@@ -179,7 +184,7 @@ class CheckPrTest(unittest.TestCase):
                 patch.object(auto_continue, "gh_pages", side_effect=gh_pages), \
                 patch.object(auto_continue.subprocess, "run", side_effect=lambda a, **k: notified.append(a)), \
                 redirect_stdout(StringIO()):
-            result = auto_continue.check_pr("o/r", pr or self.PR, lambda login: login == "owner", token, False, NOW)
+            result = auto_continue.check_pr("o/r", pr, lambda login: login == "owner", token, False, NOW)
         return result, posted, notified
 
     def test_posts_the_relay_with_the_maintainer_token(self):
@@ -188,6 +193,14 @@ class CheckPrTest(unittest.TestCase):
         (args, token), = posted
         self.assertEqual((args[3], token), ("repos/o/r/issues/14/comments", "pat"))
         self.assertIn("@copilot continue", args[-1])
+
+    def test_does_not_post_when_the_live_pr_closed_or_advanced(self):
+        for live_pr in (dict(self.PR, state="closed"), dict(self.PR, head=dict(self.PR["head"], sha="new"))):
+            with self.subTest(live_pr=live_pr):
+                (action, reason), posted, _ = self.check(live_pr=live_pr)
+                self.assertEqual(action, "skip")
+                self.assertIn("closed or its head changed", reason)
+                self.assertEqual(posted, [])
 
     def test_skips_without_token_ledger_or_copilot_branch(self):
         self.assertEqual(self.check(token="")[0][0], "skip")
