@@ -126,7 +126,7 @@ class HarnessNoticeTest(unittest.TestCase):
     OTHER_CHANGE = "d" * 40
     MERGE = "m" * 40
 
-    def run_harness(self, pr, status="behind", comments=(), timeline=(), merge_ref=True, argv=("--number", "7"),
+    def run_harness(self, pr, status="behind", comments=(), timeline=(), merge_ref_error=None, argv=("--number", "7"),
                     history="behind", other_status="ahead", same_timestamp=False):
         """Mock the relationship of OTHER_CHANGE to CHANGE (`history`) and of the PR merge to each."""
         posted, calls = [], []
@@ -147,8 +147,8 @@ class HarnessNoticeTest(unittest.TestCase):
             if path == "repos/o/r/issues/3":
                 return json.dumps({"user": {"login": "carol"}})
             if path == "repos/o/r/git/ref/pull/7/merge":
-                if not merge_ref:
-                    raise subprocess.CalledProcessError(1, args, stderr="HTTP 404: Not Found")
+                if merge_ref_error is not None:
+                    raise subprocess.CalledProcessError(1, args, stderr=merge_ref_error)
                 return json.dumps({"object": {"sha": self.MERGE}})
             if path == f"repos/o/r/compare/{self.CHANGE}...{self.MERGE}?per_page=1":
                 return json.dumps({"status": status})
@@ -171,8 +171,9 @@ class HarnessNoticeTest(unittest.TestCase):
 
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice bob"}), \
                 patch.object(notify, "gh", side_effect=gh), patch.object(notify, "gh_list", side_effect=gh_list), \
-                patch.object(notify.time, "sleep"), redirect_stdout(StringIO()):
+                patch.object(notify.time, "sleep"), redirect_stdout(StringIO()) as output:
             self.code = notify.main(["harness", *argv])
+        self.output = output.getvalue()
         return posted, calls
 
     def test_asks_once_per_change_to_update_a_pull_request_with_an_older_merge_commit(self):
@@ -213,17 +214,34 @@ class HarnessNoticeTest(unittest.TestCase):
         self.assertEqual(self.run_harness(ready, history="diverged", other_status="behind",
                                           comments=[announced])[0], [])
 
-    def test_skips_current_conflicted_draft_and_unmerged_pull_requests(self):
+    def test_skips_current_conflicted_draft_and_ineligible_pull_requests(self):
         ready = pull(mergeable=True, state="clean")
         for status in ("ahead", "identical"):
             self.assertEqual(self.run_harness(ready, status=status)[0], [])
-        self.assertEqual(self.run_harness(ready, merge_ref=False)[0], [])
         for pr in (pull(), pull(mergeable=None, state="unknown"), pull(mergeable=True, state="clean", draft=True),
                    pull(mergeable=True, state="clean", repo="fork/r"),
                    {**ready, "base": {"ref": "release"}}):
             posted, calls = self.run_harness(pr)
             self.assertEqual(posted, [])
             self.assertFalse(any("/git/ref/pull/" in c[1] for c in calls if len(c) > 1))
+
+    def test_skips_a_missing_merge_ref(self):
+        ready = pull(mergeable=True, state="clean")
+        posted, _ = self.run_harness(ready, merge_ref_error="gh: Not Found (HTTP 404)\n")
+        self.assertEqual(posted, [])
+        self.assertEqual(self.code, 0)
+        self.assertIn("#7: has no merge commit.", self.output)
+
+    def test_other_merge_ref_errors_fail_the_scan(self):
+        ready = pull(mergeable=True, state="clean")
+        for error in ("gh: API rate limit exceeded (HTTP 403)", "gh: Service Unavailable (HTTP 503)",
+                      "gh: error connecting to api.github.com"):
+            with self.subTest(error=error):
+                posted, _ = self.run_harness(ready, merge_ref_error=error)
+                self.assertEqual(posted, [])
+                self.assertEqual(self.code, 1)
+                self.assertIn(f"::warning::Couldn't check or comment on #7: {error}", self.output)
+                self.assertNotIn("has no merge commit", self.output)
 
     def test_the_scan_runs_in_its_own_job_on_default_branch_pushes(self):
         workflow = (ROOT / ".github/workflows/sdd-conflicts.yml").read_text(encoding="utf-8")

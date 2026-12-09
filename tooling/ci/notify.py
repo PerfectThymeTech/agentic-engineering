@@ -524,11 +524,13 @@ def latest_harness_changes(repo: str, base: str) -> list[str]:
 
 
 def missing_harness_changes(repo: str, number: str, changes: list[str]) -> list[str] | None:
-    """Which changes the pull request's merge commit lacks; None when it has no merge commit."""
+    """Which changes the pull request's merge commit lacks; None on a merge-ref HTTP 404."""
     try:
         merge = gh_json(f"repos/{repo}/git/ref/pull/{number}/merge")["object"]["sha"]
-    except subprocess.CalledProcessError:
-        return None
+    except subprocess.CalledProcessError as err:
+        if re.fullmatch(r"gh: [^\r\n]* \(HTTP 404\)", (err.stderr or "").strip()):
+            return None
+        raise
     return [sha for sha in changes if compare_status(repo, sha, merge) in ("behind", "diverged")]
 
 
