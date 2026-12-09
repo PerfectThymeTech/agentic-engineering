@@ -38,14 +38,12 @@ def _code(line: str) -> str:
     such as `"Check uses: pinning"` isn't a key while `"uses": ...` stays one. Double-quoted scalars honor
     backslash escapes, single-quoted ones `''`; a quote inside plain text doesn't start one."""
     out, i, n = [], 0, len(line)
+    plain, flow_depth = False, 0
     while i < n:
         ch = line[i]
         if ch == "#" and (i == 0 or line[i - 1].isspace()):
             break
-        # A quote opens a quoted scalar only where a node starts (after `{ [ , : - ?` or at the start);
-        # inside plain text, as in `Don't`, it's an ordinary character.
-        before = "".join(out).rstrip()
-        if ch in "'\"" and (not before or before[-1] in "{[,:-?"):
+        if not plain and ch in "'\"":
             j, text = i + 1, []
             while j < n:
                 if ch == '"' and line[j] == "\\" and j + 1 < n:
@@ -64,6 +62,19 @@ def _code(line: str) -> str:
             out.append(ch + ("".join(text) if rest.startswith(":") else "") + ch)
             i = j + 1
             continue
+        following = line[i + 1:i + 2]
+        separated = not following or following.isspace()
+        if not plain and ch in "[{":
+            flow_depth += 1
+        elif flow_depth and ch in ",]}":
+            if ch != ",":
+                flow_depth -= 1
+            plain = False
+        elif ch == ":" and (not plain or separated or (flow_depth and following in ",[]{}")):
+            plain = False
+        elif not ch.isspace():
+            # `-` and `?` are indicators only before a node and followed by separation.
+            plain = plain or ch not in "-?" or not separated
         out.append(ch)
         i += 1
     return "".join(out)

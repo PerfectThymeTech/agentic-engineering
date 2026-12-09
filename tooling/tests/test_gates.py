@@ -446,6 +446,12 @@ class ActionPinsTest(unittest.TestCase):
                          [f"- {{uses: actions/checkout@{self.SHA}}} # v7.0.1"])
         self.assertEqual(self.refs("  # uses: actions/checkout@main\n"), [])
 
+    def test_quotes_after_plain_scalar_punctuation_do_not_hide_flow_keys(self):
+        for name in ("release-'candidate", 'release-"candidate', 'ready? "candidate', "release:'candidate"):
+            with self.subTest(name=name):
+                step = f"- {{name: {name}, uses: owner/example@{self.SHA}}} # v1.0.0"
+                self.assertEqual(self.refs(step), [step])
+
     def test_uses_text_in_scripts_and_comments_isnt_a_key(self):
         # Copilot review on #90: the fail-closed fallback must not flag `uses:` that isn't a mapping key.
         script = "- run: |\n    echo 'uses: is a workflow key'\n    uses: not a key either\n"
