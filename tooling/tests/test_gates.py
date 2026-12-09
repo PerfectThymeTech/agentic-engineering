@@ -492,6 +492,11 @@ class ActionPinsTest(unittest.TestCase):
         self.assertEqual(self.refs("- run: echo uses:x\n"), [])
         self.assertEqual(self.refs("- name: a:|\n  uses: actions/checkout@main\n"), ["actions/checkout@main"])
         self.assertEqual(self.refs("- {uses: actions/checkout@main}\n"), ["- {uses: actions/checkout@main}"])
+        # After a quoted key, the value may follow the colon directly (Copilot review on #90).
+        compact = '- {"uses":"actions/checkout@main"}\n'
+        self.assertEqual(self.refs(compact), [compact.strip()])
+        escaped = '- {"\\x75ses":"actions/checkout@main"}\n'
+        self.assertEqual(self.refs(escaped), [escaped.strip()])
         # A `#` inside quotes isn't a comment.
         self.assertEqual(self.refs("- {name: 'a # b', uses: actions/checkout@main}\n"),
                          ["- {name: 'a # b', uses: actions/checkout@main}"])

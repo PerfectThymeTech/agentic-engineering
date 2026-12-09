@@ -22,7 +22,9 @@ from pathlib import Path
 USES_RE = re.compile(r"""^\s*(?:-\s+)?(["']?)uses\1:\s*["']?([^"'\s#]+)["']?\s*(#.*)?$""")
 # Any other `uses` key, for example in a flow mapping (`- {uses: ...}`). Those forms aren't parsed,
 # so they fail closed instead of passing unchecked.
-USES_KEY_RE = re.compile(r"""(?:^|[\s{\[,])["']?uses["']?\s*:(?=\s|$|[,\]}])""")
+# An unquoted key's colon is followed by whitespace (or ends the line or a flow item); after a quoted key,
+# YAML also allows the value right after the colon (`{"uses":"..."}`).
+USES_KEY_RE = re.compile(r"""(?:^|[\s{\[,])(?:uses\s*:(?=\s|$|[,\]}])|(["'])uses\1\s*:)""")
 HEX_ESCAPE_RE = re.compile(r"\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})")
 SHA_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?@[0-9a-f]{40}$")
 DOCKER_RE = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
