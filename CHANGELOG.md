@@ -8,6 +8,26 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- Review triage tells people when threat detection diverted its patch: gh-aw
+  then opens a `[review]` pull request into the branch instead of pushing,
+  while triage's replies still say `Applied in`. A 🔔 names that pull request
+  once (`notify.py diverted`).
+- *Spec Kit sync* run by hand on a branch other than the default commits the
+  regenerated files to that branch, like a push, instead of opening a pull
+  request into it. On the default branch it still opens an upgrade pull
+  request.
+- The triage sweep starts a run that waits for Copilot's review when a review
+  request started none: GitHub doesn't run pull request workflows while a pull
+  request still counts as conflicted, for example right after a push that
+  resolves the conflict. Waiting runs are named after the pull request
+  (`SDD triage sweep: wait for PR #N`); dispatched runs never start another.
+- The triage sweep no longer starts review triage twice for one pull request
+  when two sweeps run back to back: after a dispatch it holds the pull
+  request's slot until GitHub lists the new run (up to 30 seconds), so the
+  next sweep sees it. Two runs 9 seconds apart cost #99 about 30 AI credits.
+
 ## [1.1.0] - 2026-12-09
 
 ### Added

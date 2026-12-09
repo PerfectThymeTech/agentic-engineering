@@ -47,6 +47,12 @@ Commands:
       required), mention the requester and the maintainers once per commit to
       approve them. The merge box counts only those runs, so a dispatched
       rerun can't replace them (sdd-review-triage.md, finish job).
+  diverted --number N
+      After a review triage round that pushed nothing: when threat detection
+      flagged triage's patch, gh-aw opens a review pull request (`[review] ...`,
+      label `needs-review`) into the pull request's branch instead of pushing,
+      while triage's replies still say `Applied in ...`. Mention the requester
+      and the maintainers once per such open review pull request.
 
 Maintainers come from the SDD_MAINTAINERS variable (logins separated by
 spaces or commas), or else from the people in .github/CODEOWNERS. Only
@@ -67,6 +73,7 @@ import time
 from itertools import combinations
 from pathlib import Path
 from typing import Callable
+from urllib.parse import quote
 
 CODEOWNERS = Path(".github/CODEOWNERS")
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
@@ -631,6 +638,47 @@ def cmd_held(repo: str, args: argparse.Namespace) -> int:
     print(f"Asked {', '.join(people)} to approve {len(runs)} held run(s) for {args.sha[:7]}.")
     return 0
 
+
+REVIEW_LABEL = "needs-review"
+
+
+def diverted_body(people: list[str], reviews: list[dict]) -> str:
+    links = ", ".join(f"#{r['number']}" for r in reviews)
+    return "\n".join([
+        f"🔔 {mention_line(people)}: review triage's fixes weren't pushed to this branch. Threat detection "
+        f"flagged the patch, so gh-aw opened {links} into this branch for a person to review instead.",
+        "Replies from review triage that say `Applied in ...` describe changes that are only there, and the "
+        "threads they answer stay open. Review the changes: merge the review pull request into this branch if "
+        "they're right, or close it and answer the threads again with `triage:`.", "",
+        *(marker("diverted", review=str(r["number"])) for r in reviews)])
+
+
+def cmd_diverted(repo: str, args: argparse.Namespace) -> int:
+    """Announce gh-aw's review pull requests into this pull request's branch once each."""
+    pr = gh_json(f"repos/{repo}/pulls/{args.number}")
+    head_ref = (pr.get("head") or {}).get("ref") or ""
+    if pr.get("state") != "open" or not head_ref:
+        print(f"#{args.number} isn't open; nothing to check.")
+        return 0
+    reviews = [p for p in gh_list(f"repos/{repo}/pulls?state=open&base={quote(head_ref, safe='')}&per_page=100")
+               if (p.get("title") or "").startswith("[review] ")
+               and any(label.get("name") == REVIEW_LABEL for label in p.get("labels") or [])]
+    comments = gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100") if reviews else []
+    announced = {p.get("review") for p in earlier(comments, "diverted", "")}
+    new = [r for r in reviews if clean(str(r["number"])) not in announced]
+    if not new:
+        print("No new review pull request into this branch.")
+        return 0
+    who = argparse.Namespace(issue=closing_issue(pr.get("body") or ""), requester=(pr.get("user") or {}).get("login", ""))
+    people = unique_people([requester_of(repo, who), *load_maintainers()])
+    if not people:
+        print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
+        return 0
+    post(repo, args.number, diverted_body(people, new))
+    print(f"Told {', '.join(people)} about " + ", ".join(f"#{r['number']}" for r in new) + ".")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -660,10 +708,12 @@ def main(argv: list[str] | None = None) -> int:
     held = sub.add_parser("held", help="ask to approve the held pull request runs of review triage's push")
     held.add_argument("--number", required=True)
     held.add_argument("--sha", required=True, help="the commit review triage pushed")
+    diverted = sub.add_parser("diverted", help="announce triage fixes that gh-aw diverted to a review pull request")
+    diverted.add_argument("--number", required=True)
     args = parser.parse_args(argv)
     repo = os.environ["GITHUB_REPOSITORY"]
     commands = {"waiting": cmd_waiting, "ready": cmd_ready, "conflict": cmd_conflict, "harness": cmd_harness,
-                "held": cmd_held}
+                "held": cmd_held, "diverted": cmd_diverted}
     return commands[args.command](repo, args)
 
 

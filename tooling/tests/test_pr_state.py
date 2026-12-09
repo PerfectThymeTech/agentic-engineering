@@ -320,7 +320,61 @@ class HeldRunsNoticeTest(unittest.TestCase):
         closed = {**pull(mergeable=True, state="blocked"), "state": "closed"}
         self.assertEqual(self.run_held(pr=closed, runs=[self.held_run(1, "CI")]), [])
 
-class DraftDoneTest(unittest.TestCase):
+
+class DivertedNoticeTest(unittest.TestCase):
+    def run_diverted(self, reviews=(), comments=(), state="open"):
+        """Runs `notify.py diverted` for #7 (branch `copilot/x`) with these open pull requests into the branch."""
+        pr = {**pull(mergeable=True, state="blocked"), "state": state}
+        posted, listed = [], []
+
+        def gh(*args, **kwargs):
+            if args[:3] == ("api", "--method", "POST"):
+                posted.append((args[3], kwargs.get("input_text", "")))
+                return "{}"
+            if args[1] == "repos/o/r/pulls/7":
+                return json.dumps(pr)
+            if args[1] == "repos/o/r/issues/3":
+                return json.dumps({"user": {"login": "carol"}})
+            raise AssertionError(f"unexpected gh call: {args}")
+
+        def gh_list(path):
+            listed.append(path)
+            if path == "repos/o/r/pulls?state=open&base=copilot%2Fx&per_page=100":
+                return list(reviews)
+            if path == "repos/o/r/issues/7/comments?per_page=100":
+                return list(comments)
+            raise AssertionError(f"unexpected list: {path}")
+
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice"}), \
+                patch.object(notify, "gh", side_effect=gh), patch.object(notify, "gh_list", side_effect=gh_list), \
+                redirect_stdout(StringIO()):
+            self.assertEqual(notify.main(["diverted", "--number", "7"]), 0)
+        return posted, listed
+
+    @staticmethod
+    def review(number, title="[review] fix(x): y", labels=("needs-review",)):
+        return {"number": number, "title": title, "labels": [{"name": n} for n in labels]}
+
+    def test_announces_each_review_pull_request_once(self):
+        # As gh-aw opened #93 for #90: `[review] <title>`, label needs-review, into the pull request's branch.
+        reviews = [self.review(93), self.review(94, title="Unrelated"), self.review(95, labels=())]
+        posted, _ = self.run_diverted(reviews)
+        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
+        body = posted[0][1]
+        self.assertTrue(body.startswith("🔔 @carol @alice: review triage's fixes weren't pushed to this branch."))
+        self.assertIn("gh-aw opened #93 into this branch", body)
+        self.assertIn("`Applied in ...`", body)
+        self.assertIn("<!-- sdd-notify:diverted review=93 -->", body)
+        self.assertNotIn("#94", body)
+        announced = {"user": BOT, "created_at": "2026-12-09T10:00:00Z", "body": body}
+        self.assertEqual(self.run_diverted(reviews, comments=[announced])[0], [], "once per review pull request")
+        self.assertEqual(len(self.run_diverted([*reviews, self.review(96)], comments=[announced])[0]), 1)
+
+    def test_stays_quiet_without_a_review_pull_request(self):
+        posted, listed = self.run_diverted()
+        self.assertEqual(posted, [])
+        self.assertNotIn("repos/o/r/issues/7/comments?per_page=100", listed)
+        self.assertEqual(self.run_diverted([self.review(93)], state="closed")[0], [])
     CHECKED_OUT_SHA = "a" * 40
 
     def run_ready(self, phase="sdd:review", ref="copilot/x", events=(), comments=(), ready=True,

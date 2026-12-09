@@ -322,7 +322,12 @@ counts as an outside contributor); the last job then approves them when the
 head is the commit that round pushed. If runs for that commit are still held
 when the job ends (GitHub refused, or they appeared late), it posts a 🔔
 asking you to select **Approve workflows to run** in the merge box, or to
-close and reopen the pull request. The last job also starts the
+close and reopen the pull request. If threat detection flags triage's patch,
+gh-aw doesn't push it: it opens a `[review]` pull request (label
+`needs-review`) into the branch instead. The round's `Applied in` replies
+then describe changes that are only there, so the last job posts a 🔔
+naming that pull request: merge it into the branch if the changes are
+right, or close it and answer the threads again. The last job also starts the
 spec-conformance review again when triage added `sdd:re-review`. For
 `SDD gates`, it waits for active runs on the head to finish, then reruns the
 pull request's own failed or cancelled runs at most once each. The lock can
@@ -537,7 +542,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | --- | --- |
 | Project principles | Run `/speckit-constitution` in a PR with the `constitution` label; bump the version |
 | SDD behavior (loops, questions, ledger) | Edit `tooling/speckit/presets/agentic-sdd/` or `tooling/speckit/extensions/agentic/`, push a branch, and let **Spec Kit sync** regenerate `.specify/` and `.github/skills/` |
-| Spec Kit version | Edit `tooling/speckit/VERSION`, or run **Spec Kit sync** from the Actions tab with a version; it opens a PR |
+| Spec Kit version | Edit `tooling/speckit/VERSION`, or run **Spec Kit sync** from the Actions tab with a version; on the default branch it opens a PR, on another branch it commits to that branch |
 | Agentic workflows (intake, reviews, triage, dashboard) | Edit `.github/workflows/<name>.md`, run `gh aw compile`, and commit the `.lock.yml` ([setup](setup.md#upgrade-gh-aw)). The triage sweep (`sdd-triage-sweep.yml`) is a plain workflow; its logic is in `tooling/ci/triage_sweep.py` |
 | Labels, merge settings, ruleset | Edit `tooling/repo/`, then run `tooling/repo/setup-repo.sh` |
 

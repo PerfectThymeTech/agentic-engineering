@@ -196,6 +196,14 @@ secret:
   every `pull_request` run, it uses the workflow file from the pull request's
   merge commit (its branch merged into `main`). Fork and draft pull requests
   are skipped; Dependabot's runs get the permissions each job declares.
+- Some review requests start no run: GitHub doesn't run pull request
+  workflows while a pull request still counts as conflicted, for example
+  right after a push that resolves the conflict. The next activity or
+  scheduled sweep catches that: when Copilot's review was requested more than
+  a minute ago, hasn't landed, and no waiting run exists for it, the sweep
+  dispatches one (**Run workflow** with the number and `wait`). Waiting runs
+  are named `SDD triage sweep: wait for PR #N`; dispatched runs never start
+  another, so a review that never lands can't loop.
 - The other activity triggers are a person's comment on a pull request, and a
   check or a `CI`, `SDD gates`, or `SDD review triage` run completing on its
   head commit. These run the workflow from the default branch, and the
@@ -210,9 +218,13 @@ secret:
 - An event checks only the pull request it concerns: a `resolve` job turns
   every trigger into pull request numbers, then one job per number runs under a shared per-pull-request
   concurrency key and re-reads the pull request, its threads, and the triage
-  runs to avoid duplicate dispatches. This deduplication is best-effort because
-  GitHub may delay workflow-run visibility. A pull request from a fork never
-  starts it, and a burst of events queues one pending job per pull request.
+  runs to avoid duplicate dispatches. A job that dispatched triage keeps its
+  slot until GitHub lists a run for that pull request with an ID not seen
+  before dispatch (up to 30 seconds). This prevents a recent failed run from
+  counting as its own retry.
+  Deduplication stays best-effort if GitHub lists the run later than that.
+  A pull request from a fork never starts it, and a burst of events queues
+  one pending job per pull request.
   Without an untriaged Copilot thread the job ends after a few API reads.
 - The schedule (every 15 minutes) is the fallback; it checks every open pull
   request. You can also run it from the **Actions** tab, optionally for one pull
@@ -998,8 +1010,10 @@ organization):
 
 ## Upgrade Spec Kit
 
-1. Run **Spec Kit sync** from the Actions tab. Enter a version, or leave it
-   empty to use `tooling/speckit/VERSION`.
+1. Run **Spec Kit sync** from the Actions tab on the default branch. Enter a
+   version, or leave it empty to use `tooling/speckit/VERSION`. (Run on
+   another branch, it commits the regenerated files to that branch instead,
+   like a push that changes `tooling/speckit/`.)
 2. The workflow installs that version of the Specify CLI, runs
    `specify integration upgrade copilot` and `specify extension update`,
    reinstalls the repository's preset and extension, checks that the
