@@ -329,6 +329,23 @@ class AssessLedgerTest(unittest.TestCase):
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
 
 
+class AssessOutcomeWorkflowTest(unittest.TestCase):
+    """.github/workflows/assess-outcome.yml (#78)."""
+
+    WORKFLOW = (ROOT / ".github/workflows/assess-outcome.yml").read_text(encoding="utf-8")
+
+    def test_a_forks_pull_request_stops_with_the_re_run_instead_of_writing(self):
+        on = self.WORKFLOW.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertIn("  pull_request:\n", on)
+        self.assertNotIn("pull_request_target", on)
+        steps = self.WORKFLOW.split("    steps:\n", 1)[1]
+        first = steps.split("\n      - name: ", 2)[0]
+        self.assertIn("- name: Stop for a pull request from a fork", first)
+        self.assertIn("github.event.pull_request.head.repo.full_name != github.repository", first)
+        self.assertIn("gh workflow run assess-outcome.yml -f pr=${PR}", first)
+        self.assertIn("exit 1", first)
+
+
 class AssessOutcomeTest(unittest.TestCase):
     DECISION = """# Decision: Offline sync
 
