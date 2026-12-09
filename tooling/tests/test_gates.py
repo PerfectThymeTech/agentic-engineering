@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -870,7 +871,7 @@ class TriageSweepTest(unittest.TestCase):
                 self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if reopen else [])
 
     def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None,
-                   gates_pages=None, live_head="abc123", failed_read=None):
+                   gates_pages=None, live_head="abc123", failed_read=None, sweep_runs=()):
         calls = []
         runs_api = "repos/octo/repo/actions/workflows/sdd-gates.yml/runs?head_sha=abc123&per_page=100"
         pr_api = "repos/octo/repo/pulls/14"
@@ -905,9 +906,70 @@ class TriageSweepTest(unittest.TestCase):
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "fetch_sweep_runs", return_value=list(sweep_runs)), \
                 patch.object(triage_sweep, "run_gh", side_effect=run_gh):
             self.assertEqual(triage_sweep.main(), 0)
         return calls, out.getvalue()
+
+    def copilot_request(self, at):
+        return {"event": "review_requested", "created_at": at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "actor": {"login": "maintainer", "type": "User"}, "requested_reviewer": self.COPILOT}
+
+    @staticmethod
+    def waiting_run(number, at):
+        return {"display_title": f"SDD triage sweep: wait for PR #{number}", "created_at": at}
+
+    def test_waiting_runs_are_named_for_the_sweep_and_never_start_another(self):
+        workflow = (ROOT / ".github/workflows/sdd-triage-sweep.yml").read_text(encoding="utf-8")
+        title = re.search(r"format\('([^']*)', inputs\.pr \|\| github\.event\.pull_request\.number\)", workflow).group(1)
+        match = triage_sweep.WAITER_TITLE.search(title.replace("{0}", "14"))
+        self.assertEqual(match and match.group(1), "14")
+        starters = json.loads(re.search(r"START_WAITER: \$\{\{ contains\(fromJSON\('(\[[^']*\])'\), github\.event_name\)",
+                                        workflow).group(1))
+        self.assertNotIn("workflow_dispatch", starters)
+        self.assertNotIn("pull_request", starters)
+
+    def test_a_review_request_without_a_waiting_run_needs_one(self):
+        now = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc)
+        timeline = self.timeline(self.copilot_request(now - timedelta(minutes=5)))
+        requested = "2026-12-09T14:55:00Z"
+
+        def needs(tl=timeline, runs=(), at=now):
+            return triage_sweep.needs_waiter(tl, 14, lambda since: list(runs), at)
+
+        self.assertEqual(needs(), requested)
+        # A waiting run for this pull request since the request covers it; one for another pull request, or
+        # one from before the request, doesn't.
+        self.assertEqual(needs(runs=[self.waiting_run(14, "2026-12-09T14:55:02Z")]), "")
+        self.assertEqual(needs(runs=[self.waiting_run(15, "2026-12-09T14:55:02Z"),
+                                     self.waiting_run(14, "2026-12-09T14:50:00Z"),
+                                     {"display_title": "Fix the parser", "created_at": "2026-12-09T14:55:02Z"}]),
+                         requested)
+        # Too fresh for its own review_requested run to show, too old to matter, or already reviewed.
+        self.assertEqual(needs(at=now - timedelta(minutes=4, seconds=30)), "")
+        self.assertEqual(needs(at=now + timedelta(hours=3)), "")
+        reviewed = {"event": "reviewed", "submitted_at": "2026-12-09T14:58:00Z", "user": self.COPILOT}
+        self.assertEqual(needs(tl=self.timeline(self.copilot_request(now - timedelta(minutes=5)), reviewed)), "")
+        self.assertEqual(needs(tl=self.timeline()), "")
+
+    def test_activity_sweeps_start_one_waiting_run_for_a_request_that_started_none(self):
+        # A push resolved a merge conflict: the ruleset requested Copilot's review, but GitHub started no
+        # review_requested run while the pull request still counted as conflicted.
+        timeline = self.timeline(self.copilot_request(datetime.now(timezone.utc) - timedelta(minutes=3)))
+        wait = ["workflow", "run", "sdd-triage-sweep.yml", "--repo", "octo/repo", "--ref", "main",
+                "-f", "pr=14", "-f", "wait=true"]
+        calls, out = self.run_reopen([], [], env={"START_WAITER": "true"}, timeline=timeline)
+        self.assertEqual(calls, [wait])
+        self.assertIn("started a run that waits for the requested Copilot review", out)
+        # Waiting and dispatched runs never start one, so a review that never lands can't loop.
+        self.assertEqual(self.run_reopen([], [], env={"START_WAITER": "false"}, timeline=timeline)[0], [])
+        self.assertEqual(self.run_reopen([], [], timeline=timeline)[0], [])
+        # One waiting run per request.
+        since = timeline[-1]["created_at"]
+        self.assertEqual(self.run_reopen([], [], env={"START_WAITER": "true"}, timeline=timeline,
+                                         sweep_runs=[self.waiting_run(14, since)])[0], [])
+        calls, out = self.run_reopen([], [], env={"START_WAITER": "true"}, timeline=timeline, fail="workflow")
+        self.assertIn("::warning::PR #14: couldn't start a run that waits for Copilot's review", out)
 
     def test_sweep_reruns_gates_until_needs_input_is_set(self):
         # Copilot resolved the escalation without a decision, and no event ran SDD gates since.
@@ -1409,7 +1471,7 @@ class TriageWorkflowTest(unittest.TestCase):
         if not bash or not jq:
             self.skipTest("bash or jq isn't installed")
         script = self.block("      - name: Release the lock and rerun checks\n        run: |\n",
-                            "\n      # A safety net", 10)
+                            "\n      # Safety nets that need a person", 10)
         self.assertNotIn("${{", script)
         old = "a" * 40
         fake = r'''#!/usr/bin/env bash
@@ -1473,9 +1535,14 @@ esac
         self.assertIn("safe-outputs:\n", frontmatter)
         self.assertEqual(frontmatter.count("secrets.GH_AW_AGENT_TOKEN"), 1)
         self.assertIn("  github-token: ${{ secrets.GITHUB_TOKEN }}\n  push-to-pull-request-branch:", frontmatter)
-        held = frontmatter.split("      # A safety net", 1)[1]
-        self.assertIn("if: always() && needs.safe_outputs.outputs.push_commit_sha != ''", held)
+        nets = frontmatter.split("      # Safety nets that need a person", 1)[1]
+        held, diverted = nets.split("      - name: Ask a person to approve held checks\n", 1)[1].split(
+            "      - name: Tell people about fixes diverted to a review pull request\n", 1)
+        self.assertIn("if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA != ''", held)
         self.assertIn('run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}"', held)
+        # A round that pushed nothing may have had its patch diverted to a review pull request.
+        self.assertIn("if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA == ''", diverted)
+        self.assertIn('run: python3 tooling/ci/notify.py diverted --number "${PR}"', diverted)
 
     def test_an_answered_explain_request_gets_no_second_answer(self):
         locks = ("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")

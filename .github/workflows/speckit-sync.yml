@@ -5,8 +5,12 @@
 #
 # - Push to a non-default branch that changes tooling/speckit/**: regenerate
 #   and commit the result to that branch.
-# - Manual run: regenerate on a new branch and open a pull request. Use this to
-#   upgrade Spec Kit after you bump tooling/speckit/VERSION or enter a version.
+# - Manual run on a non-default branch: the same, for example when a push made
+#   with GITHUB_TOKEN (review triage's fallback) started no sync. An entered
+#   version is also written to tooling/speckit/VERSION.
+# - Manual run on the default branch: regenerate on a new branch and open a
+#   pull request. Use this to upgrade Spec Kit after you bump
+#   tooling/speckit/VERSION or enter a version.
 name: Spec Kit sync
 
 on:
@@ -179,14 +183,16 @@ jobs:
             echo "Only Spec Kit metadata changed; nothing to commit."
           fi
 
-      - name: Commit to the pushed branch
-        if: github.event_name == 'push'
+      - name: Commit to the branch
+        if: github.event_name == 'push' || github.ref_name != github.event.repository.default_branch
         env:
           VERSION: ${{ steps.cli.outputs.version }}
+          REQUESTED_VERSION: ${{ inputs.speckit_version }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "${REQUESTED_VERSION}" ]; then echo "$VERSION" > tooling/speckit/VERSION; fi
           git add -A
           if git diff --cached --quiet; then
             echo "Spec Kit files are already up to date."
@@ -196,7 +202,7 @@ jobs:
           git push
 
       - name: Open an upgrade pull request
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
         env:
           GH_TOKEN: ${{ secrets.SPECKIT_SYNC_TOKEN || github.token }}
           VERSION: ${{ steps.cli.outputs.version }}

@@ -47,6 +47,15 @@ or `landed=false` to GITHUB_OUTPUT. The workflow then sweeps that pull request
 as usual either way: after a timeout the sweep still catches a review that
 finished before this run started (#59). It decides and writes nothing else.
 
+Some review requests start no waiting run, for example the ruleset's request
+after a push that resolves a merge conflict (GitHub doesn't run pull request
+workflows while the pull request still counts as conflicted). With
+START_WAITER=true (activity and schedule runs, never the waiting runs
+themselves), a sweep that finds a Copilot review requested at least
+WAITER_GRACE ago, with no review after it and no waiting run created since,
+dispatches this workflow with `wait=true` for that pull request. Waiting runs
+are recognized by their run name (WAITER_TITLE).
+
 Environment: GITHUB_REPOSITORY, GH_TOKEN, optional PR (check one pull request),
 optional HEAD_SHA (check the open pull requests with this head commit),
 optional BLOCKED_USERS (gh-aw's GH_AW_GITHUB_BLOCKED_USERS: never acted for),
@@ -99,6 +108,11 @@ ACTIVE_RUN_WINDOW = timedelta(hours=3)
 # --wait-review: how long to wait for a requested Copilot review, and how often to look.
 WAIT_SECONDS = 600
 POLL_SECONDS = 20
+SWEEP_WORKFLOW = "sdd-triage-sweep.yml"
+# The run name of a sweep run that waits for a pull request's Copilot review (sdd-triage-sweep.yml run-name).
+WAITER_TITLE = re.compile(r"\bwait for PR #(\d+)\s*$")
+# A review_requested run appears within seconds; give it this long before starting a waiting run instead.
+WAITER_GRACE = timedelta(minutes=1)
 
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
@@ -156,6 +170,35 @@ def review_landed(timeline: list[dict], not_before: str = "") -> bool:
     earlier review (one a stale timeline still shows) lands before it. No request identifier needed."""
     requested = latest_copilot_request(timeline)
     return bool(requested) and latest_copilot_review(timeline) >= max(requested, not_before)
+
+
+def review_pending(timeline: list[dict]) -> str:
+    """The latest Copilot review request when no Copilot review followed it, else empty."""
+    requested = latest_copilot_request(timeline)
+    return requested if requested and latest_copilot_review(timeline) < requested else ""
+
+
+def waiter_since(runs: list[dict], number: int, since: str) -> bool:
+    """Whether a sweep run that waits for this pull request's Copilot review was created at or after `since`."""
+    for run in runs:
+        match = WAITER_TITLE.search(run.get("display_title") or "")
+        if match and int(match.group(1)) == number and (run.get("created_at") or "") >= since:
+            return True
+    return False
+
+
+def needs_waiter(timeline: list[dict], number: int, load_sweep_runs: Callable[[str], list[dict]],
+                 now: datetime) -> str:
+    """The pending Copilot review request that no waiting run covers, or empty. Requests younger than
+    WAITER_GRACE get their own review_requested run, and ones older than ACTIVE_RUN_WINDOW are left to
+    the scheduled sweep."""
+    requested = review_pending(timeline)
+    if not requested:
+        return ""
+    at = datetime.strptime(requested, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    if not (now - ACTIVE_RUN_WINDOW <= at <= now - WAITER_GRACE):
+        return ""
+    return "" if waiter_since(load_sweep_runs(requested), number, requested) else requested
 
 
 def wait_for_review(load_timeline: Callable[[float], list[dict]], sleep: Callable[[float], None],
@@ -525,6 +568,12 @@ def fetch_recent_triage_runs(repo: str, since: str) -> list[dict]:
     return [run for page in pages for run in page.get("workflow_runs", [])]
 
 
+def fetch_sweep_runs(repo: str, since: str) -> list[dict]:
+    """This workflow's runs of every event created at or after `since`."""
+    pages = gh_pages(f"repos/{repo}/actions/workflows/{SWEEP_WORKFLOW}/runs?created=%3E%3D{since}&per_page=100")
+    return [run for page in pages for run in page.get("workflow_runs", [])]
+
+
 def permission_checker(repo: str) -> Callable[[str], bool]:
     cache: dict[str, bool] = {}
 
@@ -619,6 +668,7 @@ def main() -> int:
         return fetch_triage_runs(repo)
 
     ref = None
+    start_waiter = os.environ.get("START_WAITER", "") == "true"
     rows = []
     for pr in prs:
         number = int(pr["number"])
@@ -643,6 +693,22 @@ def main() -> int:
                       f"{(getattr(err, 'stderr', None) or '').strip() or err}")
             action, reason, actor = plan(pr, timeline, load_threads, load_runs, has_write,
                                          lambda since: fetch_recent_triage_runs(repo, since))
+            if start_waiter:
+                try:
+                    requested = needs_waiter(timeline, number, lambda since: fetch_sweep_runs(repo, since),
+                                             datetime.now(timezone.utc))
+                    if requested:
+                        if ref is None:
+                            ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
+                        print(f"PR #{number}: Copilot's review requested at {requested} has no waiting run; "
+                              "starting one.")
+                        run_gh(["workflow", "run", SWEEP_WORKFLOW, "--repo", repo, "--ref", ref,
+                                "-f", f"pr={number}", "-f", "wait=true"], dry_run)
+                        reason += "; started a run that waits for the requested Copilot review"
+                except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
+                    # The next activity or scheduled sweep tries again.
+                    print(f"::warning::PR #{number}: couldn't start a run that waits for Copilot's review: "
+                          f"{(getattr(err, 'stderr', None) or '').strip() or err}")
         print(f"PR #{number}: {action}: {reason}.")
         if action == "dispatch":
             if ref is None:

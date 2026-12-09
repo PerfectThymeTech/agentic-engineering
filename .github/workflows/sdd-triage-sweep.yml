@@ -14,7 +14,10 @@
 # When a Copilot review is requested (by a person, or by the ruleset when a
 # pull request becomes ready or receives a push), the `wait` job polls for up
 # to 10 minutes and sweeps that pull request as soon as the review lands, or
-# when the wait ends. These
+# when the wait ends. A request that started no run (GitHub skips pull request
+# workflows while a pull request still counts as conflicted, for example right
+# after a push resolved the conflict) gets a dispatched waiting run from the
+# next activity or scheduled sweep. These
 # runs aren't held, because GitHub attributes the request to a person, not to
 # Copilot. Like every pull_request run, they use this file from the pull
 # request's merge commit. The sweep also starts on other pull request activity
@@ -34,6 +37,14 @@
 # thread or pending `triage:` reply, whose triage round started, or whose
 # dispatch is visible, and waits while a triage run for it is still going.
 name: SDD triage sweep
+# Runs that wait for a Copilot review are named after the pull request, so the
+# sweep can tell whether one is waiting (WAITER_TITLE in triage_sweep.py).
+# Every other run keeps GitHub's default name.
+run-name: >-
+  ${{ ((github.event_name == 'pull_request' &&
+  contains(fromJSON('["Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"]'),
+  github.event.requested_reviewer.login)) || (github.event_name == 'workflow_dispatch' && inputs.wait)) &&
+  format('SDD triage sweep: wait for PR #{0}', inputs.pr || github.event.pull_request.number) || '' }}
 
 on:
   schedule:
@@ -65,6 +76,13 @@ on:
         description: Pull request number to check (empty checks every open pull request)
         required: false
         type: string
+      wait:
+        description: >-
+          First wait up to 10 minutes for the pull request's requested Copilot review (needs a number;
+          the sweep starts such a run itself when a review request started none)
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -72,20 +90,23 @@ jobs:
   wait:
     name: Wait for Copilot's review
     # Only Copilot review requests on ready pull requests from this repository's
-    # branches. Dependabot's runs get the permissions each job declares.
+    # branches, or a run dispatched with `wait` (the sweep dispatches one when
+    # a review request started no run, for example right after a push resolved
+    # a merge conflict). Dependabot's runs get the permissions each job declares.
     if: >-
-      vars.AGENTIC_WORKFLOWS == 'on' && github.event_name == 'pull_request' &&
+      vars.AGENTIC_WORKFLOWS == 'on' && ((github.event_name == 'pull_request' &&
       contains(fromJSON('["Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"]'),
         github.event.requested_reviewer.login) &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.pull_request.draft
+      !github.event.pull_request.draft) ||
+      (github.event_name == 'workflow_dispatch' && inputs.wait && inputs.pr != ''))
     runs-on: ubuntu-latest
     # The script waits at most 10 minutes (WAIT_SECONDS). In a private
     # repository this bills up to about 10 Actions minutes per Copilot review.
     timeout-minutes: 13
     # A newer request for the same pull request replaces the waiting job.
     concurrency:
-      group: sdd-triage-wait-pr-${{ github.event.pull_request.number }}
+      group: sdd-triage-wait-pr-${{ inputs.pr || github.event.pull_request.number }}
       cancel-in-progress: true
     permissions:
       # actions: read for this run's creation time: only a later review counts.
@@ -101,7 +122,7 @@ jobs:
         with:
           persist-credentials: false
           # The commit this workflow file comes from (the pull request's merge
-          # commit). The job only reads.
+          # commit, or the default branch for a dispatched run). The job only reads.
           ref: ${{ github.sha }}
           sparse-checkout: tooling/ci
 
@@ -109,7 +130,7 @@ jobs:
         id: wait
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ inputs.pr || github.event.pull_request.number }}
         run: python3 tooling/ci/triage_sweep.py --wait-review
 
   resolve:
@@ -119,13 +140,14 @@ jobs:
     # goes on once `wait` finished: when the review landed, and also after the
     # 10-minute wait, which catches a review that finished before this run
     # started (#59); the sweep skips what's already handled. Not when a newer
-    # request cancelled `wait`. (`wait` is skipped for every other trigger,
-    # hence !cancelled().) Comments count only from people on pull requests,
+    # request cancelled `wait`; the same for a run dispatched with `wait`.
+    # (`wait` is skipped for every other trigger, hence !cancelled().)
+    # Comments count only from people on pull requests,
     # and checks only from other apps than Actions (their runs already
     # trigger workflow_run).
     if: >-
       vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() &&
-      (github.event_name != 'pull_request' || needs.wait.result == 'success') &&
+      ((github.event_name != 'pull_request' && !inputs.wait) || needs.wait.result == 'success') &&
       (github.event_name != 'issue_comment' ||
         (github.event.issue.pull_request && github.event.comment.user.type == 'User')) &&
       (github.event_name != 'check_run' || github.event.check_run.app.slug != 'github-actions')
@@ -186,4 +208,8 @@ jobs:
           PR: ${{ matrix.pr }}
           # Like the triage's pre-check: a blocked person's `triage:` reply never counts.
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          # Activity and schedule runs start a waiting run for a Copilot review
+          # request that started none. Waiting and other dispatched runs never
+          # do, so a review that never lands can't start them in a loop.
+          START_WAITER: ${{ contains(fromJSON('["workflow_run", "check_run", "issue_comment", "schedule"]'), github.event_name) }}
         run: python3 tooling/ci/triage_sweep.py

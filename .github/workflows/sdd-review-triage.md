@@ -685,11 +685,13 @@ jobs:
               fi
             fi
           fi
-      # A safety net: runs still held for this round's push (approval refused,
-      # or they appeared late) block the merge box until a person acts.
+      # Safety nets that need a person: runs still held for this round's push
+      # (approval refused, or they appeared late) block the merge box; and a
+      # round that pushed nothing may have had its patch diverted to a review
+      # pull request by threat detection while its replies say "Applied in".
       - name: Check out the notifier
         id: notifier
-        if: always() && needs.safe_outputs.outputs.push_commit_sha != ''
+        if: always()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -698,10 +700,15 @@ jobs:
             .github/CODEOWNERS
           sparse-checkout-cone-mode: false
       - name: Ask a person to approve held checks
-        if: always() && steps.notifier.outcome == 'success'
+        if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA != ''
         env:
           SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
         run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}"
+      - name: Tell people about fixes diverted to a review pull request
+        if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA == ''
+        env:
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+        run: python3 tooling/ci/notify.py diverted --number "${PR}"
 ---
 
 # SDD review triage

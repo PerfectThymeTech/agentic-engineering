@@ -196,6 +196,14 @@ secret:
   every `pull_request` run, it uses the workflow file from the pull request's
   merge commit (its branch merged into `main`). Fork and draft pull requests
   are skipped; Dependabot's runs get the permissions each job declares.
+- Some review requests start no run: GitHub doesn't run pull request
+  workflows while a pull request still counts as conflicted, for example
+  right after a push that resolves the conflict. The next activity or
+  scheduled sweep catches that: when Copilot's review was requested more than
+  a minute ago, hasn't landed, and no waiting run exists for it, the sweep
+  dispatches one (**Run workflow** with the number and `wait`). Waiting runs
+  are named `SDD triage sweep: wait for PR #N`; dispatched runs never start
+  another, so a review that never lands can't loop.
 - The other activity triggers are a person's comment on a pull request, and a
   check or a `CI`, `SDD gates`, or `SDD review triage` run completing on its
   head commit. These run the workflow from the default branch, and the
@@ -998,8 +1006,10 @@ organization):
 
 ## Upgrade Spec Kit
 
-1. Run **Spec Kit sync** from the Actions tab. Enter a version, or leave it
-   empty to use `tooling/speckit/VERSION`.
+1. Run **Spec Kit sync** from the Actions tab on the default branch. Enter a
+   version, or leave it empty to use `tooling/speckit/VERSION`. (Run on
+   another branch, it commits the regenerated files to that branch instead,
+   like a push that changes `tooling/speckit/`.)
 2. The workflow installs that version of the Specify CLI, runs
    `specify integration upgrade copilot` and `specify extension update`,
    reinstalls the repository's preset and extension, checks that the
