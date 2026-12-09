@@ -10,9 +10,10 @@ repository instructions carry the agent's rules.
 
 It relays only on an open, same-repository pull request on a `copilot/*` branch whose ledger (read
 through the API at the head commit, never executed) has `implement` or `converge` `in-progress`,
-`awaiting=agent`, `approval=approved`, and no open questions, and only once Copilot's own Actions run
-for the branch (AGENT_PATH) has completed. A run that was cancelled at the time limit counts like a
-clean pause. Each relay carries a marker naming the run it follows, so a session end gets one relay.
+`awaiting=agent`, `approval=approved`, no open questions, and no `sdd:needs-input` label, and only
+once Copilot's own Actions run for the branch (AGENT_PATH) has completed. A run that was cancelled at
+the time limit counts like a clean pause. Each relay carries a marker naming the run it follows, so a
+session end gets one relay.
 
 Guards: at most CAP relays per approval (approvals are counted in the ledger history); the ticked
 tasks or the converge passes must rise between relays; a relay that Copilot doesn't pick up within
@@ -249,6 +250,8 @@ def pr_skip_reason(repo: str, pr: dict) -> str:
         return "not an open Copilot pull request"
     if (head.get("repo") or {}).get("full_name") != repo:
         return "the branch isn't in this repository"
+    if any(label.get("name") == "sdd:needs-input" for label in pr.get("labels") or []):
+        return "`sdd:needs-input` is set; waiting for a human decision"
     return ""
 
 
@@ -280,6 +283,8 @@ def check_pr(repo: str, pr: dict, has_write: Callable[[str], bool], relay_token:
             live = json.loads(gh_text(["api", f"repos/{repo}/pulls/{number}"]))
             if live.get("state") != "open" or (live.get("head") or {}).get("sha") != head["sha"]:
                 return "skip", "the pull request closed or its head changed while checking continuation"
+            if reason := pr_skip_reason(repo, live):
+                return "skip", reason
             gh_text(args, token=relay_token)
     elif decision["action"] == "stop":
         args = [sys.executable, str(Path(__file__).with_name("notify.py")), "continue-stopped", "--number", str(number),

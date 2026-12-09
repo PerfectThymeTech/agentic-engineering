@@ -204,6 +204,15 @@ class CheckPrTest(unittest.TestCase):
                 self.assertIn("closed or its head changed", reason)
                 self.assertEqual(posted, [])
 
+    def test_does_not_post_while_a_review_escalation_waits_for_input(self):
+        waiting = dict(self.PR, labels=[{"name": "sdd:needs-input"}])
+        for kwargs in ({"pr": waiting}, {"live_pr": waiting}):
+            with self.subTest(kwargs=kwargs):
+                (action, reason), posted, _ = self.check(**kwargs)
+                self.assertEqual(action, "skip")
+                self.assertIn("sdd:needs-input", reason)
+                self.assertEqual(posted, [])
+
     def test_skips_without_token_ledger_or_copilot_branch(self):
         self.assertEqual(self.check(token="")[0][0], "skip")
         self.assertEqual(self.check(files=("README.md",))[0], ("skip", "no single feature ledger in the pull request"))
@@ -240,6 +249,7 @@ class StatusEligibilityTest(unittest.TestCase):
             ("fork", dict(pr, head=dict(head, repo={"full_name": "fork/r"})), True, False),
             ("closed", dict(pr, state="closed"), True, False),
             ("advanced head", dict(pr, head=dict(head, sha="new")), True, False),
+            ("waiting for a review decision", dict(pr, labels=[{"name": "sdd:needs-input"}]), True, False),
             ("no single feature ledger", pr, False, False),
             ("eligible draft", dict(pr, draft=True), True, True),
         )

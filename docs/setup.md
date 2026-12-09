@@ -576,8 +576,9 @@ session without a person:
 - **Guards.** At most 8 automatic sessions per approval. The ticked tasks
   (or, in converge, the passes) must rise between relays. A relay that
   Copilot doesn't pick up within 20 minutes stops. It never relays while a
-  human gate or questions are open. When it stops, it posts one 🔔 to the
-  requester and the maintainers; comment `@copilot continue` to go on.
+  human gate or questions are open, including when an escalated review sets
+  `sdd:needs-input`. When it stops, it posts one 🔔 to the requester and the
+  maintainers; comment `@copilot continue` to go on.
 - **What you see.** The status block shows 🔁 **Continues automatically**
   (automatic session *k* of up to 8) instead of the manual hint, and the
   pull request timeline shows each relay comment.
