@@ -750,9 +750,16 @@ def main() -> int:
             if ref is None:
                 ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
             since = (datetime.now(timezone.utc) - DISPATCH_CLOCK_SKEW).strftime("%Y-%m-%dT%H:%M:%SZ")
-            # A failed run inside the clock-skew window can trigger a retry but isn't the new run.
-            known_ids = set() if dry_run else {run["id"] for run in _runs_for(
-                fetch_dispatched_triage_runs(repo, since), number) if "id" in run}
+            # A failed run inside the clock-skew window can trigger a retry but isn't the new run. A failed
+            # snapshot doesn't block the dispatch; the hold then counts any run listed since `since`.
+            known_ids: set[int] = set()
+            if not dry_run:
+                try:
+                    known_ids = {run["id"] for run in _runs_for(fetch_dispatched_triage_runs(repo, since), number)
+                                 if "id" in run}
+                except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
+                    print(f"::warning::PR #{number}: couldn't list triage runs before dispatching: "
+                          f"{(getattr(err, 'stderr', None) or '').strip() or err}")
             run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor), dry_run)
             # Hold this pull request's slot until the run is listed: the next queued sweep job for it reads
             # the same list and would otherwise start triage again (#99 got two runs 9 seconds apart).

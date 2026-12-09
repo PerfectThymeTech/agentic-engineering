@@ -902,6 +902,12 @@ class TriageSweepTest(unittest.TestCase):
 
         environ = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", **(env or {})}
         clock = [0.0]
+
+        def listing(pages):
+            page = pages.pop(0) if len(pages) > 1 else pages[0]
+            if isinstance(page, Exception):
+                raise page
+            return page
         with patch.object(triage_sweep.os, "environ", environ), patch.object(triage_sweep.sys, "argv", ["x", *argv]), \
                 redirect_stdout(StringIO()) as out, \
                 patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
@@ -913,7 +919,7 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_sweep_runs", return_value=list(sweep_runs)), \
                 patch.object(triage_sweep, "fetch_dispatched_triage_runs",
                              side_effect=AssertionError("unexpected run listing") if dispatched is None
-                             else lambda repo, since: dispatched.pop(0) if len(dispatched) > 1 else dispatched[0]), \
+                             else lambda repo, since: listing(dispatched)), \
                 patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]), \
                 patch.object(triage_sweep.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
                 patch.object(triage_sweep, "run_gh", side_effect=run_gh):
@@ -951,6 +957,13 @@ class TriageSweepTest(unittest.TestCase):
         self.assertEqual([c[:3] for c in calls], [["workflow", "run", "sdd-review-triage.lock.yml"]])
         self.assertEqual(self.waited, 5)
         self.assertNotIn("::warning::", out)
+        # A failed snapshot still dispatches; the hold then counts any run listed since the dispatch.
+        broken = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
+        fresh = dict(retry, created_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        calls, out = self.run_reopen([], [self.thread()], timeline=timeline, dispatched=[broken, [], [fresh]])
+        self.assertEqual([c[:3] for c in calls], [["workflow", "run", "sdd-review-triage.lock.yml"]])
+        self.assertIn("::warning::PR #14: couldn't list triage runs before dispatching: HTTP 502", out)
+        self.assertNotIn("wasn't listed", out)
 
     def test_only_a_new_run_for_the_pull_request_counts_as_dispatched(self):
         since = "2026-12-09T15:40:21Z"
