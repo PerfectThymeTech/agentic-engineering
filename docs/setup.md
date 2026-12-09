@@ -26,7 +26,7 @@ the `gh` context or the `owner/repo` argument.
 | Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two | `.github/agents/` |
 | Instructions | `.github/copilot-instructions.md`, `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
-| Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions and records the session start for the [time budget](#session-time-limit-and-budget). Its `timeout-minutes: 59` (the maximum) limits the whole agent session, setup steps included | File |
+| Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions and records the session start for the [time budget](#session-time-limit-and-budget). With `SDD_AUTO_CONTINUE=on`, paused implementation [continues automatically](#automatic-continuation). Its `timeout-minutes: 59` (the maximum) limits the whole agent session, setup steps included | File |
 | Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Dependency review`, `Project checks` | `.github/workflows/` |
 | Dependency review | The required `Dependency review` job in `ci.yml` runs GitHub's dependency review action on pull requests and fails when they add or update a dependency with a known high or critical vulnerability; the log and job summary name the package and the advisory. On merge-queue commits the job reports success without re-running the review, so the queue doesn't wait for it. It needs the dependency graph, which is on for public repositories. To resolve a finding, update to a fixed version or replace the dependency. If a maintainer confirms an advisory doesn't apply, document the exception by adding its GHSA ID to the action's `allow-ghsas` input; dismissing a pull-request review does not suppress this check | `.github/workflows/ci.yml` |
@@ -553,6 +553,50 @@ works in small, pushed steps and stops early:
 
 If you add slow setup steps (installing a toolchain, warming caches), their
 time comes out of the agent's 59 minutes.
+
+### Automatic continuation
+
+With the repository variable `SDD_AUTO_CONTINUE` set to `on`, a paused
+implementation continues by itself, so a large feature runs session after
+session without a person:
+
+- **How.** The triage sweep (`tooling/ci/auto_continue.py`, from the
+  default branch, on pull request activity and every 15 minutes) posts one
+  `@copilot continue: run /speckit-agentic-start <issue> ...` comment with
+  `GH_AW_AGENT_TOKEN`. It comes from the token's owner, so Copilot starts
+  the next session as for any maintainer comment. That session keeps the
+  task's model and effort but not the `sdd-developer` agent; the repository
+  instructions carry its rules. No extra token permission is needed, but
+  the token's owner must have write access and must not be in
+  `GH_AW_GITHUB_BLOCKED_USERS`; otherwise the sweep relays nothing and warns.
+- **When.** On an open Copilot pull request (`copilot/*`) whose ledger has
+  `implement` or `converge` `in-progress`, `awaiting=agent`, implementation
+  approved, and no open questions, once every Copilot Actions run for the
+  branch has completed. A session cancelled at the time limit counts like a
+  clean pause. Each relay names the run it follows, so one session end gets
+  one comment.
+- **Guards.** At most 8 automatic sessions per approval. The ticked tasks
+  (or, in converge, the passes) must rise between relays. A relay that
+  Copilot doesn't pick up within 20 minutes stops. It never relays while a
+  human gate or questions are open, including when an escalated review sets
+  `sdd:needs-input`. The sweep gives queued and active review triage priority
+  over a continuation. When continuation stops, it posts one 🔔 to the
+  requester and the maintainers; comment `@copilot continue` to go on.
+- **What you see.** The status block shows 🔁 **Continues automatically**
+  (how many of the 8 automatic sessions are used), with the manual
+  `@copilot continue` fallback if no session starts within about 20 minutes, and the pull request timeline shows each relay comment. After a
+  stop, it shows ⏹️ **Automatic continuation stopped** with the reason and
+  the manual hint. `SDD gates` renders this from the sweep's own decision
+  and trust rule (only relays by people with write access who aren't in
+  `GH_AW_GITHUB_BLOCKED_USERS` count), reading Copilot's runs for the
+  branch with `actions: read`. When the sweep stops continuation while the
+  block still shows 🔁, it reruns `SDD gates` to refresh it.
+- **Cost.** Each session costs its own AI credits (about 30 AIC for an
+  idle Opus session, more for a working one).
+
+It's off by default. `SDD_AUTO_CONTINUE=on tooling/repo/setup-repo.sh owner/repo`
+turns it on, or set the variable in Settings → Secrets and variables →
+Actions → Variables. This repository uses `on`.
 
 ### Intake assignment
 

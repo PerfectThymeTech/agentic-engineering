@@ -19,6 +19,10 @@ gh() {
             if [[ -n "${MOCK_INTAKE_ASSIGN:-}" ]]; then echo "$MOCK_INTAKE_ASSIGN"; fi
             ;;
         'variable set SDD_INTAKE_ASSIGN --repo example/project --body '*) echo "$*" >>"${MOCK_VAR_LOG:-/dev/null}" ;;
+        'api --paginate repos/example/project/actions/variables?per_page=100 --jq .variables[] | select(.name == "SDD_AUTO_CONTINUE") | .value')
+            if [[ -n "${MOCK_AUTO_CONTINUE:-}" ]]; then echo "$MOCK_AUTO_CONTINUE"; fi
+            ;;
+        'variable set SDD_AUTO_CONTINUE --repo example/project --body '*) echo "$*" >>"${MOCK_VAR_LOG:-/dev/null}" ;;
         'api repos/example/project/actions/permissions --jq '*)
             if [[ "${MOCK_ACTIONS_POLICY:-}" == 'read error' ]]; then return 1; fi
             echo "${MOCK_ACTIONS_POLICY:-true all}"
@@ -94,13 +98,33 @@ class SetupRepoTest(unittest.TestCase):
                                      [logged] if logged else [])
                     self.assertEqual("must be 'auto' or 'manual'" in stderr, requested == "sometimes")
 
+    def test_automatic_continuation_is_off_unless_turned_on(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls.txt"
+            for current, requested, expected, logged in (
+                ("", "", "off", "variable set SDD_AUTO_CONTINUE --repo example/project --body off"),
+                ("on", "", "on (unchanged)", ""),
+                ("off", "on", "on", "variable set SDD_AUTO_CONTINUE --repo example/project --body on"),
+                ("on", "always", "off", "variable set SDD_AUTO_CONTINUE --repo example/project --body off"),
+            ):
+                with self.subTest(current=current, requested=requested):
+                    log.write_text("")
+                    output, stderr = self.run_setup(MOCK_AUTO_CONTINUE=current, SDD_AUTO_CONTINUE=requested,
+                                                    SDD_INTAKE_ASSIGN="", MOCK_VAR_LOG=str(log))
+                    section = output.split("== Automatic continuation (repository variable SDD_AUTO_CONTINUE)\n", 1)[1]
+                    self.assertEqual(section.splitlines()[0], f"  {expected}")
+                    self.assertEqual([line for line in log.read_text().splitlines() if "SDD_AUTO_CONTINUE" in line],
+                                     [logged] if logged else [])
+                    self.assertEqual("must be 'off' or 'on'" in stderr, requested == "always")
+
     def test_intake_assignment_leaves_the_existing_value_alone_when_lookup_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "calls.txt"
             log.write_text("")
             output, stderr = self.run_setup(MOCK_INTAKE_ASSIGN="manual", MOCK_INTAKE_READ_FAIL="1",
                                             SDD_INTAKE_ASSIGN="", MOCK_VAR_LOG=str(log))
-            self.assertEqual(log.read_text(), "", "A failed read is not an absent setting")
+            self.assertEqual([line for line in log.read_text().splitlines() if "SDD_INTAKE_ASSIGN" in line], [],
+                             "A failed read is not an absent setting")
             self.assertIn("couldn't read the SDD_INTAKE_ASSIGN variable; left unchanged", stderr)
             self.assertIn("Variables: set SDD_INTAKE_ASSIGN to 'auto' or 'manual'", output)
 
@@ -109,7 +133,8 @@ class SetupRepoTest(unittest.TestCase):
             log = Path(tmp) / "calls.txt"
             _, stderr = self.run_setup(MOCK_INTAKE_ASSIGN="auto", MOCK_INTAKE_READ_FAIL="1",
                                        SDD_INTAKE_ASSIGN="manual", MOCK_VAR_LOG=str(log))
-            self.assertEqual(log.read_text(), "variable set SDD_INTAKE_ASSIGN --repo example/project --body manual\n")
+            self.assertEqual([line for line in log.read_text().splitlines() if "SDD_INTAKE_ASSIGN" in line],
+                             ["variable set SDD_INTAKE_ASSIGN --repo example/project --body manual"])
             self.assertIn("using the explicit override", stderr)
 
     def test_sha_pinning_keeps_the_existing_actions_policy(self):

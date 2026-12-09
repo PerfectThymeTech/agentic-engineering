@@ -47,6 +47,11 @@ Commands:
       required), mention the requester and the maintainers once per commit to
       approve them. The merge box counts only those runs, so a dispatched
       rerun can't replace them (sdd-review-triage.md, finish job).
+  continue-stopped --number N --key KEY --reason TEXT
+      Automatic continuation (auto_continue.py, SDD_AUTO_CONTINUE) stopped on
+      the pull request: it hit its cap, the last session made no progress, or
+      Copilot didn't start a session. Mention the requester and the
+      maintainers once per KEY.
   diverted --number N
       After a review triage round that pushed nothing: when threat detection
       flagged triage's patch, gh-aw opens a review pull request (`[review] ...`,
@@ -639,6 +644,35 @@ def cmd_held(repo: str, args: argparse.Namespace) -> int:
     return 0
 
 
+
+def continue_stopped_body(people: list[str], reason: str, key: str) -> str:
+    return "\n".join([
+        f"🔔 {mention_line(people)}: automatic continuation stopped: {reason}.",
+        "Check the latest session and the status block, then comment `@copilot continue` to go on. After a "
+        "session that ticks tasks, automatic continuation picks up again until its cap.", "",
+        marker("continue-stopped", key=key)])
+
+
+def cmd_continue_stopped(repo: str, args: argparse.Namespace) -> int:
+    """Mention people once per stop of automatic continuation."""
+    pr = gh_json(f"repos/{repo}/pulls/{args.number}")
+    if pr.get("state") != "open":
+        print(f"#{args.number} isn't open; nothing to report.")
+        return 0
+    comments = gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100")
+    if clean(args.key) in {p.get("key") for p in earlier(comments, "continue-stopped", "")}:
+        print(f"Already reported this stop ({args.key}).")
+        return 0
+    who = argparse.Namespace(issue=closing_issue(pr.get("body") or ""), requester=(pr.get("user") or {}).get("login", ""))
+    people = unique_people([requester_of(repo, who), *load_maintainers()])
+    if not people:
+        print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
+        return 0
+    post(repo, args.number, continue_stopped_body(people, args.reason, args.key))
+    print(f"Told {', '.join(people)} that automatic continuation stopped ({args.key}).")
+    return 0
+
+
 REVIEW_LABEL = "needs-review"
 
 
@@ -710,10 +744,14 @@ def main(argv: list[str] | None = None) -> int:
     held.add_argument("--sha", required=True, help="the commit review triage pushed")
     diverted = sub.add_parser("diverted", help="announce triage fixes that gh-aw diverted to a review pull request")
     diverted.add_argument("--number", required=True)
+    stopped = sub.add_parser("continue-stopped", help="say once that automatic continuation stopped")
+    stopped.add_argument("--number", required=True)
+    stopped.add_argument("--key", required=True, help="identifies this stop, for example cap-1 or stall-<run id>")
+    stopped.add_argument("--reason", required=True)
     args = parser.parse_args(argv)
     repo = os.environ["GITHUB_REPOSITORY"]
     commands = {"waiting": cmd_waiting, "ready": cmd_ready, "conflict": cmd_conflict, "harness": cmd_harness,
-                "held": cmd_held, "diverted": cmd_diverted}
+                "held": cmd_held, "diverted": cmd_diverted, "continue-stopped": cmd_continue_stopped}
     return commands[args.command](repo, args)
 
 
