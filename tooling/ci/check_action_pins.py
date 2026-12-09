@@ -22,7 +22,7 @@ from pathlib import Path
 USES_RE = re.compile(r"""^\s*(?:-\s+)?(["']?)uses\1:\s*["']?([^"'\s#]+)["']?\s*(#.*)?$""")
 # Any other `uses` key, for example in a flow mapping (`- {uses: ...}`). Those forms aren't parsed,
 # so they fail closed instead of passing unchecked.
-USES_KEY_RE = re.compile(r"""(?:^|[\s{\[,])["']?uses["']?\s*:""")
+USES_KEY_RE = re.compile(r"""(?:^|[\s{\[,])["']?uses["']?\s*:(?=\s|$|[,\]}])""")
 HEX_ESCAPE_RE = re.compile(r"\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})")
 SHA_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?@[0-9a-f]{40}$")
 DOCKER_RE = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
@@ -30,7 +30,7 @@ VERSION_COMMENT_RE = re.compile(r"^#\s*v?\d+(?:\.\d+)*\S*")
 
 
 # A line that starts a block scalar (`run: |`, `- >-`): the more indented lines after it are text.
-BLOCK_SCALAR_RE = re.compile(r"""(?:^\s*-\s+|:\s*)[|>][-+0-9]*\s*$""")
+BLOCK_SCALAR_RE = re.compile(r"""(?:^\s*-\s+|:\s+)[|>][-+0-9]*\s*$""")
 
 
 def _code(line: str) -> str:

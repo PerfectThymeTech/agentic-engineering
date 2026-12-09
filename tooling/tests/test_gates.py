@@ -488,6 +488,10 @@ class ActionPinsTest(unittest.TestCase):
         plain = "- {name: Don't skip pins, uses: actions/checkout@main}\n"
         self.assertEqual(self.refs(plain), [plain.strip()])
         self.assertEqual(self.refs("- name: Don't use: old pins\n  run: echo ok\n"), [])
+        # A key's colon is followed by whitespace (or a flow indicator); `a:|` isn't a block scalar header.
+        self.assertEqual(self.refs("- run: echo uses:x\n"), [])
+        self.assertEqual(self.refs("- name: a:|\n  uses: actions/checkout@main\n"), ["actions/checkout@main"])
+        self.assertEqual(self.refs("- {uses: actions/checkout@main}\n"), ["- {uses: actions/checkout@main}"])
         # A `#` inside quotes isn't a comment.
         self.assertEqual(self.refs("- {name: 'a # b', uses: actions/checkout@main}\n"),
                          ["- {name: 'a # b', uses: actions/checkout@main}"])
