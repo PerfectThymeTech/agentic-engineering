@@ -304,6 +304,49 @@ class GateScriptsSourceTest(unittest.TestCase):
         self.assertIn("::warning::", out)
 
 
+class AssessLedgerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name) / ".specify" / "assessments" / "042-offline-sync"
+        run("init", "--feature-dir", str(self.dir), "--kind", "assess")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def set(self, *pairs):
+        return run("set", "--feature-dir", str(self.dir), *pairs)
+
+    def phase(self):
+        return json.loads(run("phase", "--feature-dir", str(self.dir))[1])
+
+    def decide(self, verdict):
+        (self.dir / "decision.md").write_text(f"# Decision: Offline\n\n- **Verdict**: {verdict}\n", encoding="utf-8")
+
+    def test_phases_follow_stages_verdict_and_approval(self):
+        self.assertEqual((self.phase()["kind"], self.phase()["label"]), ("assess", "assess:running"))
+        self.set("intake=done", "research=done", "define=done", "shape=skipped", "decide=done",
+                 "verdict=needs-clarification", "awaiting=human")
+        self.assertEqual((self.phase()["label"], self.phase()["needs_input"]), ("assess:clarify", True))
+        self.set("verdict=kill", "awaiting=agent")
+        self.assertEqual(self.phase()["label"], "assess:approval")
+        self.set("approval=approved", "approved_by=@octocat")
+        self.assertEqual(self.phase()["label"], "assess:review")
+        with self.assertRaises(SystemExit):
+            self.set("clarify=passed")
+
+    def test_merge_check_needs_matching_decision_and_full_evidence_for_go(self):
+        self.set("intake=done", "research=done", "define=done", "shape=skipped", "decide=done",
+                 "verdict=go", "approval=approved", "approved_by=octocat", "awaiting=none")
+        self.decide("kill")
+        code, output = run("check", "--feature-dir", str(self.dir), "--require", "merge")
+        self.assertEqual(code, 1)
+        self.assertIn("shape", output)
+        self.assertIn("decision.md says `kill`", output)
+        self.set("shape=done")
+        self.decide("go")
+        self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
+
+
 class AssessOutcomeWorkflowTest(unittest.TestCase):
     """.github/workflows/assess-outcome.yml (#78)."""
 
