@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -84,9 +85,11 @@ def render(status_md: str, ledger_dir: Path, blob_base: str) -> str:
 
 
 def continuation_note(repo: str, number: str, ledger_dir: Path, head_sha: str) -> str:
-    """The status line about automatic continuation (SDD_AUTO_CONTINUE), or ''."""
+    """The status line about automatic continuation (SDD_AUTO_CONTINUE), or ''. It uses the triage
+    sweep's own decision (auto_continue.decide) and trust rule, so it shows when continuation stopped."""
     mode = os.environ.get("SDD_AUTO_CONTINUE")
-    if not auto_continue.enabled(mode):
+    # Without the blocklist (an older sdd-gates.yml), trust can't match the sweep's: keep manual guidance.
+    if not auto_continue.enabled(mode) or "BLOCKED_USERS" not in os.environ:
         return ""
     read = lambda name: (ledger_dir / name).read_text(encoding="utf-8") if (ledger_dir / name).exists() else ""
     ledger = auto_continue.parse_ledger(read("gates.md"), read("tasks.md"), read("questions.md"))
@@ -98,9 +101,12 @@ def continuation_note(repo: str, number: str, ledger_dir: Path, head_sha: str) -
     if auto_continue.ledger_dir(repo, int(number)) != ledger_dir.as_posix():
         return ""
     comments = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/issues/{number}/comments?per_page=100") or "[]")
-    trusted = lambda c: c.get("author_association") in auto_continue.WRITE_ASSOCIATIONS
+    trusted = auto_continue.comment_trust(auto_continue.write_checker(repo, os.environ["BLOCKED_USERS"]))
     earlier = auto_continue.relays([c for page in comments for c in page], trusted)
-    return auto_continue.status_note(mode, ledger, earlier)
+    # Copilot's runs for the branch: needs `actions: read` (sdd-gates.yml).
+    runs = auto_continue.branch_runs(repo, pr["head"]["ref"])
+    decision = auto_continue.decide(ledger, runs, earlier, datetime.now(timezone.utc))
+    return auto_continue.status_note(mode, ledger, earlier, decision)
 
 
 def replace_block(body: str, block: str) -> str | None:

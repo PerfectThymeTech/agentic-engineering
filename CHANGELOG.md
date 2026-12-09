@@ -17,7 +17,9 @@ and how to upgrade a repository created from the template.
   per approval; the ticked tasks or converge passes must rise between
   relays; it never relays while a human gate or questions are open; it stops
   with one 🔔 at the cap, on a stall, or when Copilot doesn't start. The
-  status block shows 🔁 **Continues automatically**. `setup-repo.sh` sets the
+  status block shows 🔁 **Continues automatically**, or ⏹️ when it stopped,
+  from the sweep's own decision (`SDD gates` now has `actions: read` to read
+  Copilot's runs; the sweep job has `issues: read` for the stop notice). `setup-repo.sh` sets the
   variable (`SDD_AUTO_CONTINUE=on` to turn it on).
 
 - `gates.py progress` (tasks done and total, the next open task, and this

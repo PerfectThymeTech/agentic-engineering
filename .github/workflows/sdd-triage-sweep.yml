@@ -199,6 +199,8 @@ jobs:
     permissions:
       actions: write
       contents: read
+      # The stop notice names who requested the feature (the linked issue's author).
+      issues: read
       pull-requests: write
     steps:
       - name: Check out the sweep script

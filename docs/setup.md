@@ -581,8 +581,14 @@ session without a person:
   over a continuation. When continuation stops, it posts one 🔔 to the
   requester and the maintainers; comment `@copilot continue` to go on.
 - **What you see.** The status block shows 🔁 **Continues automatically**
-  (automatic session *k* of up to 8) instead of the manual hint, and the
-  pull request timeline shows each relay comment.
+  (how many of the 8 automatic sessions are used) instead of the manual
+  hint, and the pull request timeline shows each relay comment. After a
+  stop, it shows ⏹️ **Automatic continuation stopped** with the reason and
+  the manual hint. `SDD gates` renders this from the sweep's own decision
+  and trust rule (only relays by people with write access who aren't in
+  `GH_AW_GITHUB_BLOCKED_USERS` count), reading Copilot's runs for the
+  branch with `actions: read`. When the sweep stops continuation while the
+  block still shows 🔁, it reruns `SDD gates` to refresh it.
 - **Cost.** Each session costs its own AI credits (about 30 AIC for an
   idle Opus session, more for a working one).
 

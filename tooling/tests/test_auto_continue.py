@@ -130,23 +130,60 @@ class DecideTest(unittest.TestCase):
 
 
 class StatusNoteTest(unittest.TestCase):
-    def test_says_when_the_next_session_starts_by_itself(self):
-        note = auto_continue.status_note("on", ledger(), [relay(7, 1, 3)])
-        self.assertIn("automatic session 2 of up to 8", note)
-        self.assertEqual(auto_continue.status_note("off", ledger(), []), "")
-        self.assertEqual(auto_continue.status_note("on", ledger(awaiting="human"), []), "")
-        capped = auto_continue.status_note("on", ledger(), [relay(n, n, n) for n in range(1, 9)])
-        self.assertIn("reached its cap", capped)
+    STATUS = ("| Implement | 🔄 in-progress | 3/20 tasks; next T004 |\n\n⏸️ **Paused** after T003: Phase 1 done. "
+              + auto_continue.MANUAL_HINT)
 
-    def test_replaces_the_manual_pause_hint(self):
-        status = ("| Implement | 🔄 in-progress | 3/20 tasks; next T004 |\n\n⏸️ **Paused** after T003: Phase 1 done. "
-                  + auto_continue.MANUAL_HINT)
-        note = auto_continue.status_note("on", ledger(), [])
-        updated = auto_continue.apply_note(status, note)
+    def note(self, led=None, earlier=(), runs=(run(7),), now=NOW, value="on"):
+        led = led or ledger()
+        decision = auto_continue.decide(led, list(runs), list(earlier), now)
+        return auto_continue.status_note(value, led, list(earlier), decision)
+
+    def test_follows_the_sweeps_decision(self):
+        self.assertIn("1 of up to 8 automatic sessions used", self.note(earlier=[relay(6, 1, 2, at="2026-12-10T11:50:00Z")]))
+        self.assertIn(auto_continue.CONTINUES_MARK, self.note(runs=[run(7, status="in_progress")]))
+        self.assertEqual(self.note(value="off"), "")
+        self.assertEqual(self.note(led=ledger(awaiting="human")), "")
+        self.assertEqual(self.note(runs=()), "", "no Copilot session: the sweep never relays")
+        # Each stop the sweep would ring the bell for shows here too, with the manual way on.
+        runs = [run(n, at=f"2026-12-10T1{n % 10}:00:00Z") for n in range(1, 10)]
+        capped = self.note(led=ledger(done=12), runs=runs, earlier=[relay(n, n, tasks=n) for n in range(1, 9)])
+        self.assertIn("⏹️ **Automatic continuation stopped**: it reached its cap of 8", capped)
+        stalled = self.note(runs=[run(7), run(8, at="2026-12-10T11:40:00Z")], earlier=[relay(7, 1, tasks=3)])
+        self.assertIn("ticked no task", stalled)
+        never = self.note(earlier=[relay(7, 1, 3, at="2026-12-10T11:30:00Z")])
+        self.assertIn("didn't start a session", never)
+
+    def test_replaces_the_manual_pause_hint_only_while_it_continues(self):
+        note = self.note()
+        updated = auto_continue.apply_note(self.STATUS, note)
         self.assertNotIn("comment `@copilot continue`", updated.split("\n\n🔁")[0])
         self.assertIn("It continues automatically.", updated)
         self.assertTrue(updated.endswith(note))
-        self.assertEqual(auto_continue.apply_note(status, ""), status)
+        self.assertEqual(auto_continue.apply_note(self.STATUS, ""), self.STATUS)
+        stopped = self.note(earlier=[relay(7, 1, 3, at="2026-12-10T11:30:00Z")])
+        self.assertIn(auto_continue.MANUAL_HINT, auto_continue.apply_note(self.STATUS, stopped))
+
+
+class TrustTest(unittest.TestCase):
+    def test_only_unblocked_people_with_write_access_count(self):
+        permissions = {"owner": "admin", "writer": "write", "reader": "read"}
+
+        def gh_text(args, token=None):
+            login = args[1].split("/collaborators/")[1].split("/")[0]
+            if login not in permissions:
+                raise subprocess.CalledProcessError(1, args, stderr="gh: Not Found (HTTP 404)")
+            return json.dumps({"permission": permissions[login]})
+
+        with patch.object(auto_continue, "gh_text", side_effect=gh_text) as gh:
+            trusted = auto_continue.comment_trust(auto_continue.write_checker("o/r", "Writer, someone[bot]"))
+            person = lambda login: {"user": {"login": login, "type": "User"}}
+            self.assertTrue(trusted(person("owner")))
+            self.assertFalse(trusted(person("writer")), "blocked")
+            self.assertFalse(trusted(person("reader")), "read-only member or collaborator")
+            self.assertFalse(trusted(person("stranger")))
+            self.assertFalse(trusted({"user": {"login": "owner", "type": "Bot"}}))
+            self.assertTrue(trusted(person("owner")))
+        self.assertEqual(sum("owner" in call.args[0][1] for call in gh.call_args_list), 1, "cached")
 
 
 class CheckPrTest(unittest.TestCase):
@@ -266,8 +303,9 @@ class StatusEligibilityTest(unittest.TestCase):
             (directory / "gates.md").write_text(ledger_text(), encoding="utf-8")
             status = "⏸️ **Paused**\n" + auto_continue.MANUAL_HINT
             for name, live_pr, single_ledger, eligible in cases:
-                with self.subTest(name=name), patch.dict(os.environ, {"SDD_AUTO_CONTINUE": "on"}), \
+                with self.subTest(name=name), patch.dict(os.environ, {"SDD_AUTO_CONTINUE": "on", "BLOCKED_USERS": ""}), \
                         patch.object(status_block, "gh", side_effect=[json.dumps(live_pr), "[[]]"]) as gh, \
+                        patch.object(auto_continue, "branch_runs", return_value=[run(7)]), \
                         patch.object(auto_continue, "ledger_dir", return_value=directory.as_posix() if single_ledger else ""):
                     note = status_block.continuation_note("o/r", "14", directory, "abc")
                     updated = auto_continue.apply_note(status, note)
@@ -279,11 +317,36 @@ class StatusEligibilityTest(unittest.TestCase):
                         self.assertEqual(updated, status)
                         gh.assert_called_once_with("api", "repos/o/r/pulls/14")
 
+    def test_shows_the_stop_and_needs_the_blocklist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "specs/042-x"
+            directory.mkdir(parents=True)
+            (directory / "gates.md").write_text(ledger_text(), encoding="utf-8")
+            (directory / "tasks.md").write_text(tasks_text(3, 20), encoding="utf-8")
+            body = auto_continue.relay_body(ledger(), {"after": "7", "session": 1})
+            relay_comment = {"body": body, "created_at": "2026-12-09T08:00:00Z", "user": {"login": "owner", "type": "User"}}
+
+            def note(env):
+                with patch.dict(os.environ, env, clear=True), \
+                        patch.object(status_block, "gh", side_effect=[json.dumps(CheckPrTest.PR), json.dumps([[relay_comment]])]), \
+                        patch.object(auto_continue, "gh_text", return_value='{"permission":"admin"}'), \
+                        patch.object(auto_continue, "branch_runs", return_value=[run(7)]), \
+                        patch.object(auto_continue, "ledger_dir", return_value=directory.as_posix()):
+                    return status_block.continuation_note("o/r", "14", directory, "abc")
+
+            # Copilot never started the relayed session: the block says so instead of "continues automatically".
+            self.assertIn("⏹️ **Automatic continuation stopped**", note({"SDD_AUTO_CONTINUE": "on", "BLOCKED_USERS": ""}))
+            # A blocked relay author doesn't count, as in the sweep: it relays again.
+            self.assertIn(auto_continue.CONTINUES_MARK, note({"SDD_AUTO_CONTINUE": "on", "BLOCKED_USERS": "owner"}))
+            # An older sdd-gates.yml without the blocklist keeps the manual guidance.
+            self.assertEqual(note({"SDD_AUTO_CONTINUE": "on"}), "")
+
 
 class SweepWiringTest(unittest.TestCase):
-    def sweep(self, value="on", draft=False, labels=(), triage_action="skip", runs=(), stale=False):
+    def sweep(self, value="on", draft=False, labels=(), triage_action="skip", runs=(), stale=False,
+              result=("relay", "why"), body=""):
         import triage_sweep
-        pr = {"number": 14, "state": "open", "draft": draft, "labels": [{"name": name} for name in labels],
+        pr = {"number": 14, "state": "open", "draft": draft, "labels": [{"name": name} for name in labels], "body": body,
               "head": {"ref": "copilot/x", "sha": "abc", "repo": {"full_name": "o/r"}}, "base": {"repo": {"full_name": "o/r"}}}
         env = {"GITHUB_REPOSITORY": "o/r", "PR": "14", "SDD_AUTO_CONTINUE": value, "RELAY_TOKEN": "pat", "DRY_RUN": "true"}
         with patch.dict(os.environ, env, clear=True), patch.object(triage_sweep.sys, "argv", ["x"]), \
@@ -292,15 +355,24 @@ class SweepWiringTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_timeline", return_value=[]), \
                 patch.object(triage_sweep, "fetch_threads", return_value=[]), \
                 patch.object(triage_sweep, "gates_stale", return_value=stale), \
-                patch.object(triage_sweep, "refresh_gates"), \
+                patch.object(triage_sweep, "refresh_gates") as refresh, \
                 patch.object(triage_sweep, "plan", return_value=(triage_action, "why", "owner")), \
                 patch.object(triage_sweep, "gh_text", return_value="main\n"), \
                 patch.object(triage_sweep, "run_gh") as dispatch, \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=runs), \
-                patch.object(triage_sweep.auto_continue, "check_pr", return_value=("relay", "why")) as check, \
+                patch.object(triage_sweep.auto_continue, "check_pr", return_value=result) as check, \
                 redirect_stdout(StringIO()) as out:
             self.assertEqual(triage_sweep.main(), 0)
+        self.refreshed = refresh.called
         return check, dispatch, out.getvalue()
+
+    def test_a_stop_refreshes_a_status_block_that_still_says_it_continues(self):
+        block = f"<!-- sdd-status:start -->\n{auto_continue.CONTINUES_MARK}: ...\n<!-- sdd-status:end -->"
+        for result, body, refreshed in ((("stop", "cap"), block, True), (("stop", "cap"), "⏹️ stopped", False),
+                                        (("relay", "why"), block, False)):
+            with self.subTest(result=result, body=body):
+                self.sweep(draft=True, result=result, body=body)
+                self.assertEqual(self.refreshed, refreshed)
 
     def test_the_sweep_runs_continuation_only_when_turned_on_even_for_drafts(self):
         for value, called in (("on", True), ("", False), ("off", False)):
@@ -335,6 +407,14 @@ class SweepWiringTest(unittest.TestCase):
         self.assertIn("RELAY_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}", sweep)
         gates = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
         self.assertIn("SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}", gates)
+        # The status block reads Copilot's runs and applies the sweep's blocklist.
+        self.assertIn("\npermissions:\n  # Read Copilot's runs", gates)
+        self.assertIn("  actions: read\n", gates.split("\nconcurrency:", 1)[0])
+        status_step = gates.split("- name: Refresh the status block", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}", status_step)
+        # The stop notice can read the linked issue to name its requester.
+        sweep_job = sweep.split("\n  sweep:\n", 1)[1]
+        self.assertIn("      issues: read\n", sweep_job.split("    steps:", 1)[0])
 
 
 class StoppedNoticeTest(unittest.TestCase):

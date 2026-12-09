@@ -789,6 +789,10 @@ def main() -> int:
                         why = "a review triage run is queued or active"
                     else:
                         done, why = auto_continue.check_pr(repo, pr, has_write, relay_token, dry_run)
+                        if done == "stop" and auto_continue.CONTINUES_MARK in (pr.get("body") or ""):
+                            # The status block still says the next session starts by itself: rerun SDD
+                            # gates, whose status refresh shows the stop.
+                            refresh_gates(repo, pr, dry_run)
             except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError, ValueError) as err:
                 done, why = "skip", f"couldn't check: {(getattr(err, 'stderr', None) or '').strip() or err}"
                 print(f"::warning::PR #{number}: automatic continuation {why}")

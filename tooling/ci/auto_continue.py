@@ -20,7 +20,9 @@ tasks or the converge passes must rise between relays; a relay that Copilot does
 NO_START_MINUTES stops. A stop posts one 🔔 (notify.py continue-stopped) and relays nothing more
 until a person acts.
 
-`status_note` renders the status block's line (status_block.py).
+`status_note` renders the status block's line (status_block.py) from the same `decide` result and
+the same trust rule (`write_checker`, `comment_trust`), so the block says when continuation stopped.
+When the sweep stops while the block still shows CONTINUES_MARK, it reruns SDD gates to refresh it.
 """
 
 from __future__ import annotations
@@ -39,7 +41,10 @@ CAP = 8
 NO_START = timedelta(minutes=20)
 AGENT_PATH = "dynamic/copilot-swe-agent/copilot"
 ENABLED_VALUES = frozenset({"on", "true", "1", "yes"})
-WRITE_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+WRITE_ROLES = frozenset({"admin", "maintain", "write"})
+# The status block's line while the next session starts by itself; the sweep refreshes a block that
+# still shows it after continuation stopped.
+CONTINUES_MARK = "🔁 **Continues automatically**"
 NEEDS_INPUT_LABEL = "sdd:needs-input"
 TRIAGE_LOCK_LABEL = "sdd:review-triage"
 TRIAGE_BUSY_LABELS = (TRIAGE_LOCK_LABEL, "sdd:re-triage")
@@ -111,6 +116,34 @@ def _stamp(value: str) -> datetime:
     return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
 
+def write_checker(repo: str, blocked_users: str = "") -> Callable[[str], bool]:
+    """Whether a login has write access and isn't blocked (gh-aw's GH_AW_GITHUB_BLOCKED_USERS). The
+    triage sweep's own check, for the status block."""
+    blocked = {u.lower().removesuffix("[bot]") for u in re.split(r"[\s,]+", blocked_users or "") if u}
+    cache: dict[str, bool] = {}
+
+    def has_write(login: str) -> bool:
+        if not login or login.lower().removesuffix("[bot]") in blocked:
+            return False
+        if login not in cache:
+            try:
+                data = json.loads(gh_text(["api", f"repos/{repo}/collaborators/{quote(login)}/permission"]))
+                cache[login] = data.get("role_name") in WRITE_ROLES or data.get("permission") in WRITE_ROLES
+            except (subprocess.CalledProcessError, json.JSONDecodeError):
+                cache[login] = False
+        return cache[login]
+
+    return has_write
+
+
+def comment_trust(has_write: Callable[[str], bool]) -> Callable[[dict], bool]:
+    """Relay markers count only in comments by a person with write access."""
+    def trusted(comment: dict) -> bool:
+        user = comment.get("user") or {}
+        return user.get("type") == "User" and has_write(user.get("login") or "")
+    return trusted
+
+
 def relays(comments: list[dict], trusted: Callable[[dict], bool]) -> list[dict]:
     """Earlier relays, oldest first: their marker attributes and when they were posted."""
     found = []
@@ -143,7 +176,7 @@ def decide(ledger: dict, runs: list[dict], earlier: list[dict], now: datetime, c
         return {"action": "skip", "reason": "no Copilot session has run on this branch"}
     latest = agent[-1]
     if latest.get("status") != "completed":
-        return {"action": "skip", "reason": "a Copilot session is running"}
+        return {"action": "skip", "reason": "a Copilot session is running", "expected": True}
     after = str(latest.get("id"))
     followed = [r for r in earlier if r.get("after") == after]
     if followed:
@@ -151,7 +184,8 @@ def decide(ledger: dict, runs: list[dict], earlier: list[dict], now: datetime, c
             return {"action": "stop", "key": f"nostart-{after}",
                     "reason": f"Copilot didn't start a session for the `@copilot continue` posted at "
                               f"{followed[-1]['created_at']}"}
-        return {"action": "skip", "reason": "already continued after this session; waiting for Copilot to start"}
+        return {"action": "skip", "reason": "already continued after this session; waiting for Copilot to start",
+                "expected": True}
     approved = this_approval(ledger, earlier)
     if len(approved) >= cap:
         return {"action": "stop", "key": f"cap-{ledger['approval_round']}",
@@ -162,7 +196,7 @@ def decide(ledger: dict, runs: list[dict], earlier: list[dict], now: datetime, c
                 ledger["converge_passes"] <= _int(previous.get("passes")):
             return {"action": "stop", "key": f"stall-{after}",
                     "reason": "the last automatic session ticked no task and ran no converge pass"}
-    return {"action": "relay", "after": after, "session": len(approved) + 1,
+    return {"action": "relay", "after": after, "session": len(approved) + 1, "expected": True,
             "reason": f"Copilot's session ended with agent work left; starting automatic session "
                       f"{len(approved) + 1} of up to {cap}"}
 
@@ -184,23 +218,25 @@ def relay_body(ledger: dict, decision: dict, cap: int = CAP) -> str:
     ])
 
 
-def status_note(enabled_value: str | None, ledger: dict, earlier: list[dict], cap: int = CAP) -> str:
-    """The status block's line about continuation, or '' when it doesn't apply."""
+def status_note(enabled_value: str | None, ledger: dict, earlier: list[dict], decision: dict, cap: int = CAP) -> str:
+    """The status block's line about continuation, from the sweep's own `decide` result, or ''."""
     if not enabled(enabled_value) or waiting_reason(ledger):
         return ""
-    approved = this_approval(ledger, earlier)
-    if len(approved) >= cap:
-        return (f"⏹️ **Automatic continuation reached its cap** of {cap} sessions since the approval. "
+    if decision.get("action") == "stop":
+        return (f"⏹️ **Automatic continuation stopped**: {decision['reason']}. "
                 "Comment `@copilot continue` to go on.")
-    return (f"🔁 **Continues automatically**: when the current session ends, the next one starts by itself "
-            f"(automatic session {len(approved) + 1} of up to {cap}). No comment needed.")
+    if not decision.get("expected"):
+        return ""
+    used = len(this_approval(ledger, earlier))
+    return (f"{CONTINUES_MARK}: when the current session ends, the next one starts by itself "
+            f"({used} of up to {cap} automatic sessions used since the approval). No comment needed.")
 
 
 def apply_note(status_md: str, note: str) -> str:
     """The gates.py status with the note, in place of its manual pause hint when continuation is on."""
     if not note:
         return status_md
-    if note.startswith("🔁") and MANUAL_HINT in status_md:
+    if note.startswith(CONTINUES_MARK) and MANUAL_HINT in status_md:
         return status_md.replace(MANUAL_HINT, "It continues automatically.").rstrip() + "\n\n" + note
     return status_md.rstrip() + "\n\n" + note
 
@@ -277,7 +313,7 @@ def check_pr(repo: str, pr: dict, has_write: Callable[[str], bool], relay_token:
     if waiting_reason(ledger):
         return "skip", waiting_reason(ledger)
     comments = [c for page in gh_pages(f"repos/{repo}/issues/{number}/comments?per_page=100") for c in page]
-    trusted = lambda c: (c.get("user") or {}).get("type") == "User" and has_write((c.get("user") or {}).get("login", ""))
+    trusted = comment_trust(has_write)
     decision = decide(ledger, branch_runs(repo, head["ref"]), relays(comments, trusted),
                       now or datetime.now(timezone.utc))
     if decision["action"] == "relay":
