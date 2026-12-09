@@ -152,6 +152,30 @@ class GatesLedgerTest(unittest.TestCase):
         setup = (ROOT / ".github/workflows/copilot-setup-steps.yml").read_text(encoding="utf-8")
         self.assertIn(f'echo "{gates.SESSION_START_ENV}=$(date -u +%s)" >> "$GITHUB_ENV"', setup)
 
+    def test_converge_limit_survives_pauses_until_the_human_answers(self):
+        feature = ("--feature-dir", str(self.dir))
+        ledger = self.dir / "gates.md"
+        # Ledgers created before the safety valve was persisted may have only the lifetime total.
+        ledger.write_text(ledger.read_text(encoding="utf-8").replace("converge_gap_passes: 0\n", ""), encoding="utf-8")
+        self.assertEqual(run("converge-limit", *feature), (0, "0/5 nonconverging passes\n"))
+        run("set", *feature, "converge_passes=8")
+        self.assertEqual(run("converge-limit", *feature)[0], 0, "the lifetime total is not the limit")
+
+        for count in range(1, 6):
+            run("set", *feature, f"converge_passes={8 + count}", f"converge_gap_passes={count}")
+            self.assertEqual(run("converge-limit", *feature), (int(count == 5), f"{count}/5 nonconverging passes\n"))
+            if count < 5:
+                run("log", *feature, f"paused in converge after pass {8 + count}: session time budget")
+                run("log", *feature, "resumed: converge")
+
+        run("set", *feature, "awaiting=human")
+        self.assertEqual(run("converge-limit", *feature)[0], 1)
+        run("set", *feature, "converge_gap_passes=0", "awaiting=agent")
+        self.assertEqual(run("converge-limit", *feature)[0], 0)
+        self.assertEqual(run("get", *feature, "converge_passes")[1].strip(), "13")
+        with self.assertRaisesRegex(SystemExit, "must be a non-negative integer"):
+            run("set", *feature, "converge_gap_passes=-1")
+
     def test_status_shows_task_progress_and_a_pause_until_the_next_session_logs(self):
         self.write_tasks(open_in_phase_two=4)
         run("set", "--feature-dir", str(self.dir), "implement=in-progress", "awaiting=agent")

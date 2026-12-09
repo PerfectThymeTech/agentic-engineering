@@ -19,6 +19,7 @@ Usage:
   gates.py status   --feature-dir DIR [--format markdown|json]
   gates.py check    --feature-dir DIR [--require any|merge]
   gates.py progress --feature-dir DIR [--format text|json]
+  gates.py converge-limit --feature-dir DIR
   gates.py budget   [--feature-dir DIR] [--reserve MIN] [--format text|json]
 
 ``progress`` counts the tasks in ``tasks.md`` and names this session's scope:
@@ -29,6 +30,8 @@ session start in SDD_SESSION_START (epoch seconds), and Copilot sets the
 session limit in COPILOT_AGENT_TIMEOUT_MIN (default 59). It exits 1 when
 fewer than ``--reserve`` minutes remain. Without SDD_SESSION_START (a local or
 live session), there's no time limit and it exits 0.
+``converge-limit`` exits 1 after five nonconverging passes without a new
+human decision, regardless of how many sessions ran those passes.
 """
 
 from __future__ import annotations
@@ -57,7 +60,8 @@ SCHEMAS = {
             "implement": {"pending", "in-progress", "done"},
             "converge": {"pending", "in-progress", "converged"},
         },
-        "ints": {"clarify_rounds", "analyze_passes", "accepted_risks", "converge_passes", "review_rounds"},
+        "ints": {"clarify_rounds", "analyze_passes", "accepted_risks", "converge_passes",
+                 "converge_gap_passes", "review_rounds"},
         "defaults": {
             "feature": "",
             "issue": "none",
@@ -74,6 +78,7 @@ SCHEMAS = {
             "implement": "pending",
             "converge": "pending",
             "converge_passes": "0",
+            "converge_gap_passes": "0",
             "review_rounds": "0",
             "updated": "",
         },
@@ -143,6 +148,7 @@ HISTORY_ENTRY_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (.+)$", re.MULTILINE)
 
 # A bounded implement session takes the open tasks of one tasks.md phase, at most this many.
 MAX_SESSION_TASKS = 10
+MAX_CONVERGE_GAP_PASSES = 5
 SESSION_START_ENV = "SDD_SESSION_START"
 SESSION_LIMIT_ENV = "COPILOT_AGENT_TIMEOUT_MIN"
 DEFAULT_SESSION_MINUTES = 59
@@ -575,6 +581,21 @@ def cmd_progress(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_converge_limit(args: argparse.Namespace) -> int:
+    data, _ = _read(_ledger(args.feature_dir))
+    if kind_of(data) != "sdd":
+        print("error: converge-limit requires an SDD ledger", file=sys.stderr)
+        return 2
+    key = "converge_gap_passes"
+    value = data.get(key, DEFAULTS[key])
+    if not value.isdecimal():
+        print(f"error: {key}={value!r} must be a non-negative integer", file=sys.stderr)
+        return 2
+    count = int(value)
+    print(f"{count}/{MAX_CONVERGE_GAP_PASSES} nonconverging passes")
+    return 1 if count >= MAX_CONVERGE_GAP_PASSES else 0
+
+
 def cmd_budget(args: argparse.Namespace) -> int:
     budget = session_budget(dict(os.environ), time.time(), args.reserve)
     if args.format == "json":
@@ -634,6 +655,7 @@ def main(argv: list[str] | None = None) -> int:
     add("status", cmd_status).add_argument("--format", choices=["markdown", "json"], default="markdown")
     add("check", cmd_check).add_argument("--require", choices=["any", "merge"], default="any")
     add("progress", cmd_progress).add_argument("--format", choices=["text", "json"], default="text")
+    add("converge-limit", cmd_converge_limit)
     budget = sub.add_parser("budget")
     # Accepted so every subcommand takes the same arguments; the budget doesn't depend on the feature.
     budget.add_argument("--feature-dir")

@@ -211,11 +211,13 @@ start the next session, which resumes from the ticked tasks. Large features
 take several sessions this way.
 Then `/speckit-converge` compares the code with the spec, plan, and tasks. Any
 gap becomes a new task, the agent implements it, and converge runs again,
-until the result is `Converged`. After five passes without converging, the
-agent stops and asks you how to proceed. If your answer changes the scope,
-the agent records it in the spec and reopens clarify, plan, tasks, analyze,
-and approval, so the changed design is analyzed and approved again before
-anything else is built.
+until the result is `Converged`. After five nonconverging passes across
+sessions, the agent stops and asks you how to proceed. Pauses don't reset the
+count: answer the open question (for example, `@copilot Q1: A` for another
+set of passes), rather than using the usual `@copilot continue`. If your
+answer changes the scope, the agent records it in the spec and reopens
+clarify, plan, tasks, analyze, and approval, so the changed design is
+analyzed and approved again before anything else is built.
 
 When every gate passes, `/speckit-agentic-pr` refreshes the status block.
 (`SDD gates` also refreshes the block from the ledger when the checked-out
@@ -462,6 +464,7 @@ update the ledger with `gates.py` and never on the human's behalf.
 | `approval`, `approved_by` | `pending`, `approved`; the approver's login | The human's approval answer. `SDD gates` fails when `spec.md`, `plan.md`, or an existing task changed after the commit that set `approved` |
 | `implement`, `converge` | `pending` … `done`; `converged` | Implement and the converge loop |
 | `clarify_rounds`, `analyze_passes`, `converge_passes`, `accepted_risks` | counts | The loops |
+| `converge_gap_passes` | Nonconverging passes across sessions since the last explicit converge decision | The converge loop |
 | `review_rounds` | count | The review triage, once per round |
 
 The body records accepted risks and a dated history. To see a feature's status
