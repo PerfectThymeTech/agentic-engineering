@@ -566,10 +566,12 @@ session without a person:
   `GH_AW_AGENT_TOKEN`. It comes from the token's owner, so Copilot starts
   the next session as for any maintainer comment. That session keeps the
   task's model and effort but not the `sdd-developer` agent; the repository
-  instructions carry its rules. No extra token permission is needed.
+  instructions carry its rules. No extra token permission is needed, but
+  the token's owner must have write access and must not be in
+  `GH_AW_GITHUB_BLOCKED_USERS`; otherwise the sweep relays nothing and warns.
 - **When.** On an open Copilot pull request (`copilot/*`) whose ledger has
   `implement` or `converge` `in-progress`, `awaiting=agent`, implementation
-  approved, and no open questions, once Copilot's own Actions run for the
+  approved, and no open questions, once every Copilot Actions run for the
   branch has completed. A session cancelled at the time limit counts like a
   clean pause. Each relay names the run it follows, so one session end gets
   one comment.

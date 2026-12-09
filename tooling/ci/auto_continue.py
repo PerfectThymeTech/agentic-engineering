@@ -174,9 +174,10 @@ def decide(ledger: dict, runs: list[dict], earlier: list[dict], now: datetime, c
     agent = sorted((r for r in runs if r.get("path") == AGENT_PATH), key=lambda r: r.get("created_at") or "")
     if not agent:
         return {"action": "skip", "reason": "no Copilot session has run on this branch"}
-    latest = agent[-1]
-    if latest.get("status") != "completed":
+    # Any unfinished session, not only the newest: an older one can still be working on the branch.
+    if any(r.get("status") != "completed" for r in agent):
         return {"action": "skip", "reason": "a Copilot session is running", "expected": True}
+    latest = agent[-1]
     after = str(latest.get("id"))
     followed = [r for r in earlier if r.get("after") == after]
     if followed:
@@ -324,6 +325,16 @@ def check_pr(repo: str, pr: dict, has_write: Callable[[str], bool], relay_token:
         if dry_run:
             print("DRY RUN: gh " + " ".join(args[:4]))
         else:
+            # The relay's marker counts only when its sender passes the same trust rule; otherwise every
+            # sweep would post "automatic session 1" again.
+            try:
+                sender = json.loads(gh_text(["api", "user"], token=relay_token)).get("login") or ""
+            except (subprocess.CalledProcessError, json.JSONDecodeError):
+                sender = ""
+            if not sender or not has_write(sender):
+                print(f"::warning::PR #{number}: the owner of GH_AW_AGENT_TOKEN ({sender or 'unknown'}) needs write "
+                      "access and must not be in GH_AW_GITHUB_BLOCKED_USERS for automatic continuation.")
+                return "skip", "the relay token's owner isn't trusted or couldn't be verified; continue manually"
             live = json.loads(gh_text(["api", f"repos/{repo}/pulls/{number}"]))
             if live.get("state") != "open" or (live.get("head") or {}).get("sha") != head["sha"]:
                 return "skip", "the pull request closed or its head changed while checking continuation"

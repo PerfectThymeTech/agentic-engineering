@@ -83,6 +83,11 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(decision["action"], "skip")
         self.assertIn("waiting for Copilot to start", decision["reason"])
 
+    def test_waits_for_every_copilot_session_on_the_branch(self):
+        # An older session still works on the branch while a newer, queued one was cancelled.
+        runs = [run(6, status="in_progress", at="2026-12-10T10:00:00Z"), run(7, conclusion="cancelled")]
+        self.assertEqual(self.decide(runs=runs)["reason"], "a Copilot session is running")
+
     def test_never_relays_while_a_session_runs_or_before_any_session(self):
         for status in ("queued", "in_progress"):
             self.assertEqual(self.decide(runs=[run(7), run(8, status=status, at="2026-12-10T11:40:00Z")])["action"], "skip")
@@ -190,7 +195,7 @@ class CheckPrTest(unittest.TestCase):
     PR = {"number": 14, "state": "open", "head": {"ref": "copilot/x", "sha": "abc", "repo": {"full_name": "o/r"}}}
 
     def check(self, pr=None, gates=ledger_text(), runs=(run(7),), comments=(), token="pat",
-              files=("specs/042-x/gates.md",), live_pr=None):
+              files=("specs/042-x/gates.md",), live_pr=None, sender="owner"):
         posted, notified = [], []
         pr = self.PR if pr is None else pr
 
@@ -198,6 +203,11 @@ class CheckPrTest(unittest.TestCase):
             if args[:3] == ["api", "--method", "POST"]:
                 posted.append((args, token))
                 return "{}"
+            if args == ["api", "user"]:
+                self.assertEqual(token, "pat", "the relay's sender is the token's owner")
+                if sender is None:
+                    raise subprocess.CalledProcessError(1, args, stderr="gh: Bad credentials (HTTP 401)")
+                return json.dumps({"login": sender})
             path = args[1] if args[0] == "api" else ""
             if path == "repos/o/r/pulls/14":
                 self.assertIsNone(token, "the maintainer token is only for posting the relay")
@@ -256,6 +266,13 @@ class CheckPrTest(unittest.TestCase):
         self.assertEqual(action, "skip")
         self.assertIn("sdd:review-triage", reason)
         self.assertEqual(posted, [])
+
+    def test_relays_only_when_the_token_owner_passes_the_marker_trust_rule(self):
+        for sender in ("stranger", None):
+            with self.subTest(sender=sender), redirect_stdout(StringIO()) as out:
+                (action, reason), posted, _ = self.check(sender=sender)
+                self.assertEqual((action, posted), ("skip", []))
+                self.assertIn("relay token's owner", reason)
 
     def test_skips_without_token_ledger_or_copilot_branch(self):
         self.assertEqual(self.check(token="")[0][0], "skip")
