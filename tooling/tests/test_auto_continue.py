@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
@@ -14,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tooling/ci"))
 
 import auto_continue  # noqa: E402
 import notify  # noqa: E402
+import status_block  # noqa: E402
 
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
 AGENT = auto_continue.AGENT_PATH
@@ -227,6 +229,38 @@ class CheckPrTest(unittest.TestCase):
         self.assertEqual((action, posted), ("stop", []))
         self.assertEqual(notified[0][2:6], ["continue-stopped", "--number", "14", "--key"])
         self.assertEqual(notified[0][6], "nostart-7")
+
+
+class StatusEligibilityTest(unittest.TestCase):
+    def test_preserves_manual_resume_when_the_pull_request_is_ineligible(self):
+        pr = CheckPrTest.PR
+        head = pr["head"]
+        cases = (
+            ("local branch", dict(pr, head=dict(head, ref="feature/x")), True, False),
+            ("fork", dict(pr, head=dict(head, repo={"full_name": "fork/r"})), True, False),
+            ("closed", dict(pr, state="closed"), True, False),
+            ("advanced head", dict(pr, head=dict(head, sha="new")), True, False),
+            ("no single feature ledger", pr, False, False),
+            ("eligible draft", dict(pr, draft=True), True, True),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "specs/042-x"
+            directory.mkdir(parents=True)
+            (directory / "gates.md").write_text(ledger_text(), encoding="utf-8")
+            status = "⏸️ **Paused**\n" + auto_continue.MANUAL_HINT
+            for name, live_pr, single_ledger, eligible in cases:
+                with self.subTest(name=name), patch.dict(os.environ, {"SDD_AUTO_CONTINUE": "on"}), \
+                        patch.object(status_block, "gh", side_effect=[json.dumps(live_pr), "[[]]"]) as gh, \
+                        patch.object(auto_continue, "ledger_dir", return_value=directory.as_posix() if single_ledger else ""):
+                    note = status_block.continuation_note("o/r", "14", directory, "abc")
+                    updated = auto_continue.apply_note(status, note)
+                    if eligible:
+                        self.assertIn("Continues automatically", updated)
+                        self.assertNotIn(auto_continue.MANUAL_HINT, updated)
+                        self.assertEqual(gh.call_count, 2)
+                    else:
+                        self.assertEqual(updated, status)
+                        gh.assert_called_once_with("api", "repos/o/r/pulls/14")
 
 
 class SweepWiringTest(unittest.TestCase):

@@ -209,10 +209,11 @@ status block shows ⏸️ **Paused** and the task count (for example
 `12/30 tasks; next T013`). Comment `@copilot continue` on the pull request to
 start the next session, which resumes from the ticked tasks. With
 [automatic continuation](setup.md#automatic-continuation) on
-(`SDD_AUTO_CONTINUE=on`), the triage sweep posts that comment for you, up to
-8 times per approval, and the status block shows 🔁 **Continues
-automatically**. It stops with a 🔔 at the cap, or when a session makes no
-progress. Large features take several sessions this way.
+(`SDD_AUTO_CONTINUE=on`), the triage sweep posts that comment for you on
+same-repository `copilot/*` pull requests, up to 8 times per approval, and
+the status block shows 🔁 **Continues automatically**. Other branches keep
+the manual instructions. It stops with a 🔔 at the cap, or when a session
+makes no progress. Large features take several sessions this way.
 Then `/speckit-converge` compares the code with the spec, plan, and tasks. Any
 gap becomes a new task, the agent implements it, and converge runs again,
 until the result is `Converged`. After five nonconverging passes across

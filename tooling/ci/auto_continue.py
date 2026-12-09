@@ -242,15 +242,23 @@ def branch_runs(repo: str, branch: str) -> list[dict]:
     return [run for page in pages for run in page.get("workflow_runs", [])]
 
 
+def pr_skip_reason(repo: str, pr: dict) -> str:
+    """Why the pull request itself is ineligible for a relay, or '' when eligible."""
+    head = pr.get("head") or {}
+    if pr.get("state") != "open" or not (head.get("ref") or "").startswith("copilot/"):
+        return "not an open Copilot pull request"
+    if (head.get("repo") or {}).get("full_name") != repo:
+        return "the branch isn't in this repository"
+    return ""
+
+
 def check_pr(repo: str, pr: dict, has_write: Callable[[str], bool], relay_token: str, dry_run: bool,
              now: datetime | None = None) -> tuple[str, str]:
     """Decide one pull request and carry it out. Returns (action, reason) for the sweep's summary."""
+    if reason := pr_skip_reason(repo, pr):
+        return "skip", reason
     number = int(pr["number"])
-    head = pr.get("head") or {}
-    if pr.get("state", "open") != "open" or not (head.get("ref") or "").startswith("copilot/"):
-        return "skip", "not an open Copilot pull request"
-    if ((head.get("repo") or {}).get("full_name") or "") != repo:
-        return "skip", "the branch isn't in this repository"
+    head = pr["head"]
     directory = ledger_dir(repo, number)
     if not directory:
         return "skip", "no single feature ledger in the pull request"
