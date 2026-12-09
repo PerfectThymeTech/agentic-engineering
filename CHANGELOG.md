@@ -87,6 +87,13 @@ and how to upgrade a repository created from the template.
   letting them pass unchecked (#79, ported from PerfectThymeTech/allegro@187965b).
   `uses:` text in YAML comments and block scalars such as `run: |` scripts
   isn't a key and doesn't fail the check.
+- A converge answer that changes scope reopens clarify, plan, tasks,
+  analyze, approval, implement, and converge, and goes back through
+  `/speckit-agentic-start`, instead of continuing under the approval that
+  predates the change (#76). When tasks change while analysis is in progress
+  or after it passed, open analyze questions are marked superseded and the
+  ledger waits on the agent again, so nobody is asked about the old task list
+  (#77). `agentic-sdd` preset 1.2.0.
 - *Assessment outcome* stops with a clear message for an assessment pull
   request from a fork, whose run has a read-only token, and points to the
   `workflow_dispatch` re-run that applies the verdict (#78). It still uses
