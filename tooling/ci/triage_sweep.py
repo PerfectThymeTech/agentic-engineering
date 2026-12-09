@@ -395,69 +395,49 @@ def fetch_timeline(repo: str, number: int, *, timeout: float | None = None) -> l
     return [event for page in pages for event in page]
 
 
-# --- Escalated threads resolved without a decision --------------------------------
+# --- Escalated threads that wait on a person ---------------------------------------
 
 # Triage's escalation reply starts with this (review-triager.agent.md, step 6).
 ESCALATION = re.compile(r"\s*🙋\s*\*\*Escalated")
 UNRESOLVE_MUTATION = "mutation($id: ID!) { unresolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }"
+NEEDS_INPUT = "sdd:needs-input"
 
 
-def _replies_since_escalation(thread: dict) -> list[dict] | None:
+def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
+    """The escalation reply a thread waits on a person for, or None. One rule for SDD gates' count and for
+    reopening: the newest `triage:` reply by a person who `decides` (write access, not blocked) since the
+    round that wrote the thread's latest escalation started is missing, or is a `triage: explain` question
+    (a newer question waits on a person again, even after an earlier decision was carried out). Like the
+    triage pre-check, a reply posted after that round took its lock counts even if it predates the
+    escalation: the round may not have read it. A decision hands the thread to triage."""
     comments = thread.get("comments") or []
     # Only replies count: a reviewer's own comment may quote an escalation.
-    for i in range(len(comments) - 1, 0, -1):
-        if ESCALATION.match(comments[i].get("body") or "") and is_triage_reply(comments[i]):
-            return comments[i + 1:]
-    return None
+    escalations = [c for i, c in enumerate(comments)
+                   if i > 0 and is_triage_reply(c) and ESCALATION.match(c.get("body") or "")]
+    if not escalations:
+        return None
+    escalation = escalations[-1]
+    escalated_at = escalation.get("createdAt") or ""
+    since = max((lock for lock in locks if lock <= escalated_at), default=escalated_at)
+    newest = next((c for c in reversed(comments)
+                   if (c.get("createdAt") or "") > since and DECISION.search(c.get("body") or "")
+                   and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c.get("author")))),
+                  None)
+    return escalation if newest is None or _is_explain(newest) else None
 
 
-def _latest_eligible_reply(replies: list[dict], decides: Callable[[str], bool]) -> dict | None:
-    return next((c for c in reversed(replies)
-                 if DECISION.search(c.get("body") or "")
-                 and (c.get("author") or {}).get("__typename") == "User"
-                 and decides(_login(c.get("author")))), None)
+def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
+                          locks: list[str] = ()) -> list[dict]:
+    """Resolved threads that still wait on a person (pending_escalation): Copilot code review resolves its
+    own threads once a push makes them outdated, and a person can select Resolve; neither decides."""
+    return [t for t in threads if t.get("isResolved") and pending_escalation(t, decides, list(locks))]
 
 
-def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool]) -> list[dict]:
-    """Resolved escalations whose newest eligible `triage:` reply is missing or asks a question.
-
-    Only people who `decides` allows (write access, not blocked) can reply with a decision.
-    A newer `triage: explain` supersedes an earlier decision even after triage answers it.
-    Resolving the thread doesn't decide an escalation (docs/process.md, Automated review triage).
-    """
-    found = []
-    for thread in threads:
-        if not thread.get("isResolved"):
-            continue
-        replies = _replies_since_escalation(thread)
-        if replies is None:
-            continue
-        newest = _latest_eligible_reply(replies, decides)
-        if newest is None or _is_explain(newest):
-            found.append(thread)
-    return found
-
-
-# Triage's answer to a `triage: explain` question starts with this; it leaves the thread escalated.
-EXPLAINED = re.compile(r"\s*💬\s*\*\*Explained")
-
-
-def waits_on_a_person(thread: dict, decides: Callable[[str], bool]) -> bool:
-    """Whether an open escalation still needs a person's decision, even after a question is answered."""
-    replies = _replies_since_escalation(thread)
-    if replies is None:
-        return False
-    newest = _latest_eligible_reply(replies, decides)
-    if newest is not None:
-        return _is_explain(newest)
-    # Without an eligible reply, the last triage outcome still stands. An explanation isn't an outcome.
-    return not any(is_triage_reply(c) and not EXPLAINED.match(c.get("body") or "") for c in replies)
-
-
-def review_thread_counts(threads: list[dict], decides: Callable[[str], bool]) -> tuple[int, list[str]]:
-    """SDD gates' counts: (unresolved threads, IDs of the escalated ones)."""
+def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
+                         locks: list[str] = ()) -> tuple[int, list[str]]:
+    """SDD gates' counts: (unresolved threads, IDs of the escalated ones, which wait on a person)."""
     open_threads = [t for t in threads if not t.get("isResolved")]
-    return len(open_threads), sorted(t["id"] for t in open_threads if waits_on_a_person(t, decides))
+    return len(open_threads), sorted(t["id"] for t in open_threads if pending_escalation(t, decides, list(locks)))
 
 
 def _notify_module():
@@ -468,43 +448,60 @@ def _notify_module():
     return module
 
 
-def reopen_body(people: list[str], resolved: list[dict]) -> str:
+def reopen_body(people: list[str], resolved: list[dict], escalations: list[str]) -> str:
     notify = _notify_module()
     who = sorted({_login(t.get("resolvedBy")) or "someone" for t in resolved})
     ids = ",".join(t["id"] for t in resolved)
-    lines = [f"🔔 {notify.mention_line(people)}: reopened {len(resolved)} escalated review thread(s) that "
+    lines = [f"🔔 {notify.mention_line(people)}: reopening {len(resolved)} escalated review thread(s) that "
              f"{', '.join('@' + w for w in who)} resolved without a `triage:` decision. Escalated threads wait "
              "for a person with write access. Answer each in its thread with `triage: apply`, "
              "`triage: reject <reason>`, or `triage: <instructions>` (`triage: explain <question>` for more "
              "detail first)."]
-    # The waiting marker lists the threads as announced, so SDD gates' waiting notice doesn't repeat them.
-    return "\n".join([*lines, "", notify.marker("reopened", threads=ids),
+    # `escalations` makes the notice once per escalation; the waiting marker lists the threads as
+    # announced, so SDD gates' waiting notice doesn't repeat them.
+    return "\n".join([*lines, "", notify.marker("reopened", threads=ids, escalations=",".join(escalations)),
                       notify.marker("waiting:sdd:needs-input", threads=ids)])
 
 
-def reopen_undecided(repo: str, pr: dict, threads: list[dict], decides: Callable[[str], bool],
-                     dry_run: bool) -> list[str]:
-    """Reopens escalated threads resolved without a decision and mentions the requester and the
-    maintainers once. Returns the reopened thread IDs."""
-    resolved = undecided_resolutions(threads, decides)
+def fetch_comments(repo: str, number: int) -> list[dict]:
+    return [c for page in gh_pages(f"repos/{repo}/issues/{number}/comments?per_page=100") for c in page]
+
+
+def reopen_undecided(repo: str, pr: dict, threads: list[dict], decides: Callable[[str], bool], locks: list[str],
+                     load_comments: Callable[[], list[dict]], dry_run: bool) -> list[str]:
+    """Reopens escalated threads resolved without a decision. First it mentions the requester and the
+    maintainers, once per escalation (a marker in the notice), then it reopens. Each step is safe to
+    retry: if the notice fails, nothing was reopened and the next run tries again; if reopening fails,
+    the next run reopens without mentioning anyone again. Returns the reopened thread IDs."""
+    resolved = undecided_resolutions(threads, decides, locks)
     if not resolved:
         return []
-    number = str(pr["number"])
-    for thread in resolved:
-        run_gh(["api", "graphql", "-f", f"query={UNRESOLVE_MUTATION}", "-f", f"id={thread['id']}",
-                "--silent"], dry_run)
-        thread["isResolved"] = False
     notify = _notify_module()
-    who = argparse.Namespace(issue=notify.closing_issue(pr.get("body") or ""),
-                             requester=_login(pr.get("user")))
-    people = notify.unique_people([notify.requester_of(repo, who), *notify.load_maintainers()])
-    if people:
-        run_gh(["api", "--method", "POST", f"repos/{repo}/issues/{number}/comments", "-f",
-                f"body={reopen_body(people, resolved)}", "--silent"], dry_run)
-    else:
-        print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
+    escalation_of = {t["id"]: str(pending_escalation(t, decides, locks).get("databaseId")) for t in resolved}
+    announced = {e for p in notify.earlier(load_comments(), "reopened", "") for e in p.get("escalations", "").split(",")}
+    new = [t for t in resolved if escalation_of[t["id"]] not in announced]
+    if new:
+        who = argparse.Namespace(issue=notify.closing_issue(pr.get("body") or ""), requester=_login(pr.get("user")))
+        people = notify.unique_people([notify.requester_of(repo, who), *notify.load_maintainers()])
+        if people:
+            body = reopen_body(people, new, [escalation_of[t["id"]] for t in new])
+            run_gh(["api", "--method", "POST", f"repos/{repo}/issues/{pr['number']}/comments", "-f", f"body={body}",
+                    "--silent"], dry_run)
+        else:
+            print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
+    for thread in resolved:
+        run_gh(["api", "graphql", "-f", f"query={UNRESOLVE_MUTATION}", "-f", f"id={thread['id']}", "--silent"],
+               dry_run)
+        thread["isResolved"] = False
     return [t["id"] for t in resolved]
 
+
+def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], locks: list[str]) -> bool:
+    """Whether SDD gates should run again: a thread waits on a person, but `sdd:needs-input` isn't set (its
+    last run predates a reopening, or the dispatch after one failed). Checked on every sweep, so a lost
+    dispatch is retried without mentioning anyone again."""
+    labels = {label.get("name") for label in pr.get("labels") or []}
+    return NEEDS_INPUT not in labels and bool(review_thread_counts(threads, decides, locks)[1])
 
 def fetch_threads(repo: str, number: int) -> list[dict]:
     owner, name = repo.split("/", 1)
@@ -625,7 +622,8 @@ def main() -> int:
         if not only:
             print("::error::--count-review-threads needs PR.")
             return 1
-        unresolved, escalated = review_thread_counts(fetch_threads(repo, int(only)), has_write)
+        locks = lock_times(fetch_timeline(repo, int(only)))
+        unresolved, escalated = review_thread_counts(fetch_threads(repo, int(only)), has_write, locks)
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
@@ -636,7 +634,9 @@ def main() -> int:
             print("::error::--reopen-undecided needs PR.")
             return 1
         pr = json.loads(gh_text(["api", f"repos/{repo}/pulls/{only}"]))
-        reopened = reopen_undecided(repo, pr, fetch_threads(repo, int(only)), has_write, dry_run)
+        reopened = reopen_undecided(repo, pr, fetch_threads(repo, int(only)), has_write,
+                                    lock_times(fetch_timeline(repo, int(only))),
+                                    lambda: fetch_comments(repo, int(only)), dry_run)
         print(f"PR #{only}: " + (f"reopened {len(reopened)} escalated thread(s) resolved without a decision: "
                                  f"{', '.join(reopened)}." if reopened else
                                  "no escalated thread was resolved without a decision."))
@@ -661,13 +661,25 @@ def main() -> int:
 
         action, reason, actor = "skip", precheck(pr), ""
         if not reason:
-            reopened = reopen_undecided(repo, pr, load_threads(), has_write, dry_run)
-            if reopened:
-                print(f"PR #{number}: reopened {len(reopened)} escalated thread(s) resolved without a decision.")
-                # SDD gates then counts them, sets sdd:needs-input, and refreshes the status block.
-                run_gh(["workflow", "run", "sdd-gates.yml", "--repo", repo, "--ref", pr["head"]["ref"],
-                        "-f", f"pr={number}"], dry_run)
-            action, reason, actor = plan(pr, fetch_timeline(repo, number), load_threads, load_runs, has_write,
+            timeline = fetch_timeline(repo, number)
+            locks = lock_times(timeline)
+            try:
+                reopened = reopen_undecided(repo, pr, load_threads(), has_write, locks,
+                                            lambda n=number: fetch_comments(repo, n), dry_run)
+                if reopened:
+                    print(f"PR #{number}: reopened {len(reopened)} escalated thread(s) resolved without a decision.")
+                if gates_stale(pr, load_threads(), has_write, locks):
+                    # SDD gates counts the threads, sets sdd:needs-input, and refreshes the status block. Checked
+                    # on every sweep until the label is set, so a lost dispatch is retried.
+                    print(f"PR #{number}: an escalated thread waits on a person, but `{NEEDS_INPUT}` isn't set; "
+                          "rerunning SDD gates.")
+                    run_gh(["workflow", "run", "sdd-gates.yml", "--repo", repo, "--ref", pr["head"]["ref"],
+                            "-f", f"pr={number}"], dry_run)
+            except subprocess.CalledProcessError as err:
+                # Each step is retried on the next sweep; triage dispatch below doesn't depend on them.
+                print(f"::warning::PR #{number}: couldn't finish reopening escalated threads: "
+                      f"{(err.stderr or '').strip() or err}")
+            action, reason, actor = plan(pr, timeline, load_threads, load_runs, has_write,
                                          lambda since: fetch_recent_triage_runs(repo, since))
         print(f"PR #{number}: {action}: {reason}.")
         if action == "dispatch":

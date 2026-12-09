@@ -235,14 +235,18 @@ secret:
   still going (that run's completion starts a sweep), and skips after a
   round started or a dispatch is visible since the reply.
 - It reopens a resolved escalation if nobody with write access (and not
-  blocked) replied `triage: ...` after the latest escalation, or if the newest
-  such reply is `triage: explain`, even after triage answers it. Copilot code
+  blocked) replied `triage: ...` since the round that wrote the latest
+  escalation started (as in the triage's pre-check), or if the newest such
+  reply is `triage: explain`, even after triage answers it. Copilot code
   review resolves its own threads once a push makes them outdated, and a
-  person's **Resolve** doesn't decide either. It mentions the requester and
-  the maintainers once (from `SDD_MAINTAINERS` or `.github/CODEOWNERS`) and
-  reruns `SDD gates`.
-  `SDD gates` runs the same check before it counts review threads
-  (`triage_sweep.py --reopen-undecided`).
+  person's **Resolve** doesn't decide either. It first mentions the requester
+  and the maintainers, once per escalation (from `SDD_MAINTAINERS` or
+  `.github/CODEOWNERS`), then reopens. While a thread waits on a person and
+  `sdd:needs-input` isn't set, it reruns `SDD gates`. Each step is retried on
+  the next sweep if it fails, without mentioning anyone twice.
+  `SDD gates` runs the same reopening before it counts review threads
+  (`triage_sweep.py --reopen-undecided`), and counts with the same rule
+  (`--count-review-threads`).
 - It dispatches triage with `aw_context` naming the first person with write
   access among: whoever requested the Copilot review, the author, an assignee,
   and the people whose review was requested. If there's nobody, it comments

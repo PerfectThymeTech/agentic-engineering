@@ -353,7 +353,7 @@ the decision. Anyone else's **Resolve** doesn't decide the escalation:
 Copilot code review, for one, resolves its own threads once a push makes them
 outdated (seen on #88). `SDD gates` and the triage sweep reopen such a thread,
 which blocks the merge again, and mention the requester and the maintainers
-once.
+once per escalation.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage only acts on threads that are still unresolved.
