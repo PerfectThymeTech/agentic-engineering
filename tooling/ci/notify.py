@@ -467,10 +467,11 @@ def cmd_conflict(repo: str, args: argparse.Namespace) -> int:
 
 # --- Older review automation (`harness`) ---------------------------------------
 
-# Workflows that pull request events run from the pull request's merge commit,
-# which GitHub rebuilds only when the pull request's head changes, not when the
-# base branch moves (#63). A change to one of them reaches a pull request only
-# after its branch is updated. (SDD gates takes its scripts from the default
+# Workflows that pull request events run from the pull request's merge commit.
+# GitHub rebuilds it when the pull request's head changes, but not reliably when
+# the base branch moves (#63 kept a five-hour-old one through two merges), so a
+# change to one of them may reach a pull request only after its branch is
+# updated. The check reads the actual merge commit, so a rebuilt one counts. (SDD gates takes its scripts from the default
 # branch, so its fixes reach every pull request at once.)
 HARNESS_WORKFLOWS = (
     ".github/workflows/sdd-review-triage.lock.yml",

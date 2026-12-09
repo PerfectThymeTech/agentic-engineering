@@ -455,9 +455,15 @@ lists each session's `model` and `usage` (AI credits × 10⁹).
 | Entry point | Model | Effort |
 | --- | --- | --- |
 | SDD intake or Assess intake assigns the agent (gh-aw `assign-to-agent`) | `assign-to-agent.model`: `claude-opus-5.5`. It overrides the agent profile's `model:` | **medium**. gh-aw forwards `reasoning-effort: high` as `agent_assignment.reasoning_effort`, but GitHub ignores it (also as `reasoning_level`). It stays set so it applies once GitHub honors it |
-| `@copilot` comment on the pull request | The model of the task it joins: the intake's assignment, so `claude-opus-5.5` (not the agent profile) | **medium** |
+| `@copilot` comment on the pull request | The model of the task it joins (`claude-opus-5.5` from the intake or the dialog), but **without the custom agent**: every such session logs "Proceeding without custom agent." The repository instructions (`.github/copilot-instructions.md`) therefore carry the agents' essential rules | The task's effort: **high** after a dialog start at High (#81), **medium** after an intake start |
 | `@copilot` comment that starts a new task (seen after someone reassigned Copilot in the UI without choosing a model or agent) | **Auto** (for example `gpt-6-luna`), without the custom agent | **medium** |
 | Assign to Copilot dialog, the model picker below the pull request comment box, the Agents tab, or GitHub Mobile | What you pick | What you pick |
+
+Verified on #81 (2026-12-08): a dialog assignment with `sdd-developer`,
+Claude Opus 5.5, and High logged `Selecting custom agent "sdd-developer"` and
+`resolved="high"`; a later `@copilot` comment without a model choice logged
+`Proceeding without custom agent.` and `resolved="high"`. Earlier follow-ups on
+intake-started tasks (#63, #65) also ran without the custom agent, at medium.
 
 To get high effort today, start or continue the work yourself in one of the
 pickers. Two paths are verified (2026-12-08):
@@ -554,7 +560,7 @@ GitHub Mobile like any mention.
 | A pull request that's ready for review | The pull request | `SDD gates`: requests reviews from the maintainers other than the author. For Copilot's pull requests (`copilot/*` branches) it also mentions the requester and any maintainer it couldn't request (GitHub can't request the author, and Copilot's pull requests are authored by the person whose token assigned it). |
 | Copilot's draft pull request whose ledger passed every gate. A cloud agent session can't mark it ready itself | The pull request | `SDD gates`: mentions the requester and the maintainers to select **Ready for review**, once per draft round (until it's converted back to draft) |
 | A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | `SDD conflicts` (`.github/workflows/sdd-conflicts.yml`), on every push, which checks every open pull request that isn't a draft (Copilot's drafts merge the base branch when their session resumes). Once per head commit; for Copilot's pull requests it gives the one comment that asks Copilot to merge the base branch |
-| A pull request that still runs an older copy of the review automation. Pull request events run review triage, the spec-conformance review, and the triage sweep's review waiter from the pull request's merge commit, which GitHub rebuilds only when the pull request's head changes, not when `main` moves (seen on #63) | The pull request | `SDD conflicts`, on pushes to the default branch (`notify.py harness`): for open, mergeable pull requests that aren't drafts, whose merge commit lacks a latest change to one of those workflows. It checks commit ancestry rather than timestamps and asks once per change for **Update branch**, or, while a Copilot session works on the pull request, for `@copilot merge main into this branch` |
+| A pull request that still runs an older copy of the review automation. Pull request events run review triage, the spec-conformance review, and the triage sweep's review waiter from the pull request's merge commit. GitHub rebuilds it when the pull request's head changes, but not reliably when `main` moves: on #63 it stayed five hours old through two merges to `main`, while on #88 it once followed `main` within seconds | The pull request | `SDD conflicts`, on pushes to the default branch (`notify.py harness`): for open, mergeable pull requests that aren't drafts, whose merge commit lacks a latest change to one of those workflows. It checks commit ancestry rather than timestamps and asks once per change for **Update branch**, or, while a Copilot session works on the pull request, for `@copilot merge main into this branch` |
 
 - **The requester** is the author of the issue the pull request implements
   (from its ledger), or else the pull request's author.

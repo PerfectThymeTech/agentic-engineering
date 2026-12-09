@@ -14,8 +14,8 @@
 # A push to the default branch also checks for pull requests that still run an
 # older copy of the review automation: pull request events run review triage,
 # the spec-conformance review, and the triage sweep's waiter from the pull
-# request's merge commit, which GitHub rebuilds only when the pull request's
-# head changes. It asks once per change to update the branch
+# request's merge commit, which GitHub rebuilds when the pull request's head
+# changes but not reliably when the default branch moves. It asks once per change to update the branch
 # (tooling/ci/notify.py harness), in its own job and concurrency group.
 name: SDD conflicts
 

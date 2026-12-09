@@ -6,6 +6,7 @@ reviews. People make every decision: they answer the questions, approve the
 plan, and merge. You can do every human step from a laptop, the web, or
 GitHub Mobile.
 
+- [Vision and lifecycle](vision.md)
 - [Overview diagram](diagrams/overview.md)
 - [Clarify and analyze loops](diagrams/human-loops.md)
 - [Review and merge](diagrams/review-and-merge.md)
@@ -476,8 +477,9 @@ SDD gates) until that's resolved:
 Harness fixes reach open pull requests in two ways. `SDD gates` runs its
 scripts from `main`, so its fixes apply at once. Review triage, the
 spec-conformance review, and the triage sweep's waiter run from the pull
-request's merge commit, which GitHub rebuilds only when the branch changes. So
-after a change to one of those on `main`, **SDD conflicts** asks once to select
+request's merge commit. GitHub rebuilds that when the branch changes, but not
+reliably when `main` moves (on #63 it stayed five hours old through two merges
+to `main`). So after a change to one of those on `main`, **SDD conflicts** asks once to select
 **Update branch** (or, while Copilot works on the pull request, to comment
 `@copilot merge main into this branch`).
 

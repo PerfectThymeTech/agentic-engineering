@@ -913,6 +913,56 @@ class AgentModelTest(unittest.TestCase):
                         )
 
 
+class RepositoryInstructionsTest(unittest.TestCase):
+    """`@copilot` follow-up sessions run without the custom agent, so the repository-wide instructions carry
+    the agents' essential rules (docs/setup.md#cloud-agent-model-and-effort)."""
+
+    def test_repository_instructions_carry_the_agents_essential_rules(self):
+        text = (ROOT / ".github/copilot-instructions.md").read_text(encoding="utf-8")
+        section = text.split("## Every agent session, including `@copilot` follow-ups\n", 1)[1]
+        for rule in (
+            "/speckit-agentic-start <issue>",
+            "Implement only after `approval: approved`",
+            "converge until `Converged`",
+            "gates.py set --feature-dir <dir>",
+            "`implement=pending converge=pending`",
+            "Commit and push after each phase",
+            "/speckit-agentic-pr",
+            "`git merge --no-edit origin/main`. Never rebase or force-push.",
+            "**How to continue**",
+            "/speckit-agentic-assess <issue>",
+            "Write only inside `.specify/assessments/<NNN>-<slug>/`",
+            "never\n  run `/speckit-specify`",
+            "`ASSUMPTION`",
+            ".github/agents/sdd-developer.agent.md",
+            ".github/agents/idea-assessor.agent.md",
+        ):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, section)
+        # Rules every session needs elsewhere in the file: human gates, async questions, commit and PR conventions.
+        for rule in ("Never answer\n  your own question", "`specs/<feature>/questions.md`", "end with `Refs #<issue>`",
+                     "Never merge a pull request"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, text)
+
+    def test_assessment_instructions_require_human_answers_and_verdict_acceptance(self):
+        text = (ROOT / ".github/copilot-instructions.md").read_text(encoding="utf-8")
+        assessment = text.split("On an assessment pull request (`idea-assessor`):\n", 1)[1]
+        assessment = " ".join(assessment.split())
+        self.assertIn("Humans answer every assessment question.", assessment)
+        self.assertIn(
+            "Wait for explicit human acceptance of the verdict (including a parked outcome) "
+            "before recording `approval: approved` in the assessment ledger.",
+            assessment,
+        )
+
+    def test_agent_profiles_stay_under_the_prompt_limit(self):
+        # GitHub caps a custom agent profile's prompt at 30,000 characters.
+        for agent in sorted((ROOT / ".github/agents").glob("*.agent.md")):
+            with self.subTest(agent=agent.name):
+                self.assertLess(len(agent.read_text(encoding="utf-8")), 30_000)
+
+
 class TriageWorkflowTest(unittest.TestCase):
     """The deterministic steps inline in .github/workflows/sdd-review-triage.md."""
 
