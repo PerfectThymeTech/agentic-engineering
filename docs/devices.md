@@ -41,6 +41,8 @@ Copilot runs agent sessions in two kinds of GitHub-hosted environments:
 | Environment | No setup file; needs only bash, git, and python3 | `.github/workflows/copilot-setup-steps.yml` (installs the Specify CLI) |
 | Time limit | Session-based | 59 minutes per session, setup steps included (`timeout-minutes` in the setup file); comment `@copilot continue` to resume |
 
+While a session is paused, the pull request's status block shows ⏸️ **Paused** and the task count.
+
 Both kinds can run the full SDD pipeline, and neither can pause mid-session to
 wait for your answer. That's why questions go to `questions.md` and the pull
 request, and you answer with a comment whenever it suits you.

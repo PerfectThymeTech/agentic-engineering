@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -51,3 +51,4 @@ on the human's behalf.
 - 2026-12-10 — analyze pass 1: no findings
 - 2026-12-10 — analyze passed after 1 pass(es); waiting for approval
 - 2026-12-10 — approved for implementation by @marvinbuss
+- 2026-12-10 — implement session: T001–T001 (Phase 1: Device docs (User Story 1, P1))

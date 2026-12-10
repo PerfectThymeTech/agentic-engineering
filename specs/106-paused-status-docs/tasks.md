@@ -11,7 +11,7 @@ The sentence for both tasks, word for word:
 
 ## Phase 1: Device docs (User Story 1, P1)
 
-- [ ] T001 [US1] Add the sentence as its own paragraph (blank line before and after) directly after the *Two kinds of cloud sessions* table, whose last row is *Time limit*, and before "Both kinds can run the full SDD pipeline" in docs/devices.md (FR-001, FR-003)
+- [X] T001 [US1] Add the sentence as its own paragraph (blank line before and after) directly after the *Two kinds of cloud sessions* table, whose last row is *Time limit*, and before "Both kinds can run the full SDD pipeline" in docs/devices.md (FR-001, FR-003)
 
 ## Phase 2: Process docs (User Story 2, P2)
 
