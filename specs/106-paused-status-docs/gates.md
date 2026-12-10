@@ -52,3 +52,4 @@ on the human's behalf.
 - 2026-12-10 — analyze passed after 1 pass(es); waiting for approval
 - 2026-12-10 — approved for implementation by @marvinbuss
 - 2026-12-10 — implement session: T001–T001 (Phase 1: Device docs (User Story 1, P1))
+- 2026-12-10 — paused after T001: Phase 1: Device docs (User Story 1, P1) done
