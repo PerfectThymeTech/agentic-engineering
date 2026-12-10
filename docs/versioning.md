@@ -40,7 +40,7 @@ changelog and record template upgrades in it.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v1.1.1
+   to=refs/template/tags/v1.2.0
    git diff "$from" "$to" -- .github tooling docs .specify REVIEW.md \
      ':(exclude).specify/assessments' | git apply --3way
    ```
@@ -69,6 +69,44 @@ changelog and record template upgrades in it.
 ## Upgrade notes
 
 Upgrading across several releases? Follow every section from your version on.
+
+### 1.1.1 to 1.2.0
+
+Long implementations now run in bounded, pushed sessions, and they can
+continue by themselves. Bring in the changes, then:
+
+- **Re-run `tooling/repo/setup-repo.sh owner/repo`.** It sets the new
+  repository variable `SDD_AUTO_CONTINUE` (default `off`). To turn on
+  [automatic continuation](setup.md#automatic-continuation):
+  `SDD_AUTO_CONTINUE=on tooling/repo/setup-repo.sh owner/repo`. This
+  repository uses `on`.
+- **Run *Spec Kit sync* after merging.** The `agentic-sdd` preset and the
+  `agentic` extension are 1.3.1: one pushed commit per task, one `tasks.md`
+  phase (at most 10 tasks) per implement session, a time-budget check before
+  each task and loop round, a clean pause, and the converge safety valve
+  counted across sessions (`converge_gap_passes`; older ledgers default to
+  0).
+- **Keep the setup file's new parts.** `copilot-setup-steps.yml` now sets
+  `timeout-minutes: 59` (Copilot applies it to the whole session; 1.1.1 had
+  15) and starts with *Record the session start*, which the time budget
+  reads. If you customized the file, merge both, and keep that step first.
+- **What people notice.** An implementation pauses after each phase, or
+  when fewer than 12 minutes of the session remain. The status block shows
+  ⏸️ **Paused** and the task count. With `SDD_AUTO_CONTINUE=off`, comment
+  `@copilot continue` to start the next session; with `on`, the triage sweep
+  does it (up to 8 sessions per approval, a 🔔 when it stops). Each session
+  costs its own AI credits.
+- **The relay's sender.** With `SDD_AUTO_CONTINUE=on`, the sweep posts the
+  relay with `GH_AW_AGENT_TOKEN`. The token's owner needs write access and
+  must not be in `GH_AW_GITHUB_BLOCKED_USERS`; otherwise the sweep warns and
+  relays nothing. No new token permission is needed.
+- **Instructions you customized.** The *Every agent session* rules in
+  `.github/copilot-instructions.md` and the `sdd-developer` profile now say
+  to push after every logical step and to respect the session budget. Merge
+  them into your copies.
+- **New workflow permissions, no action needed.** `SDD gates` reads Actions
+  runs (`actions: read`) to show whether continuation stopped, and the
+  triage sweep job reads issues (`issues: read`) for the stop notice.
 
 ### 1.1.0 to 1.1.1
 
