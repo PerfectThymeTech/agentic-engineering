@@ -2,7 +2,7 @@
 feature: 106-paused-status-docs
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
 # Open questions: analyze round 1
