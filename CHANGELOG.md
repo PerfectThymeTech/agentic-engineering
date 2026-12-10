@@ -8,6 +8,8 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-10
+
 ### Added
 
 - Automatic continuation (`SDD_AUTO_CONTINUE=on`, off by default): when a
@@ -32,8 +34,8 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
-- Implementation runs in bounded, pushed steps (`agentic-sdd` preset 1.3.0,
-  `agentic` extension 1.3.0). One commit per task, with the task ticked in
+- Implementation runs in bounded, pushed steps (`agentic-sdd` preset and
+  `agentic` extension 1.3.1). One commit per task, with the task ticked in
   `tasks.md`, pushed right away (`report_progress` in a cloud session). One
   session takes one `tasks.md` phase, at most 10 of its tasks, and checks the
   time budget before each task; the clarify, analyze, and converge loops
@@ -348,7 +350,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/PerfectThymeTech/agentic-engineering/releases/tag/v1.0.0
