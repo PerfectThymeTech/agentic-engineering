@@ -223,6 +223,7 @@ set of passes), rather than using the usual `@copilot continue`. If your
 answer changes the scope, the agent records it in the spec and reopens
 clarify, plan, tasks, analyze, and approval, so the changed design is
 analyzed and approved again before anything else is built.
+While a session is paused, the pull request's status block shows ⏸️ **Paused** and the task count.
 
 When every gate passes, `/speckit-agentic-pr` refreshes the status block.
 (`SDD gates` also refreshes the block from the ledger when the checked-out

@@ -15,4 +15,4 @@ The sentence for both tasks, word for word:
 
 ## Phase 2: Process docs (User Story 2, P2)
 
-- [ ] T002 [US2] Append the sentence on a new line at the very end of the first paragraph of section 7 (Implement and converge), after "analyzed and approved again before anything else is built.", in docs/process.md (FR-002, FR-003)
+- [X] T002 [US2] Append the sentence on a new line at the very end of the first paragraph of section 7 (Implement and converge), after "analyzed and approved again before anything else is built.", in docs/process.md (FR-002, FR-003)
