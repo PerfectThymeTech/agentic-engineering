@@ -11,9 +11,9 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
-converge_passes: 0
+implement: done
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-10
@@ -54,3 +54,5 @@ on the human's behalf.
 - 2026-12-10 — implement session: T001–T001 (Phase 1: Device docs (User Story 1, P1))
 - 2026-12-10 — paused after T001: Phase 1: Device docs (User Story 1, P1) done
 - 2026-12-10 — resumed: T002
+- 2026-12-10 — implementation complete
+- 2026-12-10 — converged after 1 pass(es); tests green apart from 2 CI-only supply-chain checks that also fail on main locally
