@@ -1,13 +1,13 @@
 ---
 feature: 106-paused-status-docs
 issue: 106
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: passed
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,5 @@ on the human's behalf.
 - 2026-12-10 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-10 — plan created or updated
 - 2026-12-10 — tasks created or updated
+- 2026-12-10 — analyze pass 1: no findings
+- 2026-12-10 — analyze passed after 1 pass(es); waiting for approval
