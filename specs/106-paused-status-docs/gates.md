@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 0
 accepted_risks: 0
@@ -47,3 +47,4 @@ on the human's behalf.
 - 2026-12-10 — clarify round 1: 2 answered, 0 deferred (@marvinbuss: Q1: A, Q2: A)
 - 2026-12-10 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-10 — plan created or updated
+- 2026-12-10 — tasks created or updated
