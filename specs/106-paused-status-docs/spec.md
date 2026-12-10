@@ -13,6 +13,13 @@
 > Throwaway live test of automatic continuation (`SDD_AUTO_CONTINUE`, #105).
 > The issue and its pull request will be closed without merging.
 
+## Clarifications
+
+### Session 2026-12-10
+
+- Q: Section 7's first paragraph in `docs/process.md` already mentions ⏸️ **Paused** and the task count, and it ends after the converge text; should the sentence still go word for word at the very end of that paragraph? → A: Yes (Option A): at the very end, after "...analyzed and approved again before anything else is built.", accepting the repetition.
+- Q: Should the sentence in `docs/devices.md` be its own paragraph directly after the *Two kinds of cloud sessions* table? → A: Yes (Option A): its own paragraph, separated by blank lines, before the paragraph that starts "Both kinds can run the full SDD pipeline".
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Learn about the paused state from the devices page (Priority: P1)
@@ -53,7 +60,7 @@ the page unchanged.
 **Acceptance Scenarios**:
 
 1. **Given** `docs/process.md`, **When** a reader reads the first paragraph of
-   section 7, **Then** it ends with "While a session is paused, the pull
+   section 7, **Then** it ends (after "...before anything else is built.") with "While a session is paused, the pull
    request's status block shows ⏸️ **Paused** and the task count."
 
 ---
@@ -71,9 +78,14 @@ the page unchanged.
 
 - **FR-001**: `docs/devices.md` MUST contain the sentence "While a session is
   paused, the pull request's status block shows ⏸️ **Paused** and the task
-  count." directly after the table that lists the time limit.
+  count." as its own paragraph directly after the table that lists the time
+  limit, before the paragraph that starts "Both kinds can run the full SDD
+  pipeline".
 - **FR-002**: `docs/process.md` MUST contain the same sentence, word for word,
-  at the end of the first paragraph of section 7 (Implement and converge).
+  at the very end of the first paragraph of section 7 (Implement and
+  converge), after "...analyzed and approved again before anything else is
+  built.". The repetition of the existing pause wording earlier in that
+  paragraph is accepted.
 - **FR-003**: Apart from the inserted sentence, the existing wording of both
   pages MUST stay unchanged.
 - **FR-004**: The change MUST NOT modify any file outside the two pages and
@@ -96,5 +108,6 @@ the page unchanged.
   under *Two kinds of cloud sessions*, whose last row is *Time limit*.
 - "The first paragraph of section 7" is the paragraph that starts with
   "`/speckit-implement` works through `tasks.md`" and runs until the first
-  blank line.
+  blank line (it ends with "...analyzed and approved again before anything
+  else is built.").
 - No diagrams, UI, or tests are needed (documentation only).

@@ -1,9 +1,9 @@
 ---
 feature: 106-paused-status-docs
 issue: 106
-awaiting: human
-clarify: in-progress
-clarify_rounds: 0
+awaiting: agent
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 
 # Gate ledger: 106-paused-status-docs
@@ -44,3 +44,5 @@ on the human's behalf.
 ## History
 
 - 2026-12-09 — clarify round 1: 2 question(s) posted
+- 2026-12-10 — clarify round 1: 2 answered, 0 deferred (@marvinbuss: Q1: A, Q2: A)
+- 2026-12-10 — clarify passed after 1 round(s); fresh scan found no remaining questions

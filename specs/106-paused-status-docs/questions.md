@@ -2,7 +2,7 @@
 feature: 106-paused-status-docs
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
 # Open questions: clarify round 1
