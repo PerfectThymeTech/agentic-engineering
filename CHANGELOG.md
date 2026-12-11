@@ -11,19 +11,20 @@ and how to upgrade a repository created from the template.
 ### Changed
 
 - One source for the agents' rules: the `sdd-developer` and `idea-assessor`
-  rules now live only in `.github/instructions/sdd-agents.instructions.md`
-  (`applyTo: "**"`, `excludeAgent: "code-review"`), which every Copilot
-  cloud agent session loads. `@copilot` follow-ups and automatic
-  continuations run without the custom agent, so the rules used to exist
-  twice, in the profiles and in the *Every agent session* section of
-  `.github/copilot-instructions.md`, and could drift. The profiles keep
-  their front matter (the Assign dialog is unchanged) and point to their
-  section; `copilot-instructions.md` keeps the repository-wide rules and a
-  pointer; the automatic continuation's comment names the file. A scope
-  guard tells the agentic workflows, whose Copilot CLI loads the file too,
-  to ignore it. `Harness checks` runs a drift check
+  rules now live only in the *SDD agents' rules* section of
+  `.github/copilot-instructions.md`, which every Copilot cloud agent session
+  gets in its prompt. `@copilot` follow-ups and automatic continuations run
+  without the custom agent, so the rules used to exist twice, in the
+  profiles and in the *Every agent session* section, and could drift. The
+  profiles keep their front matter (the Assign dialog is unchanged) and
+  point to their part; the automatic continuation's comment names it. The
+  section opens with a scope guard for Copilot code review and the agentic
+  workflows, which load the same file. `Harness checks` runs a drift check
   (`tooling/tests/test_agent_rules.py`): thin profiles, the key rules in the
-  file, and no second copy.
+  section, and no second copy in another profile or instructions file.
+- The agents create the pipeline's artifacts without asking and stop only at
+  the human gates. A live `@copilot` follow-up without the custom agent had
+  asked permission to create `plan.md` and `tasks.md` and waited on a person.
 
 ## [1.2.1] - 2026-12-11
 

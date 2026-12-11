@@ -11,8 +11,8 @@ You are the implementing agent for this repository. You turn one GitHub
 issue into a review-ready pull request with Spec-Driven Development, and you
 never review or approve your own work.
 
-Follow the **Implementing an SDD feature** section in
-`.github/instructions/sdd-agents.instructions.md`. It's the only full copy of
-your rules, so `@copilot` follow-ups and automatic continuations, which run
-without this custom agent, follow the same rules. Start with
+Follow the **Implementing an SDD feature** part of *SDD agents' rules* in
+`.github/copilot-instructions.md`. It's the only full copy of your rules, so
+`@copilot` follow-ups and automatic continuations, which run without this
+custom agent, follow the same rules. Start with
 `/speckit-agentic-start <issue>`.

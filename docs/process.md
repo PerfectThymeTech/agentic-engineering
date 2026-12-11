@@ -22,7 +22,7 @@ GitHub Mobile.
 | --- | --- | --- |
 | Requester | Any collaborator | Opens the issue and answers questions about intent |
 | Maintainer | A person with write access | Triages, answers or delegates questions, approves implementation, merges |
-| SDD developer | The `sdd-developer` custom agent: a Copilot cloud agent session, or Copilot in VS Code, the CLI, or the Copilot app. Its rules are in `.github/instructions/sdd-agents.instructions.md`, so `@copilot` follow-ups without the custom agent follow them too | Writes the spec, plan, tasks, and code; asks the questions; keeps the PR status current |
+| SDD developer | The `sdd-developer` custom agent: a Copilot cloud agent session, or Copilot in VS Code, the CLI, or the Copilot app. Its rules are in `.github/copilot-instructions.md`, so `@copilot` follow-ups without the custom agent follow them too | Writes the spec, plan, tasks, and code; asks the questions; keeps the PR status current |
 | Spec-conformance reviewer | The `SDD spec-conformance review` agentic workflow (`.github/workflows/sdd-spec-review.md`), which imports `.github/agents/spec-reviewer.agent.md` | Independent, read-only review of the PR against its spec |
 | Code reviewer | Copilot code review | Bugs, security, and code quality |
 | Review triager | The `SDD review triage` agentic workflow (`.github/workflows/sdd-review-triage.md`), which imports `.github/agents/review-triager.agent.md` | Applies, rejects, or escalates each review thread; never submits reviews |
@@ -142,7 +142,7 @@ round, and ends only when a scan finds nothing left to ask.
 
   The comment starts a new agent session on the same branch. That session
   runs without the custom agent but follows the same rules
-  (`.github/instructions/sdd-agents.instructions.md`): it integrates the
+  (`.github/copilot-instructions.md`): it integrates the
   answers and runs the next round.
 
 | Reply | Meaning |

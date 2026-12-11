@@ -72,30 +72,32 @@ Upgrading across several releases? Follow every section from your version on.
 
 ### 1.2.1 to 1.3.0
 
-The `sdd-developer` and `idea-assessor` rules now live in one file,
-`.github/instructions/sdd-agents.instructions.md`, which every Copilot cloud
-agent session loads, with or without the custom agent
-([why](setup.md#one-source-for-the-agents-rules)). There's no new secret,
-variable, label, or setting, and nothing in `tooling/speckit/` changed. Bring
-in the changes, then:
+The `sdd-developer` and `idea-assessor` rules now live in one place, the
+*SDD agents' rules* section of `.github/copilot-instructions.md`, which every
+Copilot cloud agent session gets in its prompt, with or without the custom
+agent ([why](setup.md#one-source-for-the-agents-rules)). There's no new
+secret, variable, label, or setting, and nothing in `tooling/speckit/`
+changed. Bring in the changes, then:
 
 - **Profiles you customized.** `.github/agents/sdd-developer.agent.md` and
   `idea-assessor.agent.md` now keep only their front matter and a pointer.
   Keep your front matter changes (for example `model:`) there, and move rule
-  changes into the profile's section of the new file. `Harness checks` fails
-  when a profile's body grows past 1,000 characters or loses the pointer.
+  changes into the agent's part of the new section. `Harness checks` fails
+  when a profile's body grows past 1,000 characters, loses the pointer, or
+  repeats the rules.
 - **Repository instructions you customized.** The *Every agent session*
-  section of `.github/copilot-instructions.md` is gone; one pointer to the
-  new file replaces it. Move your changes to that section into the new file,
-  and keep the pointer. `Harness checks` fails when the pointer is missing or
-  the rules come back as a second copy.
-- **Your own agentic workflows.** Copilot CLI loads the new file in every
-  agentic workflow that checks out the repository. Its first paragraph tells
-  review triage, the spec-conformance review, the intakes, and the dashboard
-  to ignore it; name your own workflows there if they shouldn't follow it.
-- **What people notice.** Nothing in the agents' behavior changes. The
-  automatic continuation's `@copilot continue` comment now also names the
-  file.
+  section of `.github/copilot-instructions.md` is replaced by *SDD agents'
+  rules*, which holds the full rules. Merge your changes to the old section
+  into it, and keep your other sections as they are.
+- **Your own agentic workflows or reviewers.** They load the same file. The
+  new section's first paragraph tells review triage, the spec-conformance
+  review, Copilot code review, the intakes, and the dashboard to ignore it;
+  name your own workflows there if they shouldn't follow it.
+- **What people notice.** The agents now create the pipeline's artifacts
+  (`plan.md`, `tasks.md`, and the rest) without asking, and stop only at the
+  human gates; a follow-up session without the custom agent had asked
+  permission first. The automatic continuation's `@copilot continue`
+  comment names the rules' section.
 
 ### 1.2.0 to 1.2.1
 
