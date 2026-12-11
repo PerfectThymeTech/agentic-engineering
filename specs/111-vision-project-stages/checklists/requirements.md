@@ -31,4 +31,4 @@
 
 ## Notes
 
-- The two [NEEDS CLARIFICATION] markers (FR-004, FR-005) are the first questions of the clarify loop.
+- The initial clarification questions for FR-004 and FR-005 were resolved. The answers are recorded in [the spec's clarifications](../spec.md#clarifications).
