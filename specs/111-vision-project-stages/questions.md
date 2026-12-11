@@ -1,34 +1,24 @@
 ---
 feature: 111-vision-project-stages
-gate: analyze
-round: 2
+gate: clarify
+round: 3
 status: answered
 ---
 
-# Questions: analyze pass 2
+# Questions: clarify round 3
 
-Asked live on 2026-12-11 and answered by the user (relayed by the coordinating session). Pass 1 is in this file's git history. Pass 3 found no findings.
+Asked live on 2026-12-11 after the user-directed rename to Explore, Design, Prove, and Scale, and answered by the user (relayed by the coordinating session). Earlier rounds and analyze passes are in this file's git history; all answers are in the spec's `## Clarifications` section.
 
-## Q1: Diagram assumption (I2, LOW)
+## Q1: Familiar terms
 
-**Question:** How should we fix the spec's assumption that the #61 diagrams "stay", while FR-004 extends them?
+**Question:** Should the vision and diagrams also show the familiar terms next to the new names, for example "Prove (MVP)"? (FR-001)
 
-| Option | Description |
-| --- | --- |
-| A | Reword: the layout stays, extended with a stage band |
-| B | Delete the assumption |
-| C | Accept as a known risk |
-
-**Answer:** A
-
-## Q2: Mobile readability (C1, LOW)
-
-**Question:** How should we check the edge case "the diagrams stay readable on GitHub Mobile"?
+**Recommended:** Option A: the new names lead; the familiar term appears once as a subtitle in the table and the chevrons.
 
 | Option | Description |
 | --- | --- |
-| A | SC-003: band text at least 14 px; T007: a phone-width render check |
-| B | Drop the mobile edge case |
-| C | Accept as a known risk |
+| A | New names lead; the familiar term once as a subtitle in the table and the chevrons |
+| B | New names only, everywhere |
+| C | Both everywhere, for example "Prove (MVP)", including milestones |
 
 **Answer:** A

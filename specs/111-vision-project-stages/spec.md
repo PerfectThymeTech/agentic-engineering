@@ -53,7 +53,7 @@ As a customer, partner, or new team member, I use one page and its diagrams to u
 
 ### Functional Requirements
 
-- **FR-001**: `docs/vision.md` MUST name and describe four project stages in this order: Explore, Design, Prove, Scale.
+- **FR-001**: `docs/vision.md` MUST name and describe four project stages in this order: Explore, Design, Prove, Scale. The new names lead everywhere. The stages table and the stage labels in the diagrams also give each stage's familiar term once, as a small subtitle: Explore · scoping, Design · architecture, Prove · MVP, Scale · production-grade system. Milestones use the new names only.
 - **FR-002**: For each stage, the vision MUST state its goal, what the customer lifecycle focuses on, what the development cycle focuses on, its main outputs, and what moves the project to the next stage, as defined here:
 
   | Stage | Goal | Customer lifecycle focus | Development cycle focus | Main outputs | Moves on when |
@@ -107,3 +107,4 @@ As a customer, partner, or new team member, I use one page and its diagrams to u
 - Q: How should the assumption about the #61 diagrams read? → A: The two-loop layout stays; the diagrams are extended with a stage band, not redrawn (Assumptions; analyze pass 2, I2)
 - Q: How should readability on GitHub Mobile be checked? → A: Stage band text at least 14 px at native SVG size, plus a phone-width (about 400 px) render check (SC-003, T007; analyze pass 2, C1)
 - Q: What should the four stages be called? → A: Explore, Design, Prove, Scale, replacing Scoping, Architecture design, MVP, and Production-grade system. Only the names change; boundaries, goals, and exit criteria stay as approved (user-directed, 2026-12-11; FR-001, FR-002, FR-006, FR-011)
+- Q: Should the vision and diagrams also show the familiar terms next to the new names? → A: The new names lead; the stages table and the stage labels give the familiar term once as a subtitle (scoping, architecture, MVP, production-grade system); milestones use the new names only (FR-001)

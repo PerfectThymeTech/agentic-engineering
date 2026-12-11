@@ -4,7 +4,7 @@
 
 ## Summary
 
-Extend `docs/vision.md` (feature #61) with four project stages, **Scoping → Architecture design → MVP → Production-grade system**. The two connected loops keep running in every stage, and the stages give them direction. Both existing loop diagrams gain a stage band (clarify round 1, Q1). Documentation only (FR-010).
+Extend `docs/vision.md` (feature #61) with four project stages, **Explore → Design → Prove → Scale** (renamed on 2026-12-11 at the user's direction from Scoping, Architecture design, MVP, and Production-grade system; boundaries, goals, and exit criteria unchanged). The two connected loops keep running in every stage, and the stages give them direction. Both existing loop diagrams gain a stage band (clarify round 1, Q1). Documentation only (FR-010).
 
 ## Technical context
 
@@ -37,12 +37,12 @@ Rules (FR-005, FR-006, FR-011):
    - Update the Mermaid diagram, the detailed-diagram alt text and description, and the "A path to production" bullet (FR-007, FR-008).
    - Rename the loop tables' `Stage` column to `Step`, and "different stages" in the detailed-diagram text to "different steps", so "stage" means only a project stage (FR-007).
 2. **Mermaid diagram** (FR-004, FR-006, SC-002):
-   - Add a `Project stages` subgraph above the loops: `S1 --> S2 --> S3 --> S4` and one dashed return arrow `S4 -.->|"back to an earlier stage<br/>(joint decision)"| S1` that spans the whole band.
+   - Add a `Project stages` subgraph above the loops: `S1 --> S2 --> S3 --> S4`, each label the new name plus its familiar term on a second line (for example `3. Prove<br/>MVP`), and one dashed return arrow `S4 -.->|"back to an earlier stage<br/>(joint decision)"| S1` that spans the whole band.
    - Link the loops to the band with one labeled edge ("both loops run in every stage"). That gives 11 + 4 = 15 nodes.
    - Use only long-supported syntax. If the local render shows that edges to subgraphs or the layout break, fall back to an invisible link plus the subgraph title. Rejected: a separate stages diagram (clarify round 1, Q1).
 3. **Detailed SVG** `docs/diagrams/assets/lifecycle-detailed.svg` (FR-004, FR-008, FR-009):
    - Hand-edited, not regenerated.
-   - Insert a stage band of four chevrons under the title, each with a number and the stage name. A small caption notes one GitHub milestone per stage. A green dashed return arrow runs under the whole band, from Production-grade system back to Scoping, labeled "back to an earlier stage (joint decision)". A caption reads "Both loops run in every stage; the stages give them direction."
+   - Insert a stage band of four chevrons under the title, each with a number, the new stage name, its familiar term as a small subtitle (FR-001), and its goal. A small caption notes one GitHub milestone per stage. A green dashed return arrow runs under the whole band, from Scale back to Explore, labeled "back to an earlier stage (joint decision)". A caption reads "Both loops run in every stage; the stages give them direction."
    - Shift the existing loop content down with one `<g transform="translate(0,N)">`, so the accepted #61 layout stays as it is. Grow the canvas height to match.
    - Update `<title>` and `<desc>`. Replace the footer sentence with one that matches the stages.
    - Rejected: a full redraw (the user accepted the #61 layout); hot-linked or new third-party icons (the stages need no product icon).
@@ -52,6 +52,15 @@ Rules (FR-005, FR-006, FR-011):
    - Count nodes (at most 15 each). Parse the SVG as XML.
    - Search `README.md` and `docs/` for the stage names (SC-004).
    - Walk through the 20 stage items (SC-001).
+
+### Revision 2026-12-11: rename to Explore, Design, Prove, Scale
+
+- **Text.** Replace every stage name in `docs/vision.md` and the README with the new names. Artifacts keep their words ("a working MVP", "a production system"). The stages table gets a "Familiar term" column, or a subtitle in the stage cell: Explore · scoping, Design · architecture, Prove · MVP, Scale · production-grade system. Milestones use the new names only. The "A path to production" bullet and the intro use the new names.
+- **Mermaid flat row.** On GitHub the band rendered as a staircase, because the dashed return edge `S4 -.-> S1` takes part in the layout. Try, in order, and check each on GitHub:
+  1. Declare the return edge last in the diagram, outside the band's forward chain.
+  2. Reverse its declaration (`S1 <-.- S4`), so the layout sees a forward edge and only the arrowhead points back.
+  If neither gives a flat row, keep the best variant and state the renderer limitation in the report. Rejected: an extra hidden node to route the arrow (it breaks SC-002's 15-node limit); switching the whole diagram to the ELK renderer (support on GitHub is uncertain, and it would change the #61 loop layout).
+- **SVG chevrons.** The names are short now, so each chevron shows the number, the name in large type (at least 36 px for phone readability), the familiar term as a subtitle, and the goal. The geometry, return arrow, and captions stay.
 
 ## Risks
 
