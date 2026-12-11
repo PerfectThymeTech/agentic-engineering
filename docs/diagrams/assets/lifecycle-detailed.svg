@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 1130" width="1500" height="1130" font-family="Segoe UI, Helvetica, Arial, sans-serif">
 <title>Agent-driven engineering: four project stages driven by the customer lifecycle and the development cycle</title>
-<desc>Four project stages, left to right: 1 Scoping, 2 Architecture design, 3 MVP, 4 Production-grade system, one GitHub milestone each. A dashed arrow runs from Production-grade system back to Scoping: the technical user and the customer may decide together to return to an earlier stage; stages are never skipped. Below the stages, two connected loops run continuously in every stage and give the stages their progress. Customer lifecycle: the technical user talks to the customer and asks questions, the customer answers, the conversation is documented from the Microsoft Teams transcript, Microsoft Copilot or Cowork turns it into tasks, plans, and docs and relays learnings as feedback and insights to the technical user, and gaps and unclear details from both loops lead to the next conversation. Development cycle: GitHub issues are triaged and assigned to agents, go from spec to tasks with GitHub Copilot agents, are implemented and integrated, and are monitored from any device. Feedback from the technical user and customer drives adjustments. New gaps lead to new or updated issues; many issues run at once. Connections: Microsoft Copilot or Cowork sends tasks and feedback to GitHub issues; new gaps return to Microsoft Copilot or Cowork as learnings; the technical user and monitoring exchange progress, questions, and feedback.</desc>
+<desc>Four project stages, left to right: 1 Explore (scoping), 2 Design (architecture), 3 Prove (MVP), 4 Scale (production-grade system), one GitHub milestone each. A dashed arrow runs from Scale back to Explore: the technical user and the customer may decide together to return to an earlier stage; stages are never skipped. Below the stages, two connected loops run continuously in every stage and give the stages their progress. Customer lifecycle: the technical user talks to the customer and asks questions, the customer answers, the conversation is documented from the Microsoft Teams transcript, Microsoft Copilot or Cowork turns it into tasks, plans, and docs and relays learnings as feedback and insights to the technical user, and gaps and unclear details from both loops lead to the next conversation. Development cycle: GitHub issues are triaged and assigned to agents, go from spec to tasks with GitHub Copilot agents, are implemented and integrated, and are monitored from any device. Feedback from the technical user and customer drives adjustments. New gaps lead to new or updated issues; many issues run at once. Connections: Microsoft Copilot or Cowork sends tasks and feedback to GitHub issues; new gaps return to Microsoft Copilot or Cowork as learnings; the technical user and monitoring exchange progress, questions, and feedback.</desc>
 <defs>
 <marker id="8250df" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8250df"/></marker>
 <marker id="0969da" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0969da"/></marker>
@@ -13,21 +13,23 @@
 <!-- Project stages band: left to right, one GitHub milestone each -->
 <path d="M40 94 H379 L405 158 L379 222 H40 Z" fill="#f6f8fa" stroke="#24292f" stroke-width="2"/>
 <circle cx="69" cy="124" r="15" fill="#24292f"/><text x="69" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">1</text>
-<text x="92" y="135" font-size="28" font-weight="700" fill="#24292f">Scoping</text>
+<text x="92" y="140" font-size="40" font-weight="700" fill="#24292f">Explore</text>
+<text x="92" y="170" font-size="18" font-weight="600" fill="#24292f">scoping</text>
 <text x="54" y="208" font-size="16" fill="#57606a">agree on problem and success</text>
 <path d="M395 94 H734 L760 158 L734 222 H395 L421 158 Z" fill="#f6f8fa" stroke="#24292f" stroke-width="2"/>
 <circle cx="450" cy="124" r="15" fill="#24292f"/><text x="450" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">2</text>
-<text x="473" y="135" font-size="28" font-weight="700" fill="#24292f">Architecture</text>
-<text x="473" y="169" font-size="28" font-weight="700" fill="#24292f">design</text>
+<text x="473" y="140" font-size="40" font-weight="700" fill="#24292f">Design</text>
+<text x="473" y="170" font-size="18" font-weight="600" fill="#24292f">architecture</text>
 <text x="435" y="208" font-size="16" fill="#57606a">choose the solution shape</text>
 <path d="M750 94 H1089 L1115 158 L1089 222 H750 L776 158 Z" fill="#f6f8fa" stroke="#24292f" stroke-width="2"/>
 <circle cx="805" cy="124" r="15" fill="#24292f"/><text x="805" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">3</text>
-<text x="828" y="135" font-size="28" font-weight="700" fill="#24292f">MVP</text>
+<text x="828" y="140" font-size="40" font-weight="700" fill="#24292f">Prove</text>
+<text x="828" y="170" font-size="18" font-weight="600" fill="#24292f">MVP</text>
 <text x="790" y="208" font-size="16" fill="#57606a">prove value with real users</text>
 <path d="M1105 94 H1444 L1470 158 L1444 222 H1105 L1131 158 Z" fill="#f6f8fa" stroke="#24292f" stroke-width="2"/>
 <circle cx="1160" cy="124" r="15" fill="#24292f"/><text x="1160" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">4</text>
-<text x="1183" y="135" font-size="28" font-weight="700" fill="#24292f">Production-grade</text>
-<text x="1183" y="169" font-size="28" font-weight="700" fill="#24292f">system</text>
+<text x="1183" y="140" font-size="40" font-weight="700" fill="#24292f">Scale</text>
+<text x="1183" y="170" font-size="18" font-weight="600" fill="#24292f">production-grade system</text>
 <text x="1145" y="208" font-size="16" fill="#57606a">run reliably at scale</text>
 <path d="M1288 224 V248 H210 V226" stroke="#1a7f37" stroke-width="3" stroke-dasharray="8 6" fill="none" marker-end="url(#1a7f37)"/>
 <text x="750" y="268" text-anchor="middle" font-size="14" fill="#1a7f37">back to an earlier stage: the technical user and the customer decide together; stages are never skipped</text>
@@ -150,7 +152,7 @@
 <text x="719" y="812" text-anchor="middle" font-size="13" fill="#1a7f37">progress, questions, and feedback</text>
 <text x="719" y="829" text-anchor="middle" font-size="13" fill="#1a7f37">feedback from the technical user and customer drives adjustments</text>
 <!-- Footer: repository role and legend -->
-<text x="750" y="866" text-anchor="middle" font-size="14" fill="#24292f">This repository carries a project through all four stages, from scoping to a production-grade system, with both loops running in each.</text>
+<text x="750" y="866" text-anchor="middle" font-size="14" fill="#24292f">This repository carries a project through all four stages, Explore, Design, Prove, and Scale, with both loops running in each.</text>
 <path d="M40 898 H76" stroke="#8250df" stroke-width="3" marker-end="url(#8250df)"/>
 <text x="86" y="902" font-size="12.5" fill="#57606a">customer lifecycle</text>
 <path d="M226 898 H262" stroke="#0969da" stroke-width="3" marker-end="url(#0969da)"/>
