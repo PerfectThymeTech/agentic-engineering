@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 4
 converge_gap_passes: 0
-review_rounds: 10
+review_rounds: 12
 updated: 2026-12-11
 ---
 
@@ -95,3 +95,4 @@ on the human's behalf.
 - 2026-12-11 — GitHub render check at 7eb1e82 (decision PR #113 discussion_r4888490320; Edge 159, signed in, DPR 2): desktop viewport 1280 px -> Mermaid 846x301 CSS px, SVG 846x637 (natural 1500), both render; stage band Explore, Design, Prove, Scale left to right above the two side-by-side loops; unlabeled dashed arrow from Scale back to Explore. About 400 px viewport, simulated by constraining GitHub's markdown column to 368 CSS px (its content width at a 400 px viewport) -> Mermaid 368x301, SVG 368x277, both render with the same layout; all four stage names readable in order (Mermaid about 11 CSS px at the 64 px label font, SVG about 10 CSS px); loop node labels need GitHub's zoom control at that width. SVG parses as XML; Mermaid has 15 nodes. Tooling suite: CI Harness checks job passed on 79bbb86 (see the T012 entry above).
 - 2026-12-11 — implementation complete (T007, T012 closed after the GitHub render check at 7eb1e82)
 - 2026-12-11 — converged after 4 pass(es); all 12 tasks done; FR-001 to FR-011 and SC-001 to SC-005 verified
+- 2026-12-11 — review round 12: 5 applied, 0 rejected, 0 escalated (acknowledged maintainer decisions on already-resolved threads; fixes were already in dd2e34e, 195e2f0, and 5191226)
