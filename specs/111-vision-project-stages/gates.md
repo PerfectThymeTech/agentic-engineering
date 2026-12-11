@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 3
 converge_gap_passes: 0
-review_rounds: 7
+review_rounds: 8
 updated: 2026-12-11
 ---
 
@@ -87,3 +87,4 @@ on the human's behalf.
 - 2026-12-11 — GitHub render check at d0dd8f4 (Edge 159, signed in, DPR 2): desktop viewport 1280 px -> Mermaid 846x295 CSS px, SVG 846 px wide (natural 1500), both render, stage band left to right above both side-by-side loops, dashed arrow back to Explore; ~400 px viewport simulated by constraining GitHub's markdown column to 368 CSS px (its content width at 400 px; the canvas window can't be resized) -> Mermaid 368x295, SVG 368x277, both render with the same layout; stage names legible (Mermaid ~7 CSS px after classDef font-size 44px on S1-S4, SVG ~10 CSS px); loop node labels need GitHub's zoom control at that width; SVG parses as XML; Mermaid has 15 nodes
 - 2026-12-11 — implementation complete (T003, T007, T012 closed after the GitHub render check)
 - 2026-12-11 — converged after 3 pass(es); FR-001 to FR-011 and SC-001 to SC-005 built, all 12 tasks done; tests green
+- 2026-12-11 — review round 8: 0 applied, 0 rejected, 3 escalated
