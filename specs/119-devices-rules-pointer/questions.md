@@ -1,11 +1,11 @@
 ---
 feature: 119-devices-rules-pointer
 gate: clarify
-round: 1
-status: answered
+round: 2
+status: open
 ---
 
-# Open questions: clarify round 1
+# Open questions: clarify round 2
 
 The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
@@ -19,7 +19,21 @@ your own words in five words or fewer for short-answer questions. Write
 `defer Qn: <reason>` to defer a low-impact clarify question, or
 `accept Qn: <reason>` to accept a LOW or MEDIUM analyze finding as a known risk.
 
-## Q1: Placement
+## Q1: Rules destination
+
+**Question:** Where should the devices guide link to the agents' rules now that the specified file was removed? (FR-001)
+
+Why it matters: the current specified destination no longer exists, so its relative link would be broken.
+
+**Recommended:** Option A: link to the SDD agents' rules section in `.github/copilot-instructions.md`, where the stacked base now keeps the rules.
+
+| Option | Description |
+| --- | --- |
+| A | Link to the SDD agents' rules section in `.github/copilot-instructions.md` |
+| B | Keep the specified destination and wait for it to be restored |
+| Short | Provide a different destination (<=5 words) |
+
+## Previously answered: placement (round 1)
 
 **Question:** Where in `docs/devices.md` should the pointer to the agents' rules go? (FR-002)
 

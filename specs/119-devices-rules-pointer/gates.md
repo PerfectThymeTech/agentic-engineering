@@ -2,7 +2,7 @@
 feature: 119-devices-rules-pointer
 issue: 119
 awaiting: human
-clarify: passed
+clarify: in-progress
 clarify_rounds: 1
 plan: pending
 tasks: pending
@@ -48,3 +48,4 @@ on the human's behalf.
 - 2026-12-11 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-11 — blocked before planning: explicit request for new planning artifact paths required
 - 2026-12-11 — review round 1: 1 applied, 0 rejected, 0 escalated
+- 2026-12-11 — clarify round 2: 1 question posted; stacked base removed specified rules target
