@@ -36,8 +36,9 @@ on:
       with:
         script: |
           // Deterministic pre-check: run the agent only when an unresolved
-          // thread has no triage reply yet, or a person answered `triage: ...`
-          // after the last triage reply. Saves an agent run otherwise.
+          // thread has no triage reply yet, or a person's `triage: ...` reply
+          // waits for triage (in a resolved thread too, unless it's a
+          // reject). Saves an agent run otherwise.
           const pr = Number(context.payload.pull_request?.number || context.payload.inputs?.item_number || 0);
           const done = (needs, reason) => { core.info(reason); core.setOutput("needs_triage", String(needs)); };
           // Triage replies are github-actions[bot] comments (the workflows'
@@ -59,7 +60,8 @@ on:
           // (`discussion_r<id>`), so an answered question never counts again,
           // also when it arrived after the answering round took the lock.
           const KIND = /^\s*triage:\s*(\w*)/im;
-          const isExplain = c => (KIND.exec(c.body || "")?.[1] || "").toLowerCase() === "explain";
+          const kindOf = c => (KIND.exec(c.body || "")?.[1] || "").toLowerCase();
+          const isExplain = c => kindOf(c) === "explain";
           const answered = (cs, c) => cs.some(r => r.createdAt > c.createdAt && isTriageReply(r) && new RegExp(`discussion_r${c.databaseId}\\b`).test(r.body || ""));
           // gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
           const blocked = new Set((process.env.BLOCKED_USERS || "").split(/[\s,]+/).filter(Boolean).map(u => u.toLowerCase().replace(/\[bot\]$/, "")));
@@ -110,7 +112,6 @@ on:
             locks ??= p.timelineItems.nodes.filter(e => e.label?.name === "sdd:review-triage").map(e => e.createdAt);
             const roundStart = t => locks.filter(l => l <= t).reduce((a, b) => (b > a ? b : a), "") || t;
             for (const t of p.reviewThreads.nodes) {
-              if (t.isResolved) continue;
               const cs = [...t.comments.nodes];
               let page = t.comments.pageInfo;
               while (page.hasNextPage) {
@@ -121,20 +122,22 @@ on:
               let last = -1;
               // Only replies count: a reviewer's own comment may quote the footer.
               cs.forEach((c, i) => { if (i > 0 && isTriageReply(c)) last = i; });
-              // The newest person's `triage:` reply since the round wins; an
-              // answered question leaves nothing pending, not an older decision.
+              // The newest person's `triage:` reply since the round wins, also
+              // before triage's first reply; an answered question leaves
+              // nothing pending, not an older decision. A resolved thread
+              // needs triage only for a decision other than a reject (#109),
+              // the same rule as tooling/ci/triage_sweep.py awaited_decision.
               let newest = null;
-              if (last !== -1) {
-                const since = roundStart(cs[last].createdAt);
-                for (const c of cs) {
-                  if (c.createdAt > since && await isDecision(c)) newest = c;
-                }
+              const since = last !== -1 ? roundStart(cs[last].createdAt) : "";
+              for (const c of cs) {
+                if (c.createdAt > since && await isDecision(c)) newest = c;
               }
-              if ((last === -1 && !decisionsOnly) || (newest && !(isExplain(newest) && answered(cs, newest)))) pending++;
+              const awaited = !!newest && !(isExplain(newest) && answered(cs, newest)) && !(t.isResolved && kindOf(newest) === "reject");
+              if ((!t.isResolved && last === -1 && !decisionsOnly) || awaited) pending++;
             }
             after = p.reviewThreads.pageInfo.hasNextPage ? p.reviewThreads.pageInfo.endCursor : null;
           } while (after);
-          done(pending > 0, `${pending} unresolved thread(s) on PR #${pr} need triage.`);
+          done(pending > 0, `${pending} thread(s) on PR #${pr} need triage.`);
     - name: Check required secrets
       if: steps.threads.outputs.needs_triage == 'true'
       env:
@@ -239,7 +242,8 @@ pre-agent-steps:
   - name: Write the review threads for the agent
     # The GitHub tools return review comments without their authors in public
     # repositories (integrity filtering), so the agent can't tell Copilot from
-    # a stranger. This step writes the unresolved threads with each comment's
+    # a stranger. This step writes the unresolved threads, and the resolved
+    # ones with a person's decision still to carry out, with each comment's
     # author, whether its text is readable (gh-aw's `approved` level: owners,
     # members, collaborators, and trusted-users), and whether its author has
     # write access (checked with the permission API; only they decide
@@ -355,12 +359,10 @@ pre-agent-steps:
       def round_start(t):
           return max((lock for lock in locks if lock <= t), default=t)
 
-      threads, after = [], None
+      threads, resolved, after = [], [], None
       while True:
           page = gql(threads_q, owner=owner, name=name, pr=pr, after=after)["repository"]["pullRequest"]["reviewThreads"]
           for t in page["nodes"]:
-              if t["isResolved"]:
-                  continue
               comments, info = list(t["comments"]["nodes"]), t["comments"]["pageInfo"]
               while info["hasNextPage"]:
                   extra = gql(more_q, id=t["id"], after=info["endCursor"])["node"]["comments"]
@@ -370,8 +372,9 @@ pre-agent-steps:
                   continue
               # Only replies count as triage output: a reviewer may quote the footer.
               last = max((i for i, c in enumerate(comments) if i > 0 and by_triage(c)), default=-1)
+              # Before triage's first reply, every decision counts (#112).
               since = round_start(comments[last]["createdAt"]) if last != -1 else ""
-              replies = [last != -1 and c["createdAt"] > since and writer(c) and bool(DECISION.search(c.get("body") or ""))
+              replies = [c["createdAt"] > since and bool(DECISION.search(c.get("body") or "")) and writer(c)
                          for c in comments]
               # The newest person's `triage:` reply wins. When it's a question
               # already answered, nothing is pending (an older decision it
@@ -379,10 +382,15 @@ pre-agent-steps:
               newest = max((i for i, r in enumerate(replies) if r), default=-1)
               if newest != -1 and is_explain(comments[newest]) and answered(comments, comments[newest]):
                   newest = -1
+              # A resolved thread needs triage only for a decision other than a
+              # reject: someone resolved it before triage carried that out (#109).
+              # The same rule as tooling/ci/triage_sweep.py awaited_decision.
+              if t["isResolved"] and (newest == -1 or kind(comments[newest]) == "reject"):
+                  continue
               pending = [newest != -1 and r and not (is_explain(c) and answered(comments, c))
                          for c, r in zip(comments, replies)]
               explain = [pending[i] and is_explain(c) for i, c in enumerate(comments)]
-              threads.append({
+              (resolved if t["isResolved"] else threads).append({
                   "thread_id": t["id"],
                   "path": t["path"],
                   "line": t["line"] or t["originalLine"],
@@ -422,13 +430,15 @@ pre-agent-steps:
               break
           after = page["pageInfo"]["endCursor"]
 
-      acting = [t for t in threads if t["needs_action"]]
+      acting = [t for t in threads if t["needs_action"]] + resolved
       # A run that only answers `triage: explain` requests isn't a round.
       explain_only = bool(acting) and all(t["explain_only"] for t in acting)
       with open(os.environ.get("THREADS_JSON", "/tmp/gh-aw/pr/threads.json"), "w", encoding="utf-8") as f:
           json.dump({"pull_request": pr, "completed_rounds": rounds, "round_limit_reached": rounds >= ROUND_LIMIT,
-                     "explain_only": explain_only, "unresolved_threads": threads}, f, indent=2)
-      print(f"{len(threads)} unresolved thread(s), {len(acting)} need action, {rounds} completed round(s)"
+                     "explain_only": explain_only, "unresolved_threads": threads, "resolved_threads": resolved},
+                    f, indent=2)
+      print(f"{len(threads)} unresolved thread(s), {len(resolved)} resolved thread(s) with a decision to carry out, "
+            f"{len(acting)} need action, {rounds} completed round(s)"
             + (", only explain requests." if explain_only else "."))
       PY
 safe-outputs:
@@ -713,7 +723,7 @@ jobs:
 
 # SDD review triage
 
-Triage the unresolved review threads of pull request
+Triage the review threads of pull request
 #${{ github.event.pull_request.number || inputs.item_number }}. Follow the
 imported review-triager instructions exactly: their references, guards,
 decision rubric, procedure, reply format, and round limit. Also read
@@ -739,8 +749,16 @@ How this workflow carries out your decisions:
   `needs_action: true`. In a thread with a triage reply, carry out the
   comments with `pending_decision: true` (the newest one wins); such a
   decision can predate the last triage reply when it arrived while that round
-  was running. The thread's `decision` names it: `apply`, `reject`,
-  `instructions`, or `explain`.
+  was running. A decision also counts before triage's first reply in the
+  thread: carry it out instead of deciding yourself. The thread's `decision`
+  names it: `apply`, `reject`, `instructions`, or `explain`.
+- `resolved_threads` lists, in the same format, resolved threads where a
+  person's `apply`, `instructions`, or `explain` reply still waits for you
+  (someone resolved the thread before triage carried the decision out). Each
+  needs action: carry the decision out and reply exactly as in an unresolved
+  thread, but never call `resolve_pull_request_review_thread` for it. Your
+  reply records that the decision was carried out; `SDD gates` fails until
+  it's there.
 - **At the round limit** (`round_limit_reached: true`), stop deciding on
   your own, but carry out every person's pending decision exactly as in any
   other round: `apply` (commit the fix and push, or reply with the commit

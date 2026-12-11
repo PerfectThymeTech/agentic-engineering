@@ -270,7 +270,8 @@ person, once no triage run for the pull request is still going. While the
 sweep waits for that run, it doesn't start another one for a newer Copilot review.
 Add `sdd:re-triage` to start triage right away. A deterministic pre-check runs first
 and starts the agent only when an unresolved thread has no triage reply yet,
-or a person with write access answered `triage: ...` since the last one. Triage takes each unresolved thread and decides, using the
+or a person with write access answered `triage: ...` and no triage reply
+followed (also in a resolved thread, unless the answer is a reject). Triage takes each unresolved thread and decides, using the
 rubric in [`.github/agents/review-triager.agent.md`](../.github/agents/review-triager.agent.md):
 
 | Decision | When | What happens |
@@ -379,20 +380,26 @@ which runs from `main`, then starts triage for the reply once that run ends.
 
 An escalated thread counts as decided only when the newest `triage:` reply
 from a person with write access after the escalation is a decision, not a
-`triage: explain` question. A newer question supersedes an earlier decision
+`triage: explain` question. When replies share a timestamp, the later reply
+in the thread wins. A newer question supersedes an earlier decision
 even if triage already applied or rejected the finding, and answering the
 question doesn't change that. Triage resolves the thread once it carries out
 the decision. Anyone else's **Resolve** doesn't decide the escalation:
 Copilot code review, for one, resolves its own threads once a push makes them
 outdated (seen on #88). `SDD gates` keeps counting such a thread as
 escalated, so the check fails and `sdd:needs-input` stays set, until a person
-decides it in the thread (expand the resolved thread to reply). Triage only
-acts on open threads: if your decision needs triage to change code, select
-**Unresolve** first. The workflows' token can't unresolve a thread that
-someone else resolved.
+decides it in the thread (expand the resolved thread to reply). You don't
+need to unresolve it first: triage carries out a `triage: apply` or
+`triage: <instructions>` in a resolved thread too, and answers a
+`triage: explain`. It replies there without resolving it again, and
+`SDD gates` keeps failing until that reply is there (#109). A
+`triage: reject <reason>` needs nothing more, since the thread is already
+resolved. Your decision counts even before triage first replies in a thread:
+triage carries it out instead of deciding itself.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
-Copilot**). Triage only acts on threads that are still unresolved.
+Copilot**). Triage acts on unresolved threads, and on resolved ones only to
+carry out a person's `triage:` reply.
 
 ## 9. Merge
 
@@ -574,7 +581,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | The session ended mid-task (Actions sessions stop at 59 minutes, setup steps included: the `timeout-minutes` in `copilot-setup-steps.yml`), or the status block shows ⏸️ **Paused** | Comment `@copilot continue` (with `SDD_AUTO_CONTINUE=on` the sweep does it, unless a 🔔 said it stopped). The agent pushes each task as it finishes and pauses before the limit, so the next session resumes from the ticked tasks; at most the task in progress is lost. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
-| `SDD gates` counts an escalated thread that I (or Copilot) resolved | Expected: an escalated thread needs a person's decision in the thread. Expand it and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. To have triage change code for it, select **Unresolve** first. |
+| `SDD gates` counts an escalated thread that I (or Copilot) resolved | Expected: an escalated thread needs a person's decision in the thread. Expand it and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the gate passes once its reply follows yours. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
 | A 🔔 says the pull request runs an older copy of the review automation | Select **Update branch** on the pull request (or merge `main` into it). While a Copilot session works on it, comment `@copilot merge main into this branch` instead, so you don't push under the session. Until then, triage and the spec-conformance review follow the rules from before the change (#63). |
 | A `triage:` reply got no response | Add `sdd:re-triage`. The reply's own run uses the triage workflow from the pull request's merge commit, so on a pull request behind `main` an older copy can skip it (#63). The triage sweep also starts triage for a reply that no triage reply followed, within minutes or by schedule (best effort). Updating the branch from `main` avoids the older copy. |
