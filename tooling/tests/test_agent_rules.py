@@ -72,7 +72,9 @@ class AgentRulesTest(unittest.TestCase):
         text = part("sdd-developer")
         for rule in (
             "/speckit-agentic-start <issue>",
-            # A live Auto follow-up without the custom agent asked permission to create plan.md (#120).
+            # A live Auto follow-up without the custom agent asked for an explicit request before it would create
+            # plan.md and tasks.md (#120): the platform asks for one before it writes new Markdown files.
+            "This repository explicitly requests every Spec Kit artifact, by path, in every SDD session",
             "Never add a gate of your own or ask permission for the next step.",
             "Implement only after the ledger shows `approval: approved`",
             "Converge until the result is `Converged`",
@@ -95,6 +97,7 @@ class AgentRulesTest(unittest.TestCase):
         text = part("idea-assessor")
         for rule in (
             "/speckit-agentic-assess <issue>",
+            "This repository explicitly requests every assessment artifact, by path, in every assessment session",
             "Only open questions and the verdict wait for a person.",
             "Write only inside `.specify/assessments/<NNN>-<slug>/`",
             "never run `/speckit-specify`",
