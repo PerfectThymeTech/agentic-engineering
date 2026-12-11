@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "common.schema.json",
+  "title": "Shared definitions for the Architecture Design Workbench",
+  "description": "Common fields (design §8.2), identifier patterns (§6.2, §6.3), and the register wrapper used by every state file. Referenced by the 14 entity schemas.",
+  "$defs": {
+    "anyId": {
+      "type": "string",
+      "pattern": "^((SRC|EVD|CFL|DRV|QAS|Q|ASM|RSK|ACT|DP|OPT|ADR|DIA|COMP|FLW|SPK|F|DEM)-[0-9]{3,}|TOP-[a-z][a-z0-9-]*|C[0-9]{3,}|PRJ-[a-z0-9][a-z0-9-]*)$"
+    },
+    "sourceId": { "type": "string", "pattern": "^SRC-[0-9]{3,}$" },
+    "evidenceId": { "type": "string", "pattern": "^EVD-[0-9]{3,}$" },
+    "conflictId": { "type": "string", "pattern": "^CFL-[0-9]{3,}$" },
+    "driverId": { "type": "string", "pattern": "^DRV-[0-9]{3,}$" },
+    "qasId": { "type": "string", "pattern": "^QAS-[0-9]{3,}$" },
+    "topicId": { "type": "string", "pattern": "^TOP-[a-z][a-z0-9-]*$" },
+    "questionId": { "type": "string", "pattern": "^Q-[0-9]{3,}$" },
+    "assumptionId": { "type": "string", "pattern": "^ASM-[0-9]{3,}$" },
+    "riskId": { "type": "string", "pattern": "^RSK-[0-9]{3,}$" },
+    "decisionPointId": { "type": "string", "pattern": "^DP-[0-9]{3,}$" },
+    "optionId": { "type": "string", "pattern": "^OPT-[0-9]{3,}$" },
+    "adrId": { "type": "string", "pattern": "^ADR-[0-9]{3,}$" },
+    "diagramId": { "type": "string", "pattern": "^DIA-[0-9]{3,}$" },
+    "componentId": { "type": "string", "pattern": "^COMP-[0-9]{3,}$" },
+    "flowId": { "type": "string", "pattern": "^FLW-[0-9]{3,}$" },
+    "spikeId": { "type": "string", "pattern": "^SPK-[0-9]{3,}$" },
+    "findingId": { "type": "string", "pattern": "^F-[0-9]{3,}$" },
+    "demoId": { "type": "string", "pattern": "^DEM-[0-9]{3,}$" },
+    "cycleId": { "type": "string", "pattern": "^C[0-9]{3,}$" },
+    "depthLevel": { "type": "string", "enum": ["L0", "L1", "L2", "L3", "L4"] },
+    "confidence": { "type": "string", "enum": ["low", "medium", "high", "confirmed"] },
+    "semver": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "dateTime": { "type": ["string", "null"], "format": "date-time" },
+    "date": { "type": ["string", "null"], "format": "date" },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!.*(^|[/\\\\])\\.\\.([/\\\\]|$)).+$"
+    },
+    "diagramStatus": { "type": "string", "enum": ["confirmed", "proposed", "assumed", "unresolved", "external"] },
+    "skillName": {
+      "type": "string",
+      "enum": [
+        "arch-orchestrator", "arch-onboarding", "arch-context", "arch-discovery", "arch-clarify",
+        "arch-options", "arch-visualize", "arch-adr", "arch-spike", "arch-review", "arch-demo", "arch-meeting"
+      ]
+    },
+    "route": {
+      "type": "string",
+      "enum": [
+        "arch-context", "arch-discovery", "arch-clarify", "arch-options", "arch-visualize",
+        "arch-adr", "spike-gate", "arch-meeting", "orchestrator-commit"
+      ]
+    },
+    "idList": { "type": "array", "items": { "$ref": "#/$defs/anyId" }, "uniqueItems": true },
+    "link": {
+      "type": "object",
+      "required": ["rel", "target"],
+      "properties": {
+        "rel": { "type": "string", "minLength": 1 },
+        "target": { "$ref": "#/$defs/anyId" }
+      }
+    },
+    "historyEntry": {
+      "type": "object",
+      "required": ["cycle", "change"],
+      "properties": {
+        "cycle": { "$ref": "#/$defs/cycleId" },
+        "change": { "type": "string", "minLength": 1 },
+        "by": { "type": "string" },
+        "at": { "$ref": "#/$defs/dateTime" }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "required": ["by", "at"],
+      "properties": {
+        "by": { "type": "string", "minLength": 1 },
+        "at": { "type": "string", "format": "date-time" },
+        "cycle": { "$ref": "#/$defs/cycleId" },
+        "note": { "type": "string" }
+      }
+    },
+    "commonFields": {
+      "description": "Common fields from design §8.2. Every entity may carry them.",
+      "type": "object",
+      "properties": {
+        "status": { "type": "string" },
+        "owner": { "type": ["string", "null"] },
+        "createdCycle": { "$ref": "#/$defs/cycleId" },
+        "updatedCycle": { "$ref": "#/$defs/cycleId" },
+        "createdAt": { "$ref": "#/$defs/dateTime" },
+        "updatedAt": { "$ref": "#/$defs/dateTime" },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "sourceRefs": { "$ref": "#/$defs/idList" },
+        "rationale": { "type": ["string", "null"] },
+        "customerValidationRequired": { "type": "boolean" },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/link" } },
+        "history": { "type": "array", "items": { "$ref": "#/$defs/historyEntry" } }
+      }
+    },
+    "register": {
+      "description": "Wrapper for every register file (sources.json, evidence.json, questions.json, ...). Items are validated by their ID prefix.",
+      "type": "object",
+      "required": ["schemaVersion", "items"],
+      "properties": {
+        "schemaVersion": { "type": "string", "const": "1.0" },
+        "register": { "type": "string" },
+        "items": { "type": "array" }
+      }
+    }
+  }
+}

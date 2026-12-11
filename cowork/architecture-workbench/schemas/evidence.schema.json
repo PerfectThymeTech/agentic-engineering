@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evidence.schema.json",
+  "title": "Evidence item",
+  "description": "One statement extracted from a source (design §8.4, §11). Items live in 01-Evidence/evidence.json. $defs also cover the source register (sources.json, SRC-###) and conflicts (conflicts.json, CFL-###), which the design lists without a schema of their own.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+  "required": ["id", "sourceId", "sourceType", "sourceDate", "statement", "statementType", "topics", "confidence", "freshness"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/evidenceId" },
+    "sourceId": { "$ref": "common.schema.json#/$defs/sourceId" },
+    "sourceType": { "$ref": "#/$defs/sourceType" },
+    "sourceTitle": { "type": "string" },
+    "sourceDate": { "type": "string", "format": "date" },
+    "speakerOrAuthor": { "type": ["string", "null"] },
+    "statement": { "type": "string", "minLength": 1 },
+    "statementType": {
+      "type": "string",
+      "enum": ["fact", "requirement", "constraint", "preference", "opinion", "question"]
+    },
+    "topics": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "common.schema.json#/$defs/topicId" }
+    },
+    "confidence": { "$ref": "common.schema.json#/$defs/confidence" },
+    "freshness": { "type": "string", "enum": ["current", "possibly-stale", "superseded"] },
+    "supersededBy": { "anyOf": [{ "$ref": "common.schema.json#/$defs/evidenceId" }, { "type": "null" }] },
+    "conflictsWith": {
+      "type": "array",
+      "items": { "anyOf": [{ "$ref": "common.schema.json#/$defs/conflictId" }, { "$ref": "common.schema.json#/$defs/evidenceId" }] }
+    },
+    "inferred": {
+      "description": "True when the statement is the model's inference rather than something a source said. Inferences are opinions with low confidence unless confirmed (§11.4).",
+      "type": "boolean"
+    },
+    "snapshot": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] }
+  },
+  "$defs": {
+    "sourceType": {
+      "type": "string",
+      "enum": ["sharepoint", "teams", "outlook", "meeting", "transcript", "recording", "workspace", "web-public", "external-mcp", "user"]
+    },
+    "source": {
+      "title": "Source register item (sources.json)",
+      "type": "object",
+      "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+      "required": ["id", "type", "title", "status"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/sourceId" },
+        "type": { "$ref": "#/$defs/sourceType" },
+        "title": { "type": "string", "minLength": 1 },
+        "location": { "type": ["string", "null"] },
+        "date": { "$ref": "common.schema.json#/$defs/date" },
+        "status": { "type": "string", "enum": ["proposed", "included", "excluded", "unreachable"] },
+        "includedBy": { "anyOf": [{ "$ref": "common.schema.json#/$defs/approval" }, { "type": "null" }] },
+        "addedCycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+        "lastProcessedCycle": { "anyOf": [{ "$ref": "common.schema.json#/$defs/cycleId" }, { "type": "null" }] },
+        "lastModified": { "$ref": "common.schema.json#/$defs/dateTime" },
+        "lastError": { "type": ["string", "null"] },
+        "skipReason": { "type": ["string", "null"] }
+      }
+    },
+    "conflict": {
+      "title": "Conflict register item (conflicts.json)",
+      "type": "object",
+      "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+      "required": ["id", "topics", "evidence", "description", "status"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/conflictId" },
+        "topics": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/topicId" } },
+        "evidence": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "common.schema.json#/$defs/evidenceId" },
+          "uniqueItems": true
+        },
+        "description": { "type": "string", "minLength": 1 },
+        "status": { "type": "string", "enum": ["open", "resolved", "obsolete"] },
+        "question": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] },
+        "resolution": {
+          "type": ["object", "null"],
+          "properties": {
+            "by": { "type": "string", "minLength": 1 },
+            "at": { "type": "string", "format": "date-time" },
+            "outcome": { "type": "string", "enum": ["source-a", "source-b", "both-partially", "other"] },
+            "note": { "type": "string" }
+          },
+          "required": ["by", "at", "outcome"]
+        }
+      }
+    }
+  }
+}

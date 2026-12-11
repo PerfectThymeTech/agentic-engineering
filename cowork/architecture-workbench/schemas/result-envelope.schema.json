@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "result-envelope.schema.json",
+  "title": "Skill result envelope",
+  "description": "What every sub-skill returns to the orchestrator (design §8.10, §4.3 rule 2). Paths are relative to the project's Architecture root. The orchestrator checks each envelope with `workbench.py envelope check` (reviewer writes only 08-Reviews/, only onboarding and the orchestrator write the manifest, optional skills pass their gates).",
+  "type": "object",
+  "required": ["skill", "version", "cycle", "status", "summary", "writes", "stateChanges", "routes", "userPrompts", "errors"],
+  "additionalProperties": false,
+  "properties": {
+    "skill": { "$ref": "common.schema.json#/$defs/skillName" },
+    "version": { "$ref": "common.schema.json#/$defs/semver" },
+    "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+    "status": { "type": "string", "enum": ["ok", "needs-user-input", "blocked", "failed"] },
+    "summary": { "type": "string" },
+    "writes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "op"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "$ref": "common.schema.json#/$defs/relativePath" },
+          "op": { "type": "string", "enum": ["create", "update"] }
+        }
+      }
+    },
+    "stateChanges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["entity", "op"],
+        "additionalProperties": false,
+        "properties": {
+          "entity": { "$ref": "common.schema.json#/$defs/anyId" },
+          "op": { "type": "string", "enum": ["create", "update", "status", "reopen"] },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["finding", "to"],
+        "additionalProperties": false,
+        "properties": {
+          "finding": { "$ref": "common.schema.json#/$defs/findingId" },
+          "to": { "$ref": "common.schema.json#/$defs/route" }
+        }
+      }
+    },
+    "userPrompts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["text"],
+        "additionalProperties": false,
+        "properties": {
+          "question": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] },
+          "checkpoint": { "type": ["string", "null"], "enum": ["CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7a", "CP7b", "CP8", null] },
+          "text": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["message"],
+        "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

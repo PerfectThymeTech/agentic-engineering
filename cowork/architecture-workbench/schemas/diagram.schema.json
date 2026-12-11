@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "diagram.schema.json",
+  "title": "Diagram register item",
+  "description": "A diagram in 04-Diagrams/diagrams.json (design §15.7). Every diagram has a legend, a status per element, and the cycle it was produced in. $defs.component (COMP-###) and $defs.flow (FLW-###) cover components.json and flows.json in 04-Diagrams/: the design gives these entities ID prefixes and uses them in diagrams and traceability, but §6.1 lists no register for them.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+  "required": ["id", "type", "title", "source", "cycle", "elements"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/diagramId" },
+    "type": {
+      "type": "string",
+      "enum": ["c4-context", "c4-container", "c4-component", "ms-solution", "sequence", "security-dataflow", "deployment", "storyboard"]
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "source": { "$ref": "common.schema.json#/$defs/relativePath" },
+    "rendered": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/relativePath" } },
+    "renderStatus": { "type": "string", "enum": ["rendered", "source-only"] },
+    "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+    "provisional": { "type": "boolean" },
+    "iconPackageVersion": { "type": ["string", "null"] },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["componentId", "status"],
+        "properties": {
+          "componentId": { "$ref": "common.schema.json#/$defs/componentId" },
+          "status": { "$ref": "common.schema.json#/$defs/diagramStatus" }
+        }
+      }
+    },
+    "flows": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/flowId" } },
+    "adrs": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/adrId" } },
+    "qas": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/qasId" } },
+    "narrative": { "type": ["string", "null"] }
+  },
+  "$defs": {
+    "component": {
+      "title": "Architecture component (components.json)",
+      "type": "object",
+      "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+      "required": ["id", "name", "kind", "status"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/componentId" },
+        "name": { "type": "string", "minLength": 1 },
+        "kind": {
+          "type": "string",
+          "enum": ["person", "software-system", "container", "component", "external-system", "data-store", "channel", "foundation"]
+        },
+        "technology": { "type": ["string", "null"] },
+        "product": { "description": "Microsoft product name for the solution diagram label.", "type": ["string", "null"] },
+        "layer": {
+          "description": "Swimlane in the Microsoft solution diagram (§15.5).",
+          "type": ["string", "null"],
+          "enum": [
+            "users-and-channels", "experience", "orchestration", "tools-and-connectors",
+            "applications-and-apis", "data-and-knowledge", "foundation", null
+          ]
+        },
+        "status": { "$ref": "common.schema.json#/$defs/diagramStatus" },
+        "description": { "type": ["string", "null"] },
+        "drivers": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/driverId" } },
+        "qas": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/qasId" } },
+        "adrs": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/adrId" } },
+        "assumption": { "anyOf": [{ "$ref": "common.schema.json#/$defs/assumptionId" }, { "type": "null" }] },
+        "openQuestion": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] }
+      }
+    },
+    "flow": {
+      "title": "Interaction flow (flows.json)",
+      "type": "object",
+      "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+      "required": ["id", "name", "steps"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/flowId" },
+        "name": { "type": "string", "minLength": 1 },
+        "status": { "$ref": "common.schema.json#/$defs/diagramStatus" },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["n", "from", "to", "interaction"],
+            "properties": {
+              "n": { "type": "integer", "minimum": 1 },
+              "from": { "$ref": "common.schema.json#/$defs/componentId" },
+              "to": { "$ref": "common.schema.json#/$defs/componentId" },
+              "interaction": { "type": "string", "minLength": 1 },
+              "protocol": { "type": ["string", "null"] },
+              "sync": { "type": "boolean" },
+              "auth": { "type": "string", "enum": ["user-delegated", "app-identity", "none", "unknown"] },
+              "humanApproval": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

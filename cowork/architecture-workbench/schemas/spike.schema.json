@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spike.schema.json",
+  "title": "Technical spike",
+  "description": "A timeboxed spike in 07-Technical-Spikes/spikes.json (design §17). A spike runs only when the manifest enables spikes, the person chose 'Run a short technical spike' (position 3 of the spike question), and approved the plan and timebox (checkpoint CP4). Spike code is never production-ready.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+  "required": ["id", "question", "status", "timeboxHours", "dataPolicy"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/spikeId" },
+    "question": { "description": "The falsifiable question: can X do Y under Z?", "type": "string", "minLength": 1 },
+    "gateQuestion": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] },
+    "decisionPoints": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/decisionPointId" } },
+    "adrs": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/adrId" } },
+    "status": { "type": "string", "enum": ["proposed", "approved", "running", "closed", "cancelled"] },
+    "outcome": {
+      "type": ["string", "null"],
+      "enum": ["confirmed", "refuted", "partially-confirmed", "inconclusive", null]
+    },
+    "timeboxHours": { "type": "number", "minimum": 1, "maximum": 16 },
+    "environment": { "type": "string", "enum": ["copilot-code", "repo", "manual"] },
+    "dataPolicy": { "type": "string", "enum": ["synthetic-only", "customer-data-approved"] },
+    "plan": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] },
+    "result": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] },
+    "codeLink": { "type": ["string", "null"] },
+    "approval": {
+      "description": "The person who approved the plan and timebox at CP4.",
+      "anyOf": [{ "$ref": "common.schema.json#/$defs/approval" }, { "type": "null" }]
+    },
+    "cleanupBy": { "$ref": "common.schema.json#/$defs/date" },
+    "implication": { "type": ["string", "null"] }
+  }
+}

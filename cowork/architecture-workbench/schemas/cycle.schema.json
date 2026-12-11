@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cycle.schema.json",
+  "title": "Cycle record",
+  "description": "11-Cycle-History/{cycle}/cycle.json (design §8.9). Records inputs, skills run with versions, question counts, changed artifacts, the review outcome, maturity, the approvals at checkpoints CP1–CP8 (§22 audit), the review iterations (loop guard, §9.1), and the commit result. $defs.cycleLogEntry covers 11-Cycle-History/cycle-log.json, which the design lists without a schema of its own.",
+  "type": "object",
+  "required": ["id", "startedAt", "startedBy", "mode", "skillsRun", "approvals", "reviewIterations", "commit"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/cycleId" },
+    "startedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
+    "committedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
+    "startedBy": { "type": "string", "minLength": 1 },
+    "mode": {
+      "type": "string",
+      "enum": ["onboarding", "discovery", "candidate-design", "decision-review", "validation", "review", "follow-up"]
+    },
+    "sparse": { "type": "boolean" },
+    "trigger": { "type": ["string", "null"] },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "newSources": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/sourceId" } },
+        "openFindings": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } }
+      }
+    },
+    "skillsRun": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["skill", "version", "result"],
+        "properties": {
+          "skill": { "$ref": "common.schema.json#/$defs/skillName" },
+          "version": { "$ref": "common.schema.json#/$defs/semver" },
+          "result": { "type": "string", "enum": ["ok", "needs-user-input", "blocked", "failed", "skipped"] },
+          "summary": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "questions": {
+      "type": "object",
+      "properties": {
+        "asked": { "type": "integer", "minimum": 0 },
+        "answered": { "type": "integer", "minimum": 0 },
+        "unknown": { "type": "integer", "minimum": 0 },
+        "explained": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "artifactsChanged": { "type": "array", "items": { "type": "string" } },
+    "reviewOutcome": { "type": ["string", "null"] },
+    "reviewIterations": { "type": "integer", "minimum": 0, "maximum": 3 },
+    "maturityBefore": { "type": ["string", "null"], "enum": ["M0", "M1", "M2", "M3", "M4", null] },
+    "maturityAfter": { "type": ["string", "null"], "enum": ["M0", "M1", "M2", "M3", "M4", null] },
+    "nextMeetingPack": { "type": ["string", "null"] },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["checkpoint", "by", "at", "decision"],
+        "properties": {
+          "checkpoint": { "type": "string", "enum": ["CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7a", "CP7b", "CP8"] },
+          "by": { "type": "string", "minLength": 1 },
+          "at": { "type": "string", "format": "date-time" },
+          "decision": { "type": "string", "minLength": 1 },
+          "refs": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" } }
+        }
+      }
+    },
+    "skillVersions": { "type": "object", "additionalProperties": { "$ref": "common.schema.json#/$defs/semver" } },
+    "commit": {
+      "type": "object",
+      "required": ["status", "writtenFiles", "errors"],
+      "properties": {
+        "status": { "type": "string", "enum": ["pending", "committed", "partial", "failed", "discarded"] },
+        "writtenFiles": { "type": "integer", "minimum": 0 },
+        "errors": { "type": "array", "items": { "type": "string" } },
+        "attempts": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "cycleLogEntry": {
+      "title": "Cycle log entry (cycle-log.json)",
+      "type": "object",
+      "required": ["id", "mode", "status"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/cycleId" },
+        "startedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
+        "committedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
+        "mode": { "type": "string" },
+        "status": { "type": "string", "enum": ["committed", "partial", "discarded"] },
+        "maturityAfter": { "type": ["string", "null"] },
+        "reviewOutcome": { "type": ["string", "null"] },
+        "summary": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] }
+      }
+    }
+  }
+}

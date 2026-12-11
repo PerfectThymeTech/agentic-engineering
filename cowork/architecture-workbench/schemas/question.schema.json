@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "question.schema.json",
+  "title": "Clarification question",
+  "description": "A question in 06-Questions-Assumptions-Risks/questions.json (design §8.5). The options array enforces the six-choice contract (§13.1): exactly six choices in the order unknown, three forward options, explain, free text, and only position 1 is the default. $defs.topicDepth covers 02-Requirements/topic-depth-map.json, which the design lists without a schema of its own.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+  "required": ["id", "topic", "depthLevel", "title", "whyItMatters", "options", "status", "answer"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/questionId" },
+    "topic": { "$ref": "common.schema.json#/$defs/topicId" },
+    "depthLevel": { "$ref": "common.schema.json#/$defs/depthLevel" },
+    "variant": {
+      "description": "Special question variants (§13.6). They keep the six choices; positions 2–4 carry fixed codes.",
+      "type": "string",
+      "enum": ["standard", "spike", "demo", "conflict", "finding-disposition", "source-inclusion"]
+    },
+    "ref": {
+      "description": "The entity a variant question is about (a conflict, finding, spike, demo, or decision point).",
+      "anyOf": [{ "$ref": "common.schema.json#/$defs/anyId" }, { "type": "null" }]
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "whyItMatters": { "type": "string", "minLength": 1 },
+    "whatWeKnow": { "type": ["string", "null"] },
+    "currentEvidence": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/evidenceId" } },
+    "blocks": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/decisionPointId" } },
+    "dependentTopics": {
+      "description": "Topics that can't deepen until this question is answered (priority factor, §13.4).",
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/topicId" }
+    },
+    "raisedBy": {
+      "description": "The review finding that raised this question (priority factor reviewerRaised, §13.4).",
+      "anyOf": [{ "$ref": "common.schema.json#/$defs/findingId" }, { "type": "null" }]
+    },
+    "customerAnswerable": {
+      "description": "False when only a spike can answer it (priority factor, §13.4). Defaults to true.",
+      "type": "boolean"
+    },
+    "options": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "prefixItems": [
+        { "$ref": "#/$defs/unknownChoice" },
+        { "$ref": "#/$defs/forwardChoice" },
+        { "$ref": "#/$defs/forwardChoice" },
+        { "$ref": "#/$defs/forwardChoice" },
+        { "$ref": "#/$defs/explainChoice" },
+        { "$ref": "#/$defs/freetextChoice" }
+      ],
+      "items": false
+    },
+    "status": {
+      "type": "string",
+      "enum": ["open", "asked", "explained", "answered", "unknown-verify", "deferred", "obsolete"]
+    },
+    "answer": {
+      "type": "object",
+      "required": ["pos", "text", "by", "at"],
+      "properties": {
+        "pos": { "type": ["integer", "null"], "minimum": 1, "maximum": 6 },
+        "text": { "type": ["string", "null"] },
+        "by": { "type": ["string", "null"] },
+        "at": { "$ref": "common.schema.json#/$defs/dateTime" },
+        "confidence": {
+          "description": "user-stated for answers given in Cowork (§13.2); the common confidence levels once evidence confirms it.",
+          "type": ["string", "null"],
+          "enum": ["user-stated", "low", "medium", "high", "confirmed", null]
+        },
+        "classification": {
+          "description": "How a free-text answer was classified (§13.5).",
+          "type": ["string", "null"],
+          "enum": ["direct", "partial", "new-information", "assumption", "out-of-scope", null]
+        },
+        "followUp": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] }
+      }
+    },
+    "verifyWith": {
+      "type": ["object", "null"],
+      "properties": {
+        "stakeholderRole": { "type": ["string", "null"] },
+        "targetMeeting": { "type": ["string", "null"] }
+      }
+    },
+    "deferral": {
+      "type": ["object", "null"],
+      "required": ["owner", "until"],
+      "properties": {
+        "owner": { "type": "string", "minLength": 1 },
+        "until": { "type": "string", "minLength": 1 },
+        "note": { "type": "string" }
+      }
+    },
+    "askedInCycle": { "anyOf": [{ "$ref": "common.schema.json#/$defs/cycleId" }, { "type": "null" }] },
+    "explainCount": { "type": "integer", "minimum": 0 }
+  },
+  "$defs": {
+    "unknownChoice": {
+      "type": "object",
+      "required": ["pos", "kind", "label", "default"],
+      "properties": {
+        "pos": { "const": 1 },
+        "kind": { "const": "unknown" },
+        "label": { "type": "string", "minLength": 1 },
+        "default": { "const": true }
+      }
+    },
+    "forwardChoice": {
+      "type": "object",
+      "required": ["pos", "kind", "label"],
+      "properties": {
+        "pos": { "type": "integer", "minimum": 2, "maximum": 4 },
+        "kind": { "const": "option" },
+        "label": { "type": "string", "minLength": 1 },
+        "code": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "pros": { "type": "array", "items": { "type": "string" } },
+        "cons": { "type": "array", "items": { "type": "string" } },
+        "consequence": { "type": ["string", "null"] },
+        "suggested": { "type": "boolean" },
+        "default": { "const": false }
+      }
+    },
+    "explainChoice": {
+      "type": "object",
+      "required": ["pos", "kind", "label"],
+      "properties": {
+        "pos": { "const": 5 },
+        "kind": { "const": "explain" },
+        "label": { "type": "string", "minLength": 1 },
+        "default": { "const": false }
+      }
+    },
+    "freetextChoice": {
+      "type": "object",
+      "required": ["pos", "kind", "label"],
+      "properties": {
+        "pos": { "const": 6 },
+        "kind": { "const": "freetext" },
+        "label": { "type": "string", "minLength": 1 },
+        "default": { "const": false }
+      }
+    },
+    "topicDepth": {
+      "title": "Topic depth map item (topic-depth-map.json)",
+      "type": "object",
+      "required": ["id", "name", "level", "applies", "core"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/topicId" },
+        "name": { "type": "string", "minLength": 1 },
+        "level": { "anyOf": [{ "$ref": "common.schema.json#/$defs/depthLevel" }, { "type": "null" }] },
+        "applies": {
+          "description": "null until L0 is answered; false closes the topic as not applicable (documented).",
+          "type": ["boolean", "null"]
+        },
+        "core": { "type": "boolean" },
+        "basis": { "$ref": "common.schema.json#/$defs/idList" },
+        "updatedCycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+        "note": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

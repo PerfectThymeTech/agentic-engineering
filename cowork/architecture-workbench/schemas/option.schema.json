@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "option.schema.json",
+  "title": "Architecture option",
+  "description": "An option (OPT-###) in 03-Options/options.json (design §8.7, §14). options.json holds both decision points (DP-###, $defs.decisionPoint) and options (OPT-###); items are validated by ID prefix. Every decision point has exactly three materially different options, and its criteria are stated before the options are evaluated.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+  "required": ["id", "decisionPoint", "name", "reversibility", "status"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/optionId" },
+    "decisionPoint": { "$ref": "common.schema.json#/$defs/decisionPointId" },
+    "name": { "type": "string", "minLength": 1 },
+    "summary": { "type": ["string", "null"] },
+    "fitsWhen": { "type": ["string", "null"] },
+    "advantages": { "type": "array", "items": { "type": "string" } },
+    "disadvantages": { "type": "array", "items": { "type": "string" } },
+    "risks": { "type": "array", "items": { "type": "string" } },
+    "evidenceNeeded": { "type": "array", "items": { "type": "string" } },
+    "reversibility": { "type": "string", "enum": ["easy", "moderate", "expensive"] },
+    "scores": {
+      "description": "Score per criterion: 1 (weak), 2, or 3 (strong), shown as ●○○ to ●●● in the comparison table.",
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 3 }
+    },
+    "status": { "type": "string", "enum": ["candidate", "recommended", "selected", "rejected"] }
+  },
+  "$defs": {
+    "criterion": {
+      "type": "object",
+      "required": ["name", "weight"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "ref": { "anyOf": [{ "$ref": "common.schema.json#/$defs/anyId" }, { "type": "null" }] },
+        "weight": { "type": "integer", "minimum": 1, "maximum": 3 }
+      }
+    },
+    "decisionPoint": {
+      "title": "Decision point (options.json, DP-###)",
+      "type": "object",
+      "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+      "required": ["id", "title", "criteria", "options", "status"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/decisionPointId" },
+        "title": { "type": "string", "minLength": 1 },
+        "file": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] },
+        "blockedBy": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/questionId" } },
+        "criteria": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "anyOf": [
+              { "$ref": "#/$defs/criterion" },
+              { "type": "string", "minLength": 1 }
+            ]
+          }
+        },
+        "options": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/optionId" }
+        },
+        "recommendation": {
+          "type": ["object", "null"],
+          "required": ["option", "conditional", "conditions"],
+          "properties": {
+            "option": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] },
+            "conditional": { "type": "boolean" },
+            "conditions": { "type": "array", "items": { "type": "string" } },
+            "otherwise": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] }
+          }
+        },
+        "selection": {
+          "description": "The person's choice at checkpoint CP3.",
+          "type": ["object", "null"],
+          "required": ["option", "by", "at"],
+          "properties": {
+            "option": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] },
+            "by": { "type": "string", "minLength": 1 },
+            "at": { "type": "string", "format": "date-time" },
+            "question": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] }
+          }
+        },
+        "drivers": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/driverId" } },
+        "status": { "type": "string", "enum": ["open", "proposed", "decided"] },
+        "adr": { "anyOf": [{ "$ref": "common.schema.json#/$defs/adrId" }, { "type": "null" }] }
+      }
+    }
+  }
+}

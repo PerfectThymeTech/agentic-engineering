@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "decision.schema.json",
+  "title": "Decision (ADR register item)",
+  "description": "An entry in 05-Decisions/decisions.json that indexes an ADR file (design §16). AI-generated ADRs are always 'proposed'. 'accepted' needs a named decider (checkpoint CP5). Changing an accepted decision creates a new ADR that supersedes the old one.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+  "required": ["id", "title", "status", "cycle", "file", "deciders"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/adrId" },
+    "title": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "enum": ["proposed", "accepted", "rejected", "superseded", "deprecated"] },
+    "file": { "$ref": "common.schema.json#/$defs/relativePath" },
+    "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+    "date": { "$ref": "common.schema.json#/$defs/date" },
+    "decisionPoint": { "anyOf": [{ "$ref": "common.schema.json#/$defs/decisionPointId" }, { "type": "null" }] },
+    "chosenOption": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] },
+    "deciders": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "consulted": { "type": "array", "items": { "type": "string" } },
+    "informed": { "type": "array", "items": { "type": "string" } },
+    "acceptedBy": {
+      "description": "The named decider who accepted the ADR at CP5. Required when status is accepted.",
+      "anyOf": [{ "$ref": "common.schema.json#/$defs/approval" }, { "type": "null" }]
+    },
+    "aiGenerated": { "type": "boolean" },
+    "drivers": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/driverId" } },
+    "qas": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/qasId" } },
+    "components": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/componentId" } },
+    "conditions": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" } },
+    "risks": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/riskId" } },
+    "supersedes": { "anyOf": [{ "$ref": "common.schema.json#/$defs/adrId" }, { "type": "null" }] },
+    "supersededBy": { "anyOf": [{ "$ref": "common.schema.json#/$defs/adrId" }, { "type": "null" }] }
+  },
+  "if": { "properties": { "status": { "const": "accepted" } } },
+  "then": {
+    "required": ["acceptedBy"],
+    "properties": { "acceptedBy": { "$ref": "common.schema.json#/$defs/approval" }, "deciders": { "minItems": 1 } }
+  }
+}

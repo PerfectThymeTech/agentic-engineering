@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "quality-scenario.schema.json",
+  "title": "Quality attribute scenario",
+  "description": "A measurable non-functional requirement in 02-Requirements/quality-scenarios.json (design §8.6), in the SEI quality-attribute-scenario form: source, stimulus, environment, artifact, response, measure.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+  "required": ["id", "quality", "source", "stimulus", "environment", "artifact", "response", "measure", "status"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/qasId" },
+    "quality": {
+      "type": "string",
+      "enum": [
+        "availability", "reliability", "performance", "scalability", "security", "privacy", "compliance",
+        "operability", "observability", "cost", "usability", "accessibility", "maintainability",
+        "interoperability", "safety", "other"
+      ]
+    },
+    "source": { "type": "string", "minLength": 1 },
+    "stimulus": { "type": "string", "minLength": 1 },
+    "environment": { "type": "string", "minLength": 1 },
+    "artifact": { "type": "string", "minLength": 1 },
+    "response": { "type": "string", "minLength": 1 },
+    "measure": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "enum": ["draft", "confirmed"] },
+    "drivers": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/driverId" } },
+    "validation": {
+      "description": "How the scenario will be verified (review check CV-03, required by M4): a test, a spike, or a customer sign-off.",
+      "type": ["string", "null"]
+    }
+  }
+}

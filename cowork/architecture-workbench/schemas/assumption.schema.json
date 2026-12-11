@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "assumption.schema.json",
+  "title": "Assumption",
+  "description": "An assumption in 06-Questions-Assumptions-Risks/assumptions.json (design §8.6). An assumption exists only when a person chose to record one (free text, an option such as 'proceed without spike', or a reviewer-accepted risk). Choice 1, 'I don't know yet', never creates one (§13.1, CT-06). $defs.risk covers risks.json (RSK-###), which shares §8.6 but has no schema of its own in the design.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+  "required": ["id", "statement", "origin", "impactIfWrong", "status"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/assumptionId" },
+    "statement": { "type": "string", "minLength": 1 },
+    "origin": { "type": "string", "enum": ["user-free-text", "user-option", "reviewer-accepted"] },
+    "recordedBy": { "type": ["string", "null"] },
+    "validationQuestion": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] },
+    "impactIfWrong": { "type": "string", "enum": ["low", "medium", "high"] },
+    "status": { "type": "string", "enum": ["unvalidated", "validated", "invalidated"] }
+  },
+  "$defs": {
+    "risk": {
+      "title": "Risk register item (risks.json)",
+      "type": "object",
+      "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+      "required": ["id", "description", "likelihood", "impact", "status"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/riskId" },
+        "description": { "type": "string", "minLength": 1 },
+        "likelihood": { "type": "string", "enum": ["low", "medium", "high"] },
+        "impact": { "type": "string", "enum": ["low", "medium", "high"] },
+        "mitigation": { "type": ["string", "null"] },
+        "owner": { "type": ["string", "null"] },
+        "status": { "type": "string", "enum": ["open", "mitigated", "accepted", "closed"] },
+        "acceptedBy": { "anyOf": [{ "$ref": "common.schema.json#/$defs/approval" }, { "type": "null" }] }
+      }
+    }
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "finding.schema.json",
+  "title": "Review finding",
+  "description": "A finding in 08-Reviews/findings.json (design §8.8, §18). Finding IDs persist across cycles (firstSeen, lastSeen); a finding that reappears after 'resolved' is reopened with history, not duplicated. The reviewer creates and updates findings but never sets a disposition: a person decides it (checkpoint CP6). $defs.review covers 08-Reviews/{cycle}/review.json, which the design lists without a schema of its own.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+  "required": [
+    "id", "cycle", "type", "severity", "dimension", "description", "evidence", "affectedArtifacts",
+    "consequence", "suggestedRoute", "disposition", "firstSeen", "lastSeen"
+  ],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/findingId" },
+    "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+    "checkId": {
+      "description": "The review-checklist check that raised it, such as CS-02.",
+      "type": ["string", "null"],
+      "pattern": "^[A-Z]{2}-[0-9]{2}$"
+    },
+    "type": { "$ref": "#/$defs/findingType" },
+    "severity": { "type": "string", "enum": ["blocking", "major", "minor", "observation"] },
+    "dimension": {
+      "type": "string",
+      "enum": ["evidence", "coverage", "consistency", "completeness", "decision", "question", "process"]
+    },
+    "description": { "type": "string", "minLength": 1 },
+    "evidence": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "affectedArtifacts": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "consequence": { "type": "string", "minLength": 1 },
+    "suggestedRoute": { "$ref": "common.schema.json#/$defs/route" },
+    "suggestedQuestion": { "type": ["string", "null"] },
+    "disposition": {
+      "type": "string",
+      "enum": ["open", "resolved", "accepted-risk", "deferred", "converted-question", "converted-spike"]
+    },
+    "dispositionBy": { "type": ["string", "null"] },
+    "dispositionNote": { "type": ["string", "null"] },
+    "dispositionRef": { "anyOf": [{ "$ref": "common.schema.json#/$defs/anyId" }, { "type": "null" }] },
+    "firstSeen": { "$ref": "common.schema.json#/$defs/cycleId" },
+    "lastSeen": { "$ref": "common.schema.json#/$defs/cycleId" }
+  },
+  "$defs": {
+    "findingType": {
+      "description": "The 14 finding types of design §18.4, plus QUESTION_QUALITY for checks QQ-01–QQ-03, which §18.4 doesn't route.",
+      "type": "string",
+      "enum": [
+        "MISSING_EVIDENCE", "AMBIGUOUS_REQUIREMENT", "CONFLICT", "INSUFFICIENT_DEPTH", "WEAK_OPTIONS",
+        "UNSUPPORTED_RECOMMENDATION", "DIAGRAM_NARRATIVE_MISMATCH", "DIAGRAM_ADR_MISMATCH", "STALE_DECISION",
+        "UNVERIFIED_FEASIBILITY", "COVERAGE_GAP", "UNNECESSARY_COMPONENT", "MEETING_PACK_GAP",
+        "RECORD_INCOMPLETE", "QUESTION_QUALITY"
+      ]
+    },
+    "review": {
+      "title": "Review record (08-Reviews/{cycle}/review.json)",
+      "type": "object",
+      "required": ["cycle", "iteration", "scope", "outcome", "findings", "routes", "counts", "reviewer"],
+      "properties": {
+        "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+        "iteration": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "scope": { "type": "string", "enum": ["delta", "full", "affected", "requested"] },
+        "trigger": { "type": ["string", "null"] },
+        "reviewedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "discovery-incomplete", "return-to-stage", "offer-spike", "ready-for-customer-validation",
+            "ready-for-decision-review", "ready-to-proceed-with-conditions", "blocked-missing-evidence"
+          ]
+        },
+        "findings": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } },
+        "newFindings": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } },
+        "reopenedFindings": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } },
+        "noLongerDetected": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } },
+        "carriedForward": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } },
+        "routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["finding", "to"],
+            "properties": {
+              "finding": { "$ref": "common.schema.json#/$defs/findingId" },
+              "to": { "$ref": "common.schema.json#/$defs/route" }
+            }
+          }
+        },
+        "counts": {
+          "type": "object",
+          "required": ["blocking", "major", "minor", "observation"],
+          "properties": {
+            "blocking": { "type": "integer", "minimum": 0 },
+            "major": { "type": "integer", "minimum": 0 },
+            "minor": { "type": "integer", "minimum": 0 },
+            "observation": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "reviewer": {
+          "type": "object",
+          "required": ["skill", "version"],
+          "properties": {
+            "skill": { "const": "arch-review" },
+            "version": { "$ref": "common.schema.json#/$defs/semver" }
+          }
+        }
+      }
+    }
+  }
+}
