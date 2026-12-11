@@ -46,7 +46,7 @@ As a customer, partner, or new team member, I use one page and its diagrams to u
 ### Edge Cases
 
 - A reader's viewer can't render images: the stages are described in text, and every diagram has accurate alt text.
-- A project skips or repeats a stage (for example, an existing architecture, or production feedback that needs a redesign): the vision says how that is handled.
+- A project needs to go back (for example, production feedback that needs a redesign): the vision says it returns to an earlier stage by joint decision; stages are never skipped.
 - A reader on a phone: the diagrams stay readable on GitHub Mobile.
 
 ## Requirements *(mandatory)*
@@ -56,9 +56,9 @@ As a customer, partner, or new team member, I use one page and its diagrams to u
 - **FR-001**: `docs/vision.md` MUST name and describe four project stages in this order: Scoping, Architecture design, MVP, Production-grade system.
 - **FR-002**: For each stage, the vision MUST state its goal, what the customer lifecycle focuses on, what the development cycle focuses on, its main outputs, and what moves the project to the next stage.
 - **FR-003**: The vision MUST explain that the two connected loops from #61 run in every stage and that the stages give them direction; the two-loop concept stays intact.
-- **FR-004**: The diagrams MUST show the four stages as a left-to-right progression together with the two connected loops. [NEEDS CLARIFICATION: add a new stages diagram, extend the existing loop diagrams, or both?]
-- **FR-005**: The vision MUST say who decides that a project moves to the next stage. [NEEDS CLARIFICATION: who decides a stage transition?]
-- **FR-006**: The vision MUST say how a project handles skipping or returning to a stage.
+- **FR-004**: The existing loop diagrams (the Mermaid diagram in `docs/vision.md` and `docs/diagrams/assets/lifecycle-detailed.svg`) MUST be extended with a stage band that shows the four stages as a left-to-right progression together with the two connected loops. No new diagram is added.
+- **FR-005**: The vision MUST say that the technical user and the customer decide together, in the customer lifecycle, when a project moves to the next stage. They decide against the stage's exit criteria, using evidence from the development cycle (merged work, open gaps). Agents never advance a stage.
+- **FR-006**: The vision MUST say that stages run in order and none is skipped, and that the technical user and the customer may jointly decide to return to an earlier stage when gaps show its exit criteria are no longer met. The diagrams MUST show this with one dashed "return" arrow along the stage band.
 - **FR-007**: The existing "A path to production" bullet, the footer of the detailed diagram, the README documentation row, and any other mention of the stages MUST be consistent with the new section.
 - **FR-008**: Every new or changed diagram MUST keep or gain accurate alt text and a text description, and every existing description MUST stay accurate.
 - **FR-009**: Diagrams MUST be hand-authored SVG and Mermaid, use short labels, match the style of the current detailed diagram (product icons, green connector arrows), and add no new dependencies.
@@ -84,3 +84,10 @@ As a customer, partner, or new team member, I use one page and its diagrams to u
 - The two-loop diagrams accepted in #61 stay, unless a clarify answer says to change them.
 - Stage names follow the issue: Scoping, Architecture design, MVP, Production-grade system.
 - Icons reuse the existing files under `docs/diagrams/assets/icons/`; new icons are original simple shapes.
+## Clarifications
+
+### Session 2026-12-11
+
+- Q: How should the diagrams show the four stages together with the two loops? → A: Extend the existing loop diagrams (Mermaid and SVG) with a stage band; no new diagram (FR-004)
+- Q: Who decides that a project moves to the next stage? → A: The technical user and the customer decide together against the stage's exit criteria, using evidence from the development cycle; agents never advance a stage (FR-005)
+- Q: How should the vision treat a project that skips a stage or goes back to an earlier one? → A: Stages run in order and can't be skipped; the technical user and the customer may jointly return to an earlier stage, shown by one dashed return arrow along the stage band (FR-006)

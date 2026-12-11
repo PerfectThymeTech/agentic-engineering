@@ -2,8 +2,8 @@
 feature: 111-vision-project-stages
 issue: 111
 awaiting: agent
-clarify: pending
-clarify_rounds: 0
+clarify: in-progress
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -42,3 +42,6 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-11 — clarify round 1: 3 question(s) asked live
+- 2026-12-11 — clarify round 1: 3 answered, 0 deferred
