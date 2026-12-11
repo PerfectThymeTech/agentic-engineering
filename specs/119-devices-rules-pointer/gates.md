@@ -1,11 +1,11 @@
 ---
 feature: 119-devices-rules-pointer
 issue: 119
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: pending
-tasks: pending
+plan: done
+tasks: done
 analyze: pending
 analyze_passes: 0
 accepted_risks: 0
@@ -51,3 +51,5 @@ on the human's behalf.
 - 2026-12-11 — clarify round 2: 1 question posted; stacked base removed specified rules target
 - 2026-12-11 — clarify round 2: 1 answered, 0 deferred; fresh scan found no remaining questions
 - 2026-12-11 — planning paused: explicit request for new planning artifact paths required
+- 2026-12-11 — plan created or updated
+- 2026-12-11 — tasks created or updated
