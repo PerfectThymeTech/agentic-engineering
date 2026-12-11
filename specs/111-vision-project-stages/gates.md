@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 0
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-11
@@ -55,3 +55,4 @@ on the human's behalf.
 - 2026-12-11 — approval: first answer 'request changes' withdrawn by @marvinbuss with no changes requested
 - 2026-12-11 — approved for implementation by @marvinbuss (live session)
 - 2026-12-11 — implementation complete (T001 to T008: stages section, stage band in the Mermaid and SVG diagrams, README)
+- 2026-12-11 — converged after 1 pass(es); FR-001 to FR-011 and SC-001 to SC-005 built, no tasks appended; tests green
