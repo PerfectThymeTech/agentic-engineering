@@ -625,8 +625,9 @@ def held_body(people: list[str], sha: str, runs: list[dict]) -> str:
 def unstarted_body(people: list[str], sha: str, docs: str) -> str:
     return "\n".join([
         f"🔔 {mention_line(people)}: review triage pushed `{sha[:7]}` with `GITHUB_TOKEN` because the "
-        "`GH_AW_AGENT_TOKEN` secret isn't set, and that push started no pull request checks. Triage dispatched "
-        "`CI` and `SDD gates` on it so the results show, but the merge box counts only the pull request's own runs.",
+        "`GH_AW_AGENT_TOKEN` secret isn't set, and that push started no pull request checks. The round's last job "
+        "dispatches `CI` and `SDD gates` on it when it can (see its run), so their results show in the **Actions** "
+        "tab, but the merge box counts only the pull request's own runs.",
         "Close and reopen the pull request, or push a commit, to start them. Set `GH_AW_AGENT_TOKEN` "
         f"([setup]({docs}docs/setup.md#secrets-for-the-agentic-workflows)) so triage's pushes start checks like "
         "a person's.", "", marker("held", head=sha)])
