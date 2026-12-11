@@ -1,0 +1,47 @@
+# Feature Specification: Point to the agents' rules in the devices guide
+
+**Feature Branch**: `119-devices-rules-pointer`
+
+**Created**: 2026-12-11
+
+**Issue**: #119
+
+**Status**: Draft
+
+**Input**: User description: "Issue #119: point to the agents' rules in docs/devices.md"
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Find the agents' rules from any device (Priority: P1)
+
+As a maintainer answering an agent's questions from GitHub Mobile, I open the devices guide and follow one link to the rules the implementing agent follows, so I can see why a session paused and what it does next.
+
+**Why this priority**: It's the whole feature.
+
+**Independent Test**: Open `docs/devices.md` on GitHub and follow the pointer to `.github/instructions/sdd-agents.instructions.md`.
+
+**Acceptance Scenarios**:
+
+1. **Given** the devices guide, **When** a reader looks for the agents' rules, **Then** they find one link to `.github/instructions/sdd-agents.instructions.md`.
+
+### Edge Cases
+
+- The rules file moves: the link breaks, and the docs need an update like any other relative link.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: `docs/devices.md` MUST link `.github/instructions/sdd-agents.instructions.md` exactly once, with a relative link.
+- **FR-002**: The pointer MUST be one or two sentences, placed [NEEDS CLARIFICATION: where in the guide? See Q1 in questions.md].
+- **FR-003**: No other file changes.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: From `docs/devices.md`, a reader reaches the agents' rules in one click.
+
+## Assumptions
+
+- The rules file stays at `.github/instructions/sdd-agents.instructions.md`.
