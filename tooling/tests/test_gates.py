@@ -827,13 +827,41 @@ class TriageSweepTest(unittest.TestCase):
             "copilot-pull-request-reviewer", False, self.reply("2026-12-05T21:47:00Z", "triage: reject No."),
             self.triaged("2026-12-05T21:50:00Z"))])[0], "dispatch")
         handled = self.escalated(decision, self.triaged("2026-12-05T22:10:00Z", "Applied."))
-        not_counted = [self.escalated(decision, resolved=True), self.escalated(dict(decision, body="Looks fine; triage: apply")),
+        not_counted = [self.escalated(dict(decision, body="Looks fine; triage: apply")),
                        self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply", "a-reader")),
-                       self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply", "some-app", "Bot"))]
+                       self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply", "some-app", "Bot")),
+                       # Resolving already carried out a reject (#109).
+                       self.escalated(dict(decision, body="triage: reject Not reachable."), resolved=True)]
         lock = dict(self.LOCK, created_at="2026-12-05T22:05:00Z")
         self.assertEqual(self.plan(timeline=self.timeline(self.LOCK, lock), threads=[handled])[0], "skip")
         for thread in not_counted:
             self.assertEqual(self.plan(timeline=timeline, threads=[thread])[0], "skip")
+
+    def test_a_decision_in_a_resolved_thread_waits_until_triage_carries_it_out(self):
+        # #109: the escalated thread was resolved (by Copilot or a person), then a maintainer decided it.
+        decides = lambda login: login == "maintainer"
+        timeline = self.timeline(self.LOCK)
+        locks = [self.LOCK["created_at"]]
+        later = "2026-12-05T22:00:00Z"
+
+        def resolved(*replies):
+            return self.resolved_escalation(*replies)
+
+        for body, escalated in (("triage: apply", []), ("triage: use a constant instead", []),
+                                ("triage: explain why", ["T1"])):
+            with self.subTest(body=body):
+                thread = resolved(self.reply(later, body))
+                self.assertEqual(triage_sweep.review_thread_counts([thread], decides, locks), (1, escalated))
+                action, _, actor = self.plan(timeline=timeline, threads=[thread])
+                self.assertEqual((action, actor), ("dispatch", "maintainer"))
+        # Triage's reply in a later round records that the decision was carried out.
+        applied = resolved(self.reply(later, "triage: apply"), self.triaged("2026-12-05T22:10:00Z", "Applied in fix(ci): x."))
+        locks.append("2026-12-05T22:05:00Z")
+        self.assertEqual(triage_sweep.review_thread_counts([applied], decides, locks), (0, []))
+        self.assertEqual(self.plan(timeline=self.timeline(self.LOCK, dict(self.LOCK, created_at=locks[1])),
+                                   threads=[applied])[0], "skip")
+        rejected = resolved(self.reply(later, "triage: reject Not reachable."))
+        self.assertEqual(triage_sweep.review_thread_counts([rejected], decides, locks[:1]), (0, []))
 
     def test_an_answered_explain_question_isnt_pending_again(self):
         timeline = self.timeline(self.LOCK)
@@ -1145,7 +1173,7 @@ class TriageSweepTest(unittest.TestCase):
         self.assertIn("PR #14: skip:", out)
         # Once SDD gates set sdd:needs-input, nothing more; nor for a decided thread.
         self.assertEqual(self.run_reopen([], [self.resolved_escalation()], labels=["sdd:needs-input"])[0], [])
-        decided = self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply"))
+        decided = self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: reject Not reachable."))
         self.assertEqual(self.run_reopen([], [decided])[0], [])
         # A blocked person's decision doesn't count.
         calls, _ = self.run_reopen([], [decided], {"BLOCKED_USERS": "maintainer"})
@@ -1230,7 +1258,7 @@ class TriageSweepTest(unittest.TestCase):
     def test_gates_count_flags_escalations_resolved_without_a_decision(self):
         decides = lambda login: login == "maintainer"
         undecided = self.resolved_escalation()
-        decided = dict(self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply")), id="T2")
+        decided = dict(self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: reject No.")), id="T2")
         open_escalation = dict(self.thread("copilot-pull-request-reviewer", False, self.escalation()), id="T3")
         self.assertEqual(triage_sweep.review_thread_counts([undecided, decided, open_escalation], decides),
                          (2, ["T1", "T3"]))
@@ -1636,6 +1664,30 @@ class TriageWorkflowTest(unittest.TestCase):
                                      "D": (True, "explain"), "E": (False, None)})
         self.assertFalse(self.snapshot(threads, rounds=2)["round_limit_reached"])
 
+    def test_snapshot_counts_decisions_before_triage_replies_and_in_resolved_threads(self):
+        copilot = self.comment(1, self.COPILOT, "2026-12-08T00:50:00Z", "Bug.")
+        # #112: a decision posted before triage's first reply in the thread, at round 0 and at the round limit.
+        early = self.thread("A", copilot, self.comment(3, self.OWNER, "2026-12-08T00:55:00Z", "triage: reject Not reachable."))
+        for rounds in (0, 3):
+            with self.subTest(rounds=rounds):
+                data = self.snapshot([early, self.thread("B", copilot)], rounds=rounds)
+                flags = {t["thread_id"]: (t["needs_action"], t["decision"]) for t in data["unresolved_threads"]}
+                self.assertEqual(flags, {"A": (True, "reject"), "B": (True, None)})
+                self.assertEqual([c["pending_decision"] for c in data["unresolved_threads"][0]["comments"]], [False, True])
+        # #109: a resolved thread is listed only while a decision other than a reject waits for triage.
+        apply = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply")
+        applied = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "Applied in fix: x." + self.FOOTER)
+
+        def resolved(tid, *replies):
+            return dict(self.escalated(tid, *replies), isResolved=True)
+
+        data = self.snapshot([resolved("A", apply), resolved("B", dict(apply, body="triage: reject No.")), resolved("C"),
+                              resolved("D", apply, applied)], locks=("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z"))
+        self.assertEqual(data["unresolved_threads"], [])
+        self.assertEqual([(t["thread_id"], t["needs_action"], t["decision"]) for t in data["resolved_threads"]],
+                         [("A", True, "apply")])
+        self.assertFalse(data["explain_only"])
+
     def finish(self, current_head, failed_run=True):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
@@ -1808,6 +1860,33 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         thread["comments"]["nodes"] = [*thread["comments"]["nodes"][:2], apply, dict(explain, databaseId=9), answer]
         out = self.precheck("pull_request_review", review, threads=[thread], locks=["2026-12-08T01:05:00Z"])
         self.assertEqual(out["needs_triage"], "false")
+
+    def test_precheck_counts_decisions_before_triage_replies_and_in_resolved_threads(self):
+        review = {"pull_request": {"number": 14}, "review": {"id": 7, "state": "commented", "user": {"type": "User"}}}
+        approved = {"pull_request": {"number": 14}, "review": {"id": 8, "state": "approved", "user": {"type": "User"}}}
+        copilot = {"body": "Bug.", "createdAt": "2026-12-08T00:50:00Z", "author": {"__typename": "Bot", "login": "copilot"}}
+        escalation = {"body": "🙋 **Escalated:** pick one." + self.FOOTER, "createdAt": "2026-12-08T01:05:00Z",
+                      "author": {"__typename": "Bot", "login": "github-actions"}}
+        applied = dict(escalation, body="Applied in fix: x." + self.FOOTER, createdAt="2026-12-08T01:20:00Z")
+
+        def thread(resolved, *replies):
+            return {"id": "A", "isResolved": resolved, "comments": {"pageInfo": {"hasNextPage": False},
+                                                                    "nodes": [copilot, *replies]}}
+
+        def reply(body, at="2026-12-08T01:10:00Z"):
+            return {"body": body, "createdAt": at, "author": {"__typename": "User", "login": "owner"}}
+
+        def needs(payload, *threads, locks=("2026-12-08T01:00:00Z",)):
+            return self.precheck("pull_request_review", payload, threads=list(threads), locks=list(locks))["needs_triage"]
+
+        # #112: an approval starts triage only for a decision, also one posted before triage's first reply.
+        self.assertEqual(needs(approved, thread(False, reply("triage: reject No.", "2026-12-08T00:55:00Z"))), "true")
+        # #109: a resolved thread waits for triage while a decision other than a reject has no triage reply after it.
+        self.assertEqual(needs(approved, thread(True, escalation, reply("triage: apply"))), "true")
+        self.assertEqual(needs(review, thread(True, escalation, reply("triage: reject No."))), "false")
+        self.assertEqual(needs(review, thread(True, escalation, reply("triage: apply"), applied),
+                               locks=("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")), "false")
+        self.assertEqual(needs(review, thread(True), thread(True, escalation)), "false")
 
 class NotifyTest(unittest.TestCase):
     BOT = {"login": "github-actions[bot]"}

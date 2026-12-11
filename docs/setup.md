@@ -237,10 +237,13 @@ secret:
   number). A dispatch that failed before its round started is retried, up to
   3 times per review.
 - It also dispatches triage, acting for the person, when a person with write
-  access (not in `GH_AW_GITHUB_BLOCKED_USERS`) replied `triage: ...` in an
-  unresolved thread and no triage reply followed: the same rule as the
-  triage's pre-check, including the round that wrote the thread's last triage
-  reply and answered `triage: explain` questions. The reply's own run usually
+  access (not in `GH_AW_GITHUB_BLOCKED_USERS`) replied `triage: ...` in a
+  thread and no triage reply followed: the same rule as the triage's
+  pre-check and thread snapshot (`awaited_decision` in
+  `tooling/ci/triage_sweep.py`), including the round that wrote the thread's
+  last triage reply and answered `triage: explain` questions. A reply counts
+  also before triage's first reply in the thread, and in a resolved thread
+  unless it's `triage: reject` (resolving already did that). The reply's own run usually
   handles it, but it uses the triage workflow from the pull request's merge
   commit, and on a pull request behind `main` an older copy can skip it
   (seen on #63). The sweep waits while a triage run for the pull request is
@@ -255,7 +258,10 @@ secret:
   (Copilot code review resolves its own threads once a push makes them
   outdated, and a person's **Resolve** doesn't decide either) still counts as
   unresolved and escalated. The workflows' `GITHUB_TOKEN` can't unresolve a
-  thread that someone else resolved, so it's flagged instead of reopened.
+  thread that someone else resolved, so it's flagged instead of reopened. A
+  resolved thread with a decision that triage hasn't carried out yet (any
+  but `triage: reject`) also counts as unresolved, until a triage reply
+  follows it (#109).
 - While a thread waits on a person but `sdd:needs-input` isn't set (no event
   runs `SDD gates` when Copilot resolves a thread, or a dispatch was lost),
   the sweep refreshes `SDD gates`, which sets the label and mentions the
@@ -764,7 +770,9 @@ or comment. These guards keep strangers' text from steering an agent:
     review comments without their authors, so `trusted-users` can't promote
     them and the triage couldn't read Copilot's threads (verified on
     2026-12-07, pull request #29). Before the triage agent starts, a step
-    writes the unresolved threads to `/tmp/gh-aw/pr/threads.json` with each
+    writes the unresolved threads to `/tmp/gh-aw/pr/threads.json` (and, as
+    `resolved_threads`, resolved ones with a person's decision that triage
+    still has to carry out) with each
     comment's author, whether its text is readable (an owner, member, or
     collaborator, or a `trusted-users` login, like gh-aw's `approved` level),
     and whether its author's repository permission is write or higher
