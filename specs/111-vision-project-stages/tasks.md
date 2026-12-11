@@ -21,7 +21,7 @@
 
 ## Phase 4: Rename to Explore, Design, Prove, Scale (revision 2026-12-11)
 
-- [ ] T009 [US1] Rename the stages in `docs/vision.md` (intro, stages table with familiar-term subtitles, transition rules, milestone names, detailed-diagram description, "A path to production" bullet) and in the README row (FR-001, FR-002, FR-007, FR-011)
-- [ ] T010 [US2] Rename the stage nodes in the Mermaid diagram to the new names with the familiar term on a second line, and try to render the band as a flat row on GitHub (declare the return edge last, then reverse its declaration); record the result (FR-001, FR-004, FR-006, SC-002)
-- [ ] T011 [US2] Update the SVG chevrons to the new names (at least 36 px), familiar-term subtitles, and goals; update the return-arrow caption, `<title>`, `<desc>`, footer, and the alt text in `docs/vision.md` (FR-001, FR-004, FR-008, FR-009)
-- [ ] T012 Render both diagrams at full and phone width locally and on GitHub; parse the SVG; search `README.md` and `docs/` for the old stage names used as stage names; run `python3 -m unittest discover -s tooling/tests` (SC-001 to SC-005)
+- [x] T009 [US1] Rename the stages in `docs/vision.md` (intro, stages table with familiar-term subtitles, transition rules, milestone names, detailed-diagram description, "A path to production" bullet) and in the README row (FR-001, FR-002, FR-007, FR-011)
+- [x] T010 [US2] Rename the stage nodes in the Mermaid diagram to the new names with the familiar term on a second line, and try to render the band as a flat row on GitHub (declare the return edge last, then reverse its declaration); record the result (FR-001, FR-004, FR-006, SC-002)
+- [x] T011 [US2] Update the SVG chevrons to the new names (at least 36 px), familiar-term subtitles, and goals; update the return-arrow caption, `<title>`, `<desc>`, footer, and the alt text in `docs/vision.md` (FR-001, FR-004, FR-008, FR-009)
+- [x] T012 Render both diagrams at full and phone width locally and on GitHub; parse the SVG; search `README.md` and `docs/` for the old stage names used as stage names; run `python3 -m unittest discover -s tooling/tests` (SC-001 to SC-005)

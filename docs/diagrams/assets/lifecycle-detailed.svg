@@ -11,25 +11,25 @@
 <text x="750" y="44" text-anchor="middle" font-size="26" font-weight="600" fill="#24292f">Agent-driven engineering: four stages, two connected loops</text>
 <text x="750" y="72" text-anchor="middle" font-size="15" fill="#57606a">The stages give the project direction. Both loops run in every stage, and each loop feeds the other.</text>
 <!-- Project stages band: left to right, one GitHub milestone each -->
-<path d="M40 94 H379 L405 158 L379 222 H40 Z" fill="#f6f8fa" stroke="#24292f" stroke-width="2"/>
-<circle cx="69" cy="124" r="15" fill="#24292f"/><text x="69" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">1</text>
+<path d="M40 94 H379 L405 158 L379 222 H40 Z" fill="#ffffff" stroke="#1a7f37" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="69" cy="124" r="15" fill="#1a7f37"/><text x="69" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">1</text>
 <text x="92" y="140" font-size="40" font-weight="700" fill="#24292f">Explore</text>
-<text x="92" y="170" font-size="18" font-weight="600" fill="#24292f">scoping</text>
+<text x="92" y="170" font-size="18" font-weight="600" fill="#57606a">scoping</text>
 <text x="54" y="208" font-size="16" fill="#57606a">agree on problem and success</text>
-<path d="M395 94 H734 L760 158 L734 222 H395 L421 158 Z" fill="#f6f8fa" stroke="#24292f" stroke-width="2"/>
-<circle cx="450" cy="124" r="15" fill="#24292f"/><text x="450" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">2</text>
+<path d="M395 94 H734 L760 158 L734 222 H395 L421 158 Z" fill="#ffffff" stroke="#1a7f37" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="450" cy="124" r="15" fill="#1a7f37"/><text x="450" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">2</text>
 <text x="473" y="140" font-size="40" font-weight="700" fill="#24292f">Design</text>
-<text x="473" y="170" font-size="18" font-weight="600" fill="#24292f">architecture</text>
+<text x="473" y="170" font-size="18" font-weight="600" fill="#57606a">architecture</text>
 <text x="435" y="208" font-size="16" fill="#57606a">choose the solution shape</text>
-<path d="M750 94 H1089 L1115 158 L1089 222 H750 L776 158 Z" fill="#f6f8fa" stroke="#24292f" stroke-width="2"/>
-<circle cx="805" cy="124" r="15" fill="#24292f"/><text x="805" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">3</text>
+<path d="M750 94 H1089 L1115 158 L1089 222 H750 L776 158 Z" fill="#ffffff" stroke="#1a7f37" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="805" cy="124" r="15" fill="#1a7f37"/><text x="805" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">3</text>
 <text x="828" y="140" font-size="40" font-weight="700" fill="#24292f">Prove</text>
-<text x="828" y="170" font-size="18" font-weight="600" fill="#24292f">MVP</text>
+<text x="828" y="170" font-size="18" font-weight="600" fill="#57606a">MVP</text>
 <text x="790" y="208" font-size="16" fill="#57606a">prove value with real users</text>
-<path d="M1105 94 H1444 L1470 158 L1444 222 H1105 L1131 158 Z" fill="#f6f8fa" stroke="#24292f" stroke-width="2"/>
-<circle cx="1160" cy="124" r="15" fill="#24292f"/><text x="1160" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">4</text>
+<path d="M1105 94 H1444 L1470 158 L1444 222 H1105 L1131 158 Z" fill="#ffffff" stroke="#1a7f37" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="1160" cy="124" r="15" fill="#1a7f37"/><text x="1160" y="130" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">4</text>
 <text x="1183" y="140" font-size="40" font-weight="700" fill="#24292f">Scale</text>
-<text x="1183" y="170" font-size="18" font-weight="600" fill="#24292f">production-grade system</text>
+<text x="1183" y="170" font-size="18" font-weight="600" fill="#57606a">production-grade system</text>
 <text x="1145" y="208" font-size="16" fill="#57606a">run reliably at scale</text>
 <path d="M1288 224 V248 H210 V226" stroke="#1a7f37" stroke-width="3" stroke-dasharray="8 6" fill="none" marker-end="url(#1a7f37)"/>
 <text x="750" y="268" text-anchor="middle" font-size="14" fill="#1a7f37">back to an earlier stage: the technical user and the customer decide together; stages are never skipped</text>
