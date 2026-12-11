@@ -1,0 +1,86 @@
+# Feature Specification: Project stages in the vision
+
+**Feature Branch**: `111-vision-project-stages`
+
+**Created**: 2026-12-11
+
+**Issue**: #111
+
+**Status**: Draft
+
+**Input**: User description: "Issue #111: Project stages in the vision: scoping, architecture design, MVP, production-grade"
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Know which stage a project is in (Priority: P1)
+
+As a technical user starting or running a customer engagement, I read the vision to see the four project stages (Scoping, Architecture design, MVP, Production-grade system), which stage the project is in, what the two loops focus on in that stage, and what has to be true to move on.
+
+**Why this priority**: This is the concept the user asked for; without it the vision only describes the loops, not the project's direction.
+
+**Independent Test**: From `docs/vision.md` alone, a reader can name the four stages in order and, for any stage, its goal, the focus of each loop, the main outputs, and the exit criteria.
+
+**Acceptance Scenarios**:
+
+1. **Given** the vision, **When** a technical user reads the stages section, **Then** it names the four stages in order: Scoping, Architecture design, MVP, Production-grade system.
+2. **Given** any stage, **When** a reader looks it up, **Then** the vision states its goal, what the customer lifecycle and the development cycle focus on, its main outputs, and what moves the project to the next stage.
+
+---
+
+### User Story 2 - See how stages and loops fit together (Priority: P2)
+
+As a customer, partner, or new team member, I use one page and its diagrams to understand how a project grows from scoping to a production-grade system while the two connected loops keep running.
+
+**Why this priority**: The stages extend the two-loop concept from #61; readers need to see that the loops are the engine in every stage, not a phase that ends.
+
+**Independent Test**: From the diagrams alone, a reader can name the four stages in order and see that both loops run in each stage.
+
+**Acceptance Scenarios**:
+
+1. **Given** the vision, **When** a reader looks at the diagrams, **Then** the four stages read left to right as a progression, and the two connected loops are visible as what drives each stage.
+2. **Given** the vision, **When** a reader reads how stages and loops relate, **Then** it says the loops run in every stage and the stages give them direction.
+3. **Given** the vision and the README, **When** a reader finds other mentions of the stages, **Then** they match the new section.
+
+---
+
+### Edge Cases
+
+- A reader's viewer can't render images: the stages are described in text, and every diagram has accurate alt text.
+- A project skips or repeats a stage (for example, an existing architecture, or production feedback that needs a redesign): the vision says how that is handled.
+- A reader on a phone: the diagrams stay readable on GitHub Mobile.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: `docs/vision.md` MUST name and describe four project stages in this order: Scoping, Architecture design, MVP, Production-grade system.
+- **FR-002**: For each stage, the vision MUST state its goal, what the customer lifecycle focuses on, what the development cycle focuses on, its main outputs, and what moves the project to the next stage.
+- **FR-003**: The vision MUST explain that the two connected loops from #61 run in every stage and that the stages give them direction; the two-loop concept stays intact.
+- **FR-004**: The diagrams MUST show the four stages as a left-to-right progression together with the two connected loops. [NEEDS CLARIFICATION: add a new stages diagram, extend the existing loop diagrams, or both?]
+- **FR-005**: The vision MUST say who decides that a project moves to the next stage. [NEEDS CLARIFICATION: who decides a stage transition?]
+- **FR-006**: The vision MUST say how a project handles skipping or returning to a stage.
+- **FR-007**: The existing "A path to production" bullet, the footer of the detailed diagram, the README documentation row, and any other mention of the stages MUST be consistent with the new section.
+- **FR-008**: Every new or changed diagram MUST keep or gain accurate alt text and a text description, and every existing description MUST stay accurate.
+- **FR-009**: Diagrams MUST be hand-authored SVG and Mermaid, use short labels, match the style of the current detailed diagram (product icons, green connector arrows), and add no new dependencies.
+- **FR-010**: This feature MUST change documentation only: `docs/vision.md`, diagrams under `docs/diagrams/`, and links from other docs that mention the stages. The SDD harness, workflows, `docs/process.md`'s development cycle, and tooling are out of scope.
+
+### Key Entities
+
+- **Project stage**: one of Scoping, Architecture design, MVP, Production-grade system, with a goal, loop focus, outputs, and exit criteria.
+- **Loop**: the customer lifecycle or the development cycle from #61, running in every stage.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: A walk-through of `docs/vision.md` finds all four stages in order, each with goal, loop focus (both loops), outputs, and exit criteria (20 of 20 items).
+- **SC-002**: Each new or changed diagram shows the four stages left to right and both loops, and has at most 15 labeled nodes.
+- **SC-003**: Every Mermaid block renders on GitHub without errors, and every SVG parses as XML and renders on GitHub web.
+- **SC-004**: A search of `README.md` and `docs/` for the stage names finds no statement that contradicts the new section.
+- **SC-005**: The diff touches only documentation files and this feature's directory.
+
+## Assumptions
+
+- The two-loop diagrams accepted in #61 stay, unless a clarify answer says to change them.
+- Stage names follow the issue: Scoping, Architecture design, MVP, Production-grade system.
+- Icons reuse the existing files under `docs/diagrams/assets/icons/`; new icons are original simple shapes.
