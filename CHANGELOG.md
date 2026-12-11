@@ -13,8 +13,8 @@ and how to upgrade a repository created from the template.
 - `check_action_pins.py` missed an anchored or tagged flow mapping, such as
   `- &checkout {"uses": "actions/checkout@main"}`: the anchor put the
   scanner into plain-scalar mode, which hid the quoted `uses` key (#112).
-  Anchors and tags now count as node properties, so such a step fails
-  `Harness checks` like any other flow mapping.
+  Anchors and tags (including verbatim tags) now count as node properties,
+  so such a step fails `Harness checks` like any other flow mapping.
 - Without `GH_AW_AGENT_TOKEN`, review triage pushes with `GITHUB_TOKEN`, and
   in a private repository that push starts no runs, which left the head
   without `CI` (#112). The finish job now dispatches `CI` on the pushed

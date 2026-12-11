@@ -630,6 +630,12 @@ class ActionPinsTest(unittest.TestCase):
         self.assertEqual(self.refs('- name: &n "Check uses: pinning"\n'), [])
         self.assertEqual(self.refs("- &step uses: actions/checkout@main\n"), ["- &step uses: actions/checkout@main"])
 
+    def test_verbatim_tags_preserve_quoted_scalar_boundaries(self):
+        for line in ('name: !<tag:yaml.org,2002:str> "Check uses: pinning"',
+                     'names: [!<tag:yaml.org,2002:str> "Check uses: pinning", "Build"]'):
+            with self.subTest(line=line):
+                self.assertEqual(self.refs(line), [])
+
 
 class AuthorGateTest(unittest.TestCase):
     def event(self, association, login="someone", number=7):
