@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 1
+converge: converged
+converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-11
@@ -70,3 +70,4 @@ on the human's behalf.
 - 2026-12-11 — analyze pass 6: no findings; waiting for approval
 - 2026-12-11 — approved for implementation by @marvinbuss (live session, FR-006 revision)
 - 2026-12-11 — implementation complete (T009 to T012: rename, flat Mermaid band, chevrons restyled to the diagram palette at the user's request)
+- 2026-12-11 — converged after 2 pass(es) total (rename, flat Mermaid band, restyled chevrons); FR-001 to FR-011 and SC-001 to SC-005 built; tests green
