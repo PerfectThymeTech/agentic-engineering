@@ -95,8 +95,9 @@ changed. Bring in the changes, then:
   name your own workflows there if they shouldn't follow it.
 - **What people notice.** The agents now create the pipeline's artifacts
   (`plan.md`, `tasks.md`, and the rest) without asking, and stop only at the
-  human gates; a follow-up session without the custom agent had asked
-  permission first. The automatic continuation's `@copilot continue`
+  human gates: the rules say the repository explicitly requests them. A
+  follow-up session without the custom agent had asked for such a request
+  first. If you customized the old section, keep that rule. The automatic continuation's `@copilot continue`
   comment names the rules' section.
 
 ### 1.2.0 to 1.2.1

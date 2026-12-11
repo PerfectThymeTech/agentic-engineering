@@ -23,8 +23,11 @@ and how to upgrade a repository created from the template.
   (`tooling/tests/test_agent_rules.py`): thin profiles, the key rules in the
   section, and no second copy in another profile or instructions file.
 - The agents create the pipeline's artifacts without asking and stop only at
-  the human gates. A live `@copilot` follow-up without the custom agent had
-  asked permission to create `plan.md` and `tasks.md` and waited on a person.
+  the human gates. The rules now say the repository explicitly requests
+  every Spec Kit and assessment file by path: live `@copilot` follow-ups
+  without the custom agent (on Auto) had stopped before planning to ask for a
+  request naming `plan.md` and `tasks.md`, because a cloud agent session
+  writes new Markdown files only on an explicit request.
 
 ## [1.2.1] - 2026-12-11
 

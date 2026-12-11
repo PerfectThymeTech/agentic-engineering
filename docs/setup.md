@@ -550,6 +550,14 @@ idea*.
   Seen live on throwaway #120 (2026-12-11): one follow-up read the file and
   followed it, and the next one, which only replied, never opened it.
   `copilot-instructions.md` is always in the prompt.
+- **The files are explicitly requested.** A cloud agent session writes new
+  Markdown files only when they're explicitly requested. On #120, follow-ups
+  without the custom agent (on Auto) stopped before planning and asked for a
+  request naming `plan.md` and `tasks.md`, even when the rules said to create
+  them without asking. So the rules say the repository explicitly requests
+  every Spec Kit and assessment artifact by path. With that wording, the next
+  follow-up resumed from the ledger, planned, ran analyze, and stopped at a
+  human gate.
 - **Who else reads it.** Copilot code review and Copilot CLI in the agentic
   workflows (the intakes, the spec-conformance review, review triage, and
   the dashboard) load the same file, so the section opens with a scope
@@ -557,7 +565,8 @@ idea*.
 - **To change a rule,** edit only that section. `Harness checks` runs
   `tooling/tests/test_agent_rules.py`, which fails when a profile's body
   grows past 1,000 characters or loses its pointer, when the key rules
-  (approval before implementing, no gates of the agent's own,
+  (approval before implementing, the explicitly requested files, no gates
+  of the agent's own,
   `report_progress`, `gates.py budget`, reopening gates, merging `main`, the
   finish report, assessment-only writes) go missing, or when another agent
   profile or instructions file gets a second copy.
