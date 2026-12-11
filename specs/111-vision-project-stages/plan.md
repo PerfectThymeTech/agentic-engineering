@@ -20,12 +20,7 @@ No conflicts. Specification first (I). Humans own decisions (II): stage transiti
 
 ### Stage model (shared by the text and both diagrams)
 
-| Stage | Goal | Customer lifecycle focus | Development cycle focus | Main outputs | Moves on when |
-| --- | --- | --- | --- | --- | --- |
-| Scoping | Agree on the problem, the users, and what success means | Discovery conversations: goals, constraints, priorities | First issues: research spikes and questions, no product code | Scope statement, success criteria, prioritized backlog | Scope and success criteria are agreed and written down |
-| Architecture design | Choose a solution shape that meets the constraints | Validate options and trade-offs with the customer | Architecture and proof-of-concept issues; decisions recorded | Architecture and decision records, proofs of concept | The architecture is accepted and the MVP scope is set |
-| MVP | Prove value with real users, end to end | Demos and feedback on working software | Feature issues through the full SDD cycle; many in parallel | A working MVP and validated learnings | The MVP meets its success criteria, and the production requirements are known |
-| Production-grade system | Run reliably at scale | Operations feedback, new needs, and the roadmap | Hardening, security, operations, and new features | A production system and operational runbooks | Continuous: new needs start new issues, or a return to an earlier stage |
+The stage content (goal, loop focus, outputs, exit criteria) is defined in FR-002 of [spec.md](spec.md); the text and diagrams use it word for word.
 
 Rules (FR-005, FR-006, FR-011):
 
@@ -42,12 +37,12 @@ Rules (FR-005, FR-006, FR-011):
    - Update the Mermaid diagram, the detailed-diagram alt text and description, and the "A path to production" bullet (FR-007, FR-008).
    - Rename the loop tables' `Stage` column to `Step`, and "different stages" in the detailed-diagram text to "different steps", so "stage" means only a project stage (FR-007).
 2. **Mermaid diagram** (FR-004, FR-006, SC-002):
-   - Add a `Project stages` subgraph above the loops: `S1 --> S2 --> S3 --> S4` and one dashed return arrow `S4 -.->|"return by joint decision"| S2` (an example of going back).
+   - Add a `Project stages` subgraph above the loops: `S1 --> S2 --> S3 --> S4` and one dashed return arrow `S4 -.->|"back to an earlier stage<br/>(joint decision)"| S1` that spans the whole band.
    - Link the loops to the band with one labeled edge ("both loops run in every stage"). That gives 11 + 4 = 15 nodes.
    - Use only long-supported syntax. If the local render shows that edges to subgraphs or the layout break, fall back to an invisible link plus the subgraph title. Rejected: a separate stages diagram (clarify round 1, Q1).
 3. **Detailed SVG** `docs/diagrams/assets/lifecycle-detailed.svg` (FR-004, FR-008, FR-009):
    - Hand-edited, not regenerated.
-   - Insert a stage band of four chevrons under the title, each with a number and the stage name. A small caption notes one GitHub milestone per stage. A green dashed return arrow runs under the band, labeled "return to an earlier stage (joint decision)". A caption reads "Both loops run in every stage; the stages give them direction."
+   - Insert a stage band of four chevrons under the title, each with a number and the stage name. A small caption notes one GitHub milestone per stage. A green dashed return arrow runs under the whole band, from Production-grade system back to Scoping, labeled "back to an earlier stage (joint decision)". A caption reads "Both loops run in every stage; the stages give them direction."
    - Shift the existing loop content down with one `<g transform="translate(0,N)">`, so the accepted #61 layout stays as it is. Grow the canvas height to match.
    - Update `<title>` and `<desc>`. Replace the footer sentence with one that matches the stages.
    - Rejected: a full redraw (the user accepted the #61 layout); hot-linked or new third-party icons (the stages need no product icon).

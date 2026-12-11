@@ -1,38 +1,46 @@
 ---
 feature: 111-vision-project-stages
-gate: clarify
-round: 2
+gate: analyze
+round: 1
 status: answered
 ---
 
-# Questions: clarify round 2
+# Questions: analyze pass 1
 
-Asked live on 2026-12-11 and answered by the user (relayed by the coordinating session). Round 1 is in this file's git history; all answers are in the spec's `## Clarifications` section.
+Asked live on 2026-12-11 and answered by the user (relayed by the coordinating session). The decisions are in the spec's `## Clarifications` section and in `plan.md`.
 
-## Q1: Current stage
+## Q1: Stage content (U1, MEDIUM)
 
-**Question:** Where can people see which stage a project is in right now? (FR-002, User Story 1)
-
-**Recommended:** Option A: the vision recommends one GitHub milestone per stage (documentation only).
+**Question:** How should we resolve that each stage's content is defined only in plan.md, so the spec can't be used to check it?
 
 | Option | Description |
 | --- | --- |
-| A | One GitHub milestone per stage (documentation only) |
-| B | A label per stage on each issue (documentation only) |
-| C | Not tracked; the vision only describes the stages |
+| A | Move the stage table into spec.md (FR-002) |
+| B | Keep it in plan.md; approval covers it |
+| C | Accept as a known risk |
 
 **Answer:** A
 
-## Q2: Node limit
+## Q2: Last stage's exit item (A1, LOW)
 
-**Question:** Do the four stage labels in the new stage band count toward the 15-node limit per diagram? (SC-002)
-
-**Recommended:** Option A: yes, 11 + 4 = 15; arrows, legend, captions, and titles don't count.
+**Question:** How should SC-001 count the "moves on when" item for Production-grade system, which has no next stage?
 
 | Option | Description |
 | --- | --- |
-| A | Stages count; 11 + 4 = 15 max |
-| B | Stage band is decoration; only loop nodes count |
-| C | Drop the node limit for this feature |
+| A | Counts when it states the stage continues and how it can return |
+| B | Change SC-001 to 19 items |
+| C | Accept as a known risk |
+
+**Answer:** A
+
+## Q3: Return arrow target (I1, LOW)
+
+**Question:** Where should the single dashed return arrow point? (FR-006)
+
+| Option | Description |
+| --- | --- |
+| A | One arrow spanning the band to Scoping, labeled "back to an earlier stage" |
+| B | Keep the arrow to Architecture design; the text says it's an example |
+| C | Accept as a known risk |
 
 **Answer:** A
