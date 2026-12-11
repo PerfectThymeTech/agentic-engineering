@@ -53,6 +53,10 @@ changelog and record template upgrades in it.
    never copy them, because their numbers would collide with your issues.
    Compare `README.md`, `CONTRIBUTING.md`, and `SECURITY.md` by hand
    (`git diff "$from" "$to" -- README.md`), since you probably rewrote them.
+   In `.github/copilot-instructions.md`, replace the block from
+   `<!-- sdd-agents:start -->` to `<!-- sdd-agents:end -->` (the agents'
+   rules) with the template's as a unit, and keep your own instructions
+   outside it.
 3. **Regenerate and check:** run `gh aw compile` if a workflow changed (its
    `GH_AW_VERSION` is in `.github/workflows/ci.yml`), then
    `python3 -m unittest discover -s tooling/tests`. If
@@ -69,6 +73,42 @@ changelog and record template upgrades in it.
 ## Upgrade notes
 
 Upgrading across several releases? Follow every section from your version on.
+
+### 1.2.1 to 1.3.0
+
+The `sdd-developer` and `idea-assessor` rules now live in one place, the
+*SDD agents' rules* section of `.github/copilot-instructions.md`, which every
+Copilot cloud agent session gets in its prompt, with or without the custom
+agent ([why](setup.md#one-source-for-the-agents-rules)). There's no new
+secret, variable, label, or setting, and nothing in `tooling/speckit/`
+changed. Bring in the changes, then:
+
+- **Profiles you customized.** `.github/agents/sdd-developer.agent.md` and
+  `idea-assessor.agent.md` now keep only their front matter and a pointer.
+  Keep your front matter changes (for example `model:`) there, and move rule
+  changes into the agent's part of the new section. `Harness checks` fails
+  when a profile's body grows past 1,000 characters, loses the pointer, or
+  repeats the rules.
+- **Repository instructions you customized.** The *Every agent session*
+  section of `.github/copilot-instructions.md` is replaced by *SDD agents'
+  rules*, which holds the full rules between `<!-- sdd-agents:start -->` and
+  `<!-- sdd-agents:end -->`. Delete your old *Every agent session* section,
+  paste the template's marked block in its place as a unit, and keep your
+  other sections, and any instructions of your own, outside the markers.
+  Rules you changed in the old section go into the block only if they
+  change how the agents work; `Harness checks` fails when the markers are
+  missing, hold another section, or the rules appear outside them. From now
+  on, each upgrade replaces that block as a unit.
+- **Your own agentic workflows or reviewers.** They load the same file. The
+  new section's first paragraph tells review triage, the spec-conformance
+  review, Copilot code review, the intakes, and the dashboard to ignore it;
+  name your own workflows there if they shouldn't follow it.
+- **What people notice.** The agents now create the pipeline's artifacts
+  (`plan.md`, `tasks.md`, and the rest) without asking, and stop only at the
+  human gates: the rules say the repository explicitly requests them. A
+  follow-up session without the custom agent had asked for such a request
+  first. If you customized the old section, keep that rule. The automatic continuation's `@copilot continue`
+  comment names the rules' section.
 
 ### 1.2.0 to 1.2.1
 

@@ -51,7 +51,9 @@ jobs:
           path: .test-dependency-review-action
           persist-credentials: false
 
-      - name: Unit tests (gate ledger, SDD gates, action pins)
+      # Includes the drift check that keeps the SDD agents' rules in one place
+      # (tooling/tests/test_agent_rules.py).
+      - name: Unit tests (gate ledger, SDD gates, action pins, agent rules)
         env:
           DEPENDENCY_REVIEW_ACTION: .test-dependency-review-action/dist/index.js
         run: python3 -m unittest discover -s tooling/tests -v

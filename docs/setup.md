@@ -17,15 +17,15 @@ the `gh` context or the `owner/repo` argument.
 | Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* and auto-merge are allowed. The default branch requires a merge queue ([ruleset](#default-branch-ruleset-and-merge-queue)); maintainers merge with **Merge when ready** ([stage 9](process.md#9-merge)) | `setup-repo.sh` |
 | Discussions | On, with the *Ideas* (with a form, `.github/DISCUSSION_TEMPLATE/ideas.yml`) and *Q&A* categories for outside ideas and questions. Agents never act on Discussions; maintainers re-file accepted ideas as issues ([contributing](../CONTRIBUTING.md)) | `setup-repo.sh` |
 | Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**). All actions are allowed, but every action must be **pinned to a full-length commit SHA** (`sha_pinning_required`); GitHub fails any run that uses a tag or branch ref ([details](#actions-pinned-to-commit-shas)) | `setup-repo.sh` |
-| Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`); review effort **Adaptive** (more effort on larger or riskier changes), capped at **Balanced** ([manual step 9](#manual-steps)) | `setup-repo.sh`; the cap in the UI |
+| Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`). The *SDD agents' rules* section of `copilot-instructions.md` tells it to ignore that section; review effort **Adaptive** (more effort on larger or riskier changes), capped at **Balanced** ([manual step 9](#manual-steps)) | `setup-repo.sh`; the cap in the UI |
 | Tags and releases | Only repository admins create, move, or delete tags ([tag ruleset](#tag-ruleset-and-immutable-releases)). Releases are **immutable** once published: their tag and assets can't change | `setup-repo.sh` |
 | Code scanning | CodeQL default setup with the **extended** query suite (actions and Python) | `setup-repo.sh` |
 | Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.4 (`gh aw compile`) |
 | Triage sweep | **SDD triage sweep** starts review triage as soon as a requested Copilot review lands, within minutes of other pull request activity, and every 15 minutes as a fallback, for Copilot code reviews, whose events GitHub doesn't run workflows for ([why](#copilot-code-reviews-and-the-triage-sweep)). No AI; off unless `AGENTIC_WORKFLOWS=on` | `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py` |
 | Spec Kit | 1.4.7 with the Copilot integration (skills), the `git`, `github`, and `assess` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
 | Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
-| Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two | `.github/agents/` |
-| Instructions | `.github/copilot-instructions.md`, `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
+| Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two. The `sdd-developer` and `idea-assessor` profiles point to their rules in `.github/copilot-instructions.md` ([one source](#one-source-for-the-agents-rules)) | `.github/agents/` |
+| Instructions | `.github/copilot-instructions.md` (with the agents' rules, for every cloud agent session), `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions and records the session start for the [time budget](#session-time-limit-and-budget). With `SDD_AUTO_CONTINUE=on`, paused implementation [continues automatically](#automatic-continuation). Its `timeout-minutes: 59` (the maximum) limits the whole agent session, setup steps included | File |
 | Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Dependency review`, `Project checks` | `.github/workflows/` |
@@ -492,7 +492,7 @@ lists each session's `model` and `usage` (AI credits × 10⁹).
 | Entry point | Model | Effort |
 | --- | --- | --- |
 | SDD intake or Assess intake assigns the agent (gh-aw `assign-to-agent`) | `assign-to-agent.model`: `claude-opus-5.5`. It overrides the agent profile's `model:` | **medium**. gh-aw forwards `reasoning-effort: high` as `agent_assignment.reasoning_effort`, but GitHub ignores it (also as `reasoning_level`). It stays set so it applies once GitHub honors it |
-| `@copilot` comment on the pull request | The model of the task it joins (`claude-opus-5.5` from the intake or the dialog), but **without the custom agent**: every such session logs "Proceeding without custom agent." The repository instructions (`.github/copilot-instructions.md`) therefore carry the agents' essential rules | The task's effort: **high** after a dialog start at High (#81), **medium** after an intake start |
+| `@copilot` comment on the pull request | The model of the task it joins (`claude-opus-5.5` from the intake or the dialog), but **without the custom agent**: every such session logs "Proceeding without custom agent." So the agents' rules live in `.github/copilot-instructions.md`, which every cloud agent session gets in its prompt, and the profiles only point there ([one source for the rules](#one-source-for-the-agents-rules)) | The task's effort: **high** after a dialog start at High (#81), **medium** after an intake start |
 | `@copilot` comment that starts a new task (seen after someone reassigned Copilot in the UI without choosing a model or agent) | **Auto** (for example `gpt-6-luna`), without the custom agent | **medium** |
 | Assign to Copilot dialog, the model picker below the pull request comment box, the Agents tab, or GitHub Mobile | What you pick | What you pick |
 
@@ -527,6 +527,54 @@ session did in the first feature run (18–58 AIC per session, 11 sessions:
 specify and clarify, an answer, implement and converge). Working Opus
 sessions cost more than that; check the first feature's sessions in the
 agent tasks API before you plan a budget.
+
+### One source for the agents' rules
+
+`@copilot` follow-ups and automatic continuations run without the custom
+agent, so the `sdd-developer` and `idea-assessor` rules live in one place
+that every Copilot cloud agent session gets in its prompt: the
+*SDD agents' rules* section of
+[`.github/copilot-instructions.md`](../.github/copilot-instructions.md). It
+has one part per agent: *Implementing an SDD feature* and *Assessing an
+idea*.
+
+- **The profiles are thin.** `.github/agents/sdd-developer.agent.md` and
+  `idea-assessor.agent.md` keep their front matter (name, description,
+  model, tools), which the Assign dialog and the intakes use, and their body
+  only points to their part. The automatic continuation's
+  `@copilot continue` comment names it too.
+- **Why not a separate file.** A path-specific file
+  (`.github/instructions/*.instructions.md`, even with `applyTo: "**"`)
+  reaches a cloud agent session only when the model chooses to read it: the
+  session gets a list of such files and reads them before changing code.
+  Seen live on throwaway #120 (2026-12-11): one follow-up read the file and
+  followed it, and the next one, which only replied, never opened it.
+  `copilot-instructions.md` is always in the prompt.
+- **The files are explicitly requested.** A cloud agent session writes new
+  Markdown files only when they're explicitly requested. On #120, follow-ups
+  without the custom agent (on Auto) stopped before planning and asked for a
+  request naming `plan.md` and `tasks.md`, even when the rules said to create
+  them without asking. So the rules say the repository explicitly requests
+  every Spec Kit and assessment artifact by path. With that wording, the next
+  follow-up resumed from the ledger, planned, ran analyze, and stopped at a
+  human gate.
+- **Who else reads it.** Copilot code review and Copilot CLI in the agentic
+  workflows (the intakes, the spec-conformance review, review triage, and
+  the dashboard) load the same file, so the section opens with a scope
+  guard: they follow their own instructions and ignore it.
+- **One marked block.** The section sits between `<!-- sdd-agents:start -->`
+  and `<!-- sdd-agents:end -->`, so a [template upgrade](versioning.md)
+  replaces it as a unit. Keep a repository's own instructions outside the
+  markers.
+- **To change a rule,** edit only that block. `Harness checks` runs
+  `tooling/tests/test_agent_rules.py`, which fails when the markers are
+  missing or hold more than the section, when a profile's body grows past
+  1,000 characters or loses its pointer, when the key rules (approval
+  before implementing, the explicitly requested files, no gates of the
+  agent's own, `report_progress`, `gates.py budget`, reopening gates,
+  merging `main`, the finish report, assessment-only writes) go missing, or
+  when another agent profile or instructions file, or the rest of
+  `copilot-instructions.md`, gets a second copy.
 
 ### Session time limit and budget
 
