@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -54,3 +54,4 @@ on the human's behalf.
 - 2026-12-11 — analyze passed after 3 pass(es); waiting for approval
 - 2026-12-11 — approval: first answer 'request changes' withdrawn by @marvinbuss with no changes requested
 - 2026-12-11 — approved for implementation by @marvinbuss (live session)
+- 2026-12-11 — implementation complete (T001 to T008: stages section, stage band in the Mermaid and SVG diagrams, README)

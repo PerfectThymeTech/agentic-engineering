@@ -69,7 +69,7 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
 
 | Document | Contents |
 | --- | --- |
-| [Vision](docs/vision.md) | The vision for agent-driven engineering projects: the customer lifecycle and the development cycle as two connected loops, from architecture design to production-grade systems |
+| [Vision](docs/vision.md) | The vision for agent-driven engineering projects: the customer lifecycle and the development cycle as two connected loops that carry a project through four stages: scoping, architecture design, MVP, and a production-grade system |
 | [Process](docs/process.md) | The end-to-end development cycle: roles, stages, answer formats, labels, ledger, troubleshooting |
 | [Idea assessment](docs/assessment.md) | The optional step before a feature: assessing an idea to a human-accepted `go` or `kill` through issues and pull requests |
 | [Devices](docs/devices.md) | Tracking and continuing work from the web, GitHub Mobile, the Copilot app, IDEs, and the CLI |
