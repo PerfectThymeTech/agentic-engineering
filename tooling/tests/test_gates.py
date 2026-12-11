@@ -620,6 +620,23 @@ class ActionPinsTest(unittest.TestCase):
         self.assertEqual(self.refs("- {name: 'a # b', uses: actions/checkout@main}\n"),
                          ["- {name: 'a # b', uses: actions/checkout@main}"])
 
+    def test_anchors_and_tags_do_not_hide_flow_keys(self):
+        # #112: an anchor or tag before a flow mapping put the scanner into plain-scalar mode.
+        for step in ('- &checkout {"uses": "actions/checkout@main"}', "- !!map {'uses': actions/checkout@main}",
+                     '- &a !!map {"uses":"actions/checkout@main"}', 'steps: &s [{"uses": "actions/checkout@main"}]',
+                     '- !<tag:yaml.org,2002:map> {"uses":"actions/checkout@main"}'):
+            with self.subTest(step=step):
+                self.assertEqual(self.refs(step + "\n"), [step])
+        # A property doesn't make quoted text in a value a key, and an anchored block key is still checked.
+        self.assertEqual(self.refs('- name: &n "Check uses: pinning"\n'), [])
+        self.assertEqual(self.refs("- &step uses: actions/checkout@main\n"), ["- &step uses: actions/checkout@main"])
+
+    def test_verbatim_tags_preserve_quoted_scalar_boundaries(self):
+        for line in ('name: !<tag:yaml.org,2002:str> "Check uses: pinning"',
+                     'names: [!<tag:yaml.org,2002:str> "Check uses: pinning", "Build"]'):
+            with self.subTest(line=line):
+                self.assertEqual(self.refs(line), [])
+
 
 class AuthorGateTest(unittest.TestCase):
     def event(self, association, login="someone", number=7):
@@ -827,13 +844,57 @@ class TriageSweepTest(unittest.TestCase):
             "copilot-pull-request-reviewer", False, self.reply("2026-12-05T21:47:00Z", "triage: reject No."),
             self.triaged("2026-12-05T21:50:00Z"))])[0], "dispatch")
         handled = self.escalated(decision, self.triaged("2026-12-05T22:10:00Z", "Applied."))
-        not_counted = [self.escalated(decision, resolved=True), self.escalated(dict(decision, body="Looks fine; triage: apply")),
+        not_counted = [self.escalated(dict(decision, body="Looks fine; triage: apply")),
                        self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply", "a-reader")),
-                       self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply", "some-app", "Bot"))]
+                       self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply", "some-app", "Bot")),
+                       # Resolving already carried out a reject (#109).
+                       self.escalated(dict(decision, body="triage: reject Not reachable."), resolved=True)]
         lock = dict(self.LOCK, created_at="2026-12-05T22:05:00Z")
         self.assertEqual(self.plan(timeline=self.timeline(self.LOCK, lock), threads=[handled])[0], "skip")
         for thread in not_counted:
             self.assertEqual(self.plan(timeline=timeline, threads=[thread])[0], "skip")
+
+    def test_a_decision_in_a_resolved_thread_waits_until_triage_carries_it_out(self):
+        # #109: the escalated thread was resolved (by Copilot or a person), then a maintainer decided it.
+        decides = lambda login: login == "maintainer"
+        timeline = self.timeline(self.LOCK)
+        locks = [self.LOCK["created_at"]]
+        later = "2026-12-05T22:00:00Z"
+
+        def resolved(*replies):
+            return self.resolved_escalation(*replies)
+
+        for body, escalated in (("triage: apply", []), ("triage: use a constant instead", []),
+                                ("triage: explain why", ["T1"])):
+            with self.subTest(body=body):
+                thread = resolved(self.reply(later, body))
+                self.assertEqual(triage_sweep.review_thread_counts([thread], decides, locks), (1, escalated))
+                action, _, actor = self.plan(timeline=timeline, threads=[thread])
+                self.assertEqual((action, actor), ("dispatch", "maintainer"))
+        # Triage's reply in a later round records that the decision was carried out.
+        applied = resolved(self.reply(later, "triage: apply"), self.triaged("2026-12-05T22:10:00Z", "Applied in fix(ci): x."))
+        locks.append("2026-12-05T22:05:00Z")
+        self.assertEqual(triage_sweep.review_thread_counts([applied], decides, locks), (0, []))
+        self.assertEqual(self.plan(timeline=self.timeline(self.LOCK, dict(self.LOCK, created_at=locks[1])),
+                                   threads=[applied])[0], "skip")
+        rejected = resolved(self.reply(later, "triage: reject Not reachable."))
+        self.assertEqual(triage_sweep.review_thread_counts([rejected], decides, locks[:1]), (0, []))
+
+    def test_later_reply_wins_when_resolved_thread_decisions_share_a_timestamp(self):
+        decides = lambda login: login == "maintainer"
+        timeline = self.timeline(self.LOCK)
+        locks = [self.LOCK["created_at"]]
+        at = "2026-12-05T22:00:00Z"
+        reject = self.reply(at, "triage: reject Not reachable.")
+        apply = self.reply(at, "triage: apply")
+
+        for first, last, expected_count, expected_action in (
+            (reject, apply, 1, "dispatch"), (apply, reject, 0, "skip"),
+        ):
+            with self.subTest(last=last["body"]):
+                thread = self.resolved_escalation(first, last)
+                self.assertEqual(triage_sweep.review_thread_counts([thread], decides, locks), (expected_count, []))
+                self.assertEqual(self.plan(timeline=timeline, threads=[thread])[0], expected_action)
 
     def test_an_answered_explain_question_isnt_pending_again(self):
         timeline = self.timeline(self.LOCK)
@@ -1145,7 +1206,7 @@ class TriageSweepTest(unittest.TestCase):
         self.assertIn("PR #14: skip:", out)
         # Once SDD gates set sdd:needs-input, nothing more; nor for a decided thread.
         self.assertEqual(self.run_reopen([], [self.resolved_escalation()], labels=["sdd:needs-input"])[0], [])
-        decided = self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply"))
+        decided = self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: reject Not reachable."))
         self.assertEqual(self.run_reopen([], [decided])[0], [])
         # A blocked person's decision doesn't count.
         calls, _ = self.run_reopen([], [decided], {"BLOCKED_USERS": "maintainer"})
@@ -1230,7 +1291,7 @@ class TriageSweepTest(unittest.TestCase):
     def test_gates_count_flags_escalations_resolved_without_a_decision(self):
         decides = lambda login: login == "maintainer"
         undecided = self.resolved_escalation()
-        decided = dict(self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: apply")), id="T2")
+        decided = dict(self.resolved_escalation(self.reply("2026-12-05T22:00:00Z", "triage: reject No.")), id="T2")
         open_escalation = dict(self.thread("copilot-pull-request-reviewer", False, self.escalation()), id="T3")
         self.assertEqual(triage_sweep.review_thread_counts([undecided, decided, open_escalation], decides),
                          (2, ["T1", "T3"]))
@@ -1636,7 +1697,31 @@ class TriageWorkflowTest(unittest.TestCase):
                                      "D": (True, "explain"), "E": (False, None)})
         self.assertFalse(self.snapshot(threads, rounds=2)["round_limit_reached"])
 
-    def finish(self, current_head, failed_run=True):
+    def test_snapshot_counts_decisions_before_triage_replies_and_in_resolved_threads(self):
+        copilot = self.comment(1, self.COPILOT, "2026-12-08T00:50:00Z", "Bug.")
+        # #112: a decision posted before triage's first reply in the thread, at round 0 and at the round limit.
+        early = self.thread("A", copilot, self.comment(3, self.OWNER, "2026-12-08T00:55:00Z", "triage: reject Not reachable."))
+        for rounds in (0, 3):
+            with self.subTest(rounds=rounds):
+                data = self.snapshot([early, self.thread("B", copilot)], rounds=rounds)
+                flags = {t["thread_id"]: (t["needs_action"], t["decision"]) for t in data["unresolved_threads"]}
+                self.assertEqual(flags, {"A": (True, "reject"), "B": (True, None)})
+                self.assertEqual([c["pending_decision"] for c in data["unresolved_threads"][0]["comments"]], [False, True])
+        # #109: a resolved thread is listed only while a decision other than a reject waits for triage.
+        apply = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply")
+        applied = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "Applied in fix: x." + self.FOOTER)
+
+        def resolved(tid, *replies):
+            return dict(self.escalated(tid, *replies), isResolved=True)
+
+        data = self.snapshot([resolved("A", apply), resolved("B", dict(apply, body="triage: reject No.")), resolved("C"),
+                              resolved("D", apply, applied)], locks=("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z"))
+        self.assertEqual(data["unresolved_threads"], [])
+        self.assertEqual([(t["thread_id"], t["needs_action"], t["decision"]) for t in data["resolved_threads"]],
+                         [("A", True, "apply")])
+        self.assertFalse(data["explain_only"])
+
+    def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0"):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
@@ -1655,6 +1740,8 @@ case "$*" in
     [ "$CURRENT_HEAD" = fail ] && exit 1
     [ "$CURRENT_HEAD" = none ] && { echo; exit 0; }
     echo "$CURRENT_HEAD" ;;
+  "api repos/octo/repo/actions/runs?head_sha=$OLD_HEAD&event=pull_request&status=action_required "*) ;;
+  "api repos/octo/repo/actions/runs?head_sha=$OLD_HEAD&event=pull_request&per_page=100 "*) echo "$PR_RUNS" ;;
   "api repos/octo/repo/actions/runs?head_sha=$OLD_HEAD&per_page=100")
     if [ "$FAILED_RUN" = 1 ]; then
       echo '{"workflow_runs":[{"id":111,"name":"SDD gates","event":"pull_request","status":"completed","conclusion":"failure","created_at":"2026-12-08T01:00:00Z"}]}'
@@ -1674,7 +1761,8 @@ esac
             env = dict(os.environ, PATH=os.pathsep.join([str(bin_dir), os.path.dirname(jq), os.environ.get("PATH", "")]),
                        GH_LOG=str(log), OLD_HEAD=old, CURRENT_HEAD=current_head or old, PR="14",
                        FAILED_RUN="1" if failed_run else "0",
-                       GITHUB_REPOSITORY="octo/repo", PUSHED_SHA="", SAFE_OUTPUTS_RESULT="success", RUN_URL="u",
+                       GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT="success",
+                       RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
                        DEFAULT_BRANCH="main", EVENT_ACTOR="owner", AW_CONTEXT="")
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
                            capture_output=True, text=True, encoding="utf-8")
@@ -1697,6 +1785,19 @@ esac
             self.assertFalse(any(c.startswith("workflow run") for c in calls), (head, calls))
         # Triage's push starts CI like a person's push; a dispatched CI run wouldn't count in the merge box.
         self.assertFalse(any("ci.yml" in c for c in self.finish(current_head=None, failed_run=False)))
+        self.assertFalse(any("ci.yml" in c for c in self.finish(current_head=None, failed_run=False, pushed=True)))
+
+    def test_finish_dispatches_ci_when_a_github_token_push_started_no_runs(self):
+        # #112: without GH_AW_AGENT_TOKEN, a GITHUB_TOKEN push in a private repository starts no runs at all.
+        ci = "workflow run ci.yml --repo octo/repo --ref feature"
+        calls = self.finish(current_head=None, failed_run=False, pushed=True, agent_token="false")
+        self.assertIn(ci, calls)
+        self.assertIn("workflow run sdd-gates.yml --repo octo/repo --ref feature -f pr=14", calls)
+        # Its runs started (held runs in a public repository), the head moved, or nothing was pushed: no dispatch.
+        for kwargs in ({"pr_runs": "2"}, {"current_head": "b" * 40}, {"pushed": False}):
+            with self.subTest(**kwargs):
+                args = {"current_head": None, "failed_run": False, "pushed": True, "agent_token": "false", **kwargs}
+                self.assertNotIn(ci, self.finish(**args))
 
     def test_triage_pushes_as_the_maintainer_and_asks_about_held_runs(self):
         frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
@@ -1704,13 +1805,17 @@ esac
         self.assertIn("    github-token: ${{ secrets.GH_AW_AGENT_TOKEN || secrets.GITHUB_TOKEN }}\n", push)
         # Replies, resolutions, labels, and comments stay github-actions[bot]'s (how triage output is recognized).
         self.assertIn("safe-outputs:\n", frontmatter)
-        self.assertEqual(frontmatter.count("secrets.GH_AW_AGENT_TOKEN"), 1)
+        # The token itself goes only to the push; the finish job learns only whether it's set.
+        self.assertEqual(frontmatter.count("secrets.GH_AW_AGENT_TOKEN"), 2)
+        self.assertEqual(frontmatter.count("${{ secrets.GH_AW_AGENT_TOKEN != '' }}"), 1)
         self.assertIn("  github-token: ${{ secrets.GITHUB_TOKEN }}\n  push-to-pull-request-branch:", frontmatter)
         nets = frontmatter.split("      # Safety nets that need a person", 1)[1]
         held, diverted = nets.split("      - name: Ask a person to approve held checks\n", 1)[1].split(
             "      - name: Tell people about fixes diverted to a review pull request\n", 1)
         self.assertIn("if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA != ''", held)
-        self.assertIn('run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}"', held)
+        self.assertIn('run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}" '
+                      '--agent-token "${AGENT_TOKEN_SET}"', held)
+        self.assertIn("      AGENT_TOKEN_SET: ${{ secrets.GH_AW_AGENT_TOKEN != '' }}\n", frontmatter)
         # A round that pushed nothing may have had its patch diverted to a review pull request.
         self.assertIn("if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA == ''", diverted)
         self.assertIn('run: python3 tooling/ci/notify.py diverted --number "${PR}"', diverted)
@@ -1808,6 +1913,33 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         thread["comments"]["nodes"] = [*thread["comments"]["nodes"][:2], apply, dict(explain, databaseId=9), answer]
         out = self.precheck("pull_request_review", review, threads=[thread], locks=["2026-12-08T01:05:00Z"])
         self.assertEqual(out["needs_triage"], "false")
+
+    def test_precheck_counts_decisions_before_triage_replies_and_in_resolved_threads(self):
+        review = {"pull_request": {"number": 14}, "review": {"id": 7, "state": "commented", "user": {"type": "User"}}}
+        approved = {"pull_request": {"number": 14}, "review": {"id": 8, "state": "approved", "user": {"type": "User"}}}
+        copilot = {"body": "Bug.", "createdAt": "2026-12-08T00:50:00Z", "author": {"__typename": "Bot", "login": "copilot"}}
+        escalation = {"body": "🙋 **Escalated:** pick one." + self.FOOTER, "createdAt": "2026-12-08T01:05:00Z",
+                      "author": {"__typename": "Bot", "login": "github-actions"}}
+        applied = dict(escalation, body="Applied in fix: x." + self.FOOTER, createdAt="2026-12-08T01:20:00Z")
+
+        def thread(resolved, *replies):
+            return {"id": "A", "isResolved": resolved, "comments": {"pageInfo": {"hasNextPage": False},
+                                                                    "nodes": [copilot, *replies]}}
+
+        def reply(body, at="2026-12-08T01:10:00Z"):
+            return {"body": body, "createdAt": at, "author": {"__typename": "User", "login": "owner"}}
+
+        def needs(payload, *threads, locks=("2026-12-08T01:00:00Z",)):
+            return self.precheck("pull_request_review", payload, threads=list(threads), locks=list(locks))["needs_triage"]
+
+        # #112: an approval starts triage only for a decision, also one posted before triage's first reply.
+        self.assertEqual(needs(approved, thread(False, reply("triage: reject No.", "2026-12-08T00:55:00Z"))), "true")
+        # #109: a resolved thread waits for triage while a decision other than a reject has no triage reply after it.
+        self.assertEqual(needs(approved, thread(True, escalation, reply("triage: apply"))), "true")
+        self.assertEqual(needs(review, thread(True, escalation, reply("triage: reject No."))), "false")
+        self.assertEqual(needs(review, thread(True, escalation, reply("triage: apply"), applied),
+                               locks=("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")), "false")
+        self.assertEqual(needs(review, thread(True), thread(True, escalation)), "false")
 
 class NotifyTest(unittest.TestCase):
     BOT = {"login": "github-actions[bot]"}

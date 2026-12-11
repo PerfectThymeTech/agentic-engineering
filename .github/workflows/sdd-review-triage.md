@@ -36,8 +36,9 @@ on:
       with:
         script: |
           // Deterministic pre-check: run the agent only when an unresolved
-          // thread has no triage reply yet, or a person answered `triage: ...`
-          // after the last triage reply. Saves an agent run otherwise.
+          // thread has no triage reply yet, or a person's `triage: ...` reply
+          // waits for triage (in a resolved thread too, unless it's a
+          // reject). Saves an agent run otherwise.
           const pr = Number(context.payload.pull_request?.number || context.payload.inputs?.item_number || 0);
           const done = (needs, reason) => { core.info(reason); core.setOutput("needs_triage", String(needs)); };
           // Triage replies are github-actions[bot] comments (the workflows'
@@ -59,7 +60,8 @@ on:
           // (`discussion_r<id>`), so an answered question never counts again,
           // also when it arrived after the answering round took the lock.
           const KIND = /^\s*triage:\s*(\w*)/im;
-          const isExplain = c => (KIND.exec(c.body || "")?.[1] || "").toLowerCase() === "explain";
+          const kindOf = c => (KIND.exec(c.body || "")?.[1] || "").toLowerCase();
+          const isExplain = c => kindOf(c) === "explain";
           const answered = (cs, c) => cs.some(r => r.createdAt > c.createdAt && isTriageReply(r) && new RegExp(`discussion_r${c.databaseId}\\b`).test(r.body || ""));
           // gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
           const blocked = new Set((process.env.BLOCKED_USERS || "").split(/[\s,]+/).filter(Boolean).map(u => u.toLowerCase().replace(/\[bot\]$/, "")));
@@ -110,7 +112,6 @@ on:
             locks ??= p.timelineItems.nodes.filter(e => e.label?.name === "sdd:review-triage").map(e => e.createdAt);
             const roundStart = t => locks.filter(l => l <= t).reduce((a, b) => (b > a ? b : a), "") || t;
             for (const t of p.reviewThreads.nodes) {
-              if (t.isResolved) continue;
               const cs = [...t.comments.nodes];
               let page = t.comments.pageInfo;
               while (page.hasNextPage) {
@@ -121,20 +122,22 @@ on:
               let last = -1;
               // Only replies count: a reviewer's own comment may quote the footer.
               cs.forEach((c, i) => { if (i > 0 && isTriageReply(c)) last = i; });
-              // The newest person's `triage:` reply since the round wins; an
-              // answered question leaves nothing pending, not an older decision.
+              // The newest person's `triage:` reply since the round wins, also
+              // before triage's first reply; an answered question leaves
+              // nothing pending, not an older decision. A resolved thread
+              // needs triage only for a decision other than a reject (#109),
+              // the same rule as tooling/ci/triage_sweep.py awaited_decision.
               let newest = null;
-              if (last !== -1) {
-                const since = roundStart(cs[last].createdAt);
-                for (const c of cs) {
-                  if (c.createdAt > since && await isDecision(c)) newest = c;
-                }
+              const since = last !== -1 ? roundStart(cs[last].createdAt) : "";
+              for (const c of cs) {
+                if (c.createdAt > since && await isDecision(c)) newest = c;
               }
-              if ((last === -1 && !decisionsOnly) || (newest && !(isExplain(newest) && answered(cs, newest)))) pending++;
+              const awaited = !!newest && !(isExplain(newest) && answered(cs, newest)) && !(t.isResolved && kindOf(newest) === "reject");
+              if ((!t.isResolved && last === -1 && !decisionsOnly) || awaited) pending++;
             }
             after = p.reviewThreads.pageInfo.hasNextPage ? p.reviewThreads.pageInfo.endCursor : null;
           } while (after);
-          done(pending > 0, `${pending} unresolved thread(s) on PR #${pr} need triage.`);
+          done(pending > 0, `${pending} thread(s) on PR #${pr} need triage.`);
     - name: Check required secrets
       if: steps.threads.outputs.needs_triage == 'true'
       env:
@@ -239,7 +242,8 @@ pre-agent-steps:
   - name: Write the review threads for the agent
     # The GitHub tools return review comments without their authors in public
     # repositories (integrity filtering), so the agent can't tell Copilot from
-    # a stranger. This step writes the unresolved threads with each comment's
+    # a stranger. This step writes the unresolved threads, and the resolved
+    # ones with a person's decision still to carry out, with each comment's
     # author, whether its text is readable (gh-aw's `approved` level: owners,
     # members, collaborators, and trusted-users), and whether its author has
     # write access (checked with the permission API; only they decide
@@ -355,12 +359,10 @@ pre-agent-steps:
       def round_start(t):
           return max((lock for lock in locks if lock <= t), default=t)
 
-      threads, after = [], None
+      threads, resolved, after = [], [], None
       while True:
           page = gql(threads_q, owner=owner, name=name, pr=pr, after=after)["repository"]["pullRequest"]["reviewThreads"]
           for t in page["nodes"]:
-              if t["isResolved"]:
-                  continue
               comments, info = list(t["comments"]["nodes"]), t["comments"]["pageInfo"]
               while info["hasNextPage"]:
                   extra = gql(more_q, id=t["id"], after=info["endCursor"])["node"]["comments"]
@@ -370,8 +372,9 @@ pre-agent-steps:
                   continue
               # Only replies count as triage output: a reviewer may quote the footer.
               last = max((i for i, c in enumerate(comments) if i > 0 and by_triage(c)), default=-1)
+              # Before triage's first reply, every decision counts (#112).
               since = round_start(comments[last]["createdAt"]) if last != -1 else ""
-              replies = [last != -1 and c["createdAt"] > since and writer(c) and bool(DECISION.search(c.get("body") or ""))
+              replies = [c["createdAt"] > since and bool(DECISION.search(c.get("body") or "")) and writer(c)
                          for c in comments]
               # The newest person's `triage:` reply wins. When it's a question
               # already answered, nothing is pending (an older decision it
@@ -379,10 +382,15 @@ pre-agent-steps:
               newest = max((i for i, r in enumerate(replies) if r), default=-1)
               if newest != -1 and is_explain(comments[newest]) and answered(comments, comments[newest]):
                   newest = -1
+              # A resolved thread needs triage only for a decision other than a
+              # reject: someone resolved it before triage carried that out (#109).
+              # The same rule as tooling/ci/triage_sweep.py awaited_decision.
+              if t["isResolved"] and (newest == -1 or kind(comments[newest]) == "reject"):
+                  continue
               pending = [newest != -1 and r and not (is_explain(c) and answered(comments, c))
                          for c, r in zip(comments, replies)]
               explain = [pending[i] and is_explain(c) for i, c in enumerate(comments)]
-              threads.append({
+              (resolved if t["isResolved"] else threads).append({
                   "thread_id": t["id"],
                   "path": t["path"],
                   "line": t["line"] or t["originalLine"],
@@ -422,13 +430,15 @@ pre-agent-steps:
               break
           after = page["pageInfo"]["endCursor"]
 
-      acting = [t for t in threads if t["needs_action"]]
+      acting = [t for t in threads if t["needs_action"]] + resolved
       # A run that only answers `triage: explain` requests isn't a round.
       explain_only = bool(acting) and all(t["explain_only"] for t in acting)
       with open(os.environ.get("THREADS_JSON", "/tmp/gh-aw/pr/threads.json"), "w", encoding="utf-8") as f:
           json.dump({"pull_request": pr, "completed_rounds": rounds, "round_limit_reached": rounds >= ROUND_LIMIT,
-                     "explain_only": explain_only, "unresolved_threads": threads}, f, indent=2)
-      print(f"{len(threads)} unresolved thread(s), {len(acting)} need action, {rounds} completed round(s)"
+                     "explain_only": explain_only, "unresolved_threads": threads, "resolved_threads": resolved},
+                    f, indent=2)
+      print(f"{len(threads)} unresolved thread(s), {len(resolved)} resolved thread(s) with a decision to carry out, "
+            f"{len(acting)} need action, {rounds} completed round(s)"
             + (", only explain requests." if explain_only else "."))
       PY
 safe-outputs:
@@ -519,7 +529,8 @@ jobs:
   finish:
     # Runs after every round, even a failed one: releases the lock, approves
     # the pull request runs that a triage push started where GitHub holds them
-    # (a GITHUB_TOKEN push, when GH_AW_AGENT_TOKEN isn't set), reruns SDD gates,
+    # (a GITHUB_TOKEN push, when GH_AW_AGENT_TOKEN isn't set), or dispatches CI
+    # when such a push started none, reruns SDD gates,
     # which label changes don't trigger, restarts the spec-conformance review
     # when triage asked for it, and asks a person to approve runs still held.
     needs: [lock, agent, safe_outputs]
@@ -541,6 +552,8 @@ jobs:
       AW_CONTEXT: ${{ inputs.aw_context }}
       # The commit this round pushed (empty when it pushed nothing).
       PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
+      # Whether triage pushed with GH_AW_AGENT_TOKEN, not the GITHUB_TOKEN fallback.
+      AGENT_TOKEN_SET: ${{ secrets.GH_AW_AGENT_TOKEN != '' }}
       SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -563,6 +576,15 @@ jobs:
           fi
           head_ref="$(jq -r .headRefName <<<"${info}")"
           head_sha="$(jq -r .headRefOid <<<"${info}")"
+          # A push during this step moves the head; its own runs then gate the
+          # merge box, and a rerun or dispatch (same cancel-in-progress group)
+          # would cancel them (#52). Both need a fresh read that confirms the
+          # head; a failed or empty read counts as moved.
+          head_unchanged() {
+            local current
+            current="$(gh pr view "${PR}" --repo "${repo}" --json headRefOid --jq .headRefOid 2>/dev/null)" || return 1
+            [ -n "${current}" ] && [ "${current}" = "${head_sha}" ]
+          }
           # Triage pushes with GH_AW_AGENT_TOKEN, so its pull request runs start
           # like a person's. Without that secret it pushes with GITHUB_TOKEN,
           # and in public repositories GitHub may hold those runs for approval
@@ -593,6 +615,26 @@ jobs:
             if [ -n "${refused}" ]; then
               echo "::warning::GitHub refused to approve the held runs${refused} with GITHUB_TOKEN; the last step asks a person."
             fi
+            # Without GH_AW_AGENT_TOKEN, a GITHUB_TOKEN push in a private
+            # repository starts no runs at all (nothing is held above), which
+            # leaves the head without CI. Dispatch CI on it then, as before
+            # 1.1.0; SDD gates is dispatched below when none of its pull
+            # request runs needs a rerun. Dispatched runs show the results but
+            # don't count in the merge box, so the last steps ask for a push (#112).
+            if [ "${AGENT_TOKEN_SET}" != "true" ]; then
+              if ! started="$(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&event=pull_request&per_page=100" \
+                --jq "[.workflow_runs[] | select(.head_repository.full_name == \"${repo}\")] | length")"; then
+                echo "::warning::Couldn't list the pull request runs for ${head_sha:0:7}; didn't dispatch CI."
+              elif [ "${started}" != "0" ]; then
+                echo "The push started ${started} pull request run(s); no CI dispatch needed."
+              elif ! head_unchanged; then
+                echo "Couldn't confirm the head is still ${head_sha:0:7}; didn't dispatch CI."
+              elif gh workflow run ci.yml --repo "${repo}" --ref "${head_ref}"; then
+                echo "Dispatched CI on ${head_ref}: the push with GITHUB_TOKEN started no pull request runs."
+              else
+                echo "::warning::Couldn't dispatch CI on ${head_ref}. Push a commit to start the checks."
+              fi
+            fi
           fi
           # SDD gates recomputes review threads, the lock, and sdd:needs-input.
           # Skip it when its pull request run was just approved: both share a
@@ -608,15 +650,6 @@ jobs:
             # cancelled one not tried yet. Each run is rerun at most once, so
             # a run that fails for a real reason (an open escalation) stays failed.
             gates='.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or .event == "pull_request_review"))'
-            # A push during the loop moves the head; its own SDD gates runs then
-            # gate the merge box, and a rerun or dispatch (same cancel-in-progress
-            # group) would cancel them (#52). Both need a fresh read that confirms
-            # the head; a failed or empty read counts as moved.
-            head_unchanged() {
-              local current
-              current="$(gh pr view "${PR}" --repo "${repo}" --json headRefOid --jq .headRefOid 2>/dev/null)" || return 1
-              [ -n "${current}" ] && [ "${current}" = "${head_sha}" ]
-            }
             reran=""
             idle=""
             tried=" "
@@ -686,7 +719,8 @@ jobs:
             fi
           fi
       # Safety nets that need a person: runs still held for this round's push
-      # (approval refused, or they appeared late) block the merge box; and a
+      # (approval refused, or they appeared late), or never started (a
+      # GITHUB_TOKEN push in a private repository), block the merge box; and a
       # round that pushed nothing may have had its patch diverted to a review
       # pull request by threat detection while its replies say "Applied in".
       - name: Check out the notifier
@@ -703,7 +737,7 @@ jobs:
         if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA != ''
         env:
           SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
-        run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}"
+        run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}" --agent-token "${AGENT_TOKEN_SET}"
       - name: Tell people about fixes diverted to a review pull request
         if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA == ''
         env:
@@ -713,7 +747,7 @@ jobs:
 
 # SDD review triage
 
-Triage the unresolved review threads of pull request
+Triage the review threads of pull request
 #${{ github.event.pull_request.number || inputs.item_number }}. Follow the
 imported review-triager instructions exactly: their references, guards,
 decision rubric, procedure, reply format, and round limit. Also read
@@ -739,8 +773,16 @@ How this workflow carries out your decisions:
   `needs_action: true`. In a thread with a triage reply, carry out the
   comments with `pending_decision: true` (the newest one wins); such a
   decision can predate the last triage reply when it arrived while that round
-  was running. The thread's `decision` names it: `apply`, `reject`,
-  `instructions`, or `explain`.
+  was running. A decision also counts before triage's first reply in the
+  thread: carry it out instead of deciding yourself. The thread's `decision`
+  names it: `apply`, `reject`, `instructions`, or `explain`.
+- `resolved_threads` lists, in the same format, resolved threads where a
+  person's `apply`, `instructions`, or `explain` reply still waits for you
+  (someone resolved the thread before triage carried the decision out). Each
+  needs action: carry the decision out and reply exactly as in an unresolved
+  thread, but never call `resolve_pull_request_review_thread` for it. Your
+  reply records that the decision was carried out; `SDD gates` fails until
+  it's there.
 - **At the round limit** (`round_limit_reached: true`), stop deciding on
   your own, but carry out every person's pending decision exactly as in any
   other round: `apply` (commit the fix and push, or reply with the commit
