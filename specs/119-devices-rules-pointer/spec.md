@@ -15,6 +15,7 @@
 ### Session 2026-12-11
 
 - Q: Where in `docs/devices.md` should the pointer to the agents' rules go? → A: One sentence at the end of the introduction, before *What each client can do*.
+- Q: Where should the devices guide link to the agents' rules now that the specified file was removed? → A: The SDD agents' rules section in `.github/copilot-instructions.md`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -24,11 +25,11 @@ As a maintainer answering an agent's questions from GitHub Mobile, I open the de
 
 **Why this priority**: It's the whole feature.
 
-**Independent Test**: Open `docs/devices.md` on GitHub and follow the pointer to `.github/instructions/sdd-agents.instructions.md`.
+**Independent Test**: Open `docs/devices.md` on GitHub and follow the pointer to the SDD agents' rules section in `.github/copilot-instructions.md`.
 
 **Acceptance Scenarios**:
 
-1. **Given** the devices guide, **When** a reader looks for the agents' rules, **Then** they find one link to `.github/instructions/sdd-agents.instructions.md`.
+1. **Given** the devices guide, **When** a reader looks for the agents' rules, **Then** they find one link to the SDD agents' rules section in `.github/copilot-instructions.md`.
 
 ### Edge Cases
 
@@ -38,7 +39,7 @@ As a maintainer answering an agent's questions from GitHub Mobile, I open the de
 
 ### Functional Requirements
 
-- **FR-001**: `docs/devices.md` MUST link `.github/instructions/sdd-agents.instructions.md` exactly once, with a relative link.
+- **FR-001**: `docs/devices.md` MUST link the SDD agents' rules section in `.github/copilot-instructions.md` exactly once, with a relative link.
 - **FR-002**: The pointer MUST be one sentence at the end of the introduction, before *What each client can do*.
 - **FR-003**: No other file changes.
 
@@ -50,4 +51,4 @@ As a maintainer answering an agent's questions from GitHub Mobile, I open the de
 
 ## Assumptions
 
-- The rules file stays at `.github/instructions/sdd-agents.instructions.md`. The relative link required by FR-001 breaks if the file moves in the branch being checked, rather than silently pointing to `main`.
+- The rules file stays at `.github/copilot-instructions.md`. The relative link required by FR-001 breaks if the file moves in the branch being checked, rather than silently pointing to `main`.

@@ -2,7 +2,7 @@
 feature: 119-devices-rules-pointer
 gate: clarify
 round: 2
-status: open
+status: answered
 ---
 
 # Open questions: clarify round 2
@@ -32,6 +32,8 @@ Why it matters: the current specified destination no longer exists, so its relat
 | A | Link to the SDD agents' rules section in `.github/copilot-instructions.md` |
 | B | Keep the specified destination and wait for it to be restored |
 | Short | Provide a different destination (<=5 words) |
+
+**Answer:** A — link to the SDD agents' rules section in `.github/copilot-instructions.md`.
 
 ## Previously answered: placement (round 1)
 
