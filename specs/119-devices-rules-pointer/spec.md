@@ -50,4 +50,4 @@ As a maintainer answering an agent's questions from GitHub Mobile, I open the de
 
 ## Assumptions
 
-- The rules file stays at `.github/instructions/sdd-agents.instructions.md`.
+- The rules file stays at `.github/instructions/sdd-agents.instructions.md`. The relative link required by FR-001 breaks if the file moves in the branch being checked, rather than silently pointing to `main`.
