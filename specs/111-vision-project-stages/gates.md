@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 1
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-11 — clarify passed after 2 round(s); fresh scan found no remaining questions
 - 2026-12-11 — plan and tasks generated (T001 to T008)
 - 2026-12-11 — analyze pass 1: 3 finding(s) (1 MEDIUM, 2 LOW) asked live; all 3 resolved (spec FR-002, FR-006, SC-001; plan)
+- 2026-12-11 — analyze pass 2: 2 finding(s) (LOW) asked live; both resolved (spec Assumptions, SC-003; tasks T007)
+- 2026-12-11 — analyze passed after 3 pass(es); waiting for approval

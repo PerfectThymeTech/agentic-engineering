@@ -16,5 +16,5 @@
 ## Phase 3: Consistency and verification
 
 - [ ] T006 Update the README documentation row to name the four stages (FR-007)
-- [ ] T007 Render both diagrams to PNG locally (not committed) and on GitHub. Confirm the stages read left to right above both loops, with at most 15 nodes each. Parse the SVG as XML. Walk through the 20 stage items (SC-001, SC-002, SC-003)
+- [ ] T007 Render both diagrams to PNG locally (not committed) and on GitHub. Confirm the stages read left to right above both loops, with at most 15 nodes each. Parse the SVG as XML. Render the page at phone width (about 400 px) and confirm the stage names are readable, with band text at least 14 px. Walk through the 20 stage items (SC-001, SC-002, SC-003)
 - [ ] T008 Search `README.md` and `docs/` for the stage names to find contradictions. Verify that the diff touches only documentation and this feature's directory, and that `python3 -m unittest discover -s tooling/tests` passes (SC-004, SC-005, FR-010)

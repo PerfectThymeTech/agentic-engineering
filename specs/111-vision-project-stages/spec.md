@@ -83,13 +83,13 @@ As a customer, partner, or new team member, I use one page and its diagrams to u
 
 - **SC-001**: A walk-through of `docs/vision.md` finds all four stages in order, each with goal, loop focus (both loops), outputs, and exit criteria (20 of 20 items). For Production-grade system, the exit item counts when it states that the stage continues and how it can return to an earlier stage.
 - **SC-002**: Each changed diagram shows the four stages left to right and both loops, and has at most 15 nodes. Nodes are the labeled loop stage boxes and the four stage labels; the return arrow, legend, captions, loop titles, and decorative issue cards don't count.
-- **SC-003**: Every Mermaid block renders on GitHub without errors, and every SVG parses as XML and renders on GitHub web.
+- **SC-003**: Every Mermaid block renders on GitHub without errors, and every SVG parses as XML and renders on GitHub web. The stage band text in the SVG is at least 14 px at the SVG's native size, and the stage names are readable when the page is rendered at phone width (about 400 px).
 - **SC-004**: A search of `README.md` and `docs/` for the stage names finds no statement that contradicts the new section.
 - **SC-005**: The diff touches only documentation files and this feature's directory.
 
 ## Assumptions
 
-- The two-loop diagrams accepted in #61 stay, unless a clarify answer says to change them.
+- The two-loop layout accepted in #61 stays; the diagrams are extended with a stage band, not redrawn.
 - Stage names follow the issue: Scoping, Architecture design, MVP, Production-grade system.
 - Icons reuse the existing files under `docs/diagrams/assets/icons/`; new icons are original simple shapes.
 ## Clarifications
@@ -104,3 +104,5 @@ As a customer, partner, or new team member, I use one page and its diagrams to u
 - Q: Where should the content of each stage (goal, loop focus, outputs, exit criteria) be defined? → A: In spec.md as part of FR-002, as drafted in plan.md (analyze pass 1, U1)
 - Q: How should SC-001 count the exit item for Production-grade system, which has no next stage? → A: It counts when it states that the stage continues and how it can return to an earlier stage (SC-001; analyze pass 1, A1)
 - Q: Where should the dashed return arrow point? → A: One arrow spanning the whole band, from Production-grade system back to Scoping, labeled "back to an earlier stage (joint decision)"; the text says the return can go to any earlier stage (FR-006; analyze pass 1, I1)
+- Q: How should the assumption about the #61 diagrams read? → A: The two-loop layout stays; the diagrams are extended with a stage band, not redrawn (Assumptions; analyze pass 2, I2)
+- Q: How should readability on GitHub Mobile be checked? → A: Stage band text at least 14 px at native SVG size, plus a phone-width (about 400 px) render check (SC-003, T007; analyze pass 2, C1)
