@@ -91,7 +91,7 @@ jobs:
           go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_REF}" -color "${files[@]}"
 
       - name: Install the gh-aw CLI
-        uses: github/gh-aw/actions/setup-cli@6f07959bbeab37750e2a2f64e660a4277f95448f # v1.4.4
+        uses: github/gh-aw/actions/setup-cli@8320375318b28229673a6b518c5208d774f7f30c # v1.4.8
         with:
           version: ${{ env.GH_AW_VERSION }}
 
