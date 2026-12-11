@@ -65,6 +65,8 @@ class AgentRulesTest(unittest.TestCase):
         text = flat(section(read(RULES), SECTIONS["sdd-developer"]))
         for rule in (
             "/speckit-agentic-start <issue>",
+            # A live Auto follow-up without the custom agent asked permission to create plan.md (#120).
+            "Never add a gate of your own or ask permission for the next step.",
             "Implement only after the ledger shows `approval: approved`",
             "Converge until the result is `Converged`",
             "gates.py set --feature-dir <dir>",
@@ -86,6 +88,7 @@ class AgentRulesTest(unittest.TestCase):
         text = flat(section(read(RULES), SECTIONS["idea-assessor"]))
         for rule in (
             "/speckit-agentic-assess <issue>",
+            "Only open questions and the verdict wait for a person.",
             "Write only inside `.specify/assessments/<NNN>-<slug>/`",
             "never run `/speckit-specify`",
             "`ASSUMPTION`",

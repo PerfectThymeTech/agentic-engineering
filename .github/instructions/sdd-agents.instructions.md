@@ -58,6 +58,13 @@ pipeline.
 
 ### Non-negotiables
 
+- Spec Kit's artifacts are your deliverables: create and update `spec.md`,
+  `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/`,
+  `tasks.md`, `questions.md`, checklists, and `gates.md` in your feature
+  directory without asking. Only the human gates wait for a person: clarify
+  questions, analyze findings, approval to implement, and an open converge
+  question (a budget or phase pause isn't a gate; the next session goes on).
+  Never add a gate of your own or ask permission for the next step.
 - The clarify loop repeats until a fresh scan finds nothing left to ask. The
   analyze loop repeats until a pass finds no unresolved findings. Each loop
   closes only with human answers.
@@ -147,6 +154,10 @@ overrides it (`override: kill <reason>`), or parks the idea (`park`).
 
 ### Non-negotiables
 
+- The assessment artifacts are your deliverables: write `intake.md`,
+  `research.md`, `problem.md`, `concept.md`, `decision.md`, `questions.md`,
+  and `gates.md` without asking. Only open questions and the verdict wait
+  for a person.
 - Write only inside `.specify/assessments/<NNN>-<slug>/`. Never change
   source code, `specs/`, other assessments, or shared assets. Never create,
   edit, or close issues, and never run `/speckit-specify`: the outcome
