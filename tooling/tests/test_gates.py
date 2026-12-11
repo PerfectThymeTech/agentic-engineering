@@ -1642,7 +1642,8 @@ class TriageWorkflowTest(unittest.TestCase):
                            *replies)
 
     def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0):
-        """Runs the thread snapshot step against fake `gh` responses and returns threads.json."""
+        """Runs the thread snapshot step against fake `gh` responses and returns threads.json. The step's
+        outputs (GITHUB_OUTPUT) are in self.outputs."""
         def gh(args, **kwargs):
             query = next((a[6:] for a in args if a.startswith("query=")), "")
             if args[:3] == ["gh", "api", "repos/octo/repo/collaborators/owner/permission"]:
@@ -1661,13 +1662,16 @@ class TriageWorkflowTest(unittest.TestCase):
                     "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [summary] * rounds}}}}}
             return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data), stderr="")
 
-        script = self.block("python3 -I - <<'PY'\n", "\n      PY\n", 6)
+        script = self.block("python3 -I - <<'PY'\n", "\n          PY\n", 10)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp, "threads.json")
-            env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "THREADS_JSON": str(out),
+            outputs = Path(tmp, "outputs")
+            env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "THREADS_JSON": str(out), "GITHUB_OUTPUT": str(outputs),
+                   "GITHUB_STEP_SUMMARY": str(Path(tmp, "summary")),
                    "TRUSTED_USERS": "Copilot copilot-pull-request-reviewer github-actions", "BLOCKED_USERS": ""}
             with patch.dict(os.environ, env), patch("subprocess.run", side_effect=gh), redirect_stdout(StringIO()):
                 exec(compile(script, "snapshot", "exec"), {"__name__": "__main__"})
+            self.outputs = dict(line.split("=", 1) for line in outputs.read_text(encoding="utf-8").splitlines())
             return json.loads(out.read_text(encoding="utf-8"))
 
     def test_snapshot_marks_explain_requests_and_explain_only_runs(self):
@@ -1721,13 +1725,143 @@ class TriageWorkflowTest(unittest.TestCase):
                          [("A", True, "apply")])
         self.assertFalse(data["explain_only"])
 
+    def copilot(self, tid, path="docs/guide.md", body="`recieve` is misspelled; use `receive`.", *replies):
+        """An untriaged Copilot code review thread."""
+        return dict(self.thread(tid, self.comment(1, self.COPILOT, "2026-12-08T00:50:00Z", body), *replies), path=path)
+
+    def test_snapshot_routes_a_few_short_copilot_threads_to_the_cheap_tier(self):
+        # A suggestion block may be long; only the prose around it counts toward the comment length.
+        suggestion = "Off by one.\n\n```suggestion\n" + "    total = 1\n" * 200 + "```"
+        threads = [self.copilot("A"), self.copilot("B", "src/app.py", "This counts tokens twice."),
+                   self.copilot("C", "tests/test_app.py", suggestion)]
+        for rounds in (0, 1):
+            with self.subTest(rounds=rounds):
+                self.snapshot(threads, rounds=rounds)
+                self.assertEqual((self.outputs["run_agent"], self.outputs["tier"]), ("true", "cheap"))
+                self.assertEqual(self.outputs["route"],
+                                 f"Model tier: **cheap** (`{self.outputs['model']}`): 3 short Copilot code review threads "
+                                 f"without replies, nothing security-relevant, round {rounds + 1} of 3.")
+
+    def test_snapshot_keeps_the_strong_tier_for_decisions_late_rounds_security_and_larger_rounds(self):
+        decided = self.escalated("D", self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply"))
+        asked = self.escalated("Q", self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: explain why?"))
+        cases = [
+            ("a person's `triage:` reply waits (1 thread)", [self.copilot("A"), decided], 0),
+            ("a person's `triage:` reply waits (1 thread)", [asked], 0),
+            ("last round before the limit (round 3 of 3)", [self.copilot("A")], 2),
+            ("round limit reached (3 rounds)", [self.copilot("A")], 3),
+            ("not a Copilot code review thread (1 thread)",
+             [self.thread("P", self.comment(1, self.OWNER, "2026-12-08T00:50:00Z", "Rename this."))], 0),
+            ("not a Copilot code review thread (1 thread)",
+             [self.thread("S", self.comment(1, self.STRANGER, "2026-12-08T00:50:00Z", "Rename this."))], 0),
+            ("has replies (1 thread)",
+             [self.copilot("A", "docs/guide.md", "Typo.", self.comment(2, self.OWNER, "2026-12-08T00:55:00Z", "Agreed."))], 0),
+            ("long comment (1 thread)", [self.copilot("A", "docs/guide.md", "x" * 1001)], 0),
+            ("4 threads (the cheap tier takes at most 3)", [self.copilot(t) for t in "ABCD"], 0),
+        ]
+        cases += [("security-relevant path or topic (1 thread)", [self.copilot("A", path, body)], 0) for path, body in (
+            (".github/workflows/ci.yml", "Typo."), ("tooling/ci/triage_sweep.py", "Typo."), ("src/auth/session.py", "Typo."),
+            ("package-lock.json", "Typo."), ("docs/guide.md", "Fix the same claim in `tooling/repo/setup-repo.sh:128`."),
+            ("src/app.py", "This logs the API secret."), ("src/db.py", "This allows SQL injection."),
+            ("src/app.py", "Use the same check as `src/auth/session.py`."), ("src/app.py", "Reuse src/crypto/keys.py here."))]
+        for why, threads, rounds in cases:
+            with self.subTest(why=why, paths=[t["path"] for t in threads]):
+                self.snapshot(threads, rounds=rounds)
+                self.assertEqual((self.outputs["run_agent"], self.outputs["tier"]), ("true", "strong"))
+                self.assertIn(why, self.outputs["route"])
+                self.assertTrue(self.outputs["route"].startswith(f"Model tier: **strong** (`{self.outputs['model']}`): "))
+
+    def test_snapshot_starts_the_agent_exactly_when_awaited_decision_or_an_untriaged_thread_says_so(self):
+        # The round-start check that skips the agent, against tooling/ci/triage_sweep.py's shared rule.
+        copilot = self.comment(1, self.COPILOT, "2026-12-08T00:50:00Z", "Bug.")
+        apply = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply")
+        explain = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: explain the risk")
+        answer = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained** ([question](u#discussion_r3)): ..." + self.FOOTER)
+        fixtures = {
+            "untriaged": self.thread("A", copilot),
+            "resolved untriaged": dict(self.thread("A", copilot), isResolved=True),
+            "escalated, waiting": self.escalated("A"),
+            "escalated, decided": self.escalated("A", apply),
+            "decided before triage's first reply": self.thread("A", copilot, dict(apply, createdAt="2026-12-08T00:55:00Z")),
+            "question answered": self.escalated("A", explain, answer),
+            "resolved, apply": dict(self.escalated("A", apply), isResolved=True),
+            "resolved, reject": dict(self.escalated("A", dict(apply, body="triage: reject No.")), isResolved=True),
+            "a stranger's decision": self.escalated("A", self.comment(3, self.STRANGER, "2026-12-08T01:10:00Z", "triage: apply")),
+        }
+        locks = ["2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z"]
+        for name, thread in fixtures.items():
+            with self.subTest(name):
+                comments = thread["comments"]["nodes"]
+                expected = (triage_sweep.awaited_decision(dict(thread, comments=comments), lambda login: login == "owner", locks)
+                            is not None or (not thread["isResolved"] and not any(map(triage_sweep.is_triage_reply, comments[1:]))))
+                self.snapshot([thread], locks=locks)
+                self.assertEqual(self.outputs["run_agent"], str(expected).lower())
+
+    def name_tier(self, comments, result="success", route="Model tier: **cheap** (`m`): why."):
+        """Runs the finish job's tier step with a fake `gh`; returns the PATCH payloads it sent."""
+        step = self.WORKFLOW.split("      - name: Name the model tier in the round summary\n", 1)[1]
+        script = "\n".join(line[10:] for line in step.split("python3 -I - <<'PY'\n", 1)[1].split("\n          PY\n", 1)[0].splitlines())
+        patches = []
+
+        def gh(args, input=None, **kwargs):
+            if "PATCH" in args:
+                patches.append((args[args.index("PATCH") + 1], json.loads(input)["body"]))
+                return subprocess.CompletedProcess(args, 0, stdout="{}", stderr="")
+            return subprocess.CompletedProcess(args, 0, stdout=json.dumps([comments]), stderr="")
+
+        env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "GITHUB_RUN_ID": "77", "ROUTE": route, "SAFE_OUTPUTS_RESULT": result}
+        with patch.dict(os.environ, env), patch("subprocess.run", side_effect=gh), redirect_stdout(StringIO()):
+            try:
+                exec(compile(script, "name_tier", "exec"), {"__name__": "__main__"})
+            except SystemExit:
+                pass
+        return patches
+
+    def test_finish_names_the_tier_in_this_runs_round_summary(self):
+        footer = "\n\n> Generated by [SDD review triage](u) · ~9 AIC\n\n" + self.FOOTER.strip().replace("run: x", "run: https://g/o/r/actions/runs/77")
+        summary = {"id": 5, "user": {"login": "github-actions[bot]"}, "body": "### Review triage: round 1\n\n| a |" + footer}
+        older = dict(summary, id=4, body=summary["body"].replace("/runs/77", "/runs/70"))
+        patches = self.name_tier([older, summary])
+        self.assertEqual([p[0] for p in patches], ["repos/octo/repo/issues/comments/5"])
+        self.assertEqual(patches[0][1], "### Review triage: round 1\n\n| a |\n\nModel tier: **cheap** (`m`): why.\n" + footer[1:])
+        # Already named, another account's comment, a failed or unrouted round, or no summary (explain only): no edit.
+        named = dict(summary, body=patches[0][1])
+        self.assertEqual(self.name_tier([named]), [])
+        self.assertEqual(self.name_tier([dict(summary, user={"login": "mallory"})]), [])
+        self.assertEqual(self.name_tier([summary], result="failure"), [])
+        self.assertEqual(self.name_tier([summary], route=""), [])
+        self.assertEqual(self.name_tier([older]), [])
+
+    def test_the_round_runs_on_the_routed_model_and_threat_detection_stays_strong(self):
+        frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
+        tiers = dict(re.findall(r'"(strong|cheap)": "([^"]+)"', frontmatter.split("TIERS = ", 1)[1].split("\n", 1)[0]))
+        # The fallback (no routing output) is the strong tier, and the cheap tier is a different, OpenAI-family model.
+        self.assertIn(f"  model: ${{{{ needs.lock.outputs.model || '{tiers['strong']}' }}}}\n", frontmatter)
+        self.assertNotEqual(tiers["cheap"], tiers["strong"])
+        self.assertTrue(tiers["cheap"].startswith("gpt-"))
+        self.assertIn(f"  threat-detection:\n    engine:\n      id: copilot\n      model: {tiers['strong']}\n", frontmatter)
+        # The lock job routes before gh-aw's activation, which reads engine.model; nothing runs without work.
+        jobs = frontmatter.split("\njobs:\n", 1)[1]
+        self.assertIn("  lock:\n", jobs)
+        self.assertIn("    needs: [pre_activation]\n", jobs.split("  lock:\n", 1)[1].split("    runs-on:", 1)[0])
+        for job in ("activation", "agent"):
+            self.assertIn(f"  {job}:\n    needs: [lock]\n    if: needs.lock.outputs.run_agent == 'true'\n", jobs)
+        # Re-running only the failed jobs would reuse an earlier attempt's snapshot and tier: the agent refuses.
+        self.assertIn("      SNAPSHOT_ATTEMPT: ${{ needs.lock.outputs.attempt }}\n", frontmatter)
+        self.assertIn('if [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then', frontmatter)
+        self.assertIn("      attempt: ${{ github.run_attempt }}\n", jobs.split("  lock:\n", 1)[1].split("    steps:", 1)[0])
+        # A failed snapshot (or cancelled lock job) still releases the lock label.
+        self.assertIn("    if: always() && needs.lock.result != 'skipped'\n", jobs.split("  finish:\n", 1)[1])
+        lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text(encoding="utf-8")
+        self.assertIn(f"COPILOT_MODEL: ${{{{ needs.lock.outputs.model || '{tiers['strong']}' }}}}\n", lock)
+        self.assertIn(f"COPILOT_MODEL: {tiers['strong']}\n", lock)
     def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0"):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
             self.skipTest("bash or jq isn't installed")
         script = self.block("      - name: Release the lock and rerun checks\n        run: |\n",
-                            "\n      # Safety nets that need a person", 10)
+                            "\n      - name: Name the model tier in the round summary", 10)
         self.assertNotIn("${{", script)
         old = "a" * 40
         fake = r'''#!/usr/bin/env bash

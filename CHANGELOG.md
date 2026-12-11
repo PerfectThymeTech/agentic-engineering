@@ -8,6 +8,29 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- Review triage runs each round on one of two models, chosen by fixed,
+  tested rules before the agent starts: up to 3 short Copilot code review
+  threads without replies, in round 1 or 2, with nothing security-relevant,
+  run on the cheap tier (`gpt-6.1-terra` at medium effort, about half the
+  price per token). Everything else stays on `gpt-6.2-sol` at high effort:
+  a person's `triage:` reply (a decision or `triage: explain`), round 3 and
+  later, a thread a person or the spec-conformance review started, and any
+  thread on the harness, CI, agent instructions, repository settings, or a
+  dependency manifest, or about security. Threat detection always uses the
+  strong model. The run's summary page and the round summary comment's last
+  line name the tier and why ([setup](docs/setup.md#review-triage-model-tiers)).
+- The `lock` job now writes the round's thread snapshot right after taking
+  the lock (it moved from the agent job) and runs before gh-aw's activation
+  job. When no thread needs action any more, for example because a person
+  resolved it after the pre-check, the agent doesn't run (such a round cost
+  13 to 21 AIC). The `finish` job also runs when the `lock` job failed or
+  was cancelled, so the `sdd:review-triage` label doesn't stay behind.
+  **Re-run failed jobs** on a triage run now stops before the agent, because
+  it would reuse the earlier attempt's snapshot and tier; add `sdd:re-triage`
+  or use **Re-run all jobs**.
+
 ## [1.2.1] - 2026-12-11
 
 ### Fixed
