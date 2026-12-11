@@ -1,52 +1,38 @@
 ---
 feature: 111-vision-project-stages
 gate: clarify
-round: 1
+round: 2
 status: answered
 ---
 
-# Questions: clarify round 1
+# Questions: clarify round 2
 
-Asked live on 2026-12-11 and answered by the user (relayed by the coordinating session). The answers are in the spec's `## Clarifications` section.
+Asked live on 2026-12-11 and answered by the user (relayed by the coordinating session). Round 1 is in this file's git history; all answers are in the spec's `## Clarifications` section.
 
-## Q1: Diagrams
+## Q1: Current stage
 
-**Question:** How should the diagrams show the four stages together with the two loops? (FR-004)
+**Question:** Where can people see which stage a project is in right now? (FR-002, User Story 1)
 
-**Recommended:** Option A: a new stages diagram (Mermaid and SVG), with the #61 loop diagrams kept.
-
-| Option | Description |
-| --- | --- |
-| A | New stages diagram (Mermaid and SVG); loop diagrams kept, footer text only |
-| B | Extend the existing loop diagrams with a stage band; no new diagram |
-| C | New stages diagram as SVG only; Mermaid loop diagram unchanged |
-
-**Answer:** B
-
-## Q2: Stage transitions
-
-**Question:** Who decides that a project moves to the next stage? (FR-005)
-
-**Recommended:** Option A: the technical user and the customer decide together against exit criteria.
+**Recommended:** Option A: the vision recommends one GitHub milestone per stage (documentation only).
 
 | Option | Description |
 | --- | --- |
-| A | Technical user and customer decide together against exit criteria |
-| B | The customer decides alone |
-| C | The technical user decides; the customer is informed |
+| A | One GitHub milestone per stage (documentation only) |
+| B | A label per stage on each issue (documentation only) |
+| C | Not tracked; the vision only describes the stages |
 
 **Answer:** A
 
-## Q3: Skipping or returning
+## Q2: Node limit
 
-**Question:** How should the vision treat a project that skips a stage or goes back to an earlier one? (FR-006)
+**Question:** Do the four stage labels in the new stage band count toward the 15-node limit per diagram? (SC-002)
 
-**Recommended:** Option A: in order by default; a joint decision may skip or return; one dashed return arrow.
+**Recommended:** Option A: yes, 11 + 4 = 15; arrows, legend, captions, and titles don't count.
 
 | Option | Description |
 | --- | --- |
-| A | In order by default; joint decision may skip or return; one dashed return arrow |
-| B | Strictly in order; no skipping, no going back (text only) |
-| C | Skip and return allowed, described in text only; no return arrow |
+| A | Stages count; 11 + 4 = 15 max |
+| B | Stage band is decoration; only loop nodes count |
+| C | Drop the node limit for this feature |
 
-**Answer:** A, but skipping should not be possible.
+**Answer:** A

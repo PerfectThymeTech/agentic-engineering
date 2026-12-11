@@ -3,7 +3,7 @@ feature: 111-vision-project-stages
 issue: 111
 awaiting: agent
 clarify: in-progress
-clarify_rounds: 1
+clarify_rounds: 2
 plan: pending
 tasks: pending
 analyze: pending
@@ -45,3 +45,5 @@ on the human's behalf.
 
 - 2026-12-11 — clarify round 1: 3 question(s) asked live
 - 2026-12-11 — clarify round 1: 3 answered, 0 deferred
+- 2026-12-11 — clarify round 2: 2 question(s) asked live
+- 2026-12-11 — clarify round 2: 2 answered, 0 deferred

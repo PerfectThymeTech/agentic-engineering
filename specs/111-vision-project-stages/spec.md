@@ -58,6 +58,7 @@ As a customer, partner, or new team member, I use one page and its diagrams to u
 - **FR-003**: The vision MUST explain that the two connected loops from #61 run in every stage and that the stages give them direction; the two-loop concept stays intact.
 - **FR-004**: The existing loop diagrams (the Mermaid diagram in `docs/vision.md` and `docs/diagrams/assets/lifecycle-detailed.svg`) MUST be extended with a stage band that shows the four stages as a left-to-right progression together with the two connected loops. No new diagram is added.
 - **FR-005**: The vision MUST say that the technical user and the customer decide together, in the customer lifecycle, when a project moves to the next stage. They decide against the stage's exit criteria, using evidence from the development cycle (merged work, open gaps). Agents never advance a stage.
+- **FR-011**: The vision MUST recommend one GitHub milestone per stage (Scoping, Architecture design, MVP, Production-grade system), with issues filed into the current stage's milestone, so the current stage is visible on GitHub web and GitHub Mobile. This is a documented practice only; no tooling or workflow changes.
 - **FR-006**: The vision MUST say that stages run in order and none is skipped, and that the technical user and the customer may jointly decide to return to an earlier stage when gaps show its exit criteria are no longer met. The diagrams MUST show this with one dashed "return" arrow along the stage band.
 - **FR-007**: The existing "A path to production" bullet, the footer of the detailed diagram, the README documentation row, and any other mention of the stages MUST be consistent with the new section.
 - **FR-008**: Every new or changed diagram MUST keep or gain accurate alt text and a text description, and every existing description MUST stay accurate.
@@ -74,7 +75,7 @@ As a customer, partner, or new team member, I use one page and its diagrams to u
 ### Measurable Outcomes
 
 - **SC-001**: A walk-through of `docs/vision.md` finds all four stages in order, each with goal, loop focus (both loops), outputs, and exit criteria (20 of 20 items).
-- **SC-002**: Each new or changed diagram shows the four stages left to right and both loops, and has at most 15 labeled nodes.
+- **SC-002**: Each changed diagram shows the four stages left to right and both loops, and has at most 15 nodes. Nodes are the labeled loop stage boxes and the four stage labels; the return arrow, legend, captions, loop titles, and decorative issue cards don't count.
 - **SC-003**: Every Mermaid block renders on GitHub without errors, and every SVG parses as XML and renders on GitHub web.
 - **SC-004**: A search of `README.md` and `docs/` for the stage names finds no statement that contradicts the new section.
 - **SC-005**: The diff touches only documentation files and this feature's directory.
@@ -91,3 +92,5 @@ As a customer, partner, or new team member, I use one page and its diagrams to u
 - Q: How should the diagrams show the four stages together with the two loops? → A: Extend the existing loop diagrams (Mermaid and SVG) with a stage band; no new diagram (FR-004)
 - Q: Who decides that a project moves to the next stage? → A: The technical user and the customer decide together against the stage's exit criteria, using evidence from the development cycle; agents never advance a stage (FR-005)
 - Q: How should the vision treat a project that skips a stage or goes back to an earlier one? → A: Stages run in order and can't be skipped; the technical user and the customer may jointly return to an earlier stage, shown by one dashed return arrow along the stage band (FR-006)
+- Q: Where can people see which stage a project is in right now? → A: The vision recommends one GitHub milestone per stage, with issues filed into the current stage's milestone; documentation only (FR-011)
+- Q: Do the four stage labels in the stage band count toward the 15-node limit? → A: Yes; loop nodes plus stage labels count (11 + 4 = 15 max); the return arrow, legend, captions, and loop titles don't (SC-002)
