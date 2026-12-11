@@ -115,6 +115,8 @@ flowchart LR
     MC ==>|"tasks, plus feedback as<br/>issue and PR comments"| IS
     NG -.->|"learnings"| MC
     TU <-.->|"progress, questions, feedback"| MO
+    classDef stage font-size:44px
+    class S1,S2,S3,S4 stage
 ```
 
 Projects move through Explore (scoping), Design (architecture), Prove (MVP),
