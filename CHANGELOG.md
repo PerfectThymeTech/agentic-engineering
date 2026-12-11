@@ -25,6 +25,18 @@ and how to upgrade a repository created from the template.
   thread was ignored by the thread snapshot and the pre-check, so triage
   decided the thread itself (and escalated it at the round limit) (#112).
   It now counts at any round, as it already did in the triage sweep.
+- `check_action_pins.py` missed an anchored or tagged flow mapping, such as
+  `- &checkout {"uses": "actions/checkout@main"}`: the anchor put the
+  scanner into plain-scalar mode, which hid the quoted `uses` key (#112).
+  Anchors and tags (including verbatim tags) now count as node properties,
+  so such a step fails `Harness checks` like any other flow mapping.
+- Without `GH_AW_AGENT_TOKEN`, review triage pushes with `GITHUB_TOKEN`, and
+  in a private repository that push starts no runs, which left the head
+  without `CI` (#112). The finish job now dispatches `CI` on the pushed
+  commit when the push started no pull request runs (`SDD gates` was
+  already dispatched then), and posts one 🔔 per commit asking for a push or
+  a reopen, since the merge box counts only the pull request's own runs,
+  and for the secret.
 
 ## [1.2.0] - 2026-12-10
 

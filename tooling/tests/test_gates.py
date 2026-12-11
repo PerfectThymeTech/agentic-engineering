@@ -620,6 +620,23 @@ class ActionPinsTest(unittest.TestCase):
         self.assertEqual(self.refs("- {name: 'a # b', uses: actions/checkout@main}\n"),
                          ["- {name: 'a # b', uses: actions/checkout@main}"])
 
+    def test_anchors_and_tags_do_not_hide_flow_keys(self):
+        # #112: an anchor or tag before a flow mapping put the scanner into plain-scalar mode.
+        for step in ('- &checkout {"uses": "actions/checkout@main"}', "- !!map {'uses': actions/checkout@main}",
+                     '- &a !!map {"uses":"actions/checkout@main"}', 'steps: &s [{"uses": "actions/checkout@main"}]',
+                     '- !<tag:yaml.org,2002:map> {"uses":"actions/checkout@main"}'):
+            with self.subTest(step=step):
+                self.assertEqual(self.refs(step + "\n"), [step])
+        # A property doesn't make quoted text in a value a key, and an anchored block key is still checked.
+        self.assertEqual(self.refs('- name: &n "Check uses: pinning"\n'), [])
+        self.assertEqual(self.refs("- &step uses: actions/checkout@main\n"), ["- &step uses: actions/checkout@main"])
+
+    def test_verbatim_tags_preserve_quoted_scalar_boundaries(self):
+        for line in ('name: !<tag:yaml.org,2002:str> "Check uses: pinning"',
+                     'names: [!<tag:yaml.org,2002:str> "Check uses: pinning", "Build"]'):
+            with self.subTest(line=line):
+                self.assertEqual(self.refs(line), [])
+
 
 class AuthorGateTest(unittest.TestCase):
     def event(self, association, login="someone", number=7):
@@ -1704,7 +1721,7 @@ class TriageWorkflowTest(unittest.TestCase):
                          [("A", True, "apply")])
         self.assertFalse(data["explain_only"])
 
-    def finish(self, current_head, failed_run=True):
+    def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0"):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
@@ -1723,6 +1740,8 @@ case "$*" in
     [ "$CURRENT_HEAD" = fail ] && exit 1
     [ "$CURRENT_HEAD" = none ] && { echo; exit 0; }
     echo "$CURRENT_HEAD" ;;
+  "api repos/octo/repo/actions/runs?head_sha=$OLD_HEAD&event=pull_request&status=action_required "*) ;;
+  "api repos/octo/repo/actions/runs?head_sha=$OLD_HEAD&event=pull_request&per_page=100 "*) echo "$PR_RUNS" ;;
   "api repos/octo/repo/actions/runs?head_sha=$OLD_HEAD&per_page=100")
     if [ "$FAILED_RUN" = 1 ]; then
       echo '{"workflow_runs":[{"id":111,"name":"SDD gates","event":"pull_request","status":"completed","conclusion":"failure","created_at":"2026-12-08T01:00:00Z"}]}'
@@ -1742,7 +1761,8 @@ esac
             env = dict(os.environ, PATH=os.pathsep.join([str(bin_dir), os.path.dirname(jq), os.environ.get("PATH", "")]),
                        GH_LOG=str(log), OLD_HEAD=old, CURRENT_HEAD=current_head or old, PR="14",
                        FAILED_RUN="1" if failed_run else "0",
-                       GITHUB_REPOSITORY="octo/repo", PUSHED_SHA="", SAFE_OUTPUTS_RESULT="success", RUN_URL="u",
+                       GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT="success",
+                       RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
                        DEFAULT_BRANCH="main", EVENT_ACTOR="owner", AW_CONTEXT="")
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
                            capture_output=True, text=True, encoding="utf-8")
@@ -1765,6 +1785,19 @@ esac
             self.assertFalse(any(c.startswith("workflow run") for c in calls), (head, calls))
         # Triage's push starts CI like a person's push; a dispatched CI run wouldn't count in the merge box.
         self.assertFalse(any("ci.yml" in c for c in self.finish(current_head=None, failed_run=False)))
+        self.assertFalse(any("ci.yml" in c for c in self.finish(current_head=None, failed_run=False, pushed=True)))
+
+    def test_finish_dispatches_ci_when_a_github_token_push_started_no_runs(self):
+        # #112: without GH_AW_AGENT_TOKEN, a GITHUB_TOKEN push in a private repository starts no runs at all.
+        ci = "workflow run ci.yml --repo octo/repo --ref feature"
+        calls = self.finish(current_head=None, failed_run=False, pushed=True, agent_token="false")
+        self.assertIn(ci, calls)
+        self.assertIn("workflow run sdd-gates.yml --repo octo/repo --ref feature -f pr=14", calls)
+        # Its runs started (held runs in a public repository), the head moved, or nothing was pushed: no dispatch.
+        for kwargs in ({"pr_runs": "2"}, {"current_head": "b" * 40}, {"pushed": False}):
+            with self.subTest(**kwargs):
+                args = {"current_head": None, "failed_run": False, "pushed": True, "agent_token": "false", **kwargs}
+                self.assertNotIn(ci, self.finish(**args))
 
     def test_triage_pushes_as_the_maintainer_and_asks_about_held_runs(self):
         frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
@@ -1772,13 +1805,17 @@ esac
         self.assertIn("    github-token: ${{ secrets.GH_AW_AGENT_TOKEN || secrets.GITHUB_TOKEN }}\n", push)
         # Replies, resolutions, labels, and comments stay github-actions[bot]'s (how triage output is recognized).
         self.assertIn("safe-outputs:\n", frontmatter)
-        self.assertEqual(frontmatter.count("secrets.GH_AW_AGENT_TOKEN"), 1)
+        # The token itself goes only to the push; the finish job learns only whether it's set.
+        self.assertEqual(frontmatter.count("secrets.GH_AW_AGENT_TOKEN"), 2)
+        self.assertEqual(frontmatter.count("${{ secrets.GH_AW_AGENT_TOKEN != '' }}"), 1)
         self.assertIn("  github-token: ${{ secrets.GITHUB_TOKEN }}\n  push-to-pull-request-branch:", frontmatter)
         nets = frontmatter.split("      # Safety nets that need a person", 1)[1]
         held, diverted = nets.split("      - name: Ask a person to approve held checks\n", 1)[1].split(
             "      - name: Tell people about fixes diverted to a review pull request\n", 1)
         self.assertIn("if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA != ''", held)
-        self.assertIn('run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}"', held)
+        self.assertIn('run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}" '
+                      '--agent-token "${AGENT_TOKEN_SET}"', held)
+        self.assertIn("      AGENT_TOKEN_SET: ${{ secrets.GH_AW_AGENT_TOKEN != '' }}\n", frontmatter)
         # A round that pushed nothing may have had its patch diverted to a review pull request.
         self.assertIn("if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA == ''", diverted)
         self.assertIn('run: python3 tooling/ci/notify.py diverted --number "${PR}"', diverted)

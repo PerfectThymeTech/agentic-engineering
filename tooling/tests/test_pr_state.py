@@ -266,8 +266,8 @@ class HarnessNoticeTest(unittest.TestCase):
 class HeldRunsNoticeTest(unittest.TestCase):
     PUSHED = "a" * 40
 
-    def run_held(self, pr=None, runs=(), comments=()):
-        """Runs `notify.py held` for triage's push PUSHED on #7 with the given held runs."""
+    def run_held(self, pr=None, runs=(), comments=(), agent_token="true", started=()):
+        """Runs `notify.py held` for triage's push PUSHED on #7 with the given held (and all started) runs."""
         pr = pr or {**pull(mergeable=True, state="blocked", ref="feature"), "state": "open"}
         posted = []
 
@@ -283,6 +283,8 @@ class HeldRunsNoticeTest(unittest.TestCase):
             if path == (f"repos/o/r/actions/runs?head_sha={self.PUSHED}&event=pull_request"
                         "&status=action_required&per_page=100"):
                 return json.dumps({"workflow_runs": list(runs)})
+            if path == f"repos/o/r/actions/runs?head_sha={self.PUSHED}&event=pull_request&per_page=100":
+                return json.dumps({"workflow_runs": [*runs, *started]})
             raise AssertionError(f"unexpected gh call: {args}")
 
         def gh_list(path):
@@ -293,7 +295,8 @@ class HeldRunsNoticeTest(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice bob"}), \
                 patch.object(notify, "gh", side_effect=gh), patch.object(notify, "gh_list", side_effect=gh_list), \
                 redirect_stdout(StringIO()):
-            self.assertEqual(notify.main(["held", "--number", "7", "--sha", self.PUSHED]), 0)
+            self.assertEqual(notify.main(["held", "--number", "7", "--sha", self.PUSHED,
+                                          "--agent-token", agent_token]), 0)
         return posted
 
     def held_run(self, run_id, name, repo="o/r"):
@@ -319,6 +322,22 @@ class HeldRunsNoticeTest(unittest.TestCase):
         self.assertEqual(self.run_held(pr=moved, runs=[self.held_run(1, "CI")]), [])
         closed = {**pull(mergeable=True, state="blocked"), "state": "closed"}
         self.assertEqual(self.run_held(pr=closed, runs=[self.held_run(1, "CI")]), [])
+
+    def test_asks_once_for_a_push_when_a_github_token_push_started_no_runs(self):
+        # #112: without GH_AW_AGENT_TOKEN, triage pushed with GITHUB_TOKEN; a private repository starts no runs.
+        posted = self.run_held(agent_token="false")
+        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
+        body = posted[0][1]
+        self.assertTrue(body.startswith("🔔 @carol @alice @bob: review triage pushed `aaaaaaa` with `GITHUB_TOKEN` "
+                                        "because the `GH_AW_AGENT_TOKEN` secret isn't set"), body)
+        self.assertIn("Close and reopen the pull request, or push a commit", body)
+        self.assertIn("docs/setup.md#secrets-for-the-agentic-workflows", body)
+        announced = {"user": BOT, "created_at": "2026-12-09T10:00:00Z", "body": body}
+        self.assertEqual(self.run_held(agent_token="false", comments=[announced]), [], "once per pushed commit")
+        # With the secret, or once a run of the push started (a fork's doesn't count), nothing to ask.
+        self.assertEqual(self.run_held(), [])
+        self.assertEqual(self.run_held(agent_token="false", started=[self.held_run(4, "CI")]), [])
+        self.assertEqual(len(self.run_held(agent_token="false", started=[self.held_run(4, "CI", repo="fork/r")])), 1)
 
 
 class DivertedNoticeTest(unittest.TestCase):

@@ -41,12 +41,16 @@ Commands:
       update the branch, or, while a Copilot session works on the pull
       request, to ask Copilot to merge the default branch
       (sdd-conflicts.yml, on pushes to the default branch).
-  held --number N --sha SHA
+  held --number N --sha SHA [--agent-token true|false]
       After review triage pushed SHA: while it's still the head of the open
       pull request and GitHub holds pull request runs for it (approval
       required), mention the requester and the maintainers once per commit to
       approve them. The merge box counts only those runs, so a dispatched
-      rerun can't replace them (sdd-review-triage.md, finish job).
+      rerun can't replace them (sdd-review-triage.md, finish job). With
+      `--agent-token false` (GH_AW_AGENT_TOKEN isn't set, so triage pushed
+      with GITHUB_TOKEN) and no pull request run at all for SHA (a private
+      repository starts none), ask instead for a push or a reopen, and for
+      the secret.
   continue-stopped --number N --key KEY --reason TEXT
       Automatic continuation (auto_continue.py, SDD_AUTO_CONTINUE) stopped on
       the pull request: it hit its cap, the last session made no progress, or
@@ -618,16 +622,35 @@ def held_body(people: list[str], sha: str, runs: list[dict]) -> str:
         "request, or push a commit, to start them again.", "", marker("held", head=sha)])
 
 
+def unstarted_body(people: list[str], sha: str, docs: str) -> str:
+    return "\n".join([
+        f"🔔 {mention_line(people)}: review triage pushed `{sha[:7]}` with `GITHUB_TOKEN` because the "
+        "`GH_AW_AGENT_TOKEN` secret isn't set, and that push started no pull request checks. The round's last job "
+        "dispatches `CI` and `SDD gates` on it when it can (see its run), so their results show in the **Actions** "
+        "tab, but the merge box counts only the pull request's own runs.",
+        "Close and reopen the pull request, or push a commit, to start them. Set `GH_AW_AGENT_TOKEN` "
+        f"([setup]({docs}docs/setup.md#secrets-for-the-agentic-workflows)) so triage's pushes start checks like "
+        "a person's.", "", marker("held", head=sha)])
+
+
+def _own_runs(repo: str, path: str) -> list[dict]:
+    return [r for r in gh_json(path).get("workflow_runs", [])
+            if ((r.get("head_repository") or {}).get("full_name") or "") == repo]
+
+
 def cmd_held(repo: str, args: argparse.Namespace) -> int:
-    """Mention people once per pushed commit whose pull request runs wait for approval."""
+    """Mention people once per pushed commit whose pull request runs wait for approval, or, when triage
+    pushed with GITHUB_TOKEN, never started."""
     pr = gh_json(f"repos/{repo}/pulls/{args.number}")
     if pr.get("state") != "open" or (pr.get("head") or {}).get("sha") != args.sha:
         print(f"#{args.number} isn't open at {args.sha[:7]} anymore; nothing to check.")
         return 0
-    runs = [r for r in gh_json(f"repos/{repo}/actions/runs?head_sha={args.sha}&event=pull_request"
-                               "&status=action_required&per_page=100").get("workflow_runs", [])
-            if ((r.get("head_repository") or {}).get("full_name") or "") == repo]
-    if not runs:
+    runs = _own_runs(repo, f"repos/{repo}/actions/runs?head_sha={args.sha}&event=pull_request"
+                           "&status=action_required&per_page=100")
+    unstarted = (not runs and args.agent_token == "false"
+                 and not _own_runs(repo, f"repos/{repo}/actions/runs?head_sha={args.sha}&event=pull_request"
+                                         "&per_page=100"))
+    if not runs and not unstarted:
         print(f"No pull request run for {args.sha[:7]} waits for approval.")
         return 0
     comments = gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100")
@@ -639,8 +662,10 @@ def cmd_held(repo: str, args: argparse.Namespace) -> int:
     if not people:
         print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
         return 0
-    post(repo, args.number, held_body(people, args.sha, runs))
-    print(f"Asked {', '.join(people)} to approve {len(runs)} held run(s) for {args.sha[:7]}.")
+    post(repo, args.number, unstarted_body(people, args.sha, docs_base(repo)) if unstarted
+         else held_body(people, args.sha, runs))
+    print(f"Asked {', '.join(people)} to " + (f"start the checks for {args.sha[:7]}." if unstarted
+                                              else f"approve {len(runs)} held run(s) for {args.sha[:7]}."))
     return 0
 
 
@@ -742,6 +767,8 @@ def main(argv: list[str] | None = None) -> int:
     held = sub.add_parser("held", help="ask to approve the held pull request runs of review triage's push")
     held.add_argument("--number", required=True)
     held.add_argument("--sha", required=True, help="the commit review triage pushed")
+    held.add_argument("--agent-token", choices=("true", "false"), default="true",
+                      help="whether GH_AW_AGENT_TOKEN is set (false: triage pushed with GITHUB_TOKEN)")
     diverted = sub.add_parser("diverted", help="announce triage fixes that gh-aw diverted to a review pull request")
     diverted.add_argument("--number", required=True)
     stopped = sub.add_parser("continue-stopped", help="say once that automatic continuation stopped")
