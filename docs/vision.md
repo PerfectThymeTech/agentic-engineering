@@ -83,6 +83,8 @@ How a project moves between stages:
 ## Two connected loops across four stages
 ```mermaid
 flowchart LR
+    accTitle: Four project stages and two connected loops
+    accDescr: Projects move through Explore, Design, Prove, and Scale in order, one GitHub milestone per stage. The technical user and the customer can jointly decide to return to an earlier stage. The customer lifecycle and development cycle run in every stage and exchange work and feedback.
     subgraph CL["Customer lifecycle (continuous)"]
         TU["Technical user<br/>talks to the customer,<br/>asks questions"]
         CU["Customer or partner<br/>answers, gives feedback"]
@@ -115,9 +117,13 @@ flowchart LR
     TU <-.->|"progress, questions, feedback"| MO
 ```
 
-The stage band at the top reads left to right; the dashed arrow back to
-Explore stands for a return to any earlier stage, as the band's title says. Below it, the loops connect
-in two directions:
+Projects move through Explore (scoping), Design (architecture), Prove (MVP),
+and Scale (production-grade system), without skipping a stage. Each stage has
+one GitHub milestone and gives direction to both the customer lifecycle and
+the development cycle, which run continuously in every stage. The technical
+user and the customer can decide together to return to any earlier stage
+when gaps show that its exit criteria no longer hold. The loops exchange
+work and feedback in two directions:
 
 - **Customer lifecycle to development cycle: GitHub issues.** Microsoft
   Copilot or Cowork creates one issue per actionable task, and adds feedback
