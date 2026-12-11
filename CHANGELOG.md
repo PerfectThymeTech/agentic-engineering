@@ -8,6 +8,8 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-11
+
 ### Fixed
 
 - A `triage: apply` or `triage: <instructions>` decision in an escalated
@@ -380,7 +382,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.0.0...v1.1.0
