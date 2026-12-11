@@ -40,7 +40,7 @@ changelog and record template upgrades in it.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v1.2.0
+   to=refs/template/tags/v1.2.1
    git diff "$from" "$to" -- .github tooling docs .specify REVIEW.md \
      ':(exclude).specify/assessments' | git apply --3way
    ```
@@ -69,6 +69,27 @@ changelog and record template upgrades in it.
 ## Upgrade notes
 
 Upgrading across several releases? Follow every section from your version on.
+
+### 1.2.0 to 1.2.1
+
+A patch release: bring in the changes. There's no new secret, variable,
+label, or setting, so `setup-repo.sh` doesn't need a re-run, and nothing in
+`tooling/speckit/` changed, so *Spec Kit sync* has nothing to do. Then:
+
+- **Recompile if you customized review triage.** The pre-check, thread
+  snapshot, prompt, and finish job in `sdd-review-triage.md` changed. If you
+  edited that file, merge your changes and run `gh aw compile`. If you
+  customized `review-triager.agent.md`, merge guard 3 and procedure step 7.
+- **Drop the "Unresolve first" step.** A `triage: apply` or
+  `triage: <instructions>` in a resolved escalated thread is now carried
+  out: triage replies there without resolving it again, and `SDD gates`
+  fails ("waiting for triage") until that reply is there. A decision posted
+  before triage's first reply in a thread counts too.
+- **What else people notice.** `Harness checks` now fails a step written as
+  an anchored or tagged flow mapping (`- &x {"uses": ...}`); write `uses:` as
+  a block key instead. Without `GH_AW_AGENT_TOKEN`, when triage's push starts
+  no checks (a private repository), the finish job dispatches `CI` and
+  `SDD gates` and posts a 🔔 asking for a push or a reopen.
 
 ### 1.1.1 to 1.2.0
 
