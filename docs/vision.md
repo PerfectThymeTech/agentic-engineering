@@ -105,10 +105,10 @@ flowchart LR
         IS --> TG --> SP --> IM --> MO --> NG
         NG -->|"new or updated issues"| IS
     end
-    subgraph ST["Project stages, one GitHub milestone each: both loops below run in every stage"]
+    subgraph ST["Project stages, one GitHub milestone each. Dashed arrow: back to an earlier stage (joint decision)"]
         direction LR
-        S1["1. Scoping"] --> S2["2. Architecture design"] --> S3["3. MVP"] --> S4["4. Production-grade system"]
-        S4 -.->|"back to an earlier stage<br/>(joint decision)"| S1
+        S1["1. Explore<br/>scoping"] --> S2["2. Design<br/>architecture"] --> S3["3. Prove<br/>MVP"] --> S4["4. Scale<br/>production-grade system"]
+        S4 -.-> S1
     end
     MC ==>|"tasks, plus feedback as<br/>issue and PR comments"| IS
     NG -.->|"learnings"| MC
@@ -116,7 +116,7 @@ flowchart LR
 ```
 
 The stage band at the top reads left to right; the dashed arrow back to
-Explore stands for a return to any earlier stage. Below it, the loops connect
+Explore stands for a return to any earlier stage, as the band's title says. Below it, the loops connect
 in two directions:
 
 - **Customer lifecycle to development cycle: GitHub issues.** Microsoft
