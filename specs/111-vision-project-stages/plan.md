@@ -55,7 +55,7 @@ Rules (FR-005, FR-006, FR-011):
 
 ### Revision 2026-12-11: rename to Explore, Design, Prove, Scale
 
-- **Text.** Replace every stage name in `docs/vision.md` and the README with the new names. Artifacts keep their words ("a working MVP", "a production system"). The stages table gets a "Familiar term" column, or a subtitle in the stage cell: Explore · scoping, Design · architecture, Prove · MVP, Scale · production-grade system. Milestones use the new names only. The "A path to production" bullet and the intro use the new names.
+- **Text.** Replace every stage name in `docs/vision.md` and the README with the new names. Artifacts keep their words ("a working MVP", "a production system"). In the stages table, each stage cell shows the new name in bold with the familiar term as a subtitle on a second line (for example `**Prove**<br>MVP`): scoping, architecture, MVP, production-grade system. Rejected: a separate "Familiar term" column (it makes the table wider on a phone; analyze pass 4, A2). Milestones use the new names only. The "A path to production" bullet and the intro use the new names.
 - **Mermaid flat row.** On GitHub the band rendered as a staircase, because the dashed return edge `S4 -.-> S1` takes part in the layout. Try, in order, and check each on GitHub:
   1. Declare the return edge last in the diagram, outside the band's forward chain.
   2. Reverse its declaration (`S1 <-.- S4`), so the layout sees a forward edge and only the arrowhead points back.

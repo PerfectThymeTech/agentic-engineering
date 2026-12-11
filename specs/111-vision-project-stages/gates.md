@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 3
+analyze: passed
+analyze_passes: 5
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -61,3 +61,5 @@ on the human's behalf.
 - 2026-12-11 — clarify round 3: 1 answered, 0 deferred
 - 2026-12-11 — clarify passed after 3 round(s); fresh scan found no remaining questions
 - 2026-12-11 — plan and tasks updated for the rename (T009 to T012 added)
+- 2026-12-11 — analyze pass 4: 1 finding (LOW) asked live; resolved (plan, spec clarification)
+- 2026-12-11 — analyze passed after 5 pass(es); waiting for approval
