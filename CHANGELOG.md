@@ -10,6 +10,21 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- A `triage: apply` or `triage: <instructions>` decision in an escalated
+  thread that was already resolved (Copilot code review resolves its own
+  outdated threads, or a person selected **Resolve**) passed `SDD gates`
+  but was never carried out, because triage skipped resolved threads
+  (#109). Triage's pre-check, its thread snapshot, the triage sweep, and
+  `SDD gates` now share one rule (`awaited_decision` in
+  `tooling/ci/triage_sweep.py`): a person's newest `triage:` reply waits for
+  triage until a triage reply follows it, in resolved threads too, except a
+  `triage: reject`, which resolving already carried out. Triage carries the
+  decision out and replies without resolving the thread again; until then
+  the thread blocks the merge. You no longer need to **Unresolve** it first.
+- A person's `triage:` decision posted before triage's first reply in a
+  thread was ignored by the thread snapshot and the pre-check, so triage
+  decided the thread itself (and escalated it at the round limit) (#112).
+  It now counts at any round, as it already did in the triage sweep.
 - `check_action_pins.py` missed an anchored or tagged flow mapping, such as
   `- &checkout {"uses": "actions/checkout@main"}`: the anchor put the
   scanner into plain-scalar mode, which hid the quoted `uses` key (#112).
