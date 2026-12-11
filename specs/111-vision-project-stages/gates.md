@@ -88,3 +88,4 @@ on the human's behalf.
 - 2026-12-11 — implementation complete (T003, T007, T012 closed after the GitHub render check)
 - 2026-12-11 — converged after 3 pass(es); FR-001 to FR-011 and SC-001 to SC-005 built, all 12 tasks done; tests green
 - 2026-12-11 — review round 8: 0 applied, 0 rejected, 3 escalated
+- 2026-12-11 — T012 tooling evidence for 79bbb86: the successful [Harness checks job](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48771614664/job/149936900670), cited in PR #113 discussion_r4887025601, ran the tooling suite with both CI prerequisites. This is separate from the SDD gates check. A round 9 local rerun ran 192 tests: 190 passed and two failed because the pinned dependency-review action and PSScriptAnalyzer 1.24.0 were unavailable locally.
