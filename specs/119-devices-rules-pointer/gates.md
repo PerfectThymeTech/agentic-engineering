@@ -1,7 +1,7 @@
 ---
 feature: 119-devices-rules-pointer
 issue: 119
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: pending
@@ -46,3 +46,4 @@ on the human's behalf.
 - 2026-12-11 — clarify round 1: 1 question (Q1, placement); awaiting a human answer
 - 2026-12-11 — clarify round 1: 1 answered, 0 deferred
 - 2026-12-11 — clarify passed after 1 round(s); fresh scan found no remaining questions
+- 2026-12-11 — blocked before planning: explicit request for new planning artifact paths required
