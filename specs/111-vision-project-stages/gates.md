@@ -1,7 +1,7 @@
 ---
 feature: 111-vision-project-stages
 issue: 111
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 4
 plan: done
@@ -11,11 +11,11 @@ analyze_passes: 7
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: converged
+implement: pending
+converge: pending
 converge_passes: 3
 converge_gap_passes: 0
-review_rounds: 8
+review_rounds: 9
 updated: 2026-12-11
 ---
 
@@ -89,3 +89,5 @@ on the human's behalf.
 - 2026-12-11 — converged after 3 pass(es); FR-001 to FR-011 and SC-001 to SC-005 built, all 12 tasks done; tests green
 - 2026-12-11 — review round 8: 0 applied, 0 rejected, 3 escalated
 - 2026-12-11 — T012 tooling evidence for 79bbb86: the successful [Harness checks job](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48771614664/job/149936900670), cited in PR #113 discussion_r4887025601, ran the tooling suite with both CI prerequisites. This is separate from the SDD gates check. A round 9 local rerun ran 192 tests: 190 passed and two failed because the pinned dependency-review action and PSScriptAnalyzer 1.24.0 were unavailable locally.
+- 2026-12-11 — SC-003 follow-up: raised the Mermaid stage label font from 44 px to 64 px as directed in PR #113 discussion_r4887183220. The maintainer reported about 11 CSS px at a 368 px GitHub content width and no layout change in the renderer trial. Source verification confirmed 15 nodes, unchanged topology, and an unchanged, XML-valid SVG. The desktop and about 400 px checks on the published 64 px revision are not yet recorded; reopened T007 and T012, implementation, and convergence for that verification.
+- 2026-12-11 — review round 9: 6 applied, 0 rejected, 1 escalated
