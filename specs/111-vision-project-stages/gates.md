@@ -3,15 +3,15 @@ feature: 111-vision-project-stages
 issue: 111
 awaiting: agent
 clarify: passed
-clarify_rounds: 3
+clarify_rounds: 4
 plan: done
 tasks: done
 analyze: passed
-analyze_passes: 5
+analyze_passes: 6
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -64,3 +64,7 @@ on the human's behalf.
 - 2026-12-11 — analyze pass 4: 1 finding (LOW) asked live; resolved (plan, spec clarification)
 - 2026-12-11 — analyze passed after 5 pass(es); waiting for approval
 - 2026-12-11 — approved for implementation by @marvinbuss (live session, rename revision)
+- 2026-12-11 — spec revised during implementation (FR-006: unlabeled Mermaid return arrow, decided by @marvinbuss); gates reopened
+- 2026-12-11 — clarify round 4: 1 question asked live (Mermaid return arrow label); 1 answered
+- 2026-12-11 — clarify passed after 4 round(s); fresh scan found no remaining questions; plan updated with the renderer result, tasks unchanged
+- 2026-12-11 — analyze pass 6: no findings; waiting for approval

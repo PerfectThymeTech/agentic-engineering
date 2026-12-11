@@ -59,7 +59,8 @@ Rules (FR-005, FR-006, FR-011):
 - **Mermaid flat row.** On GitHub the band rendered as a staircase, because the dashed return edge `S4 -.-> S1` takes part in the layout. Try, in order, and check each on GitHub:
   1. Declare the return edge last in the diagram, outside the band's forward chain.
   2. Reverse its declaration (`S1 <-.- S4`), so the layout sees a forward edge and only the arrowhead points back.
-  If neither gives a flat row, keep the best variant and state the renderer limitation in the report. Rejected: an extra hidden node to route the arrow (it breaks SC-002's 15-node limit); switching the whole diagram to the ELK renderer (support on GitHub is uncertain, and it would change the #61 loop layout).
+  If neither gives a flat row, keep the best variant and state the renderer limitation in the report.
+  Result (tested in GitHub's renderer with six variants): edge position and direction don't matter; the edge label does. GitHub lays a labeled edge out as an extra box between ranks, which pushes Design and Prove down. An unlabeled `S4 -.-> S1` gives a near-flat row (the ends sit a few pixels higher). Decision: unlabeled arrow, meaning in the band title (FR-006, clarification 2026-12-11). Rejected: an extra hidden node to route the arrow (it breaks SC-002's 15-node limit); switching the whole diagram to the ELK renderer (support on GitHub is uncertain, and it would change the #61 loop layout).
 - **SVG chevrons.** The names are short now, so each chevron shows the number, the name in large type (at least 36 px for phone readability), the familiar term as a subtitle, and the goal. The geometry, return arrow, and captions stay.
 
 ## Risks

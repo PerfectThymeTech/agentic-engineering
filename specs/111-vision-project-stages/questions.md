@@ -1,22 +1,21 @@
 ---
 feature: 111-vision-project-stages
-gate: analyze
+gate: clarify
 round: 4
 status: answered
 ---
 
-# Questions: analyze pass 4
+# Questions: clarify round 4
 
-Asked live on 2026-12-11 after the rename, and answered by the user (relayed by the coordinating session). Pass 5 found no findings.
+Asked live on 2026-12-11 during implementation, and answered by the user (relayed by the coordinating session).
 
-## Q1: Familiar term in the table (A2, LOW)
+## Q1: Mermaid stage band
 
-**Question:** How should the stages table show the familiar term? The plan allowed either a separate column or a subtitle, but the spec says subtitle. (FR-001)
+**Question:** Which Mermaid stage band should the vision use, given that GitHub's renderer turns any labeled return arrow into a staircase? (FR-006)
 
 | Option | Description |
 | --- | --- |
-| A | Subtitle in the stage cell; drop the column option |
-| B | A separate "Familiar term" column, with the spec updated to match |
-| C | Accept as a known risk |
+| A | Unlabeled arrow with its meaning in the band title; near-flat row; FR-006 reworded |
+| B | Keep the labeled arrow; accept the staircase |
 
 **Answer:** A
