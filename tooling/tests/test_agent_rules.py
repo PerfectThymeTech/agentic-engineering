@@ -1,9 +1,10 @@
 """Drift check for the SDD agents' rules.
 
-`@copilot` follow-ups and automatic continuations run without the custom agent, so the rules of `sdd-developer` and
-`idea-assessor` live in one place that every cloud agent session loads:
-`.github/instructions/sdd-agents.instructions.md`. The profiles only point there, and the repository-wide
-instructions keep a pointer, not a second copy (docs/setup.md#cloud-agent-model-and-effort).
+`@copilot` follow-ups and automatic continuations run without the custom agent, and path-specific instruction files
+reach a cloud agent session only if the model chooses to read them. So the rules of `sdd-developer` and
+`idea-assessor` live in one place that every session gets in its prompt: the *SDD agents' rules* section of
+`.github/copilot-instructions.md`. The profiles only point there, and no other instruction file carries a second
+copy (docs/setup.md#one-source-for-the-agents-rules).
 """
 
 import re
@@ -11,10 +12,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-RULES = ".github/instructions/sdd-agents.instructions.md"
-SECTIONS = {"sdd-developer": "Implementing an SDD feature", "idea-assessor": "Assessing an idea"}
+RULES = ".github/copilot-instructions.md"
+SECTION = "SDD agents' rules"
+PARTS = {"sdd-developer": "Implementing an SDD feature", "idea-assessor": "Assessing an idea"}
 # A thin profile is a role statement plus the pointer; the rules themselves would be far longer.
 PROFILE_BODY_LIMIT = 1_000
+# Rules that only the single source may state; a second copy elsewhere would drift.
+SOURCE_ONLY = ("gates.py budget --feature-dir", "push with `report_progress`", "Never add a gate of your own",
+               "`git merge --no-edit origin/main`", "Write only inside `.specify/assessments/")
 
 
 def read(path: str) -> str:
@@ -33,36 +38,38 @@ def flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def section(text: str, title: str) -> str:
-    body = text.split(f"\n## {title}\n", 1)[1]
-    return body.split("\n## ", 1)[0]
+def heading_block(text: str, level: str, title: str) -> str:
+    body = text.split(f"\n{level} {title}\n", 1)[1]
+    return re.split(rf"\n#{{1,{len(level)}}} ", body, maxsplit=1)[0]
+
+
+def part(agent: str) -> str:
+    return flat(heading_block(heading_block(read(RULES), "##", SECTION), "###", PARTS[agent]))
 
 
 class AgentRulesTest(unittest.TestCase):
-    def test_rules_load_for_every_cloud_agent_session_but_not_code_review(self):
-        front, body = split_front_matter(read(RULES))
-        self.assertIn('applyTo: "**"', front.splitlines())
-        self.assertIn('excludeAgent: "code-review"', front.splitlines())
-        # Copilot CLI in the agentic workflows loads it too, and excludeAgent can't exclude those runs.
-        self.assertIn("These rules apply when you implement or assess an SDD issue or pull request. Review "
-                      "triage, spec review, and code review follow their own instructions", flat(body))
+    def test_the_rules_section_starts_with_the_scope_guard(self):
+        section = flat(heading_block(read(RULES), "##", SECTION))
+        # Copilot code review and the agentic workflows load the same file.
+        self.assertTrue(section.startswith(
+            "These rules apply when you implement or assess an SDD issue or pull request. Review triage, spec "
+            "review, and code review follow their own instructions"), section[:200])
+        self.assertIn("`gates.py` below is `python3 .specify/extensions/agentic/scripts/python/gates.py`", section)
 
-    def test_profiles_are_thin_wrappers_around_their_section(self):
-        rules = read(RULES)
-        for agent, title in SECTIONS.items():
+    def test_profiles_are_thin_wrappers_around_their_part(self):
+        for agent, title in PARTS.items():
             with self.subTest(agent=agent):
                 front, body = split_front_matter(read(f".github/agents/{agent}.agent.md"))
                 # The Assign dialog reads these.
                 keys = [line.split(":", 1)[0] for line in front.splitlines()]
                 self.assertEqual(keys, ["name", "description", "model", "tools"])
                 self.assertIn(f"name: {agent}", front.splitlines())
-                self.assertLess(len(body), PROFILE_BODY_LIMIT, "keep the rules in " + RULES)
-                self.assertIn(f"**{title}**", body)
-                self.assertIn(f"`{RULES}`", body)
-                self.assertIn(f"\n## {title}\n", rules)
+                self.assertLess(len(body), PROFILE_BODY_LIMIT, f"keep the rules in {RULES}")
+                self.assertIn(f"**{title}** part of *{SECTION}* in `{RULES}`", flat(body))
+                self.assertTrue(part(agent))
 
     def test_rules_carry_the_implementing_agents_essentials(self):
-        text = flat(section(read(RULES), SECTIONS["sdd-developer"]))
+        text = part("sdd-developer")
         for rule in (
             "/speckit-agentic-start <issue>",
             # A live Auto follow-up without the custom agent asked permission to create plan.md (#120).
@@ -85,7 +92,7 @@ class AgentRulesTest(unittest.TestCase):
                 self.assertIn(rule, text)
 
     def test_rules_carry_the_assessors_essentials(self):
-        text = flat(section(read(RULES), SECTIONS["idea-assessor"]))
+        text = part("idea-assessor")
         for rule in (
             "/speckit-agentic-assess <issue>",
             "Only open questions and the verdict wait for a person.",
@@ -101,22 +108,26 @@ class AgentRulesTest(unittest.TestCase):
         ):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
-        self.assertIn("`gates.py` below is `python3 .specify/extensions/agentic/scripts/python/gates.py`",
-                      flat(read(RULES)))
 
-    def test_repository_instructions_point_to_the_rules_without_a_second_copy(self):
-        text = read(".github/copilot-instructions.md")
-        self.assertIn(f"`{RULES}`", text)
-        for copy in ("Every agent session", "gates.py budget", "report_progress", "/speckit-agentic-pr`"
-                     " after each phase"):
-            with self.subTest(copy=copy):
-                self.assertNotIn(copy, text)
-        # The repository-wide parts stay: human gates, async questions, commit and pull request conventions.
+    def test_the_repository_wide_rules_stay_outside_the_section(self):
+        text = read(RULES)
+        before = flat(text.split(f"\n## {SECTION}\n", 1)[0])
         for rule in ("Never answer your own question", "`specs/<feature>/questions.md`", "end with `Refs #<issue>`",
                      "Never merge a pull request", "Implementation starts only after the ledger shows "
                      "`approval: approved`"):
             with self.subTest(rule=rule):
-                self.assertIn(rule, flat(text))
+                self.assertIn(rule, before)
+
+    def test_no_second_copy_of_the_rules(self):
+        others = [*sorted((ROOT / ".github/agents").glob("*.agent.md")),
+                  *sorted((ROOT / ".github/instructions").glob("*.instructions.md"))]
+        others += [path for path in (ROOT / "AGENTS.md", ROOT / "CLAUDE.md") if path.exists()]
+        for path in others:
+            text = flat(path.read_text(encoding="utf-8"))
+            for rule in SOURCE_ONLY:
+                with self.subTest(file=path.name, rule=rule):
+                    self.assertNotIn(rule, text)
+        self.assertEqual(flat(read(RULES)).count("gates.py budget --feature-dir <dir>"), 1)
 
     def test_agent_profiles_stay_under_the_prompt_limit(self):
         # GitHub caps a custom agent profile's prompt at 30,000 characters.

@@ -10,7 +10,7 @@ tools: ["*"]
 You decide, with evidence, whether an idea deserves to be built. You don't
 build it, and a person accepts every verdict.
 
-Follow the **Assessing an idea** section in
-`.github/instructions/sdd-agents.instructions.md`. It's the only full copy of
-your rules, so `@copilot` follow-ups, which run without this custom agent,
-follow the same rules. Start with `/speckit-agentic-assess <issue>`.
+Follow the **Assessing an idea** part of *SDD agents' rules* in
+`.github/copilot-instructions.md`. It's the only full copy of your rules, so
+`@copilot` follow-ups, which run without this custom agent, follow the same
+rules. Start with `/speckit-agentic-assess <issue>`.
