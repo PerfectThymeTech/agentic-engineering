@@ -863,6 +863,22 @@ class TriageSweepTest(unittest.TestCase):
         rejected = resolved(self.reply(later, "triage: reject Not reachable."))
         self.assertEqual(triage_sweep.review_thread_counts([rejected], decides, locks[:1]), (0, []))
 
+    def test_later_reply_wins_when_resolved_thread_decisions_share_a_timestamp(self):
+        decides = lambda login: login == "maintainer"
+        timeline = self.timeline(self.LOCK)
+        locks = [self.LOCK["created_at"]]
+        at = "2026-12-05T22:00:00Z"
+        reject = self.reply(at, "triage: reject Not reachable.")
+        apply = self.reply(at, "triage: apply")
+
+        for first, last, expected_count, expected_action in (
+            (reject, apply, 1, "dispatch"), (apply, reject, 0, "skip"),
+        ):
+            with self.subTest(last=last["body"]):
+                thread = self.resolved_escalation(first, last)
+                self.assertEqual(triage_sweep.review_thread_counts([thread], decides, locks), (expected_count, []))
+                self.assertEqual(self.plan(timeline=timeline, threads=[thread])[0], expected_action)
+
     def test_an_answered_explain_question_isnt_pending_again(self):
         timeline = self.timeline(self.LOCK)
         question = self.reply("2026-12-05T21:47:00Z", "triage: explain why", rid=77)

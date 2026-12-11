@@ -317,7 +317,8 @@ def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[s
                and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c.get("author")))]
     if not replies:
         return None
-    newest = max(replies, key=lambda c: c.get("createdAt") or "")
+    # max keeps the first match on ties; prefer the later comment, like the workflow does.
+    newest = max(reversed(replies), key=lambda c: c.get("createdAt") or "")
     if _is_explain(newest) and _answered(comments, newest):
         return None
     if thread.get("isResolved") and _kind(newest) == "reject":

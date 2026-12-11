@@ -380,7 +380,8 @@ which runs from `main`, then starts triage for the reply once that run ends.
 
 An escalated thread counts as decided only when the newest `triage:` reply
 from a person with write access after the escalation is a decision, not a
-`triage: explain` question. A newer question supersedes an earlier decision
+`triage: explain` question. When replies share a timestamp, the later reply
+in the thread wins. A newer question supersedes an earlier decision
 even if triage already applied or rejected the finding, and answering the
 question doesn't change that. Triage resolves the thread once it carries out
 the decision. Anyone else's **Resolve** doesn't decide the escalation:
