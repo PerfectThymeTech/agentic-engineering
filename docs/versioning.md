@@ -53,6 +53,10 @@ changelog and record template upgrades in it.
    never copy them, because their numbers would collide with your issues.
    Compare `README.md`, `CONTRIBUTING.md`, and `SECURITY.md` by hand
    (`git diff "$from" "$to" -- README.md`), since you probably rewrote them.
+   In `.github/copilot-instructions.md`, replace the block from
+   `<!-- sdd-agents:start -->` to `<!-- sdd-agents:end -->` (the agents'
+   rules) with the template's as a unit, and keep your own instructions
+   outside it.
 3. **Regenerate and check:** run `gh aw compile` if a workflow changed (its
    `GH_AW_VERSION` is in `.github/workflows/ci.yml`), then
    `python3 -m unittest discover -s tooling/tests`. If
@@ -87,8 +91,14 @@ changed. Bring in the changes, then:
   repeats the rules.
 - **Repository instructions you customized.** The *Every agent session*
   section of `.github/copilot-instructions.md` is replaced by *SDD agents'
-  rules*, which holds the full rules. Merge your changes to the old section
-  into it, and keep your other sections as they are.
+  rules*, which holds the full rules between `<!-- sdd-agents:start -->` and
+  `<!-- sdd-agents:end -->`. Delete your old *Every agent session* section,
+  paste the template's marked block in its place as a unit, and keep your
+  other sections, and any instructions of your own, outside the markers.
+  Rules you changed in the old section go into the block only if they
+  change how the agents work; `Harness checks` fails when the markers are
+  missing, hold another section, or the rules appear outside them. From now
+  on, each upgrade replaces that block as a unit.
 - **Your own agentic workflows or reviewers.** They load the same file. The
   new section's first paragraph tells review triage, the spec-conformance
   review, Copilot code review, the intakes, and the dashboard to ignore it;

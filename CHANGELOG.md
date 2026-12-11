@@ -19,9 +19,12 @@ and how to upgrade a repository created from the template.
   profiles keep their front matter (the Assign dialog is unchanged) and
   point to their part; the automatic continuation's comment names it. The
   section opens with a scope guard for Copilot code review and the agentic
-  workflows, which load the same file. `Harness checks` runs a drift check
-  (`tooling/tests/test_agent_rules.py`): thin profiles, the key rules in the
-  section, and no second copy in another profile or instructions file.
+  workflows, which load the same file. It sits between
+  `<!-- sdd-agents:start -->` and `<!-- sdd-agents:end -->`, so a template
+  upgrade replaces it as one block. `Harness checks` runs a drift check
+  (`tooling/tests/test_agent_rules.py`): the markers, thin profiles, the key
+  rules in the section, and no second copy in another profile or
+  instructions file or elsewhere in `copilot-instructions.md`.
 - The agents create the pipeline's artifacts without asking and stop only at
   the human gates. The rules now say the repository explicitly requests
   every Spec Kit and assessment file by path: live `@copilot` follow-ups

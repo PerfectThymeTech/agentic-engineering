@@ -562,14 +562,19 @@ idea*.
   workflows (the intakes, the spec-conformance review, review triage, and
   the dashboard) load the same file, so the section opens with a scope
   guard: they follow their own instructions and ignore it.
-- **To change a rule,** edit only that section. `Harness checks` runs
-  `tooling/tests/test_agent_rules.py`, which fails when a profile's body
-  grows past 1,000 characters or loses its pointer, when the key rules
-  (approval before implementing, the explicitly requested files, no gates
-  of the agent's own,
-  `report_progress`, `gates.py budget`, reopening gates, merging `main`, the
-  finish report, assessment-only writes) go missing, or when another agent
-  profile or instructions file gets a second copy.
+- **One marked block.** The section sits between `<!-- sdd-agents:start -->`
+  and `<!-- sdd-agents:end -->`, so a [template upgrade](versioning.md)
+  replaces it as a unit. Keep a repository's own instructions outside the
+  markers.
+- **To change a rule,** edit only that block. `Harness checks` runs
+  `tooling/tests/test_agent_rules.py`, which fails when the markers are
+  missing or hold more than the section, when a profile's body grows past
+  1,000 characters or loses its pointer, when the key rules (approval
+  before implementing, the explicitly requested files, no gates of the
+  agent's own, `report_progress`, `gates.py budget`, reopening gates,
+  merging `main`, the finish report, assessment-only writes) go missing, or
+  when another agent profile or instructions file, or the rest of
+  `copilot-instructions.md`, gets a second copy.
 
 ### Session time limit and budget
 

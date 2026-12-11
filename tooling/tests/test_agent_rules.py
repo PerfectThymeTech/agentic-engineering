@@ -3,8 +3,9 @@
 `@copilot` follow-ups and automatic continuations run without the custom agent, and path-specific instruction files
 reach a cloud agent session only if the model chooses to read them. So the rules of `sdd-developer` and
 `idea-assessor` live in one place that every session gets in its prompt: the *SDD agents' rules* section of
-`.github/copilot-instructions.md`. The profiles only point there, and no other instruction file carries a second
-copy (docs/setup.md#one-source-for-the-agents-rules).
+`.github/copilot-instructions.md`, between the `sdd-agents:start` and `sdd-agents:end` markers, so a template upgrade
+replaces it as one block. The profiles only point there, and no other instruction file, nor the rest of that file,
+carries a second copy (docs/setup.md#one-source-for-the-agents-rules).
 """
 
 import re
@@ -14,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RULES = ".github/copilot-instructions.md"
 SECTION = "SDD agents' rules"
+START, END = "<!-- sdd-agents:start -->", "<!-- sdd-agents:end -->"
 PARTS = {"sdd-developer": "Implementing an SDD feature", "idea-assessor": "Assessing an idea"}
 # A thin profile is a role statement plus the pointer; the rules themselves would be far longer.
 PROFILE_BODY_LIMIT = 1_000
@@ -43,18 +45,40 @@ def heading_block(text: str, level: str, title: str) -> str:
     return re.split(rf"\n#{{1,{len(level)}}} ", body, maxsplit=1)[0]
 
 
+def block() -> str:
+    """The marked block of the rules file, without the markers."""
+    return read(RULES).split(START + "\n", 1)[1].split("\n" + END, 1)[0]
+
+
+def section() -> str:
+    return heading_block("\n" + block(), "##", SECTION)
+
+
 def part(agent: str) -> str:
-    return flat(heading_block(heading_block(read(RULES), "##", SECTION), "###", PARTS[agent]))
+    return flat(heading_block(section(), "###", PARTS[agent]))
 
 
 class AgentRulesTest(unittest.TestCase):
+    def test_markers_hold_exactly_the_rules_section(self):
+        text = read(RULES)
+        for marker in (START, END):
+            with self.subTest(marker=marker):
+                self.assertEqual([line for line in text.splitlines() if line == marker], [marker])
+        self.assertLess(text.index(START), text.index(END))
+        # Inside the block: optional comments, then the section, and no other section that an upgrade would drop.
+        lines = [line for line in block().splitlines() if line.strip()]
+        first = next(line for line in lines if not line.startswith("<!--"))
+        self.assertEqual(first, f"## {SECTION}")
+        self.assertEqual([line for line in lines if re.match(r"#{1,2} ", line)], [f"## {SECTION}"])
+        self.assertNotIn(f"## {SECTION}", text.replace(block(), ""))
+
     def test_the_rules_section_starts_with_the_scope_guard(self):
-        section = flat(heading_block(read(RULES), "##", SECTION))
+        guarded = flat(section())
         # Copilot code review and the agentic workflows load the same file.
-        self.assertTrue(section.startswith(
+        self.assertTrue(guarded.startswith(
             "These rules apply when you implement or assess an SDD issue or pull request. Review triage, spec "
-            "review, and code review follow their own instructions"), section[:200])
-        self.assertIn("`gates.py` below is `python3 .specify/extensions/agentic/scripts/python/gates.py`", section)
+            "review, and code review follow their own instructions"), guarded[:200])
+        self.assertIn("`gates.py` below is `python3 .specify/extensions/agentic/scripts/python/gates.py`", guarded)
 
     def test_profiles_are_thin_wrappers_around_their_part(self):
         for agent, title in PARTS.items():
@@ -125,11 +149,13 @@ class AgentRulesTest(unittest.TestCase):
         others = [*sorted((ROOT / ".github/agents").glob("*.agent.md")),
                   *sorted((ROOT / ".github/instructions").glob("*.instructions.md"))]
         others += [path for path in (ROOT / "AGENTS.md", ROOT / "CLAUDE.md") if path.exists()]
-        for path in others:
-            text = flat(path.read_text(encoding="utf-8"))
+        texts = {path.name: path.read_text(encoding="utf-8") for path in others}
+        # The rest of the rules file counts too: its repository-wide sections stay outside the block.
+        texts[f"{RULES} outside the markers"] = read(RULES).replace(block(), "")
+        for name, text in texts.items():
             for rule in SOURCE_ONLY:
-                with self.subTest(file=path.name, rule=rule):
-                    self.assertNotIn(rule, text)
+                with self.subTest(file=name, rule=rule):
+                    self.assertNotIn(rule, flat(text))
         self.assertEqual(flat(read(RULES)).count("gates.py budget --feature-dir <dir>"), 1)
 
     def test_agent_profiles_stay_under_the_prompt_limit(self):

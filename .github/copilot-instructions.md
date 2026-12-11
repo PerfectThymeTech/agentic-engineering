@@ -77,6 +77,8 @@ non-negotiable.
 - Helper scripts use Bash and Python 3 (standard library only). Run them from
   the repository root.
 
+<!-- sdd-agents:start -->
+<!-- Template upgrades replace this block, through sdd-agents:end, as a unit (docs/versioning.md). Keep your own instructions outside it. -->
 ## SDD agents' rules
 
 These rules apply when you implement or assess an SDD issue or pull request.
@@ -262,3 +264,5 @@ overrides it (`override: kill <reason>`), or parks the idea (`park`).
 - **How to continue**: the exact next human action (answer questions, accept
   or override the verdict, or mark the pull request ready and merge) and
   where to take it.
+
+<!-- sdd-agents:end -->
