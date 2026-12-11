@@ -9,7 +9,7 @@
 
 ## Phase 2: Diagrams (User Story 2)
 
-- [ ] T003 [US2] Extend the Mermaid diagram in `docs/vision.md` with a `Project stages` subgraph (4 nodes), a dashed return arrow, and a link to the loops (15 nodes in total). Rename its heading (FR-004, FR-006, SC-002)
+- [ ] T003 [US2] Extend the Mermaid diagram in `docs/vision.md` with a `Project stages` subgraph (4 nodes), an unlabeled dashed return arrow, and a band title stating that both loops run in every stage, with no link to the loops (15 nodes in total). Rename its heading (FR-004, FR-006, SC-002)
 - [x] T004 [US2] Extend `docs/diagrams/assets/lifecycle-detailed.svg` with a stage band of four chevrons, a milestone caption, a dashed return arrow, and a caption that the loops run in every stage. Shift the loop content down, and update `<title>`, `<desc>`, and the footer (FR-004, FR-006, FR-008, FR-009)
 - [x] T005 [US2] Update the detailed-diagram alt text and description in `docs/vision.md` for the stage band (FR-008)
 

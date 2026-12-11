@@ -37,9 +37,9 @@ Rules (FR-005, FR-006, FR-011):
    - Update the Mermaid diagram, the detailed-diagram alt text and description, and the "A path to production" bullet (FR-007, FR-008).
    - Rename the loop tables' `Stage` column to `Step`, and "different stages" in the detailed-diagram text to "different steps", so "stage" means only a project stage (FR-007).
 2. **Mermaid diagram** (FR-004, FR-006, SC-002):
-   - Add a `Project stages` subgraph above the loops: `S1 --> S2 --> S3 --> S4`, each label the new name plus its familiar term on a second line (for example `3. Prove<br/>MVP`), and one dashed return arrow `S4 -.->|"back to an earlier stage<br/>(joint decision)"| S1` that spans the whole band.
-   - Link the loops to the band with one labeled edge ("both loops run in every stage"). That gives 11 + 4 = 15 nodes.
-   - Use only long-supported syntax. If the local render shows that edges to subgraphs or the layout break, fall back to an invisible link plus the subgraph title. Rejected: a separate stages diagram (clarify round 1, Q1).
+   - Add a `Project stages` subgraph above the loops: `S1 --> S2 --> S3 --> S4`, each label the new name plus its familiar term on a second line (for example `3. Prove<br/>MVP`), and one unlabeled dashed return arrow `S4 -.-> S1` that spans the whole band (FR-006).
+   - The band is not linked to the loops. Its title says "Both loops run in every stage" and explains the dashed arrow, and the diagram has `accTitle` and `accDescr`. That gives 11 + 4 = 15 nodes. Decision 2026-12-11 by @marvinbuss in PR #113 review (option A): tested in GitHub's renderer, any link from the band (labeled, invisible, to one loop, to both loops, or to a group wrapping both loops) places the band beside or below the loops, or turns the loops top to bottom. Only an unlinked band declared after the loops stays above two side-by-side loops.
+   - Use only long-supported syntax. Rejected: a separate stages diagram (clarify round 1, Q1); a labeled or invisible link from the band to the loops (breaks the layout on GitHub, see above).
 3. **Detailed SVG** `docs/diagrams/assets/lifecycle-detailed.svg` (FR-004, FR-008, FR-009):
    - Hand-edited, not regenerated.
    - Insert a stage band of four chevrons under the title, each with a number, the new stage name, its familiar term as a small subtitle (FR-001), and its goal. A small caption notes one GitHub milestone per stage. A green dashed return arrow runs under the whole band, from Scale back to Explore, labeled "back to an earlier stage (joint decision)". A caption reads "Both loops run in every stage; the stages give them direction."
@@ -65,5 +65,5 @@ Rules (FR-005, FR-006, FR-011):
 
 ## Risks
 
-- The Mermaid layout with a third subgraph may place the band beside the loops instead of above them. Check the render, and adjust the edge order or invisible links.
+- The Mermaid layout with a third subgraph may place the band beside the loops instead of above them. Check the render on GitHub; keep the band unlinked and declared after the loops.
 - The SVG gets taller; it must still read on GitHub Mobile. Keep the band's text at least 14 px.

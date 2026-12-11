@@ -7,12 +7,12 @@ clarify_rounds: 4
 plan: done
 tasks: done
 analyze: passed
-analyze_passes: 6
+analyze_passes: 7
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
-converge: in-progress
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 6
@@ -80,3 +80,5 @@ on the human's behalf.
 - 2026-12-11 — review round 5: 0 applied, 0 rejected, 2 escalated
 - 2026-12-11 — T003: @marvinbuss reported that linking the stage band places it beside or below the loops in GitHub and chose an unlinked band above the side-by-side loops, with the relationship in the visible title and accessibility metadata retained (PR #113, discussion_r4884148662). Escalated because plan.md and T003 still require a connector; revise the approved design through analyze and approval before implementation. This renderer report is not a final-head desktop or phone-width verification for T007/T012.
 - 2026-12-11 — review round 6: 0 applied, 0 rejected, 2 escalated
+- 2026-12-11 — plan.md and T003 revised for review decision A on PR #113 (unlinked stage band; any link breaks the GitHub layout); gates reopened: tasks, analyze, approval, implement, converge
+- 2026-12-11 — analyze pass 7: no findings (plan, T003, spec FR-004/FR-006 consistent with the unlinked band); waiting for approval

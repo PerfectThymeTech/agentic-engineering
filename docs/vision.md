@@ -82,45 +82,39 @@ How a project moves between stages:
 
 ## Two connected loops across four stages
 ```mermaid
-flowchart TB
+flowchart LR
     accTitle: Four project stages and two connected loops
     accDescr: Projects move through Explore, Design, Prove, and Scale in order, one GitHub milestone per stage. The technical user and the customer can jointly decide to return to an earlier stage. The customer lifecycle and development cycle run in every stage and exchange work and feedback.
+    subgraph CL["Customer lifecycle (continuous)"]
+        TU["Technical user<br/>talks to the customer,<br/>asks questions"]
+        CU["Customer or partner<br/>answers, gives feedback"]
+        DOC["Document the conversation<br/>Microsoft Teams transcript"]
+        MC["Microsoft Copilot or Cowork<br/>tasks, plans, docs;<br/>picks up learnings"]
+        GAP["Gaps and unclear details<br/>combined from both loops"]
+        TU ~~~ GAP ~~~ DOC
+        TU --> CU --> DOC --> MC
+        MC -->|"shares learnings"| GAP
+        GAP -->|"insights for the engineer;<br/>questions for next time"| TU
+    end
+    subgraph DC["Development cycle (continuous): many issues, in parallel or in sequence"]
+        IS["GitHub issues<br/>one per actionable task"]
+        TG["Triage and assign<br/>to agents"]
+        SP["Spec to tasks<br/>GitHub Copilot agents"]
+        IM["Implement and integrate<br/>checks, review, merge"]
+        MO["Monitor progress from any device<br/>engineer and customer<br/>feedback drives adjustments"]
+        NG["New gaps and<br/>unclear details"]
+        IS ~~~ NG ~~~ MO ~~~ SP
+        IS --> TG --> SP --> IM --> MO --> NG
+        NG -->|"new or updated issues"| IS
+    end
     subgraph ST["Project stages (one GitHub milestone each). Both loops run in every stage.<br/>Dashed arrow: back to an earlier stage (joint decision)"]
         direction LR
         S1["1. Explore<br/>scoping"] --> S2["2. Design<br/>architecture"] --> S3["3. Prove<br/>MVP"] --> S4["4. Scale<br/>production-grade system"]
         S4 -.-> S1
     end
-    subgraph LOOPS[" "]
-        direction LR
-        subgraph CL["Customer lifecycle (continuous)"]
-            TU["Technical user<br/>talks to the customer,<br/>asks questions"]
-            CU["Customer or partner<br/>answers, gives feedback"]
-            DOC["Document the conversation<br/>Microsoft Teams transcript"]
-            MC["Microsoft Copilot or Cowork<br/>tasks, plans, docs;<br/>picks up learnings"]
-            GAP["Gaps and unclear details<br/>combined from both loops"]
-            TU ~~~ GAP ~~~ DOC
-            TU --> CU --> DOC --> MC
-            MC -->|"shares learnings"| GAP
-            GAP -->|"insights for the engineer;<br/>questions for next time"| TU
-        end
-        subgraph DC["Development cycle (continuous): many issues, in parallel or in sequence"]
-            IS["GitHub issues<br/>one per actionable task"]
-            TG["Triage and assign<br/>to agents"]
-            SP["Spec to tasks<br/>GitHub Copilot agents"]
-            IM["Implement and integrate<br/>checks, review, merge"]
-            MO["Monitor progress from any device<br/>engineer and customer<br/>feedback drives adjustments"]
-            NG["New gaps and<br/>unclear details"]
-            IS ~~~ NG ~~~ MO ~~~ SP
-            IS --> TG --> SP --> IM --> MO --> NG
-            NG -->|"new or updated issues"| IS
-        end
-        MC ==>|"tasks, plus feedback as<br/>issue and PR comments"| IS
-        NG -.->|"learnings"| MC
-        TU <-.->|"progress, questions, feedback"| MO
-    end
-    %% Link the groups, not their nodes, so each group keeps its LR direction.
-    ST ~~~ LOOPS
-    style LOOPS fill:none,stroke:none
+    MC ==>|"tasks, plus feedback as<br/>issue and PR comments"| IS
+    NG -.->|"learnings"| MC
+    TU <-.->|"progress, questions, feedback"| MO
 ```
 
 Projects move through Explore (scoping), Design (architecture), Prove (MVP),
