@@ -337,7 +337,11 @@ counts as an outside contributor); the last job then approves them when the
 head is the commit that round pushed. If runs for that commit are still held
 when the job ends (GitHub refused, or they appeared late), it posts a 🔔
 asking you to select **Approve workflows to run** in the merge box, or to
-close and reopen the pull request. If threat detection flags triage's patch,
+close and reopen the pull request. In a private repository, a `GITHUB_TOKEN`
+push starts no runs at all: the last job then dispatches `CI` and
+`SDD gates` on the pushed commit, so its results show, and posts a 🔔
+asking you to close and reopen the pull request or push a commit (the merge
+box counts only the pull request's own runs) and to set the secret. If threat detection flags triage's patch,
 gh-aw doesn't push it: it opens a `[review]` pull request (label
 `needs-review`) into the branch instead. The round's `Applied in` replies
 then describe changes that are only there, so the last job posts a 🔔

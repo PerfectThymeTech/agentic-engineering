@@ -519,7 +519,8 @@ jobs:
   finish:
     # Runs after every round, even a failed one: releases the lock, approves
     # the pull request runs that a triage push started where GitHub holds them
-    # (a GITHUB_TOKEN push, when GH_AW_AGENT_TOKEN isn't set), reruns SDD gates,
+    # (a GITHUB_TOKEN push, when GH_AW_AGENT_TOKEN isn't set), or dispatches CI
+    # when such a push started none, reruns SDD gates,
     # which label changes don't trigger, restarts the spec-conformance review
     # when triage asked for it, and asks a person to approve runs still held.
     needs: [lock, agent, safe_outputs]
@@ -541,6 +542,8 @@ jobs:
       AW_CONTEXT: ${{ inputs.aw_context }}
       # The commit this round pushed (empty when it pushed nothing).
       PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
+      # Whether triage pushed with GH_AW_AGENT_TOKEN, not the GITHUB_TOKEN fallback.
+      AGENT_TOKEN_SET: ${{ secrets.GH_AW_AGENT_TOKEN != '' }}
       SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -563,6 +566,15 @@ jobs:
           fi
           head_ref="$(jq -r .headRefName <<<"${info}")"
           head_sha="$(jq -r .headRefOid <<<"${info}")"
+          # A push during this step moves the head; its own runs then gate the
+          # merge box, and a rerun or dispatch (same cancel-in-progress group)
+          # would cancel them (#52). Both need a fresh read that confirms the
+          # head; a failed or empty read counts as moved.
+          head_unchanged() {
+            local current
+            current="$(gh pr view "${PR}" --repo "${repo}" --json headRefOid --jq .headRefOid 2>/dev/null)" || return 1
+            [ -n "${current}" ] && [ "${current}" = "${head_sha}" ]
+          }
           # Triage pushes with GH_AW_AGENT_TOKEN, so its pull request runs start
           # like a person's. Without that secret it pushes with GITHUB_TOKEN,
           # and in public repositories GitHub may hold those runs for approval
@@ -593,6 +605,26 @@ jobs:
             if [ -n "${refused}" ]; then
               echo "::warning::GitHub refused to approve the held runs${refused} with GITHUB_TOKEN; the last step asks a person."
             fi
+            # Without GH_AW_AGENT_TOKEN, a GITHUB_TOKEN push in a private
+            # repository starts no runs at all (nothing is held above), which
+            # leaves the head without CI. Dispatch CI on it then, as before
+            # 1.1.0; SDD gates is dispatched below when none of its pull
+            # request runs needs a rerun. Dispatched runs show the results but
+            # don't count in the merge box, so the last steps ask for a push (#112).
+            if [ "${AGENT_TOKEN_SET}" != "true" ]; then
+              if ! started="$(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&event=pull_request&per_page=100" \
+                --jq "[.workflow_runs[] | select(.head_repository.full_name == \"${repo}\")] | length")"; then
+                echo "::warning::Couldn't list the pull request runs for ${head_sha:0:7}; didn't dispatch CI."
+              elif [ "${started}" != "0" ]; then
+                echo "The push started ${started} pull request run(s); no CI dispatch needed."
+              elif ! head_unchanged; then
+                echo "Couldn't confirm the head is still ${head_sha:0:7}; didn't dispatch CI."
+              elif gh workflow run ci.yml --repo "${repo}" --ref "${head_ref}"; then
+                echo "Dispatched CI on ${head_ref}: the push with GITHUB_TOKEN started no pull request runs."
+              else
+                echo "::warning::Couldn't dispatch CI on ${head_ref}. Push a commit to start the checks."
+              fi
+            fi
           fi
           # SDD gates recomputes review threads, the lock, and sdd:needs-input.
           # Skip it when its pull request run was just approved: both share a
@@ -608,15 +640,6 @@ jobs:
             # cancelled one not tried yet. Each run is rerun at most once, so
             # a run that fails for a real reason (an open escalation) stays failed.
             gates='.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or .event == "pull_request_review"))'
-            # A push during the loop moves the head; its own SDD gates runs then
-            # gate the merge box, and a rerun or dispatch (same cancel-in-progress
-            # group) would cancel them (#52). Both need a fresh read that confirms
-            # the head; a failed or empty read counts as moved.
-            head_unchanged() {
-              local current
-              current="$(gh pr view "${PR}" --repo "${repo}" --json headRefOid --jq .headRefOid 2>/dev/null)" || return 1
-              [ -n "${current}" ] && [ "${current}" = "${head_sha}" ]
-            }
             reran=""
             idle=""
             tried=" "
@@ -686,7 +709,8 @@ jobs:
             fi
           fi
       # Safety nets that need a person: runs still held for this round's push
-      # (approval refused, or they appeared late) block the merge box; and a
+      # (approval refused, or they appeared late), or never started (a
+      # GITHUB_TOKEN push in a private repository), block the merge box; and a
       # round that pushed nothing may have had its patch diverted to a review
       # pull request by threat detection while its replies say "Applied in".
       - name: Check out the notifier
@@ -703,7 +727,7 @@ jobs:
         if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA != ''
         env:
           SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
-        run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}"
+        run: python3 tooling/ci/notify.py held --number "${PR}" --sha "${PUSHED_SHA}" --agent-token "${AGENT_TOKEN_SET}"
       - name: Tell people about fixes diverted to a review pull request
         if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA == ''
         env:

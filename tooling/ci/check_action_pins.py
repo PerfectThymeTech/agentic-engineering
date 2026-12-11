@@ -87,6 +87,15 @@ def _code(line: str) -> str:
             plain = False
         elif ch == ":" and (not plain or separated or (flow_depth and following in ",[]{}")):
             plain = False
+        elif not plain and ch in "&!":
+            # A node's anchor or tag (`- &checkout {...}`, `!!map {...}`) comes before its content and isn't
+            # plain text, so a flow mapping after it is still parsed (#112).
+            j = i + 1
+            while j < n and not line[j].isspace() and line[j] not in ",[]{}":
+                j += 1
+            out.append(line[i:j])
+            i = j
+            continue
         elif not ch.isspace():
             # `-` and `?` are indicators only before a node and followed by separation.
             plain = plain or ch not in "-?" or not separated
