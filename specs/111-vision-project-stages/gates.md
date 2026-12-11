@@ -15,7 +15,7 @@ implement: in-progress
 converge: in-progress
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 3
+review_rounds: 4
 updated: 2026-12-11
 ---
 
@@ -75,3 +75,5 @@ on the human's behalf.
 - 2026-12-11 — reopened implementation and convergence: T003 remains open; reopened T007 and T012 because the final GitHub render checks are unverified. Local SVG XML parse passed (1500-unit viewBox; 40 px stage names, about 10.7 CSS px if displayed 400 px wide); this is not a phone-readability check.
 - 2026-12-11 — review round 2: 2 applied, 0 rejected, 2 escalated
 - 2026-12-11 — review round 3: 0 applied, 0 rejected, 2 escalated
+- 2026-12-11 — review round 4: 0 applied, 0 rejected, 3 escalated
+- 2026-12-11 — T003: implemented the maintainer-selected invisible group link and stage-band title; source check found 15 Mermaid nodes, unchanged loops, and an unlabeled Scale-to-Explore return. SVG XML parse passed (1500-unit viewBox; 40 px stage names; minimum band text 14 px). No final GitHub render was available during triage. Leave T003, T007, T012, and convergence open pending desktop and about 400 px GitHub previews. The local tooling suite ran 184 tests with two failures due to missing CI prerequisites (the pinned dependency review action and PSScriptAnalyzer 1.24.0).
