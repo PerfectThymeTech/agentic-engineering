@@ -15,7 +15,7 @@ implement: in-progress
 converge: in-progress
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 5
+review_rounds: 6
 updated: 2026-12-11
 ---
 
@@ -79,3 +79,4 @@ on the human's behalf.
 - 2026-12-11 — T003: implemented the maintainer-selected invisible group link and stage-band title; source check found 15 Mermaid nodes, unchanged loops, and an unlabeled Scale-to-Explore return. SVG XML parse passed (1500-unit viewBox; 40 px stage names; minimum band text 14 px). No final GitHub render was available during triage. Leave T003, T007, T012, and convergence open pending desktop and about 400 px GitHub previews. The local tooling suite ran 184 tests with two failures due to missing CI prerequisites (the pinned dependency review action and PSScriptAnalyzer 1.24.0).
 - 2026-12-11 — review round 5: 0 applied, 0 rejected, 2 escalated
 - 2026-12-11 — T003: @marvinbuss reported that linking the stage band places it beside or below the loops in GitHub and chose an unlinked band above the side-by-side loops, with the relationship in the visible title and accessibility metadata retained (PR #113, discussion_r4884148662). Escalated because plan.md and T003 still require a connector; revise the approved design through analyze and approval before implementation. This renderer report is not a final-head desktop or phone-width verification for T007/T012.
+- 2026-12-11 — review round 6: 0 applied, 0 rejected, 2 escalated
