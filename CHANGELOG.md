@@ -27,9 +27,10 @@ and how to upgrade a repository created from the template.
   resolved it after the pre-check, the agent doesn't run (such a round cost
   13 to 21 AIC). The `finish` job also runs when the `lock` job failed or
   was cancelled, so the `sdd:review-triage` label doesn't stay behind.
-  **Re-run failed jobs** on a triage run now stops before the agent, because
-  it would reuse the earlier attempt's snapshot and tier; add `sdd:re-triage`
-  or use **Re-run all jobs**.
+  **Re-run failed jobs** on a triage run now publishes nothing and fails,
+  because it would reuse the earlier attempt's snapshot and tier (also when
+  only threat detection or publishing failed); add `sdd:re-triage` or use
+  **Re-run all jobs**.
 
 ## [1.2.1] - 2026-12-11
 

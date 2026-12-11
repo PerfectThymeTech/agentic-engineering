@@ -487,12 +487,13 @@ When no thread needs action any more, neither runs.
 | Cheap | `gpt-6.1-terra?effort=medium` | All of these: at most 3 threads need action; each is a Copilot code review thread without replies, with at most 1,000 characters of prose outside code blocks (4,000 in all, so a suggestion block fits); no thread is security-relevant; the round is round 1 or 2 |
 | Strong | `gpt-6.2-sol?effort=high` | Everything else, in particular: a person's `triage:` reply waits (a decision or `triage: explain`), in an unresolved or a resolved thread; round 3 (the last before the limit) and later; a thread that a person or the spec-conformance review started; a security-relevant thread |
 
-A thread is **security-relevant** when its path, or a path named in its
-comments, is in `.github/`, `.specify/`, `.agents/`, `tooling/ci/`,
+A thread is **security-relevant** when its path, or a path or file name in
+its comments, is in `.github/`, `.specify/`, `.agents/`, `tooling/ci/`,
 `tooling/repo/`, or `tooling/speckit/`, is `AGENTS.md`, `CODEOWNERS`, a
-`Dockerfile`, or a dependency manifest or lock file; when a path segment names
-auth, security, secrets, crypto, credentials, or permissions; or when a
-comment mentions security, secrets, credentials, permissions, injection,
+`Dockerfile`, or a dependency manifest or lock file; when such a path or file
+name has a part naming auth, security, secrets, crypto, credentials, or
+permissions (for example `src/auth/` or `crypto.ts`); or when a comment
+mentions security, secrets, credentials, permissions, injection,
 vulnerabilities, exploits, or a CVE. Threat detection always runs on the
 strong tier. The run's summary page and the round summary comment's last line
 name the tier and why.

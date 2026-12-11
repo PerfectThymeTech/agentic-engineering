@@ -578,10 +578,12 @@ jobs:
           # thread's path, or named in its comments.
           SECURITY_PATH = re.compile(
               r"(^|[\s`'\"(\[/])(\.github/|\.specify/|\.agents/|tooling/(ci|repo|speckit)/|AGENTS\.md\b|CODEOWNERS\b|"
-              r"Dockerfile\b|package(-lock)?\.json\b|pnpm-lock\.yaml\b|yarn\.lock\b|requirements[\w.-]*\.txt\b|"
-              r"pyproject\.toml\b|poetry\.lock\b|uv\.lock\b|go\.(mod|sum)\b|Cargo\.(toml|lock)\b|Gemfile(\.lock)?\b)")
+              r"Dockerfile\b|package(-lock)?\.json\b|npm-shrinkwrap\.json\b|pnpm-lock\.yaml\b|yarn\.lock\b|bun\.lockb?\b|"
+              r"requirements[\w.-]*\.txt\b|Pipfile(\.lock)?\b|setup\.(py|cfg)\b|pyproject\.toml\b|poetry\.lock\b|uv\.lock\b|"
+              r"go\.(mod|sum)\b|Cargo\.(toml|lock)\b|Gemfile(\.lock)?\b|composer\.(json|lock)\b)")
           SECURITY_SEGMENT = re.compile(r"(^|/)[^/]*(auth|secur|secret|crypt|credential|permission)[^/]*(/|$)", re.I)
-          PATH_IN_TEXT = re.compile(r"[\w.-]+(?:/[\w.-]+)+")
+          # Paths and standalone file names (`auth.py`) named in a comment.
+          PATH_IN_TEXT = re.compile(r"[\w.-]+(?:/[\w.-]+)+|[\w-]+(?:\.[\w-]+)+")
           SECURITY_TOPIC = re.compile(r"\b(security|secrets?|credentials?|permissions?|injection|vulnerab\w*|exploit\w*|CVE-\d)", re.I)
           CODE = re.compile(r"```.*?```", re.S)
 
@@ -659,9 +661,12 @@ jobs:
   agent:
     needs: [lock]
     if: needs.lock.outputs.run_agent == 'true'
-  # These read engine.model too (run metadata).
+  # These read engine.model too (run metadata). Publishing also needs the
+  # snapshot of this attempt: re-running only failed jobs (detection or
+  # safe_outputs) would otherwise publish an earlier attempt's decisions.
   safe_outputs:
     needs: [lock]
+    if: needs.lock.outputs.attempt == github.run_attempt
   conclusion:
     needs: [lock]
   finish:
@@ -876,6 +881,8 @@ jobs:
               sys.exit(0)
           FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
           THIS_RUN = re.compile(rf"workflow_id:\s*sdd-review-triage[\s,].*/runs/{os.environ['GITHUB_RUN_ID']}\b")
+          # A rerun keeps the run ID; gh-aw's execution marker names the attempt that published the comment.
+          THIS_ATTEMPT = re.compile(r'<!--\s*gh-aw-execution:[^>]*"run_attempt"\s*:\s*"?' + os.environ["GITHUB_RUN_ATTEMPT"] + r'"?[,}]')
 
           def gh(*args, payload=None):
               return subprocess.run(["gh", "api", *args], input=payload, check=True, capture_output=True, text=True).stdout
@@ -883,7 +890,7 @@ jobs:
           def this_rounds_summary(c):
               body, footers = c.get("body") or "", FOOTER.findall(c.get("body") or "")
               return ((c.get("user") or {}).get("login") == "github-actions[bot]" and "### Review triage: round" in body
-                      and bool(footers) and bool(THIS_RUN.search(footers[-1])))
+                      and bool(footers) and bool(THIS_RUN.search(footers[-1])) and bool(THIS_ATTEMPT.search(body)))
 
           try:
               pages = json.loads(gh("--paginate", "--slurp", f"repos/{repo}/issues/{pr}/comments?per_page=100"))
@@ -924,6 +931,17 @@ jobs:
         env:
           SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
         run: python3 tooling/ci/notify.py diverted --number "${PR}"
+      - name: Fail a partial rerun visibly
+        # Re-running only failed jobs reuses an earlier attempt's snapshot, so
+        # the agent and safe_outputs don't run; say so instead of passing.
+        if: always()
+        env:
+          SNAPSHOT_ATTEMPT: ${{ needs.lock.outputs.attempt }}
+        run: |
+          if [ -n "${SNAPSHOT_ATTEMPT}" ] && [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then
+            echo "::error::This attempt reused the thread snapshot of attempt ${SNAPSHOT_ATTEMPT}, so it published nothing. Add the sdd:re-triage label to the pull request (or re-run all jobs) instead of re-running only the failed jobs."
+            exit 1
+          fi
 ---
 
 # SDD review triage
