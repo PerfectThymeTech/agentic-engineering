@@ -2,10 +2,10 @@
 feature: 111-vision-project-stages
 issue: 111
 awaiting: agent
-clarify: in-progress
+clarify: passed
 clarify_rounds: 2
-plan: pending
-tasks: pending
+plan: done
+tasks: done
 analyze: pending
 analyze_passes: 0
 accepted_risks: 0
@@ -47,3 +47,5 @@ on the human's behalf.
 - 2026-12-11 — clarify round 1: 3 answered, 0 deferred
 - 2026-12-11 — clarify round 2: 2 question(s) asked live
 - 2026-12-11 — clarify round 2: 2 answered, 0 deferred
+- 2026-12-11 — clarify passed after 2 round(s); fresh scan found no remaining questions
+- 2026-12-11 — plan and tasks generated (T001 to T008)
