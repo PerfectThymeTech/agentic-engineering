@@ -11,11 +11,11 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: converged
+implement: in-progress
+converge: in-progress
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-11
 ---
 
@@ -72,3 +72,5 @@ on the human's behalf.
 - 2026-12-11 — implementation complete (T009 to T012: rename, flat Mermaid band, chevrons restyled to the diagram palette at the user's request)
 - 2026-12-11 — converged after 2 pass(es) total (rename, flat Mermaid band, restyled chevrons); FR-001 to FR-011 and SC-001 to SC-005 built; tests green
 - 2026-12-11 — review round 1: 0 applied, 0 rejected, 1 escalated
+- 2026-12-11 — reopened implementation and convergence: T003 remains open; reopened T007 and T012 because the final GitHub render checks are unverified. Local SVG XML parse passed (1500-unit viewBox; 40 px stage names, about 10.7 CSS px if displayed 400 px wide); this is not a phone-readability check.
+- 2026-12-11 — review round 2: 2 applied, 0 rejected, 2 escalated
