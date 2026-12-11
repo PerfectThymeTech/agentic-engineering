@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 7
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
@@ -83,3 +83,4 @@ on the human's behalf.
 - 2026-12-11 — plan.md and T003 revised for review decision A on PR #113 (unlinked stage band; any link breaks the GitHub layout); gates reopened: tasks, analyze, approval, implement, converge
 - 2026-12-11 — analyze pass 7: no findings (plan, T003, spec FR-004/FR-006 consistent with the unlinked band); waiting for approval
 - 2026-12-11 — review round 7: 1 applied, 0 rejected, 1 escalated
+- 2026-12-11 — approved for implementation by @marvinbuss (live session, review decision A)
