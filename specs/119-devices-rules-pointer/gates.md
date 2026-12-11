@@ -1,8 +1,8 @@
 ---
 feature: 119-devices-rules-pointer
 issue: 119
-awaiting: human
-clarify: pending
+awaiting: agent
+clarify: in-progress
 clarify_rounds: 1
 plan: pending
 tasks: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-11 — clarify round 1: 1 question (Q1, placement); awaiting a human answer
+- 2026-12-11 — clarify round 1: 1 answered, 0 deferred

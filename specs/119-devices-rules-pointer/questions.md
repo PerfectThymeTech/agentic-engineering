@@ -2,7 +2,7 @@
 feature: 119-devices-rules-pointer
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
 # Open questions: clarify round 1
@@ -32,3 +32,5 @@ Why it matters: readers on a phone skim the introduction and the recipe titles, 
 | A | One sentence at the end of the guide's introduction |
 | B | A new short recipe, *Read the agents' rules*, at the end of *Recipes* |
 | Short | Provide a different short answer (<=5 words) |
+
+**Answer:** A — one sentence at the end of the introduction, before *What each client can do*.

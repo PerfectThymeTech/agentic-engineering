@@ -10,6 +10,12 @@
 
 **Input**: User description: "Issue #119: point to the agents' rules in docs/devices.md"
 
+## Clarifications
+
+### Session 2026-12-11
+
+- Q: Where in `docs/devices.md` should the pointer to the agents' rules go? → A: One sentence at the end of the introduction, before *What each client can do*.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Find the agents' rules from any device (Priority: P1)
@@ -33,7 +39,7 @@ As a maintainer answering an agent's questions from GitHub Mobile, I open the de
 ### Functional Requirements
 
 - **FR-001**: `docs/devices.md` MUST link `.github/instructions/sdd-agents.instructions.md` exactly once, with a relative link.
-- **FR-002**: The pointer MUST be one or two sentences, placed [NEEDS CLARIFICATION: where in the guide? See Q1 in questions.md].
+- **FR-002**: The pointer MUST be one sentence at the end of the introduction, before *What each client can do*.
 - **FR-003**: No other file changes.
 
 ## Success Criteria *(mandatory)*
