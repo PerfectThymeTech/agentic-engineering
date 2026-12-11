@@ -2,17 +2,17 @@
 feature: 111-vision-project-stages
 issue: 111
 awaiting: agent
-clarify: passed
+clarify: pending
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
@@ -56,3 +56,4 @@ on the human's behalf.
 - 2026-12-11 — approved for implementation by @marvinbuss (live session)
 - 2026-12-11 — implementation complete (T001 to T008: stages section, stage band in the Mermaid and SVG diagrams, README)
 - 2026-12-11 — converged after 1 pass(es); FR-001 to FR-011 and SC-001 to SC-005 built, no tasks appended; tests green
+- 2026-12-11 — spec revised after implementation (user-directed rename: Explore, Design, Prove, Scale); gates reopened: clarify, plan, tasks, analyze, approval, implement, converge
