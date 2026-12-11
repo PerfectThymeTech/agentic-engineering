@@ -8,6 +8,23 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- One source for the agents' rules: the `sdd-developer` and `idea-assessor`
+  rules now live only in `.github/instructions/sdd-agents.instructions.md`
+  (`applyTo: "**"`, `excludeAgent: "code-review"`), which every Copilot
+  cloud agent session loads. `@copilot` follow-ups and automatic
+  continuations run without the custom agent, so the rules used to exist
+  twice, in the profiles and in the *Every agent session* section of
+  `.github/copilot-instructions.md`, and could drift. The profiles keep
+  their front matter (the Assign dialog is unchanged) and point to their
+  section; `copilot-instructions.md` keeps the repository-wide rules and a
+  pointer; the automatic continuation's comment names the file. A scope
+  guard tells the agentic workflows, whose Copilot CLI loads the file too,
+  to ignore it. `Harness checks` runs a drift check
+  (`tooling/tests/test_agent_rules.py`): thin profiles, the key rules in the
+  file, and no second copy.
+
 ## [1.2.1] - 2026-12-11
 
 ### Fixed

@@ -88,7 +88,8 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
                          idea-assessor (assesses ideas)
   skills/speckit-*/      Spec Kit skills (generated; don't edit)
   hooks/speckit.json     Session-start context hook (generated)
-  instructions/          Path-specific Copilot instructions
+  instructions/          Path-specific Copilot instructions, including the
+                         SDD agents' rules (sdd-agents.instructions.md)
   ISSUE_TEMPLATE/        Feature request (SDD), idea assessment, and bug forms;
                          the chooser links to Discussions
   DISCUSSION_TEMPLATE/   The Ideas discussion form
