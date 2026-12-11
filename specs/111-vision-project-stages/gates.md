@@ -15,7 +15,7 @@ implement: in-progress
 converge: in-progress
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 2
+review_rounds: 3
 updated: 2026-12-11
 ---
 
@@ -74,3 +74,4 @@ on the human's behalf.
 - 2026-12-11 — review round 1: 0 applied, 0 rejected, 1 escalated
 - 2026-12-11 — reopened implementation and convergence: T003 remains open; reopened T007 and T012 because the final GitHub render checks are unverified. Local SVG XML parse passed (1500-unit viewBox; 40 px stage names, about 10.7 CSS px if displayed 400 px wide); this is not a phone-readability check.
 - 2026-12-11 — review round 2: 2 applied, 0 rejected, 2 escalated
+- 2026-12-11 — review round 3: 0 applied, 0 rejected, 2 escalated
