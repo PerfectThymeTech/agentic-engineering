@@ -618,8 +618,13 @@ works in small, pushed steps and stops early:
   per minute left for each identified agent. Calls without an agent ID use
   the root throttle. The agent then pauses cleanly. It prints nothing without
   `SDD_SESSION_START`, never fails the tool call, and costs a Python start
-  per tool call. Cloud agent sessions read the hooks file from the default
-  branch only, so a change to it takes effect after it merges.
+  per tool call. It runs after tool calls that succeed (`postToolUse`); a
+  failing command still counts as a successful tool call, so only tool-level
+  errors (`postToolUseFailure`) and payloads over Spec Kit's 1 MiB event
+  limit skip it, and the next tool call checks again. The explicit
+  `gates.py budget` steps in the loops stay. Cloud agent sessions read the
+  hooks file from the default branch only, so a change to it takes effect
+  after it merges.
 - **A clean pause.** When the scope or the budget is used up, the agent
   merges `main`, logs `paused after T0xx: <reason>` in the ledger, keeps
   `awaiting=agent`, pushes, and refreshes the status block, which shows
