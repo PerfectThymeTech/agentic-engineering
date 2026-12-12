@@ -1,0 +1,405 @@
+"""Unit tests for tools/workbench.py and the packaging tools (stdlib only)."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import golden
+from support import ProjectCase, forward, load_tool, wb
+
+
+class SchemaValidator(unittest.TestCase):
+    def test_self_check_resolves_every_ref_and_accepts_the_design_examples(self):
+        validator = load_tool("validate_schemas", "validate-schemas.py")
+        with patch("sys.stdout"):
+            self.assertEqual(validator.self_check(validator.load_workbench()), 0)
+
+    def test_fourteen_entity_schemas_plus_shared_definitions(self):
+        names = sorted(p.name for p in (golden.WORKBENCH_ROOT / "schemas").glob("*.schema.json"))
+        self.assertEqual(len(names), 15)
+        self.assertIn("common.schema.json", names)
+
+    def test_rejects_wrong_types_enums_patterns_and_unknown_envelope_fields(self):
+        store = wb.schemas()
+        self.assertTrue(store.validate({"id": "EVD-1"}, "evidence"))
+        bad = {"skill": "arch-review", "version": "1.0", "cycle": "C1", "status": "done", "summary": "",
+               "writes": [], "stateChanges": [], "routes": [], "userPrompts": [], "errors": [], "extra": 1}
+        errors = " ".join(store.validate(bad, "result-envelope"))
+        for fragment in ("$.version", "$.cycle", "$.status", "unknown field `extra`"):
+            self.assertIn(fragment, errors)
+
+    def test_accepted_adr_requires_a_named_acceptance(self):
+        adr = {"id": "ADR-001", "title": "x", "status": "accepted", "file": "05-Decisions/ADR-001-x.md",
+               "cycle": "C001", "deciders": []}
+        self.assertTrue(wb.validate_item(adr, wb.PREFIX_REGISTER["ADR"]))
+        adr.update(deciders=["Raj"], acceptedBy={"by": "Raj", "at": "2026-12-08T10:00:00Z"})
+        self.assertEqual(wb.validate_item(adr, wb.PREFIX_REGISTER["ADR"]), [])
+
+    def test_paths_must_stay_inside_the_project(self):
+        for path in ("../outside.md", "/etc/passwd", "C:/x.md", "08-Reviews/../../x"):
+            with self.subTest(path=path):
+                self.assertTrue(wb.schemas().validate(path, "common", "relativePath"))
+        self.assertEqual(wb.schemas().validate("08-Reviews/C001/review.json", "common", "relativePath"), [])
+
+
+class Onboarding(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def init(self, *extra: str) -> tuple[int, dict]:
+        argv = ["init", "--root", str(self.tmp / "p" / "Architecture"), "--name", "Test Project", "--customer", "C",
+                "--initiative", "I", "--classification", "Confidential", "--primary-owner", "Marvin Buss", *extra]
+        with patch("sys.stdout") as out:
+            code = wb.main(argv)
+        return code, json.loads("".join(call.args[0] for call in out.write.call_args_list))
+
+    def test_init_creates_the_tree_registers_and_c000(self):
+        code, result = self.init()
+        project = wb.Project(self.tmp / "p" / "Architecture")
+        self.assertEqual(code, 0)
+        for folder in wb.FOLDERS:
+            self.assertTrue(project.path(folder).is_dir(), folder)
+        for rel in wb.REGISTERS:
+            self.assertTrue(project.exists(rel), rel)
+        self.assertEqual(len(project.items("TOP")), 14)
+        self.assertEqual(project.cycle_dirs(), ["C000"])
+        self.assertTrue(wb.validate_tree(project)["ok"])
+        self.assertTrue(wb.lint_tree(project)["ok"], wb.lint_tree(project)["problems"])
+        self.assertEqual(result["readiness"]["readiness"], "not-ready")
+        self.assertEqual({c["id"] for c in result["readiness"]["blocking"]}, {"R9"})
+
+    def test_init_refuses_to_overwrite(self):
+        self.init()
+        with patch("sys.stderr"):
+            code, _ = self.init() if False else (wb.main(["init", "--root", str(self.tmp / "p" / "Architecture"),
+                                                         "--name", "x", "--customer", "c", "--initiative", "i",
+                                                         "--classification", "c", "--primary-owner", "m"]), None)
+        self.assertEqual(code, wb.EXIT_FAIL)
+
+    def test_personal_onedrive_is_never_the_record(self):
+        self.init("--sharepoint-url", "https://contoso-my.sharepoint.com/personal/m_contoso_com/Documents/x",
+                  "--backend", "sharepoint", "--no-material-yet")
+        project = wb.Project(self.tmp / "p" / "Architecture")
+        manifest = project.require_manifest()
+        manifest["onboarding"]["attestations"]["R5"] = {"result": "pass", "by": "Marvin Buss"}
+        result = wb.evaluate_readiness(project, manifest)
+        self.assertEqual(result["readiness"], "not-ready")
+        self.assertIn("R5", {c["id"] for c in result["blocking"]})
+
+    def test_group_owned_sharepoint_with_attestations_is_ready(self):
+        self.init("--sharepoint-url", "https://contoso.sharepoint.com/sites/eng/Shared Documents/p/Architecture",
+                  "--backend", "sharepoint", "--secondary-owner", "Ana Lopez", "--workspace", "W",
+                  "--next-meeting-date", "2027-01-14", "--no-material-yet")
+        root = self.tmp / "p" / "Architecture"
+        with patch("sys.stdout"):
+            code = wb.main(["readiness", "--root", str(root), "--attest", "R5=pass", "--attest", "R6=pass",
+                            "--attest", "R7=pass", "--by", "Marvin Buss", "--write"])
+        self.assertEqual(code, 0)
+        self.assertEqual(wb.Project(root).require_manifest()["state"]["readiness"], "ready")
+
+    def test_single_owner_becomes_a_risk(self):
+        self.init("--no-material-yet")
+        root = self.tmp / "p" / "Architecture"
+        with patch("sys.stdout"):
+            wb.main(["readiness", "--root", str(root), "--write"])
+        risks = wb.Project(root).items("RSK")
+        self.assertEqual(len(risks), 1)
+        self.assertIn("Single owner", risks[0]["description"])
+
+    def test_cycle_start_refuses_a_not_ready_project(self):
+        self.init()
+        record = wb.Project(self.tmp / "p" / "Architecture")
+        with self.assertRaises(wb.WorkbenchError) as ctx:
+            wb.start_cycle(record, wb.Project(self.tmp / "work"), "Marvin Buss", None, False, False, False)
+        self.assertEqual(ctx.exception.code, wb.EXIT_ONBOARDING)
+
+
+class IdsAndRegisters(ProjectCase):
+    def test_next_id_never_reuses_an_id_mentioned_anywhere(self):
+        self.assertEqual(wb.next_id(self.project, "Q"), "Q-001")
+        wb.write_text(self.project.path("09-Meeting-Packs/2026-12-15-x/agenda.md"), "Discuss Q-007.\n")
+        self.assertEqual(wb.next_id(self.reload(), "Q"), "Q-008")
+        self.assertEqual(wb.next_id(self.project, "EVD"), "EVD-005")
+        self.assertEqual(wb.next_id(self.project, "C"), "C001")
+
+    def test_add_refuses_duplicates_and_foreign_prefixes(self):
+        with self.assertRaises(wb.WorkbenchError):
+            wb._add_item(self.project, "EVD", {**self.project.item("EVD-001"), "id": "EVD-001"})
+        with self.assertRaises(wb.WorkbenchError):
+            wb._add_item(self.project, "EVD", {**self.project.item("EVD-001"), "id": "DRV-001"})
+
+    def test_inferred_evidence_becomes_a_low_confidence_opinion(self):
+        item = {**self.project.item("EVD-001"), "statement": "They probably use Entra ID.", "inferred": True,
+                "confidence": "high", "statementType": "fact"}
+        item.pop("id")
+        added = self.project.item(wb.add_item_with_rules(self.project, "EVD", item)["id"])
+        self.assertEqual((added["statementType"], added["confidence"]), ("opinion", "low"))
+
+    def test_excluded_sources_are_skipped(self):
+        manifest = self.project.require_manifest()
+        manifest["governance"]["excludedSources"] = ["SRC-002"]
+        self.project.save_manifest(manifest)
+        item = {**self.project.item("EVD-004")}
+        item.pop("id")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.add_item_with_rules(self.reload(), "EVD", item)
+
+    def test_a_new_adr_is_always_proposed(self):
+        with self.assertRaises(wb.WorkbenchError):
+            wb.add_item_with_rules(self.project, "ADR", {"title": "x", "status": "accepted",
+                                                         "file": "05-Decisions/ADR-001-x.md"})
+        adr = wb.add_item_with_rules(self.project, "ADR", {"title": "x", "file": "05-Decisions/ADR-001-x.md"})
+        self.assertEqual(self.project.item(adr["id"])["status"], "proposed")
+
+    def test_only_a_named_person_accepts_an_adr(self):
+        adr = wb.add_item_with_rules(self.project, "ADR", {"title": "x", "file": "05-Decisions/ADR-001-x.md"})["id"]
+        for name in ("Copilot", "agent", "arch-adr", "TBD", ""):
+            with self.subTest(name=name), self.assertRaises(wb.WorkbenchError):
+                wb.accept_adr(self.project, adr, name)
+        result = wb.accept_adr(self.project, adr, "Marvin Buss")
+        self.assertEqual(self.reload().item(adr)["status"], "accepted")
+        self.assertIsNone(result["warning"])
+
+    def test_accepting_a_superseding_adr_marks_the_old_one(self):
+        old = wb.add_item_with_rules(self.project, "ADR", {"title": "a", "file": "05-Decisions/ADR-001-a.md"})["id"]
+        wb.accept_adr(self.project, old, "Marvin Buss")
+        new = wb.add_item_with_rules(self.reload(), "ADR", {"title": "b", "file": "05-Decisions/ADR-002-b.md",
+                                                            "supersedes": old})["id"]
+        wb.accept_adr(self.reload(), new, "Marvin Buss")
+        self.assertEqual(self.reload().item(old)["status"], "superseded")
+        self.assertEqual(self.project.item(old)["supersededBy"], new)
+
+
+class Questions(ProjectCase):
+    def test_priority_formula(self):
+        qid = self.add_question(blocks=["DP-001", "DP-002", "DP-003", "DP-004"], dependentTopics=["TOP-data"],
+                                raisedBy="F-001", customerAnswerable=False)
+        score = wb.priority(self.project, self.project.item(qid), "C003", sparse=True)
+        # 3×3 (capped) + 2×1 + 2×1 + 1×0 + 1×3 (age C000→C003) − 2×0
+        self.assertEqual(score["score"], 16)
+        self.assertEqual(score["blocksDecision"], 3)
+
+    def test_batches_have_at_most_three_highest_first(self):
+        low = self.add_question()
+        high = self.add_question(blocks=["DP-001"])
+        for _ in range(3):
+            self.add_question()
+        batch = wb.next_batch(self.reload())
+        self.assertEqual(len(batch["batch"]), 3)
+        self.assertEqual(batch["batch"][0]["id"], high)
+        self.assertIn(low, [q["id"] for q in batch["batch"]])
+
+    def test_answer_raises_depth_and_lists_unblocked_decision_points(self):
+        qid = self.add_question(blocks=["DP-001"])
+        result = wb.apply_answer(self.project, qid, 3, None, "Marvin Buss")
+        self.assertEqual(result["depth"], {"topic": "TOP-business", "from": None, "to": "L0"})
+        self.assertEqual(self.reload().depth_map()["TOP-business"]["level"], "L0")
+
+    def test_answering_twice_is_refused(self):
+        qid = self.add_question()
+        wb.apply_answer(self.project, qid, 2, None, "Marvin Buss")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.apply_answer(self.reload(), qid, 3, None, "Marvin Buss")
+
+    def test_free_text_classes(self):
+        cases = {"direct": "answered", "partial": "answered", "new-information": "open", "out-of-scope": "obsolete"}
+        for classification, status in cases.items():
+            with self.subTest(classification=classification):
+                qid = self.add_question()
+                result = wb.apply_answer(self.reload(), qid, 6, "Our own words", "Marvin Buss", classification)
+                self.assertEqual(result["status"], status)
+        evidence = [e for e in self.reload().items("EVD") if e["sourceType"] == "user"]
+        self.assertEqual(len(evidence), 1)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.apply_answer(self.project, self.add_question(), 6, "x", "Marvin Buss", None)
+
+    def test_deferral_needs_an_owner_and_date_and_lands_in_the_backlog(self):
+        qid = self.add_question()
+        wb.apply_answer(self.project, qid, None, None, "Marvin Buss", deferral=("Tom Becker", "C003"))
+        self.assertEqual(self.reload().item(qid)["status"], "deferred")
+        backlog = wb.render_backlog(self.project)
+        self.assertIn(qid, backlog)
+        self.assertIn("deferred: Tom Becker by C003", backlog)
+
+    def test_backlog_groups_by_role_and_flags_unassigned(self):
+        a = self.add_question(verifyWith={"stakeholderRole": "Security / compliance officer", "targetMeeting": "TBD"})
+        b = self.add_question(verifyWith={"stakeholderRole": None, "targetMeeting": None})
+        for qid in (a, b):
+            wb.apply_answer(self.reload(), qid, None, None, "Marvin Buss")
+        backlog = wb.render_backlog(self.reload())
+        self.assertIn("## For: Security / compliance officer", backlog)
+        self.assertIn(f"## For: {wb.UNASSIGNED_ROLE}", backlog)
+
+    def test_text_card_has_the_numbered_fallback(self):
+        card = wb.render_card(self.project, self.project.item(self.add_question()), "text")
+        self.assertIn("Reply with a number from 1 to 6", card)
+        self.assertIn("1. ◉ **I don't know yet – mark for verification** *(default)*", card)
+
+
+class ModesAndMaturity(unittest.TestCase):
+    def test_golden_projects_hit_each_mode_rule(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            modes = {name: wb.select_mode(wb.Project(golden.build(name, Path(tmp))))["mode"] for name in golden.NAMES}
+        self.assertEqual(modes, {"sparse-first-call": "discovery", "rich-context": "candidate-design",
+                                 "conflicting-sources": "discovery", "review-regression": "follow-up"})
+
+    def test_blocking_findings_decision_points_and_spikes_change_the_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = wb.Project(golden.build("rich-context", Path(tmp)))
+            for i in range(1, 4):
+                wb._add_item(project, "OPT", {"id": f"OPT-00{i}", "decisionPoint": "DP-001", "name": str(i),
+                                              "reversibility": "easy", "status": "candidate"})
+            qid = wb.add_item_with_rules(project, "Q", {"topic": "TOP-reliability", "depthLevel": "L3",
+                                                        "title": "RPO?", "whyItMatters": "x",
+                                                        "forward": forward("A", "B", "C")})["id"]
+            wb._add_item(project, "DP", {"id": "DP-001", "title": "Hosting", "criteria": ["cost"],
+                                         "options": ["OPT-001", "OPT-002", "OPT-003"], "blockedBy": [qid],
+                                         "status": "open"})
+            self.assertEqual(wb.select_mode(project)["mode"], "follow-up")
+            wb.apply_answer(project, qid, 2, None, "Raj Patel")
+            self.assertEqual(wb.select_mode(wb.Project(project.root))["mode"], "decision-review")
+            project = wb.Project(project.root)
+            wb.add_item_with_rules(project, "F", {"type": "STALE_DECISION", "severity": "blocking",
+                                                  "dimension": "decision", "description": "x", "evidence": ["DP-001"],
+                                                  "affectedArtifacts": ["DP-001"], "consequence": "x"})
+            self.assertEqual(wb.select_mode(project)["mode"], "review")
+            self.assertEqual(wb.compute_maturity(project)["maturity"], "M2")
+
+
+class LockAndCycle(ProjectCase):
+    def test_lock_blocks_a_second_user_until_stale_then_needs_confirmation(self):
+        with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T08:00:00Z"}):
+            wb.acquire_lock(self.project, "Marvin Buss")
+        with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T12:00:00Z"}):
+            with self.assertRaises(wb.WorkbenchError) as ctx:
+                wb.acquire_lock(self.reload(), "Ana Lopez")
+            self.assertEqual(ctx.exception.code, wb.EXIT_LOCKED)
+        with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T17:00:00Z"}):
+            with self.assertRaises(wb.WorkbenchError):
+                wb.acquire_lock(self.reload(), "Ana Lopez")
+            result = wb.acquire_lock(self.reload(), "Ana Lopez", take_over=True)
+        self.assertEqual(result["tookOverFrom"], "Marvin Buss")
+
+    def test_start_detects_an_uncommitted_cycle_and_resumes_or_discards(self):
+        work = self.start_cycle()
+        with self.assertRaises(wb.WorkbenchError) as ctx:
+            wb.start_cycle(self.project, work, "Marvin Buss", None, False, False, False)
+        self.assertEqual(ctx.exception.code, wb.EXIT_UNCOMMITTED)
+        resumed = wb.start_cycle(self.project, work, "Marvin Buss", None, False, True, False)
+        self.assertEqual((resumed["cycle"], resumed["resumed"]), ("C001", True))
+        discarded = wb.discard_cycle(self.project, work, "Marvin Buss")
+        self.assertEqual(discarded["discarded"], "C001")
+        self.assertFalse(work.root.exists())
+        self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"])
+
+    def test_summary_lists_new_ids_and_status_changes(self):
+        work = self.start_cycle()
+        qid = wb.add_item_with_rules(work, "Q", {"topic": "TOP-users", "depthLevel": "L0", "title": "q?",
+                                                 "whyItMatters": "x", "forward": forward("A", "B", "C")})["id"]
+        summary = wb.summarize_cycle(self.project, wb.Project(work.root))
+        self.assertIn(qid, summary["newIds"])
+        self.assertIn("confirm", summary)
+        self.assertIn(wb.PREFIX_REGISTER["Q"], summary["changedFiles"]["registers"])
+
+    def test_commit_writes_delta_cycle_log_and_releases_the_lock(self):
+        work = self.start_cycle()
+        wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "x", "status": "included"})
+        wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+        record = self.reload()
+        self.assertIn("Added SRC-003", record.path("11-Cycle-History/C001/delta.md").read_text(encoding="utf-8"))
+        self.assertEqual([c["id"] for c in record.items("C")], ["C000", "C001"])
+        self.assertIsNone(record.require_manifest()["state"]["lock"]["heldBy"])
+        approvals = record.cycle_record("C001")["approvals"]
+        self.assertEqual(approvals[-1]["checkpoint"], "CP8")
+        self.assertTrue(wb.validate_tree(record)["ok"])
+        self.assertTrue(wb.lint_tree(record)["ok"], wb.lint_tree(record)["problems"])
+
+
+class ReviewLoop(ProjectCase):
+    golden_name = "review-regression"
+
+    def test_findings_keep_their_ids_and_reopen_instead_of_duplicating(self):
+        first = wb.record_checks(self.project, wb.deterministic_checks(self.project))
+        self.assertEqual(first["created"], ["F-001", "F-002", "F-003"])
+        again = wb.record_checks(self.reload(), wb.deterministic_checks(self.project))
+        self.assertEqual((again["created"], sorted(again["stillOpen"])), ([], ["F-001", "F-002", "F-003"]))
+        wb.dispose_finding(self.reload(), "F-001", "resolved", "Raj Patel", "fixed", None, None, None)
+        reopened = wb.record_checks(self.reload(), wb.deterministic_checks(self.project))
+        self.assertEqual(reopened["reopened"], ["F-001"])
+        self.assertEqual(len(self.reload().items("F")), 3)
+        self.assertTrue(any("reopened" in h["change"] for h in self.project.item("F-001")["history"]))
+
+    def test_three_review_iterations_then_carry_forward(self):
+        work = self.start_cycle()
+        wb.record_checks(work, wb.deterministic_checks(work))
+        for iteration in (1, 2, 3):
+            review = wb.write_review(wb.Project(work.root), "delta", None, "1.0.0")
+            self.assertEqual(review["iteration"], iteration)
+        plan = wb.route_plan(wb.Project(work.root))
+        self.assertTrue(plan["limitReached"])
+        self.assertEqual(plan["action"], "carry-forward")
+        self.assertEqual(sorted(plan["carriedForward"]), ["F-001", "F-002", "F-003"])
+        with self.assertRaises(wb.WorkbenchError):
+            wb.write_review(wb.Project(work.root), "delta", None, "1.0.0")
+        self.assertEqual(wb.review_outcome(wb.Project(work.root), 3)["outcome"], "ready-for-customer-validation")
+
+    def test_dispositions_need_people_owners_and_references(self):
+        wb.record_checks(self.project, wb.deterministic_checks(self.project))
+        with self.assertRaises(wb.WorkbenchError):
+            wb.dispose_finding(self.reload(), "F-001", "deferred", "Raj Patel", None, None, None, None)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.dispose_finding(self.reload(), "F-001", "converted-question", "Raj Patel", None, "SPK-001", None, None)
+        result = wb.dispose_finding(self.reload(), "F-002", "accepted-risk", "Raj Patel", "accepted", None, None, None)
+        risk = self.reload().item(result["risk"])
+        self.assertEqual((risk["status"], risk["acceptedBy"]["by"]), ("accepted", "Raj Patel"))
+
+    def test_unverified_feasibility_offers_a_spike(self):
+        wb.add_item_with_rules(self.project, "F", {"type": "UNVERIFIED_FEASIBILITY", "severity": "blocking",
+                                                   "dimension": "decision", "description": "x", "evidence": ["ADR-001"],
+                                                   "affectedArtifacts": ["ADR-001"], "consequence": "x"})
+        self.assertEqual(wb.review_outcome(self.reload())["outcome"], "offer-spike")
+        self.assertEqual(self.project.items("F")[0]["suggestedRoute"], "spike-gate")
+
+
+class Tools(unittest.TestCase):
+    def test_install_targets_and_refuses_this_repository(self):
+        installer = load_tool("install_skills", "install-skills.py")
+        self.assertEqual(installer.target_dir("personal", None), Path.home() / ".copilot" / "skills")
+        with self.assertRaises(SystemExit):
+            installer.target_dir("project", str(golden.WORKBENCH_ROOT.parents[1]))
+        with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout"):
+            self.assertEqual(installer.main(["--target", tmp]), 0)
+            self.assertTrue((Path(tmp) / "arch-orchestrator" / "scripts" / "workbench.py").exists())
+            self.assertEqual(installer.main(["--target", tmp]), 1, "refuses to overwrite without --force")
+            self.assertEqual(installer.main(["--target", tmp, "--force", "--layout", "single"]), 0)
+
+    def test_installed_helper_runs_from_the_schema_bundle(self):
+        installer = load_tool("install_skills", "install-skills.py")
+        with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout"):
+            installer.main(["--target", tmp])
+            installed = Path(tmp) / "arch-clarify" / "scripts" / "workbench.py"
+            module = load_tool.__globals__["importlib"].util.spec_from_file_location("installed_wb", installed)
+            copy = load_tool.__globals__["importlib"].util.module_from_spec(module)
+            module.loader.exec_module(copy)
+            self.assertEqual(len(copy.Schemas().docs), 15)
+
+    def test_both_package_layouts_stay_within_cowork_limits(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout"):
+            self.assertEqual(packager.main(["--out", tmp]), 0)
+            single = Path(tmp) / "single" / "arch-workbench"
+            self.assertEqual(packager.check_package(single), [])
+            self.assertEqual(len(list((Path(tmp) / "multi").glob("*.zip"))), 12)
+
+
+if __name__ == "__main__":
+    unittest.main()
