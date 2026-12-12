@@ -615,7 +615,8 @@ works in small, pushed steps and stops early:
   (`speckit.agentic.budget`), with no model involved. While time remains, it
   adds only the minutes left to each push's result (`report_progress`).
   Under the reserve, it adds a ⏱️ stop notice to the tool's result, once
-  per minute left, and the agent pauses cleanly. It prints nothing without
+  per minute left for each identified agent. Calls without an agent ID use
+  the root throttle. The agent then pauses cleanly. It prints nothing without
   `SDD_SESSION_START`, never fails the tool call, and costs a Python start
   per tool call. Cloud agent sessions read the hooks file from the default
   branch only, so a change to it takes effect after it merges.

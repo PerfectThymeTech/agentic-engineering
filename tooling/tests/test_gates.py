@@ -185,6 +185,20 @@ class GatesLedgerTest(unittest.TestCase):
             self.assertIn("7 of 59 minutes left", self.hook(52, stdin=stdin))
             (Path(self.tmp.name) / "sdd-budget-1000000").unlink()
 
+    def test_budget_hook_throttles_each_agent_separately(self):
+        worker = "worker/branch"
+        worker_payload = json.dumps({"toolName": "view", "agentId": worker})
+        root_payload = json.dumps({"toolName": "task"})
+
+        self.assertIn("9 of 59 minutes left", self.hook(50, stdin=worker_payload))
+        self.assertIn("9 of 59 minutes left", self.hook(50, stdin=root_payload))
+        self.assertIn("9 of 59 minutes left", self.hook(50, stdin='{"agentId": "root"}'))
+        self.assertEqual(self.hook(50, stdin=json.dumps({"agent_id": worker})), "")
+        self.assertEqual(self.hook(50, stdin=root_payload), "")
+        self.assertEqual(self.hook(50, stdin='{"agentId": ["invalid"]}'), "")
+        self.assertIn("8 of 59 minutes left", self.hook(51, stdin=worker_payload))
+        self.assertIn("8 of 59 minutes left", self.hook(51, stdin=root_payload))
+
     def test_the_post_tool_use_event_runs_the_budget_hook_through_the_dispatcher(self):
         # The agentic extension declares the event; Spec Kit's generated dispatcher (.specify/events.py, which
         # .github/hooks/speckit.json calls) resolves its command and runs the command's script.
