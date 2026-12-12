@@ -2544,6 +2544,23 @@ def _require_removable(record: Project, work: Project) -> None:
                              "choose a dedicated folder for --work", EXIT_USAGE)
 
 
+def _check_work_belongs(record: Project, work: Project) -> None:
+    """A working copy is resumed, summarized, or committed only into the record it
+    was made from: its marker names that record, and the project IDs match."""
+    try:
+        data = json.loads((work.root / WORK_MARKER).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise WorkbenchError(f"{work.root.as_posix()} has no working-copy marker ({WORK_MARKER}): it wasn't made "
+                             "by `cycle start` for this record", EXIT_USAGE) from None
+    made_from = data.get("record") if isinstance(data, dict) else None
+    if made_from != str(record.root.resolve()):
+        raise WorkbenchError(f"{work.root.as_posix()} is a working copy of {made_from}, not of "
+                             f"{record.root.resolve().as_posix()}: pass the record it was made from", EXIT_USAGE)
+    ids = [((p.manifest() or {}).get("project") or {}).get("id") for p in (record, work)]
+    if not ids[0] or ids[0] != ids[1]:
+        raise WorkbenchError(f"the working copy belongs to project {ids[1]}, the record to {ids[0]}", EXIT_USAGE)
+
+
 def _remove_work(record: Project, work: Project) -> None:
     _require_removable(record, work)
     if work.root.exists():
@@ -2560,6 +2577,7 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
     pending = work.open_cycle() if work.root.is_dir() else None
     if pending:
         if resume:
+            _check_work_belongs(record, work)
             entry = work.cycle_record(pending) or {}
             base = entry.get("baseCycle")
             if base and record_manifest["state"]["currentCycle"] != base:
@@ -2667,6 +2685,7 @@ def _question_counts(project: Project, cycle: str) -> dict:
 
 def summarize_cycle(record: Project, work: Project) -> dict:
     """What CP8 shows before the commit: changed artifacts, new IDs, status changes."""
+    _check_work_belongs(record, work)
     cycle = work.open_cycle()
     if not cycle:
         raise WorkbenchError("no open cycle in the working copy")
@@ -2704,6 +2723,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     silently."""
     writer = writer or _write_bytes
     _check_work_location(record, work)
+    _check_work_belongs(record, work)
     cycle = work.open_cycle()
     if not cycle:
         raise WorkbenchError("no open cycle in the working copy")
@@ -3134,6 +3154,7 @@ def cmd_cycle(args: argparse.Namespace) -> int:
     elif args.action == "summary":
         emit(summarize_cycle(record, work))
     elif args.action == "delta":
+        _check_work_belongs(record, work)
         cycle = work.open_cycle()
         if not cycle:
             raise WorkbenchError("no open cycle in the working copy")

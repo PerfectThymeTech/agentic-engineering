@@ -397,6 +397,22 @@ class LockAndCycle(ProjectCase):
         self.assertTrue(self.project.path(wb.MANIFEST).exists())
         self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"], "refused before locking")
 
+    def test_a_working_copy_is_committed_only_into_its_own_record(self):
+        work = self.start_cycle()
+        other = wb.Project(golden.build("conflicting-sources", self.tmp / "other"))
+        with self.assertRaises(wb.WorkbenchError) as ctx:
+            wb.start_cycle(other, wb.Project(work.root), "Marvin Buss", None, False, True, False)
+        self.assertEqual(ctx.exception.code, wb.EXIT_USAGE)
+        for action in (lambda: wb.commit_cycle(other, wb.Project(work.root), "Marvin Buss"),
+                       lambda: wb.summarize_cycle(other, wb.Project(work.root))):
+            with self.assertRaises(wb.WorkbenchError):
+                action()
+        self.assertEqual(other.require_manifest()["project"]["id"], "PRJ-fabrikam-claims-assistant")
+        self.assertIsNone(other.require_manifest()["state"]["lock"]["heldBy"])
+        (work.root / wb.WORK_MARKER).unlink()
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+
     def test_the_marker_is_never_committed_and_lets_the_next_cycle_reuse_the_folder(self):
         work = self.start_cycle()
         self.assertTrue((work.root / wb.WORK_MARKER).exists())
