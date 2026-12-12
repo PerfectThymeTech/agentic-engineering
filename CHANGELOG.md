@@ -10,6 +10,31 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
+- One source for the agents' rules: the `sdd-developer` and `idea-assessor`
+  rules now live only in the *SDD agents' rules* section of
+  `.github/copilot-instructions.md`, which every Copilot cloud agent session
+  gets in its prompt. `@copilot` follow-ups and automatic continuations run
+  without the custom agent, so the rules used to exist twice, in the
+  profiles and in the *Every agent session* section, and could drift. The
+  profiles keep their front matter (the Assign dialog is unchanged) and
+  point to their part; the automatic continuation's comment names it. The
+  section opens with a scope guard for Copilot code review and the agentic
+  workflows, which load the same file. It sits between
+  `<!-- sdd-agents:start -->` and `<!-- sdd-agents:end -->`, so a template
+  upgrade replaces it as one block. `Harness checks` runs a drift check
+  (`tooling/tests/test_agent_rules.py`): the markers, thin profiles, the key
+  rules in the section, and no second copy in another profile or
+  instructions file or elsewhere in `copilot-instructions.md`.
+- The rule to merge the default branch now handles the cloud agent's
+  shallow clone (depth 2), where `git merge origin/main` failed with
+  "refusing to merge unrelated histories": unshallow first, and never merge
+  unrelated histories.
+- The agents create the pipeline's artifacts without asking and stop only at
+  the human gates. The rules now say the repository explicitly requests
+  every Spec Kit and assessment file by path: live `@copilot` follow-ups
+  without the custom agent (on Auto) had stopped before planning to ask for a
+  request naming `plan.md` and `tasks.md`, because a cloud agent session
+  writes new Markdown files only on an explicit request.
 - Review triage runs each round on one of two models, chosen by fixed,
   tested rules before the agent starts: up to 3 short Copilot code review
   threads without replies, in round 1 or 2, with nothing security-relevant,
