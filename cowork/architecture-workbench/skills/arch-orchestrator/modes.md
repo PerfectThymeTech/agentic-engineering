@@ -1,0 +1,72 @@
+# Modes
+
+The mode says what this cycle should achieve. `workbench.py assess --root
+<work>` computes it; this file explains the rules so you can apply them by
+hand when the helper can't run (design §9.3, §12.3, §8.12).
+
+## Mode selection (evaluated in order; the first match wins)
+
+| # | Condition | Mode | What the cycle does |
+| --- | --- | --- | --- |
+| 1 | No manifest | Onboarding | `arch-onboarding` only |
+| 2 | Maturity M0, or under 50% of the applicable core topics at L1 or deeper | `discovery` | Context, discovery, L0/L1 questions, a provisional context diagram, the first-call meeting pack |
+| 3 | Open blocking findings | `review` | Route the findings first (`routing-table.md`), then continue |
+| 4 | Decision points whose blocking questions are all answered | `decision-review` | Options and selection (CP3), ADRs (CP5) |
+| 5 | An approved spike is pending | `validation` | `arch-spike`, then update decision points and ADRs |
+| 6 | All applicable core topics at L2 or deeper, and no decision points yet | `candidate-design` | Identify decision points, generate options, container and Microsoft solution views |
+| 7 | Otherwise | `follow-up` | Meeting preparation and backlog |
+
+## Core topics
+
+The design's core topics map to the topic IDs of the taxonomy (§12.1):
+
+| Core topic (§9.3) | Topic ID |
+| --- | --- |
+| Business context | `TOP-business` |
+| Users and channels | `TOP-users` |
+| Scope boundaries | `TOP-scope` |
+| Identity and access | `TOP-identity` |
+| Data | `TOP-data` |
+| Integration | `TOP-integration` |
+| AI and agent behavior (if applicable) | `TOP-ai` (dropped from the count when it's closed as not applicable) |
+| Non-functional expectations | `TOP-reliability` and `TOP-performance` |
+
+A topic closed as not applicable (`applies: false`) never counts.
+
+## Maturity (§8.12)
+
+`assess` computes maturity from the registers. The manifest's stored maturity
+changes only when a cycle commits. The mode uses the **computed** maturity,
+so a project with rich context can leave discovery in its first cycle: run
+`assess` again after `arch-context` and `arch-discovery`.
+
+| Level | Entry criteria the helper checks |
+| --- | --- |
+| M0 Initiated | Manifest exists; readiness `ready` or `ready-with-exceptions` |
+| M1 Understood | `TOP-business`, `TOP-users`, `TOP-scope` at L1 or deeper |
+| M2 Candidate | A `must` driver, a quality scenario, at least one decision point, and three options for every decision point |
+| M3 Decided | Every decision point decided with an accepted ADR; no open blocking finding |
+| M4 Validated | High-impact assumptions validated; no spike approved or running; every quality scenario has a validation approach; the latest review is `ready-to-proceed-with-conditions` |
+
+## Sparse context (§12.3)
+
+Context is **sparse** when the computed maturity is M0, or the applicable core
+topics have fewer than 3 current evidence items each on average. Then:
+
+1. Don't generate a target architecture.
+2. `arch-visualize` may draw a **preliminary context diagram**, marked
+   assumed or unresolved.
+3. `arch-clarify` asks at most **8** questions this cycle, only L0 and L1,
+   in batches of 3.
+4. `arch-meeting` builds a **next-meeting pack** with the must-cover topics,
+   ordered by: blocks the most decisions → the customer can answer → short
+   to answer.
+5. Every unknown goes to the verification backlog, grouped by stakeholder
+   role.
+
+## Allowed depth
+
+A question may be at most one level deeper than its topic (current level +
+1; an unassessed topic allows L0). In sparse mode the cap is L1. `question
+next` filters deeper questions out, and `question card` refuses to render
+them (CT-07).

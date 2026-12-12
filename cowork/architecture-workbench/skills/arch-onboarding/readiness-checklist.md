@@ -1,0 +1,37 @@
+# Readiness checklist (R1–R12)
+
+`workbench.py readiness --root <record> --write` evaluates these checks from
+the manifest (design §10.2). Checks a script can't see (group ownership,
+write permission, collaborator access) need an attestation from the platform
+or the person: `--attest R5=pass --attest R6=pass --attest R7=exception:"<note>" --by "<name>"`.
+
+| # | Check | Required | Passes when | On failure |
+| --- | --- | --- | --- | --- |
+| R1 | Project name, customer, initiative, unique slug | Yes | All set; slug is lowercase and hyphenated | Ask again; `not-ready` |
+| R2 | Classification (sensitivity) | Yes | `project.classification` set | Block until set |
+| R3 | Primary owner | Yes | `people.primaryOwner` set | Block |
+| R4 | Secondary owner | Should | `people.secondaryOwner` set | Exception, plus risk RSK "single owner" |
+| R5 | Group-owned SharePoint location | Yes | Attested `pass` for a Team site library | Block. A personal OneDrive URL (`-my.sharepoint.com`, `/personal/`) always fails. A local test folder is an exception: never a system of record |
+| R6 | Write permission for the person | Yes | Attested `pass`, or a writable local test folder | Block |
+| R7 | Collaborators have access | Should | Attested `pass` | Exception listing who is missing |
+| R8 | Workspace created or linked | Should | `locations.workspace` set | Exception: START-HERE.md is the entry point |
+| R9 | At least one source, or explicit "no material yet" | Yes | A registered source, or `onboarding.noMaterialYet` | Block; with "no material yet" the first cycle runs discovery with empty evidence |
+| R10 | Governance rules recorded | Yes | Customer data in spikes and demos recorded (default `false`) | Block |
+| R11 | Optional capabilities assessed | Should | `capabilities.spike` and `capabilities.demo` recorded (default disabled) | Exception |
+| R12 | Next meeting known | May | `state.nextMeeting.date` set | Ask; otherwise "TBD" |
+
+## Result
+
+- `not-ready`: a required check (R1, R2, R3, R5, R6, R9, R10) failed. The
+  orchestrator pauses and lists what's missing.
+- `ready-with-exceptions`: required checks pass, but a "should" check (R4,
+  R7, R8, R11) or R5/R6 has an exception. The exceptions are listed in the
+  onboarding summary and in `current-status.md`.
+- `ready`: everything passes.
+
+## Over-sharing (§22)
+
+Before you attest R5, check the library's sharing. If it's shared with
+"Everyone", "Everyone except external users", or the whole organization,
+warn the person and attest R5 as `exception` with that note until they fix
+it.

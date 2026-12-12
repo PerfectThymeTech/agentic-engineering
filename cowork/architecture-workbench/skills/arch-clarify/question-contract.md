@@ -1,0 +1,102 @@
+# The six-choice question contract
+
+Every clarification question presents exactly six choices, in this order
+(design §13.1). This holds for every question and every variant. The
+contract tests CT-01 to CT-07 check it.
+
+| Pos | Choice | Default | Behavior |
+| --- | --- | --- | --- |
+| **1** | **I don't know yet – mark for verification** | Yes | No assumption is created. Status `unknown-verify`. Added to the verification backlog with the suggested stakeholder. Reassuring confirmation. |
+| 2 | Option A | | Records the answer and its consequence |
+| 3 | Option B | | Records the answer and its consequence |
+| 4 | Option C | | Records the answer and its consequence |
+| 5 | Explain this question in more detail before I answer | | Plain-language explanation, an example, the consequence of each option, who likely knows, where it might be documented; then the **same question with the same six choices** |
+| **6** | **Other – free-text answer** (always last) | | Captured verbatim, classified, confidence set; follow-up for evidence if it matters |
+
+## Rules
+
+- Exactly **three** forward options (positions 2–4): never two, never four.
+- Options are **neutral**. The recommended option may be marked
+  "(suggested)", but it's never pre-selected.
+- Submitting without a selection applies **choice 1**.
+- The "I don't know" confirmation is non-judgemental: *"Good call – it's
+  better to verify than to assume. I've added this to the verification list
+  for the {role}."*
+- Explanations (choice 5) can be requested again. After two, suggest
+  choice 1.
+- Questions come in **batches of at most three**, highest priority first.
+- A question is never deeper than its topic allows (level + 1; L1 in sparse
+  context).
+
+## Answer handling
+
+| Choice | Status | What happens | Helper |
+| --- | --- | --- | --- |
+| None, or 1 | `unknown-verify` | `verifyWith` role and target meeting kept or set; backlog regenerated; **no ASM** | `question answer --id Q` |
+| 1 with an owner and date | `deferred` | Same as above, plus `deferral` (owner, until) | `question answer --id Q --defer-owner "<name>" --defer-until <date or C###>` |
+| 2–4 | `answered` | `answer` = the option, confidence `user-stated`; the topic's level rises to the question's level; unblocked decision points are listed | `question answer --id Q --choice N` |
+| 5 | `explained` | `explainCount` + 1; the same card again | `question answer --id Q --choice 5` |
+| 6 | depends on the class | See the table below | `question answer --id Q --choice 6 --text "<verbatim>" --classification <class>` |
+
+## Free-text classification (§13.5)
+
+| Class | Effect |
+| --- | --- |
+| `direct` (a direct answer) | `answered`, confidence `user-stated`, depth rises |
+| `partial` | `answered`, plus a follow-up question at the same level for the open part; link it in `answer.followUp` |
+| `new-information` | A new evidence item from a `user` source; the question stays `open` with the new evidence in `currentEvidence` |
+| `assumption` ("probably…", "I think…") | Ask the assumption follow-up below. Only if the person chooses to record it: `--record-assumption --impact <low|medium|high>` creates `ASM-###` (`origin: user-free-text`) linked to the question. Either way the question stays `unknown-verify` |
+| `out-of-scope` | `obsolete`, with the person's words as the rationale |
+
+### The assumption follow-up
+
+When a free-text answer sounds like a guess, ask (six choices, as always):
+
+1. I don't know yet – keep it unknown and verify (default)
+2. Record it as an assumption, high impact if wrong
+3. Record it as an assumption, low or medium impact if wrong
+4. It's confirmed – record it as the answer
+5. Explain the difference between an assumption and an answer
+6. Other – free-text answer
+
+Choice 4 re-classifies the answer as `direct`.
+
+## Special variants (§13.6)
+
+Still six choices. Positions 2–4 have fixed codes; the helper fills the
+labels.
+
+| Variant | Code (pos 2 · 3 · 4) | What happens |
+| --- | --- | --- |
+| `spike` | `proceed-without-spike` · `run-spike` · `already-known` | 2: create a risk and an assumption (`origin: user-option`); the ADR stays conditional. 3: `arch-spike` writes a plan; it runs only after CP4 and `gate spike`. 4: capture the person's evidence, confidence per source. 1: verification backlog |
+| `demo` | `diagram-walkthrough` · `simulated-prototype` · `working-demo` | 2–4: the person asked for a demo of that type; `arch-demo` may start if demos are enabled. 1: no demo |
+| `conflict` | `source-a` · `source-b` · `both-partially` | 2–3: the conflict is resolved by the person; record their answer as evidence. 4: write reformulated questions. 1: the conflict stays open and goes on the agenda |
+| `finding-disposition` | `fix-now` · `accept-risk` · `defer` | 2: route back. 3: accepted risk with the decider's name. 4: deferred with an owner and a target cycle. 1: stays open, carried into the meeting pack |
+| `source-inclusion` | `include-all` · `include-selected` · `exclude-all` | 2: all proposed sources included. 3: ask which; include those. 4: continue only with what the person provides. 1: nothing new included |
+
+## Priority (§13.4)
+
+`priority = 3×blocksDecision + 2×dependentTopics + 2×reviewerRaised + 1×customerAnswerable + 1×ageInCycles − 2×depthAboveAllowed`
+
+| Factor | Value | Field |
+| --- | --- | --- |
+| blocksDecision | Decision points blocked (cap 3) | `blocks` |
+| dependentTopics | Topics that can't deepen without it (cap 3) | `dependentTopics` |
+| reviewerRaised | 1 if a finding raised it | `raisedBy` |
+| customerAnswerable | 1 if the customer can answer it (not only a spike) | `customerAnswerable` |
+| ageInCycles | Cycles open (cap 3) | `createdCycle` |
+| depthAboveAllowed | 1 if deeper than allowed (such questions are filtered anyway) | `depthLevel` |
+
+`workbench.py question next` computes it; ties go to the lower ID.
+
+## Contract tests
+
+| Test | Rule | Enforced by |
+| --- | --- | --- |
+| CT-01 | Positions: unknown, A, B, C, explain, free text | schema `prefixItems`; `question add` |
+| CT-02 | No choice → `unknown-verify` | `question answer` without `--choice` |
+| CT-03 | Exactly three options | schema; `question add` |
+| CT-04 | Same ID and options after an explanation | `question answer --choice 5` returns the same card |
+| CT-05 | Free text is always position 6 | schema |
+| CT-06 | No assumption from choice 1 | `question answer`; `add --prefix ASM` refuses; `lint` |
+| CT-07 | No L3 question while the topic is at L1 | `question next` filter; `question card` refuses |

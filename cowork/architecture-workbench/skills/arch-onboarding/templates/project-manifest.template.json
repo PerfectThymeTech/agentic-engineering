@@ -1,0 +1,63 @@
+{
+  "$schema": "../schemas/project-manifest.schema.json",
+  "schemaVersion": "1.0",
+  "project": {
+    "id": "PRJ-{slug}",
+    "name": "{Project name}",
+    "customer": "{Customer}",
+    "initiative": "{Initiative}",
+    "createdAt": "{yyyy-mm-dd}",
+    "classification": "{Confidential}",
+    "engagementType": "other"
+  },
+  "locations": {
+    "backend": "sharepoint",
+    "workspace": "{Customer} – {Initiative} – Architecture",
+    "sharepointRoot": "https://{tenant}.sharepoint.com/sites/{site}/Shared Documents/{slug}/Architecture",
+    "localPath": null,
+    "teamChannel": null,
+    "codeRepository": null
+  },
+  "people": {
+    "primaryOwner": "{name@contoso.com}",
+    "secondaryOwner": null,
+    "deciders": ["{name@contoso.com}"],
+    "reviewers": [],
+    "customerStakeholders": [
+      { "name": "", "role": "Business owner", "topics": ["TOP-business"] }
+    ]
+  },
+  "governance": {
+    "allowedSourceTypes": ["sharepoint", "teams", "outlook", "meeting", "transcript", "recording", "workspace", "web-public", "external-mcp", "user"],
+    "excludedSources": [],
+    "customerDataInSpikes": false,
+    "customerDataInDemos": false,
+    "retentionLabel": null,
+    "sensitivityLabel": "{Confidential}"
+  },
+  "capabilities": {
+    "mcp": [],
+    "spike": { "enabled": false, "environment": "repo", "maxTimeboxHours": 16 },
+    "demo": { "enabled": false, "prototypeTool": null, "videoTool": null },
+    "renderer": "mermaid",
+    "iconPackageVersion": null
+  },
+  "state": {
+    "currentCycle": "C000",
+    "mode": "discovery",
+    "maturity": "M0",
+    "readiness": "not-ready",
+    "lock": { "heldBy": null, "since": null, "cycle": null, "flag": null },
+    "openBlockingFindings": 0,
+    "nextMeeting": { "date": "TBD", "title": null }
+  },
+  "skillVersions": {
+    "arch-orchestrator": "1.0.0",
+    "arch-onboarding": "1.0.0"
+  },
+  "onboarding": {
+    "noMaterialYet": false,
+    "attestations": {},
+    "readinessChecks": []
+  }
+}

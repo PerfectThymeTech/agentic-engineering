@@ -1,0 +1,84 @@
+# Routing table
+
+The reviewer suggests a route for every finding; you, the orchestrator, do
+the routing. `workbench.py route --type <TYPE>` returns the route for one type,
+and `workbench.py route --root <work>` returns the plan for all open findings
+(design §18.4, §18.7).
+
+## Finding type → stage
+
+| Finding type | Example | Route to | Typical resolution |
+| --- | --- | --- | --- |
+| `MISSING_EVIDENCE` | Driver has no source | `arch-context` | Find a source or convert to a question |
+| `AMBIGUOUS_REQUIREMENT` | "Fast" without a measure | `arch-clarify` | Quality-scenario question |
+| `CONFLICT` | Two stakeholders disagree | `arch-clarify` (conflict variant) | Resolution question |
+| `INSUFFICIENT_DEPTH` | Topic at L1 but a decision needs L3 | `arch-discovery`, then `arch-clarify` | Deeper questions |
+| `WEAK_OPTIONS` | Options are variants of one | `arch-options` | Regenerate |
+| `UNSUPPORTED_RECOMMENDATION` | Recommendation contradicts the criteria | `arch-options` | Re-evaluate |
+| `DIAGRAM_NARRATIVE_MISMATCH` | Brief ≠ diagram | `arch-visualize` | Regenerate |
+| `DIAGRAM_ADR_MISMATCH` | ADR not reflected | `arch-visualize` | Update the diagram |
+| `STALE_DECISION` | New evidence invalidates an ADR | `arch-adr` | Supersede |
+| `UNVERIFIED_FEASIBILITY` | Undocumented API behavior | spike gate | Spike question |
+| `COVERAGE_GAP` | Must-driver without a response | `arch-options` or `arch-visualize` | Add a component or a decision point |
+| `UNNECESSARY_COMPONENT` | Component without rationale | `arch-visualize` or `arch-adr` | Remove or justify |
+| `MEETING_PACK_GAP` | Blocking question not on the agenda | `arch-meeting` | Regenerate the pack |
+| `RECORD_INCOMPLETE` | Missing cycle files | orchestrator commit | Re-commit |
+| `QUESTION_QUALITY` | Open question without owner or target meeting; question deeper than allowed | `arch-clarify` | Assign the role and meeting, or re-level |
+
+`QUESTION_QUALITY` isn't in the design's §18.4 table. The design's checks
+QQ-01 to QQ-03 need a route, and none of the 14 types fits, so the workbench
+adds this one. See `docs/design-gaps.md` in the source repository.
+
+## How to route
+
+1. Route only **open** findings with severity **blocking** or **major**.
+   Minor findings and observations are fixed opportunistically and listed in
+   the cycle summary.
+2. **Blocking findings first need a disposition (CP6).** Ask the
+   finding-disposition question (variant `finding-disposition`) through
+   `arch-clarify`:
+
+   | Choice | Effect |
+   | --- | --- |
+   | 1 I don't know yet (default) | The finding stays open and is carried into the meeting pack |
+   | 2 Fix now (route back) | Route it (step 3) |
+   | 3 Accept as documented risk | `workbench.py finding dispose --disposition accepted-risk --by "<decider>"` creates an accepted RSK-### |
+   | 4 Defer to next cycle with owner | `finding dispose --disposition deferred --owner "<name>" --until C###` |
+   | 5 Explain | Explain the finding and its consequence; ask again |
+   | 6 Free text | Record it; if it's an instruction (for example "convert to a question"), use `converted-question` or `converted-spike` with `--ref` |
+
+3. Send each routed finding to its stage. When several findings route to
+   different stages, start with the **earliest** stage in this order (later
+   stages run again anyway): `arch-context` → `arch-discovery` →
+   `arch-clarify` → `arch-options` → spike gate → `arch-visualize` →
+   `arch-adr` → `arch-meeting` → commit. `route --root` returns that stage as
+   `nextStage`.
+4. Variants: route `CONFLICT` with the conflict variant question
+   (positions 2–4: source A, source B, both partially) and
+   `UNVERIFIED_FEASIBILITY` with the spike question. Never resolve a
+   conflict yourself.
+5. After the routed stages ran, review again (delta review: changed artifacts
+   and unresolved findings only).
+
+## Loop guard
+
+At most **3** review → route iterations per cycle (§9.1, §18.7). The
+review's `iteration` in `08-Reviews/<cycle>/review.json` counts them, and
+`route --root` returns `action: carry-forward` at the limit. Then:
+
+- Don't route again in this cycle.
+- Carry the remaining findings into the next cycle (they keep their IDs).
+- `arch-meeting` lists them in the meeting pack.
+
+## Who changes what
+
+- The reviewer creates and updates findings and suggests a route. It never
+  edits artifacts, accepts ADRs, or sets dispositions.
+- A person sets every disposition (CP6). You record it.
+- A finding that comes back after `resolved` is reopened with history, not
+  duplicated (`workbench.py review checks --write` does this for the
+  deterministic checks).
+- When the reviewer reports a finding as no longer detected, mark it
+  `resolved` with `finding dispose --disposition resolved --by "<person who
+  confirmed the fix>"` after the person confirms. The design doesn't say who
+  sets `resolved`; the workbench keeps it a human decision.
