@@ -125,9 +125,9 @@ manifest is uploaded last.
    asks the demo question (variant `demo`). With a choice 2–4 and demos
    enabled, run **`arch-demo`** (CP7a storyboard, CP7b final media).
 9. **Prepare.** Run **`arch-meeting`**: agenda, question sheet, slide outline.
-10. **Commit** (§21). Write `11-Cycle-History/<cycle>/cycle-summary.md` from
-    `templates` in `arch-meeting` (cycle-summary template), run
-    `workbench.py cycle delta`, then show the CP8 summary from
+10. **Commit** (§21). `arch-meeting` drafted
+    `11-Cycle-History/<cycle>/cycle-summary.md`; complete it with the review
+    outcome and approvals, run `workbench.py cycle delta`, then show the CP8 summary from
     `workbench.py cycle summary --record <record> --work <work>`: changed
     artifacts, new IDs, status changes, maturity before and after. Commit
     only after the person confirms:

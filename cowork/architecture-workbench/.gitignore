@@ -1,0 +1,6 @@
+# Built skill packages (tools/package-skills.py)
+dist/
+# Scratch copies of golden projects (tests/run-golden.py --copy-to)
+.scratch/
+__pycache__/
+*.tmp-workbench
