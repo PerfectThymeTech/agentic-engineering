@@ -65,6 +65,11 @@ request, and you answer with a comment whenever it suits you.
    option. The full context is in `specs/<feature>/questions.md`.
 3. Comment `@copilot Q1: B, Q2: yes, Q3: 30 days`. A 👀 reaction confirms that
    the agent started.
+4. For an escalated review thread, reply in that thread instead, from the
+   **Files changed** tab or the conversation: `triage: apply`,
+   `triage: reject <reason>`, or `triage: <instructions>`, or ask
+   `triage: explain <question>` first. Review triage carries out your reply
+   and resolves the thread ([answer formats](process.md#automated-review-triage)).
 
 ### Answer clarify questions live from your phone
 
