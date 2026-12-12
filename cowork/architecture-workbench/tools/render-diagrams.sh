@@ -4,12 +4,15 @@
 # Usage: render-diagrams.sh ARCHITECTURE_ROOT CYCLE [DIA-### ...]
 #
 # Reads 04-Diagrams/src/*.mmd and *.drawio (or only the given IDs) and writes
-# 04-Diagrams/rendered/CYCLE/<name>.svg and <name>.png (1920x1080 for slides).
+# 04-Diagrams/rendered/CYCLE/<name>.svg and <name>.png (PNG up to 1920 px wide
+# or high, for slides).
 #
 # Renderers:
-#   Mermaid   mmdc from @mermaid-js/mermaid-cli. Override with MMDC, for
-#             example MMDC="npx -y @mermaid-js/mermaid-cli". Puppeteer needs a
-#             browser: set PUPPETEER_EXECUTABLE_PATH to Chrome or Edge.
+#   Mermaid   mmdc from @mermaid-js/mermaid-cli 10 or later (uses --size).
+#             Override with MMDC, for example
+#             MMDC="npx -y @mermaid-js/mermaid-cli" or MMDC="mmdc -p puppeteer.json".
+#             Puppeteer needs a browser: set PUPPETEER_EXECUTABLE_PATH to Chrome
+#             or Edge, or pass a puppeteer config with -p.
 #   draw.io   the draw.io desktop CLI (drawio, draw.io, or DRAWIO=...).
 #
 # Exit codes: 0 everything rendered; 3 a renderer is missing or failed, so
@@ -77,7 +80,7 @@ for file in "${src}"/*.mmd "${src}"/*.drawio; do
         continue
       fi
       if "${mmdc[@]}" -q -i "${file}" -o "${out}/${stem}.svg" -b white \
-        && "${mmdc[@]}" -q -i "${file}" -o "${out}/${stem}.png" -b white -w 1920 -H 1080; then
+        && "${mmdc[@]}" -q -i "${file}" -o "${out}/${stem}.png" -b white --size 1920; then
         echo "rendered ${cycle}/${stem}.svg ${cycle}/${stem}.png"
         rendered=$((rendered + 1))
       else

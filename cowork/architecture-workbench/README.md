@@ -1,0 +1,85 @@
+# Cowork Architecture Design Workbench
+
+A set of twelve Agent Skills that run a human-gated architecture design
+process in Microsoft 365 Copilot Cowork: discovery, clarification with a
+fixed six-choice contract, options, diagrams, decision records, optional
+spikes and demos, an independent reviewer, and a ready-to-use pack for the
+next customer meeting. SharePoint is the system of record; every cycle is
+committed there, manifest last.
+
+The workbench is the tooling for the **Design** stage of this repository's
+[vision](../../docs/vision.md). It reuses the SDD harness's ideas (a
+deterministic helper, human gates, an independent reviewer with a round
+limit) one stage earlier. The approach and the local setup are in
+[`docs/architecture-workbench.md`](../../docs/architecture-workbench.md).
+
+- **Spec:** [`docs/implementation-design.md`](docs/implementation-design.md) (v2, unchanged)
+- **Platform:** [`docs/platform-verification.md`](docs/platform-verification.md) (A1–A10 and the tenant checklist)
+- **Using it:** [`docs/operating-guide.md`](docs/operating-guide.md)
+- **Open points:** [`docs/design-gaps.md`](docs/design-gaps.md)
+
+## Skills
+
+| Skill | Role | Checkpoint |
+| --- | --- | --- |
+| `arch-orchestrator` | Mode, routing, checkpoints, lock, cycle commit | CP8 |
+| `arch-onboarding` | Project identity, owners, SharePoint tree, readiness R1–R12 | — |
+| `arch-context` | Evidence with source, date, speaker; conflicts never auto-resolved | CP1 |
+| `arch-discovery` | Topic depth L0–L4, drivers, quality scenarios, brief | — |
+| `arch-clarify` | Six-choice questions, batches of three, the question bank | CP2 |
+| `arch-options` | Criteria first, exactly three options, conditional recommendation | CP3 |
+| `arch-visualize` | C4 and Microsoft solution diagrams with a status legend | — |
+| `arch-adr` | ADRs, always proposed until a named decider accepts | CP5 |
+| `arch-spike` (optional) | Timeboxed, approved, throwaway spikes | CP4 |
+| `arch-review` | Read-only reviewer: findings, severity, routes | CP6 (via the orchestrator) |
+| `arch-demo` (optional) | Storyboard, prototype, disclosures | CP7a, CP7b |
+| `arch-meeting` | Agenda, question sheet, slide outline, cycle summary | — |
+
+## Layout
+
+```text
+cowork/architecture-workbench/
+├── README.md, CHANGELOG.md
+├── docs/            implementation-design.md, platform-verification.md, operating-guide.md, vision.md, design-gaps.md
+├── skills/          the 12 arch-* skills (SKILL.md, supporting files, templates/, question-bank/)
+├── schemas/         14 entity schemas + common.schema.json
+├── assets/icons/    VERSION.txt only: no icon files are committed (A10)
+├── tests/           unit and contract tests, golden projects, contract scripts, evaluation rubric
+└── tools/           workbench.py, validate-schemas.py, lint-artifacts.py, render-diagrams.sh,
+                     install-skills.py, package-skills.py
+```
+
+The skills deliberately live here, not in `.github/skills/`: every Copilot
+session in this repository loads that folder, and the workbench is meant for
+customer engagements, not for developing this repository.
+
+## Tools
+
+All Python tools use the standard library only. Run them from the repository
+root with `python3` (or `python`).
+
+| Tool | Use |
+| --- | --- |
+| `tools/workbench.py` | The deterministic rules: `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `depth`, `question`, `option`, `adr`, `route`, `review`, `finding`, `envelope`, `gate`, `approve`, `lock`, `cycle`, `render`. Run `--help` on any command |
+| `tools/validate-schemas.py` | `--root <Architecture>` validates a project; `--self-check` checks the schemas |
+| `tools/lint-artifacts.py` | `--root <Architecture>` lints a project; `--skills` checks the skills against the Agent Skills format and Cowork limits |
+| `tools/render-diagrams.sh` | Renders Mermaid and draw.io sources to SVG and PNG (`MMDC`, `DRAWIO` override the renderers) |
+| `tools/install-skills.py` | `--target personal` (Copilot CLI and VS Code), `--target project --dest <dir>`, or any folder; `--layout single` for the one-skill fallback |
+| `tools/package-skills.py` | Builds `dist/` upload zips for Cowork (one per skill, all skills, and the single-skill fallback) |
+
+## Tests
+
+```bash
+python3 -m unittest discover -s cowork/architecture-workbench/tests -v
+```
+
+See [`tests/README.md`](tests/README.md) for the golden projects and how to
+evaluate a real run.
+
+## Versioning
+
+Each skill has a semantic version in `metadata.version` (design §5.1): MAJOR
+for contract changes (schema, routing, six-choice behavior), MINOR for new
+capabilities or question-bank content, PATCH for wording and fixes. Every
+cycle records the versions it ran in `cycle.json`. See
+[`CHANGELOG.md`](CHANGELOG.md).
