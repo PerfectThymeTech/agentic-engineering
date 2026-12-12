@@ -562,6 +562,13 @@ idea*.
   workflows (the intakes, the spec-conformance review, review triage, and
   the dashboard) load the same file, so the section opens with a scope
   guard: they follow their own instructions and ignore it.
+- **Profiles load from the default branch.** A session started with a
+  custom agent uses the profile on the default branch, even when the
+  assignment's `baseRef` (or the agent tasks API's `base_ref`) names another
+  branch; its checkout, and so `copilot-instructions.md`, comes from that
+  other branch. Seen live on 2026-12-11 (throwaway #122 and #125): both logs
+  showed `Using "sdd-developer" (sdd-developer <default branch commit>)`.
+  A profile change takes effect only after it merges.
 - **One marked block.** The section sits between `<!-- sdd-agents:start -->`
   and `<!-- sdd-agents:end -->`, so a [template upgrade](versioning.md)
   replaces it as a unit. Keep a repository's own instructions outside the

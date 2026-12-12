@@ -25,6 +25,10 @@ and how to upgrade a repository created from the template.
   (`tooling/tests/test_agent_rules.py`): the markers, thin profiles, the key
   rules in the section, and no second copy in another profile or
   instructions file or elsewhere in `copilot-instructions.md`.
+- The rule to merge the default branch now handles the cloud agent's
+  shallow clone (depth 2), where `git merge origin/main` failed with
+  "refusing to merge unrelated histories": unshallow first, and never merge
+  unrelated histories.
 - The agents create the pipeline's artifacts without asking and stop only at
   the human gates. The rules now say the repository explicitly requests
   every Spec Kit and assessment file by path: live `@copilot` follow-ups

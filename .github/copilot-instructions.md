@@ -182,7 +182,10 @@ pipeline.
   pause the same way.
 - Keep the branch mergeable. When you resume a branch, and before you end a
   session that pushed, merge the default branch: `git fetch origin main` and
-  `git merge --no-edit origin/main`. Never rebase or force-push. Resolve
+  `git merge --no-edit origin/main`. A cloud agent's clone is shallow, so
+  run `git fetch --unshallow origin` first when
+  `git rev-parse --is-shallow-repository` prints `true`; never merge with
+  `--allow-unrelated-histories`. Never rebase or force-push. Resolve
   conflicts, then re-run the tests. GitHub runs no pull request checks while
   a pull request conflicts with its base.
 - Never end a session with uncommitted changes or a stale pull request

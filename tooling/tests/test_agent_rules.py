@@ -108,7 +108,10 @@ class AgentRulesTest(unittest.TestCase):
             "push with `report_progress` (you can't run `git push`)",
             "gates.py budget --feature-dir <dir>",
             "One implement session takes at most one `tasks.md` phase",
-            "`git merge --no-edit origin/main`. Never rebase or force-push.",
+            "`git merge --no-edit origin/main`",
+            # Copilot's clone has depth 2: the merge fails as "unrelated histories" until it's unshallowed (#123).
+            "run `git fetch --unshallow origin` first when `git rev-parse --is-shallow-repository` prints `true`",
+            "never merge with `--allow-unrelated-histories`. Never rebase or force-push.",
             "/speckit-agentic-pr",
             "never answer for a person",
             "gates.py status --feature-dir <dir>",
