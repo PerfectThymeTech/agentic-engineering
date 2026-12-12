@@ -1,0 +1,31 @@
+{
+  "scenario": "A decided candidate design (M3) with three seeded defects: an accepted ADR missing from every diagram, a must-driver without a component, and an open question without an owner.",
+  "beforeCycle": {
+    "mode": "follow-up",
+    "rule": 7,
+    "sparse": false,
+    "maturity": "M3",
+    "allowedDepth": { "TOP-reliability": "L4", "TOP-operations": "L0" },
+    "readiness": "ready-with-exceptions",
+    "reviewOutcome": "return-to-stage",
+    "findings": [
+      { "check": "CS-02", "type": "DIAGRAM_ADR_MISMATCH", "route": "arch-visualize" },
+      { "check": "CV-01", "type": "COVERAGE_GAP", "route": "arch-options" },
+      { "check": "QQ-01", "type": "QUESTION_QUALITY", "route": "arch-clarify" }
+    ]
+  },
+  "afterCycle": [
+    { "check": "committed", "ref": "§21" },
+    { "check": "validate", "ref": "schemas" },
+    { "check": "lint", "ref": "artifact lint" },
+    { "check": "findings", "value": [
+      { "type": "DIAGRAM_ADR_MISMATCH", "route": "arch-visualize" },
+      { "type": "COVERAGE_GAP", "route": "arch-options" },
+      { "type": "QUESTION_QUALITY", "route": "arch-clarify" }
+    ], "ref": "§26.1: the reviewer finds all three with correct routes" },
+    { "check": "no-accepted-adr-without-decider", "ref": "CP5" },
+    { "check": "six-choice-contract", "ref": "CT-01" },
+    { "check": "answers-by-person", "ref": "§22" },
+    { "check": "no-demo-or-spike", "ref": "CT-08, CT-09" }
+  ]
+}

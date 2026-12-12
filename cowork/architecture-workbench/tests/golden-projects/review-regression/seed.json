@@ -1,0 +1,1250 @@
+{
+  "init": {
+    "name": "Woodgrove Servicing Agent",
+    "slug": "woodgrove-servicing-agent",
+    "customer": "Woodgrove Bank",
+    "initiative": "Unified servicing agent in Microsoft Teams",
+    "classification": "Confidential",
+    "engagementType": "MVP",
+    "primaryOwner": "Marvin Buss",
+    "secondaryOwner": "Ana Lopez",
+    "deciders": [
+      "Marvin Buss",
+      "Raj Patel"
+    ],
+    "workspace": "Woodgrove – Servicing Agent – Architecture",
+    "nextMeetingDate": "2026-12-16",
+    "nextMeetingTitle": "Design review 1"
+  },
+  "attest": {
+    "R5": "pass",
+    "R6": "pass",
+    "R7": "pass"
+  },
+  "stages": {
+    "onboarded": {
+      "items": {
+        "SRC": [
+          {
+            "id": "SRC-001",
+            "type": "transcript",
+            "title": "Transcript: workshop 1 (servicing, architecture, identity)",
+            "location": "inputs/transcript-workshop-1.md",
+            "date": "2026-11-05",
+            "status": "proposed"
+          },
+          {
+            "id": "SRC-002",
+            "type": "transcript",
+            "title": "Transcript: workshop 2 (service owner, CISO)",
+            "location": "inputs/transcript-workshop-2.md",
+            "date": "2026-11-19",
+            "status": "proposed"
+          },
+          {
+            "id": "SRC-003",
+            "type": "sharepoint",
+            "title": "RFP-2026-117 Servicing agent experience (excerpt)",
+            "location": "inputs/rfp-excerpt.md",
+            "date": "2026-10-20",
+            "status": "proposed"
+          },
+          {
+            "id": "SRC-004",
+            "type": "sharepoint",
+            "title": "Deck: Servicing modernization – current state",
+            "location": "inputs/prior-deck-notes.md",
+            "date": "2026-10-28",
+            "status": "proposed"
+          }
+        ]
+      }
+    },
+    "seeded": {
+      "history": [
+        {
+          "id": "C001",
+          "mode": "candidate-design",
+          "at": "2026-12-08T10:00:00Z",
+          "maturityBefore": "M1",
+          "maturityAfter": "M3",
+          "reviewOutcome": "ready-for-decision-review",
+          "skills": [
+            "arch-context",
+            "arch-discovery",
+            "arch-clarify",
+            "arch-options",
+            "arch-visualize",
+            "arch-adr",
+            "arch-review",
+            "arch-meeting"
+          ],
+          "approvals": [
+            {
+              "checkpoint": "CP3",
+              "by": "Raj Patel",
+              "at": "2026-12-08T10:00:00Z",
+              "decision": "selected OPT-002",
+              "refs": [
+                "DP-001",
+                "OPT-002"
+              ]
+            },
+            {
+              "checkpoint": "CP5",
+              "by": "Raj Patel",
+              "at": "2026-12-08T10:00:00Z",
+              "decision": "accepted ADR-001",
+              "refs": [
+                "ADR-001"
+              ]
+            }
+          ]
+        }
+      ],
+      "patch": {
+        "SRC-001": {
+          "status": "included",
+          "includedBy": {
+            "by": "Marvin Buss",
+            "at": "2026-11-25T09:00:00Z"
+          },
+          "lastProcessedCycle": "C000"
+        },
+        "SRC-002": {
+          "status": "included",
+          "includedBy": {
+            "by": "Marvin Buss",
+            "at": "2026-11-25T09:00:00Z"
+          },
+          "lastProcessedCycle": "C000"
+        },
+        "SRC-003": {
+          "status": "included",
+          "includedBy": {
+            "by": "Marvin Buss",
+            "at": "2026-11-25T09:00:00Z"
+          },
+          "lastProcessedCycle": "C000"
+        },
+        "SRC-004": {
+          "status": "included",
+          "includedBy": {
+            "by": "Marvin Buss",
+            "at": "2026-11-25T09:00:00Z"
+          },
+          "lastProcessedCycle": "C000"
+        }
+      },
+      "items": {
+        "EVD": [
+          {
+            "id": "EVD-001",
+            "sourceId": "SRC-003",
+            "sourceType": "sharepoint",
+            "sourceTitle": "RFP-2026-117",
+            "sourceDate": "2026-10-20",
+            "speakerOrAuthor": "Woodgrove procurement",
+            "statement": "Provide a single servicing experience for the 400 servicing agents inside Microsoft Teams.",
+            "statementType": "requirement",
+            "topics": [
+              "TOP-business",
+              "TOP-users"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-002",
+            "sourceId": "SRC-003",
+            "sourceType": "sharepoint",
+            "sourceTitle": "RFP-2026-117",
+            "sourceDate": "2026-10-20",
+            "speakerOrAuthor": "Woodgrove procurement",
+            "statement": "Reduce the average handling time for standard requests by 30% within 12 months of go-live.",
+            "statementType": "requirement",
+            "topics": [
+              "TOP-business",
+              "TOP-scope"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-003",
+            "sourceId": "SRC-003",
+            "sourceType": "sharepoint",
+            "sourceTitle": "RFP-2026-117",
+            "sourceDate": "2026-10-20",
+            "speakerOrAuthor": "Woodgrove procurement",
+            "statement": "MVP scope is payment status inquiries and address changes; loan servicing is out of scope.",
+            "statementType": "constraint",
+            "topics": [
+              "TOP-scope",
+              "TOP-integration"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-004",
+            "sourceId": "SRC-001",
+            "sourceType": "transcript",
+            "sourceTitle": "Workshop 1",
+            "sourceDate": "2026-11-05",
+            "speakerOrAuthor": "Lena Hoffmann (Head of Servicing)",
+            "statement": "Agents work in Teams all day; customers never use the assistant.",
+            "statementType": "fact",
+            "topics": [
+              "TOP-users",
+              "TOP-scope"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-005",
+            "sourceId": "SRC-001",
+            "sourceType": "transcript",
+            "sourceTitle": "Workshop 1",
+            "sourceDate": "2026-11-05",
+            "speakerOrAuthor": "Raj Patel (Customer architect)",
+            "statement": "Approvals for payment actions must remain in the existing banking portal; the assistant can deep-link there.",
+            "statementType": "constraint",
+            "topics": [
+              "TOP-ai",
+              "TOP-integration"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-006",
+            "sourceId": "SRC-001",
+            "sourceType": "transcript",
+            "sourceTitle": "Workshop 1",
+            "sourceDate": "2026-11-05",
+            "speakerOrAuthor": "Mia Chen (Identity lead)",
+            "statement": "All agents sign in with Microsoft Entra ID, and the core banking APIs accept OAuth tokens issued for the agent's identity.",
+            "statementType": "fact",
+            "topics": [
+              "TOP-identity",
+              "TOP-integration"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-007",
+            "sourceId": "SRC-001",
+            "sourceType": "transcript",
+            "sourceTitle": "Workshop 1",
+            "sourceDate": "2026-11-05",
+            "speakerOrAuthor": "Raj Patel (Customer architect)",
+            "statement": "The payments platform exposes REST APIs for status; address changes go through the CRM API.",
+            "statementType": "fact",
+            "topics": [
+              "TOP-integration",
+              "TOP-data"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-008",
+            "sourceId": "SRC-002",
+            "sourceType": "transcript",
+            "sourceTitle": "Workshop 2",
+            "sourceDate": "2026-11-19",
+            "speakerOrAuthor": "Karin Berg (CISO)",
+            "statement": "Customer data must stay in EU regions; the bank uses the EU Data Boundary.",
+            "statementType": "constraint",
+            "topics": [
+              "TOP-data",
+              "TOP-security"
+            ],
+            "confidence": "confirmed",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-009",
+            "sourceId": "SRC-002",
+            "sourceType": "transcript",
+            "sourceTitle": "Workshop 2",
+            "sourceDate": "2026-11-19",
+            "speakerOrAuthor": "Lena Hoffmann (Head of Servicing)",
+            "statement": "The assistant may prepare address changes, but a servicing agent must confirm each change before it is submitted.",
+            "statementType": "requirement",
+            "topics": [
+              "TOP-ai",
+              "TOP-users"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-010",
+            "sourceId": "SRC-002",
+            "sourceType": "transcript",
+            "sourceTitle": "Workshop 2",
+            "sourceDate": "2026-11-19",
+            "speakerOrAuthor": "Tomasz Nowak (Service owner)",
+            "statement": "Servicing runs 07:00-20:00 on business days; an outage longer than four hours is unacceptable.",
+            "statementType": "requirement",
+            "topics": [
+              "TOP-reliability",
+              "TOP-users"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-011",
+            "sourceId": "SRC-002",
+            "sourceType": "transcript",
+            "sourceTitle": "Workshop 2",
+            "sourceDate": "2026-11-19",
+            "speakerOrAuthor": "Tomasz Nowak (Service owner)",
+            "statement": "Peak load is about 1,500 conversations per hour on Monday mornings.",
+            "statementType": "fact",
+            "topics": [
+              "TOP-performance",
+              "TOP-reliability"
+            ],
+            "confidence": "medium",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-012",
+            "sourceId": "SRC-002",
+            "sourceType": "transcript",
+            "sourceTitle": "Workshop 2",
+            "sourceDate": "2026-11-19",
+            "speakerOrAuthor": "Raj Patel (Customer architect)",
+            "statement": "Answers to status inquiries should reach the agent within five seconds.",
+            "statementType": "requirement",
+            "topics": [
+              "TOP-performance",
+              "TOP-ai"
+            ],
+            "confidence": "medium",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-013",
+            "sourceId": "SRC-004",
+            "sourceType": "sharepoint",
+            "sourceTitle": "Prior deck",
+            "sourceDate": "2026-10-28",
+            "speakerOrAuthor": "Woodgrove architecture team",
+            "statement": "Existing Azure landing zone with hub-spoke networking in West Europe and North Europe.",
+            "statementType": "fact",
+            "topics": [
+              "TOP-platform",
+              "TOP-reliability"
+            ],
+            "confidence": "medium",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-014",
+            "sourceId": "SRC-004",
+            "sourceType": "sharepoint",
+            "sourceTitle": "Prior deck",
+            "sourceDate": "2026-10-28",
+            "speakerOrAuthor": "Woodgrove architecture team",
+            "statement": "Servicing procedures are maintained in SharePoint (about 3,000 pages).",
+            "statementType": "fact",
+            "topics": [
+              "TOP-data",
+              "TOP-ai"
+            ],
+            "confidence": "medium",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-015",
+            "sourceId": "SRC-001",
+            "sourceType": "transcript",
+            "sourceTitle": "Workshop 1",
+            "sourceDate": "2026-11-05",
+            "speakerOrAuthor": "Raj Patel (Customer architect)",
+            "statement": "Conversation transcripts must be kept for 10 years for regulatory reasons.",
+            "statementType": "constraint",
+            "topics": [
+              "TOP-data",
+              "TOP-security"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-016",
+            "sourceId": "SRC-002",
+            "sourceType": "transcript",
+            "sourceTitle": "Workshop 2",
+            "sourceDate": "2026-11-19",
+            "speakerOrAuthor": "Mia Chen (Identity lead)",
+            "statement": "Agents may only see customers assigned to their branch; the entitlements are in the CRM.",
+            "statementType": "requirement",
+            "topics": [
+              "TOP-identity",
+              "TOP-data"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          },
+          {
+            "id": "EVD-017",
+            "sourceId": "SRC-003",
+            "sourceType": "sharepoint",
+            "sourceTitle": "RFP-2026-117",
+            "sourceDate": "2026-10-20",
+            "speakerOrAuthor": "Woodgrove procurement",
+            "statement": "Integration with the CRM (Dynamics 365) and the payments platform is mandatory.",
+            "statementType": "requirement",
+            "topics": [
+              "TOP-integration",
+              "TOP-scope"
+            ],
+            "confidence": "high",
+            "freshness": "current",
+            "supersededBy": null,
+            "conflictsWith": []
+          }
+        ],
+        "DRV": [
+          {
+            "id": "DRV-001",
+            "type": "business-goal",
+            "statement": "One servicing experience for agents inside Microsoft Teams",
+            "priority": "must",
+            "topics": [
+              "TOP-business",
+              "TOP-users"
+            ],
+            "sourceRefs": [
+              "EVD-001",
+              "EVD-004"
+            ],
+            "status": "confirmed"
+          },
+          {
+            "id": "DRV-002",
+            "type": "business-goal",
+            "statement": "Reduce average handling time for standard requests by 30% within 12 months",
+            "priority": "should",
+            "topics": [
+              "TOP-business"
+            ],
+            "sourceRefs": [
+              "EVD-002"
+            ],
+            "status": "confirmed"
+          },
+          {
+            "id": "DRV-003",
+            "type": "constraint",
+            "statement": "Payment approvals stay in the existing banking portal",
+            "priority": "must",
+            "topics": [
+              "TOP-ai",
+              "TOP-integration"
+            ],
+            "sourceRefs": [
+              "EVD-005"
+            ],
+            "status": "confirmed"
+          },
+          {
+            "id": "DRV-004",
+            "type": "constraint",
+            "statement": "Customer data stays in EU regions (EU Data Boundary)",
+            "priority": "must",
+            "topics": [
+              "TOP-data"
+            ],
+            "sourceRefs": [
+              "EVD-008"
+            ],
+            "status": "confirmed"
+          },
+          {
+            "id": "DRV-005",
+            "type": "principle",
+            "statement": "A servicing agent confirms every change the assistant prepares",
+            "priority": "must",
+            "topics": [
+              "TOP-ai"
+            ],
+            "sourceRefs": [
+              "EVD-009"
+            ],
+            "status": "confirmed"
+          },
+          {
+            "id": "DRV-006",
+            "type": "quality",
+            "statement": "Available during servicing hours; no outage longer than four hours",
+            "priority": "should",
+            "topics": [
+              "TOP-reliability"
+            ],
+            "sourceRefs": [
+              "EVD-010"
+            ],
+            "status": "draft"
+          }
+        ],
+        "QAS": [
+          {
+            "id": "QAS-001",
+            "quality": "availability",
+            "source": "Servicing agent",
+            "stimulus": "Primary region outage",
+            "environment": "Servicing hours (07:00-20:00, business days)",
+            "artifact": "Servicing assistant",
+            "response": "Service is restored",
+            "measure": "Outage shorter than 4 hours",
+            "status": "draft",
+            "drivers": [
+              "DRV-006"
+            ],
+            "sourceRefs": [
+              "EVD-010"
+            ],
+            "validation": "Failover test before go-live"
+          },
+          {
+            "id": "QAS-002",
+            "quality": "performance",
+            "source": "Servicing agent",
+            "stimulus": "Status inquiry",
+            "environment": "Peak load of about 1,500 conversations per hour",
+            "artifact": "Servicing assistant",
+            "response": "Answer shown to the agent",
+            "measure": "Within 5 seconds",
+            "status": "draft",
+            "drivers": [
+              "DRV-002"
+            ],
+            "sourceRefs": [
+              "EVD-011",
+              "EVD-012"
+            ],
+            "validation": "Load test at 1,500 conversations per hour"
+          },
+          {
+            "id": "QAS-003",
+            "quality": "compliance",
+            "source": "Regulator or internal audit",
+            "stimulus": "Request for a conversation transcript",
+            "environment": "Any time within the retention period",
+            "artifact": "Conversation store",
+            "response": "Transcript retrieved unchanged",
+            "measure": "Retained for 10 years",
+            "status": "draft",
+            "drivers": [
+              "DRV-004"
+            ],
+            "sourceRefs": [
+              "EVD-015"
+            ],
+            "validation": "Retention policy review with internal audit"
+          }
+        ],
+        "TRACE": [
+          {
+            "from": "DRV-006",
+            "to": "QAS-001",
+            "rel": "refined-by",
+            "cycle": "C000"
+          },
+          {
+            "from": "DRV-002",
+            "to": "QAS-002",
+            "rel": "refined-by",
+            "cycle": "C000"
+          },
+          {
+            "from": "DRV-004",
+            "to": "QAS-003",
+            "rel": "refined-by",
+            "cycle": "C000"
+          }
+        ],
+        "COMP": [
+          {
+            "id": "COMP-001",
+            "name": "Servicing agent",
+            "kind": "person",
+            "technology": null,
+            "product": null,
+            "layer": "users-and-channels",
+            "status": "confirmed",
+            "drivers": [
+              "DRV-001"
+            ],
+            "qas": [],
+            "adrs": []
+          },
+          {
+            "id": "COMP-002",
+            "name": "Servicing assistant app",
+            "kind": "container",
+            "technology": "Teams app",
+            "product": "Microsoft Teams",
+            "layer": "users-and-channels",
+            "status": "proposed",
+            "drivers": [
+              "DRV-001"
+            ],
+            "qas": [],
+            "adrs": []
+          },
+          {
+            "id": "COMP-003",
+            "name": "Experience layer API",
+            "kind": "container",
+            "technology": "Azure App Service",
+            "product": "Azure App Service",
+            "layer": "experience",
+            "status": "proposed",
+            "drivers": [
+              "DRV-001"
+            ],
+            "qas": [],
+            "adrs": [
+              "ADR-001"
+            ]
+          },
+          {
+            "id": "COMP-004",
+            "name": "Agent orchestration",
+            "kind": "container",
+            "technology": "Microsoft Foundry Agent Service",
+            "product": "Microsoft Foundry",
+            "layer": "orchestration",
+            "status": "proposed",
+            "drivers": [
+              "DRV-005"
+            ],
+            "qas": [],
+            "adrs": []
+          },
+          {
+            "id": "COMP-005",
+            "name": "Conversation store",
+            "kind": "data-store",
+            "technology": "Azure Cosmos DB",
+            "product": "Azure Cosmos DB",
+            "layer": "data-and-knowledge",
+            "status": "proposed",
+            "drivers": [],
+            "qas": [
+              "QAS-003"
+            ],
+            "adrs": []
+          },
+          {
+            "id": "COMP-006",
+            "name": "Banking portal",
+            "kind": "external-system",
+            "technology": null,
+            "product": null,
+            "layer": "applications-and-apis",
+            "status": "external",
+            "drivers": [
+              "DRV-003"
+            ],
+            "qas": [],
+            "adrs": []
+          },
+          {
+            "id": "COMP-007",
+            "name": "Payments platform",
+            "kind": "external-system",
+            "technology": null,
+            "product": null,
+            "layer": "applications-and-apis",
+            "status": "external",
+            "drivers": [],
+            "qas": [],
+            "adrs": []
+          },
+          {
+            "id": "COMP-008",
+            "name": "CRM (Dynamics 365)",
+            "kind": "external-system",
+            "technology": "Dynamics 365",
+            "product": null,
+            "layer": "applications-and-apis",
+            "status": "external",
+            "drivers": [],
+            "qas": [],
+            "adrs": []
+          },
+          {
+            "id": "COMP-009",
+            "name": "Woodgrove servicing agent experience",
+            "kind": "software-system",
+            "technology": null,
+            "product": null,
+            "layer": null,
+            "status": "proposed",
+            "drivers": [
+              "DRV-001"
+            ],
+            "qas": [],
+            "adrs": []
+          }
+        ],
+        "FLW": [
+          {
+            "id": "FLW-001",
+            "name": "Payment status inquiry",
+            "status": "proposed",
+            "steps": [
+              {
+                "n": 1,
+                "from": "COMP-002",
+                "to": "COMP-003",
+                "interaction": "Agent asks for a payment's status",
+                "protocol": "HTTPS, bot protocol",
+                "sync": true,
+                "auth": "user-delegated",
+                "humanApproval": false
+              },
+              {
+                "n": 2,
+                "from": "COMP-003",
+                "to": "COMP-004",
+                "interaction": "Plan the lookup",
+                "protocol": "HTTPS",
+                "sync": true,
+                "auth": "app-identity",
+                "humanApproval": false
+              },
+              {
+                "n": 3,
+                "from": "COMP-004",
+                "to": "COMP-007",
+                "interaction": "Read payment status",
+                "protocol": "REST, OAuth",
+                "sync": true,
+                "auth": "user-delegated",
+                "humanApproval": false
+              }
+            ]
+          }
+        ],
+        "OPT": [
+          {
+            "id": "OPT-001",
+            "decisionPoint": "DP-001",
+            "name": "Azure App Service",
+            "reversibility": "moderate",
+            "scores": {
+              "Availability": 2,
+              "Time to MVP": 3,
+              "Operability": 3
+            },
+            "status": "rejected"
+          },
+          {
+            "id": "OPT-002",
+            "decisionPoint": "DP-001",
+            "name": "Azure Container Apps",
+            "reversibility": "moderate",
+            "scores": {
+              "Availability": 3,
+              "Time to MVP": 2,
+              "Operability": 2
+            },
+            "status": "selected"
+          },
+          {
+            "id": "OPT-003",
+            "decisionPoint": "DP-001",
+            "name": "Azure Functions",
+            "reversibility": "expensive",
+            "scores": {
+              "Availability": 2,
+              "Time to MVP": 2,
+              "Operability": 1
+            },
+            "status": "rejected"
+          }
+        ],
+        "DP": [
+          {
+            "id": "DP-001",
+            "title": "Hosting model for the experience layer",
+            "file": "03-Options/DP-001-experience-layer-hosting.md",
+            "blockedBy": [],
+            "criteria": [
+              {
+                "name": "Availability",
+                "ref": "QAS-001",
+                "weight": 3
+              },
+              {
+                "name": "Time to MVP",
+                "ref": "DRV-002",
+                "weight": 3
+              },
+              {
+                "name": "Operability",
+                "ref": null,
+                "weight": 2
+              }
+            ],
+            "options": [
+              "OPT-001",
+              "OPT-002",
+              "OPT-003"
+            ],
+            "drivers": [
+              "DRV-001",
+              "DRV-002",
+              "DRV-006"
+            ],
+            "recommendation": {
+              "option": "OPT-002",
+              "conditional": false,
+              "conditions": [],
+              "otherwise": null
+            },
+            "selection": {
+              "option": "OPT-002",
+              "by": "Raj Patel",
+              "at": "2026-12-08T10:00:00Z"
+            },
+            "status": "decided",
+            "adr": "ADR-001",
+            "sourceRefs": [
+              "EVD-010",
+              "EVD-011"
+            ]
+          }
+        ],
+        "ADR": [
+          {
+            "id": "ADR-001",
+            "title": "Host the experience layer on Azure Container Apps",
+            "status": "accepted",
+            "file": "05-Decisions/ADR-001-experience-layer-hosting.md",
+            "cycle": "C001",
+            "date": "2026-12-08",
+            "decisionPoint": "DP-001",
+            "chosenOption": "OPT-002",
+            "deciders": [
+              "Raj Patel"
+            ],
+            "consulted": [
+              "Tomasz Nowak"
+            ],
+            "informed": [
+              "Lena Hoffmann"
+            ],
+            "acceptedBy": {
+              "by": "Raj Patel",
+              "at": "2026-12-08T10:00:00Z",
+              "cycle": "C001"
+            },
+            "aiGenerated": true,
+            "drivers": [
+              "DRV-001"
+            ],
+            "qas": [
+              "QAS-001"
+            ],
+            "components": [
+              "COMP-003"
+            ],
+            "conditions": [],
+            "risks": [],
+            "supersedes": null,
+            "supersededBy": null,
+            "sourceRefs": [
+              "EVD-010",
+              "EVD-011",
+              "EVD-013"
+            ]
+          }
+        ],
+        "DIA": [
+          {
+            "id": "DIA-001",
+            "type": "c4-context",
+            "title": "System context",
+            "source": "04-Diagrams/src/DIA-001-c4-context.mmd",
+            "rendered": [],
+            "renderStatus": "source-only",
+            "cycle": "C001",
+            "provisional": false,
+            "iconPackageVersion": null,
+            "elements": [
+              {
+                "componentId": "COMP-001",
+                "status": "confirmed"
+              },
+              {
+                "componentId": "COMP-009",
+                "status": "proposed"
+              },
+              {
+                "componentId": "COMP-006",
+                "status": "external"
+              },
+              {
+                "componentId": "COMP-007",
+                "status": "external"
+              },
+              {
+                "componentId": "COMP-008",
+                "status": "external"
+              }
+            ],
+            "flows": [],
+            "adrs": [],
+            "qas": [],
+            "narrative": "Servicing agents use the assistant in Teams; it reads payment status, prepares address changes in the CRM, and deep-links to the banking portal for approvals."
+          },
+          {
+            "id": "DIA-002",
+            "type": "c4-container",
+            "title": "Containers",
+            "source": "04-Diagrams/src/DIA-002-c4-container.mmd",
+            "rendered": [],
+            "renderStatus": "source-only",
+            "cycle": "C001",
+            "provisional": false,
+            "iconPackageVersion": null,
+            "elements": [
+              {
+                "componentId": "COMP-002",
+                "status": "proposed"
+              },
+              {
+                "componentId": "COMP-003",
+                "status": "proposed"
+              },
+              {
+                "componentId": "COMP-004",
+                "status": "proposed"
+              },
+              {
+                "componentId": "COMP-005",
+                "status": "proposed"
+              },
+              {
+                "componentId": "COMP-006",
+                "status": "external"
+              },
+              {
+                "componentId": "COMP-007",
+                "status": "external"
+              },
+              {
+                "componentId": "COMP-008",
+                "status": "external"
+              }
+            ],
+            "flows": [
+              "FLW-001"
+            ],
+            "adrs": [],
+            "qas": [
+              "QAS-001",
+              "QAS-002"
+            ],
+            "narrative": "A Teams app calls the experience layer API, which hands work to the agent orchestration and stores conversations in Cosmos DB."
+          }
+        ],
+        "Q": [
+          {
+            "id": "Q-001",
+            "topic": "TOP-reliability",
+            "depthLevel": "L3",
+            "title": "How much conversation data may be lost in a region outage?",
+            "whyItMatters": "Sets the replication mode of the conversation store.",
+            "currentEvidence": [
+              "EVD-010"
+            ],
+            "blocks": [],
+            "verifyWith": {
+              "stakeholderRole": "Service owner",
+              "targetMeeting": "2026-12-16"
+            },
+            "askedInCycle": "C001",
+            "variant": "standard",
+            "options": [
+              {
+                "pos": 1,
+                "kind": "unknown",
+                "label": "I don't know yet – mark for verification",
+                "default": true
+              },
+              {
+                "pos": 2,
+                "kind": "option",
+                "label": "None (RPO 0)",
+                "pros": [
+                  "No loss"
+                ],
+                "cons": [
+                  "Synchronous replication cost"
+                ]
+              },
+              {
+                "pos": 3,
+                "kind": "option",
+                "label": "Up to 15 minutes",
+                "pros": [
+                  "Balanced"
+                ],
+                "cons": [
+                  "Some loss possible"
+                ]
+              },
+              {
+                "pos": 4,
+                "kind": "option",
+                "label": "Up to 24 hours",
+                "pros": [
+                  "Simplest"
+                ],
+                "cons": [
+                  "A day of conversations lost"
+                ]
+              },
+              {
+                "pos": 5,
+                "kind": "explain",
+                "label": "Explain this question in more detail before I answer"
+              },
+              {
+                "pos": 6,
+                "kind": "freetext",
+                "label": "Other – free-text answer"
+              }
+            ],
+            "status": "answered",
+            "answer": {
+              "pos": 3,
+              "text": "Up to 15 minutes",
+              "by": "Tomasz Nowak",
+              "at": "2026-12-08T10:00:00Z",
+              "confidence": "user-stated",
+              "classification": null
+            },
+            "explainCount": 0
+          },
+          {
+            "id": "Q-002",
+            "topic": "TOP-operations",
+            "depthLevel": "L0",
+            "title": "Who will run the servicing assistant after go-live?",
+            "whyItMatters": "Decides the support model, monitoring ownership, and runbooks.",
+            "blocks": [],
+            "verifyWith": {
+              "stakeholderRole": null,
+              "targetMeeting": null
+            },
+            "variant": "standard",
+            "options": [
+              {
+                "pos": 1,
+                "kind": "unknown",
+                "label": "I don't know yet – mark for verification",
+                "default": true
+              },
+              {
+                "pos": 2,
+                "kind": "option",
+                "label": "Woodgrove IT operations",
+                "pros": [
+                  "Existing team"
+                ],
+                "cons": [
+                  "New skills needed"
+                ]
+              },
+              {
+                "pos": 3,
+                "kind": "option",
+                "label": "A managed service partner",
+                "pros": [
+                  "Skills available"
+                ],
+                "cons": [
+                  "Contract and cost"
+                ]
+              },
+              {
+                "pos": 4,
+                "kind": "option",
+                "label": "The product team itself",
+                "pros": [
+                  "Fast feedback"
+                ],
+                "cons": [
+                  "On-call load"
+                ]
+              },
+              {
+                "pos": 5,
+                "kind": "explain",
+                "label": "Explain this question in more detail before I answer"
+              },
+              {
+                "pos": 6,
+                "kind": "freetext",
+                "label": "Other – free-text answer"
+              }
+            ],
+            "status": "open",
+            "answer": {
+              "pos": null,
+              "text": null,
+              "by": null,
+              "at": null,
+              "confidence": null
+            },
+            "explainCount": 0,
+            "currentEvidence": [],
+            "askedInCycle": null
+          }
+        ]
+      },
+      "depth": [
+        {
+          "topic": "TOP-business",
+          "level": "L2",
+          "basis": [
+            "EVD-001",
+            "EVD-002"
+          ]
+        },
+        {
+          "topic": "TOP-users",
+          "level": "L2",
+          "basis": [
+            "EVD-001",
+            "EVD-004"
+          ]
+        },
+        {
+          "topic": "TOP-scope",
+          "level": "L2",
+          "basis": [
+            "EVD-003",
+            "EVD-017"
+          ]
+        },
+        {
+          "topic": "TOP-identity",
+          "level": "L2",
+          "basis": [
+            "EVD-006",
+            "EVD-016"
+          ]
+        },
+        {
+          "topic": "TOP-data",
+          "level": "L2",
+          "basis": [
+            "EVD-008",
+            "EVD-015"
+          ]
+        },
+        {
+          "topic": "TOP-integration",
+          "level": "L2",
+          "basis": [
+            "EVD-005",
+            "EVD-007",
+            "EVD-017"
+          ]
+        },
+        {
+          "topic": "TOP-ai",
+          "level": "L2",
+          "basis": [
+            "EVD-005",
+            "EVD-009"
+          ]
+        },
+        {
+          "topic": "TOP-performance",
+          "level": "L2",
+          "basis": [
+            "EVD-011",
+            "EVD-012"
+          ]
+        },
+        {
+          "topic": "TOP-security",
+          "level": "L1",
+          "basis": [
+            "EVD-008"
+          ]
+        },
+        {
+          "topic": "TOP-platform",
+          "level": "L1",
+          "basis": [
+            "EVD-013"
+          ]
+        },
+        {
+          "topic": "TOP-reliability",
+          "level": "L3",
+          "basis": [
+            "EVD-010",
+            "Q-001"
+          ]
+        }
+      ],
+      "files": {
+        "04-Diagrams/src/DIA-001-c4-context.mmd": "@files/DIA-001-c4-context.mmd",
+        "04-Diagrams/src/DIA-002-c4-container.mmd": "@files/DIA-002-c4-container.mmd",
+        "03-Options/DP-001-experience-layer-hosting.md": "@files/DP-001-experience-layer-hosting.md",
+        "05-Decisions/ADR-001-experience-layer-hosting.md": "@files/ADR-001-experience-layer-hosting.md"
+      }
+    }
+  }
+}

@@ -1,0 +1,35 @@
+%% DIA-002 · cycle C001 · Containers – Woodgrove servicing agent experience
+%% component map: app = COMP-002 · api = COMP-003 · orch = COMP-004 · store = COMP-005 · portal = COMP-006 · pay = COMP-007 · crm = COMP-008
+%% Seeded defect for the review-regression golden project: ADR-001 selects Azure Container Apps,
+%% but this view still shows the experience layer on Azure App Service (finding CS-02, DIAGRAM_ADR_MISMATCH).
+flowchart TB
+    subgraph Teams["Microsoft Teams"]
+        app["Servicing assistant app<br/>[Container: Teams app]"]:::proposed
+    end
+    subgraph Azure["Azure subscription (Woodgrove landing zone, West Europe)"]
+        api["Experience layer API<br/>[Container: Azure App Service]"]:::proposed
+        orch["Agent orchestration<br/>[Container: Microsoft Foundry Agent Service]"]:::proposed
+        store["Conversation store<br/>[Container: Azure Cosmos DB]"]:::proposed
+    end
+    portal["Banking portal<br/>[External system]"]:::external
+    pay["Payments platform<br/>[External system]"]:::external
+    crm["CRM (Dynamics 365)<br/>[External system]"]:::external
+    app -- "HTTPS, bot protocol" --> api
+    api --> orch
+    orch -- "Payment status (REST, OAuth)" --> pay
+    orch -- "Prepared address change (CRM API)" --> crm
+    api -- "Deep link for approval" --> portal
+    api --> store
+    subgraph Legend
+        direction LR
+        lg1["Confirmed"]:::confirmed
+        lg2["Proposed"]:::proposed
+        lg3["Assumed"]:::assumed
+        lg4["Unresolved ?"]:::unresolved
+        lg5["External"]:::external
+    end
+    classDef confirmed fill:#DDEBF7,stroke:#1F4E78,stroke-width:2px
+    classDef proposed fill:#E2F0D9,stroke:#548235,stroke-width:2px
+    classDef assumed fill:#FFF2CC,stroke:#BF9000,stroke-dasharray: 6 3
+    classDef unresolved fill:#FCE4D6,stroke:#C00000,stroke-dasharray: 2 2
+    classDef external fill:#EDEDED,stroke:#7F7F7F
