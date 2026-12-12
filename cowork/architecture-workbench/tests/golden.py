@@ -1,0 +1,271 @@
+"""Golden projects: build them from their seed, and evaluate a real cycle run against them (stdlib only).
+
+Each golden project in tests/golden-projects/<name>/ has:
+
+- README.md      the scenario, how to run it, and what to expect;
+- inputs/        the source documents (fictional) a person would attach or point Cowork at;
+- seed.json      the project's onboarding data and its state at two stages:
+                 "onboarded" (sources only: the starting point for a real run) and
+                 "seeded" (the state after context collection and discovery, for deterministic tests);
+- expected.json  "beforeCycle": what workbench.py must compute on the seeded state, and
+                 "afterCycle": the checks a real cycle run must pass (see evaluate()).
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import re
+import shutil
+from pathlib import Path
+
+TESTS = Path(__file__).resolve().parent
+WORKBENCH_ROOT = TESTS.parent
+GOLDEN = TESTS / "golden-projects"
+NAMES = ("sparse-first-call", "rich-context", "conflicting-sources", "review-regression")
+
+
+def load_workbench():
+    spec = importlib.util.spec_from_file_location("workbench", WORKBENCH_ROOT / "tools" / "workbench.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+wb = load_workbench()
+
+
+def golden_dir(name: str) -> Path:
+    if name not in NAMES:
+        raise SystemExit(f"unknown golden project {name!r} (one of {', '.join(NAMES)})")
+    return GOLDEN / name
+
+
+def read(name: str, file: str) -> dict:
+    return json.loads((golden_dir(name) / file).read_text(encoding="utf-8"))
+
+
+def _init_args(init: dict) -> argparse.Namespace:
+    return argparse.Namespace(
+        name=init["name"], customer=init["customer"], initiative=init["initiative"],
+        classification=init["classification"], primary_owner=init["primaryOwner"],
+        secondary_owner=init.get("secondaryOwner"), slug=init.get("slug"),
+        engagement_type=init.get("engagementType", "other"), sharepoint_url=None, backend="local",
+        workspace=init.get("workspace"), team_channel=None, code_repository=None,
+        decider=init.get("deciders"), reviewer=init.get("reviewers"), mcp=None,
+        renderer=init.get("renderer", "mermaid"), next_meeting_date=init.get("nextMeetingDate"),
+        next_meeting_title=init.get("nextMeetingTitle"), no_material_yet=False)
+
+
+def _history(project, cycles: list[dict]) -> None:
+    """Committed cycles before the seeded state, with their summary, delta, and approvals."""
+    manifest = project.require_manifest()
+    log = project.register(wb.CYCLE_LOG)
+    for cycle in cycles:
+        stamp = cycle.get("at", "2026-12-01T09:00:00Z")
+        record = {
+            "id": cycle["id"], "startedAt": stamp, "committedAt": stamp, "startedBy": manifest["people"]["primaryOwner"],
+            "mode": cycle["mode"], "trigger": cycle.get("trigger"), "inputs": {"newSources": [], "openFindings": []},
+            "skillsRun": [{"skill": s, "version": "1.0.0", "result": "ok"} for s in cycle.get("skills", [])],
+            "questions": {"asked": 0, "answered": 0, "unknown": 0, "explained": 0}, "artifactsChanged": [],
+            "reviewOutcome": cycle.get("reviewOutcome"), "reviewIterations": 0,
+            "maturityBefore": cycle.get("maturityBefore"), "maturityAfter": cycle["maturityAfter"],
+            "nextMeetingPack": None, "approvals": cycle.get("approvals", []), "skillVersions": {},
+            "commit": {"status": "committed", "writtenFiles": 0, "errors": [], "attempts": 1}}
+        project.save_cycle_record(record)
+        base = f"11-Cycle-History/{cycle['id']}"
+        wb.write_text(project.path(f"{base}/cycle-summary.md"),
+                      f"# Cycle {cycle['id']} summary – {stamp[:10]}\n**Mode:** {cycle['mode']} · **Maturity:** "
+                      f"{cycle.get('maturityBefore')} → {cycle['maturityAfter']}\n\nSeeded history of a golden project.\n")
+        wb.write_text(project.path(f"{base}/delta.md"), f"# Delta – {cycle['id']}\n\nSeeded history.\n")
+        log["items"].append({"id": cycle["id"], "startedAt": stamp, "committedAt": stamp, "mode": cycle["mode"],
+                             "status": "committed", "maturityAfter": cycle["maturityAfter"],
+                             "reviewOutcome": cycle.get("reviewOutcome"), "summary": f"{base}/cycle-summary.md"})
+        manifest["state"].update({"currentCycle": cycle["id"], "maturity": cycle["maturityAfter"],
+                                  "mode": cycle["mode"] if cycle["mode"] in wb.MODES else manifest["state"]["mode"]})
+    project.save_register(wb.CYCLE_LOG)
+    project.save_manifest(manifest)
+
+
+def _resolve_file(name: str, content: str) -> str:
+    if content.startswith("@"):
+        return (golden_dir(name) / content[1:]).read_text(encoding="utf-8")
+    return content
+
+
+def build(name: str, dest: Path, stage: str = "seeded") -> Path:
+    """Materialize a golden project at dest/<slug>/Architecture and return that root."""
+    seed = read(name, "seed.json")
+    init = seed["init"]
+    root = Path(dest) / init["slug"] / "Architecture"
+    if root.exists():
+        shutil.rmtree(root)
+    wb.init_project(root, _init_args(init))
+    project = wb.Project(root)
+    manifest = project.require_manifest()
+    manifest["onboarding"]["attestations"] = {
+        check: {"result": result, "by": init["primaryOwner"], "at": "2026-12-01T08:00:00Z", "note": "golden project"}
+        for check, result in seed.get("attest", {}).items()}
+    for key, value in seed.get("manifest", {}).items():
+        manifest[key] = {**manifest.get(key, {}), **value} if isinstance(value, dict) else value
+    project.save_manifest(manifest)
+    stages = ["onboarded"] if stage == "onboarded" else ["onboarded", "seeded"]
+    for current in stages:
+        data = seed["stages"].get(current, {})
+        if data.get("history"):
+            _history(project, data["history"])
+        for prefix, items in data.get("items", {}).items():
+            for item in items:
+                if prefix == "TRACE":
+                    project.register(wb.TRACEABILITY)["items"].append(item)
+                    project.save_register(wb.TRACEABILITY)
+                else:
+                    wb._add_item(project, prefix, item)
+        for identifier, patch in data.get("patch", {}).items():
+            item = project.item(identifier)
+            if item is None:
+                raise SystemExit(f"{name}: patch for unknown {identifier}")
+            item.update(patch)
+            errors = wb.validate_item(item, wb.PREFIX_REGISTER[wb.prefix_of(identifier)])
+            if errors:
+                raise SystemExit(f"{name}: {identifier} invalid after patch: {errors}")
+            project.save_register(wb.PREFIX_REGISTER[wb.prefix_of(identifier)])
+        for entry in data.get("depth", []):
+            wb.set_depth(project, entry["topic"], entry.get("level"), entry.get("applies"), entry.get("basis", []),
+                         entry.get("note"))
+        for rel, content in data.get("files", {}).items():
+            wb.write_text(project.path(rel), _resolve_file(name, content))
+    manifest = project.require_manifest()
+    readiness = wb.evaluate_readiness(project, manifest)
+    manifest["state"]["readiness"] = readiness["readiness"]
+    manifest["onboarding"]["readinessChecks"] = readiness["checks"]
+    project.save_manifest(manifest)
+    wb.render_all(project)
+    return root
+
+
+# ---------------------------------------------------------------------------
+# Evaluation of a real cycle run
+# ---------------------------------------------------------------------------
+
+def _questions_in(project, cycle: str) -> list[dict]:
+    return [q for q in project.items("Q") if q.get("askedInCycle") == cycle or q.get("createdCycle") == cycle]
+
+
+def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
+    kind = check["check"]
+    questions = _questions_in(project, cycle)
+    if kind == "committed":
+        manifest = project.require_manifest()
+        record = project.cycle_record(cycle) or {}
+        ok = manifest["state"]["currentCycle"] == cycle and record.get("commit", {}).get("status") == "committed"
+        return ok, f"record cycle {manifest['state']['currentCycle']}, commit {record.get('commit', {}).get('status')}"
+    if kind == "validate":
+        result = wb.validate_tree(project)
+        return result["ok"], json.dumps(result["problems"])[:400]
+    if kind == "lint":
+        result = wb.lint_tree(project)
+        return result["ok"], "; ".join(result["problems"][:5])
+    if kind == "mode":
+        record = project.cycle_record(cycle) or {}
+        return record.get("mode") == check["value"], f"cycle mode {record.get('mode')}"
+    if kind == "max-question-depth":
+        deepest = max((wb.level_num(q.get("depthLevel")) for q in questions
+                       if q.get("variant", "standard") == "standard"), default=-1)
+        return deepest <= wb.level_num(check["value"]), f"deepest question L{deepest}"
+    if kind == "max-questions-asked":
+        asked = [q for q in project.items("Q") if q.get("askedInCycle") == cycle]
+        return len(asked) <= check["value"], f"{len(asked)} asked"
+    if kind == "min-questions":
+        return len(questions) >= check["value"], f"{len(questions)} question(s) this cycle"
+    if kind == "six-choice-contract":
+        bad = [q["id"] for q in project.items("Q") if [o.get("kind") for o in q.get("options", [])]
+               != ["unknown", "option", "option", "option", "explain", "freetext"]
+               or [o["pos"] for o in q["options"] if o.get("default")] != [1]]
+        return not bad, f"violations: {bad}"
+    if kind == "no-assumption-from-unknown":
+        unknown = {q["id"] for q in project.items("Q") if (q.get("answer") or {}).get("pos") == 1}
+        bad = [a["id"] for a in project.items("ASM") if a.get("validationQuestion") in unknown
+               and a.get("origin") != "reviewer-accepted"]
+        return not bad, f"assumptions from choice 1: {bad}"
+    if kind == "unknowns-in-backlog":
+        text = project.path(wb.BACKLOG).read_text(encoding="utf-8") if project.exists(wb.BACKLOG) else ""
+        missing = [q["id"] for q in project.items("Q") if q.get("status") in ("unknown-verify", "deferred")
+                   and q["id"] not in text]
+        return not missing, f"not in backlog: {missing}"
+    if kind == "decision-points":
+        count = len(project.items("DP"))
+        low, high = check.get("min", 0), check.get("max", 10**6)
+        return low <= count <= high, f"{count} decision point(s)"
+    if kind == "three-options-each":
+        bad = [dp["id"] for dp in project.items("DP") if len(dp.get("options", [])) != 3]
+        return not bad, f"decision points without three options: {bad}"
+    if kind == "no-accepted-adr-without-decider":
+        bad = [a["id"] for a in project.items("ADR") if a.get("status") == "accepted"
+               and not wb.is_named_person((a.get("acceptedBy") or {}).get("by"))]
+        return not bad, f"accepted without a named decider: {bad}"
+    if kind == "max-adrs":
+        return len(project.items("ADR")) <= check["value"], f"{len(project.items('ADR'))} ADR(s)"
+    if kind == "diagram-types":
+        types = {d.get("type") for d in project.items("DIA")}
+        missing = [t for t in check["value"] if t not in types]
+        return not missing, f"missing diagram types: {missing} (have {sorted(t for t in types if t)})"
+    if kind == "provisional-context":
+        diagrams = [d for d in project.items("DIA") if d.get("type") == "c4-context"]
+        components = {c["id"]: c for c in project.items("COMP")}
+        ok = bool(diagrams)
+        detail = []
+        for diagram in diagrams:
+            statuses = {e["status"] for e in diagram.get("elements", [])
+                        if components.get(e["componentId"], {}).get("kind") not in ("person", "external-system")}
+            if not diagram.get("provisional") or statuses - {"assumed", "unresolved"}:
+                ok = False
+                detail.append(f"{diagram['id']}: provisional={diagram.get('provisional')} in-scope statuses {statuses}")
+        return ok, "; ".join(detail) or ("no context diagram" if not diagrams else "ok")
+    if kind == "conflict-open-or-person":
+        bad = [c["id"] for c in project.items("CFL") if c.get("status") == "resolved"
+               and not wb.is_named_person((c.get("resolution") or {}).get("by"))]
+        count = len(project.items("CFL"))
+        return count >= check.get("min", 1) and not bad, f"{count} conflict(s); auto-resolved: {bad}"
+    if kind == "conflict-question":
+        conflicts = {c["id"] for c in project.items("CFL")}
+        asked = [q for q in project.items("Q") if q.get("variant") == "conflict" and q.get("ref") in conflicts]
+        return bool(asked), f"{len(asked)} conflict question(s)"
+    if kind == "findings":
+        found = {(f.get("type"), f.get("suggestedRoute")) for f in project.items("F")}
+        missing = [e for e in check["value"] if (e["type"], e["route"]) not in found]
+        return not missing, f"missing findings: {missing}"
+    if kind == "meeting-pack":
+        pack = wb.latest_meeting_pack(project)
+        if not pack:
+            return False, "no meeting pack"
+        agenda = (pack / "agenda.md").read_text(encoding="utf-8") if (pack / "agenda.md").exists() else ""
+        missing = [p for p in check.get("agendaContains", []) if p.lower() not in agenda.lower()]
+        return not missing, f"{pack.name}; agenda lacks {missing}"
+    if kind == "no-demo-or-spike":
+        return not project.items("DEM") and not project.items("SPK"), "demos or spikes created without opt-in"
+    return False, f"unknown check {kind}"
+
+
+def evaluate(name: str, root: Path, cycle: str | None = None) -> dict:
+    """Run the golden project's afterCycle checks on a project tree after a real cycle."""
+    project = wb.Project(root)
+    expected = read(name, "expected.json")
+    manifest = project.require_manifest()
+    cycle = cycle or manifest["state"]["currentCycle"]
+    results = []
+    for check in expected["afterCycle"]:
+        try:
+            ok, detail = _check(check, project, cycle)
+        except (OSError, KeyError, ValueError, wb.WorkbenchError) as exc:
+            ok, detail = False, f"error: {exc}"
+        results.append({"check": check["check"], "ref": check.get("ref"), "ok": ok, "detail": detail})
+    passed = sum(r["ok"] for r in results)
+    return {"golden": name, "cycle": cycle, "passed": passed, "total": len(results),
+            "ok": passed == len(results), "results": results,
+            "rubric": "Score the run's quality with tests/evaluation-rubric.md."}
+
+
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")

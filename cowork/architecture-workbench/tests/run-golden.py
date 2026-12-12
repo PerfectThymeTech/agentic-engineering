@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Prepare golden projects and evaluate real cycle runs against them (stdlib only).
+
+Usage:
+  run-golden.py list
+  run-golden.py prepare NAME --to DIR [--stage onboarded|seeded]
+  run-golden.py expect NAME --root ARCHITECTURE      # beforeCycle: what workbench.py computes
+  run-golden.py evaluate NAME --root ARCHITECTURE [--cycle C001]
+
+prepare   builds tests/golden-projects/NAME as DIR/<slug>/Architecture. Use
+          --stage onboarded (sources only) to run a real cycle with the skills,
+          and the default --stage seeded for the state the deterministic tests use.
+expect    compares workbench.py's mode, maturity, readiness, allowed depth, and
+          review checks on a prepared tree with expected.json's beforeCycle.
+evaluate  runs expected.json's afterCycle checks on a tree after a real cycle (the
+          skills ran in Cowork, Copilot CLI, or VS Code). It checks the
+          deterministic outcomes; score the quality with tests/evaluation-rubric.md.
+
+Exit code 0 when every check passes, 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import golden  # noqa: E402
+
+
+def expect(name: str, root: Path) -> dict:
+    wb = golden.wb
+    expected = golden.read(name, "expected.json")["beforeCycle"]
+    project = wb.Project(root)
+    mode = wb.select_mode(project)
+    actual = {
+        "mode": mode["mode"], "rule": mode.get("rule"), "sparse": mode.get("sparse"),
+        "maturity": wb.compute_maturity(project)["maturity"],
+        "readiness": project.require_manifest()["state"]["readiness"],
+        "reviewOutcome": wb.review_outcome(project)["outcome"],
+        "allowedDepth": {t: wb.level_str(a) if (a := wb.allowed_level(project, t, bool(mode.get("sparse"))))
+                         is not None else "closed" for t in expected.get("allowedDepth", {})},
+        "findings": sorted([{"check": f["checkId"], "type": f["type"], "route": f["suggestedRoute"]}
+                            for f in wb.deterministic_checks(project)], key=lambda f: (f["check"], f["type"])),
+    }
+    mismatches = {}
+    for key, value in expected.items():
+        if key == "findings":
+            want = sorted(value, key=lambda f: (f["check"], f["type"]))
+            if want != actual["findings"]:
+                mismatches[key] = {"expected": want, "actual": actual["findings"]}
+        elif actual.get(key) != value:
+            mismatches[key] = {"expected": value, "actual": actual.get(key)}
+    return {"golden": name, "ok": not mismatches, "actual": actual, "mismatches": mismatches}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("list")
+    p = sub.add_parser("prepare")
+    p.add_argument("name", choices=golden.NAMES)
+    p.add_argument("--to", required=True)
+    p.add_argument("--stage", choices=["onboarded", "seeded"], default="seeded")
+    for command in ("expect", "evaluate"):
+        p = sub.add_parser(command)
+        p.add_argument("name", choices=golden.NAMES)
+        p.add_argument("--root", required=True)
+        if command == "evaluate":
+            p.add_argument("--cycle")
+    args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if args.command == "list":
+        for name in golden.NAMES:
+            print(f"{name}: {golden.read(name, 'expected.json')['scenario']}")
+        return 0
+    if args.command == "prepare":
+        root = golden.build(args.name, Path(args.to), args.stage)
+        print(json.dumps({"golden": args.name, "stage": args.stage, "root": str(root),
+                          "next": f"Run a cycle on this record, then: run-golden.py evaluate {args.name} --root {root}"},
+                         indent=2))
+        return 0
+    if args.command == "expect":
+        result = expect(args.name, Path(args.root))
+    else:
+        result = golden.evaluate(args.name, Path(args.root), args.cycle)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

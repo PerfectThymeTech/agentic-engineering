@@ -1,0 +1,41 @@
+{
+  "init": {
+    "name": "Contoso Servicing Assistant",
+    "slug": "contoso-servicing-assistant",
+    "customer": "Contoso Bank",
+    "initiative": "AI assistant for the servicing team",
+    "classification": "Confidential",
+    "engagementType": "co-innovation",
+    "primaryOwner": "Marvin Buss",
+    "secondaryOwner": "Ana Lopez",
+    "deciders": ["Marvin Buss"],
+    "workspace": "Contoso – Servicing Assistant – Architecture",
+    "nextMeetingDate": "2026-12-15",
+    "nextMeetingTitle": "Working session 1"
+  },
+  "attest": { "R5": "pass", "R6": "pass", "R7": "pass" },
+  "stages": {
+    "onboarded": {
+      "items": {
+        "SRC": [
+          { "type": "outlook", "title": "Email from Elena Ruiz (CIO): Servicing assistant – first conversation", "location": "inputs/email-from-cio.md", "date": "2026-12-02", "status": "proposed" },
+          { "type": "meeting", "title": "Invite: Contoso servicing assistant – working session 1", "location": "inputs/meeting-invite.md", "date": "2026-12-03", "status": "proposed" }
+        ]
+      }
+    },
+    "seeded": {
+      "patch": {
+        "SRC-001": { "status": "included", "includedBy": { "by": "Marvin Buss", "at": "2026-12-04T09:00:00Z" }, "lastProcessedCycle": "C000" },
+        "SRC-002": { "status": "included", "includedBy": { "by": "Marvin Buss", "at": "2026-12-04T09:00:00Z" }, "lastProcessedCycle": "C000" }
+      },
+      "items": {
+        "EVD": [
+          { "sourceId": "SRC-001", "sourceType": "outlook", "sourceTitle": "Email from Elena Ruiz (CIO)", "sourceDate": "2026-12-02", "speakerOrAuthor": "Elena Ruiz (CIO)", "statement": "Contoso wants to explore an AI assistant that helps the servicing team handle customer requests faster.", "statementType": "preference", "topics": ["TOP-business", "TOP-ai"], "confidence": "medium", "freshness": "current", "supersededBy": null, "conflictsWith": [] },
+          { "sourceId": "SRC-001", "sourceType": "outlook", "sourceTitle": "Email from Elena Ruiz (CIO)", "sourceDate": "2026-12-02", "speakerOrAuthor": "Elena Ruiz (CIO)", "statement": "Servicing agents switch between the banking portal, the CRM, and email for almost every case.", "statementType": "fact", "topics": ["TOP-users", "TOP-integration"], "confidence": "medium", "freshness": "current", "supersededBy": null, "conflictsWith": [] },
+          { "sourceId": "SRC-001", "sourceType": "outlook", "sourceTitle": "Email from Elena Ruiz (CIO)", "sourceDate": "2026-12-02", "speakerOrAuthor": "Elena Ruiz (CIO)", "statement": "It is open whether the assistant should live in Microsoft Teams or inside the banking portal.", "statementType": "question", "topics": ["TOP-users"], "confidence": "medium", "freshness": "current", "supersededBy": null, "conflictsWith": [] },
+          { "sourceId": "SRC-002", "sourceType": "meeting", "sourceTitle": "Invite: working session 1", "sourceDate": "2026-12-03", "speakerOrAuthor": "Marvin Buss", "statement": "The first working session covers today's servicing pain points and ideas for an AI assistant.", "statementType": "fact", "topics": ["TOP-business"], "confidence": "low", "freshness": "current", "supersededBy": null, "conflictsWith": [] }
+        ]
+      }
+    }
+  }
+}
