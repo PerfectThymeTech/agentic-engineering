@@ -685,8 +685,14 @@ class Project:
         write_json(self.path(f"11-Cycle-History/{record['id']}/cycle.json"), record)
 
     def open_cycle(self) -> str | None:
-        """The cycle in progress in this tree: its commit is pending, partial, or failed."""
+        """The cycle in progress in this tree: its commit is pending, partial, or
+        failed. A cycle older than the manifest's current cycle was abandoned
+        (the record moved on past it) and doesn't count."""
+        manifest = self.manifest() or {}
+        floor = cycle_number(manifest.get("state", {}).get("currentCycle"))
         for cycle in reversed(self.cycle_dirs()):
+            if cycle_number(cycle) < floor:
+                break
             record = self.cycle_record(cycle)
             if record and record.get("commit", {}).get("status") in ("pending", "partial", "failed"):
                 return cycle
@@ -2467,6 +2473,11 @@ def acquire_lock(record: Project, user: str, take_over: bool = False, cycle: str
         if not status["stale"]:
             raise WorkbenchError(f"{holder} holds the lock since {status['since']} (cycle {status['cycle']}). "
                                  "Offer read-only status instead.", EXIT_LOCKED, status)
+        if status["flag"] == "partial-commit":
+            raise WorkbenchError(f"{holder}'s cycle {status['cycle']} was partly written to the record and can't "
+                                 "be taken over: ask them to retry `cycle commit`. If that's impossible, an owner "
+                                 "restores the record's files from SharePoint version history and runs `lock "
+                                 "release --force` first.", EXIT_LOCKED, status)
         if not take_over:
             raise WorkbenchError(f"{holder}'s lock is stale ({status['ageHours']} h, over {STALE_LOCK_HOURS} h). "
                                  "Take it over only after the person confirms (--take-over).", EXIT_LOCKED, status)
@@ -2492,7 +2503,7 @@ def release_lock(record: Project, user: str, force: bool = False) -> dict:
 
 
 def _ignore_copy(directory: str, names: list[str]) -> set[str]:
-    return {n for n in names if n == "media" or n.endswith(".tmp-workbench")}
+    return {n for n in names if n == "media" or n.endswith(".tmp-workbench") or n == WORK_MARKER}
 
 
 def _check_work_location(record: Project, work: Project) -> None:
@@ -2503,8 +2514,13 @@ def _check_work_location(record: Project, work: Project) -> None:
                              f"{rec.as_posix()}, a folder inside it, or a folder around it", EXIT_USAGE)
 
 
-def _removable_work(work: Project) -> bool:
-    """Only an empty folder or an earlier workbench working copy may be replaced."""
+WORK_MARKER = ".workbench-work.json"
+
+
+def _removable_work(record: Project, work: Project) -> bool:
+    """Only an empty folder, or a working copy whose marker names this record,
+    may be replaced. A record (of this or any other project) never carries the
+    marker, so it's never removed."""
     root = work.root
     if not root.exists():
         return True
@@ -2512,18 +2528,24 @@ def _removable_work(work: Project) -> bool:
         return False
     if not any(root.iterdir()):
         return True
-    return (root / MANIFEST).is_file() and (root / "11-Cycle-History").is_dir() and bool(
-        Project(root).cycle_dirs())
+    marker = root / WORK_MARKER
+    if not marker.is_file():
+        return False
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(data, dict) and data.get("record") == str(record.root.resolve())
 
 
-def _require_removable(work: Project) -> None:
-    if not _removable_work(work):
-        raise WorkbenchError(f"{work.root.as_posix()} isn't empty and isn't a workbench working copy: choose a "
-                             "dedicated folder for --work", EXIT_USAGE)
+def _require_removable(record: Project, work: Project) -> None:
+    if not _removable_work(record, work):
+        raise WorkbenchError(f"{work.root.as_posix()} isn't empty and isn't a working copy of this record: "
+                             "choose a dedicated folder for --work", EXIT_USAGE)
 
 
-def _remove_work(work: Project) -> None:
-    _require_removable(work)
+def _remove_work(record: Project, work: Project) -> None:
+    _require_removable(record, work)
     if work.root.exists():
         shutil.rmtree(work.root)
 
@@ -2555,12 +2577,15 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
             raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: resume it "
                                  "(--resume) or discard it (--discard)", EXIT_UNCOMMITTED, {"cycle": pending})
         discard_cycle(record, work, user)
-    _require_removable(work)
+    _require_removable(record, work)
     numbers = [cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(record_manifest["state"]["currentCycle"])]
     cycle = cycle_id(max(numbers) + 1)
     acquire_lock(record, user, take_over, cycle)
-    _remove_work(work)
+    _remove_work(record, work)
     shutil.copytree(record.root, work.root, ignore=_ignore_copy)
+    write_json(work.root / WORK_MARKER, {"record": str(record.root.resolve()), "cycle": cycle,
+                                         "createdAt": iso(now_utc()),
+                                         "note": "Working copy of the record above; never committed to it."})
     work = Project(work.root)
     mode = select_mode(work)
     manifest = work.require_manifest()
@@ -2583,17 +2608,19 @@ def discard_cycle(record: Project, work: Project, user: str) -> dict:
     _check_work_location(record, work)
     pending = work.open_cycle() if work.root.is_dir() else None
     if pending:
-        status = (work.cycle_record(pending) or {}).get("commit", {}).get("status")
-        if status == "partial":
+        entry = work.cycle_record(pending) or {}
+        moved_on = bool(entry.get("baseCycle")) and record.require_manifest()["state"]["currentCycle"] != \
+            entry.get("baseCycle")
+        if entry.get("commit", {}).get("status") == "partial" and not moved_on:
             raise WorkbenchError(f"{pending} was partly written to the record; retry `cycle commit` instead of "
                                  "discarding")
-    _remove_work(work)
+    _remove_work(record, work)
     lock = lock_status(record)
     released = False
-    if lock["heldBy"] == user:
+    if pending and lock["heldBy"] == user and lock["cycle"] == pending and not lock["flag"]:
         release_lock(record, user)
         released = True
-    return {"discarded": pending, "lockReleased": released, "note": "nothing was written to the record"}
+    return {"discarded": pending, "lockReleased": released, "note": "the working copy was removed"}
 
 
 def _digest(path: Path) -> str:
@@ -2603,7 +2630,7 @@ def _digest(path: Path) -> str:
 def changed_files(record: Project, work: Project) -> list[str]:
     changed = []
     for path in sorted(work.root.rglob("*")):
-        if not path.is_file() or path.name.endswith(".tmp-workbench"):
+        if not path.is_file() or path.name.endswith(".tmp-workbench") or path.name == WORK_MARKER:
             continue
         rel = path.relative_to(work.root).as_posix()
         target = record.path(rel)

@@ -386,11 +386,54 @@ class LockAndCycle(ProjectCase):
         unrelated = self.tmp / "my-documents"
         unrelated.mkdir()
         (unrelated / "notes.txt").write_text("keep", encoding="utf-8")
-        with self.assertRaises(wb.WorkbenchError):
-            wb.start_cycle(self.project, wb.Project(unrelated), "Marvin Buss", None, False, False, False)
+        other = golden.build("conflicting-sources", self.tmp / "other")
+        for work in (unrelated, other):
+            with self.subTest(work=work), self.assertRaises(wb.WorkbenchError):
+                wb.start_cycle(self.project, wb.Project(work), "Marvin Buss", None, False, False, False)
+            with self.subTest(discard=work), self.assertRaises(wb.WorkbenchError):
+                wb.discard_cycle(self.project, wb.Project(work), "Marvin Buss")
         self.assertTrue((unrelated / "notes.txt").exists())
+        self.assertTrue((other / wb.MANIFEST).exists(), "another project's record is never removed")
         self.assertTrue(self.project.path(wb.MANIFEST).exists())
         self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"], "refused before locking")
+
+    def test_the_marker_is_never_committed_and_lets_the_next_cycle_reuse_the_folder(self):
+        work = self.start_cycle()
+        self.assertTrue((work.root / wb.WORK_MARKER).exists())
+        wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+        self.assertFalse(self.project.path(wb.WORK_MARKER).exists())
+        nxt = wb.start_cycle(self.reload(), wb.Project(work.root), "Marvin Buss", None, False, False, False)
+        self.assertEqual(nxt["cycle"], "C002")
+
+    def test_a_partial_commit_cant_be_taken_over_and_stale_copies_can_be_discarded(self):
+        with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T08:00:00Z"}):
+            alice = wb.Project(self.tmp / "alice")
+            wb.start_cycle(self.project, alice, "Alice Example", None, False, False, False)
+            wb.add_item_with_rules(wb.Project(alice.root), "SRC", {"type": "user", "title": "A", "status": "included"})
+
+            def failing(target: Path, data: bytes) -> None:
+                if target.name == "START-HERE.md":
+                    raise OSError("write failed")
+                wb._write_bytes(target, data)
+
+            with self.assertRaises(wb.WorkbenchError):
+                wb.commit_cycle(self.reload(), wb.Project(alice.root), "Alice Example", failing)
+        with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T20:00:00Z"}):
+            bob = wb.Project(self.tmp / "bob")
+            with self.assertRaises(wb.WorkbenchError) as ctx:
+                wb.start_cycle(self.reload(), bob, "Bob Example", None, True, False, False)
+            self.assertEqual(ctx.exception.code, wb.EXIT_LOCKED)
+            self.assertIn("partly written", str(ctx.exception))
+            wb.release_lock(self.reload(), "Bob Example", force=True)
+            started = wb.start_cycle(self.reload(), bob, "Bob Example", None, False, False, False)
+            self.assertEqual(started["cycle"], "C002")
+            wb.commit_cycle(self.reload(), wb.Project(bob.root), "Bob Example")
+        self.assertIsNone(self.reload().open_cycle(), "the abandoned partial C001 doesn't count as open")
+        self.assertEqual(wb.start_cycle(self.reload(), wb.Project(bob.root), "Bob Example", None, False, False,
+                                        False)["cycle"], "C003")
+        discarded = wb.discard_cycle(self.reload(), wb.Project(alice.root), "Alice Example")
+        self.assertEqual(discarded["discarded"], "C001")
+        self.assertFalse(alice.root.exists())
 
     def test_only_valid_envelopes_are_stored_under_a_known_skill_name(self):
         work = self.start_cycle()
