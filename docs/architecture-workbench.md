@@ -36,20 +36,22 @@ unclear, proposes and records decisions, reviews the result, prepares the
 next meeting, and commits everything back to the record.
 
 ```mermaid
-flowchart LR
+flowchart TB
     accTitle: One cycle of the architecture design workbench
-    accDescr: The orchestrator locks the project and picks a mode, then runs context, discovery, clarification, options, diagrams, and ADRs. An independent reviewer routes findings back to earlier steps, at most three times per cycle. The meeting pack and the commit end the cycle; the manifest is written last.
-    START(["Run architecture<br/>design for X"]) --> MODE["Lock and<br/>pick the mode"]
-    MODE --> CTX["Context<br/>CP1 sources"]
-    CTX --> DISC["Discovery<br/>depth L0–L4"]
-    DISC --> CLAR["Clarify<br/>CP2 six choices"]
-    CLAR --> OPT["Options<br/>CP3 select"]
-    OPT --> VIS["Diagrams"]
-    VIS --> ADR["ADRs<br/>CP5 accept"]
-    ADR --> REV["Independent review<br/>CP6 blocking findings"]
-    REV -. "route back<br/>(max 3 per cycle)" .-> CLAR
-    REV --> MTG["Meeting pack"]
-    MTG --> COMMIT(["Commit<br/>CP8, manifest last"])
+    accDescr: Three stages run top to bottom. Understand - lock and pick the mode, collect context with source approval (CP1), assess depth, and clarify with six-choice questions (CP2). Design and decide - options (CP3), diagrams, ADRs (CP5), and an independent review that decides blocking findings with a person (CP6) and routes findings back to the first stage at most three times per cycle. Close - the meeting pack and the commit (CP8), with the manifest written last.
+    subgraph S1["1 · Understand"]
+        direction LR
+        START(["Run architecture<br/>design for X"]) --> MODE["Lock and<br/>pick the mode"] --> CTX["Context<br/>CP1 sources"] --> DISC["Discovery<br/>depth L0–L4"] --> CLAR["Clarify<br/>CP2 six choices"]
+    end
+    subgraph S2["2 · Design and decide"]
+        direction LR
+        OPT["Options<br/>CP3 select"] --> VIS["Diagrams"] --> ADR["ADRs<br/>CP5 accept"] --> REV["Independent review, CP6<br/>routes findings back to 1<br/>(at most 3 times)"]
+    end
+    subgraph S3["3 · Close the cycle"]
+        direction LR
+        MTG["Meeting pack"] --> COMMIT(["Commit<br/>CP8, manifest last"])
+    end
+    S1 --> S2 --> S3
 ```
 
 Not every cycle runs every step. The **mode** decides (design §9.3):
