@@ -54,7 +54,7 @@ BUILT_IN_NAMES = {"word", "excel", "powerpoint", "pdf", "email", "meetings", "en
 FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 FILE_REF_RE = re.compile(r"`((?:templates/|question-bank/)?[a-z0-9][a-z0-9.-]*\.(?:md|json|mmd|drawio))`")
 CHAT_DEPENDENCY_RE = re.compile(r"copilot chat", re.IGNORECASE)
-CHAT_ALLOWED_RE = re.compile(r"\b(not|never|no|without|isn't|doesn't|unavailable)\b", re.IGNORECASE)
+CHAT_ALLOWED_RE = re.compile(r"\b(not|never|no|without|isn't|doesn't|don't|unavailable)\b", re.IGNORECASE)
 
 
 def front_matter(text: str) -> dict:
