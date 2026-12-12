@@ -1,0 +1,275 @@
+# Platform verification (A1–A10)
+
+The design depends on ten platform assumptions (design §0.2) and asks for
+them to be verified in Sprint 0 (§25.2, §27 O1–O8). This file records what is
+**publicly documented** as of 2026-12-11, the status of each assumption, the
+fallback every skill implements, and the checks to run in your tenant.
+
+| Status | Meaning |
+| --- | --- |
+| **documented** | Microsoft documentation confirms it |
+| **verify in tenant** | Documented in part, in preview, or dependent on licensing or admin settings; run the tenant check before relying on it |
+| **fallback** | Not documented (or documented as unsupported); the skills use the fallback by default |
+
+Research was done with public sources only and is not a substitute for the
+tenant checks. Several features named below are previews or rolling out;
+re-run the checklist after Message Center notices.
+
+## Summary
+
+| # | Assumption | Status | What the workbench does |
+| --- | --- | --- | --- |
+| A1 | Cowork loads custom skills (`SKILL.md` + supporting files) | **documented** | Twelve skills; `package-skills.py` checks Cowork's limits and builds upload zips |
+| A2 | A skill can hand off to another skill | **verify in tenant** | The orchestrator names each sub-skill; the single-skill package (sub-skills as `references/`) is the fallback |
+| A3 | Cowork reads Microsoft 365 content | **documented** (mail, calendar, files, Teams, meetings); **verify in tenant** (transcripts); **fallback** (recordings) | `arch-context` asks the person to attach what it can't read |
+| A4 | Cowork creates and updates files in SharePoint | **verify in tenant** (Office files and folders documented; Markdown and JSON in a named library not documented) | The commit becomes a hand-off when direct writes fail; a OneDrive-synced library works locally |
+| A5 | Structured user choices | **documented** (choice lists); **verify in tenant** (a default selection) | The numbered text card ("reply 1–6; no reply = 1") is built in |
+| A6 | Shared Workspaces | **verify in tenant** | `START-HERE.md` in SharePoint is always the entry point |
+| A7 | MCP servers for Cowork | **documented** (remote MCP connectors in plugins); **verify in tenant** (each server) | MCP is optional acceleration; every skill works with attached content |
+| A8 | Copilot Code for spikes and prototypes | **verify in tenant** (Frontier preview) | Spikes run through an interface: Copilot Code, a repository with GitHub Copilot, or a developer |
+| A9 | A diagram renderer in the execution environment | **fallback** | Mermaid and draw.io sources are canonical; `render-diagrams.sh` renders locally; GitHub renders Mermaid |
+| A10 | Microsoft architecture icons approved for customer material | **documented** (terms); not approved here | No icons are committed; text-labelled shapes with full product names |
+| CLI | Agent Skills in GitHub Copilot CLI and VS Code | **documented** | `install-skills.py --target personal` writes `~/.copilot/skills/` |
+
+## A1: custom skills — documented
+
+- Cowork accepts custom skills three ways: **Plugins > Add > New skill**,
+  **Plugins > Add > Upload**, or a hand-written `SKILL.md` in OneDrive under
+  `/Documents/Cowork/skills/<name>/SKILL.md`; it "discovers your custom skills
+  automatically at the start of each session"
+  ([Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork), updated 2026-12-09).
+- Upload accepts "a `.md` file containing a single `SKILL.md`" or "a `.zip` or
+  `.skill` archive that has a `SKILL.md` at its root, plus any companion
+  files"; up to 1 MB for `.md`, 10 MB compressed and 100 files for an
+  archive; `name` and `description` are required
+  ([Customize Copilot Cowork](https://learn.microsoft.com/en-us/copilot/cowork/cowork-customize), updated 2026-11-26).
+- Plugin packages register skill folders in `agentSkills[]` and can be
+  deployed by an admin; companion files are limited to 20 per skill, 5 MB each,
+  10 MB total; names are kebab-case and match the folder; no hidden files
+  ([Build plugins for Cowork](https://learn.microsoft.com/en-us/copilot/cowork/cowork-plugin-development), updated 2026-11-17).
+- Sharing: **Share > Only you / Specific users in your organization**.
+  Access to Cowork needs a Microsoft 365 Copilot license and a usage-based
+  billing policy that includes Cowork
+  ([Cowork admin governance](https://learn.microsoft.com/en-us/copilot/cowork/cowork-admin-governance)).
+- The sources disagree on some limits; `package-skills.py` checks the
+  strictest: `SKILL.md` ≤ 20,000 characters, ≤ 20 companion files, ≤ 5 MB per
+  file, ≤ 10 MB per skill, safe file names, no dot-files, and no name that
+  collides with a built-in skill (for example `meetings` or `email`).
+
+**Tenant check:** upload `dist/multi/arch-orchestrator.zip`, start a **new**
+conversation, ask "Run architecture design for a test project", and confirm
+the skill chip appears and the skill reads `routing-table.md`.
+
+## A2: skill composition — verify in tenant
+
+- Documented: Cowork "selects the appropriate plugin skill based on your
+  conversation context", several skills can be active and "coordinate with
+  other active skills", and the skill evaluator suggests adding "an explicit
+  handoff" when two skills compete
+  ([Use plugins with Cowork](https://learn.microsoft.com/en-us/copilot/cowork/cowork-plugins), [Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork)).
+- Not documented: a skill invoking another skill by name. Claude-plugin
+  `agents/` (sub-agents) are "not yet supported" in the conversion
+  ([Build plugins for Cowork](https://learn.microsoft.com/en-us/copilot/cowork/cowork-plugin-development)).
+- Reading a skill's own supporting files is documented (`references/` "loaded
+  on demand").
+
+**Fallback (built in):** `package-skills.py --layout single` builds one skill,
+`arch-workbench`, whose `SKILL.md` is the orchestrator and whose
+`references/` hold one file per sub-skill. The orchestrator's "Sub-skill
+composition" section tells the model to read `references/<sub-skill>.md` when
+the sub-skill isn't available.
+
+**Tenant check:** upload the multi-skill zip, run a cycle, and watch whether
+the `arch-context` and `arch-clarify` chips appear when the orchestrator
+names them. If they don't, delete the twelve skills and upload
+`arch-workbench-single-<version>.zip` instead.
+
+## A3: Microsoft 365 content — documented, with gaps
+
+- Documented: attachments via **Add work context** ("files, people, emails,
+  and Teams chats, channels, and meetings") and **Attach cloud files and
+  folders** (OneDrive, SharePoint, Teams)
+  ([Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork)); grounding on
+  "your mail, calendar, files in OneDrive and SharePoint, and Teams messages"
+  with the user's permissions
+  ([Cowork Responsible AI FAQ](https://learn.microsoft.com/en-us/copilot/cowork/responsible-ai/cowork-responsible-ai-faq)).
+- Transcripts: a Microsoft lab shows a recap skill that "reads the meeting
+  transcript", which needs transcription turned on for the meeting
+  ([Cowork Manager Workshop](https://microsoftlearning.github.io/Cowork-Manager-Workshop/weekly-update/));
+  not documented as a guarantee.
+- Recordings: no documentation that Cowork reads recordings.
+
+**Fallback (built in):** `arch-context` asks the person to attach the
+transcript (`.docx` or `.vtt`) or paste the text, records the gap in the
+context summary, and never processes a source the person didn't include
+(CP1).
+
+**Tenant check:** ask Cowork to quote a line from a named meeting's
+transcript, read a channel thread, a mail thread, and a SharePoint file.
+
+## A4: SharePoint writes — verify in tenant
+
+- Documented: Cowork "creates documents: Word, Excel, PowerPoint, PDF", can
+  create folders, and edits existing Office files with version history; files
+  it creates go to "your OneDrive and SharePoint workspace"; it "can't delete
+  files or folders"
+  ([Cowork overview](https://learn.microsoft.com/en-us/copilot/cowork/), [Cowork FAQ](https://learn.microsoft.com/en-us/copilot/cowork/cowork-faq)).
+- Not documented: writing `.md` and `.json` files into a specific SharePoint
+  library. Markdown and JSON are documented as attach-and-preview types.
+- MCP route: the Work IQ MCP server has create and update operations, but
+  tenant policy "blocks mutation operations by default"; the older SharePoint
+  MCP server is marked backward-compatible only
+  ([Work IQ MCP overview](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview), [SharePoint MCP tools](https://learn.microsoft.com/en-us/microsoft-copilot-studio/mcp-sharepoint-tools)).
+
+**Fallback (built in):** the commit protocol doesn't need deletes. If Cowork
+can't write the record, the orchestrator produces the changed files in
+commit order and asks the person to upload them, manifest last; the cycle
+counts as committed only after they confirm (design §0.2). Locally, a
+SharePoint library synced through the OneDrive client is the record, and
+`workbench.py cycle commit` writes it.
+
+**Tenant check:** ask Cowork to create `test.md` and `test.json` in the
+project's `Architecture/00-Start-Here/` folder; check where they land and
+whether approvals appear.
+
+## A5: structured choices — documented in part
+
+- Documented: Cowork "presents a set of choices"; you select with the arrow
+  keys and **Space**, then **Submit** or **Skip**, and you can "type your own
+  answer"; built-in Adaptive Cards skill; action approvals
+  ([Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork)).
+- Not documented: a pre-selected default, or what **Skip** returns to a skill.
+
+**Fallback (built in):** `workbench.py question card --format text` renders
+the numbered card ending with "Reply with a number from 1 to 6. If you reply
+without a number, 1 applies." `question answer` without `--choice` applies
+choice 1. **Skip** is treated as no choice: choice 1.
+
+**Tenant check:** run `contract-tests/six-choice-order.test.md` and
+`default-unknown.test.md`.
+
+## A6: Workspaces — verify in tenant
+
+- Documented: "Copilot Notebooks is now Copilot Workspaces… a shared place
+  where you and your team can keep project information and files", with
+  invitations, instructions, and references to SharePoint sites and folders
+  ([Copilot Workspaces](https://support.microsoft.com/en-au/microsoft-365-copilot/copilot-notebooks-to-copilot-workspaces), rolling out from late October 2026).
+  Cowork **Projects** hold instructions and context but "are private to the
+  individual creator" ([Cowork projects](https://learn.microsoft.com/en-us/copilot/cowork/cowork-projects)).
+- Not documented: Cowork reading or pinning a Workspace's content.
+
+**Fallback (built in):** readiness R8 becomes an exception and
+`START-HERE.md` in SharePoint is the entry point; every file it links lives in
+the library (CT-13). A personal Cowork Project with the instruction "Use the
+Architecture Design Workbench. Canonical record: {URL}" is a good per-person
+substitute.
+
+**Tenant check:** create a Workspace with the project library as a reference,
+invite a colleague, and try referencing it from Cowork with `/`.
+
+## A7: MCP servers — documented, per server verify
+
+- Documented: plugins declare remote MCP connectors (Streamable HTTP over
+  HTTPS, `tools/list` and `tools/call`, OAuth or dynamic client
+  registration; API keys not yet available in Cowork); admins govern MCP under
+  **Agents > Tools**
+  ([Build plugins for Cowork](https://learn.microsoft.com/en-us/copilot/cowork/cowork-plugin-development), [Manage plugins for Cowork](https://learn.microsoft.com/en-us/copilot/cowork/cowork-manage-plugins)).
+- Servers that exist but aren't documented for Cowork: GitHub's hosted MCP
+  server, the Azure DevOps remote MCP server (preview), the draw.io MCP server.
+
+**Fallback (built in):** `capabilities.mcp` is empty by default; every skill
+works with attached or pasted content and lists MCP only as an
+acceleration.
+
+**Tenant check:** an admin reviews **Agents > Tools**; register one test
+connector in a plugin shared with **Only you** and run one tool call.
+
+## A8: Copilot Code — verify in tenant
+
+- Documented: Copilot Code builds "apps, dashboards, internal tools, static
+  websites, data transforms, and scripts" in a local or cloud sandbox,
+  connects to GitHub, and is rolling out as a Frontier preview with its own
+  **Code** tab; its conversations "don't appear in the Chat or Cowork tabs"
+  ([Copilot Code](https://learn.microsoft.com/en-us/copilot/code/), [requirements](https://learn.microsoft.com/en-us/copilot/code/code-requirements)).
+- Not documented: Cowork's own script runtime (packages, network access).
+  The sandbox inventory documented for Chat and declarative-agent skills (no
+  network, no package installs, Python with common libraries) isn't stated
+  for Cowork ([declarative agent skills](https://learn.microsoft.com/en-us/plugins/declarative-agent-skills)).
+
+**Fallback (built in):** `arch-spike` depends only on the coding capability
+interface (`coding-capability-interface.md`): Copilot Code, a repository with
+GitHub Copilot (CLI, VS Code, or the cloud agent), or a developer. Every
+skill also works without Python: it applies its rules by hand and asks the
+person to run `workbench.py validate` and `lint` on the synced library.
+
+**Tenant check:** confirm the **Code** tab; in Cowork, ask it to run
+`python -c "import sys; print(sys.version)"` and report whether
+`scripts/workbench.py` can run.
+
+## A9: diagram renderer — fallback
+
+- No Microsoft documentation describes Mermaid, draw.io, or Graphviz
+  rendering inside Cowork. Cowork previews SVG, HTML, Markdown, and Office
+  files ([Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork)).
+
+**Fallback (built in):** the Mermaid and draw.io sources are the canonical
+artifacts; `renderStatus: source-only` is valid; `tools/render-diagrams.sh`
+renders them in Copilot CLI or VS Code (Mermaid CLI, draw.io desktop), and
+GitHub renders Mermaid in Markdown. A missing render is a minor
+`RECORD_INCOMPLETE` finding, never a blocker.
+
+**Tenant check:** ask Cowork to render a Mermaid flowchart to PNG and report
+whether `mmdc`, `dot`, or `drawio` exist.
+
+## A10: Microsoft architecture icons — documented terms, not approved
+
+- Terms on each download page: "Microsoft permits the use of these icons in
+  architectural diagrams, training materials, or documentation. You can copy,
+  distribute, and display the icons only for the permitted use unless granted
+  explicit permission by Microsoft." Do's and don'ts: name the product near
+  the icon; don't crop, flip, rotate, distort, or recolor; don't use the
+  icons to represent your own product
+  ([Azure icons](https://learn.microsoft.com/en-us/azure/architecture/icons/), [Microsoft 365 icons](https://learn.microsoft.com/en-us/microsoft-365/solutions/architecture-icons-templates), [Power Platform icons](https://learn.microsoft.com/en-us/power-platform/guidance/icons)).
+- Committing icon files to a repository or skill package is redistribution;
+  the icon count also exceeds Cowork's 20 companion files per skill.
+
+**Fallback (built in):** no icon files are committed (`assets/icons/VERSION.txt`
+says `none`); `icon-catalog.json` maps products to labels with `icon: null`;
+`microsoft-diagram-conventions.md` describes how the workbench owner adopts a
+package later (§27 O7).
+
+## CLI and VS Code — documented
+
+- GitHub Copilot CLI: "For **personal skills**, shared across projects, create
+  a `~/.copilot/skills` or `~/.agents/skills` directory"; project skills live
+  in `.github/skills`, `.claude/skills`, or `.agents/skills`; `name` and
+  `description` are required; "Copilot automatically discovers all of the
+  files in the skill's directory"
+  ([Adding agent skills for GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills)).
+  Use `/skills reload`, `/skills list`, and `/skills get <name>`.
+- VS Code: project skills in `.github/skills/`, personal skills in
+  `~/.copilot/skills/`; `name` must match the folder or the skill "silently
+  fail[s] to load"; invoke with `/` in chat
+  ([Agent Skills reference](https://code.visualstudio.com/docs/agents/reference/agent-skills-reference), [Use Agent Skills in VS Code](https://code.visualstudio.com/docs/agent-customization/agent-skills)).
+
+## Tenant checklist
+
+Run these before trusting the workbench in a tenant. Record the results in a
+copy of this table.
+
+| # | Check | Assumption | Result |
+| --- | --- | --- | --- |
+| 1 | Cowork opens for you; you have a Microsoft 365 Copilot license and the Cowork spending policy | A1 | |
+| 2 | Upload `arch-orchestrator.zip`; in a new conversation the skill chip appears and it reads `routing-table.md` | A1 | |
+| 3 | Upload all twelve zips (or the combined zip); no validation errors | A1 | |
+| 4 | The orchestrator's hand-off makes the `arch-context` chip appear; otherwise switch to the single-skill package | A2 | |
+| 5 | Cowork reads a channel thread, a mail thread, a SharePoint file, and a meeting transcript | A3 | |
+| 6 | Cowork writes `test.md` and `test.json` into the project's library folder | A4 | |
+| 7 | A six-choice question renders as a choice list; note what **Skip** does | A5 | |
+| 8 | A Workspace with the library as a reference can be shared and referenced from Cowork | A6 | |
+| 9 | An admin confirms which MCP servers are allowed; one test connector call works | A7 | |
+| 10 | The **Code** tab is available; Cowork can or can't run `scripts/workbench.py` | A8 | |
+| 11 | Cowork can or can't render Mermaid to PNG | A9 | |
+| 12 | The workbench owner decides on an icon package with brand and legal guidance | A10 | |
+| 13 | Copilot CLI: `install-skills.py --target personal`, `/skills reload`, `/skills list` shows twelve `arch-*` skills | CLI | |
+| 14 | Keep Git as the source of truth for the skills and back up the OneDrive skills folder | A1 | |

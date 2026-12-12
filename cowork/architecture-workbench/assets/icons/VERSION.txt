@@ -1,0 +1,5 @@
+none
+
+No Microsoft architecture icon package is approved or committed (platform assumption A10).
+Diagrams use text-labelled shapes with full product names. To adopt a package, see
+skills/arch-visualize/microsoft-diagram-conventions.md.
