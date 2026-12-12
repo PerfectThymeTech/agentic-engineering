@@ -57,8 +57,10 @@ Issue ─► specify ─► clarify loop 🧑 ─► plan/tasks ─► analyze l
    `sdd:needs-input`: `@copilot Q1: A, Q2: yes`.
 4. **Approve** the plan (`@copilot approve`) when the analyze loop is clean.
 5. **Mark the pull request ready.** Review triage handles the review
-   comments. Answer any escalated thread with `triage: apply` or
-   `triage: reject <reason>`, then merge.
+   comments. Answer each escalated thread in the thread with
+   `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`
+   (ask `triage: explain <question>` first if you need more detail), then
+   merge.
 
 Not sure an idea is worth building yet? Open an *Idea assessment* issue and
 add `assess:ready` first ([idea assessment](docs/assessment.md)).
