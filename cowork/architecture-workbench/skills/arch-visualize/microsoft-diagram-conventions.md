@@ -1,0 +1,57 @@
+# Microsoft solution diagram conventions
+
+The Microsoft solution view shows which products implement the design and how
+they interact (design §15.5). It's a draw.io diagram, because it needs
+swimlanes, containers, and (once approved) product icons.
+
+## Rules
+
+| Rule | Detail |
+| --- | --- |
+| Icons | Only from the approved, version-pinned Microsoft architecture icon package in `assets/icons`; record the version in `diagrams.json` (`iconPackageVersion`). **No package is approved in this workbench yet: use text-labelled shapes.** |
+| Product labels | The full product name under every icon or in every shape. An icon alone is never enough. |
+| Layers | Seven swimlanes, in this order (left to right or top to bottom): Users & channels · Experience · Orchestration / agents · Tools / MCP / connectors · Applications / APIs · Data & knowledge · Foundation (identity, network, security, monitoring) |
+| Interactions | Numbered arrows matching a flow (FLW-###) and its sequence diagram; each labelled with the protocol or interface |
+| Sync and async | Solid arrow = synchronous; dashed arrow = asynchronous |
+| Auth propagation | Annotate each arrow that carries identity with the token type: user-delegated (on behalf of the user) or application identity |
+| Trust boundaries | Dashed containers: tenant, subscription, virtual network, customer network, SaaS boundary |
+| Human approval | An explicit marker (a person shape labelled "approval") on every step where a person must approve |
+| Status | The status legend of `legend-and-status-styles.md`; every shape has one status style |
+| Formats | Editable `.drawio` source, plus `.svg` and `.png` (1920 × 1080 for slides) |
+| Narrative | 5–10 lines of narrative plus the numbered flow description, in `diagrams.json` and the brief |
+
+## Shapes without icons (current default)
+
+- Rounded rectangle per product or component, label
+  `{Product name}<br>[COMP-###]`, filled with the status style.
+- People: a rectangle labelled `{Role}<br>[Person]` in the Users & channels
+  lane.
+- `icon-catalog.json` lists the product names and their lane, so labels stay
+  consistent across diagrams.
+
+## Using official icons later (assumption A10)
+
+Microsoft publishes architecture icon sets with these terms (quoted from the
+download pages): "Microsoft permits the use of these icons in architectural
+diagrams, training materials, or documentation. You can copy, distribute,
+and display the icons only for the permitted use unless granted explicit
+permission by Microsoft. Microsoft reserves all other rights."
+
+The pages also list do's and don'ts: include the product name near the icon;
+use the icons as they appear in the product; don't crop, flip, rotate,
+distort, or recolor them; don't use Microsoft product icons to represent your
+own product or service.
+
+| Set | Download page |
+| --- | --- |
+| Azure | <https://learn.microsoft.com/en-us/azure/architecture/icons/> |
+| Microsoft 365 | <https://learn.microsoft.com/en-us/microsoft-365/solutions/architecture-icons-templates> |
+| Power Platform (includes Copilot Studio and Dataverse) | <https://learn.microsoft.com/en-us/power-platform/guidance/icons> |
+
+To adopt a package: the workbench owner downloads it after accepting the
+terms, gets brand and legal guidance on storing it (committing the files to
+a repository or a skill package is redistribution), stores it in the
+engagement's library (not in this repository), records its version in
+`assets/icons/VERSION.txt`, the manifest's `capabilities.iconPackageVersion`,
+and `04-Diagrams/icons/VERSION.txt`, and fills the `icon` paths in
+`icon-catalog.json`. Until then, `icon` is `null` for every product.

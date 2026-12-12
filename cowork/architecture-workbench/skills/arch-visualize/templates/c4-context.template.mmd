@@ -1,0 +1,27 @@
+%% DIA-{###} · cycle {C###} · System context – {Project name}
+%% component map: user = {COMP-###} · sys = {COMP-###} · idp = {COMP-###} · ext1 = {COMP-###} · ext2 = {COMP-###}
+%% Status per element: confirmed | proposed | assumed | unresolved | external (legend-and-status-styles.md).
+%% Provisional in sparse context: the in-scope system is assumed and unconfirmed externals are unresolved.
+flowchart TB
+    user["{User role}<br/>[Person]"]:::confirmed
+    sys["{System name}<br/>[Software system – in scope]"]:::proposed
+    idp["{Identity provider}<br/>[External system]"]:::external
+    ext1["{External system 1}<br/>[External system]"]:::external
+    ext2["{External system 2} ?<br/>[External system] {Q-###}"]:::unresolved
+    user -- "{Uses it to …}<br/>({channel})" --> sys
+    sys -- "Authenticates via" --> idp
+    sys -- "{Reads …}<br/>({protocol})" --> ext1
+    sys -. "{Interaction} ? {Q-###}" .-> ext2
+    subgraph Legend
+        direction LR
+        lg1["Confirmed"]:::confirmed
+        lg2["Proposed"]:::proposed
+        lg3["Assumed"]:::assumed
+        lg4["Unresolved ?"]:::unresolved
+        lg5["External"]:::external
+    end
+    classDef confirmed fill:#DDEBF7,stroke:#1F4E78,stroke-width:2px
+    classDef proposed fill:#E2F0D9,stroke:#548235,stroke-width:2px
+    classDef assumed fill:#FFF2CC,stroke:#BF9000,stroke-dasharray: 6 3
+    classDef unresolved fill:#FCE4D6,stroke:#C00000,stroke-dasharray: 2 2
+    classDef external fill:#EDEDED,stroke:#7F7F7F

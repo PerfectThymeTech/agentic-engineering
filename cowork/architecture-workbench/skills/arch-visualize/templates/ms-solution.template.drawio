@@ -1,0 +1,91 @@
+<mxfile host="drawio" type="device">
+  <diagram id="ms-solution" name="DIA-{###} ms-solution">
+    <mxGraphModel dx="1600" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1920" pageHeight="1080" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="&lt;b&gt;DIA-{###} · cycle {C###} · Microsoft solution view – {Project name}&lt;/b&gt;&lt;br&gt;Text-labelled shapes (no icon package approved; icons: none). Numbered arrows follow FLW-{###}." style="text;html=1;align=left;verticalAlign=middle;fontSize=16;" vertex="1" parent="1">
+          <mxGeometry x="20" y="10" width="1400" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-users" value="Users &amp; channels" style="swimlane;horizontal=1;startSize=30;html=1;fillColor=#F2F2F2;strokeColor=#7F7F7F;" vertex="1" parent="1">
+          <mxGeometry x="20" y="80" width="250" height="760" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-experience" value="Experience" style="swimlane;horizontal=1;startSize=30;html=1;fillColor=#F2F2F2;strokeColor=#7F7F7F;" vertex="1" parent="1">
+          <mxGeometry x="280" y="80" width="250" height="760" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-orchestration" value="Orchestration / agents" style="swimlane;horizontal=1;startSize=30;html=1;fillColor=#F2F2F2;strokeColor=#7F7F7F;" vertex="1" parent="1">
+          <mxGeometry x="540" y="80" width="250" height="760" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-tools" value="Tools / MCP / connectors" style="swimlane;horizontal=1;startSize=30;html=1;fillColor=#F2F2F2;strokeColor=#7F7F7F;" vertex="1" parent="1">
+          <mxGeometry x="800" y="80" width="250" height="760" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-apps" value="Applications / APIs" style="swimlane;horizontal=1;startSize=30;html=1;fillColor=#F2F2F2;strokeColor=#7F7F7F;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="80" width="250" height="760" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-data" value="Data &amp; knowledge" style="swimlane;horizontal=1;startSize=30;html=1;fillColor=#F2F2F2;strokeColor=#7F7F7F;" vertex="1" parent="1">
+          <mxGeometry x="1320" y="80" width="250" height="760" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-foundation" value="Foundation (identity, network, security, monitoring)" style="swimlane;horizontal=1;startSize=30;html=1;fillColor=#F2F2F2;strokeColor=#7F7F7F;" vertex="1" parent="1">
+          <mxGeometry x="1580" y="80" width="320" height="760" as="geometry" />
+        </mxCell>
+        <mxCell id="trust-boundary" value="Trust boundary: {Azure subscription / tenant}" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#595959;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;" vertex="1" parent="1">
+          <mxGeometry x="290" y="300" width="1270" height="220" as="geometry" />
+        </mxCell>
+        <mxCell id="user" value="{User role}&lt;br&gt;[Person]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DDEBF7;strokeColor=#1F4E78;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="45" y="140" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="channel" value="{Microsoft Teams}&lt;br&gt;[COMP-{###}]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EDEDED;strokeColor=#7F7F7F;" vertex="1" parent="1">
+          <mxGeometry x="45" y="230" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="experience" value="{Azure Container Apps}&lt;br&gt;[COMP-{###}]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E2F0D9;strokeColor=#548235;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="305" y="340" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="orchestration" value="{Microsoft Foundry Agent Service}&lt;br&gt;[COMP-{###}] {ASM-###}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#BF9000;dashed=1;dashPattern=6 3;" vertex="1" parent="1">
+          <mxGeometry x="565" y="340" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="tools" value="{Azure API Management}&lt;br&gt;[COMP-{###}]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E2F0D9;strokeColor=#548235;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="825" y="340" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="apps" value="{Existing system API} ?&lt;br&gt;[COMP-{###}] {Q-###}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE4D6;strokeColor=#C00000;dashed=1;dashPattern=2 2;" vertex="1" parent="1">
+          <mxGeometry x="1085" y="600" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="data" value="{Azure Cosmos DB}&lt;br&gt;[COMP-{###}]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E2F0D9;strokeColor=#548235;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1345" y="340" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="foundation" value="{Microsoft Entra ID}&lt;br&gt;[COMP-{###}]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DDEBF7;strokeColor=#1F4E78;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1620" y="140" width="240" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="approval" value="Human approval&lt;br&gt;[{Role}] step {n}" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#FFFFFF;strokeColor=#404040;" vertex="1" parent="1">
+          <mxGeometry x="130" y="560" width="30" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-1" value="1 · {HTTPS, Bot Framework} · user-delegated" style="endArrow=block;html=1;strokeColor=#404040;" edge="1" parent="1" source="channel" target="experience">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-2" value="2 · {async status update} · app identity" style="endArrow=open;dashed=1;html=1;strokeColor=#404040;" edge="1" parent="1" source="experience" target="orchestration">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" value="Legend" style="swimlane;startSize=26;html=1;fillColor=#FFFFFF;strokeColor=#404040;" vertex="1" parent="1">
+          <mxGeometry x="20" y="860" width="1060" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-confirmed" value="Confirmed" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DDEBF7;strokeColor=#1F4E78;strokeWidth=2;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="36" width="120" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-proposed" value="Proposed" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E2F0D9;strokeColor=#548235;strokeWidth=2;" vertex="1" parent="legend">
+          <mxGeometry x="140" y="36" width="120" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-assumed" value="Assumed" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#BF9000;dashed=1;dashPattern=6 3;" vertex="1" parent="legend">
+          <mxGeometry x="270" y="36" width="120" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-unresolved" value="Unresolved ?" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE4D6;strokeColor=#C00000;dashed=1;dashPattern=2 2;" vertex="1" parent="legend">
+          <mxGeometry x="400" y="36" width="120" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-external" value="External" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EDEDED;strokeColor=#7F7F7F;" vertex="1" parent="legend">
+          <mxGeometry x="530" y="36" width="120" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-arrows" value="Solid arrow = synchronous · dashed arrow = asynchronous · dashed box = trust boundary · numbers = flow steps" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="665" y="36" width="390" height="40" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

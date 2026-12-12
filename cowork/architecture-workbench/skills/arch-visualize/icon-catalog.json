@@ -1,0 +1,45 @@
+{
+  "catalogVersion": "1.0.0",
+  "iconPackage": {
+    "approved": false,
+    "version": null,
+    "source": null,
+    "note": "No Microsoft architecture icon package is approved or committed (platform assumption A10). Diagrams use text-labelled shapes with the full product name. To adopt a package, see microsoft-diagram-conventions.md, then set approved, version, source, and each product's icon path."
+  },
+  "fallbackShape": {
+    "shape": "rounded-rectangle",
+    "label": "{Product name}<br>[COMP-###]",
+    "styleBy": "status (legend-and-status-styles.md)"
+  },
+  "products": [
+    { "product": "Microsoft Teams", "category": "users-and-channels", "icon": null, "label": "Microsoft Teams", "fallbackShape": "rounded-rectangle" },
+    { "product": "Microsoft 365 Copilot", "category": "experience", "icon": null, "label": "Microsoft 365 Copilot", "fallbackShape": "rounded-rectangle" },
+    { "product": "Microsoft Copilot Studio", "category": "orchestration", "icon": null, "label": "Microsoft Copilot Studio", "fallbackShape": "rounded-rectangle" },
+    { "product": "Microsoft Foundry", "category": "orchestration", "icon": null, "label": "Microsoft Foundry (Azure AI Foundry)", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure OpenAI in Foundry Models", "category": "orchestration", "icon": null, "label": "Azure OpenAI in Foundry Models", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure AI Search", "category": "data-and-knowledge", "icon": null, "label": "Azure AI Search", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Container Apps", "category": "experience", "icon": null, "label": "Azure Container Apps", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure App Service", "category": "experience", "icon": null, "label": "Azure App Service", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Functions", "category": "tools-and-connectors", "icon": null, "label": "Azure Functions", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Kubernetes Service", "category": "experience", "icon": null, "label": "Azure Kubernetes Service (AKS)", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure API Management", "category": "tools-and-connectors", "icon": null, "label": "Azure API Management", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Logic Apps", "category": "tools-and-connectors", "icon": null, "label": "Azure Logic Apps", "fallbackShape": "rounded-rectangle" },
+    { "product": "Power Automate", "category": "tools-and-connectors", "icon": null, "label": "Power Automate", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Service Bus", "category": "applications-and-apis", "icon": null, "label": "Azure Service Bus", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Event Grid", "category": "applications-and-apis", "icon": null, "label": "Azure Event Grid", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Cosmos DB", "category": "data-and-knowledge", "icon": null, "label": "Azure Cosmos DB", "fallbackShape": "cylinder" },
+    { "product": "Azure SQL Database", "category": "data-and-knowledge", "icon": null, "label": "Azure SQL Database", "fallbackShape": "cylinder" },
+    { "product": "Azure Storage", "category": "data-and-knowledge", "icon": null, "label": "Azure Storage", "fallbackShape": "cylinder" },
+    { "product": "Microsoft Dataverse", "category": "data-and-knowledge", "icon": null, "label": "Microsoft Dataverse", "fallbackShape": "cylinder" },
+    { "product": "SharePoint", "category": "data-and-knowledge", "icon": null, "label": "SharePoint", "fallbackShape": "rounded-rectangle" },
+    { "product": "Microsoft Graph", "category": "applications-and-apis", "icon": null, "label": "Microsoft Graph", "fallbackShape": "rounded-rectangle" },
+    { "product": "Microsoft Entra ID", "category": "foundation", "icon": null, "label": "Microsoft Entra ID", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Key Vault", "category": "foundation", "icon": null, "label": "Azure Key Vault", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Monitor", "category": "foundation", "icon": null, "label": "Azure Monitor", "fallbackShape": "rounded-rectangle" },
+    { "product": "Application Insights", "category": "foundation", "icon": null, "label": "Application Insights", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Virtual Network", "category": "foundation", "icon": null, "label": "Azure Virtual Network", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Private Link", "category": "foundation", "icon": null, "label": "Azure Private Link", "fallbackShape": "rounded-rectangle" },
+    { "product": "Azure Front Door", "category": "foundation", "icon": null, "label": "Azure Front Door", "fallbackShape": "rounded-rectangle" },
+    { "product": "Microsoft Purview", "category": "foundation", "icon": null, "label": "Microsoft Purview", "fallbackShape": "rounded-rectangle" }
+  ]
+}
