@@ -63,7 +63,9 @@ A project has two trees with the same layout (design §6.1):
   a test folder.
 - **Working copy:** where this cycle's changes live until the commit. In
   Cowork, the project's working folder (your Cowork output folder or the
-  Workspace); locally, `<record>-work` next to the record.
+  Workspace); locally, `<record>-work` next to the record. It must be a
+  dedicated folder: the helper refuses the record itself, a folder inside or
+  around it, and any non-empty folder that isn't an earlier working copy.
 
 Ask once for the record location if the person didn't name it, and read it
 from `locations.sharepointRoot` / `locations.localPath` of the manifest after
@@ -86,7 +88,8 @@ manifest is uploaded last.
    - Exit 3 (lock held): tell the person who holds it and since when, and
      offer a read-only status (`render current-status`). A lock older than
      8 hours may be taken over only after the person confirms
-     (`--take-over`).
+     (`--take-over`). The previous holder's working copy can't commit after
+     a take-over; tell them.
    - Exit 4 (uncommitted cycle): ask whether to resume (`--resume`) or
      discard it (`--discard`). Default to resume; never discard silently.
    - The output names the cycle, the mode, and whether context is sparse.

@@ -10,6 +10,15 @@
     "startedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
     "committedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
     "startedBy": { "type": "string", "minLength": 1 },
+    "lockHolder": {
+      "description": "Who holds the record's lock for this cycle: the starter, or the person who resumed it after a take-over. Only the lock holder's working copy can commit.",
+      "type": "string",
+      "minLength": 1
+    },
+    "baseCycle": {
+      "description": "The record's current cycle when this cycle started. The commit is refused if the record moved on.",
+      "$ref": "common.schema.json#/$defs/cycleId"
+    },
     "mode": {
       "type": "string",
       "enum": ["onboarding", "discovery", "candidate-design", "decision-review", "validation", "review", "follow-up"]

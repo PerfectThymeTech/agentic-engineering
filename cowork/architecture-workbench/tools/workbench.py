@@ -2471,7 +2471,9 @@ def acquire_lock(record: Project, user: str, take_over: bool = False, cycle: str
             raise WorkbenchError(f"{holder}'s lock is stale ({status['ageHours']} h, over {STALE_LOCK_HOURS} h). "
                                  "Take it over only after the person confirms (--take-over).", EXIT_LOCKED, status)
     previous = dict(manifest["state"].get("lock") or {})
-    manifest["state"]["lock"] = {"heldBy": user, "since": iso(now_utc()), "cycle": cycle or status["cycle"],
+    # A take-over never inherits the previous holder's cycle: that working copy can't commit any more.
+    manifest["state"]["lock"] = {"heldBy": user, "since": iso(now_utc()),
+                                 "cycle": cycle or (status["cycle"] if holder == user else None),
                                  "flag": previous.get("flag") if holder == user else None}
     record.save_manifest(manifest)
     return {"lock": manifest["state"]["lock"], "tookOverFrom": holder if holder and holder != user else None}
@@ -2493,8 +2495,42 @@ def _ignore_copy(directory: str, names: list[str]) -> set[str]:
     return {n for n in names if n == "media" or n.endswith(".tmp-workbench")}
 
 
+def _check_work_location(record: Project, work: Project) -> None:
+    """The working copy is a folder of its own: never the record, inside it, or around it."""
+    rec, wrk = record.root.resolve(), work.root.resolve()
+    if rec == wrk or rec in wrk.parents or wrk in rec.parents:
+        raise WorkbenchError(f"the working copy {wrk.as_posix()} must be a separate folder, not the record "
+                             f"{rec.as_posix()}, a folder inside it, or a folder around it", EXIT_USAGE)
+
+
+def _removable_work(work: Project) -> bool:
+    """Only an empty folder or an earlier workbench working copy may be replaced."""
+    root = work.root
+    if not root.exists():
+        return True
+    if not root.is_dir():
+        return False
+    if not any(root.iterdir()):
+        return True
+    return (root / MANIFEST).is_file() and (root / "11-Cycle-History").is_dir() and bool(
+        Project(root).cycle_dirs())
+
+
+def _require_removable(work: Project) -> None:
+    if not _removable_work(work):
+        raise WorkbenchError(f"{work.root.as_posix()} isn't empty and isn't a workbench working copy: choose a "
+                             "dedicated folder for --work", EXIT_USAGE)
+
+
+def _remove_work(work: Project) -> None:
+    _require_removable(work)
+    if work.root.exists():
+        shutil.rmtree(work.root)
+
+
 def start_cycle(record: Project, work: Project, user: str, trigger: str | None, take_over: bool,
                 resume: bool, discard: bool) -> dict:
+    _check_work_location(record, work)
     record_manifest = record.require_manifest()
     if record_manifest["state"]["readiness"] == "not-ready":
         raise WorkbenchError("readiness is not-ready: finish onboarding (R1–R12) before the first cycle",
@@ -2502,26 +2538,36 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
     pending = work.open_cycle() if work.root.is_dir() else None
     if pending:
         if resume:
+            entry = work.cycle_record(pending) or {}
+            base = entry.get("baseCycle")
+            if base and record_manifest["state"]["currentCycle"] != base:
+                raise WorkbenchError(f"the record moved on to {record_manifest['state']['currentCycle']} since "
+                                     f"{pending} started from {base}: this working copy can't be committed any "
+                                     "more; discard it and start a new cycle", EXIT_LOCKED)
             status = lock_status(record)
-            if status["heldBy"] not in (None, user):
+            if status["heldBy"] != user or status["cycle"] != pending:
                 acquire_lock(record, user, take_over, pending)
+            if entry and entry.get("lockHolder", entry.get("startedBy")) != user:
+                entry["lockHolder"] = user
+                work.save_cycle_record(entry)
             return {"cycle": pending, "resumed": True, "work": str(work.root), **select_mode(work)}
         if not discard:
             raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: resume it "
                                  "(--resume) or discard it (--discard)", EXIT_UNCOMMITTED, {"cycle": pending})
         discard_cycle(record, work, user)
+    _require_removable(work)
     numbers = [cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(record_manifest["state"]["currentCycle"])]
     cycle = cycle_id(max(numbers) + 1)
     acquire_lock(record, user, take_over, cycle)
-    if work.root.exists():
-        shutil.rmtree(work.root)
+    _remove_work(work)
     shutil.copytree(record.root, work.root, ignore=_ignore_copy)
     work = Project(work.root)
     mode = select_mode(work)
     manifest = work.require_manifest()
     open_ids = [f["id"] for f in open_findings(work)]
     record_entry = {
-        "id": cycle, "startedAt": iso(now_utc()), "committedAt": None, "startedBy": user, "mode": mode["mode"],
+        "id": cycle, "startedAt": iso(now_utc()), "committedAt": None, "startedBy": user, "lockHolder": user,
+        "baseCycle": record_manifest["state"]["currentCycle"], "mode": mode["mode"],
         "sparse": bool(mode.get("sparse")), "trigger": trigger,
         "inputs": {"newSources": [], "openFindings": open_ids}, "skillsRun": [],
         "questions": {"asked": 0, "answered": 0, "unknown": 0, "explained": 0}, "artifactsChanged": [],
@@ -2534,14 +2580,14 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
 
 
 def discard_cycle(record: Project, work: Project, user: str) -> dict:
+    _check_work_location(record, work)
     pending = work.open_cycle() if work.root.is_dir() else None
     if pending:
         status = (work.cycle_record(pending) or {}).get("commit", {}).get("status")
         if status == "partial":
             raise WorkbenchError(f"{pending} was partly written to the record; retry `cycle commit` instead of "
                                  "discarding")
-    if work.root.exists():
-        shutil.rmtree(work.root)
+    _remove_work(work)
     lock = lock_status(record)
     released = False
     if lock["heldBy"] == user:
@@ -2625,59 +2671,85 @@ def _write_bytes(target: Path, data: bytes) -> None:
 
 def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None) -> dict:
     """The cycle commit (§21.1). Nothing is done until the record's manifest is
-    written, and it is written last."""
+    written, and it is written last. The working copy's cycle stays open
+    (pending, failed, or partial) until the record's manifest is verified, so a
+    failure at any step can be retried and the working copy is never discarded
+    silently."""
     writer = writer or _write_bytes
+    _check_work_location(record, work)
     cycle = work.open_cycle()
     if not cycle:
         raise WorkbenchError("no open cycle in the working copy")
     if not is_named_person(confirmed_by):
         raise WorkbenchError("a named person confirms the commit summary (CP8)")
-    lock = lock_status(record)
-    if lock["heldBy"] and lock["cycle"] not in (None, cycle):
-        raise WorkbenchError(f"the record's lock belongs to cycle {lock['cycle']}, not {cycle}", EXIT_LOCKED, lock)
     entry = work.cycle_record(cycle) or {}
+    lock = lock_status(record)
+    holder = entry.get("lockHolder") or entry.get("startedBy")
+    if lock["heldBy"] != holder or lock["cycle"] != cycle:
+        raise WorkbenchError(f"the record's lock is held by {lock['heldBy'] or 'nobody'} for "
+                             f"{lock['cycle'] or 'no cycle'}, not by {holder} for {cycle}. Resume the cycle "
+                             "(`cycle start --resume`) to take the lock again; a cycle whose lock was taken over "
+                             "can't be committed.", EXIT_LOCKED, lock)
+    current = record.require_manifest()["state"]["currentCycle"]
+    if entry.get("baseCycle") and current != entry["baseCycle"]:
+        raise WorkbenchError(f"the record moved on to {current} since {cycle} started from {entry['baseCycle']}",
+                             EXIT_LOCKED)
     stamp = iso(now_utc())
-    entry.setdefault("approvals", []).append({"checkpoint": "CP8", "by": confirmed_by, "at": stamp,
-                                              "decision": "commit summary confirmed", "refs": [cycle]})
-    maturity = compute_maturity(work)["maturity"]
-    review_path = work.path(f"{REVIEWS_DIR}/{cycle}/review.json")
-    if review_path.exists():
-        entry["reviewOutcome"] = (read_json(review_path) or {}).get("outcome")
-    entry.update({"committedAt": stamp, "maturityAfter": maturity, "questions": _question_counts(work, cycle),
-                  "reviewIterations": review_iterations(work)})
     attempts = int(entry.get("commit", {}).get("attempts", 0)) + 1
-    entry["commit"] = {"status": "committed", "writtenFiles": 0, "errors": [], "attempts": attempts}
-    work.save_cycle_record(entry)
-    if not work.exists(f"11-Cycle-History/{cycle}/cycle-summary.md"):
-        write_text(work.path(f"11-Cycle-History/{cycle}/cycle-summary.md"), _generated_summary(work, entry))
-    write_text(work.path(f"11-Cycle-History/{cycle}/delta.md"), render_delta(record, work, cycle))
-    log = work.register(CYCLE_LOG)
-    log["items"] = [i for i in log["items"] if i.get("id") != cycle] + [{
-        "id": cycle, "startedAt": entry.get("startedAt"), "committedAt": stamp, "mode": entry.get("mode"),
-        "status": "committed", "maturityAfter": maturity, "reviewOutcome": entry.get("reviewOutcome"),
-        "summary": f"11-Cycle-History/{cycle}/cycle-summary.md"}]
-    work.save_register(CYCLE_LOG)
-    manifest = work.require_manifest()
-    manifest["state"].update({
-        "currentCycle": cycle, "mode": entry.get("mode") if entry.get("mode") in MODES else manifest["state"]["mode"],
-        "maturity": maturity, "openBlockingFindings": len(open_findings(work, ("blocking",))),
-        "lock": {"heldBy": None, "since": None, "cycle": None, "flag": None}})
-    manifest["skillVersions"] = {**manifest.get("skillVersions", {}), **entry.get("skillVersions", {})}
-    work.save_manifest(manifest)
-    render_all(work)
-    check = validate_tree(work)
-    if not check["ok"]:
-        entry["commit"] = {"status": "failed", "writtenFiles": 0, "attempts": attempts,
-                           "errors": [f"{k}: {v[0]}" for k, v in check["problems"].items()]}
+    try:
+        entry.setdefault("approvals", []).append({"checkpoint": "CP8", "by": confirmed_by, "at": stamp,
+                                                  "decision": "commit summary confirmed", "refs": [cycle]})
+        maturity = compute_maturity(work)["maturity"]
+        review_path = work.path(f"{REVIEWS_DIR}/{cycle}/review.json")
+        if review_path.exists():
+            entry["reviewOutcome"] = (read_json(review_path) or {}).get("outcome")
+        entry.update({"committedAt": stamp, "maturityAfter": maturity, "questions": _question_counts(work, cycle),
+                      "reviewIterations": review_iterations(work)})
+        entry["commit"] = {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": attempts}
         work.save_cycle_record(entry)
-        raise WorkbenchError("schema validation failed: nothing was written to the record (§23)", EXIT_FAIL,
-                             check["problems"])
-    files = changed_files(record, work)
-    groups = commit_groups(files, cycle)
-    entry["commit"]["writtenFiles"] = len(files)
-    entry["artifactsChanged"] = sorted(set(entry.get("artifactsChanged", [])) | set(
-        sorted(work.all_ids() - record.all_ids())) | {Path(f).stem for f in groups["artifacts"]})
-    work.save_cycle_record(entry)
+        if not work.exists(f"11-Cycle-History/{cycle}/cycle-summary.md"):
+            write_text(work.path(f"11-Cycle-History/{cycle}/cycle-summary.md"), _generated_summary(work, entry))
+        write_text(work.path(f"11-Cycle-History/{cycle}/delta.md"), render_delta(record, work, cycle))
+        log = work.register(CYCLE_LOG)
+        log["items"] = [i for i in log["items"] if i.get("id") != cycle] + [{
+            "id": cycle, "startedAt": entry.get("startedAt"), "committedAt": stamp, "mode": entry.get("mode"),
+            "status": "committed", "maturityAfter": maturity, "reviewOutcome": entry.get("reviewOutcome"),
+            "summary": f"11-Cycle-History/{cycle}/cycle-summary.md"}]
+        work.save_register(CYCLE_LOG)
+        manifest = work.require_manifest()
+        manifest["state"].update({
+            "currentCycle": cycle,
+            "mode": entry.get("mode") if entry.get("mode") in MODES else manifest["state"]["mode"],
+            "maturity": maturity, "openBlockingFindings": len(open_findings(work, ("blocking",))),
+            "lock": {"heldBy": None, "since": None, "cycle": None, "flag": None}})
+        manifest["skillVersions"] = {**manifest.get("skillVersions", {}), **entry.get("skillVersions", {})}
+        work.save_manifest(manifest)
+        render_all(work)
+        check = validate_tree(work)
+        if not check["ok"]:
+            raise WorkbenchError("schema validation failed: nothing was written to the record (§23)", EXIT_FAIL,
+                                 check["problems"])
+        files = changed_files(record, work)
+        groups = commit_groups(files, cycle)
+        entry["artifactsChanged"] = sorted(set(entry.get("artifactsChanged", [])) | set(
+            sorted(work.all_ids() - record.all_ids())) | {Path(f).stem for f in groups["artifacts"]})
+        entry["commit"]["writtenFiles"] = len(files)
+        work.save_cycle_record(entry)
+    except Exception as exc:
+        problems = getattr(exc, "details", None)
+        errors = ([f"{k}: {v[0]}" for k, v in problems.items()] if isinstance(problems, dict) and problems
+                  and all(isinstance(v, list) and v for v in problems.values()) else [str(exc)])
+        entry["commit"] = {"status": "failed", "writtenFiles": 0, "attempts": attempts, "errors": errors}
+        try:
+            work.save_cycle_record(entry)
+        except OSError:
+            pass
+        raise
+    # The record's copy of cycle.json says committed; the working copy says so only after success.
+    cycle_rel = f"11-Cycle-History/{cycle}/cycle.json"
+    committed_entry = json.loads(json.dumps(entry))
+    committed_entry["commit"]["status"] = "committed"
+    committed_bytes = dump_json(committed_entry).encode("utf-8")
     files = changed_files(record, work)
     groups = commit_groups(files, cycle)
     written, failed, order = [], [], []
@@ -2685,14 +2757,14 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         if group == "manifest" and failed:
             break
         for rel in groups[group]:
-            data = work.path(rel).read_bytes()
+            data = committed_bytes if rel == cycle_rel else work.path(rel).read_bytes()
             for attempt in range(1, MAX_WRITE_ATTEMPTS + 1):
                 try:
                     writer(record.path(rel), data)
                     written.append(rel)
                     order.append(rel)
                     break
-                except OSError as exc:
+                except Exception as exc:  # any write failure counts; the commit marker isn't written after one
                     if attempt == MAX_WRITE_ATTEMPTS:
                         failed.append({"path": rel, "error": str(exc)})
     committed = not failed and (not groups["manifest"] or MANIFEST in written)
@@ -2707,12 +2779,12 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
             data = record.require_manifest()
             data["state"]["lock"] = {**(data["state"].get("lock") or {}), "flag": "partial-commit"}
             record.save_manifest(data)
-            _write_bytes(record.path(f"11-Cycle-History/{cycle}/cycle.json"),
-                         work.path(f"11-Cycle-History/{cycle}/cycle.json").read_bytes())
+            _write_bytes(record.path(cycle_rel), work.path(cycle_rel).read_bytes())
         except (OSError, WorkbenchError):
             pass
         raise WorkbenchError(f"partial commit of {cycle}: {len(failed)} file(s) failed; the lock stays flagged. "
                              "Retry `cycle commit`.", EXIT_PARTIAL, {"written": written, "failed": failed})
+    work.save_cycle_record(committed_entry)
     links = [START_HERE, f"11-Cycle-History/{cycle}/cycle-summary.md", BACKLOG]
     return {"status": "committed", "cycle": cycle, "writtenFiles": len(written), "order": order,
             "maturity": maturity, "links": [record.path(rel).as_posix() for rel in links],
@@ -2770,14 +2842,20 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
 
 
 def record_envelope(project: Project, envelope: dict, check: dict) -> dict:
-    """Store a checked envelope in the cycle record (audit) and add the skill run."""
+    """Store a checked envelope in the cycle record (audit) and add the skill run.
+    Only envelopes that passed the check are stored: a stored envelope is
+    validated again at commit, and its file name comes from a known skill name."""
+    if not check["ok"]:
+        raise WorkbenchError("the envelope didn't pass the check, so it isn't stored; fix it and check it again",
+                             EXIT_FAIL, check["problems"])
     cycle = project.open_cycle()
     if not cycle:
         raise WorkbenchError("no open cycle in this tree")
     folder = project.path(f"11-Cycle-History/{cycle}/envelopes")
     folder.mkdir(parents=True, exist_ok=True)
     number = len(list(folder.glob("*.json"))) + 1
-    target = folder / f"{number:02d}-{envelope.get('skill', 'unknown')}.json"
+    skill = envelope.get("skill") if envelope.get("skill") in SKILLS else "unknown"
+    target = folder / f"{number:02d}-{skill}.json"
     write_json(target, envelope)
     entry = project.cycle_record(cycle) or {}
     result = envelope.get("status") if check["ok"] else "failed"
@@ -2971,7 +3049,11 @@ def cmd_envelope(args: argparse.Namespace) -> int:
     envelope = _load_input(args.file)
     result = check_envelope(project, envelope)
     if args.record and isinstance(envelope, dict):
-        result["recorded"] = record_envelope(project, envelope, result)
+        if result["ok"]:
+            result["recorded"] = record_envelope(project, envelope, result)
+        else:
+            result["recorded"] = None
+            result["note"] = "not stored: stop this branch, fix or retry the sub-skill, and check its envelope again"
     emit(result)
     return EXIT_OK if result["ok"] else EXIT_FAIL
 

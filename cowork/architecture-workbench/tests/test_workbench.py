@@ -322,8 +322,94 @@ class LockAndCycle(ProjectCase):
         self.assertIsNone(record.require_manifest()["state"]["lock"]["heldBy"])
         approvals = record.cycle_record("C001")["approvals"]
         self.assertEqual(approvals[-1]["checkpoint"], "CP8")
+        self.assertEqual(record.cycle_record("C001")["commit"]["status"], "committed")
+        self.assertEqual(wb.Project(work.root).cycle_record("C001")["commit"]["status"], "committed")
         self.assertTrue(wb.validate_tree(record)["ok"])
         self.assertTrue(wb.lint_tree(record)["ok"], wb.lint_tree(record)["problems"])
+
+    def test_a_failed_commit_keeps_the_cycle_open_and_retryable(self):
+        work = self.start_cycle()
+        wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "keep me", "status": "included"})
+        components = work.path("04-Diagrams/components.json")
+        good = components.read_text(encoding="utf-8")
+        components.write_text("{ broken", encoding="utf-8")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+        reopened = wb.Project(work.root)
+        self.assertEqual(reopened.open_cycle(), "C001")
+        self.assertEqual(reopened.cycle_record("C001")["commit"]["status"], "failed")
+        with self.assertRaises(wb.WorkbenchError) as ctx:
+            wb.start_cycle(self.project, reopened, "Marvin Buss", None, False, False, False)
+        self.assertEqual(ctx.exception.code, wb.EXIT_UNCOMMITTED, "never discarded silently")
+        components.write_text(good, encoding="utf-8")
+        self.assertEqual(wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")["status"], "committed")
+        self.assertTrue(any(s.get("title") == "keep me" for s in self.reload().items("SRC")))
+
+    def test_a_taken_over_cycle_can_no_longer_commit(self):
+        with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T08:00:00Z"}):
+            alice = wb.Project(self.tmp / "alice")
+            wb.start_cycle(self.project, alice, "Alice Example", None, False, False, False)
+            wb.add_item_with_rules(wb.Project(alice.root), "SRC", {"type": "user", "title": "Alice", "status": "included"})
+        with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T18:00:00Z"}):
+            bob = wb.Project(self.tmp / "bob")
+            wb.start_cycle(self.reload(), bob, "Bob Example", None, True, False, False)
+            wb.add_item_with_rules(wb.Project(bob.root), "SRC", {"type": "user", "title": "Bob", "status": "included"})
+            with self.assertRaises(wb.WorkbenchError) as ctx:
+                wb.commit_cycle(self.reload(), wb.Project(alice.root), "Alice Example")
+            self.assertEqual(ctx.exception.code, wb.EXIT_LOCKED)
+            self.assertEqual(wb.commit_cycle(self.reload(), wb.Project(bob.root), "Bob Example")["status"],
+                             "committed")
+            with self.assertRaises(wb.WorkbenchError):
+                wb.commit_cycle(self.reload(), wb.Project(alice.root), "Alice Example")
+            with self.assertRaises(wb.WorkbenchError) as ctx:
+                wb.start_cycle(self.reload(), wb.Project(alice.root), "Alice Example", None, False, True, False)
+            self.assertEqual(ctx.exception.code, wb.EXIT_LOCKED, "the record moved on")
+        titles = [s["title"] for s in self.reload().items("SRC")]
+        self.assertIn("Bob", titles)
+        self.assertNotIn("Alice", titles)
+
+    def test_resume_takes_a_free_lock_again(self):
+        work = self.start_cycle()
+        wb.release_lock(self.project, "Marvin Buss")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.reload(), wb.Project(work.root), "Marvin Buss")
+        wb.start_cycle(self.reload(), wb.Project(work.root), "Marvin Buss", None, False, True, False)
+        self.assertEqual(self.reload().require_manifest()["state"]["lock"]["cycle"], "C001")
+        self.assertEqual(wb.commit_cycle(self.reload(), wb.Project(work.root), "Marvin Buss")["status"], "committed")
+
+    def test_the_working_copy_never_replaces_the_record_or_unrelated_files(self):
+        for work in (self.root, self.root.parent, self.root / "00-Start-Here"):
+            with self.subTest(work=work), self.assertRaises(wb.WorkbenchError):
+                wb.start_cycle(self.project, wb.Project(work), "Marvin Buss", None, False, False, False)
+            with self.subTest(discard=work), self.assertRaises(wb.WorkbenchError):
+                wb.discard_cycle(self.project, wb.Project(work), "Marvin Buss")
+        unrelated = self.tmp / "my-documents"
+        unrelated.mkdir()
+        (unrelated / "notes.txt").write_text("keep", encoding="utf-8")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.start_cycle(self.project, wb.Project(unrelated), "Marvin Buss", None, False, False, False)
+        self.assertTrue((unrelated / "notes.txt").exists())
+        self.assertTrue(self.project.path(wb.MANIFEST).exists())
+        self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"], "refused before locking")
+
+    def test_only_valid_envelopes_are_stored_under_a_known_skill_name(self):
+        work = self.start_cycle()
+        bad = {"skill": "x/../../../outside", "version": "1.0.0", "cycle": "C001", "status": "ok", "summary": "x",
+               "writes": [], "stateChanges": [], "routes": [], "userPrompts": []}
+        path = self.tmp / "bad.json"
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        with patch("sys.stdout"):
+            code = wb.main(["envelope", "check", "--root", str(work.root), str(path), "--record"])
+        self.assertEqual(code, wb.EXIT_FAIL)
+        self.assertFalse(work.path("11-Cycle-History/C001/envelopes").exists())
+        self.assertFalse(list(self.tmp.glob("outside*")))
+        good = {**bad, "skill": "arch-context", "errors": []}
+        path.write_text(json.dumps(good), encoding="utf-8")
+        with patch("sys.stdout"):
+            self.assertEqual(wb.main(["envelope", "check", "--root", str(work.root), str(path), "--record"]), 0)
+        self.assertEqual([p.name for p in work.path("11-Cycle-History/C001/envelopes").glob("*.json")],
+                         ["01-arch-context.json"])
+        self.assertEqual(wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")["status"], "committed")
 
 
 class ReviewLoop(ProjectCase):
