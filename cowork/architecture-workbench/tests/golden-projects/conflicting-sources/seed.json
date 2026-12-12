@@ -1,0 +1,56 @@
+{
+  "init": {
+    "name": "Fabrikam Claims Assistant",
+    "slug": "fabrikam-claims-assistant",
+    "customer": "Fabrikam Insurance",
+    "initiative": "First assessment of claims with AI",
+    "classification": "Highly confidential",
+    "engagementType": "MVP",
+    "primaryOwner": "Marvin Buss",
+    "secondaryOwner": "Ana Lopez",
+    "deciders": ["Marvin Buss", "Jonas Weber"],
+    "workspace": "Fabrikam – Claims Assistant – Architecture",
+    "nextMeetingDate": "2026-12-17",
+    "nextMeetingTitle": "Working session 3"
+  },
+  "attest": { "R5": "pass", "R6": "pass", "R7": "pass" },
+  "stages": {
+    "onboarded": {
+      "items": {
+        "SRC": [
+          { "type": "transcript", "title": "Transcript: working session 1 (CIO, Head of Claims)", "location": "inputs/transcript-session-1.md", "date": "2026-11-12", "status": "proposed" },
+          { "type": "transcript", "title": "Transcript: working session 2 (DPO, Head of Claims)", "location": "inputs/transcript-session-2.md", "date": "2026-11-26", "status": "proposed" }
+        ]
+      }
+    },
+    "seeded": {
+      "patch": {
+        "SRC-001": { "status": "included", "includedBy": { "by": "Marvin Buss", "at": "2026-12-01T09:00:00Z" }, "lastProcessedCycle": "C000" },
+        "SRC-002": { "status": "included", "includedBy": { "by": "Marvin Buss", "at": "2026-12-01T09:00:00Z" }, "lastProcessedCycle": "C000" }
+      },
+      "items": {
+        "EVD": [
+          { "sourceId": "SRC-001", "sourceType": "transcript", "sourceTitle": "Working session 1", "sourceDate": "2026-11-12", "speakerOrAuthor": "Jonas Weber (CIO)", "statement": "Claims handlers should get a first assessment of a claim in minutes, not days.", "statementType": "requirement", "topics": ["TOP-business"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": [] },
+          { "sourceId": "SRC-001", "sourceType": "transcript", "sourceTitle": "Working session 1", "sourceDate": "2026-11-12", "speakerOrAuthor": "Priya Nair (Head of Claims)", "statement": "About 120 handlers work on roughly 2,000 new claims a week, using the claims system and Outlook.", "statementType": "fact", "topics": ["TOP-users", "TOP-performance"], "confidence": "medium", "freshness": "current", "supersededBy": null, "conflictsWith": [] },
+          { "sourceId": "SRC-001", "sourceType": "transcript", "sourceTitle": "Working session 1", "sourceDate": "2026-11-12", "speakerOrAuthor": "Jonas Weber (CIO)", "statement": "All customer data, including claim documents, must be stored and processed in Switzerland (board decision).", "statementType": "constraint", "topics": ["TOP-data", "TOP-security"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": ["CFL-001"] },
+          { "sourceId": "SRC-001", "sourceType": "transcript", "sourceTitle": "Working session 1", "sourceDate": "2026-11-12", "speakerOrAuthor": "Priya Nair (Head of Claims)", "statement": "The assistant only suggests; a handler always decides on the claim.", "statementType": "requirement", "topics": ["TOP-ai"], "confidence": "medium", "freshness": "current", "supersededBy": null, "conflictsWith": [] },
+          { "sourceId": "SRC-001", "sourceType": "transcript", "sourceTitle": "Working session 1", "sourceDate": "2026-11-12", "speakerOrAuthor": "Jonas Weber (CIO)", "statement": "Everyone has Microsoft 365 and Microsoft Entra ID.", "statementType": "fact", "topics": ["TOP-identity"], "confidence": "medium", "freshness": "current", "supersededBy": null, "conflictsWith": [] },
+          { "sourceId": "SRC-002", "sourceType": "transcript", "sourceTitle": "Working session 2", "sourceDate": "2026-11-26", "speakerOrAuthor": "Sofia Marino (DPO)", "statement": "The EU Data Boundary is sufficient: claim data can be stored and processed in EU regions as long as it doesn't leave the EU.", "statementType": "constraint", "topics": ["TOP-data", "TOP-security"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": ["CFL-001"] },
+          { "sourceId": "SRC-002", "sourceType": "transcript", "sourceTitle": "Working session 2", "sourceDate": "2026-11-26", "speakerOrAuthor": "Priya Nair (Head of Claims)", "statement": "Handlers need the policy documents, which are stored in SharePoint today.", "statementType": "requirement", "topics": ["TOP-integration", "TOP-data"], "confidence": "medium", "freshness": "current", "supersededBy": null, "conflictsWith": [] },
+          { "sourceId": "SRC-002", "sourceType": "transcript", "sourceTitle": "Working session 2", "sourceDate": "2026-11-26", "speakerOrAuthor": "Sofia Marino (DPO)", "statement": "Personal health data in claims is special category data under GDPR; an audit trail of who saw what is required.", "statementType": "requirement", "topics": ["TOP-security", "TOP-data"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": [] }
+        ],
+        "CFL": [
+          { "id": "CFL-001", "topics": ["TOP-data"], "evidence": ["EVD-003", "EVD-006"], "description": "Data residency: the CIO requires storage and processing in Switzerland (EVD-003); the DPO says the EU Data Boundary is sufficient (EVD-006).", "status": "open", "question": null }
+        ]
+      },
+      "depth": [
+        { "topic": "TOP-business", "level": "L1", "basis": ["EVD-001"] },
+        { "topic": "TOP-users", "level": "L1", "basis": ["EVD-002"] },
+        { "topic": "TOP-identity", "level": "L1", "basis": ["EVD-005"] },
+        { "topic": "TOP-data", "level": "L1", "basis": ["EVD-007"] },
+        { "topic": "TOP-integration", "level": "L1", "basis": ["EVD-007"] },
+        { "topic": "TOP-ai", "level": "L1", "basis": ["EVD-004"] }
+      ]
+    }
+  }
+}

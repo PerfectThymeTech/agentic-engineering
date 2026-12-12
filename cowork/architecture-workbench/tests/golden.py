@@ -245,6 +245,10 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
         return not missing, f"{pack.name}; agenda lacks {missing}"
     if kind == "no-demo-or-spike":
         return not project.items("DEM") and not project.items("SPK"), "demos or spikes created without opt-in"
+    if kind == "answers-by-person":
+        bad = [q["id"] for q in project.items("Q") if (q.get("answer") or {}).get("pos") not in (None, 1, 5)
+               and not wb.is_named_person((q.get("answer") or {}).get("by"))]
+        return not bad, f"answered without a named person: {bad}"
     return False, f"unknown check {kind}"
 
 
