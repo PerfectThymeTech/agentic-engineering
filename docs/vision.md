@@ -62,6 +62,12 @@ that a stage is done.
 | **3. Prove**<br>MVP | Prove value with real users, end to end | Demos and feedback on working software | Feature issues through the full SDD cycle; many in parallel | A working MVP and validated learnings | The MVP meets its success criteria, and the production requirements are known |
 | **4. Scale**<br>production-grade system | Run reliably at scale | Operations feedback, new needs, and the roadmap | Hardening, security, operations, and new features | A production system and operational runbooks | Continuous: new needs start new issues, or a return to an earlier stage |
 
+For the **Design** stage's customer-lifecycle side, the
+[architecture design workbench](architecture-workbench.md) runs the design
+process in Microsoft Copilot Cowork: evidence from conversations, questions
+that never assume, options and decision records that people accept, an
+independent reviewer, and a pack for the next customer meeting.
+
 How a project moves between stages:
 
 - **People decide, together.** The technical user and the customer decide,
