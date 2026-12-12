@@ -79,9 +79,16 @@ Upgrading across several releases? Follow every section from your version on.
 The `sdd-developer` and `idea-assessor` rules now live in one place, the
 *SDD agents' rules* section of `.github/copilot-instructions.md`, which every
 Copilot cloud agent session gets in its prompt, with or without the custom
-agent ([why](setup.md#one-source-for-the-agents-rules)). There's no new
-secret, variable, label, or setting, and nothing in `tooling/speckit/`
-changed. Bring in the changes, then:
+agent ([why](setup.md#one-source-for-the-agents-rules)). The session time
+budget is also checked by a hook after every tool call. There's no new
+secret, variable, label, or setting. Bring in the changes, then:
+
+- **Run *Spec Kit sync* after merging.** The `agentic` extension is 1.4.0:
+  a new `speckit.agentic.budget` command and a `post_tool_use` runtime
+  event, which Spec Kit writes into `.github/hooks/speckit.json` as a
+  `postToolUse` hook ([time budget](setup.md#session-time-limit-and-budget)).
+  If you added hooks of your own to that file, keep them: Spec Kit replaces
+  only its own entries. The preset is unchanged.
 
 - **Profiles you customized.** `.github/agents/sdd-developer.agent.md` and
   `idea-assessor.agent.md` now keep only their front matter and a pointer.

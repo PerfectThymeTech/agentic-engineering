@@ -27,7 +27,7 @@ the `gh` context or the `owner/repo` argument.
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two. The `sdd-developer` and `idea-assessor` profiles point to their rules in `.github/copilot-instructions.md` ([one source](#one-source-for-the-agents-rules)) | `.github/agents/` |
 | Instructions | `.github/copilot-instructions.md` (with the agents' rules, for every cloud agent session), `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions and records the session start for the [time budget](#session-time-limit-and-budget). With `SDD_AUTO_CONTINUE=on`, paused implementation [continues automatically](#automatic-continuation). Its `timeout-minutes: 59` (the maximum) limits the whole agent session, setup steps included | File |
-| Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
+| Session context and budget | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start and `speckit.agentic.budget` after every tool call ([time budget](#session-time-limit-and-budget); cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Dependency review`, `Project checks` | `.github/workflows/` |
 | Dependency review | The required `Dependency review` job in `ci.yml` runs GitHub's dependency review action on pull requests and fails when they add or update a dependency with a known high or critical vulnerability; the log and job summary name the package and the advisory. On merge-queue commits the job reports success without re-running the review, so the queue doesn't wait for it. It needs the dependency graph, which is on for public repositories. To resolve a finding, update to a fixed version or replace the dependency. If a maintainer confirms an advisory doesn't apply, document the exception by adding its GHSA ID to the action's `allow-ghsas` input; dismissing a pull-request review does not suppress this check | `.github/workflows/ci.yml` |
 | Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`, at least 3 days after a release (`cooldown`). Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments | `.github/dependabot.yml` |
@@ -606,6 +606,19 @@ works in small, pushed steps and stops early:
   task and before each clarify, analyze, or converge round. Without
   `SDD_SESSION_START` (a local or live session) there's no time limit; the
   phase bound still applies.
+- **A check that doesn't depend on the agent.** The model can skip a step:
+  on throwaway #128, a first session posted its clarify round without
+  running `gates.py budget`. So the `agentic` extension also declares a
+  `post_tool_use` runtime event, which Spec Kit writes into
+  `.github/hooks/speckit.json` as a Copilot `postToolUse` hook. After every
+  tool call, the runtime runs `gates.py budget --format hook`
+  (`speckit.agentic.budget`), with no model involved. While time remains, it
+  adds only the minutes left to each push's result (`report_progress`).
+  Under the reserve, it adds a ⏱️ stop notice to the tool's result, once
+  per minute left, and the agent pauses cleanly. It prints nothing without
+  `SDD_SESSION_START`, never fails the tool call, and costs a Python start
+  per tool call. Cloud agent sessions read the hooks file from the default
+  branch only, so a change to it takes effect after it merges.
 - **A clean pause.** When the scope or the budget is used up, the agent
   merges `main`, logs `paused after T0xx: <reason>` in the ledger, keeps
   `awaiting=agent`, pushes, and refreshes the status block, which shows

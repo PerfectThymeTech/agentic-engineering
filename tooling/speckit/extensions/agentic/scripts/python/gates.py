@@ -20,7 +20,7 @@ Usage:
   gates.py check    --feature-dir DIR [--require any|merge]
   gates.py progress --feature-dir DIR [--format text|json]
   gates.py converge-limit --feature-dir DIR
-  gates.py budget   [--feature-dir DIR] [--reserve MIN] [--format text|json]
+  gates.py budget   [--feature-dir DIR] [--reserve MIN] [--format text|json|hook]
 
 ``progress`` counts the tasks in ``tasks.md`` and names this session's scope:
 the open tasks of the ``##`` section (phase) that holds the next open task, at
@@ -29,7 +29,12 @@ cloud agent session on GitHub Actions. ``copilot-setup-steps.yml`` records the
 session start in SDD_SESSION_START (epoch seconds), and Copilot sets the
 session limit in COPILOT_AGENT_TIMEOUT_MIN (default 59). It exits 1 when
 fewer than ``--reserve`` minutes remain. Without SDD_SESSION_START (a local or
-live session), there's no time limit and it exits 0.
+live session), there's no time limit and it exits 0. ``--format hook`` backs
+the agentic extension's ``post_tool_use`` event, so the check runs after every
+tool call without the agent having to remember it: it reads the hook's JSON
+payload on stdin, always exits 0, and prints Copilot hook output
+(``{"additionalContext": ...}``) only when the session is under the reserve
+(once per minute left) or after a push (``report_progress``).
 ``converge-limit`` exits 1 after five nonconverging passes without a new
 human decision, regardless of how many sessions ran those passes.
 """
@@ -43,6 +48,7 @@ import math
 import os
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -374,6 +380,46 @@ def session_budget(environ: dict, now: float, reserve: int = DEFAULT_RESERVE_MIN
     return {"limited": True, "minutes_total": limit, "minutes_left": left, "reserve": reserve, "stop": left < reserve}
 
 
+def hook_message(budget: dict, tool_name: str, last_stop: int | None) -> str:
+    """What the post_tool_use hook adds to a tool's result: under the reserve, the stop notice, once per minute
+    left (``last_stop`` is the minutes left it was last given at); otherwise the minutes left after each push."""
+    if not budget["limited"]:
+        return ""
+    left, total, reserve = budget["minutes_left"], budget["minutes_total"], budget["reserve"]
+    if budget["stop"]:
+        if last_stop == left:
+            return ""
+        return (f"⏱️ Session time budget: {left} of {total} minutes left, under the {reserve}-minute reserve "
+                "(checked automatically after each tool call). Don't start another task, round, or pass. Pause "
+                "cleanly now as the active Spec Kit command describes: commit and push the finished work "
+                "(`report_progress` in a cloud agent session), merge the default branch, log the pause with "
+                "`gates.py log \"paused ...: session time budget\"`, push, refresh the status block with "
+                "`/speckit-agentic-pr`, and end the session with **How to continue**. Outside SDD work, commit and "
+                "push what you have now.")
+    if tool_name == "report_progress":
+        return f"Session time budget: {left} of {total} minutes left (reserve {reserve})."
+    return ""
+
+
+def _hook_state(environ: dict) -> Path | None:
+    """Where the hook remembers the minutes left it last gave the stop notice at, per session."""
+    start = environ.get(SESSION_START_ENV, "")
+    return Path(tempfile.gettempdir()) / f"sdd-budget-{start}" if start.isdigit() else None
+
+
+def _hook_tool_name() -> str:
+    """The tool name from the hook's JSON payload on stdin (Copilot's camelCase or the VS Code form)."""
+    try:
+        if sys.stdin is None or sys.stdin.isatty():
+            return ""
+        payload = json.loads(sys.stdin.read() or "{}")
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    return str(payload.get("toolName") or payload.get("tool_name") or "")
+
+
 def last_history_entry(body: str) -> str:
     entries = HISTORY_ENTRY_RE.findall(body.split("## History", 1)[-1]) if "## History" in body else []
     return entries[-1].strip() if entries else ""
@@ -598,6 +644,22 @@ def cmd_converge_limit(args: argparse.Namespace) -> int:
 
 def cmd_budget(args: argparse.Namespace) -> int:
     budget = session_budget(dict(os.environ), time.time(), args.reserve)
+    if args.format == "hook":
+        # The post_tool_use hook: never fails, prints only what the model should see.
+        state = _hook_state(dict(os.environ))
+        try:
+            last = int(state.read_text(encoding="utf-8")) if state and state.exists() else None
+        except (OSError, ValueError):
+            last = None
+        message = hook_message(budget, _hook_tool_name(), last)
+        if message:
+            if budget["stop"] and state:
+                try:
+                    state.write_text(str(budget["minutes_left"]), encoding="utf-8")
+                except OSError:
+                    pass
+            print(json.dumps({"additionalContext": message}))
+        return 0
     if args.format == "json":
         print(json.dumps(budget))
     elif not budget["limited"]:
@@ -660,7 +722,7 @@ def main(argv: list[str] | None = None) -> int:
     # Accepted so every subcommand takes the same arguments; the budget doesn't depend on the feature.
     budget.add_argument("--feature-dir")
     budget.add_argument("--reserve", type=int, default=DEFAULT_RESERVE_MINUTES)
-    budget.add_argument("--format", choices=["text", "json"], default="text")
+    budget.add_argument("--format", choices=["text", "json", "hook"], default="text")
     budget.set_defaults(func=cmd_budget)
 
     args = parser.parse_args(argv)

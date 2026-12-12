@@ -177,9 +177,11 @@ pipeline.
   it exits non-zero, pause cleanly: merge the default branch,
   `gates.py log --feature-dir <dir> "paused after <step>: session time budget"`,
   push, refresh the status block, and end with **How to continue**
-  (`@copilot continue`). One implement session takes at most one `tasks.md`
-  phase, and at most 10 of its tasks (`gates.py progress` names them); then
-  pause the same way.
+  (`@copilot continue`). A hook also checks the budget after every tool
+  call and adds a ⏱️ stop notice to the tool's result under the reserve:
+  pause the same way as soon as you see it. One implement session takes at
+  most one `tasks.md` phase, and at most 10 of its tasks (`gates.py progress`
+  names them); then pause the same way.
 - Keep the branch mergeable. When you resume a branch, and before you end a
   session that pushed, merge the default branch: `git fetch origin main` and
   `git merge --no-edit origin/main`. A cloud agent's clone is shallow, so

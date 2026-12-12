@@ -25,6 +25,17 @@ and how to upgrade a repository created from the template.
   (`tooling/tests/test_agent_rules.py`): the markers, thin profiles, the key
   rules in the section, and no second copy in another profile or
   instructions file or elsewhere in `copilot-instructions.md`.
+- The session time budget no longer depends on the agent remembering to run
+  `gates.py budget`: a first session on throwaway #128 skipped it before its
+  clarify round. The `agentic` extension (1.4.0) declares a `post_tool_use`
+  runtime event, which *Spec Kit sync* writes into
+  `.github/hooks/speckit.json` as a Copilot `postToolUse` hook. After every
+  tool call it runs `gates.py budget --format hook` (the new
+  `speckit.agentic.budget` command): under the 12-minute reserve it adds a
+  stop notice to the tool's result, once per minute left, and after each
+  push it adds the minutes left. It prints nothing without
+  `SDD_SESSION_START` and never fails a tool call. The explicit checks in the
+  loops stay.
 - The rule to merge the default branch now handles the cloud agent's
   shallow clone (depth 2), where `git merge origin/main` failed with
   "refusing to merge unrelated histories": unshallow first, and never merge
