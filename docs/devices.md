@@ -68,8 +68,10 @@ request, and you answer with a comment whenever it suits you.
 4. For an escalated review thread, reply in that thread instead, from the
    **Files changed** tab or the conversation: `triage: apply`,
    `triage: reject <reason>`, or `triage: <instructions>`, or ask
-   `triage: explain <question>` first. Review triage carries out your reply
-   and resolves the thread ([answer formats](process.md#automated-review-triage)).
+   `triage: explain <question>` first. Review triage carries out a decision
+   and resolves the thread. An explanation leaves it open with
+   `sdd:needs-input`; reply with a decision afterward
+   ([answer formats](process.md#automated-review-triage)).
 
 ### Answer clarify questions live from your phone
 
