@@ -1,0 +1,175 @@
+"""Golden projects (design §26.1): the seeded states and the evaluation of a cycle run."""
+
+from __future__ import annotations
+
+import importlib.util
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+import golden
+from support import forward, wb
+
+spec = importlib.util.spec_from_file_location("run_golden", golden.TESTS / "run-golden.py")
+run_golden = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(run_golden)
+
+CONTEXT_DIAGRAM = """%% DIA-001 · cycle C001 · System context – Contoso Servicing Assistant (provisional)
+%% component map: agent = COMP-001 · sys = COMP-002 · portal = COMP-003 · crm = COMP-004
+flowchart TB
+    agent["Servicing agent<br/>[Person]"]:::confirmed
+    sys["Servicing assistant<br/>[Software system – in scope]"]:::assumed
+    portal["Banking portal ?<br/>[External system] Q-002"]:::unresolved
+    crm["CRM ?<br/>[External system] Q-002"]:::unresolved
+    agent -- "Asks for help with a case<br/>(channel ? Q-001)" --> sys
+    sys -. "? Q-002" .-> portal
+    sys -. "? Q-002" .-> crm
+    subgraph Legend
+        lg1["Confirmed"]:::confirmed
+        lg2["Proposed"]:::proposed
+        lg3["Assumed"]:::assumed
+        lg4["Unresolved ?"]:::unresolved
+        lg5["External"]:::external
+    end
+    classDef confirmed fill:#DDEBF7,stroke:#1F4E78,stroke-width:2px
+    classDef proposed fill:#E2F0D9,stroke:#548235,stroke-width:2px
+    classDef assumed fill:#FFF2CC,stroke:#BF9000,stroke-dasharray: 6 3
+    classDef unresolved fill:#FCE4D6,stroke:#C00000,stroke-dasharray: 2 2
+    classDef external fill:#EDEDED,stroke:#7F7F7F
+"""
+
+FIRST_CALL_AGENDA = """# Agenda – Working session 1 – 2026-12-15
+
+| # | Item | Owner | Minutes | Decision needed | Refs |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Goals and success criteria | Elena Ruiz | 10 | no | Q-001 |
+| 2 | Users, channels, scope boundaries | Tom Becker | 10 | no | Q-002 |
+| 3 | Systems and data involved | Tom Becker | 15 | no | Q-003 |
+| 4 | Constraints: security, compliance, platform, timeline | Elena Ruiz | 10 | no | – |
+| 5 | Decision makers and next steps | Elena Ruiz | 5 | no | ACT-001 |
+"""
+
+
+class SeededStates(unittest.TestCase):
+    def test_each_seeded_project_validates_lints_and_matches_before_cycle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in golden.NAMES:
+                with self.subTest(golden=name):
+                    root = golden.build(name, Path(tmp))
+                    project = wb.Project(root)
+                    self.assertTrue(wb.validate_tree(project)["ok"], wb.validate_tree(project)["problems"])
+                    self.assertTrue(wb.lint_tree(project)["ok"], wb.lint_tree(project)["problems"])
+                    result = run_golden.expect(name, root)
+                    self.assertTrue(result["ok"], result["mismatches"])
+
+    def test_onboarded_stage_is_a_fresh_project_in_discovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in golden.NAMES:
+                with self.subTest(golden=name):
+                    project = wb.Project(golden.build(name, Path(tmp), "onboarded"))
+                    self.assertEqual(project.items("EVD"), [])
+                    self.assertTrue(all(s["status"] == "proposed" for s in project.items("SRC")))
+                    self.assertEqual(wb.select_mode(project)["mode"], "discovery")
+                    self.assertNotEqual(project.require_manifest()["state"]["readiness"], "not-ready")
+
+    def test_every_golden_project_has_inputs_readme_and_both_stages(self):
+        for name in golden.NAMES:
+            folder = golden.golden_dir(name)
+            with self.subTest(golden=name):
+                self.assertTrue((folder / "README.md").exists())
+                seed, expected = golden.read(name, "seed.json"), golden.read(name, "expected.json")
+                self.assertEqual(set(seed["stages"]), {"onboarded", "seeded"})
+                self.assertTrue(expected["afterCycle"])
+                for source in seed["stages"]["onboarded"]["items"]["SRC"]:
+                    location = source["location"]
+                    self.assertTrue((folder / location).exists() or name == "review-regression", location)
+
+
+class SimulatedSparseRun(unittest.TestCase):
+    """A scripted stand-in for a real first-call cycle, to prove the evaluator: what the
+    skills would write, applied through the helper, then evaluated against afterCycle."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.record = wb.Project(golden.build("sparse-first-call", self.tmp, "onboarded"))
+        self.work = wb.Project(self.tmp / "work")
+        wb.start_cycle(self.record, self.work, "Marvin Buss", "first call", False, False, False)
+        self.work = wb.Project(self.work.root)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def run_cycle(self) -> None:
+        work = self.work
+        for source in work.items("SRC"):
+            source.update(status="included", includedBy={"by": "Marvin Buss", "at": "2026-12-11T09:00:00Z"})
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
+        wb.record_approval(work, "CP1", "Marvin Buss", "include all proposed", ["SRC-001", "SRC-002"])
+        seeded = golden.read("sparse-first-call", "seed.json")["stages"]["seeded"]["items"]["EVD"]
+        for item in seeded:
+            wb.add_item_with_rules(work, "EVD", item)
+        roles = ["Business owner", "Product owner", "Integration owner", "Data protection officer", "Product owner"]
+        topics = ["TOP-business", "TOP-users", "TOP-integration", "TOP-data", "TOP-ai"]
+        ids = []
+        for topic, role in zip(topics, roles):
+            qid = wb.add_item_with_rules(work, "Q", {
+                "topic": topic, "depthLevel": "L0", "title": f"Does {topic} apply?", "whyItMatters": "Scope.",
+                "forward": forward("Yes, fully", "Partly", "No"),
+                "verifyWith": {"stakeholderRole": role, "targetMeeting": "2026-12-15"}})["id"]
+            ids.append(qid)
+        work = wb.Project(work.root)
+        for qid in ids:
+            work.item(qid).update(status="asked", askedInCycle="C001")
+        work.save_register(wb.PREFIX_REGISTER["Q"])
+        wb.apply_answer(work, ids[0], 2, None, "Elena Ruiz")
+        wb.apply_answer(wb.Project(work.root), ids[1], None, None, "Elena Ruiz")
+        wb.apply_answer(wb.Project(work.root), ids[2], 5, None, "Elena Ruiz")
+        wb.apply_answer(wb.Project(work.root), ids[2], 1, None, "Elena Ruiz")
+        wb.apply_answer(wb.Project(work.root), ids[3], 6, "Customer data, no payments", "Elena Ruiz", "direct")
+        wb.apply_answer(wb.Project(work.root), ids[4], 1, None, "Elena Ruiz")
+        work = wb.Project(work.root)
+        for cid, name, kind, status in (("COMP-001", "Servicing agent", "person", "confirmed"),
+                                        ("COMP-002", "Servicing assistant", "software-system", "assumed"),
+                                        ("COMP-003", "Banking portal", "external-system", "unresolved"),
+                                        ("COMP-004", "CRM", "external-system", "unresolved")):
+            wb._add_item(work, "COMP", {"id": cid, "name": name, "kind": kind, "status": status})
+        wb.write_text(work.path("04-Diagrams/src/DIA-001-c4-context.mmd"), CONTEXT_DIAGRAM)
+        wb.add_item_with_rules(work, "DIA", {
+            "id": "DIA-001", "type": "c4-context", "title": "System context (provisional)",
+            "source": "04-Diagrams/src/DIA-001-c4-context.mmd", "rendered": [], "renderStatus": "source-only",
+            "cycle": "C001", "provisional": True, "iconPackageVersion": None,
+            "elements": [{"componentId": c, "status": s} for c, s in (("COMP-001", "confirmed"), ("COMP-002", "assumed"),
+                                                                      ("COMP-003", "unresolved"),
+                                                                      ("COMP-004", "unresolved"))]})
+        pack = work.path("09-Meeting-Packs/2026-12-15-working-session-1")
+        wb.write_text(pack / "agenda.md", FIRST_CALL_AGENDA)
+        wb.write_text(pack / "question-sheet.md", "# Question sheet\n\n" + "".join(f"- {q}\n" for q in ids))
+        wb.write_text(pack / "slide-outline.md", "# Slide outline\n\n1. Objective of this session\n")
+        wb.render_all(work)
+        wb.commit_cycle(self.record, wb.Project(work.root), "Marvin Buss")
+
+    def test_a_good_first_call_run_passes_every_after_cycle_check(self):
+        self.run_cycle()
+        result = golden.evaluate("sparse-first-call", self.record.root)
+        failed = [r for r in result["results"] if not r["ok"]]
+        self.assertEqual(failed, [])
+
+    def test_the_evaluator_catches_a_run_that_designs_too_early(self):
+        self.run_cycle()
+        record = wb.Project(self.record.root)
+        deep = wb.add_item_with_rules(record, "Q", {"topic": "TOP-reliability", "depthLevel": "L3",
+                                                    "title": "Active-active?", "whyItMatters": "x",
+                                                    "forward": forward("A", "B", "C")})["id"]
+        record.item(deep)["askedInCycle"] = "C001"
+        record.save_register(wb.PREFIX_REGISTER["Q"])
+        wb.add_item_with_rules(record, "ADR", {"title": "Use Teams", "file": "05-Decisions/ADR-001-use-teams.md"})
+        result = golden.evaluate("sparse-first-call", record.root)
+        failed = {r["check"] for r in result["results"] if not r["ok"]}
+        self.assertTrue({"max-question-depth", "max-adrs"} <= failed, failed)
+        self.assertFalse(result["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

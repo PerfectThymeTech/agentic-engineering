@@ -147,9 +147,6 @@ REGISTERS: dict[str, dict[str, tuple[str, str | None]]] = {
 PREFIX_REGISTER = {prefix: path for path, prefixes in REGISTERS.items() for prefix in prefixes if prefix != "*"}
 NUMBERED_PREFIXES = ("SRC", "EVD", "CFL", "DRV", "QAS", "Q", "ASM", "RSK", "ACT", "DP", "OPT", "ADR",
                      "DIA", "COMP", "FLW", "SPK", "F", "DEM")
-ID_TOKEN_RE = re.compile(
-    r"(?<![A-Za-z0-9])(?:(SRC|EVD|CFL|DRV|QAS|ASM|RSK|ACT|DP|OPT|ADR|DIA|COMP|FLW|SPK|DEM|Q|F)-(\d{3,})"
-    r"|(TOP-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)|C(\d{3,}))(?![0-9])")
 FULL_ID_RE = re.compile(
     r"^(?:(?:SRC|EVD|CFL|DRV|QAS|Q|ASM|RSK|ACT|DP|OPT|ADR|DIA|COMP|FLW|SPK|F|DEM)-\d{3,}"
     r"|TOP-[a-z][a-z0-9-]*|C\d{3,})$")
@@ -1167,8 +1164,10 @@ def _user_source(project: Project, by: str, cycle: str) -> str:
 # ---------------------------------------------------------------------------
 
 def next_id(project: Project, prefix: str) -> str:
-    """The next free ID. IDs are never reused: the scan covers every register,
-    every file name, and every ID mentioned in a JSON or Markdown file."""
+    """The next free ID. IDs are never reused: registers never delete items, and
+    file and folder names (ADR-005-x.md, SPK-002-x/) count too. IDs merely
+    mentioned in text don't reserve anything, so a skill can write a file that
+    names its new ID before it registers the item."""
     if prefix == "C":
         numbers = [cycle_number(c) for c in project.cycle_dirs()]
         numbers += [cycle_number(i.get("id")) for i in project.items("C")]
@@ -1182,13 +1181,9 @@ def next_id(project: Project, prefix: str) -> str:
                 highest = max(highest, id_number(item["id"]))
     if project.root.is_dir():
         for path in project.root.rglob("*"):
-            names = [path.name]
-            if path.is_file() and path.suffix in (".json", ".md") and path.stat().st_size < 2_000_000:
-                names.append(path.read_text(encoding="utf-8", errors="ignore"))
-            for text in names:
-                for match in ID_TOKEN_RE.finditer(text):
-                    if match.group(1) == prefix:
-                        highest = max(highest, int(match.group(2)))
+            match = re.match(rf"^{prefix}-(\d{{3,}})(?![0-9])", path.name)
+            if match:
+                highest = max(highest, int(match.group(1)))
     return f"{prefix}-{highest + 1:03d}"
 
 

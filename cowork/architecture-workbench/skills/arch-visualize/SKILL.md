@@ -104,7 +104,8 @@ The pipeline of §15.6:
 5. **Narrate.** For each diagram, 5–10 lines of narrative plus the numbered
    flow description, in `diagrams.json` `narrative` and in the brief.
 6. **Register.** Add or update the diagram in `diagrams.json`
-   (`add --prefix DIA` for a new one; edit the item for an update): `type`,
+   (`add --prefix DIA` for a new one, **with the `id` you used in step 2**:
+   the source file's name already reserves it; edit the item for an update): `type`,
    `title`, `source`, `rendered`, `renderStatus`, `cycle`, `provisional`,
    `iconPackageVersion` (the manifest's value or `null`), `elements`
    (componentId and status), `flows`, `adrs`, `qas`, `narrative`.

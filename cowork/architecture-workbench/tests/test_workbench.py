@@ -124,10 +124,12 @@ class Onboarding(unittest.TestCase):
 
 
 class IdsAndRegisters(ProjectCase):
-    def test_next_id_never_reuses_an_id_mentioned_anywhere(self):
+    def test_next_id_never_reuses_an_id_and_allows_forward_references(self):
         self.assertEqual(wb.next_id(self.project, "Q"), "Q-001")
         wb.write_text(self.project.path("09-Meeting-Packs/2026-12-15-x/agenda.md"), "Discuss Q-007.\n")
-        self.assertEqual(wb.next_id(self.reload(), "Q"), "Q-008")
+        self.assertEqual(wb.next_id(self.reload(), "Q"), "Q-001", "a mention doesn't reserve an ID")
+        wb.write_text(self.project.path("05-Decisions/ADR-004-hosting.md"), "# ADR-004\n")
+        self.assertEqual(wb.next_id(self.reload(), "ADR"), "ADR-005", "file names do")
         self.assertEqual(wb.next_id(self.project, "EVD"), "EVD-005")
         self.assertEqual(wb.next_id(self.project, "C"), "C001")
 
