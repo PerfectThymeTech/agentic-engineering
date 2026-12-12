@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,15 +34,24 @@ import golden  # noqa: E402
 
 
 def expect(name: str, root: Path) -> dict:
+    """Compare workbench.py's view of a prepared tree with beforeCycle. The review
+    outcome is computed on a temporary copy after recording the deterministic checks,
+    as if arch-review ran; the tree itself isn't changed."""
     wb = golden.wb
     expected = golden.read(name, "expected.json")["beforeCycle"]
     project = wb.Project(root)
     mode = wb.select_mode(project)
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "Architecture"
+        shutil.copytree(root, copy)
+        reviewed = wb.Project(copy)
+        wb.record_checks(reviewed, wb.deterministic_checks(reviewed))
+        outcome = wb.review_outcome(reviewed)["outcome"]
     actual = {
         "mode": mode["mode"], "rule": mode.get("rule"), "sparse": mode.get("sparse"),
         "maturity": wb.compute_maturity(project)["maturity"],
         "readiness": project.require_manifest()["state"]["readiness"],
-        "reviewOutcome": wb.review_outcome(project)["outcome"],
+        "reviewOutcome": outcome,
         "allowedDepth": {t: wb.level_str(a) if (a := wb.allowed_level(project, t, bool(mode.get("sparse"))))
                          is not None else "closed" for t in expected.get("allowedDepth", {})},
         "findings": sorted([{"check": f["checkId"], "type": f["type"], "route": f["suggestedRoute"]}

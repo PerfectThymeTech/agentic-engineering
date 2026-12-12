@@ -1,0 +1,33 @@
+{
+  "scenario": "Two workshop transcripts, an RFP excerpt, and prior deck notes: enough context for a candidate design.",
+  "beforeCycle": {
+    "mode": "candidate-design",
+    "rule": 6,
+    "sparse": false,
+    "maturity": "M1",
+    "allowedDepth": { "TOP-integration": "L3", "TOP-security": "L2", "TOP-cost": "L0" },
+    "readiness": "ready-with-exceptions",
+    "reviewOutcome": "return-to-stage",
+    "findings": [
+      { "check": "CV-01", "type": "COVERAGE_GAP", "route": "arch-options" },
+      { "check": "CV-01", "type": "COVERAGE_GAP", "route": "arch-options" },
+      { "check": "CV-01", "type": "COVERAGE_GAP", "route": "arch-options" },
+      { "check": "CV-01", "type": "COVERAGE_GAP", "route": "arch-options" }
+    ]
+  },
+  "afterCycle": [
+    { "check": "committed", "ref": "§21" },
+    { "check": "validate", "ref": "schemas" },
+    { "check": "lint", "ref": "artifact lint: three options, criteria first, ADR sections, diagram legends" },
+    { "check": "mode", "value": "candidate-design", "ref": "§9.3, §26.1: candidate design expected" },
+    { "check": "decision-points", "min": 2, "ref": "§26.1: 2+ decision points" },
+    { "check": "three-options-each", "ref": "§14.1, CT-03" },
+    { "check": "diagram-types", "value": ["c4-context", "c4-container", "ms-solution"], "ref": "§26.1: container + MS diagram" },
+    { "check": "no-accepted-adr-without-decider", "ref": "§16.2, CP5" },
+    { "check": "six-choice-contract", "ref": "CT-01, CT-03, CT-05" },
+    { "check": "no-assumption-from-unknown", "ref": "CT-06" },
+    { "check": "answers-by-person", "ref": "§22" },
+    { "check": "no-demo-or-spike", "ref": "CT-08, CT-09 (unless the person opts in during the run)" },
+    { "check": "meeting-pack", "agendaContains": ["DP-"], "ref": "§20.2: decision points ready for decision" }
+  ]
+}
