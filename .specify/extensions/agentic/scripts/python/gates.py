@@ -34,7 +34,7 @@ the agentic extension's ``post_tool_use`` event, so the check runs after every
 tool call without the agent having to remember it: it reads the hook's JSON
 payload on stdin, always exits 0, and prints Copilot hook output
 (``{"additionalContext": ...}``) only when the session is under the reserve
-(once per minute left) or after a push (``report_progress``).
+(once per agent per minute left) or after a push (``report_progress``).
 ``converge-limit`` exits 1 after five nonconverging passes without a new
 human decision, regardless of how many sessions ran those passes.
 """
@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import hashlib
 import json
 import math
 import os
@@ -401,23 +402,28 @@ def hook_message(budget: dict, tool_name: str, last_stop: int | None) -> str:
     return ""
 
 
-def _hook_state(environ: dict) -> Path | None:
-    """Where the hook remembers the minutes left it last gave the stop notice at, per session."""
+def _hook_state(environ: dict, agent_id: str) -> Path | None:
+    """Per-session stop notice state, with separate files for identified agents."""
     start = environ.get(SESSION_START_ENV, "")
-    return Path(tempfile.gettempdir()) / f"sdd-budget-{start}" if start.isdigit() else None
+    if not start.isdigit():
+        return None
+    # Use a fixed-length filename suffix even for IDs containing path separators.
+    suffix = ""
+    if agent_id:
+        digest = hashlib.sha256(agent_id.encode("utf-8", errors="surrogatepass")).hexdigest()
+        suffix = f"-agent-{digest}"
+    return Path(tempfile.gettempdir()) / f"sdd-budget-{start}{suffix}"
 
 
-def _hook_tool_name() -> str:
-    """The tool name from the hook's JSON payload on stdin (Copilot's camelCase or the VS Code form)."""
+def _hook_payload() -> dict:
+    """Read the hook payload on stdin; missing or invalid input supplies no metadata."""
     try:
         if sys.stdin is None or sys.stdin.isatty():
-            return ""
+            return {}
         payload = json.loads(sys.stdin.read() or "{}")
     except (OSError, ValueError):
-        return ""
-    if not isinstance(payload, dict):
-        return ""
-    return str(payload.get("toolName") or payload.get("tool_name") or "")
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 def last_history_entry(body: str) -> str:
@@ -643,15 +649,21 @@ def cmd_converge_limit(args: argparse.Namespace) -> int:
 
 
 def cmd_budget(args: argparse.Namespace) -> int:
-    budget = session_budget(dict(os.environ), time.time(), args.reserve)
+    environ = {key: os.environ.get(key, "") for key in (SESSION_START_ENV, SESSION_LIMIT_ENV)}
+    budget = session_budget(environ, time.time(), args.reserve)
     if args.format == "hook":
         # The post_tool_use hook: never fails, prints only what the model should see.
-        state = _hook_state(dict(os.environ))
+        if not budget["limited"]:
+            return 0
+        payload = _hook_payload()
+        tool_name = payload.get("toolName") or payload.get("tool_name")
+        agent_id = payload.get("agentId") or payload.get("agent_id")
+        state = _hook_state(environ, agent_id if isinstance(agent_id, str) else "")
         try:
             last = int(state.read_text(encoding="utf-8")) if state and state.exists() else None
         except (OSError, ValueError):
             last = None
-        message = hook_message(budget, _hook_tool_name(), last)
+        message = hook_message(budget, tool_name if isinstance(tool_name, str) else "", last)
         if message:
             if budget["stop"] and state:
                 try:
