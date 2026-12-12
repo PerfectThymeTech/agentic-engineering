@@ -93,11 +93,33 @@ def skill_folders() -> list[Path]:
     return sorted(p for p in SKILLS_DIR.iterdir() if p.is_dir() and (p / "SKILL.md").exists())
 
 
+def yaml_problems(text: str) -> list[str]:
+    """Front matter lines a strict YAML parser rejects or misreads. Copilot CLI and
+    VS Code parse the front matter as YAML; a plain scalar can't contain ': ' or
+    ' #', or start with an indicator character, without quotes."""
+    match = FRONT_RE.match(text)
+    if not match:
+        return ["no YAML front matter"]
+    problems = []
+    for number, line in enumerate(match.group(1).splitlines(), start=2):
+        item = re.match(r"^(\s*)([A-Za-z_-]+):(\s+)(.*)$", line)
+        if not item or not item.group(4):
+            continue
+        value = item.group(4)
+        if value[0] in "\"'":
+            continue
+        if ": " in value or value.endswith(":") or " #" in value or value[0] in "[]{}&*!|>%@`,?-":
+            problems.append(f"front matter line {number}: quote the value of `{item.group(2)}` "
+                            "(it contains ': ', ' #', or starts with a YAML indicator)")
+    return problems
+
+
 def check_skill(folder: Path, bundled: int = 2) -> list[str]:
     """Problems that would stop the skill from loading in Cowork, Copilot CLI, or VS Code."""
     problems = []
     skill_md = folder / "SKILL.md"
     text = skill_md.read_text(encoding="utf-8")
+    problems += yaml_problems(text)
     meta = front_matter(text)
     name = meta.get("name", "")
     if not (1 <= len(name) <= 64 and NAME_RE.match(name)):

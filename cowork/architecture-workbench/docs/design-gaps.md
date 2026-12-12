@@ -46,6 +46,7 @@ v2.1 of the design.
 | 30 | §7 with A6 | The Workspace is the "live working surface", but Cowork reading or pinning a Workspace isn't documented, and Cowork Projects are private | `START-HERE.md` is always sufficient; a Workspace or Project is optional |
 | 31 | §0.2 A8 | The design assumes the skills can run scripts; Cowork's script runtime isn't documented | Every skill names its manual fallback; `workbench.py` checks run later on the synced library |
 | 32 | §5 | The design's repository has a `LICENSE`; this folder lives in a repository that already has one | No separate license file |
+| 33 | §13.6, §8.5 | Variant questions for process checkpoints (source inclusion at CP1, finding disposition at CP6) must still carry a `topic` and `depthLevel`, and an unknown answer puts them in the customer-facing verification backlog | They borrow the closest topic at L0 (seen in the Copilot CLI smoke test: CP1 filed under `TOP-business`); a `process` topic or a separate checkpoint register would be cleaner |
 
 ## Platform facts the design should absorb
 

@@ -345,6 +345,13 @@ class NewJoinerAndCoworkOnly(ProjectCase):
                 "Open Copilot Chat and pin the result there.\n", encoding="utf-8")
             self.assertTrue(any("CT-14" in p for p in packager.check_skill(skill)))
 
+    def test_front_matter_that_strict_yaml_rejects_is_caught(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        bad = "---\nname: arch-x\ndescription: Draws diagrams with a legend: C4 views.\n---\n"
+        self.assertTrue(packager.yaml_problems(bad))
+        good = '---\nname: arch-x\ndescription: "Draws diagrams with a legend: C4 views."\n---\n'
+        self.assertEqual(packager.yaml_problems(good), [])
+
 
 if __name__ == "__main__":
     unittest.main()

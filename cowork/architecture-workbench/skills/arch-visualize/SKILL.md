@@ -1,6 +1,6 @@
 ---
 name: arch-visualize
-description: Produces and maintains the architecture diagrams of a project as text sources (Mermaid and draw.io) with a mandatory status legend: C4 system context and container views, the Microsoft solution view, key sequence flows, and the security and data-flow view. Invoked by arch-orchestrator when the design changed, after ADRs are accepted, and for the reviewer routes DIAGRAM_NARRATIVE_MISMATCH, DIAGRAM_ADR_MISMATCH, COVERAGE_GAP, and UNNECESSARY_COMPONENT. Every diagram carries its ID, cycle, legend, and a status per element; sparse context gets only a provisional context diagram.
+description: Produces and maintains the architecture diagrams of a project as text sources (Mermaid and draw.io) with a mandatory status legend, covering the C4 system context and container views, the Microsoft solution view, key sequence flows, and the security and data-flow view. Invoked by arch-orchestrator when the design changed, after ADRs are accepted, and for the reviewer routes DIAGRAM_NARRATIVE_MISMATCH, DIAGRAM_ADR_MISMATCH, COVERAGE_GAP, and UNNECESSARY_COMPONENT. Every diagram carries its ID, cycle, legend, and a status per element; sparse context gets only a provisional context diagram.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing and rendering. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
