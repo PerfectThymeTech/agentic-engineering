@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import tempfile
@@ -80,9 +81,8 @@ class Onboarding(unittest.TestCase):
     def test_init_refuses_to_overwrite(self):
         self.init()
         with patch("sys.stderr"):
-            code, _ = self.init() if False else (wb.main(["init", "--root", str(self.tmp / "p" / "Architecture"),
-                                                         "--name", "x", "--customer", "c", "--initiative", "i",
-                                                         "--classification", "c", "--primary-owner", "m"]), None)
+            code = wb.main(["init", "--root", str(self.tmp / "p" / "Architecture"), "--name", "x", "--customer", "c",
+                            "--initiative", "i", "--classification", "c", "--primary-owner", "m"])
         self.assertEqual(code, wb.EXIT_FAIL)
 
     def test_personal_onedrive_is_never_the_record(self):
@@ -350,7 +350,9 @@ class ReviewLoop(ProjectCase):
         self.assertEqual(sorted(plan["carriedForward"]), ["F-001", "F-002", "F-003"])
         with self.assertRaises(wb.WorkbenchError):
             wb.write_review(wb.Project(work.root), "delta", None, "1.0.0")
-        self.assertEqual(wb.review_outcome(wb.Project(work.root), 3)["outcome"], "ready-for-customer-validation")
+        # At the limit, open majors no longer route back; this M3 project proceeds with them as conditions.
+        self.assertEqual(wb.review_outcome(wb.Project(work.root), 3)["outcome"], "ready-to-proceed-with-conditions")
+        self.assertEqual(wb.review_outcome(wb.Project(work.root), 2)["outcome"], "return-to-stage")
 
     def test_dispositions_need_people_owners_and_references(self):
         wb.record_checks(self.project, wb.deterministic_checks(self.project))
@@ -387,9 +389,9 @@ class Tools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout"):
             installer.main(["--target", tmp])
             installed = Path(tmp) / "arch-clarify" / "scripts" / "workbench.py"
-            module = load_tool.__globals__["importlib"].util.spec_from_file_location("installed_wb", installed)
-            copy = load_tool.__globals__["importlib"].util.module_from_spec(module)
-            module.loader.exec_module(copy)
+            spec = importlib.util.spec_from_file_location("installed_wb", installed)
+            copy = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(copy)
             self.assertEqual(len(copy.Schemas().docs), 15)
 
     def test_both_package_layouts_stay_within_cowork_limits(self):
