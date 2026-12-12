@@ -403,9 +403,9 @@ is valid.
 | "no project manifest … run onboarding first" (exit 10) | The record path is wrong, or the project isn't onboarded yet |
 | "… holds the lock" (exit 3) | Another cycle is running. `workbench.py lock status --record <root>`; a lock older than 8 hours can be taken over with `--take-over` after the holder agrees. The holder's working copy can't commit after that |
 | "the record's lock is held by nobody …" (exit 3) at commit | The lock was released or taken over. Resume with `cycle start --resume` to take it again; if the record moved on, discard the working copy and start a new cycle |
-| "isn't empty and isn't a workbench working copy" | Point `--work` at a dedicated folder: never the record, a folder inside or around it, or a folder with other files |
+| "isn't a working copy of this record" | Point `--work` at a dedicated folder. The helper only replaces empty folders and working copies it created for this record (they carry `.workbench-work.json`); never the record, a folder inside or around it, or another project |
 | "cycle C00n … isn't committed" (exit 4) | Resume with `cycle start --resume`, or `cycle discard` (nothing reached the record); a commit that failed before writing leaves the cycle open the same way |
-| "partial commit" (exit 5) | Retry `cycle commit`; the lock stays flagged until it succeeds |
+| "partial commit" (exit 5) | Retry `cycle commit`; the lock stays flagged until it succeeds, and nobody can take it over meanwhile. If the holder can't retry, an owner restores the record's files from SharePoint version history and runs `lock release --force` |
 | `question card` refuses a question | It's deeper than its topic allows (depth gating, CT-07): answer shallower questions first |
 | A demo or spike is refused | Enable it in the manifest's `capabilities` and answer the demo or spike question yourself; the gates explain what's missing |
 | `render-diagrams.sh` exits 3 | No Mermaid or draw.io renderer was found; the sources are still valid |
