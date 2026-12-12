@@ -1,0 +1,24 @@
+---
+description: "Check the session time budget; runs automatically after every tool call (post_tool_use event)"
+scripts:
+  py: scripts/python/gates.py budget --format hook
+---
+
+# Session time budget
+
+This command backs the `post_tool_use` runtime event. After every tool call in
+a Copilot session, Spec Kit runs `gates.py budget --format hook` directly, so
+the time budget is checked without the agent having to remember it.
+
+- Outside a Copilot cloud agent session on GitHub Actions (no
+  `SDD_SESSION_START`), it prints nothing: there's no time limit.
+- While time remains, it prints nothing, except a one-line note with the
+  minutes left after each push (`report_progress`).
+- Under the 12-minute reserve, it adds a stop notice to the tool's result, once
+  per minute left. When you see it, finish the current step, don't start
+  another task, round, or pass, and pause cleanly as the active command
+  describes.
+
+When invoked manually, run
+`python3 .specify/extensions/agentic/scripts/python/gates.py budget` from the
+repository root and relay its output. It exits non-zero under the reserve.
