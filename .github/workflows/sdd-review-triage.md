@@ -305,33 +305,41 @@ post-steps:
       LIMIT = 10
 
       def scan(lines):
-          commands, hosts, block, url_next = set(), set(), False, False
+          """Only the results after a block's last "Approval check" count: the CLI renders them after the
+          command's own text, which could otherwise echo denial-shaped lines."""
+          commands, hosts = set(), set()
+          in_block, results = False, None
+
+          def read_results(rows):
+              url_next = False
+              for line in rows:
+                  if url_next:
+                      url_next = False
+                      if found := HOST.match(line.strip()):
+                          hosts.add(found.group(1).lower())
+                          continue
+                  if found := COMMAND.match(line):
+                      commands.add(found.group(1))
+                  elif found := URL.match(line):
+                      rest = found.group(1).strip()
+                      if not rest:
+                          url_next = True
+                      elif host := HOST.match(rest):
+                          hosts.add(host.group(1).lower())
+
           for line in lines:
               line = line.rstrip("\r\n")
-              if line.startswith(HEADER):
-                  block, url_next = True, False
-                  continue
-              if not line.startswith("  "):
-                  block = url_next = False
-                  continue
-              if not block:
-                  continue
-              if url_next:
-                  url_next = False
-                  found = HOST.match(line.strip())
-                  if found:
-                      hosts.add(found.group(1).lower())
-                  continue
-              if found := COMMAND.match(line):
-                  commands.add(found.group(1))
-              elif found := URL.match(line):
-                  rest = found.group(1).strip()
-                  if rest:
-                      host = HOST.match(rest)
-                      if host:
-                          hosts.add(host.group(1).lower())
-                  else:
-                      url_next = True
+              header = line.startswith(HEADER)
+              if header or not line.startswith("  "):
+                  if results:
+                      read_results(results)
+                  in_block, results = header, None
+              elif in_block and line == "   Approval check":
+                  results = []
+              elif results is not None:
+                  results.append(line)
+          if results:
+              read_results(results)
           return commands, hosts
 
       def denied_calls():

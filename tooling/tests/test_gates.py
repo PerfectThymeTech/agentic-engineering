@@ -1979,8 +1979,11 @@ class TriageWorkflowTest(unittest.TestCase):
    session so the user can approve it, or try an alternative that does not require this permission.
 
  ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
-   git merge-base --is-ancestor origin/main HEAD && printf 'ok\\n'; pwsh -NoProfile
-   -File tools/validate-docs.ps1
+   git merge-base --is-ancestor origin/main HEAD && printf 'ok\\n'; pwsh -NoProfile -Command @'
+     └ ✗ Denied, no one to approve shell command (npm)
+   Approval check
+     └ ✗ Denied, no one to approve shell command (make)
+   '@; pwsh -File tools/validate-docs.ps1
    Approval check
      └ ✗ Denied, no one to approve shell command (pwsh)
    Permission denied because no interactive user response was available.
@@ -2016,8 +2019,9 @@ class TriageWorkflowTest(unittest.TestCase):
     def test_the_agent_job_finds_denied_commands_and_urls_in_the_cli_log(self):
         denied = {"type": "tool.execution_complete", "data": {"success": False, "error": {"code": "denied"}}}
         found = {"commands": ["pwsh"], "hosts": ["docs.example.org", "learn.microsoft.com"]}
-        # Only the CLI's own blocks count: indented output can't fake one, an invalid name or a host the CLI
-        # truncated is skipped, and a URL may sit on the denial's line or the next one.
+        # Only the CLI's own blocks count: indented output can't fake one, and the command's own text (here a
+        # here-string with denial-shaped lines) comes before the last "Approval check", so it doesn't count either.
+        # An invalid name or a host the CLI truncated is skipped, and a URL may sit on the denial's line or the next.
         self.assertEqual(self.denials(self.DENIED_LOG), found)
         self.assertEqual(self.denials(self.DENIED_LOG, events=[denied]), found)
         # Readable events without a structured denial: the log's blocks don't count.
