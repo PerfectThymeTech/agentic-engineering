@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
@@ -151,6 +152,72 @@ class GatesLedgerTest(unittest.TestCase):
     def test_the_setup_steps_record_the_start_the_budget_reads(self):
         setup = (ROOT / ".github/workflows/copilot-setup-steps.yml").read_text(encoding="utf-8")
         self.assertIn(f'echo "{gates.SESSION_START_ENV}=$(date -u +%s)" >> "$GITHUB_ENV"', setup)
+
+    def hook(self, minutes_in, tool="bash", environ=None, stdin=None):
+        """Runs `budget --format hook` as the post_tool_use hook would, `minutes_in` minutes into a session."""
+        environ = {"SDD_SESSION_START": "1000000"} if environ is None else environ
+        payload = json.dumps({"toolName": tool}) if stdin is None else stdin
+        with patch.object(gates.time, "time", return_value=1_000_000 + minutes_in * 60), \
+                patch.dict(os.environ, environ, clear=True), \
+                patch.object(gates.tempfile, "gettempdir", return_value=self.tmp.name), \
+                patch.object(gates.sys, "stdin", StringIO(payload)):
+            code, out = run("budget", "--format", "hook")
+        self.assertEqual(code, 0, "the hook never fails")
+        return json.loads(out)["additionalContext"] if out.strip() else ""
+
+    def test_budget_hook_speaks_only_under_the_reserve_or_after_a_push(self):
+        # No time limit outside a cloud agent session on GitHub Actions: silent, whatever the tool.
+        for environ in ({}, {"SDD_SESSION_START": "yesterday"}):
+            self.assertEqual(self.hook(55, "report_progress", environ), "")
+        # Time remains: silent, except the minutes left after each push.
+        self.assertEqual(self.hook(40, "bash"), "")
+        self.assertEqual(self.hook(40, "report_progress"), "Session time budget: 19 of 59 minutes left (reserve 12).")
+        self.assertEqual(self.hook(40, stdin=json.dumps({"tool_name": "report_progress"})),
+                         "Session time budget: 19 of 59 minutes left (reserve 12).")
+        # Under the reserve: the stop notice after any tool, once per minute left.
+        notice = self.hook(50, "view")
+        self.assertTrue(notice.startswith("⏱️ Session time budget: 9 of 59 minutes left, under the 12-minute reserve"))
+        self.assertIn("Don't start another task, round, or pass. Pause cleanly now", notice)
+        self.assertEqual(self.hook(50, "report_progress"), "", "already said at 9 minutes left")
+        self.assertIn("8 of 59 minutes left", self.hook(51, "bash"))
+        # A missing or broken payload doesn't break the hook.
+        for stdin in ("", "not json", "[1, 2]"):
+            self.assertIn("7 of 59 minutes left", self.hook(52, stdin=stdin))
+            (Path(self.tmp.name) / "sdd-budget-1000000").unlink()
+
+    def test_budget_hook_throttles_each_agent_separately(self):
+        worker = "worker/branch"
+        worker_payload = json.dumps({"toolName": "view", "agentId": worker})
+        root_payload = json.dumps({"toolName": "task"})
+
+        self.assertIn("9 of 59 minutes left", self.hook(50, stdin=worker_payload))
+        self.assertIn("9 of 59 minutes left", self.hook(50, stdin=root_payload))
+        self.assertIn("9 of 59 minutes left", self.hook(50, stdin='{"agentId": "root"}'))
+        self.assertEqual(self.hook(50, stdin=json.dumps({"agent_id": worker})), "")
+        self.assertEqual(self.hook(50, stdin=root_payload), "")
+        self.assertEqual(self.hook(50, stdin='{"agentId": ["invalid"]}'), "")
+        self.assertIn("8 of 59 minutes left", self.hook(51, stdin=worker_payload))
+        self.assertIn("8 of 59 minutes left", self.hook(51, stdin=root_payload))
+
+    def test_the_post_tool_use_event_runs_the_budget_hook_through_the_dispatcher(self):
+        # The agentic extension declares the event; Spec Kit's generated dispatcher (.specify/events.py, which
+        # .github/hooks/speckit.json calls) resolves its command and runs the command's script.
+        manifest = (ROOT / "tooling/speckit/extensions/agentic/extension.yml").read_text(encoding="utf-8")
+        events = manifest.split("\nevents:\n", 1)[1].split("\n\n", 1)[0]
+        command = re.search(r"\n  post_tool_use:\n    command: (\S+)\n    timeout: (\d+)\n", events + "\n")
+        self.assertIsNotNone(command, events)
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp, "project")
+            shutil.copytree(ROOT / "tooling/speckit/extensions/agentic", project / ".specify/extensions/agentic")
+            shutil.copy(ROOT / ".specify/events.py", project / ".specify/events.py")
+            (project / ".specify/init-options.json").write_text('{"script": "sh"}', encoding="utf-8")
+            started = int(time.time()) - 50 * 60
+            env = {key: value for key, value in os.environ.items() if not key.startswith(("SDD_", "COPILOT_"))}
+            env.update(SDD_SESSION_START=str(started), TMPDIR=tmp, TMP=tmp, TEMP=tmp)
+            result = subprocess.run([sys.executable, str(project / ".specify/events.py"), command.group(1),
+                                     "post_tool_use", command.group(2)], input='{"toolName": "bash"}',
+                                    capture_output=True, text=True, encoding="utf-8", env=env, cwd=project, check=True)
+        self.assertIn("under the 12-minute reserve", json.loads(result.stdout)["additionalContext"])
 
     def test_converge_limit_survives_pauses_until_the_human_answers(self):
         feature = ("--feature-dir", str(self.dir))
