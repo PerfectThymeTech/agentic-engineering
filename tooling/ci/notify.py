@@ -62,6 +62,12 @@ Commands:
       label `needs-review`) into the pull request's branch instead of pushing,
       while triage's replies still say `Applied in ...`. Mention the requester
       and the maintainers once per such open review pull request.
+  denied --number N --file PATH
+      After a review triage round: PATH is the agent job's scan of what the
+      Copilot CLI denied because nobody can approve it in an unattended run
+      (`{"commands": [...], "hosts": [...]}`): a shell command outside
+      `tools.bash`, or a URL. Mention the requester and the maintainers with
+      the fix, once per command or host on the pull request.
 
 Maintainers come from the SDD_MAINTAINERS variable (logins separated by
 spaces or commas), or else from the people in .github/CODEOWNERS. Only
@@ -90,7 +96,7 @@ NOTIFIER = "github-actions[bot]"
 NOT_PEOPLE = {"copilot", "copilot-swe-agent", "github-actions", "ghost"}
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 MARKER_RE = re.compile(r"<!-- sdd-notify:(?P<kind>\S+)(?P<attrs>(?: [a-z]+=\S*)*) -->")
-SAFE_VALUE_RE = re.compile(r"[^A-Za-z0-9:._|,=-]")
+SAFE_VALUE_RE = re.compile(r"[^A-Za-z0-9:._|,=+-]")
 CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:)?\s+#(\d+)\b", re.I)
 
 PROCESS = "docs/process.md"
@@ -738,6 +744,79 @@ def cmd_diverted(repo: str, args: argparse.Namespace) -> int:
     return 0
 
 
+TRIAGE_WORKFLOW = ".github/workflows/sdd-review-triage.md"
+TRIAGE_ACCESS_DOC = "docs/setup.md#let-review-triage-run-your-checks-and-read-sources"
+DENIED_COMMAND_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+DENIED_HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+$")
+# Commands to replace rather than allow: web access goes through web-fetch, and the sandbox has no GitHub token.
+FETCH_COMMANDS = {"curl", "wget"}
+NO_TOKEN_COMMANDS = {"gh"}
+
+
+def denied_items(data: dict) -> tuple[list[str], list[str]]:
+    """The valid command names and hosts of a denial scan, in order, at most 10 each."""
+    commands = [c for c in data.get("commands") or [] if isinstance(c, str) and DENIED_COMMAND_RE.match(c)]
+    hosts = [h for h in data.get("hosts") or [] if isinstance(h, str) and DENIED_HOST_RE.match(h)]
+    return list(dict.fromkeys(commands))[:10], list(dict.fromkeys(hosts))[:10]
+
+
+def denied_body(people: list[str], commands: list[str], hosts: list[str], docs: str) -> str:
+    workflow = f"`{TRIAGE_WORKFLOW}`"
+    lines = [f"🔔 {mention_line(people)}: review triage was denied something it tried in this round, because "
+             "nobody can approve a command or URL in an unattended run. It escalates fixes it can't verify, so:"]
+    for name in commands:
+        if name in FETCH_COMMANDS:
+            lines.append(f"- `{name}`: don't allow it; it can also send data. To let triage read web pages, add "
+                         f"their hosts to `network.allowed` and uncomment `web-fetch:` in {workflow}.")
+        elif name in NO_TOKEN_COMMANDS:
+            lines.append(f"- `{name}`: don't allow it. The sandbox has no GitHub token; triage reads GitHub "
+                         "through its own tools.")
+        else:
+            lines.append(f"- `{name}`: if it runs one of your project checks, add `\"{name}:*\"` to `tools.bash` in "
+                         f"{workflow}. The Copilot CLI matches the command name only, so this allows any `{name}` "
+                         "command, no more than `python3:*` already allows in the sandbox. If the check installs "
+                         "packages, also add their ecosystem (for example `node` or `dotnet`) to `network.allowed`.")
+    for host in hosts:
+        lines.append(f"- A URL on `{host}`: if triage should check sources there, add `{host}` to "
+                     f"`network.allowed` and uncomment `web-fetch:` in {workflow} (a GET-only tool). "
+                     "Don't allow `curl` instead.")
+    lines += [f"Then run `gh aw compile` and commit both workflow files ([how]({docs}{TRIAGE_ACCESS_DOC})).", "",
+              *(marker("denied", command=c) for c in commands), *(marker("denied", host=h) for h in hosts)]
+    return "\n".join(lines)
+
+
+def cmd_denied(repo: str, args: argparse.Namespace) -> int:
+    """Name the fix for each command or host review triage was denied, once per pull request."""
+    try:
+        with open(args.file, encoding="utf-8") as f:
+            commands, hosts = denied_items(json.load(f))
+    except (OSError, ValueError, AttributeError) as err:
+        print(f"No readable denial scan ({err}); nothing to report.")
+        return 0
+    if not commands and not hosts:
+        print("Review triage wasn't denied anything.")
+        return 0
+    pr = gh_json(f"repos/{repo}/pulls/{args.number}")
+    if pr.get("state") != "open":
+        print(f"#{args.number} isn't open; nothing to report.")
+        return 0
+    comments = gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100")
+    prior = earlier(comments, "denied", "")
+    commands = [c for c in commands if clean(c) not in {p.get("command") for p in prior}]
+    hosts = [h for h in hosts if clean(h) not in {p.get("host") for p in prior}]
+    if not commands and not hosts:
+        print("Already reported every command and host triage was denied.")
+        return 0
+    who = argparse.Namespace(issue=closing_issue(pr.get("body") or ""), requester=(pr.get("user") or {}).get("login", ""))
+    people = unique_people([requester_of(repo, who), *load_maintainers()])
+    if not people:
+        print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
+        return 0
+    post(repo, args.number, denied_body(people, commands, hosts, docs_base(repo)))
+    print(f"Told {', '.join(people)} that triage was denied " + ", ".join([*commands, *hosts]) + ".")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -771,6 +850,9 @@ def main(argv: list[str] | None = None) -> int:
                       help="whether GH_AW_AGENT_TOKEN is set (false: triage pushed with GITHUB_TOKEN)")
     diverted = sub.add_parser("diverted", help="announce triage fixes that gh-aw diverted to a review pull request")
     diverted.add_argument("--number", required=True)
+    denied = sub.add_parser("denied", help="name the fix for commands and URLs review triage was denied")
+    denied.add_argument("--number", required=True)
+    denied.add_argument("--file", required=True, help="the agent job's denial scan (JSON)")
     stopped = sub.add_parser("continue-stopped", help="say once that automatic continuation stopped")
     stopped.add_argument("--number", required=True)
     stopped.add_argument("--key", required=True, help="identifies this stop, for example cap-1 or stall-<run id>")
@@ -778,7 +860,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     repo = os.environ["GITHUB_REPOSITORY"]
     commands = {"waiting": cmd_waiting, "ready": cmd_ready, "conflict": cmd_conflict, "harness": cmd_harness,
-                "held": cmd_held, "diverted": cmd_diverted, "continue-stopped": cmd_continue_stopped}
+                "held": cmd_held, "diverted": cmd_diverted, "denied": cmd_denied,
+                "continue-stopped": cmd_continue_stopped}
     return commands[args.command](repo, args)
 
 

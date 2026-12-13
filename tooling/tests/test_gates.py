@@ -1780,7 +1780,7 @@ class TriageWorkflowTest(unittest.TestCase):
                     "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [summary] * rounds}}}}}
             return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data), stderr="")
 
-        script = self.block("python3 -I - <<'PY'\n", "\n          PY\n", 10)
+        script = self.block("\n          python3 -I - <<'PY'\n", "\n          PY\n", 10)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp, "threads.json")
             outputs = Path(tmp, "outputs")
@@ -1962,6 +1962,91 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertEqual(self.name_tier([summary], route="Model tier: **strong** (`s`): why.", attempt="2"), [])
         rerun = dict(summary, id=6, body=summary["body"].replace('"run_attempt":"1"', '"run_attempt":"2"'))
         self.assertEqual([p[0] for p in self.name_tier([named, rerun], attempt="2")], ["repos/octo/repo/issues/comments/6"])
+
+    # The Copilot CLI's rendering of denied tool calls in the agent log (agent-stdio.log), as on
+    # PerfectThymeTech/copilot-north-star run 49027438518 (#131).
+    DENIED_LOG = """\
+ / Search "isolat|non-production" in *.md (docs/11-continuous-evalua… 33 lines found
+
+ ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
+   set -o pipefail; curl -q -fsSL --max-time 12
+   'https://learn.microsoft.com/en-us/co
+   grep -Ei 'experiences|inferenc' | head -25
+   Approval check
+     └ ✗ Denied, no one to approve URL
+       (https://learn.microsoft.com/en-us/copil...l
+   Permission denied because no interactive user response was available. Retry in an interactive
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
+   git merge-base --is-ancestor origin/main HEAD && printf 'ok\\n'; pwsh -NoProfile -Command @'
+     └ ✗ Denied, no one to approve shell command (npm)
+   Approval check
+     └ ✗ Denied, no one to approve shell command (make)
+   '@; pwsh -File tools/validate-docs.ps1
+   Approval check
+     └ ✗ Denied, no one to approve shell command (pwsh)
+   Permission denied because no interactive user response was available.
+
+ ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
+   curl -fsSL https://docs.example.org/a
+   Approval check
+     └ ✗ Denied, no one to approve URL (8;id=md-1;https://docs.example.org/a)
+     └ ✗ Denied, no one to approve URL (https://truncated.examp...le.com/x)
+
+ $ python3 -m unittest
+   ✗ Shell  Permission denied because no interactive user response was available.
+   Approval check
+     └ ✗ Denied, no one to approve shell command (evil)
+     └ ✗ Denied, no one to approve shell command (rm -rf /)
+"""
+
+    def denials(self, log, events=None):
+        """Runs the agent job's denial scan (post-steps) on an agent log and optional session events."""
+        script = self.block("\n      python3 -I - <<'PY'\n", "\n      PY\n", 6)
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "agent-stdio.log").write_text(log, encoding="utf-8")
+            if events is not None:
+                Path(tmp, "s1").mkdir()
+                Path(tmp, "s1", "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+            out = Path(tmp, "denials", "denials.json")
+            env = {"AGENT_LOG": str(Path(tmp, "agent-stdio.log")), "SESSION_EVENTS": str(Path(tmp, "*", "events.jsonl")),
+                   "DENIALS_JSON": str(out), "GITHUB_STEP_SUMMARY": str(Path(tmp, "summary"))}
+            with patch.dict(os.environ, env), redirect_stdout(StringIO()):
+                exec(compile(script, "denials", "exec"), {"__name__": "__main__"})
+            return json.loads(out.read_text(encoding="utf-8"))
+
+    def test_the_agent_job_finds_denied_commands_and_urls_in_the_cli_log(self):
+        denied = {"type": "tool.execution_complete", "data": {"success": False, "error": {"code": "denied"}}}
+        found = {"commands": ["pwsh"], "hosts": ["docs.example.org", "learn.microsoft.com"]}
+        # Only the CLI's own blocks count: indented output can't fake one, and the command's own text (here a
+        # here-string with denial-shaped lines) comes before the last "Approval check", so it doesn't count either.
+        # An invalid name or a host the CLI truncated is skipped, and a URL may sit on the denial's line or the next.
+        self.assertEqual(self.denials(self.DENIED_LOG), found)
+        self.assertEqual(self.denials(self.DENIED_LOG, events=[denied]), found)
+        # Readable events without a structured denial: the log's blocks don't count.
+        ran = {"type": "tool.execution_complete", "data": {"success": True}}
+        self.assertEqual(self.denials(self.DENIED_LOG, events=[ran]), {"commands": [], "hosts": []})
+        self.assertEqual(self.denials(" $ git status\n   clean\n"), {"commands": [], "hosts": []})
+
+    def test_the_denied_job_reads_the_scan_only_after_threat_detection(self):
+        frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
+        post = frontmatter.split("\npost-steps:\n", 1)[1].split("\nsafe-outputs:\n", 1)[0]
+        self.assertIn("    id: denials\n    if: always()\n", post)
+        self.assertIn("      name: triage-denials\n", post)
+        jobs = frontmatter.split("\njobs:\n", 1)[1]
+        denied = jobs.split("  denied:\n", 1)[1].split("\n  finish:\n", 1)[0]
+        self.assertIn("    needs: [agent]\n", denied)
+        self.assertIn("    if: always() && needs.agent.result != 'skipped'\n", denied)
+        self.assertIn('run: python3 tooling/ci/notify.py denied --number "${PR}" --file '
+                      '"${RUNNER_TEMP}/triage-denials/denials.json"', denied)
+        # gh-aw adds the detection gate: the scan comes from the agent's log.
+        lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text(encoding="utf-8")
+        job = lock.split("\n  denied:\n", 1)[1].split("\n    runs-on:", 1)[0]
+        self.assertIn("- detection", job)
+        self.assertIn("needs.detection.outputs.detection_success == 'true'", job)
+        # The finish job (status-only, it runs whatever detection found) doesn't read the agent's artifacts.
+        self.assertNotIn("triage-denials", jobs.split("\n  finish:\n", 1)[1])
 
     def test_the_round_runs_on_the_routed_model_and_threat_detection_stays_strong(self):
         frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]

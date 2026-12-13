@@ -8,6 +8,43 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- Review triage tells you what it was denied. Its agent runs unattended, so
+  the Copilot CLI denies every shell command outside `tools.bash`, and every
+  URL. A step in the agent job now scans the log for the CLI's denials, and
+  a new `denied` job (after threat detection) posts one 🔔 that names the fix
+  for each command or host, once per pull request (`notify.py denied`). It
+  points `curl` and `wget` to `web-fetch`, and explains that `gh` has no token
+  in the sandbox. It needs Copilot CLI 1.0.115 or later, which gh-aw v1.4.8
+  pins: 1.0.103 didn't name what it denied.
+
+### Changed
+
+- The agentic workflows are compiled with gh-aw v1.4.8, its current stable
+  release (1.4.4 was a prerelease): Copilot CLI 1.0.115, firewall 0.29.23,
+  MCP gateway 0.5.17. `GH_AW_VERSION` in `ci.yml` now matches the `setup-cli`
+  pin that #110 bumped. None of the breaking changes from 1.4.5 to 1.4.8
+  affect the template's workflows. gh-aw's `conclusion` jobs now queue per
+  workflow (`queue: max`) instead of per pull request.
+
+### Fixed
+
+- Review triage couldn't run an adopter's project checks in another language
+  than Python, so it escalated fixes it could have verified and pushed, and
+  nothing said why (#131). The template allows only `git`, `python3`, and
+  `python` in `tools.bash`. Now:
+  - `sdd-review-triage.md` explains at `bash:` that the CLI matches the
+    command name only (`"pwsh:*"` allows any `pwsh` command, no more than
+    `python3:*` already does), and at `network:` how to allow package
+    registries and external sources, with a commented `web-fetch:` example.
+  - The triager profile runs the commands in the `Project checks` job, never
+    works around a denied command, and uses `web_fetch` rather than `curl`
+    for external sources, treating fetched pages as untrusted.
+  - `docs/setup.md` has a new section, *Let review triage run your checks and
+    read sources*; step 6 of *Use this baseline in a new repository* and the
+    upgrade notes point to it.
+
 ## [1.3.0] - 2026-12-13
 
 ### Added
