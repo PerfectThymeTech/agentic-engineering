@@ -90,6 +90,12 @@ secret, variable, label, or setting. Bring in the changes, then:
   If you added hooks of your own to that file, keep them: Spec Kit replaces
   only its own entries. The preset is unchanged.
 
+- **Setup steps and `.gitignore`.** `copilot-setup-steps.yml` has a new step
+  after the checkout, *Record the session start for hooks*, and `.gitignore`
+  ignores `**/extensions/agentic/.runtime/` (the session start copy and the
+  budget hook's log). If you customized either file, keep both changes, or
+  a push could commit those files.
+
 - **Profiles you customized.** `.github/agents/sdd-developer.agent.md` and
   `idea-assessor.agent.md` now keep only their front matter and a pointer.
   Keep your front matter changes (for example `model:`) there, and move rule

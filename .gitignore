@@ -7,6 +7,9 @@ __pycache__/
 .specify/presets/.cache/
 .specify/workflows/.cache/
 
+# Agentic extension runtime files (session start copy, budget hook log)
+**/extensions/agentic/.runtime/
+
 # Editor and OS files
 .DS_Store
 Thumbs.db

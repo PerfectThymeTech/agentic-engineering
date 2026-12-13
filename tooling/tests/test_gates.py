@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import multiprocessing
 import os
 import re
 import shutil
@@ -53,12 +54,24 @@ def run(*argv):
     return code, out.getvalue()
 
 
+def write_breadcrumbs(runtime_dir, worker, rounds, barrier):
+    with patch.object(gates, "RUNTIME_DIR", runtime_dir):
+        for step in range(rounds):
+            barrier.wait(timeout=15)
+            gates._hook_breadcrumb(1_000_000, f"worker-{worker}-{step}", "none", {}, "none")
+
+
 class GatesLedgerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name) / "specs" / "042-photo-albums"
         self.dir.mkdir(parents=True)
         (self.dir / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        # Keep the budget's session-start copies and hook log out of the checkout and the real temp directory.
+        for patcher in (patch.object(gates, "RUNTIME_DIR", Path(self.tmp.name) / ".runtime"),
+                        patch.object(gates.tempfile, "gettempdir", return_value=self.tmp.name)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         run("init", "--feature-dir", str(self.dir))
 
     def tearDown(self):
@@ -152,6 +165,31 @@ class GatesLedgerTest(unittest.TestCase):
     def test_the_setup_steps_record_the_start_the_budget_reads(self):
         setup = (ROOT / ".github/workflows/copilot-setup-steps.yml").read_text(encoding="utf-8")
         self.assertIn(f'echo "{gates.SESSION_START_ENV}=$(date -u +%s)" >> "$GITHUB_ENV"', setup)
+        # Copies for hooks that don't inherit GITHUB_ENV, where session_start() reads them, never committed.
+        copy = f".specify/extensions/agentic/.runtime/{gates.SESSION_START_FILE}"
+        self.assertIn(f'echo "${gates.SESSION_START_ENV}" | tee {copy} > /tmp/{gates.SESSION_START_TMP_FILE}', setup)
+        for path in (copy, f".specify/extensions/agentic/.runtime/{gates.HOOK_LOG_FILE}",
+                     f"tooling/speckit/extensions/agentic/.runtime/{gates.HOOK_LOG_FILE}"):
+            with self.subTest(path=path):
+                self.assertEqual(subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT).returncode, 0)
+
+    def test_budget_falls_back_to_the_setup_steps_copies_of_the_session_start(self):
+        checkout_copy = gates.RUNTIME_DIR / gates.SESSION_START_FILE
+        tmp_copy = Path(self.tmp.name) / gates.SESSION_START_TMP_FILE
+        self.assertEqual(gates.session_start({}), ("", "none"))
+        tmp_copy.write_text("1000000\n", encoding="utf-8")
+        self.assertEqual(gates.session_start({}), ("1000000", "tmp"))
+        checkout_copy.parent.mkdir(parents=True)
+        checkout_copy.write_text("1000060\n", encoding="utf-8")
+        self.assertEqual(gates.session_start({"SDD_SESSION_START": "yesterday"}), ("1000060", "file"))
+        self.assertEqual(gates.session_start({"SDD_SESSION_START": "1000120"}), ("1000120", "env"))
+        with patch.object(gates.time, "time", return_value=1_000_060 + 50 * 60), patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(run("budget"), (1, "stop: 9 of 59 minutes left, under the 12-minute reserve. Pause cleanly "
+                                                "now: merge the default branch, log the pause, push, and refresh the "
+                                                "status block.\n"))
+        checkout_copy.write_text("soon\n", encoding="utf-8")
+        tmp_copy.unlink()
+        self.assertEqual(gates.session_start({}), ("", "none"))
 
     def hook(self, minutes_in, tool="bash", environ=None, stdin=None):
         """Runs `budget --format hook` as the post_tool_use hook would, `minutes_in` minutes into a session."""
@@ -159,7 +197,6 @@ class GatesLedgerTest(unittest.TestCase):
         payload = json.dumps({"toolName": tool}) if stdin is None else stdin
         with patch.object(gates.time, "time", return_value=1_000_000 + minutes_in * 60), \
                 patch.dict(os.environ, environ, clear=True), \
-                patch.object(gates.tempfile, "gettempdir", return_value=self.tmp.name), \
                 patch.object(gates.sys, "stdin", StringIO(payload)):
             code, out = run("budget", "--format", "hook")
         self.assertEqual(code, 0, "the hook never fails")
@@ -173,6 +210,9 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual(self.hook(40, "bash"), "")
         self.assertEqual(self.hook(40, "report_progress"), "Session time budget: 19 of 59 minutes left (reserve 12).")
         self.assertEqual(self.hook(40, stdin=json.dumps({"tool_name": "report_progress"})),
+                         "Session time budget: 19 of 59 minutes left (reserve 12).")
+        # The cloud agent may namespace the push tool.
+        self.assertEqual(self.hook(40, "engine-tools-report_progress"),
                          "Session time budget: 19 of 59 minutes left (reserve 12).")
         # Under the reserve: the stop notice after any tool, once per minute left.
         notice = self.hook(50, "view")
@@ -199,6 +239,58 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertIn("8 of 59 minutes left", self.hook(51, stdin=worker_payload))
         self.assertIn("8 of 59 minutes left", self.hook(51, stdin=root_payload))
 
+    def test_budget_hook_leaves_one_breadcrumb_per_run_without_payload_content(self):
+        log = gates.RUNTIME_DIR / gates.HOOK_LOG_FILE
+        self.hook(40, stdin=json.dumps({"toolName": "engine-tools-report_progress", "toolArgs": {"body": "SECRET"},
+                                        "toolResult": {"textResultForLlm": "SECRET"}}))
+        self.hook(50, "bash\n2026-12-13T00:00:00Z tool=forged")
+        self.hook(55, "view", environ={})
+        self.hook(56, stdin="not json")
+        cwd = os.getcwd()
+        self.assertEqual([re.sub(r"^\S+Z ", "", line) for line in log.read_text(encoding="utf-8").splitlines()], [
+            f"tool=engine-tools-report_progress cwd={cwd} start=env left=19 said=note",
+            f"tool=bash?2026-12-13T00:00:00Z?tool?forged cwd={cwd} start=env left=9 said=stop",
+            f"tool=view cwd={cwd} start=none left=- said=none",
+            f"tool=- cwd={cwd} start=env left=3 said=stop",
+        ])
+        # Only the last lines are kept.
+        log.write_text("old\n" * gates.HOOK_LOG_MAX_LINES, encoding="utf-8")
+        self.hook(40, "bash")
+        lines = log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual((len(lines), lines[-2]), (gates.HOOK_LOG_MAX_LINES, "old"))
+        self.assertIn("tool=bash", lines[-1])
+
+    def test_concurrent_budget_hooks_keep_every_recent_breadcrumb(self):
+        log = gates.RUNTIME_DIR / gates.HOOK_LOG_FILE
+        log.parent.mkdir()
+        old = [f"old-{index}" for index in range(gates.HOOK_LOG_MAX_LINES)]
+        log.write_text("\n".join(old) + "\n", encoding="utf-8")
+        workers, rounds = 6, 8
+        ctx = multiprocessing.get_context("spawn")
+        barrier = ctx.Barrier(workers)
+        processes = []
+        try:
+            for worker in range(workers):
+                process = ctx.Process(target=write_breadcrumbs, args=(log.parent, worker, rounds, barrier))
+                process.start()
+                processes.append(process)
+            for process in processes:
+                process.join(timeout=60)
+                self.assertEqual(process.exitcode, 0)
+        finally:
+            for process in processes:
+                if process.is_alive():
+                    process.kill()
+                    process.join()
+
+        lines = log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), gates.HOOK_LOG_MAX_LINES)
+        self.assertEqual(lines[:-workers * rounds], old[workers * rounds:])
+        self.assertCountEqual(
+            [re.search(r" tool=(\S+)", line).group(1) for line in lines[-workers * rounds:]],
+            [f"worker-{worker}-{step}" for worker in range(workers) for step in range(rounds)],
+        )
+
     def test_the_post_tool_use_event_runs_the_budget_hook_through_the_dispatcher(self):
         # The agentic extension declares the event; Spec Kit's generated dispatcher (.specify/events.py, which
         # .github/hooks/speckit.json calls) resolves its command and runs the command's script.
@@ -208,16 +300,28 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertIsNotNone(command, events)
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp, "project")
-            shutil.copytree(ROOT / "tooling/speckit/extensions/agentic", project / ".specify/extensions/agentic")
+            shutil.copytree(ROOT / "tooling/speckit/extensions/agentic", project / ".specify/extensions/agentic",
+                            ignore=shutil.ignore_patterns(".runtime"))
             shutil.copy(ROOT / ".specify/events.py", project / ".specify/events.py")
             (project / ".specify/init-options.json").write_text('{"script": "sh"}', encoding="utf-8")
-            started = int(time.time()) - 50 * 60
             env = {key: value for key, value in os.environ.items() if not key.startswith(("SDD_", "COPILOT_"))}
-            env.update(SDD_SESSION_START=str(started), TMPDIR=tmp, TMP=tmp, TEMP=tmp)
-            result = subprocess.run([sys.executable, str(project / ".specify/events.py"), command.group(1),
-                                     "post_tool_use", command.group(2)], input='{"toolName": "bash"}',
-                                    capture_output=True, text=True, encoding="utf-8", env=env, cwd=project, check=True)
-        self.assertIn("under the 12-minute reserve", json.loads(result.stdout)["additionalContext"])
+            env.update(TMPDIR=tmp, TMP=tmp, TEMP=tmp)
+            runtime = project / ".specify/extensions/agentic/.runtime"
+
+            def dispatch(environ):
+                result = subprocess.run([sys.executable, str(project / ".specify/events.py"), command.group(1),
+                                         "post_tool_use", command.group(2)], input='{"toolName": "bash"}',
+                                        capture_output=True, text=True, encoding="utf-8", env=environ, cwd=project,
+                                        check=True)
+                return json.loads(result.stdout)["additionalContext"]
+
+            self.assertIn("under the 12-minute reserve",
+                          dispatch({**env, "SDD_SESSION_START": str(int(time.time()) - 50 * 60)}))
+            # A hook without the GITHUB_ENV variable reads the setup steps' copy in the checkout.
+            (runtime / "session-start").write_text(f"{int(time.time()) - 52 * 60}\n", encoding="utf-8")
+            self.assertIn("under the 12-minute reserve", dispatch(env))
+            breadcrumbs = (runtime / "budget-hook.log").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([re.search(r"start=(\w+)", line).group(1) for line in breadcrumbs], ["env", "file"])
 
     def test_converge_limit_survives_pauses_until_the_human_answers(self):
         feature = ("--feature-dir", str(self.dir))
