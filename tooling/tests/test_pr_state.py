@@ -530,6 +530,21 @@ class DeniedNoticeTest(unittest.TestCase):
         forged = {"user": {"login": "mallory"}, "created_at": "2026-12-13T10:00:00Z", "body": body}
         self.assertEqual(len(self.run_denied(scan, comments=[forged])[0]), 1)
 
+    def test_distinguishes_denied_commands_with_plus_signs_across_rounds(self):
+        posted, _ = self.run_denied({"commands": ["clang"]})
+        prior = [{"user": BOT, "created_at": "2026-12-13T10:00:00Z", "body": posted[0][1]}]
+
+        scan = {"commands": ["clang", "clang++"]}
+        posted, _ = self.run_denied(scan, comments=prior)
+        self.assertEqual(len(posted), 1)
+        body = posted[0][1]
+        self.assertIn('`"clang++:*"`', body)
+        self.assertIn("<!-- sdd-notify:denied command=clang++ -->", body)
+        self.assertNotIn("<!-- sdd-notify:denied command=clang -->", body)
+
+        prior.append({"user": BOT, "created_at": "2026-12-13T11:00:00Z", "body": body})
+        self.assertEqual(self.run_denied(scan, comments=prior)[0], [])
+
     def test_stays_quiet_without_a_valid_denial(self):
         # No scan, an empty one, or only invalid entries (validated again here): no API calls at all.
         for scan in (None, {}, {"commands": [], "hosts": []}, "not an object",
