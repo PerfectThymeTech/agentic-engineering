@@ -27,7 +27,7 @@ the `gh` context or the `owner/repo` argument.
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two. The `sdd-developer` and `idea-assessor` profiles point to their rules in `.github/copilot-instructions.md` ([one source](#one-source-for-the-agents-rules)) | `.github/agents/` |
 | Instructions | `.github/copilot-instructions.md` (with the agents' rules, for every cloud agent session), `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions and records the session start for the [time budget](#session-time-limit-and-budget). With `SDD_AUTO_CONTINUE=on`, paused implementation [continues automatically](#automatic-continuation). Its `timeout-minutes: 59` (the maximum) limits the whole agent session, setup steps included | File |
-| Session context and budget | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start and `speckit.agentic.budget` after every tool call ([time budget](#session-time-limit-and-budget); cloud agent: default branch only) | Spec Kit runtime events |
+| Session context and budget | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start and `speckit.agentic.budget` after every tool call ([time budget](#session-time-limit-and-budget); cloud agent: default branch only, budget hook not yet confirmed there) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Dependency review`, `Project checks` | `.github/workflows/` |
 | Dependency review | The required `Dependency review` job in `ci.yml` runs GitHub's dependency review action on pull requests and fails when they add or update a dependency with a known high or critical vulnerability; the log and job summary name the package and the advisory. On merge-queue commits the job reports success without re-running the review, so the queue doesn't wait for it. It needs the dependency graph, which is on for public repositories. To resolve a finding, update to a fixed version or replace the dependency. If a maintainer confirms an advisory doesn't apply, document the exception by adding its GHSA ID to the action's `allow-ghsas` input; dismissing a pull-request review does not suppress this check | `.github/workflows/ci.yml` |
 | Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`, at least 3 days after a release (`cooldown`). Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments | `.github/dependabot.yml` |
@@ -643,12 +643,15 @@ works in small, pushed steps and stops early:
   Spec Kit recommends bounded runs.
 - **A time budget.** The first setup step writes `SDD_SESSION_START` to
   `GITHUB_ENV`, and Copilot sets the session limit in
-  `COPILOT_AGENT_TIMEOUT_MIN`. `gates.py budget` reports the minutes left and
-  exits non-zero under a 12-minute reserve, enough to merge `main`, run the
-  tests, push, and refresh the status block. The agent checks it before each
-  task and before each clarify, analyze, or converge round. Without
-  `SDD_SESSION_START` (a local or live session) there's no time limit; the
-  phase bound still applies.
+  `COPILOT_AGENT_TIMEOUT_MIN`. After the checkout, a second step copies the
+  start to `.specify/extensions/agentic/.runtime/session-start` (gitignored)
+  and `/tmp/sdd-session-start`, which `gates.py budget` reads when its
+  environment lacks the variable, as a hook's may. `gates.py budget`
+  reports the minutes left and exits non-zero under a 12-minute reserve,
+  enough to merge `main`, run the tests, push, and refresh the status block.
+  The agent checks it before each task and before each clarify, analyze, or
+  converge round. Without a recorded start (a local or live session)
+  there's no time limit; the phase bound still applies.
 - **A check that doesn't depend on the agent.** The model can skip a step:
   on throwaway #128, a first session posted its clarify round without
   running `gates.py budget`. So the `agentic` extension also declares a
@@ -656,18 +659,31 @@ works in small, pushed steps and stops early:
   `.github/hooks/speckit.json` as a Copilot `postToolUse` hook. After every
   tool call, the runtime runs `gates.py budget --format hook`
   (`speckit.agentic.budget`), with no model involved. While time remains, it
-  adds only the minutes left to each push's result (`report_progress`).
-  Under the reserve, it adds a ⏱️ stop notice to the tool's result, once
-  per minute left for each identified agent. Calls without an agent ID use
-  the root throttle. The agent then pauses cleanly. It prints nothing without
-  `SDD_SESSION_START`, never fails the tool call, and costs a Python start
-  per tool call. It runs after tool calls that succeed (`postToolUse`); a
-  failing command still counts as a successful tool call, so only tool-level
-  errors (`postToolUseFailure`) and payloads over Spec Kit's 1 MiB event
-  limit skip it, and the next tool call checks again. The explicit
-  `gates.py budget` steps in the loops stay. Cloud agent sessions read the
-  hooks file from the default branch only, so a change to it takes effect
-  after it merges.
+  adds only the minutes left to each push's result (a tool whose name ends
+  in `report_progress`; the cloud agent may namespace its tools). Under the
+  reserve, it adds a ⏱️ stop notice to the tool's result, once per minute
+  left for each identified agent. Calls without an agent ID use the root
+  throttle. The agent then pauses cleanly. It prints nothing without a
+  recorded start, never fails the tool call, and costs a Python start per
+  tool call. It runs after tool calls that succeed (`postToolUse`); a
+  failing command still counts as a successful tool call, so only
+  tool-level errors (`postToolUseFailure`) and payloads over Spec Kit's
+  1 MiB event limit skip it, and the next tool call checks again. The
+  explicit `gates.py budget` steps in the loops stay. Cloud agent sessions
+  read the hooks file from the default branch only, so a change to it takes
+  effect after it merges.
+- **Not yet confirmed in cloud agent sessions.** The hook works in Copilot
+  CLI, but on throwaway #133 (a cloud agent session on `main`) the push's
+  result carried no note, although the session had `SDD_SESSION_START` and
+  the hook command printed the note when run by hand. Until that's resolved,
+  rely on the explicit checks. To see whether and how the hook ran, each run
+  appends one line to the gitignored
+  `.specify/extensions/agentic/.runtime/budget-hook.log`: the time, tool
+  name, working directory, where the session start came from (`env`,
+  `file`, `tmp`, or `none`), the minutes left, and what it said. It never
+  logs other payload content and keeps the last 200 lines. In a session,
+  run `cat .specify/extensions/agentic/.runtime/budget-hook.log`; no file
+  means the hook didn't run in the checkout.
 - **A clean pause.** When the scope or the budget is used up, the agent
   merges `main`, logs `paused after T0xx: <reason>` in the ledger, keeps
   `awaiting=agent`, pushes, and refreshes the status block, which shows
