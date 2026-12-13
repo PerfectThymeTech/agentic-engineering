@@ -25,9 +25,8 @@ and how to upgrade a repository created from the template.
   release (1.4.4 was a prerelease): Copilot CLI 1.0.115, firewall 0.29.23,
   MCP gateway 0.5.17. `GH_AW_VERSION` in `ci.yml` now matches the `setup-cli`
   pin that #110 bumped. None of the breaking changes from 1.4.5 to 1.4.8
-  affect the template's workflows. Footers show full model IDs, and gh-aw's
-  `conclusion` jobs now queue per workflow (`queue: max`) instead of per pull
-  request.
+  affect the template's workflows. gh-aw's `conclusion` jobs now queue per
+  workflow (`queue: max`) instead of per pull request.
 
 ### Fixed
 

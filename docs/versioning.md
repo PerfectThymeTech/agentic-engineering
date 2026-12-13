@@ -107,10 +107,9 @@ There's no new secret, variable, label, or setting, and nothing in
   `curl`.
 - **What people notice.** After a round in which triage was denied a command
   or URL, one 🔔 on the pull request names the fix, once per command or host.
-  Footers of agentic workflow comments show full model IDs. Each workflow's
-  final reporting job (gh-aw's `conclusion`) now queues across pull requests
-  instead of running per pull request, so it may start a little later when
-  several rounds finish together.
+  Each workflow's final reporting job (gh-aw's `conclusion`) now queues
+  across pull requests instead of running per pull request, so it may start
+  a little later when several rounds finish together.
 
 ### 1.2.1 to 1.3.0
 
