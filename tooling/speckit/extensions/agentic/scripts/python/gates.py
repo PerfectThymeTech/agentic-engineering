@@ -59,6 +59,11 @@ import tempfile
 import time
 from pathlib import Path
 
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
 LEDGER = "gates.md"
 
 SCHEMAS = {
@@ -442,8 +447,15 @@ def _hook_breadcrumb(now: float, tool_name: str, source: str, budget: dict, said
         line = (f"{stamp} tool={name} cwd={os.getcwd()} start={source} "
                 f"left={budget.get('minutes_left', '-')} said={said}\n")
         path.parent.mkdir(parents=True, exist_ok=True)
-        lines = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
-        path.write_text("".join(lines[-(HOOK_LOG_MAX_LINES - 1):] + [line]), encoding="utf-8")
+        # Keep the lock file stable and separate so readers can still open the log directly.
+        with path.with_suffix(".log.lock").open("a+b") as lock:
+            if os.name == "nt":
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            lines = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
+            path.write_text("".join(lines[-(HOOK_LOG_MAX_LINES - 1):] + [line]), encoding="utf-8")
     except (OSError, ValueError):
         pass
 

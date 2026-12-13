@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import multiprocessing
 import os
 import re
 import shutil
@@ -51,6 +52,13 @@ def run(*argv):
     with redirect_stdout(out):
         code = gates.main(list(argv))
     return code, out.getvalue()
+
+
+def write_breadcrumbs(runtime_dir, worker, rounds, barrier):
+    with patch.object(gates, "RUNTIME_DIR", runtime_dir):
+        for step in range(rounds):
+            barrier.wait(timeout=15)
+            gates._hook_breadcrumb(1_000_000, f"worker-{worker}-{step}", "none", {}, "none")
 
 
 class GatesLedgerTest(unittest.TestCase):
@@ -251,6 +259,37 @@ class GatesLedgerTest(unittest.TestCase):
         lines = log.read_text(encoding="utf-8").splitlines()
         self.assertEqual((len(lines), lines[-2]), (gates.HOOK_LOG_MAX_LINES, "old"))
         self.assertIn("tool=bash", lines[-1])
+
+    def test_concurrent_budget_hooks_keep_every_recent_breadcrumb(self):
+        log = gates.RUNTIME_DIR / gates.HOOK_LOG_FILE
+        log.parent.mkdir()
+        old = [f"old-{index}" for index in range(gates.HOOK_LOG_MAX_LINES)]
+        log.write_text("\n".join(old) + "\n", encoding="utf-8")
+        workers, rounds = 6, 8
+        ctx = multiprocessing.get_context("spawn")
+        barrier = ctx.Barrier(workers)
+        processes = []
+        try:
+            for worker in range(workers):
+                process = ctx.Process(target=write_breadcrumbs, args=(log.parent, worker, rounds, barrier))
+                process.start()
+                processes.append(process)
+            for process in processes:
+                process.join(timeout=60)
+                self.assertEqual(process.exitcode, 0)
+        finally:
+            for process in processes:
+                if process.is_alive():
+                    process.kill()
+                    process.join()
+
+        lines = log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), gates.HOOK_LOG_MAX_LINES)
+        self.assertEqual(lines[:-workers * rounds], old[workers * rounds:])
+        self.assertCountEqual(
+            [re.search(r" tool=(\S+)", line).group(1) for line in lines[-workers * rounds:]],
+            [f"worker-{worker}-{step}" for worker in range(workers) for step in range(rounds)],
+        )
 
     def test_the_post_tool_use_event_runs_the_budget_hook_through_the_dispatcher(self):
         # The agentic extension declares the event; Spec Kit's generated dispatcher (.specify/events.py, which

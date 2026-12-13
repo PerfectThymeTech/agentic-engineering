@@ -681,9 +681,10 @@ works in small, pushed steps and stops early:
   `.specify/extensions/agentic/.runtime/budget-hook.log`: the time, tool
   name, working directory, where the session start came from (`env`,
   `file`, `tmp`, or `none`), the minutes left, and what it said. It never
-  logs other payload content and keeps the last 200 lines. In a session,
-  run `cat .specify/extensions/agentic/.runtime/budget-hook.log`; no file
-  means the hook didn't run in the checkout.
+  logs other payload content and keeps the last 200 lines, even when hook
+  runs overlap. To inspect it, run
+  `cat .specify/extensions/agentic/.runtime/budget-hook.log`; no file means
+  the hook didn't run in the checkout.
 - **A clean pause.** When the scope or the budget is used up, the agent
   merges `main`, logs `paused after T0xx: <reason>` in the ledger, keeps
   `awaiting=agent`, pushes, and refreshes the status block, which shows
