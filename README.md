@@ -58,9 +58,10 @@ Issue ─► specify ─► clarify loop 🧑 ─► plan/tasks ─► analyze l
 4. **Approve** the plan (`@copilot approve`) when the analyze loop is clean.
 5. **Mark the pull request ready.** Review triage handles the review
    comments. Answer each escalated thread in the thread with
-   `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`
-   (ask `triage: explain <question>` first if you need more detail), then
-   merge.
+   `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`.
+   You can ask `triage: explain <question>` first, but an explanation leaves
+   the thread open; reply with a decision afterward. Once the threads are
+   resolved, merge.
 
 Not sure an idea is worth building yet? Open an *Idea assessment* issue and
 add `assess:ready` first ([idea assessment](docs/assessment.md)).
