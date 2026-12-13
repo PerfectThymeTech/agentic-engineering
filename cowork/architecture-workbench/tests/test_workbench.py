@@ -95,6 +95,33 @@ class Onboarding(unittest.TestCase):
         self.assertEqual(result["readiness"], "not-ready")
         self.assertIn("R5", {c["id"] for c in result["blocking"]})
 
+    def test_a_test_record_in_personal_onedrive_is_an_exception_with_a_banner(self):
+        self.assertTrue(wb.is_personal_onedrive_path(r"C:\Users\m\OneDrive - Contoso\Cowork\p\Architecture"))
+        self.assertTrue(wb.is_personal_onedrive_path("/home/m/OneDrive/p"))
+        self.assertFalse(wb.is_personal_onedrive_path(r"C:\Users\m\Contoso\Engineering - Documents\p"))
+        root = self.tmp / "OneDrive - Contoso" / "p" / "Architecture"
+        argv = ["init", "--root", str(root), "--name", "Test Project", "--customer", "C", "--initiative", "I",
+                "--classification", "Confidential", "--primary-owner", "Marvin Buss", "--backend", "onedrive-sync",
+                "--no-material-yet"]
+        with patch("sys.stdout"):
+            self.assertEqual(wb.main(argv), 0)
+        project = wb.Project(root)
+        r5 = next(c for c in wb.evaluate_readiness(project, project.require_manifest())["checks"] if c["id"] == "R5")
+        self.assertEqual(r5["result"], "fail", "personal OneDrive without --test-record is never the record")
+        manifest = project.require_manifest()
+        manifest["project"]["testRecord"] = True
+        project.save_manifest(manifest)
+        r5 = next(c for c in wb.evaluate_readiness(project, manifest)["checks"] if c["id"] == "R5")
+        self.assertEqual(r5["result"], "exception")
+        wb.render_all(project)
+        for rel in (wb.START_HERE, wb.CURRENT_STATUS):
+            self.assertIn("Test record", project.path(rel).read_text(encoding="utf-8"))
+
+    def test_init_test_record_flag_is_stored(self):
+        code, _ = self.init("--test-record", "--no-material-yet")
+        manifest = wb.Project(self.tmp / "p" / "Architecture").require_manifest()
+        self.assertEqual((code, manifest["project"]["testRecord"]), (0, True))
+
     def test_group_owned_sharepoint_with_attestations_is_ready(self):
         self.init("--sharepoint-url", "https://contoso.sharepoint.com/sites/eng/Shared Documents/p/Architecture",
                   "--backend", "sharepoint", "--secondary-owner", "Ana Lopez", "--workspace", "W",

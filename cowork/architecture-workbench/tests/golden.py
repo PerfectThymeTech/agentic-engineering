@@ -55,7 +55,8 @@ def _init_args(init: dict) -> argparse.Namespace:
         workspace=init.get("workspace"), team_channel=None, code_repository=None,
         decider=init.get("deciders"), reviewer=init.get("reviewers"), mcp=None,
         renderer=init.get("renderer", "mermaid"), next_meeting_date=init.get("nextMeetingDate"),
-        next_meeting_title=init.get("nextMeetingTitle"), no_material_yet=False)
+        next_meeting_title=init.get("nextMeetingTitle"), no_material_yet=False,
+        test_record=bool(init.get("testRecord", False)))
 
 
 def _history(project, cycles: list[dict]) -> None:
@@ -150,7 +151,9 @@ def build(name: str, dest: Path, stage: str = "seeded") -> Path:
 # ---------------------------------------------------------------------------
 
 def _questions_in(project, cycle: str) -> list[dict]:
-    return [q for q in project.items("Q") if q.get("askedInCycle") == cycle or q.get("createdCycle") == cycle]
+    """Questions for the customer in this cycle; checkpoint questions (TOP-process) aren't counted."""
+    return [q for q in project.items("Q") if (q.get("askedInCycle") == cycle or q.get("createdCycle") == cycle)
+            and q.get("topic") != wb.PROCESS_TOPIC]
 
 
 def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
@@ -175,7 +178,7 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
                        if q.get("variant", "standard") == "standard"), default=-1)
         return deepest <= wb.level_num(check["value"]), f"deepest question L{deepest}"
     if kind == "max-questions-asked":
-        asked = [q for q in project.items("Q") if q.get("askedInCycle") == cycle]
+        asked = [q for q in project.items("Q") if q.get("askedInCycle") == cycle and q.get("topic") != wb.PROCESS_TOPIC]
         return len(asked) <= check["value"], f"{len(asked)} asked"
     if kind == "min-questions":
         return len(questions) >= check["value"], f"{len(questions)} question(s) this cycle"

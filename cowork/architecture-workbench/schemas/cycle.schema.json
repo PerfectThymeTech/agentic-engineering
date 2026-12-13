@@ -19,6 +19,14 @@
       "description": "The record's current cycle when this cycle started. The commit is refused if the record moved on.",
       "$ref": "common.schema.json#/$defs/cycleId"
     },
+    "drafted": {
+      "description": "Set when Cowork drafted the cycle and the PC imported it (`cycle import`, design v3 D2).",
+      "type": "object",
+      "properties": {
+      "in": { "type": "string" },
+      "from": { "type": "string" }
+      }
+    },
     "mode": {
       "type": "string",
       "enum": ["onboarding", "discovery", "candidate-design", "decision-review", "validation", "review", "follow-up"]

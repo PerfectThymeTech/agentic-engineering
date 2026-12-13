@@ -18,7 +18,11 @@
         "initiative": { "type": "string", "minLength": 1 },
         "createdAt": { "type": "string", "format": "date" },
         "classification": { "type": "string" },
-        "engagementType": { "type": "string", "enum": ["co-innovation", "MVP", "assessment", "other"] }
+        "engagementType": { "type": "string", "enum": ["co-innovation", "MVP", "assessment", "other"] },
+        "testRecord": {
+          "description": "A test project, never a system of record (design v3, gap 24). A local folder or personal OneDrive then makes readiness R5 an exception instead of a block, and START-HERE.md and current-status.md show a test-record banner.",
+          "type": "boolean"
+        }
       }
     },
     "locations": {

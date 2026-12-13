@@ -175,6 +175,14 @@ TOPICS: tuple[tuple[str, str, bool], ...] = (
 )
 TOPIC_NAMES = {topic: name for topic, name, _ in TOPICS}
 M1_TOPICS = ("TOP-business", "TOP-users", "TOP-scope")
+# Reserved topic for checkpoint questions only the project team answers (CP1 source
+# inclusion, CP5 acceptance, CP6 disposition, the demo request). It has no depth
+# level and never counts for the mode, maturity, verification backlog, or question
+# sheet (design v3, gap 33).
+PROCESS_TOPIC = "TOP-process"
+TOPIC_NAMES[PROCESS_TOPIC] = "Process checkpoint"
+PROCESS_VARIANTS = ("source-inclusion", "finding-disposition", "demo")
+PROCESS_ROLE = "Project owner"
 
 MODES = ("discovery", "candidate-design", "decision-review", "validation", "review", "follow-up")
 MATURITY = ("M0", "M1", "M2", "M3", "M4")
@@ -244,7 +252,8 @@ SKILLS = ("arch-orchestrator", "arch-onboarding", "arch-context", "arch-discover
           "arch-options", "arch-visualize", "arch-adr", "arch-spike", "arch-review", "arch-demo",
           "arch-meeting")
 MANIFEST_WRITERS = ("arch-orchestrator", "arch-onboarding")
-NOT_A_DECIDER = re.compile(r"^(ai|agent|copilot|cowork|assistant|model|arch-[a-z-]+|system|bot|unknown|tbd|n/?a)$",
+AUTO_RESOLVER = "arch-orchestrator (re-review)"
+NOT_A_DECIDER = re.compile(r"^(ai|agent|copilot|cowork|assistant|model|arch-[a-z-]+(\s*\(.*\))?|system|bot|unknown|tbd|n/?a)$",
                            re.IGNORECASE)
 
 DEMO_DISCLOSURES = (
@@ -871,7 +880,10 @@ def select_mode(project: Project) -> dict:
 
 def allowed_level(project: Project, topic: str, sparse: bool) -> int | None:
     """Deepest level a question may have for this topic: current level + 1
-    (§28.2), at most L1 in sparse mode (§12.3). None when the topic is closed."""
+    (§28.2), at most L1 in sparse mode (§12.3). None when the topic is closed.
+    Process checkpoints are always L0."""
+    if topic == PROCESS_TOPIC:
+        return 0
     entry = project.depth_map().get(topic)
     if entry is None:
         return 1 if sparse else 0
@@ -881,12 +893,38 @@ def allowed_level(project: Project, topic: str, sparse: bool) -> int | None:
     return min(allowed, 1) if sparse else allowed
 
 
+def depth_check(project: Project, question: dict, sparse: bool, maturity: str | None = None) -> str | None:
+    """Why the question may not be asked yet, or None (§12.2, CT-07). On top of
+    the topic's level + 1: an L3 question must block a decision point, and an L4
+    question needs maturity M3 or above."""
+    allowed = allowed_level(project, question.get("topic", ""), sparse)
+    level = level_num(question.get("depthLevel"))
+    if allowed is None:
+        return f"{question.get('topic')} is closed as not applicable"
+    if level > allowed:
+        return f"{question.get('depthLevel')} is deeper than the allowed {level_str(allowed)} for {question.get('topic')}"
+    if level == 3:
+        blocked = [dp["id"] for dp in project.items("DP") if question.get("id") in dp.get("blockedBy", [])]
+        if not [d for d in question.get("blocks", []) if prefix_of(d) == "DP" and project.item(d)] and not blocked:
+            return "an L3 question must block a decision point (§12.2): add it to `blocks`"
+    if level == 4:
+        maturity = maturity or compute_maturity(project)["maturity"]
+        if MATURITY.index(maturity) < 3:
+            return f"an L4 verification question needs maturity M3 or above (now {maturity}) (§12.2)"
+    return None
+
+
 def normalize_question(raw: dict) -> dict:
     """Fill the fixed positions of the six-choice contract and check the three
     forward options. Accepts either `options` (six) or `forward` (three)."""
     question = dict(raw)
     variant = question.get("variant") or "standard"
     question["variant"] = variant
+    if variant in PROCESS_VARIANTS:
+        question.setdefault("topic", PROCESS_TOPIC)
+        question.setdefault("depthLevel", "L0")
+        question.setdefault("customerAnswerable", False)
+        question.setdefault("verifyWith", {"stakeholderRole": PROCESS_ROLE, "targetMeeting": None})
     forward = question.pop("forward", None)
     if forward is None:
         options = question.get("options")
@@ -955,21 +993,26 @@ def priority(project: Project, question: dict, cycle: str, sparse: bool) -> dict
 
 
 def next_batch(project: Project, limit: int = MAX_BATCH) -> dict:
+    """The next clarification batch: customer questions only. Process checkpoint
+    questions are asked by the skill that owns the checkpoint, not in batches."""
     cycle = project.current_cycle()
     mode = select_mode(project)
     sparse = bool(mode.get("sparse"))
-    asked_now = [q for q in project.items("Q") if q.get("askedInCycle") == cycle]
+    maturity = compute_maturity(project)["maturity"]
+    asked_now = [q for q in project.items("Q") if q.get("askedInCycle") == cycle and q.get("topic") != PROCESS_TOPIC]
     cap = min(limit, MAX_BATCH)
     if sparse:
         cap = min(cap, max(0, SPARSE_MAX_QUESTIONS - len(asked_now)))
     ranked, filtered = [], []
     for question in project.items("Q"):
-        if question.get("status") not in ("open", "asked", "explained"):
+        if question.get("status") not in ("open", "asked", "explained") or question.get("topic") == PROCESS_TOPIC:
             continue
-        allowed = allowed_level(project, question.get("topic", ""), sparse)
-        if allowed is None or level_num(question.get("depthLevel")) > allowed:
+        reason = depth_check(project, question, sparse, maturity)
+        if reason:
+            allowed = allowed_level(project, question.get("topic", ""), sparse)
             filtered.append({"id": question["id"], "depthLevel": question.get("depthLevel"),
-                             "allowed": level_str(allowed) if allowed is not None else "topic closed"})
+                             "allowed": level_str(allowed) if allowed is not None else "topic closed",
+                             "reason": reason})
             continue
         ranked.append((priority(project, question, cycle, sparse), question))
     ranked.sort(key=lambda pair: (-pair[0]["score"], id_number(pair[1]["id"])))
@@ -1029,6 +1072,8 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
 
 
 def _depth_raise(project: Project, topic: str, level: str | None, basis: str, cycle: str) -> dict | None:
+    if topic == PROCESS_TOPIC:
+        return None
     rel = PREFIX_REGISTER["TOP"]
     register = project.register(rel)
     entry = next((i for i in register["items"] if i.get("id") == topic), None)
@@ -1084,7 +1129,11 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         if deferral:
             question["deferral"] = {"owner": deferral[0], "until": deferral[1]}
         role_name = verify.get("stakeholderRole") or "right stakeholder"
-        result["message"] = UNKNOWN_CONFIRMATION.format(role=role_name)
+        if question.get("topic") == PROCESS_TOPIC:
+            result["message"] = ("Nothing changes until you decide; this checkpoint stays pending in "
+                                 "current-status.md.")
+        else:
+            result["message"] = UNKNOWN_CONFIRMATION.format(role=role_name)
         change = "unknown-verify" if not deferral else f"deferred to {deferral[1]} ({deferral[0]})"
     elif option["kind"] == "option":
         question["status"] = "answered"
@@ -1096,15 +1145,18 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             result["consequence"] = option["consequence"]
         change = f"answered with choice {pos}"
     elif option["kind"] == "explain":
-        question["status"] = "explained"
+        # §8.11: asked → explained → asked. The explanation is followed by the same
+        # card, so the question is `asked` again; explainCount keeps the history.
         question["explainCount"] = int(question.get("explainCount", 0)) + 1
+        question.setdefault("history", []).append(history_entry(cycle, f"explained ({question['explainCount']})", by))
+        question["status"] = "asked"
         result["card"] = render_card(project, question)
         result["message"] = "Explain the question in plain language, then show the same six choices again."
         if question["explainCount"] >= SUGGEST_UNKNOWN_AFTER_EXPLAINS:
             result["suggestUnknown"] = True
             result["message"] += (" It has been explained twice: suggest choice 1, which marks it for "
                                   "verification without assuming anything.")
-        change = f"explained ({question['explainCount']})"
+        change = "same card re-presented"
     else:
         if not text or not text.strip():
             raise WorkbenchError("choice 6 needs the person's own words (--text)", EXIT_USAGE)
@@ -1154,6 +1206,26 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     result["status"] = question["status"]
     result.setdefault("message", "")
     return result
+
+
+def defer_question(project: Project, question_id: str, owner: str, until: str, by: str) -> dict:
+    """§8.11: unknown-verify → deferred once an owner and a date are set. Deferral
+    is a follow-up to "I don't know yet", never a seventh choice (design v3, gap 22)."""
+    question = project.item(question_id)
+    if question is None or prefix_of(question_id) != "Q":
+        raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
+    if question.get("status") != "unknown-verify":
+        raise WorkbenchError(f"{question_id} is {question.get('status')}: only an unknown-verify question can be "
+                             "deferred (answer it with choice 1 first)")
+    if not (is_named_person(owner) and until.strip()):
+        raise WorkbenchError("deferring needs a named owner and a date or target cycle", EXIT_USAGE)
+    cycle = project.current_cycle()
+    question["status"] = "deferred"
+    question["deferral"] = {"owner": owner, "until": until}
+    question.setdefault("history", []).append(history_entry(cycle, f"deferred to {until} ({owner})", by))
+    touch(question, cycle)
+    project.save_register(PREFIX_REGISTER["Q"])
+    return {"question": question_id, "status": "deferred", "owner": owner, "until": until}
 
 
 def _user_source(project: Project, by: str, cycle: str) -> str:
@@ -1226,9 +1298,11 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         allowed = allowed_level(project, item.get("topic", ""), bool(mode.get("sparse")))
         if allowed is None:
             raise WorkbenchError(f"{item.get('topic')} is closed as not applicable; don't ask about it")
-        if level_num(item.get("depthLevel")) > allowed:
-            warnings.append(f"{item.get('depthLevel')} is deeper than the allowed {level_str(allowed)} for "
-                            f"{item.get('topic')}: stored, but it won't be asked until the topic deepens")
+        if item.get("topic") == PROCESS_TOPIC and item.get("depthLevel") != "L0":
+            raise WorkbenchError(f"{PROCESS_TOPIC} questions are checkpoints and always L0", EXIT_USAGE)
+        reason = depth_check(project, item, bool(mode.get("sparse")))
+        if reason:
+            warnings.append(f"{reason}: stored, but it won't be asked until that changes")
     if prefix == "ASM":
         question = project.item(item.get("validationQuestion") or "")
         if question and (question.get("answer") or {}).get("pos") == 1:
@@ -1296,6 +1370,9 @@ def set_depth(project: Project, topic: str, level: str | None, applies: bool | N
               note: str | None) -> dict:
     if not re.fullmatch(r"TOP-[a-z][a-z0-9-]*", topic):
         raise WorkbenchError(f"{topic} isn't a topic ID", EXIT_USAGE)
+    if topic == PROCESS_TOPIC:
+        raise WorkbenchError(f"{PROCESS_TOPIC} is reserved for checkpoint questions and has no depth level",
+                             EXIT_USAGE)
     cycle = project.current_cycle()
     rel = PREFIX_REGISTER["TOP"]
     register = project.register(rel)
@@ -1438,14 +1515,17 @@ def review_iterations(project: Project) -> int:
     return int(data.get("iteration", 0)) if isinstance(data, dict) else 0
 
 
-def route_plan(project: Project) -> dict:
+def route_plan(project: Project, exclude: set[str] | frozenset = frozenset()) -> dict:
     """Which open findings go back to which stage this iteration, or are carried
-    forward once the cycle has used its three review iterations (§18.7)."""
+    forward once the cycle has used its three review iterations (§18.7).
+    `exclude` holds findings being settled as no longer detected."""
     cycle = project.current_cycle()
     iterations = review_iterations(project)
     limit = iterations >= MAX_REVIEW_ITERATIONS
     routes, informational = [], []
     for finding in open_findings(project):
+        if finding["id"] in exclude:
+            continue
         if finding.get("severity") not in ROUTABLE_SEVERITIES:
             informational.append(finding["id"])
             continue
@@ -1570,8 +1650,11 @@ def deterministic_checks(project: Project) -> list[dict]:
                                   [dp["id"], *unanswered], [dp["id"]],
                                   "A recommendation looks unconditional while questions are open."))
     mode = select_mode(project)
+    maturity = compute_maturity(project)["maturity"]
     for question in project.items("Q"):
         if question.get("status") not in ("open", "asked", "explained", "unknown-verify", "deferred"):
+            continue
+        if question.get("topic") == PROCESS_TOPIC:
             continue
         verify = question.get("verifyWith") or {}
         if not verify.get("stakeholderRole") or not verify.get("targetMeeting"):
@@ -1580,12 +1663,11 @@ def deterministic_checks(project: Project) -> list[dict]:
                                   f"{question['id']} has no {' and no '.join(missing)}.",
                                   [question["id"]], [question["id"]],
                                   "Nobody is asked, so the question can't reach a meeting pack."))
-        allowed = allowed_level(project, question.get("topic", ""), bool(mode.get("sparse")))
-        if question.get("status") in ("asked", "explained") and (
-                allowed is None or level_num(question.get("depthLevel")) > allowed):
+        reason = depth_check(project, question, bool(mode.get("sparse")), maturity)
+        if question.get("status") in ("asked", "explained") and reason:
             found.append(_finding("QQ-03", "QUESTION_QUALITY", "minor", "question",
-                                  f"{question['id']} ({question.get('depthLevel')}) is deeper than "
-                                  f"{question.get('topic')} allows.", [question["id"]], [question["id"]],
+                                  f"{question['id']} ({question.get('depthLevel')}) was asked too early: {reason}.",
+                                  [question["id"]], [question["id"]],
                                   "Deep questions on a shallow topic confuse stakeholders."))
     for conflict in project.items("CFL"):
         if conflict.get("status") == "open" and not conflict.get("question"):
@@ -1670,10 +1752,63 @@ def record_checks(project: Project, found: list[dict]) -> dict:
             "noLongerDetected": gone}
 
 
-def review_outcome(project: Project, iteration: int | None = None) -> dict:
-    """The review outcome (§18.6). The design doesn't order the outcomes; this
-    precedence puts what blocks progress first. `iteration` is the review
-    iteration being decided (default: the next one)."""
+def undetected_findings(project: Project) -> list[str]:
+    """Open findings from deterministic checks that the checks no longer raise."""
+    current = {_finding_key(f) for f in deterministic_checks(project)}
+    return [f["id"] for f in open_findings(project) if f.get("checkId") and _finding_key(f) not in current]
+
+
+def settle_findings(project: Project) -> dict:
+    """D1 (design v3, gap 8): after a review iteration, the orchestrator (never the
+    reviewer) marks the major, minor, and observation findings the re-review no
+    longer detects as resolved, with "resolved by re-review". Blocking findings
+    still need a person (CP6); they're returned for the disposition question."""
+    cycle = project.current_cycle()
+    path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
+    if not path.exists():
+        raise WorkbenchError(f"no review in {cycle} yet: run arch-review first")
+    review = read_json(path)
+    iteration = review.get("iteration") if isinstance(review, dict) else None
+    resolved, needs_person = [], []
+    for finding_id in (review.get("noLongerDetected", []) if isinstance(review, dict) else []):
+        finding = project.item(finding_id)
+        if not finding or finding.get("disposition") != "open":
+            continue
+        if finding.get("severity") == "blocking":
+            needs_person.append(finding_id)
+            continue
+        note = f"resolved by re-review {cycle} (iteration {iteration}): no longer detected"
+        finding["disposition"] = "resolved"
+        finding["dispositionBy"] = AUTO_RESOLVER
+        finding["dispositionNote"] = note
+        finding.setdefault("history", []).append(history_entry(cycle, note, AUTO_RESOLVER))
+        touch(finding, cycle)
+        resolved.append(finding_id)
+    if resolved:
+        project.save_register(PREFIX_REGISTER["F"])
+    return {"cycle": cycle, "iteration": iteration, "autoResolved": resolved, "needsPerson": needs_person,
+            "message": ("Ask the finding-disposition question (CP6) for each blocking finding in needsPerson; "
+                        "a person confirms it resolved.") if needs_person else "No blocking finding to confirm."}
+
+
+def auto_resolutions(project: Project, cycle: str) -> list[dict]:
+    """Findings the orchestrator resolved by re-review in this cycle (listed at CP8)."""
+    found = []
+    for finding in project.items("F"):
+        for entry in finding.get("history", []):
+            if entry.get("cycle") == cycle and entry.get("by") == AUTO_RESOLVER and \
+                    entry.get("change", "").startswith("resolved by re-review"):
+                found.append({"id": finding["id"], "severity": finding.get("severity"),
+                              "description": finding.get("description"), "note": entry["change"]})
+                break
+    return found
+
+
+def review_outcome(project: Project, iteration: int | None = None, exclude: set[str] | frozenset = frozenset()) -> dict:
+    """The review outcome (§18.6, precedence fixed in design v3): what blocks
+    progress first. `iteration` is the review iteration being decided (default:
+    the next one); `exclude` holds non-blocking findings the re-review no longer
+    detects, which the orchestrator settles."""
     iteration = iteration if iteration is not None else review_iterations(project) + 1
     required = [MANIFEST, PREFIX_REGISTER["Q"], PREFIX_REGISTER["EVD"], PREFIX_REGISTER["TOP"]]
     missing = [rel for rel in required if not project.exists(rel)]
@@ -1686,9 +1821,9 @@ def review_outcome(project: Project, iteration: int | None = None) -> dict:
     spike = [f["id"] for f in blocking if f.get("type") == "UNVERIFIED_FEASIBILITY"]
     if spike:
         return {"outcome": "offer-spike", "reason": f"unverified feasibility: {', '.join(spike)}"}
-    majors = open_findings(project, ("major",))
+    majors = [f for f in open_findings(project, ("major",)) if f["id"] not in exclude]
     if blocking or (majors and iteration < MAX_REVIEW_ITERATIONS):
-        routes = route_plan(project)["routes"]
+        routes = route_plan(project, exclude)["routes"]
         return {"outcome": "return-to-stage", "reason": "routable blocking or major findings", "routes": routes}
     if MATURITY.index(compute_maturity(project)["maturity"]) >= 3:
         return {"outcome": "ready-to-proceed-with-conditions", "reason": "M3 criteria met"}
@@ -1956,7 +2091,7 @@ def lint_tree(project: Project) -> dict:
     for folder in FOLDERS:
         if not project.path(folder).is_dir():
             problems.append(f"{folder}/: missing folder (§6.1)")
-    known = project.all_ids() | {t for t, _, _ in TOPICS} | set(project.cycle_dirs())
+    known = project.all_ids() | {t for t, _, _ in TOPICS} | {PROCESS_TOPIC} | set(project.cycle_dirs())
     for rel in REGISTERS:
         for item in project.register(rel)["items"]:
             if not isinstance(item, dict):
@@ -2059,6 +2194,18 @@ def lint_tree(project: Project) -> dict:
         if conflict.get("status") == "resolved" and not is_named_person((conflict.get("resolution") or {}).get("by")):
             problems.append(f"{conflict['id']}: resolved without a person's choice (conflicts are never "
                             "auto-resolved)")
+    # Findings: a person disposes of them (CP6); only the orchestrator's re-review
+    # settlement may resolve a non-blocking one without a person (D1).
+    for finding in project.items("F"):
+        if finding.get("disposition", "open") == "open":
+            continue
+        by = finding.get("dispositionBy")
+        if by == AUTO_RESOLVER:
+            if finding.get("severity") == "blocking" or finding.get("disposition") != "resolved":
+                problems.append(f"{finding['id']}: a {finding.get('severity')} finding can't be "
+                                f"{finding.get('disposition')} by re-review; a person decides (CP6)")
+        elif not is_named_person(by):
+            problems.append(f"{finding['id']}: {finding.get('disposition')} without a named person (CP6)")
     # START-HERE links resolve without chat history (CT-13).
     for rel in (START_HERE, CURRENT_STATUS):
         if not project.exists(rel):
@@ -2104,6 +2251,14 @@ def _lint_sections(project: Project, rel: str, sections: tuple[str, ...], proble
 
 REQUIRED_CHECKS = ("R1", "R2", "R3", "R5", "R6", "R9", "R10")
 SHOULD_CHECKS = ("R4", "R7", "R8", "R11")
+PERSONAL_ONEDRIVE_RE = re.compile(r"(^|[\\/])OneDrive( - [^\\/]+)?([\\/]|$)", re.IGNORECASE)
+
+
+def is_personal_onedrive_path(path: str) -> bool:
+    """A local path inside the personal OneDrive sync folder (for example
+    C:\\Users\\me\\OneDrive - Contoso\\...). Synced Team site libraries live under
+    a folder named after the organization instead."""
+    return bool(path and PERSONAL_ONEDRIVE_RE.search(path))
 
 
 def evaluate_readiness(project: Project, manifest: dict) -> dict:
@@ -2127,18 +2282,26 @@ def evaluate_readiness(project: Project, manifest: dict) -> dict:
         "single owner: recorded as a risk")
     url = locations.get("sharepointRoot") or ""
     backend = locations.get("backend") or "sharepoint"
-    if re.search(r"-my\.sharepoint\.com|/personal/", url, re.IGNORECASE):
-        add("R5", "fail", "personal OneDrive can't be the system of record; use the engagement's Team site")
+    test_record = bool(info.get("testRecord"))
+    personal = bool(re.search(r"-my\.sharepoint\.com|/personal/", url, re.IGNORECASE)) or \
+        is_personal_onedrive_path(locations.get("localPath") or "")
+    if personal and test_record:
+        add("R5", "exception", "test record in personal OneDrive: not a system of record")
+    elif personal:
+        add("R5", "fail", "personal OneDrive can't be the system of record; use the engagement's Team site "
+            "(or mark the project a test record with --test-record)")
     elif backend == "local":
-        add("R5", "exception", "local test backend: not a system of record")
+        add("R5", "exception", "local test record: not a system of record")
     elif attest.get("R5", {}).get("result") == "pass":
         add("R5", "pass", f"group-owned, confirmed by {attest['R5'].get('by', 'unknown')}")
+    elif test_record:
+        add("R5", "exception", "test record: group ownership not confirmed")
     else:
         add("R5", "fail", "confirm the library belongs to a group-owned Team site (attest R5)")
     if attest.get("R6"):
         add("R6", attest["R6"]["result"], attest["R6"].get("note", ""))
-    elif backend == "local" and project.root.is_dir() and os.access(project.root, os.W_OK):
-        add("R6", "pass", "local folder is writable")
+    elif (backend == "local" or test_record) and project.root.is_dir() and os.access(project.root, os.W_OK):
+        add("R6", "pass", "the folder is writable")
     else:
         add("R6", "fail", "confirm you can write to the library (attest R6)")
     if attest.get("R7"):
@@ -2201,6 +2364,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
     if not SLUG_RE.match(slug):
         raise WorkbenchError(f"slug {slug!r} must be lowercase and hyphenated", EXIT_USAGE)
     backend = args.backend or ("sharepoint" if args.sharepoint_url else "local")
+    test_record = bool(getattr(args, "test_record", False)) or backend == "local"
     for folder in FOLDERS:
         project.path(folder).mkdir(parents=True, exist_ok=True)
     stamp = iso(now_utc())
@@ -2209,7 +2373,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
         "schemaVersion": SCHEMA_VERSION,
         "project": {"id": f"PRJ-{slug}", "name": args.name, "customer": args.customer,
                     "initiative": args.initiative, "createdAt": today(), "classification": args.classification,
-                    "engagementType": args.engagement_type},
+                    "engagementType": args.engagement_type, "testRecord": test_record},
         "locations": {"backend": backend, "workspace": args.workspace,
                       "sharepointRoot": args.sharepoint_url or root.resolve().as_uri(),
                       "localPath": str(root.resolve()), "teamChannel": args.team_channel,
@@ -2274,10 +2438,18 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                "`arch-context` regenerates this file every cycle.\n")
     write_text(project.path(QAS_MD), "# Quality scenarios\n\nNone yet. `arch-discovery` and `arch-clarify` "
                "add measurable scenarios here.\n")
-    write_text(project.path(ICON_VERSION), "none\n\nNo approved Microsoft icon package. Diagrams use text-labelled "
-               "shapes with full product names (platform assumption A10).\n")
+    write_text(project.path(ICON_VERSION), icon_version_text(None))
     render_all(project)
     return {"root": str(root), "project": manifest["project"]["id"], "readiness": readiness}
+
+
+def icon_version_text(version: str | None) -> str:
+    """04-Diagrams/icons/VERSION.txt: an informational copy of the manifest's
+    capabilities.iconPackageVersion, the single source of truth (design v3, gap 28)."""
+    if version:
+        return f"{version}\n\nCopied from the manifest's capabilities.iconPackageVersion at the last commit.\n"
+    return ("none\n\nNo approved Microsoft icon package. Diagrams use text-labelled shapes with full product names "
+            "(platform assumption A10). The manifest's capabilities.iconPackageVersion is the source of truth.\n")
 
 
 def render_brief(manifest: dict) -> str:
@@ -2310,6 +2482,14 @@ def render_raci(manifest: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+TEST_RECORD_BANNER = ("> **Test record:** not a system of record. Use it for testing only; real projects live in a "
+                      "group-owned Team site library.")
+
+
+def _banner(manifest: dict) -> list[str]:
+    return [TEST_RECORD_BANNER, ""] if manifest.get("project", {}).get("testRecord") else []
+
+
 def render_start_here(project: Project) -> str:
     manifest = project.require_manifest()
     state, people = manifest["state"], manifest["people"]
@@ -2321,6 +2501,7 @@ def render_start_here(project: Project) -> str:
     return "\n".join([
         f"# {manifest['project']['name']} – Architecture START HERE", "",
         "<!-- Generated by workbench.py render start-here; changes here are overwritten. -->", "",
+        *_banner(manifest),
         f"**Status:** {state['mode']} · Maturity {state['maturity']} · Cycle {latest} · Updated {today()}",
         f"**Owners:** {owners} · **Deciders:** {', '.join(people.get('deciders', [])) or '–'}",
         f"**Next meeting:** {when}", "",
@@ -2342,7 +2523,7 @@ def render_current_status(project: Project) -> str:
     manifest = project.require_manifest()
     state = manifest["state"]
     lines = [f"# Current status – {manifest['project']['name']}", "",
-             "<!-- Generated by workbench.py render current-status. -->", "",
+             "<!-- Generated by workbench.py render current-status. -->", "", *_banner(manifest),
              f"**Updated:** {today()} · **Cycle:** {state['currentCycle']} · **Mode:** {state['mode']} · "
              f"**Maturity:** {state['maturity']} · **Readiness:** {state['readiness']}", "", "## Blockers", ""]
     blocking = open_findings(project, ("blocking",))
@@ -2351,8 +2532,18 @@ def render_current_status(project: Project) -> str:
         lines += [f"| {f['id']} | {f['type']} | {f['description']} | {f['suggestedRoute']} |" for f in blocking]
     else:
         lines.append("No open blocking findings.")
+    pending = [q for q in project.items("Q") if q.get("topic") == PROCESS_TOPIC
+               and q.get("status") in ("open", "asked", "explained", "unknown-verify", "deferred")]
+    lines += ["", "## Checkpoints waiting for a decision", ""]
+    if pending:
+        lines += ["| Question | Checkpoint | Status |", "| --- | --- | --- |"]
+        lines += [f"| {q['id']} | {q.get('title')} | {q.get('status')} |" for q in pending]
+    else:
+        lines.append("None.")
     counts: dict[str, int] = {}
     for question in project.items("Q"):
+        if question.get("topic") == PROCESS_TOPIC:
+            continue
         counts[question.get("status", "open")] = counts.get(question.get("status", "open"), 0) + 1
     lines += ["", "## Questions", "", "| Status | Count |", "| --- | --- |"]
     lines += [f"| {k} | {v} |" for k, v in sorted(counts.items())] or ["| – | 0 |"]
@@ -2375,7 +2566,7 @@ def render_backlog(project: Project) -> str:
     """The verification backlog grouped by stakeholder role (§12.3, §28.7)."""
     groups: dict[str, list[dict]] = {}
     for question in project.items("Q"):
-        if question.get("status") not in ("unknown-verify", "deferred"):
+        if question.get("status") not in ("unknown-verify", "deferred") or question.get("topic") == PROCESS_TOPIC:
             continue
         role = (question.get("verifyWith") or {}).get("stakeholderRole") or UNASSIGNED_ROLE
         groups.setdefault(role, []).append(question)
@@ -2645,6 +2836,90 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+DRAFT_SKIP = (MANIFEST, START_HERE, CURRENT_STATUS, CYCLE_LOG)
+
+
+def import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False) -> dict:
+    """D2 (design v3, gaps 26 and 31): Cowork couldn't write the record or run
+    Python, so it drafted the cycle in its output folder (synced by OneDrive).
+    On the PC this turns the draft into a working copy of the record, after the
+    optimistic lock checks: the record is still at the draft's base cycle and
+    nobody else holds the lock. `cycle summary` (CP8) and `cycle commit` follow."""
+    draft = Path(draft)
+    if not draft.is_dir():
+        raise WorkbenchError(f"draft folder {draft.as_posix()} doesn't exist", EXIT_USAGE)
+    _check_work_location(record, work)
+    rec, drf = record.root.resolve(), draft.resolve()
+    if rec == drf or rec in drf.parents or drf in rec.parents:
+        raise WorkbenchError("the draft must be a separate folder, not the record or a folder inside or around it",
+                             EXIT_USAGE)
+    record_manifest = record.require_manifest()
+    candidates = sorted((d for d in (draft / "11-Cycle-History").glob("C*") if d.is_dir() and CYCLE_RE.match(d.name)
+                         and (d / "cycle.json").is_file()), key=lambda d: cycle_number(d.name)) \
+        if (draft / "11-Cycle-History").is_dir() else []
+    drafted = [d for d in candidates if not record.exists(f"11-Cycle-History/{d.name}/cycle.json")]
+    if len(drafted) != 1:
+        raise WorkbenchError("the draft needs exactly one new 11-Cycle-History/C###/cycle.json (the cycle Cowork "
+                             f"drafted); found {[d.name for d in drafted] or 'none'}", EXIT_USAGE)
+    cycle = drafted[0].name
+    entry = read_json(drafted[0] / "cycle.json")
+    if not isinstance(entry, dict):
+        raise WorkbenchError(f"{cycle}/cycle.json isn't a JSON object", EXIT_USAGE)
+    base = entry.get("baseCycle")
+    current = record_manifest["state"]["currentCycle"]
+    if not base:
+        raise WorkbenchError(f"{cycle}/cycle.json has no baseCycle: Cowork records the record's current cycle "
+                             "when the draft starts, so the commit can check nobody committed in between", EXIT_USAGE)
+    if base != current:
+        raise WorkbenchError(f"the record moved on to {current} since the draft started from {base}: someone "
+                             "committed in between. Start a new draft from the current record.", EXIT_LOCKED)
+    expected = cycle_id(max([cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(current)]) + 1)
+    if cycle != expected:
+        raise WorkbenchError(f"the draft's cycle is {cycle}, but the record's next cycle is {expected}", EXIT_USAGE)
+    pending = work.open_cycle() if work.root.is_dir() else None
+    if pending:
+        raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: commit or discard it first",
+                             EXIT_UNCOMMITTED, {"cycle": pending})
+    _require_removable(record, work)
+    acquire_lock(record, user, take_over, cycle)
+    _remove_work(record, work)
+    shutil.copytree(record.root, work.root, ignore=_ignore_copy)
+    write_json(work.root / WORK_MARKER, {"record": str(rec), "cycle": cycle, "createdAt": iso(now_utc()),
+                                         "draft": str(drf), "note": "Working copy imported from a Cowork draft."})
+    work = Project(work.root)
+    tops = {f.split("/")[0] for f in FOLDERS}
+    imported, skipped = [], []
+    for path in sorted(draft.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        rel = path.relative_to(draft).as_posix()
+        parts = rel.split("/")
+        history = parts[0] == "11-Cycle-History" and (len(parts) < 3 or parts[1] != cycle)
+        if parts[0] not in tops or any(p.startswith(".") or p == ".." for p in parts) or history \
+                or rel in DRAFT_SKIP or path.name.endswith(".tmp-workbench"):
+            skipped.append(rel)
+            continue
+        _write_bytes(work.path(rel), path.read_bytes())
+        imported.append(rel)
+    manifest = work.require_manifest()
+    entry = {**entry, "id": cycle, "baseCycle": base, "lockHolder": user}
+    entry.setdefault("startedAt", iso(now_utc()))
+    entry.setdefault("startedBy", user)
+    entry.setdefault("mode", select_mode(work)["mode"])
+    entry.setdefault("skillsRun", [])
+    entry.setdefault("approvals", [])
+    entry.setdefault("maturityBefore", record_manifest["state"]["maturity"])
+    entry["reviewIterations"] = review_iterations(work)
+    entry["commit"] = {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}
+    entry.setdefault("drafted", {"in": "cowork", "from": str(drf)})
+    work.save_cycle_record(entry)
+    check = validate_tree(work)
+    return {"cycle": cycle, "work": str(work.root), "imported": imported, "skipped": skipped,
+            "valid": check["ok"], "problems": check["problems"], "project": manifest["project"]["id"],
+            "next": "Fix any problems in the working copy, then run `cycle summary` (CP8) and "
+                    "`cycle commit --confirmed-by \"<name>\"`."}
+
+
 def changed_files(record: Project, work: Project) -> list[str]:
     changed = []
     for path in sorted(work.root.rglob("*")):
@@ -2676,7 +2951,7 @@ def commit_groups(files: list[str], cycle: str) -> dict[str, list[str]]:
 
 
 def _question_counts(project: Project, cycle: str) -> dict:
-    asked = [q for q in project.items("Q") if q.get("askedInCycle") == cycle]
+    asked = [q for q in project.items("Q") if q.get("askedInCycle") == cycle and q.get("topic") != PROCESS_TOPIC]
     return {"asked": len(asked),
             "answered": sum(q.get("status") == "answered" for q in asked),
             "unknown": sum(q.get("status") in ("unknown-verify", "deferred") for q in asked),
@@ -2703,9 +2978,11 @@ def summarize_cycle(record: Project, work: Project) -> dict:
             "newIds": new_ids, "statusChanges": status_changes, "questions": _question_counts(work, cycle),
             "maturity": {"before": record_entry.get("maturityBefore"), "after": maturity["maturity"]},
             "openBlockingFindings": [f["id"] for f in open_findings(work, ("blocking",))],
+            "autoResolved": auto_resolutions(work, cycle),
             "approvals": record_entry.get("approvals", []), "skillsRun": record_entry.get("skillsRun", []),
             "reviewOutcome": record_entry.get("reviewOutcome"),
-            "confirm": "Show this summary to the person (CP8). Commit only after they confirm."}
+            "confirm": "Show this summary to the person (CP8), including every finding resolved by re-review. "
+                       "Commit only after they confirm."}
 
 
 def _write_bytes(target: Path, data: bytes) -> None:
@@ -2771,6 +3048,9 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
             "lock": {"heldBy": None, "since": None, "cycle": None, "flag": None}})
         manifest["skillVersions"] = {**manifest.get("skillVersions", {}), **entry.get("skillVersions", {})}
         work.save_manifest(manifest)
+        icon_text = icon_version_text(manifest["capabilities"].get("iconPackageVersion"))
+        if not work.exists(ICON_VERSION) or work.path(ICON_VERSION).read_text(encoding="utf-8") != icon_text:
+            write_text(work.path(ICON_VERSION), icon_text)
         render_all(work)
         check = validate_tree(work)
         if not check["ok"]:
@@ -2853,17 +3133,28 @@ def _generated_summary(work: Project, entry: dict) -> str:
         "## Skill versions"] + [f"- {s['skill']} {s['version']}" for s in entry.get("skillsRun", [])] + [""])
 
 
-def write_review(project: Project, scope: str, trigger: str | None, version: str) -> dict:
+def write_review(project: Project, scope: str, trigger: str | None, version: str,
+                 no_longer_detected: list[str] | None = None) -> dict:
     """Write 08-Reviews/{cycle}/review.json for the next review iteration (at
-    most three per cycle, §18.7)."""
+    most three per cycle, §18.7). `noLongerDetected` lists the open findings the
+    re-review no longer raises: the deterministic ones the helper finds, plus the
+    judgement findings the reviewer names. The reviewer doesn't resolve them; the
+    orchestrator settles them afterwards (`finding settle`). The outcome and the
+    routes already leave out the non-blocking ones."""
     cycle = project.current_cycle()
     previous = review_iterations(project)
     if previous >= MAX_REVIEW_ITERATIONS:
         raise WorkbenchError(f"{cycle} already used {MAX_REVIEW_ITERATIONS} review iterations: carry the remaining "
                              "findings forward and surface them in the meeting pack")
+    open_ids = {f["id"] for f in open_findings(project)}
+    unknown = [i for i in (no_longer_detected or []) if i not in open_ids]
+    if unknown:
+        raise WorkbenchError(f"not open findings: {', '.join(unknown)}", EXIT_USAGE)
+    gone = sorted(set(undetected_findings(project)) | set(no_longer_detected or []), key=id_number)
+    settling = {i for i in gone if (project.item(i) or {}).get("severity") != "blocking"}
     iteration = previous + 1
-    outcome = review_outcome(project, iteration)
-    findings = open_findings(project)
+    outcome = review_outcome(project, iteration, settling)
+    findings = [f for f in open_findings(project) if f["id"] not in settling]
     counts = {s: sum(f.get("severity") == s for f in findings) for s in ("blocking", "major", "minor", "observation")}
     limit = iteration >= MAX_REVIEW_ITERATIONS
     routable = [f for f in findings if f.get("severity") in ROUTABLE_SEVERITIES]
@@ -2876,9 +3167,9 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         "reopenedFindings": [f["id"] for f in findings if any("reopened" in h.get("change", "")
                                                               and h.get("cycle") == cycle
                                                               for h in f.get("history", []))],
-        "noLongerDetected": [], "carriedForward": [f["id"] for f in routable] if limit else [],
+        "noLongerDetected": gone, "carriedForward": [f["id"] for f in routable] if limit else [],
         "routes": [] if limit and not outcome["outcome"] == "return-to-stage" else
-        [{"finding": r["finding"], "to": r["to"][0]} for r in route_plan(project)["routes"]],
+        [{"finding": r["finding"], "to": r["to"][0]} for r in route_plan(project, settling)["routes"]],
         "counts": counts, "reviewer": {"skill": "arch-review", "version": version},
         "previousOutcomes": (old.get("previousOutcomes", []) + [old.get("outcome")]) if old else []}
     errors = schemas().validate(record, "finding", "review")
@@ -3025,17 +3316,23 @@ def cmd_question(args: argparse.Namespace) -> int:
         raise WorkbenchError(f"unknown question {args.id}", EXIT_USAGE)
     if args.action == "card":
         mode = select_mode(project)
-        allowed = allowed_level(project, question.get("topic", ""), bool(mode.get("sparse")))
-        if allowed is None or level_num(question.get("depthLevel")) > allowed:
-            raise WorkbenchError(f"{question['id']} is {question.get('depthLevel')} but {question.get('topic')} "
-                                 f"allows {level_str(allowed) if allowed is not None else 'nothing'}: don't ask it "
-                                 "yet (depth gating, CT-07)")
+        if question.get("status") == "open":
+            reason = depth_check(project, question, bool(mode.get("sparse")))
+            if reason:
+                raise WorkbenchError(f"don't ask {question['id']} yet: {reason} (depth gating, CT-07)")
         if args.mark_asked and question.get("status") == "open":
             question["status"] = "asked"
             question["askedInCycle"] = project.current_cycle()
             question.setdefault("history", []).append(history_entry(project.current_cycle(), "asked"))
             project.save_register(PREFIX_REGISTER["Q"])
         emit(render_card(project, question, args.format), "json" if args.format == "json" else "text")
+        return EXIT_OK
+    if args.action == "defer":
+        if not (args.defer_owner and args.defer_until):
+            raise WorkbenchError("deferring needs --owner and --until", EXIT_USAGE)
+        emit(defer_question(project, question["id"], args.defer_owner, args.defer_until, args.by))
+        if args.render:
+            render_all(project)
         return EXIT_OK
     deferral = (args.defer_owner, args.defer_until) if args.defer_owner or args.defer_until else None
     if deferral and not all(deferral):
@@ -3079,14 +3376,23 @@ def cmd_review(args: argparse.Namespace) -> int:
         emit(result)
         return EXIT_OK
     if args.write:
-        emit(write_review(project, args.scope, args.trigger, args.version))
+        emit(write_review(project, args.scope, args.trigger, args.version, args.no_longer_detected or None))
     else:
         emit(review_outcome(project))
     return EXIT_OK
 
 
 def cmd_finding(args: argparse.Namespace) -> int:
-    emit(dispose_finding(_project(args), args.id, args.disposition, args.by, args.note, args.ref, args.owner,
+    project = _project(args)
+    if args.action == "settle":
+        result = settle_findings(project)
+        if result.get("resolved"):
+            render_all(project)
+        emit(result)
+        return EXIT_OK
+    if not (args.id and args.disposition and args.by):
+        raise WorkbenchError("dispose needs --id, --disposition, and --by", EXIT_USAGE)
+    emit(dispose_finding(project, args.id, args.disposition, args.by, args.note, args.ref, args.owner,
                          args.until))
     return EXIT_OK
 
@@ -3163,6 +3469,12 @@ def cmd_cycle(args: argparse.Namespace) -> int:
         emit({"written": rel})
     elif args.action == "commit":
         emit(commit_cycle(record, work, args.confirmed_by))
+    elif args.action == "import":
+        if not args.draft:
+            raise WorkbenchError("import needs --draft (the folder where Cowork drafted the cycle)", EXIT_USAGE)
+        result = import_draft(record, Path(args.draft), work, args.user, args.take_over)
+        emit(result)
+        return EXIT_OK if result["valid"] else EXIT_FAIL
     else:
         emit(discard_cycle(record, work, args.user))
     return EXIT_OK
@@ -3214,6 +3526,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--next-meeting-date")
     p.add_argument("--next-meeting-title")
     p.add_argument("--no-material-yet", action="store_true")
+    p.add_argument("--test-record", action="store_true",
+                   help="a test record (for example in personal OneDrive): R5 becomes an exception and every "
+                        "status page carries a test banner")
 
     p = command("readiness", cmd_readiness, help="evaluate readiness checks R1–R12")
     p.add_argument("--attest", action="append", help="R5|R6|R7=pass|fail|exception[:note]")
@@ -3237,8 +3552,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--basis", nargs="*")
     p.add_argument("--note")
 
-    p = command("question", cmd_question, help="add, select, render, and answer questions")
-    p.add_argument("action", choices=["add", "next", "card", "answer"])
+    p = command("question", cmd_question, help="add, select, render, answer, and defer questions")
+    p.add_argument("action", choices=["add", "next", "card", "answer", "defer"])
     p.add_argument("--id")
     p.add_argument("--file", default="-")
     p.add_argument("--limit", type=int, default=MAX_BATCH)
@@ -3252,8 +3567,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--impact", choices=["low", "medium", "high"], default="medium")
     p.add_argument("--role")
     p.add_argument("--meeting")
-    p.add_argument("--defer-owner")
-    p.add_argument("--defer-until")
+    p.add_argument("--defer-owner", "--owner", dest="defer_owner")
+    p.add_argument("--defer-until", "--until", dest="defer_until")
     p.add_argument("--render", action="store_true", help="re-render the verification backlog and status")
 
     p = command("option", cmd_option, help="record a person's option selection (CP3)")
@@ -3277,12 +3592,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--scope", choices=["delta", "full", "affected", "requested"], default="delta")
     p.add_argument("--trigger")
     p.add_argument("--version", default=VERSION)
+    p.add_argument("--no-longer-detected", nargs="*", metavar="F-ID",
+                   help="open findings the reviewer re-checked and no longer detects (D1)")
 
-    p = command("finding", cmd_finding, help="a person's disposition of a finding (CP6)")
-    p.add_argument("action", choices=["dispose"])
-    p.add_argument("--id", required=True)
-    p.add_argument("--disposition", required=True)
-    p.add_argument("--by", required=True)
+    p = command("finding", cmd_finding,
+                help="a person's disposition of a finding (CP6), or settle findings a re-review no longer detects")
+    p.add_argument("action", choices=["dispose", "settle"])
+    p.add_argument("--id")
+    p.add_argument("--disposition")
+    p.add_argument("--by")
     p.add_argument("--note")
     p.add_argument("--ref")
     p.add_argument("--owner")
@@ -3312,10 +3630,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true")
     p.set_defaults(func=cmd_lock)
 
-    p = sub.add_parser("cycle", help="start, summarize, commit, or discard a cycle")
-    p.add_argument("action", choices=["start", "status", "summary", "delta", "commit", "discard"])
+    p = sub.add_parser("cycle", help="start, summarize, commit, discard, or import a cycle drafted in Cowork")
+    p.add_argument("action", choices=["start", "status", "summary", "delta", "commit", "discard", "import"])
     p.add_argument("--record", required=True)
     p.add_argument("--work", help="working copy (default: <record>-work next to the record)")
+    p.add_argument("--draft", help="import: the folder where Cowork drafted the cycle (D2)")
     p.add_argument("--user", default="")
     p.add_argument("--trigger")
     p.add_argument("--take-over", action="store_true")

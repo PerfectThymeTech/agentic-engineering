@@ -8,6 +8,7 @@ contract-tests/ and the golden-project evaluation (run-golden.py evaluate).
 from __future__ import annotations
 
 import copy
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -68,10 +69,27 @@ class SixChoiceContract(ProjectCase):
         second = wb.apply_answer(self.reload(), qid, 5, None, "Marvin Buss")
         question = self.reload().item(qid)
         self.assertEqual((question["id"], question["options"]), (qid, before))
-        self.assertEqual(question["status"], "explained")
+        self.assertEqual((question["status"], question["explainCount"]), ("asked", 2))
+        self.assertEqual([h["change"] for h in question["history"] if h["change"].startswith("explained")],
+                         ["explained (1)", "explained (2)"])
         self.assertIn(qid, first["card"])
         self.assertNotIn("suggestUnknown", first)
         self.assertTrue(second["suggestUnknown"])
+        self.assertEqual(wb.apply_answer(self.reload(), qid, 3, None, "Marvin Buss")["status"], "answered")
+
+    def test_deferral_follows_unknown_and_is_never_a_seventh_choice(self):
+        qid = self.add_question()
+        with self.assertRaises(wb.WorkbenchError):
+            wb.defer_question(self.project, qid, "Tom Becker", "C003", "Marvin Buss")
+        wb.apply_answer(self.project, qid, 1, None, "Marvin Buss")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.defer_question(self.reload(), qid, "Copilot", "C003", "Marvin Buss")
+        code, result = self.cli("question", "defer", "--root", str(self.root), "--id", qid, "--owner", "Tom Becker",
+                                "--until", "C003", "--by", "Marvin Buss")
+        self.assertEqual((code, result["status"]), (0, "deferred"))
+        question = self.reload().item(qid)
+        self.assertEqual(question["deferral"], {"owner": "Tom Becker", "until": "C003"})
+        self.assertEqual(len(question["options"]), 6)
 
     def test_ct05_free_text_is_always_last(self):
         question = copy.deepcopy(self.project.item(self.add_question()))
@@ -130,6 +148,58 @@ class SixChoiceContract(ProjectCase):
         wb.add_item_with_rules(work, "Q", {"topic": "TOP-users", "depthLevel": "L0", "title": "ninth?",
                                            "whyItMatters": "x", "forward": forward("A", "B", "C")})
         self.assertEqual(wb.next_batch(wb.Project(work.root))["cap"], 0)
+
+
+class DepthGating(ProjectCase):
+    golden_name = "rich-context"
+
+    def test_ct07_an_l3_question_must_block_a_decision_point(self):
+        wb.set_depth(self.project, "TOP-data", "L2", None, ["EVD-001"], None)
+        loose = self.add_question(topic="TOP-data", level="L3")
+        project = self.reload()
+        self.assertIn("decision point", wb.depth_check(project, project.item(loose), False))
+        filtered = {q["id"]: q for q in wb.next_batch(project)["filteredDeeperThanAllowed"]}
+        self.assertIn("decision point", filtered[loose]["reason"])
+        code, _ = self.cli("question", "card", "--root", str(self.root), "--id", loose)
+        self.assertEqual(code, wb.EXIT_FAIL)
+        for i in range(1, 4):
+            wb._add_item(project, "OPT", {"id": f"OPT-09{i}", "decisionPoint": "DP-009", "name": str(i),
+                                          "reversibility": "easy", "status": "candidate"})
+        wb._add_item(project, "DP", {"id": "DP-009", "title": "Retention", "criteria": ["cost"],
+                                     "options": ["OPT-091", "OPT-092", "OPT-093"], "status": "open"})
+        tied = self.add_question(topic="TOP-data", level="L3", blocks=["DP-009"])
+        project = self.reload()
+        self.assertIsNone(wb.depth_check(project, project.item(tied), False))
+        self.assertIn(tied, [q["id"] for q in wb.next_batch(project, 10)["batch"]])
+
+    def test_ct07_an_l4_question_needs_maturity_m3(self):
+        wb.set_depth(self.project, "TOP-data", "L3", None, ["EVD-001"], None)
+        qid = self.add_question(topic="TOP-data", level="L4")
+        question = self.reload().item(qid)
+        self.assertIn("M3", wb.depth_check(self.project, question, False, "M2"))
+        self.assertIsNone(wb.depth_check(self.project, question, False, "M3"))
+
+
+class ProcessCheckpoints(ProjectCase):
+    def test_checkpoint_questions_use_the_process_topic_and_stay_off_the_question_sheet(self):
+        qid = wb.add_item_with_rules(self.project, "Q", {"variant": "source-inclusion", "title": "Include SRC-002?",
+                                                         "whyItMatters": "It changes the evidence base."})["id"]
+        question = self.reload().item(qid)
+        self.assertEqual((question["topic"], question["depthLevel"], question["customerAnswerable"],
+                          question["verifyWith"]["stakeholderRole"]), (wb.PROCESS_TOPIC, "L0", False, wb.PROCESS_ROLE))
+        self.assertNotIn(qid, [q["id"] for q in wb.next_batch(self.project, 10)["batch"]])
+        result = wb.apply_answer(self.project, qid, None, None, "Marvin Buss")
+        self.assertIn("checkpoint stays pending", result["message"])
+        self.assertNotIn(qid, wb.render_backlog(self.reload()))
+        status = wb.render_current_status(self.project)
+        self.assertIn("## Checkpoints waiting for a decision", status)
+        self.assertIn(qid, status.split("## Checkpoints waiting for a decision")[1])
+        self.assertEqual([p for p in wb.lint_tree(self.project)["problems"] if qid in p], [])
+        with self.assertRaises(wb.WorkbenchError):
+            wb.add_item_with_rules(self.project, "Q", {"variant": "source-inclusion", "title": "x?",
+                                                      "whyItMatters": "x", "depthLevel": "L2"})
+        with self.assertRaises(wb.WorkbenchError):
+            wb.set_depth(self.project, wb.PROCESS_TOPIC, "L1", None, [], None)
 
 
 class OptInGates(ProjectCase):
@@ -266,6 +336,40 @@ class ReviewerAndRouting(ProjectCase):
         wrong = self.envelope(routes=[{"finding": "F-001", "to": "arch-context"}])
         self.assertFalse(wb.check_envelope(self.project, wrong)["ok"])
 
+    def test_d1_the_orchestrator_settles_what_a_re_review_no_longer_detects(self):
+        work = self.start_cycle()
+        wb.record_checks(work, wb.deterministic_checks(work))
+        wb.write_review(wb.Project(work.root), "delta", None, "1.0.0")
+        work = wb.Project(work.root)
+        blocker = wb.add_item_with_rules(work, "F", {
+            "type": "STALE_DECISION", "severity": "blocking", "dimension": "decision", "description": "x",
+            "evidence": ["ADR-001"], "affectedArtifacts": ["ADR-001"], "consequence": "x"})["id"]
+        question = work.item("Q-002")
+        question["verifyWith"] = {"stakeholderRole": "Data owner", "targetMeeting": "Design review"}
+        work.save_register(wb.PREFIX_REGISTER["Q"])
+        # QQ-01 (F-003) is fixed; the reviewer judges that F-001 and the blocking finding are gone too.
+        review = wb.write_review(wb.Project(work.root), "delta", None, "1.0.0", ["F-001", blocker])
+        self.assertEqual(review["noLongerDetected"], ["F-001", "F-003", blocker])
+        self.assertNotIn("F-003", review["findings"])
+        self.assertIn(blocker, review["findings"])
+        work = wb.Project(work.root)
+        self.assertEqual(work.item("F-001")["disposition"], "open", "the reviewer never resolves")
+        code, settled = self.cli("finding", "settle", "--root", str(work.root))
+        self.assertEqual((code, settled["autoResolved"], settled["needsPerson"]), (0, ["F-001", "F-003"], [blocker]))
+        work = wb.Project(work.root)
+        finding = work.item("F-003")
+        self.assertEqual((finding["disposition"], finding["dispositionBy"]), ("resolved", wb.AUTO_RESOLVER))
+        self.assertIn("resolved by re-review", finding["dispositionNote"])
+        self.assertEqual(work.item(blocker)["disposition"], "open")
+        self.assertEqual([p for p in wb.lint_tree(work)["problems"] if p.startswith("F-")], [])
+        summary = wb.summarize_cycle(self.project, work)
+        self.assertEqual([a["id"] for a in summary["autoResolved"]], ["F-001", "F-003"])
+        self.assertIn("resolved by re-review", summary["confirm"])
+        work.item(blocker).update(disposition="resolved", dispositionBy=wb.AUTO_RESOLVER)
+        work.save_register(wb.PREFIX_REGISTER["F"])
+        self.assertTrue([p for p in wb.lint_tree(wb.Project(work.root))["problems"] if blocker in p])
+        self.assertFalse(wb.is_named_person(wb.AUTO_RESOLVER))
+
 
 class CommitGate(ProjectCase):
     def test_ct12_completion_only_after_the_manifest_write(self):
@@ -323,6 +427,78 @@ class CommitGate(ProjectCase):
         work = self.start_cycle()
         with self.assertRaises(wb.WorkbenchError):
             wb.commit_cycle(self.project, work, "Copilot")
+
+    def test_icon_version_follows_the_manifest_at_commit(self):
+        work = self.start_cycle()
+        manifest = work.require_manifest()
+        manifest["capabilities"]["iconPackageVersion"] = "2026-11"
+        work.save_manifest(manifest)
+        wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+        self.assertTrue(self.project.path(wb.ICON_VERSION).read_text(encoding="utf-8").startswith("2026-11\n"))
+
+    def draft(self, base="C000", cycle="C001", **cycle_fields) -> Path:
+        """What Cowork leaves in its output folder when it can't write the record (D2)."""
+        draft = self.tmp / "cowork-output"
+        shutil.copytree(self.root, draft)
+        entry = {"id": cycle, "baseCycle": base, "startedAt": "2026-12-13T09:00:00Z", "startedBy": "Marvin Buss",
+                 "mode": "discovery", "skillsRun": [], "approvals": [], "reviewIterations": 0,
+                 "commit": {"status": "pending", "writtenFiles": 0, "errors": []}, **cycle_fields}
+        wb.write_json(draft / f"11-Cycle-History/{cycle}/cycle.json", entry)
+        project = wb.Project(draft)
+        wb.add_item_with_rules(project, "Q", {"topic": "TOP-users", "depthLevel": "L0", "title": "Who uses it?",
+                                              "whyItMatters": "x", "forward": forward("A", "B", "C"),
+                                              "verifyWith": {"stakeholderRole": "Product owner",
+                                                             "targetMeeting": "TBD"}})
+        manifest = project.require_manifest()
+        manifest["project"]["name"] = "Changed in the draft"
+        project.save_manifest(manifest)
+        wb.write_text(draft / ".hidden/notes.md", "x")
+        wb.write_text(draft / "Unrelated/notes.md", "x")
+        return draft
+
+    def test_d2_a_cowork_draft_is_imported_and_committed_on_the_pc(self):
+        draft = self.draft()
+        work = self.tmp / "work"
+        code, result = self.cli("cycle", "import", "--record", str(self.root), "--draft", str(draft),
+                                "--work", str(work), "--user", "Marvin Buss")
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["cycle"], "C001")
+        self.assertIn(wb.PREFIX_REGISTER["Q"], result["imported"])
+        self.assertTrue({wb.MANIFEST, ".hidden/notes.md", "Unrelated/notes.md"} <= set(result["skipped"]))
+        self.assertFalse((work / "Unrelated").exists())
+        self.assertEqual(self.reload().require_manifest()["state"]["lock"]["heldBy"], "Marvin Buss")
+        entry = wb.Project(work).cycle_record("C001")
+        self.assertEqual((entry["lockHolder"], entry["baseCycle"], entry["commit"]["status"]),
+                         ("Marvin Buss", "C000", "pending"))
+        self.assertIn("confirm", wb.summarize_cycle(self.project, wb.Project(work)))
+        committed = wb.commit_cycle(self.project, wb.Project(work), "Marvin Buss")
+        self.assertEqual(committed["status"], "committed")
+        record = self.reload()
+        self.assertEqual(record.require_manifest()["state"]["currentCycle"], "C001")
+        self.assertNotEqual(record.require_manifest()["project"]["name"], "Changed in the draft")
+        self.assertTrue(any(q["title"] == "Who uses it?" for q in record.items("Q")))
+
+    def test_d2_import_refuses_a_moved_record_a_held_lock_and_a_missing_base(self):
+        draft = self.draft(base="C000")
+        manifest = self.project.require_manifest()
+        manifest["state"]["currentCycle"] = "C001"
+        self.project.save_manifest(manifest)
+        with self.assertRaises(wb.WorkbenchError) as moved:
+            wb.import_draft(self.reload(), draft, wb.Project(self.tmp / "work"), "Marvin Buss")
+        self.assertEqual(moved.exception.code, wb.EXIT_LOCKED)
+        manifest["state"]["currentCycle"] = "C000"
+        self.project.save_manifest(manifest)
+        wb.acquire_lock(self.reload(), "Ana Lopez")
+        with self.assertRaises(wb.WorkbenchError) as locked:
+            wb.import_draft(self.reload(), draft, wb.Project(self.tmp / "work"), "Marvin Buss")
+        self.assertEqual(locked.exception.code, wb.EXIT_LOCKED)
+        wb.release_lock(self.reload(), "Ana Lopez")
+        entry = wb.read_json(draft / "11-Cycle-History/C001/cycle.json")
+        del entry["baseCycle"]
+        wb.write_json(draft / "11-Cycle-History/C001/cycle.json", entry)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.import_draft(self.reload(), draft, wb.Project(self.tmp / "work"), "Marvin Buss")
+        self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"])
 
 
 class NewJoinerAndCoworkOnly(ProjectCase):
