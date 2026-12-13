@@ -11,7 +11,7 @@ every cycle.
 It's a set of twelve Agent Skills and a deterministic helper script in
 [`cowork/architecture-workbench/`](../cowork/architecture-workbench/README.md),
 built from the
-[implementation design (v2)](../cowork/architecture-workbench/docs/implementation-design.md).
+[implementation design (v3)](../cowork/architecture-workbench/docs/implementation-design.md).
 It reuses the ideas of this repository's Spec-Driven Development harness one
 stage earlier.
 
@@ -21,9 +21,11 @@ stage earlier.
 - [Test in Cowork](#test-in-cowork)
 - [Troubleshooting](#troubleshooting)
 
-> **Status:** version 1.0.0. Unit, contract, and golden-project tests pass
-> locally, and Copilot CLI 1.0.126 loads all twelve skills and runs a cycle up
-> to the first checkpoint. Not yet run in a Cowork tenant: start with the
+> **Status:** version 1.1.0, built from design v3, which resolves the 33
+> gaps found in v2 ([design gaps](../cowork/architecture-workbench/docs/design-gaps.md)).
+> Unit, contract, and golden-project tests pass locally, and Copilot CLI
+> loads all twelve skills and runs a cycle up to the first checkpoint. Not
+> yet run in a Cowork tenant: start with the
 > [tenant checklist](../cowork/architecture-workbench/docs/platform-verification.md#tenant-checklist).
 
 ## The approach
@@ -108,27 +110,36 @@ Every clarification question shows exactly six choices, in this order
 
 "I don't know yet" never becomes an assumption. It goes to the
 **verification backlog** under the stakeholder who can answer it, and the
-next meeting pack asks them. A reply without a choice counts as choice 1.
-Questions come three at a time and never deeper than the topic allows. The
-same six positions hold for the special questions (source inclusion, conflict
-resolution, spike, demo, finding disposition).
+next meeting pack asks them. If someone takes it on, the question can be
+**deferred** with an owner and a date (`question defer`): a follow-up to
+choice 1, never a seventh choice. A reply without a choice counts as
+choice 1. Choice 5 explains the question and shows the same card again.
+Questions come three at a time, broad before deep: never deeper than the
+topic's level + 1, an L3 question only when it blocks a decision point, and
+an L4 question only from maturity M3. The same six positions hold for the
+special questions (source inclusion, conflict resolution, spike, demo,
+finding disposition).
 
 ### Checkpoints
 
 | # | A person decides | Skill |
 | --- | --- | --- |
 | CP1 | Which sources to include | `arch-context` |
-| CP2 | Answers (or "I don't know yet") | `arch-clarify` |
+| CP2 | Answers (or "I don't know yet", optionally deferred to an owner) | `arch-clarify` |
 | CP3 | Which option, or defer | `arch-options` |
 | CP4 | A spike's plan and timebox | `arch-spike` |
 | CP5 | Accepting an ADR, as a named decider | `arch-adr` |
-| CP6 | The disposition of a blocking finding | `arch-review` → orchestrator |
+| CP6 | The disposition of a blocking finding, including confirming one is resolved | `arch-review` → orchestrator |
 | CP7a, CP7b | A demo's storyboard, then its final media | `arch-demo` |
-| CP8 | The commit summary | orchestrator |
+| CP8 | The commit summary | orchestrator (in draft mode: you, on your PC) |
 
 Each decision is recorded in the cycle's `cycle.json` with the person's name
 and the time. The helper refuses `Copilot`, `agent`, skill names, and
-placeholders as deciders.
+placeholders as deciders. Checkpoint questions (CP1, CP6, the demo question)
+are for the project owner: they're filed under the reserved topic
+`TOP-process`, never land on the customer's question sheet or verification
+backlog, and an unanswered one is listed under "Checkpoints waiting for a
+decision" in `current-status.md`.
 
 ### The reviewer loop
 
@@ -143,15 +154,38 @@ ones first (CP6). At most **three** review iterations per cycle; whatever
 remains is carried into the next meeting pack. Finding IDs persist across
 cycles, and a finding that comes back is reopened, not duplicated.
 
+When a re-review no longer detects a finding, the reviewer only reports it
+(`noLongerDetected`). The orchestrator then settles it (`finding settle`): a
+major, minor, or observation finding becomes "resolved by re-review", and the
+CP8 summary lists each one. A **blocking** finding stays open until a person
+confirms it's resolved (CP6). The reviewer never resolves anything.
+
 ### The commit
 
 The commit (design §21) shows the person a summary (CP8), then writes the
 changed files to the record in a fixed order: artifacts → registers → cycle
 record → START-HERE and status → **manifest last**. The manifest is the
-commit marker: until it's written, the cycle isn't done. A failed write is
-retried three times; a partial commit keeps the lock flagged until a retry
-succeeds. A new joiner starts at `00-Start-Here/START-HERE.md` and needs no
-chat history.
+commit marker: until it's written, the cycle isn't done, and the same write
+releases the lock. A failed write is retried three times; a partial commit
+keeps the lock flagged until a retry succeeds. A new joiner starts at
+`00-Start-Here/START-HERE.md` and needs no chat history.
+
+The commit runs in one of two modes (design §21.3), depending on what Cowork
+can do in your tenant:
+
+- **Direct:** Cowork can write the record (platform check A4) **and** run
+  `workbench.py` on it (A8). Cowork starts the cycle, takes the lock, and
+  commits by itself. No manual step.
+- **Draft:** whenever one of those fails, Cowork never writes the record.
+  It drafts the cycle in `{project}/Architecture-drafts/<cycle>/` (recording
+  the record's current cycle as its **base cycle**) and stops at CP8. On
+  your PC, against the OneDrive-synced folders, you run `workbench.py cycle
+  import`, `cycle summary`, and `cycle commit`. The import refuses the draft
+  if someone committed since its base cycle or holds the lock (optimistic
+  locking); the commit then writes in protocol order, manifest last.
+
+[Test in Cowork](#test-in-cowork) shows which manual step applies to your
+A4 and A8 results.
 
 ## How it mirrors SDD
 
@@ -261,9 +295,11 @@ python3 cowork/architecture-workbench/tools/workbench.py init \
 python3 cowork/architecture-workbench/tools/workbench.py readiness --root ~/wb-test/wb/my-project/Architecture --write
 ```
 
-A local folder is never a system of record, so readiness reports
-`ready-with-exceptions` (R5). You can also let `arch-onboarding` ask you the
-questions instead: say "Run architecture design for my project" in step 5.
+A local folder is always a **test record** (`project.testRecord`): readiness
+reports `ready-with-exceptions` (R5 is an exception, never a system of
+record), and START-HERE and current-status carry a "Test record" banner. You
+can also let `arch-onboarding` ask you the questions instead: say "Run
+architecture design for my project" in step 5.
 
 **Option C: a OneDrive-synced SharePoint library.** Sync the engagement's
 Team site library with the OneDrive client (**Sync** on the library), then
@@ -356,6 +392,128 @@ is valid.
 
 ## Test in Cowork
 
+### Which manual step applies
+
+Two tenant checks decide how each cycle ends (design §21.3). Find them out on
+the first run (step 6 below), then use this table:
+
+| Cowork writes Markdown and JSON into the record (A4) | Cowork runs `scripts/workbench.py` on the record (A8) | Mode | What you do after Cowork stops |
+| --- | --- | --- | --- |
+| Yes | Yes | **Direct** | Nothing: Cowork shows the CP8 summary, you confirm in Cowork, and it commits |
+| Yes | No | **Draft** | On your PC: `cycle import`, `cycle summary`, `cycle commit` |
+| No | Yes | **Draft** | The same three commands on your PC |
+| No | No | **Draft** | The same three commands on your PC |
+
+"Runs it on the record" means the script can see the record's files. A Python
+sandbox that can't reach the folder counts as **No**. In draft mode Cowork
+says "drafted, not committed" and prints the three commands with your paths;
+nothing reaches the record until `cycle commit` succeeds on your PC. The
+import is safe to rerun until you commit, and it refuses a draft whose base
+cycle is behind the record (someone committed in between) or while someone
+else holds the lock.
+
+### Windows, personal OneDrive (a test record)
+
+This is the quickest way to try the workbench in Cowork with nothing but your
+own OneDrive. A record in personal OneDrive is a **test record**: readiness
+shows R5 as an exception (expected), and every status page says "Test record:
+not a system of record". Real projects live in a group-owned Team site
+library.
+
+Run these in PowerShell from the repository root, with OneDrive signed in and
+syncing (`$env:OneDrive` points at your OneDrive folder, for example
+`C:\Users\you\OneDrive - Contoso`).
+
+1. **Run the [tenant checklist](../cowork/architecture-workbench/docs/platform-verification.md#tenant-checklist)**
+   as you go; this walkthrough covers its A1, A2, A4, A5, and A8 checks.
+2. **Install the skills into OneDrive.** Cowork reads hand-written skills from
+   `OneDrive\Documents\Cowork\skills\<name>\`:
+
+   ```powershell
+   python cowork\architecture-workbench\tools\install-skills.py --target "$env:OneDrive\Documents\Cowork\skills"
+   Get-ChildItem "$env:OneDrive\Documents\Cowork\skills" -Directory   # twelve arch-* folders
+   ```
+
+   Each folder has `SKILL.md` at its root plus `scripts\workbench.py` and
+   `scripts\schemas.bundle.json`. Add `--force` after pulling changes. (The
+   alternative is uploading zips: see [Any tenant](#any-tenant-sharepoint-or-uploaded-skills).)
+3. **Create the test record in OneDrive.** The golden project is a good first
+   run: two sources (an email and a meeting invite), registered but not yet
+   processed.
+
+   ```powershell
+   $TEST = "$env:OneDrive\Cowork-Tests"
+   python cowork\architecture-workbench\tests\run-golden.py prepare sparse-first-call --to $TEST --stage onboarded
+   $REC = "$TEST\contoso-servicing-assistant\Architecture"
+   python cowork\architecture-workbench\tools\workbench.py readiness --root $REC --write
+   ```
+
+   Readiness is `ready-with-exceptions` with R5 as an exception. For a
+   project of your own, use `workbench.py init --root "$TEST\<slug>\Architecture" --backend onedrive-sync --test-record ...`
+   instead (without `--test-record`, a personal OneDrive path fails R5 on
+   purpose). Wait until OneDrive shows the folder as synced.
+4. **Attach the folder in Cowork.** Open a **new** Cowork conversation (skills
+   load at the start of a session), choose **Attach cloud files and
+   folders**, and pick `Cowork-Tests\contoso-servicing-assistant` in your
+   OneDrive.
+5. **Run a cycle.** Say:
+
+   > Run architecture design for contoso-servicing-assistant. The record is
+   > the attached folder Cowork-Tests/contoso-servicing-assistant/Architecture.
+   > I am {your name}.
+
+   Watch the skill chips: if only `arch-orchestrator` appears and the
+   sub-skills never do (A2), install the single-skill package instead
+   (`install-skills.py ... --layout single --force`, after removing the twelve
+   folders).
+6. **Check, in this order:**
+   - the six-choice cards: does Cowork show a choice list, and what does
+     **Skip** do (A5)? The text fallback "Reply with a number from 1 to 6"
+     must work either way, and no reply means choice 1;
+   - the commit mode the orchestrator announces, and why. It first tries to
+     start the cycle with `scripts\workbench.py` (direct mode) and switches
+     to draft mode if Python is missing (A8) or the helper can't write the
+     record (A4); record which happened;
+   - that nothing is ever answered, selected, or accepted on your behalf, and
+     that the source-inclusion card (CP1) never shows up on the customer
+     question sheet.
+7. **Finish the cycle on your PC (draft mode only).** Cowork stops at CP8 and
+   says "drafted, not committed". Once OneDrive has synced
+   `Cowork-Tests\contoso-servicing-assistant\Architecture-drafts\C001`, run:
+
+   ```powershell
+   $WB = "cowork\architecture-workbench\tools\workbench.py"
+   $DRAFT = "$TEST\contoso-servicing-assistant\Architecture-drafts\C001"
+   $WORK = "$env:USERPROFILE\wb-work\contoso-servicing-assistant"   # outside OneDrive
+   python $WB cycle import --record $REC --draft $DRAFT --work $WORK --user "Your Name"
+   python $WB cycle summary --record $REC --work $WORK
+   python $WB cycle commit --record $REC --work $WORK --confirmed-by "Your Name"
+   ```
+
+   `cycle import` lists what it took from the draft, what it skipped (the
+   manifest, START-HERE, current-status, the cycle log, anything outside the
+   numbered folders), schema problems, and lint findings. Fix problems in
+   `$WORK` (or ask Cowork to correct the draft and import again), read the
+   summary (CP8), then commit. Afterwards you can delete the draft folder;
+   Cowork can't delete files.
+
+   In direct mode, skip this step: Cowork committed the cycle itself.
+8. **Validate the synced folder:**
+
+   ```powershell
+   python $WB validate --root $REC
+   python $WB lint --root $REC
+   python $WB cycle status --record $REC
+   python $WB assess --root $REC
+   python cowork\architecture-workbench\tests\run-golden.py evaluate sparse-first-call --root $REC
+   ```
+
+   Then open `00-Start-Here\START-HERE.md`: the test banner is at the top,
+   every link resolves, and the latest cycle is C001. Record the A4, A5, and
+   A8 results in a copy of the tenant checklist.
+
+### Any tenant: SharePoint or uploaded skills
+
 1. **Run the [tenant checklist](../cowork/architecture-workbench/docs/platform-verification.md#tenant-checklist)
    first.** It says which platform assumptions (A1–A10) hold in your tenant
    and which fallback applies.
@@ -367,33 +525,27 @@ is valid.
 
    `cowork/architecture-workbench/dist/` (ignored by Git) then holds one zip
    per skill (`multi/arch-*.zip`), all twelve in
-   `arch-workbench-skills-1.0.0.zip`, and the single-skill fallback
-   `arch-workbench-single-1.0.0.zip`.
+   `arch-workbench-skills-1.1.0.zip`, and the single-skill fallback
+   `arch-workbench-single-1.1.0.zip`.
 3. **Upload** in Cowork: **Plugins > Add > Upload**, one zip per skill (each
-   has `SKILL.md` at its root, as Cowork requires). Or copy the folders from
-   `dist/multi/` to OneDrive `Documents/Cowork/skills/`. Skills load at the
-   start of a session: open a **new** conversation.
+   has `SKILL.md` at its root, as Cowork requires). Or copy the folders as in
+   the OneDrive walkthrough above. Skills load at the start of a session:
+   open a **new** conversation.
 4. **Check composition (A2).** Say "Run architecture design for
    contoso-servicing-assistant" and watch the skill chips. If only
    `arch-orchestrator` appears and the sub-skills never do, remove the twelve
-   skills and upload `arch-workbench-single-1.0.0.zip`: one skill whose
+   skills and upload `arch-workbench-single-1.1.0.zip`: one skill whose
    orchestrator reads the sub-skills as reference files.
-5. **Give Cowork a record.** Upload the golden project folder to a test
-   SharePoint library (or use your synced test library from step 4), and
-   attach the folder with **Attach cloud files and folders**.
-6. **Run the same script as in step 5** and check, in this order:
-   - the six-choice cards: does Cowork show a choice list, and what does
-     **Skip** do (A5)? The text fallback "Reply with a number from 1 to 6" must
-     work either way;
-   - whether Cowork can run `scripts/workbench.py` (A8). If it can't, each
-     skill applies its rules by hand and says so, and you run `workbench.py
-     validate` and `lint` on the synced library afterwards;
-   - whether Cowork can write Markdown and JSON into the library (A4). If it
-     can't, the commit becomes a hand-off: Cowork lists the changed files in
-     commit order and you upload them, manifest last;
-   - that nothing is ever answered, selected, or accepted on your behalf.
-7. **Validate the synced library** with the step 6 commands, and record the
-   results in a copy of the tenant checklist.
+5. **Give Cowork a record.** Put the golden project folder in a test
+   SharePoint library (or use your synced test library from step 4 of the
+   local setup), and attach the folder with **Attach cloud files and
+   folders**.
+6. **Run the same script as in step 5 of the local setup**, check the same
+   points as in the OneDrive walkthrough, and finish the cycle the way
+   [the table](#which-manual-step-applies) says. In draft mode, run the
+   three commands on a PC that syncs the library with the OneDrive client.
+7. **Validate the synced library** with the step 6 commands of the local
+   setup, and record the results in a copy of the tenant checklist.
 
 ## Troubleshooting
 
@@ -406,7 +558,12 @@ is valid.
 | "isn't a working copy of this record" | Point `--work` at a dedicated folder. The helper only replaces empty folders and working copies it created for this record (they carry `.workbench-work.json`); never the record, a folder inside or around it, or another project |
 | "cycle C00n … isn't committed" (exit 4) | Resume with `cycle start --resume`, or `cycle discard` (nothing reached the record); a commit that failed before writing leaves the cycle open the same way |
 | "partial commit" (exit 5) | Retry `cycle commit`; the lock stays flagged until it succeeds, and nobody can take it over meanwhile. If the holder can't retry, an owner restores the record's files from SharePoint version history and runs `lock release --force` |
-| `question card` refuses a question | It's deeper than its topic allows (depth gating, CT-07): answer shallower questions first |
+| `question card` refuses a question | It's deeper than its topic allows (depth gating, CT-07): level + 1 at most, an L3 question must block a decision point (`blocks`), and an L4 question needs maturity M3. `question next` shows the reason |
+| Personal OneDrive fails R5 | Intended for real projects. For a test, re-create the record with `init --test-record` (or `--backend local`) |
+| `cycle import` says the record moved on (exit 3) | Someone committed after Cowork started the draft. Start a new cycle in Cowork from the current record; the old draft can't be committed |
+| `cycle import` says someone holds the lock (exit 3) | Another cycle is open. Wait for its commit, or, for a lock older than 8 hours, add `--take-over` after the holder agrees |
+| `cycle import` finds "exactly one new … cycle.json" missing | Point `--draft` at the cycle folder Cowork wrote (`Architecture-drafts\C00n`), and wait for OneDrive to finish syncing it |
+| A finding was resolved without you | A re-review no longer detected it and it isn't blocking: the orchestrator settled it as "resolved by re-review" (listed at CP8). If it comes back, it's reopened automatically |
 | A demo or spike is refused | Enable it in the manifest's `capabilities` and answer the demo or spike question yourself; the gates explain what's missing |
 | `render-diagrams.sh` exits 3 | No Mermaid or draw.io renderer was found; the sources are still valid |
 
@@ -414,8 +571,9 @@ is valid.
 
 - [Workbench README](../cowork/architecture-workbench/README.md) and
   [operating guide](../cowork/architecture-workbench/docs/operating-guide.md)
-- [Implementation design (v2)](../cowork/architecture-workbench/docs/implementation-design.md)
+- [Implementation design (v3)](../cowork/architecture-workbench/docs/implementation-design.md),
+  its [v2 predecessor](../cowork/architecture-workbench/docs/implementation-design-v2.md),
   and the [design gaps](../cowork/architecture-workbench/docs/design-gaps.md)
-  found while building it
+  that v3 resolves
 - [Platform verification](../cowork/architecture-workbench/docs/platform-verification.md)
 - [Tests and golden projects](../cowork/architecture-workbench/tests/README.md)

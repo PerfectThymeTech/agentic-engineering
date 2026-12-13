@@ -2865,6 +2865,9 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
                          and (d / "cycle.json").is_file()), key=lambda d: cycle_number(d.name)) \
         if (draft / "11-Cycle-History").is_dir() else []
     drafted = [d for d in candidates if not record.exists(f"11-Cycle-History/{d.name}/cycle.json")]
+    if not drafted and candidates:
+        raise WorkbenchError(f"the draft's cycle {candidates[-1].name} is already in the record: it was committed, so "
+                             "there's nothing to import (delete the draft folder by hand)", EXIT_USAGE)
     if len(drafted) != 1:
         raise WorkbenchError("the draft needs exactly one new 11-Cycle-History/C###/cycle.json (the cycle Cowork "
                              f"drafted); found {[d.name for d in drafted] or 'none'}", EXIT_USAGE)

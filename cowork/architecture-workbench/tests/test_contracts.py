@@ -477,6 +477,8 @@ class CommitGate(ProjectCase):
         self.assertEqual(record.require_manifest()["state"]["currentCycle"], "C001")
         self.assertNotEqual(record.require_manifest()["project"]["name"], "Changed in the draft")
         self.assertTrue(any(q["title"] == "Who uses it?" for q in record.items("Q")))
+        with self.assertRaisesRegex(wb.WorkbenchError, "already in the record"):
+            wb.import_draft(record, draft, wb.Project(self.tmp / "work2"), "Marvin Buss")
 
     def test_d2_import_refuses_a_moved_record_a_held_lock_and_a_missing_base(self):
         draft = self.draft(base="C000")

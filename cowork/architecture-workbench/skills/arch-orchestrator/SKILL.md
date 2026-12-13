@@ -70,6 +70,13 @@ applies:
 Python sandbox that can't reach the library doesn't count. When in doubt,
 use draft mode; it's always safe.
 
+**How to tell, without side effects:** try step 2's `workbench.py cycle
+start` (direct mode). If Python isn't available, or the helper can't read or
+write the record (a path or permission error, not exit 3, 4, or 10), switch
+to draft mode and tell the person which check failed (A8: no Python or no
+access to the files; A4: no write access). Don't write test files into the
+record: Cowork can't delete them. The person may also ask for draft mode.
+
 **Draft mode.** Whenever a deterministic check can't run here, you never
 write the record:
 

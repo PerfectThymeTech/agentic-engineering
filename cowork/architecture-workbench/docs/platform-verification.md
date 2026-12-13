@@ -22,11 +22,11 @@ re-run the checklist after Message Center notices.
 | A1 | Cowork loads custom skills (`SKILL.md` + supporting files) | **documented** | Twelve skills; `package-skills.py` checks Cowork's limits and builds upload zips |
 | A2 | A skill can hand off to another skill | **verify in tenant** | The orchestrator names each sub-skill; the single-skill package (sub-skills as `references/`) is the fallback |
 | A3 | Cowork reads Microsoft 365 content | **documented** (mail, calendar, files, Teams, meetings); **verify in tenant** (transcripts); **fallback** (recordings) | `arch-context` asks the person to attach what it can't read |
-| A4 | Cowork creates and updates files in SharePoint | **verify in tenant** (Office files and folders documented; Markdown and JSON in a named library not documented) | The commit becomes a hand-off when direct writes fail; a OneDrive-synced library works locally |
+| A4 | Cowork creates and updates files in SharePoint | **verify in tenant** (Office files and folders documented; Markdown and JSON in a named library not documented) | Without writes, draft mode (design §21.3): Cowork drafts the cycle and the PC commits it to the OneDrive-synced record with `cycle import` and `cycle commit` |
 | A5 | Structured user choices | **documented** (choice lists); **verify in tenant** (a default selection) | The numbered text card ("reply 1–6; no reply = 1") is built in |
 | A6 | Shared Workspaces | **verify in tenant** | `START-HERE.md` in SharePoint is always the entry point |
 | A7 | MCP servers for Cowork | **documented** (remote MCP connectors in plugins); **verify in tenant** (each server) | MCP is optional acceleration; every skill works with attached content |
-| A8 | Copilot Code for spikes and prototypes | **verify in tenant** (Frontier preview) | Spikes run through an interface: Copilot Code, a repository with GitHub Copilot, or a developer |
+| A8 | Copilot Code for spikes and prototypes, and a script runtime for `workbench.py` | **verify in tenant** (Frontier preview; Cowork's script runtime not documented) | Spikes run through an interface: Copilot Code, a repository with GitHub Copilot, or a developer. Without the helper in Cowork, draft mode: every deterministic check runs on the PC at import and commit |
 | A9 | A diagram renderer in the execution environment | **fallback** | Mermaid and draw.io sources are canonical; `render-diagrams.sh` renders locally; GitHub renders Mermaid |
 | A10 | Microsoft architecture icons approved for customer material | **documented** (terms); not approved here | No icons are committed; text-labelled shapes with full product names |
 | CLI | Agent Skills in GitHub Copilot CLI and VS Code | **documented** | `install-skills.py --target personal` writes `~/.copilot/skills/` |
@@ -121,16 +121,21 @@ transcript, read a channel thread, a mail thread, and a SharePoint file.
   MCP server is marked backward-compatible only
   ([Work IQ MCP overview](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview), [SharePoint MCP tools](https://learn.microsoft.com/en-us/microsoft-copilot-studio/mcp-sharepoint-tools)).
 
-**Fallback (built in):** the commit protocol doesn't need deletes. If Cowork
-can't write the record, the orchestrator produces the changed files in
-commit order and asks the person to upload them, manifest last; the cycle
-counts as committed only after they confirm (design §0.2). Locally, a
-SharePoint library synced through the OneDrive client is the record, and
-`workbench.py cycle commit` writes it.
+**Fallback (built in): draft mode (design v3 §21.3, owner decision D2).** The
+commit protocol doesn't need deletes. If Cowork can't write the record (or
+can't run the helper on it), it never writes the record: it drafts the cycle
+in `{project}/Architecture-drafts/<cycle>/`, records the record's current
+cycle as the draft's `baseCycle`, and stops at CP8. On the person's PC, with
+the library synced through the OneDrive client, `workbench.py cycle import`
+checks that nobody committed since the base cycle and nobody holds the lock,
+builds a working copy, and `cycle commit` writes it in protocol order,
+manifest last. The lock is optimistic in this mode: concurrent work is caught
+at import and commit. When Cowork can write the record **and** run the
+helper, it commits directly with no manual step.
 
-**Tenant check:** ask Cowork to create `test.md` and `test.json` in the
-project's `Architecture/00-Start-Here/` folder; check where they land and
-whether approvals appear.
+**Tenant check:** ask Cowork to create `test.md` and `test.json` in a scratch
+folder of the test library, **not** in a project record (Cowork can't delete
+them afterwards); check where they land and whether approvals appear.
 
 ## A5: structured choices — documented in part
 
@@ -198,13 +203,17 @@ connector in a plugin shared with **Only you** and run one tool call.
 
 **Fallback (built in):** `arch-spike` depends only on the coding capability
 interface (`coding-capability-interface.md`): Copilot Code, a repository with
-GitHub Copilot (CLI, VS Code, or the cloud agent), or a developer. Every
-skill also works without Python: it applies its rules by hand and asks the
-person to run `workbench.py validate` and `lint` on the synced library.
+GitHub Copilot (CLI, VS Code, or the cloud agent), or a developer
+(`environment: manual`). Copilot Code conversations don't appear in Cowork,
+so the person copies the spike's evidence and link back into the spike
+folder. Without the helper in Cowork, the cycle runs in draft mode (see A4):
+the skills apply their rules by hand, and every deterministic check runs on
+the PC at `cycle import` and `cycle commit`.
 
 **Tenant check:** confirm the **Code** tab; in Cowork, ask it to run
 `python -c "import sys; print(sys.version)"` and report whether
-`scripts/workbench.py` can run.
+`scripts/workbench.py validate --root <record>` can run and sees the record's
+files. Both A4 and A8 yes means direct mode; anything else means draft mode.
 
 ## A9: diagram renderer — fallback
 
@@ -264,12 +273,13 @@ copy of this table.
 | 3 | Upload all twelve zips (or the combined zip); no validation errors | A1 | |
 | 4 | The orchestrator's hand-off makes the `arch-context` chip appear; otherwise switch to the single-skill package | A2 | |
 | 5 | Cowork reads a channel thread, a mail thread, a SharePoint file, and a meeting transcript | A3 | |
-| 6 | Cowork writes `test.md` and `test.json` into the project's library folder | A4 | |
+| 6 | Cowork writes `test.md` and `test.json` into a scratch folder of the test library (not a record: Cowork can't delete files) | A4 | |
 | 7 | A six-choice question renders as a choice list; note what **Skip** does | A5 | |
 | 8 | A Workspace with the library as a reference can be shared and referenced from Cowork | A6 | |
 | 9 | An admin confirms which MCP servers are allowed; one test connector call works | A7 | |
-| 10 | The **Code** tab is available; Cowork can or can't run `scripts/workbench.py` | A8 | |
+| 10 | The **Code** tab is available; Cowork can or can't run `scripts/workbench.py validate --root <record>` on the record's files | A8 | |
 | 11 | Cowork can or can't render Mermaid to PNG | A9 | |
 | 12 | The workbench owner decides on an icon package with brand and legal guidance | A10 | |
 | 13 | Copilot CLI: `install-skills.py --target personal`, `/skills reload`, `/skills list` shows twelve `arch-*` skills | CLI | |
 | 14 | Keep Git as the source of truth for the skills and back up the OneDrive skills folder | A1 | |
+| 15 | The commit mode the orchestrator announces matches checks 6 and 10 (both yes: direct; otherwise draft). In draft mode, `cycle import`, `cycle summary`, and `cycle commit` succeed on the PC against the synced record | A4, A8 | |

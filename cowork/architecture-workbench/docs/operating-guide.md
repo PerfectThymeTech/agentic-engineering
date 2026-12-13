@@ -37,14 +37,20 @@ Say "Continue architecture design for {slug}" (or "Run…" the first time).
 | Spike (CP4) | Only if feasibility is uncertain and spikes are enabled | Approve the plan and timebox, or not |
 | Diagrams | Context, container, Microsoft solution view, with a status legend | Nothing; say if something looks wrong |
 | ADRs (CP5) | ADRs as `proposed` | A decider accepts, keeps proposed, or rejects |
-| Review (CP6) | Findings with severity and route | Fix now, accept as a risk, or defer blocking findings |
+| Review (CP6) | Findings with severity and route; non-blocking findings a re-review no longer detects are "resolved by re-review" | Fix now, accept as a risk, or defer blocking findings; confirm a blocking one is resolved |
 | Demo (CP7) | Only if you ask for one and demos are enabled | Approve the storyboard, then the final media |
 | Meeting pack | Agenda, question sheet, slide outline | Reorder if needed |
-| Commit (CP8) | Changed artifacts, new IDs, maturity before → after | Confirm |
+| Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or run `cycle import`, `cycle summary`, and `cycle commit` on your PC (draft mode) |
 
 "I don't know yet" is always fine. It never becomes an assumption: it goes
 to the verification backlog for the right stakeholder, and the next meeting
-pack asks it.
+pack asks it. If someone takes it on, defer it to them with a date.
+Checkpoint questions (which sources to include, a blocking finding's
+disposition, a demo) are for you, not the customer: they never appear on the
+question sheet, and an unanswered one waits in `current-status.md`.
+
+Which commit mode applies depends on your tenant: see
+[`docs/architecture-workbench.md`](../../../docs/architecture-workbench.md#which-manual-step-applies).
 
 ## After the meeting
 
@@ -63,10 +69,11 @@ depending on how many questions you answer live.
 | Situation | What to do |
 | --- | --- |
 | "Someone holds the lock" | Ask them, or wait; after 8 hours you can take it over after confirming |
-| "Uncommitted cycle" | Resume it, or discard it (nothing was written to the record) |
+| "Uncommitted cycle" | Resume it, or discard it (nothing was written to the record). In Cowork, delete the working files it lists by hand: Cowork can't delete files |
 | "Partial commit" | Retry the commit; the lock stays flagged until it succeeds |
 | A diagram isn't rendered | Fine: the source is the artifact; render it later with `render-diagrams.sh` |
-| The skills can't write SharePoint | Upload the files the orchestrator lists, manifest last, then confirm |
+| The skills can't write SharePoint or run the helper | Draft mode: Cowork stops at CP8; run `cycle import`, `cycle summary`, and `cycle commit` on your PC against the synced record |
+| `cycle import` says the record moved on | Someone committed after the draft started; start a new cycle from the current record |
 | The answers look wrong | Run `workbench.py validate` and `lint` on the synced library and share the output |
 
 ## Quality signals (design §24)

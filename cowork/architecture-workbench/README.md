@@ -5,7 +5,9 @@ process in Microsoft 365 Copilot Cowork: discovery, clarification with a
 fixed six-choice contract, options, diagrams, decision records, optional
 spikes and demos, an independent reviewer, and a ready-to-use pack for the
 next customer meeting. SharePoint is the system of record; every cycle is
-committed there, manifest last.
+committed there, manifest last: by Cowork itself when it can write the
+record and run the helper, otherwise from the person's PC after Cowork
+drafted the cycle (design §21.3).
 
 The workbench is the tooling for the **Design** stage of this repository's
 [vision](../../docs/vision.md). It reuses the SDD harness's ideas (a
@@ -13,10 +15,10 @@ deterministic helper, human gates, an independent reviewer with a round
 limit) one stage earlier. The approach and the local setup are in
 [`docs/architecture-workbench.md`](../../docs/architecture-workbench.md).
 
-- **Spec:** [`docs/implementation-design.md`](docs/implementation-design.md) (v2, unchanged)
+- **Spec:** [`docs/implementation-design.md`](docs/implementation-design.md) (v3; v2 kept as [`implementation-design-v2.md`](docs/implementation-design-v2.md))
 - **Platform:** [`docs/platform-verification.md`](docs/platform-verification.md) (A1–A10 and the tenant checklist)
 - **Using it:** [`docs/operating-guide.md`](docs/operating-guide.md)
-- **Open points:** [`docs/design-gaps.md`](docs/design-gaps.md)
+- **Gaps found in v2 and how v3 resolves them:** [`docs/design-gaps.md`](docs/design-gaps.md)
 
 ## Skills
 
@@ -40,7 +42,8 @@ limit) one stage earlier. The approach and the local setup are in
 ```text
 cowork/architecture-workbench/
 ├── README.md, CHANGELOG.md
-├── docs/            implementation-design.md, platform-verification.md, operating-guide.md, vision.md, design-gaps.md
+├── docs/            implementation-design.md (v3), implementation-design-v2.md, platform-verification.md,
+│                    operating-guide.md, vision.md, design-gaps.md
 ├── skills/          the 12 arch-* skills (SKILL.md, supporting files, templates/, question-bank/)
 ├── schemas/         14 entity schemas + common.schema.json
 ├── assets/icons/    VERSION.txt only: no icon files are committed (A10)
@@ -60,7 +63,7 @@ root with `python3` (or `python`).
 
 | Tool | Use |
 | --- | --- |
-| `tools/workbench.py` | The deterministic rules: `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `depth`, `question`, `option`, `adr`, `route`, `review`, `finding`, `envelope`, `gate`, `approve`, `lock`, `cycle`, `render`. Run `--help` on any command |
+| `tools/workbench.py` | The deterministic rules: `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `depth`, `question` (`add`, `next`, `card`, `answer`, `defer`), `option`, `adr`, `route`, `review`, `finding` (`dispose`, `settle`), `envelope`, `gate`, `approve`, `lock`, `cycle` (`start`, `status`, `summary`, `delta`, `commit`, `discard`, `import`), `render`. Run `--help` on any command |
 | `tools/validate-schemas.py` | `--root <Architecture>` validates a project; `--self-check` checks the schemas |
 | `tools/lint-artifacts.py` | `--root <Architecture>` lints a project; `--skills` checks the skills against the Agent Skills format and Cowork limits |
 | `tools/render-diagrams.sh` | Renders Mermaid and draw.io sources to SVG and PNG (`MMDC`, `DRAWIO` override the renderers) |
