@@ -90,8 +90,12 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    (low confidence shown as confirmed), CS-01 (diagram and brief agree on
    names and count), CS-04 (terminology), CS-05 (data flows match the
    security view), CP-01 to CP-06 (completeness by topic and Well-Architected
-   pillar), DQ-02 (negative consequences), QQ-02 (neutral, answerable
-   questions), and the AI checks of CP-05 (human approval for consequential
+   pillar), DQ-02 (negative consequences), DQ-05 (options materially
+   different, not variants of one), DQ-06 (the recommendation follows the
+   weighted criteria), QQ-02 (neutral, answerable questions), FE-01 (a
+   design element depends on undocumented or unverified product behavior),
+   PR-02 (every diagram rendered or marked source only), and the AI checks
+   of CP-05 (human approval for consequential
    actions, grounding, evaluation, content safety). Look up an existing
    finding with the same check and artifacts before you add one. Add new
    ones with `workbench.py add --root <work> --prefix F --file -` (the

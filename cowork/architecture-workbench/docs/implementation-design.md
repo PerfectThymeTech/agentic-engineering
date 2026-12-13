@@ -1,10 +1,10 @@
 ---
 title: "Cowork Architecture Design Workbench – Detailed Implementation Design"
-version: "2.0"
-date: "2026-12-11"
+version: "3.0"
+date: "2026-12-13"
 status: "Implementation baseline – detailed"
 owner: "Marvin Buss"
-supersedes: "Cowork_Architecture_Design_Workbench_Implementation_Design.md (v1.0)"
+supersedes: "implementation-design-v2.md (v2.0)"
 ---
 
 # Cowork Architecture Design Workbench – Detailed Implementation Design
@@ -14,7 +14,55 @@ supersedes: "Cowork_Architecture_Design_Workbench_Implementation_Design.md (v1.0
 
 ---
 
+## Change log (v3)
+
+v3 resolves the 33 gaps and contradictions, and the 3 platform facts (P1–P3), found while implementing v2. They're listed in [design-gaps.md](design-gaps.md); the previous version is kept as [implementation-design-v2.md](implementation-design-v2.md). The owner decided D1 (gap 8) and D2 (gaps 26, 31). Every other resolution is a default consistent with the design principles P1–P12.
+
+| # | Gap | Resolution in v3 | Sections changed |
+|---|---|---|---|
+| 1 | §4.2 wrote to `cycles/`, `reviews/`, `options/`, … instead of the §6.1 numbered folders | §4.2 uses the §6.1 paths | §4.2 |
+| 2 | One file per option (§4.2) vs one file per decision point (§6.1, §14.2) | One file per decision point: `03-Options/DP-###-{slug}.md` | §4.2 |
+| 3 | `manifest.json` vs `project-manifest.json` | `00-Start-Here/project-manifest.json` everywhere | §4.2, §4.3 |
+| 4 | Reviewer writes `reviews/` vs `08-Reviews/` | The reviewer writes only `08-Reviews/` | §4.3 |
+| 5 | Top-level `version:` in the §28 skeletons | Versions live in `metadata.version` (Agent Skills format) | §5.1, §28.1–§28.4 |
+| 6 | CP7 is one checkpoint, but §19.1 has two approvals | CP7a (storyboard) and CP7b (final media) | §9.4, §22 |
+| 7 | Answer confidence `user-stated` isn't a confidence level | Allowed on `answer.confidence` only; evidence derived from an answer is `medium` until confirmed | §8.5, §11.2 |
+| 8 | Who sets a finding `resolved` (D1, owner decision) | The orchestrator resolves non-blocking findings a re-review no longer detects (`finding settle`); blocking ones need a person (CP6); CP8 lists every automatic resolution | §4.2, §8.8, §8.11, §9.1, §9.4, §18.6, §18.7, §21.1, §26.1, §28.1, §28.3, §28.5, §28.6 |
+| 9 | M4 and `ready-to-proceed-with-conditions` depend on each other | The outcome needs the M3 criteria; M4 needs that latest outcome plus validated assumptions and scenarios | §8.12, §18.6 |
+| 10 | The lock is released after the manifest (the commit marker) | The lock is released inside the final manifest write | §8.3, §21.1, §21.2, §28.1 |
+| 11 | No register for components and flows | `04-Diagrams/components.json` and `flows.json` | §6.1, §8.13 |
+| 12 | Seven registers without a schema | 14 schemas plus `common.schema.json`; the other registers use named `$defs` | §5, §8.13 |
+| 13 | No ADR register example | `decisions.json` item example | §8.13 |
+| 14 | `cycle.json` lacks approvals and review iterations | `approvals`, `reviewIterations`, `lockHolder`, `baseCycle` (and optional `drafted`) | §6.1, §8.9, §8.10, §22 |
+| 15 | No finding type for question quality | `QUESTION_QUALITY` → `arch-clarify` | §4.2, §18.3, §18.4 |
+| 16 | Four finding types have no check that raises them | Checks DQ-04–DQ-06, EV-05, FE-01, MP-01, PR-02 | §18.3 |
+| 17 | No precedence between review outcomes | Fixed order: whatever blocks progress comes first | §18.6 |
+| 18 | Stored or computed maturity in the mode rules | Computed from the registers; the stored value changes at commit | §8.12, §9.3 |
+| 19 | "Sparse": each core topic or on average | Computed M0, or fewer than 3 current evidence items per applicable core topic on average | §9.3, §12.3 |
+| 20 | "Non-functional expectations" has no topic ID | `TOP-reliability` and `TOP-performance` | §9.3 |
+| 21 | L3 needs a decision point (§12.2), but the procedure says level + 1 | Both enforced: L3 must block a decision point, L4 needs maturity M3 | §12.2, §18.3, §26.2, §28.2 |
+| 22 | CP2 is "answer or defer", but the six choices have no defer | Deferral is the follow-up `unknown-verify → deferred` (owner and date), never a seventh choice | §8.5, §8.11, §9.4, §13.1, §13.6, §28.2 |
+| 23 | When `explained` returns to `asked` | Choice 5 re-presents the same card: `asked` again, `explainCount` + 1 | §8.5, §8.11, §13.1, §13.2, §26.2, §28.2 |
+| 24 | No way to test without SharePoint | `locations.backend` and `project.testRecord`; a test record makes R5 an exception and shows a banner; personal OneDrive still fails R5 for a real project | §6, §8.3, §10.2, §10.3, §28.4 |
+| 25 | Spike environment has no manual option | `capabilities.spike.environment` adds `manual` | §8.3, §17.2, §17.3 |
+| 26 | The lock when Cowork can't write the record (D2, owner decision) | Draft mode: Cowork drafts, the person's PC imports and commits with optimistic locking | §0.2, §4.3, §6.1, §9.1, §9.4, §10.2, §21.2, §21.3, §23, §28.1 |
+| 27 | No source type for `meeting-outcome.md` | Type `meeting`; an accountable stakeholder's answers can be `confirmed` | §11.1, §20.1 |
+| 28 | The icon version is recorded in four places | The manifest's `capabilities.iconPackageVersion` is the source of truth; diagrams record what they used; `VERSION.txt` files are informational | §5, §6.1, §8.3, §15.5, §15.7 |
+| 29 | ID allocation when a file names an ID first | Registers and file and folder names reserve IDs; text mentions don't | §6.3 |
+| 30 | Workspace pinning isn't documented, and Cowork Projects are private | A Workspace or Cowork Project is optional; `START-HERE.md` is always sufficient | §3.1, §7, §10.2, §10.3, §28.4 |
+| 31 | Cowork's script runtime isn't documented (D2, owner decision) | Draft mode: when `workbench.py` can't run in Cowork, every deterministic check runs on the PC at import and commit | §0.2, §21.3, §27 |
+| 32 | `LICENSE` in the repository layout | No separate license file; the host repository's license applies | §5 |
+| 33 | Process checkpoints borrow a customer topic | Reserved topic `TOP-process` for checkpoint questions | §6.3, §8.5, §9.3, §9.4, §12.1, §12.3, §13.6, §18.3, §28.2 |
+| P1 | Cowork can't delete files | Discarding a cycle in Cowork leaves its working files; the orchestrator lists them for manual deletion | §6.1, §21.2, §23 |
+| P2 | Plugin skills can't reuse built-in skill names | Every skill name starts with `arch-`; `package-skills.py` checks it | §6.2 |
+| P3 | Copilot Code is a separate tab | The person copies spike evidence and the link back into the spike folder | §17.3 |
+| E1 | The §9.1 master-process diagram didn't parse in v2 | Editorial fix: label quoting only; the flow is unchanged | §9.1 |
+
+---
+
 ## Table of contents
+
+- [Change log (v3)](#change-log-v3)
 
 0. [Document conventions and platform assumptions](#0-document-conventions-and-platform-assumptions)
 1. [Purpose, scope and design principles](#1-purpose-scope-and-design-principles)
@@ -71,15 +119,17 @@ The design deliberately depends only on a small set of capabilities. Each must b
 | A1 | Cowork can load and execute custom skills (SKILL.md + supporting files) | All process logic | Package as one large skill with sections |
 | A2 | A skill can invoke or hand off to another skill (sub-skill composition) | Orchestrator → sub-skills | Orchestrator loads sub-skill instructions as reference files |
 | A3 | Cowork can read Microsoft 365 content: SharePoint, OneDrive, Teams, Outlook, meetings, transcripts | Context collection | User attaches sources manually; record gap |
-| A4 | Cowork can create and update files in SharePoint (directly or via SharePoint MCP) | Persistence and cycle commit | Generate files and instruct user to upload; commit gate waits for confirmation |
+| A4 | Cowork can create and update files in SharePoint (directly or via SharePoint MCP) | Persistence and cycle commit | Draft mode (§21.3): Cowork drafts the cycle; the person imports and commits it on a PC with the OneDrive-synced record |
 | A5 | Cowork supports structured user choices (choice lists / adaptive interaction) | Clarification contract | Numbered text choices with "reply with 1–6"; default = 1 |
 | A6 | Copilot Workspaces (or equivalent shared Cowork project context) can be shared with collaborators | Continuity | `00 Start Here` folder in SharePoint is the entry point |
 | A7 | MCP servers can be registered for Cowork (e.g., SharePoint, GitHub, Azure DevOps, diagram rendering) | External data and actions | Manual export/import |
-| A8 | Copilot Code (coding capability) is available for spikes and prototypes | Optional spikes and demos | Repository + GitHub Copilot or other approved environment |
+| A8 | Copilot Code (coding capability) is available for spikes and prototypes, and Cowork can run the deterministic helper `workbench.py` (Python 3) on the record | Optional spikes and demos; deterministic checks and the cycle commit | Spikes: repository + GitHub Copilot, or a developer (`manual`). Helper: draft mode (§21.3); the person's PC runs every check at import and commit |
 | A9 | A renderer for diagrams (Mermaid, draw.io, or equivalent) is available in the execution environment | Visualization | Store source only; render manually |
 | A10 | Official Microsoft architecture icon sets are approved for use in customer material | Microsoft solution diagrams | Text-labelled shapes with product names |
 
 > **Rule:** The design MUST NOT depend on Copilot Chat. If a capability is only available in Chat, it is treated as unavailable.
+
+> **Rule (v3):** If A4 or A8 doesn't hold, the cycle runs in draft mode (§21.3). The deterministic checks still run before anything reaches the record: on the person's PC, at import and commit.
 
 ---
 
@@ -169,7 +219,7 @@ flowchart LR
 
     M365["Microsoft 365 content<br/>SharePoint, Teams, Outlook,<br/>Meetings, Transcripts, Recordings"]
     SP["Project SharePoint library<br/>(system of record)"]
-    WS["Copilot / Cowork Workspace<br/>(active shared context)"]
+    WS["Copilot / Cowork Workspace<br/>(optional shared context)"]
     EXT["External sources<br/>Microsoft Learn, public docs,<br/>vision docs on GitHub"]
     MCP["MCP servers<br/>SharePoint, GitHub, ADO,<br/>diagram renderer"]
     CODE["Copilot Code<br/>(optional spikes / prototypes)"]
@@ -272,44 +322,46 @@ flowchart TB
 
 ### 4.2 Skill contracts
 
-Every skill follows the same envelope: **inputs** (read from state), **outputs** (written to state + artifacts), **preconditions**, **postconditions**, and **user interactions**.
+Every skill follows the same envelope: **inputs** (read from state), **outputs** (written to state + artifacts), **preconditions**, **postconditions**, and **user interactions**. Paths are relative to `{project}/Architecture/` and follow the §6.1 tree.
 
 | Skill ID | Trigger | Reads | Writes | User interaction | Postcondition |
 |---|---|---|---|---|---|
-| `arch-orchestrator` | User starts or resumes "architecture design" in Cowork | manifest, cycle log, findings | `cycles/{cycle}/cycle.json`, manifest.state | Mode confirmation, checkpoints | Cycle committed or explicitly paused |
-| `arch-onboarding` | No valid manifest | — | manifest, folder tree, registers (empty), `C000` | Onboarding questions (six-choice) | `readiness.status = ready` or `ready-with-exceptions` |
-| `arch-context` | Every cycle start; reviewer route `MISSING_EVIDENCE` | sources register | `evidence.json`, `conflicts.json`, `context-summary.md` | Source inclusion confirmation | Every evidence item has source, date, confidence |
-| `arch-discovery` | Sparse context or new topic | evidence | `drivers.json`, `scope.md`, topic depth map | None or minimal | Topics have depth level assigned |
-| `arch-clarify` | Open topics with gaps; reviewer routes `AMBIGUOUS`, `CONFLICT` | drivers, evidence, questions, depth map | `questions.json`, `assumptions.json`, answers | Six-choice questions | Each asked question has status |
-| `arch-options` | Decision point identified | drivers, quality scenarios, constraints | `options/OPT-###.md`, `options.json` | Option selection (six-choice) | Exactly 3 options per decision point |
-| `arch-visualize` | Design changed; reviewer route `DIAGRAM_MISMATCH` | components, flows, decisions | `diagrams/src/*`, `diagrams/rendered/*`, `diagrams.json` | Optional view selection | Every diagram has legend, status markers, cycle id |
-| `arch-adr` | Option selected / decision made | options, answers | `decisions/ADR-###.md`, `decisions.json` | Decision confirmation, decider name | ADR status set by human |
-| `arch-spike` | Feasibility uncertainty + user approval | question, constraints | `spikes/SPK-###/*`, `spikes.json` | Spike approval (six-choice), results review | Spike closed with outcome |
-| `arch-review` | End of cycle; material change; before customer review | all registers + artifacts | `reviews/{cycle}/review.json`, `review.md` | Findings presentation | Outcome + routes |
-| `arch-demo` | Explicit user request | design, diagrams, storyboard | `demos/DEM-###/*` | Demo type, storyboard approval, final approval | Demo with disclosures |
-| `arch-meeting` | Cycle end | questions, findings, decisions, diagrams | `meetings/{date}/agenda.md`, `slide-outline.md`, `question-sheet.md` | Optional prioritization | Pack generated |
+| `arch-orchestrator` | User starts or resumes "architecture design" in Cowork | `00-Start-Here/project-manifest.json`, `11-Cycle-History/cycle-log.json`, `08-Reviews/findings.json` | `11-Cycle-History/{cycle}/` (`cycle.json`, `cycle-summary.md`, `delta.md`, `envelopes/`), `08-Reviews/findings.json` (only to settle findings a re-review no longer detects, §18.7), and at commit `cycle-log.json`, `START-HERE.md`, `current-status.md`, `project-manifest.json` (last) | Mode confirmation, checkpoints | Cycle committed, explicitly paused, or drafted for a PC commit (§21.3) |
+| `arch-onboarding` | No valid manifest | — | `00-Start-Here/project-manifest.json`, the §6.1 folder tree, empty registers, `11-Cycle-History/C000/` | Onboarding questions (six-choice) | `readiness.status = ready` or `ready-with-exceptions` |
+| `arch-context` | Every cycle start; reviewer route `MISSING_EVIDENCE` | `01-Evidence/sources.json` | `01-Evidence/sources.json`, `evidence.json`, `conflicts.json`, `context-summary.md`, `snapshots/{cycle}/` | Source inclusion confirmation | Every evidence item has source, date, confidence |
+| `arch-discovery` | Sparse context or new topic | `01-Evidence/evidence.json` | `02-Requirements/drivers.json`, `quality-scenarios.json`, `topic-depth-map.json`, `traceability.json`; scope sections of `00-Start-Here/architecture-brief.md` | None or minimal | Topics have depth level assigned |
+| `arch-clarify` | Open topics with gaps; reviewer routes `AMBIGUOUS_REQUIREMENT`, `CONFLICT`, `QUESTION_QUALITY` | drivers, evidence, questions, depth map | `06-Questions-Assumptions-Risks/questions.json`, `assumptions.json`, `verification-backlog.md`; depth levels raised by answers | Six-choice questions | Each asked question has status |
+| `arch-options` | Decision point identified | drivers, quality scenarios, constraints | `03-Options/options.json`, `03-Options/DP-###-{slug}.md` (one file per decision point) | Option selection (six-choice) | Exactly 3 options per decision point |
+| `arch-visualize` | Design changed; reviewer route `DIAGRAM_NARRATIVE_MISMATCH`, `DIAGRAM_ADR_MISMATCH` | components, flows, decisions | `04-Diagrams/src/*`, `04-Diagrams/rendered/{cycle}/*`, `diagrams.json`, `components.json`, `flows.json` | Optional view selection | Every diagram has legend, status markers, cycle id |
+| `arch-adr` | Option selected / decision made | options, answers | `05-Decisions/ADR-###-{slug}.md`, `05-Decisions/decisions.json` | Decision confirmation, decider name | ADR status set by human |
+| `arch-spike` | Feasibility uncertainty + user approval | question, constraints | `07-Technical-Spikes/SPK-###-{slug}/*`, `07-Technical-Spikes/spikes.json` | Spike approval (six-choice), results review | Spike closed with outcome |
+| `arch-review` | End of cycle; material change; before customer review | all registers + artifacts | `08-Reviews/findings.json`, `08-Reviews/{cycle}/review.json`, `review-report.md` | Findings presentation | Outcome + routes |
+| `arch-demo` | Explicit user request | design, diagrams, storyboard | `10-Demonstrations/DEM-###-{slug}/*`, `10-Demonstrations/demos.json` | Demo type, storyboard approval, final approval | Demo with disclosures |
+| `arch-meeting` | Cycle end | questions, findings, decisions, diagrams | `09-Meeting-Packs/{yyyy-mm-dd}-{slug}/agenda.md`, `question-sheet.md`, `slide-outline.md`; draft `11-Cycle-History/{cycle}/cycle-summary.md` | Optional prioritization | Pack generated |
 
 ### 4.3 Skill composition rules
 
 1. Sub-skills MUST NOT call each other directly; only the orchestrator routes.
 2. Sub-skills MUST return a **result envelope** (section 8.10).
-3. Sub-skills MUST NOT write to `manifest.json` except via the orchestrator (onboarding is the exception on creation).
-4. Reviewer has read-only access to all artifacts; it writes only to `reviews/`.
+3. Sub-skills MUST NOT write to `00-Start-Here/project-manifest.json`; only the orchestrator does, as the last write of a commit (onboarding is the exception on creation).
+4. Reviewer has read-only access to all artifacts; it writes only to `08-Reviews/` (CT-10) and never sets a finding's disposition (§18.7).
 5. Optional skills are invoked only when `manifest.capabilities.{spike|demo}.enabled = true` **and** the user approved in the current cycle.
+6. Skills write to the working copy, never to the record. In draft mode (§21.3) the working copy is the draft folder.
 
 ---
 
 ## 5. Skill source repository structure
 
-The skills themselves are maintained as code in a repository (GitHub or Azure DevOps) and published to Cowork. This keeps skill versions reviewable.
+The skills themselves are maintained as code in a repository (GitHub or Azure DevOps) and published to Cowork. This keeps skill versions reviewable. In this repository the workbench lives in `cowork/architecture-workbench/`. It has no `LICENSE` of its own: the host repository's license applies.
 
 ```text
-arch-workbench-skills/
+cowork/architecture-workbench/
 ├── README.md                          # What the workbench is, how to install skills in Cowork
 ├── CHANGELOG.md                       # Skill version history (semver)
-├── LICENSE
 ├── docs/
-│   ├── implementation-design.md       # This document
+│   ├── implementation-design.md       # This document (v3)
+│   ├── implementation-design-v2.md    # The previous version (v2.0)
+│   ├── design-gaps.md                 # Gaps found while implementing v2, resolved in v3
 │   ├── vision.md                      # Link/summary of agentic-engineering vision
 │   ├── platform-verification.md       # Results of assumption checks A1–A10
 │   └── operating-guide.md             # How users run a cycle
@@ -397,24 +449,25 @@ arch-workbench-skills/
 │           ├── question-sheet.template.md
 │           ├── slide-outline.template.md
 │           └── cycle-summary.template.md
-├── schemas/
+├── schemas/                           # 14 entity schemas + common.schema.json; registers without their own file use $defs
+│   ├── common.schema.json             # Shared definitions: IDs, approvals, history, register wrapper
 │   ├── project-manifest.schema.json
-│   ├── evidence.schema.json
-│   ├── question.schema.json
-│   ├── assumption.schema.json
-│   ├── driver.schema.json
+│   ├── evidence.schema.json           # EVD; $defs source (SRC), conflict (CFL)
+│   ├── question.schema.json           # Q; $defs topicDepth (topic depth map)
+│   ├── assumption.schema.json         # ASM; $defs risk (RSK)
+│   ├── driver.schema.json             # DRV; $defs traceLink (traceability)
 │   ├── quality-scenario.schema.json
-│   ├── option.schema.json
-│   ├── decision.schema.json
-│   ├── diagram.schema.json
+│   ├── option.schema.json             # OPT; $defs decisionPoint (DP)
+│   ├── decision.schema.json           # ADR register
+│   ├── diagram.schema.json            # DIA; $defs component (COMP), flow (FLW)
 │   ├── spike.schema.json
-│   ├── finding.schema.json
+│   ├── finding.schema.json            # F; $defs review (review.json)
 │   ├── demo.schema.json
-│   ├── cycle.schema.json
+│   ├── cycle.schema.json              # cycle.json; $defs cycleLogEntry (cycle log)
 │   └── result-envelope.schema.json
 ├── assets/
-│   └── icons/                         # Approved Microsoft icon package (version pinned)
-│       └── VERSION.txt
+│   └── icons/                         # Approved Microsoft icon package (version pinned); none approved yet
+│       └── VERSION.txt                # Informational; the manifest's capabilities.iconPackageVersion is the source of truth
 ├── tests/
 │   ├── golden-projects/
 │   │   ├── sparse-first-call/         # Little context → discovery mode expected
@@ -425,11 +478,17 @@ arch-workbench-skills/
 │   │   ├── six-choice-order.test.md
 │   │   ├── default-unknown.test.md
 │   │   └── reviewer-routing.test.md
+│   ├── test_workbench.py              # Unit tests of the helper
+│   ├── test_contracts.py              # CT-01 to CT-14
+│   ├── test_golden_projects.py        # Golden projects (run-golden.py prepares and evaluates them)
 │   └── evaluation-rubric.md
 └── tools/
+    ├── workbench.py                   # Deterministic helper (stdlib only): IDs, mode, maturity, depth, routes, review outcome, gates, lock, cycle start/import/commit
     ├── validate-schemas.py            # JSON schema validation for state files
+    ├── lint-artifacts.py              # Checks IDs, links, required sections
     ├── render-diagrams.sh             # Mermaid / draw.io rendering
-    └── lint-artifacts.py              # Checks IDs, links, required sections
+    ├── install-skills.py              # Installs the arch-* skills (with scripts/workbench.py) for Copilot CLI, VS Code, or a Cowork skills folder
+    └── package-skills.py              # Cowork upload zips; checks Cowork's limits and skill names
 ```
 
 ### 5.1 Skill versioning
@@ -440,6 +499,7 @@ arch-workbench-skills/
 | MAJOR | Contract change (schema, routing, six-choice behavior) |
 | MINOR | New capability, new templates, new question bank content |
 | PATCH | Wording, bug fixes |
+| Front matter | `metadata.version` in each `SKILL.md` (Agent Skills format), never a top-level `version:`. All twelve skills are at 1.1.0 with v3 |
 | Recording | Every cycle records the skill versions used in `cycle.json.skillVersions` |
 | Compatibility | Orchestrator declares compatible sub-skill major versions |
 
@@ -447,7 +507,7 @@ arch-workbench-skills/
 
 ## 6. Project SharePoint structure
 
-One library (or folder) per project in a **group-owned** site (Team site of the engagement). Never personal OneDrive as system of record.
+One library (or folder) per project in a **group-owned** site (Team site of the engagement). Never personal OneDrive as system of record. A **test record** (`project.testRecord: true`, §8.3) may live in a local folder or personal OneDrive; it's never a system of record (§10.2 R5).
 
 ### 6.1 Folder tree with files
 
@@ -477,6 +537,8 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 │   └── DP-###-{slug}.md                  # Option assessment per decision point
 ├── 04-Diagrams/
 │   ├── diagrams.json                     # Diagram register (DIA-###)
+│   ├── components.json                   # Component register (COMP-###), added in v3
+│   ├── flows.json                        # Interaction flow register (FLW-###), added in v3
 │   ├── src/
 │   │   ├── DIA-001-c4-context.mmd
 │   │   ├── DIA-002-c4-container.mmd
@@ -486,7 +548,7 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 │   ├── rendered/
 │   │   ├── {cycle}/DIA-###-{slug}.svg
 │   │   └── {cycle}/DIA-###-{slug}.png
-│   └── icons/VERSION.txt                 # Icon package version used
+│   └── icons/VERSION.txt                 # Informational copy of capabilities.iconPackageVersion, refreshed at commit
 ├── 05-Decisions/
 │   ├── decisions.json                    # Decision register
 │   └── ADR-###-{slug}.md
@@ -525,10 +587,16 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 └── 11-Cycle-History/
     ├── cycle-log.json                    # Ordered list of cycles
     └── {cycle}/
-        ├── cycle.json                    # Inputs, skills, versions, outputs, deltas
+        ├── cycle.json                    # Inputs, skills, versions, outputs, deltas, approvals
         ├── cycle-summary.md              # What changed and why
-        └── delta.md                      # Diff of registers vs previous cycle
+        ├── delta.md                      # Diff of registers vs previous cycle
+        └── envelopes/                    # Checked result envelopes, NN-{skill}.json (audit), added in v3
 ```
+
+Two folders may appear next to the record. Neither is part of it, and neither is ever committed as such:
+
+- `{project}/Architecture-work/`: the working copy of the open cycle, made by `cycle start` (direct mode) or `cycle import` (draft mode, on the PC). It's the default for `--work`; any other dedicated folder works too. It carries a marker file naming the record it was copied from. The commit writes its changes into the record (§21.1).
+- `{project}/Architecture-drafts/{cycle}/`: a cycle Cowork drafted because it couldn't write the record or run `workbench.py` (draft mode, §21.3). It holds only the files Cowork created or changed, at their record paths. `cycle import` reads it. Delete it by hand after the commit (Cowork can't delete files, P1).
 
 ### 6.2 Naming rules
 
@@ -540,6 +608,7 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 | Markdown artifacts | `{ID}-{slug}.md` | `ADR-005-hosting-model.md` |
 | Rendered diagrams | `{cycle}/{ID}-{slug}.{svg|png}` | `C004/DIA-002-c4-container.svg` |
 | Meeting packs | `{yyyy-mm-dd}-{slug}` | `2027-01-14-design-review-2` |
+| Skill names | `arch-{name}`, kebab-case, equal to the skill's folder name; never a built-in Cowork skill name such as `meetings` or `email` (P2, checked by `package-skills.py`) | `arch-clarify` |
 
 ### 6.3 ID prefixes
 
@@ -556,6 +625,9 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 | `RSK` | Risk | `DEM` | Demo |
 | `ACT` | Next action | `C` | Cycle |
 
+- **ID allocation:** `workbench.py next-id <PREFIX>` returns the next free ID. Register items and file or folder names (for example `ADR-005-hosting-model.md`, `SPK-002-…/`) reserve an ID; mentions in text don't. So a skill can write a file that names its new ID before it registers the item.
+- **Reserved topic:** `TOP-process` ("Process checkpoint") holds checkpoint questions only (§12.1, §13.6).
+
 ### 6.4 Permissions model
 
 | Folder | Owners | Members (project team) | Visitors | Customer |
@@ -568,18 +640,18 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 
 ## 7. Cowork Workspace configuration
 
-The Workspace is the **live working surface**; SharePoint is the **record**.
+The Workspace is an **optional live working surface**; SharePoint is the **record**. A Workspace (or a Cowork Project) helps, but nothing depends on it: `START-HERE.md` is always sufficient to continue (CT-13). Cowork Projects are private to their owner, and whether Cowork can read or pin a Workspace is a tenant check (A6).
 
 | Workspace element | Content | Rule |
 |---|---|---|
 | Name | `{Customer} – {Initiative} – Architecture` | Consistent naming for discoverability |
-| Pinned instructions | "Use the Architecture Design Workbench. Canonical record: {SharePoint URL}. Start with `00-Start-Here/START-HERE.md`." | Set during onboarding |
+| Pinned instructions | "Use the Architecture Design Workbench. Canonical record: {SharePoint URL}. Start with `00-Start-Here/START-HERE.md`." | Set during onboarding, if a Workspace is used |
 | Pinned sources | `00-Start-Here/*`, `context-summary.md`, `questions.json`, latest review report | Refreshed at each cycle commit |
 | Linked sources | Project Team channel, key mail threads, meeting series | Recorded in `sources.json` |
 | Members | Same as SharePoint project members | Onboarding checks parity |
 | Not allowed | Being the only location of decisions, answers or diagrams | Enforced by commit gate |
 
-**New joiner flow:** open Workspace → read `START-HERE.md` → `current-status.md` → `architecture-brief.md` → latest `cycle-summary.md` → `verification-backlog.md`. No prior chat history required.
+**New joiner flow:** open `00-Start-Here/START-HERE.md` (directly, or through the Workspace if there is one) → `current-status.md` → `architecture-brief.md` → latest `cycle-summary.md` → `verification-backlog.md`. No prior chat history required.
 
 ---
 
@@ -645,11 +717,14 @@ erDiagram
     "initiative": "Unified servicing agent in Microsoft Teams",
     "createdAt": "2026-12-11",
     "classification": "Confidential",
-    "engagementType": "co-innovation | MVP | assessment | other"
+    "engagementType": "co-innovation | MVP | assessment | other",
+    "testRecord": false
   },
   "locations": {
-    "workspace": "<Workspace reference>",
+    "backend": "sharepoint | onedrive-sync | local",
+    "workspace": "<Workspace reference, or null>",
     "sharepointRoot": "https://<tenant>.sharepoint.com/sites/<site>/Shared Documents/{project}/Architecture",
+    "localPath": "<OneDrive-synced or local folder of the record, or null>",
     "teamChannel": "<link>",
     "codeRepository": "<optional link for spikes>"
   },
@@ -672,23 +747,31 @@ erDiagram
   },
   "capabilities": {
     "mcp": ["sharepoint", "github"],
-    "spike": { "enabled": false, "environment": "copilot-code | repo", "maxTimeboxHours": 16 },
+    "spike": { "enabled": false, "environment": "copilot-code | repo | manual", "maxTimeboxHours": 16 },
     "demo": { "enabled": false, "prototypeTool": "copilot-code", "videoTool": "<approved tool>" },
     "renderer": "mermaid | drawio",
-    "iconPackageVersion": "<version>"
+    "iconPackageVersion": "<version, or null while no package is approved>"
   },
   "state": {
     "currentCycle": "C004",
     "mode": "discovery | candidate-design | decision-review | validation | review | follow-up",
     "maturity": "M0 | M1 | M2 | M3 | M4",
     "readiness": "ready | ready-with-exceptions | not-ready",
-    "lock": { "heldBy": null, "since": null },
+    "lock": { "heldBy": null, "since": null, "cycle": null, "flag": null },
     "openBlockingFindings": 2,
     "nextMeeting": { "date": "2027-01-14", "title": "Design review 2" }
   },
   "skillVersions": { "arch-orchestrator": "1.2.0", "arch-clarify": "1.1.0" }
 }
 ```
+
+Notes (v3):
+
+- `project.testRecord`: a test project, never a system of record. `init --test-record` sets it, and a `local` backend is always a test record. Readiness R5 then becomes an exception instead of a block (§10.2), and `START-HERE.md` and `current-status.md` show a "Test record: not a system of record" banner.
+- `locations.backend`: `sharepoint` (the record in a Team site library), `onedrive-sync` (the same library synced to a PC), or `local` (a test folder).
+- `capabilities.spike.environment`: `copilot-code`, `repo` (repository + GitHub Copilot), or `manual` (a developer runs the plan, §17.3).
+- `capabilities.iconPackageVersion` is the single source of truth for the icon package (§15.5). Each diagram records the version it used; the `VERSION.txt` files are informational copies.
+- `state.lock`: `heldBy` and `since`, plus the locked `cycle` and a `flag` (`partial-commit` after a partial commit). The final manifest write of a commit releases it (§21.1).
 
 ### 8.4 Evidence (`evidence.json` item)
 
@@ -717,6 +800,7 @@ erDiagram
   "id": "Q-017",
   "topic": "TOP-reliability",
   "depthLevel": "L1",
+  "variant": "standard",
   "title": "Recovery objective for the servicing experience",
   "whyItMatters": "Determines regional topology, replication and cost.",
   "currentEvidence": ["EVD-020"],
@@ -732,10 +816,18 @@ erDiagram
   "status": "open | asked | explained | answered | unknown-verify | deferred | obsolete",
   "answer": { "pos": null, "text": null, "by": null, "at": null, "confidence": null },
   "verifyWith": { "stakeholderRole": "Service owner", "targetMeeting": "2027-01-14" },
+  "deferral": null,
   "askedInCycle": "C003",
   "explainCount": 0
 }
 ```
+
+Notes (v3):
+
+- `status`: `asked` once the card is shown. Choice 5 records the explanation (`explainCount` + 1, history "explained (n)") and re-presents the same card, so the status is `asked` again; `explained` is only the moment between the two (§8.11).
+- `answer.confidence`: `user-stated` for an answer given in Cowork. It's allowed here only, never on evidence (§11.2).
+- `deferral`: `{ "owner": "<name>", "until": "<date or C###>" }`. It's set by `question defer --owner --until` after choice 1 and moves the question `unknown-verify → deferred`. Deferral is a follow-up, never a seventh choice (§13.1).
+- `variant`: `standard`, or one of the §13.6 variants. The checkpoint variants (`source-inclusion`, `finding-disposition`, `demo`) default to `"topic": "TOP-process"`, `"depthLevel": "L0"`, `"customerAnswerable": false`, and the role "Project owner" (§12.1).
 
 ### 8.6 Assumption, risk, driver, quality scenario
 
@@ -779,23 +871,35 @@ erDiagram
   "suggestedRoute": "arch-visualize",
   "suggestedQuestion": null,
   "disposition": "open | resolved | accepted-risk | deferred | converted-question | converted-spike",
-  "dispositionBy": null, "dispositionNote": null, "firstSeen": "C004", "lastSeen": "C004" }
+  "dispositionBy": null, "dispositionNote": null, "dispositionRef": null, "firstSeen": "C004", "lastSeen": "C004" }
 ```
+
+`dispositionBy` names the person who decided the disposition (CP6). The one exception (v3, D1) is `"arch-orchestrator (re-review)"`: allowed only for a major, minor, or observation finding set to `resolved` by `workbench.py finding settle`, with the note "resolved by re-review C00n (iteration n): no longer detected" (§18.7). Lint rejects that resolver on a blocking finding or with any other disposition, and any non-open disposition without a named person. `dispositionRef` points to the RSK an accepted risk created, or to the Q or SPK the finding was converted to.
 
 ### 8.9 Cycle record (`cycle.json`)
 
 ```json
 { "id": "C004", "startedAt": "", "committedAt": "", "startedBy": "",
+  "lockHolder": "name@contoso.com", "baseCycle": "C003",
   "mode": "candidate-design", "trigger": "new transcript + reviewer route",
   "inputs": { "newSources": ["SRC-009"], "openFindings": ["F-028"] },
   "skillsRun": [{ "skill": "arch-context", "version": "1.0.2", "result": "ok" }],
   "questions": { "asked": 6, "answered": 3, "unknown": 3, "explained": 1 },
   "artifactsChanged": ["ADR-005", "DIA-002", "DIA-003"],
-  "reviewOutcome": "ready-for-customer-validation",
+  "reviewOutcome": "ready-for-customer-validation", "reviewIterations": 2,
+  "approvals": [{ "checkpoint": "CP5", "by": "name@contoso.com", "at": "2026-12-18T09:30:00Z",
+                  "decision": "accepted ADR-005", "refs": ["ADR-005"] }],
   "maturityBefore": "M1", "maturityAfter": "M2",
   "nextMeetingPack": "09-Meeting-Packs/2027-01-14-design-review-2",
-  "commit": { "status": "committed | partial | failed", "writtenFiles": 14, "errors": [] } }
+  "commit": { "status": "pending | committed | partial | failed | discarded", "writtenFiles": 14, "errors": [], "attempts": 1 } }
 ```
+
+Fields added in v3:
+
+- `approvals`: every checkpoint decision (CP1–CP6, CP7a, CP7b, CP8) with the named person, timestamp, decision, and references: the audit trail of §22.
+- `reviewIterations`: review iterations used in the cycle (loop guard, §9.1). The current iteration itself lives in `08-Reviews/{cycle}/review.json`.
+- `lockHolder` and `baseCycle`: who holds the lock for this cycle, and the record's `state.currentCycle` when the cycle started. The commit checks both (§21.3).
+- `drafted` (optional, present only for an imported draft): `{ "in": "cowork", "from": "<draft folder>" }`, set by `cycle import` (§21.3).
 
 ### 8.10 Skill result envelope
 
@@ -810,6 +914,8 @@ erDiagram
   "errors": [] }
 ```
 
+The orchestrator checks every envelope (`workbench.py envelope check --record`) and stores the checked envelopes in `11-Cycle-History/{cycle}/envelopes/NN-{skill}.json` (audit, §22).
+
 ### 8.11 Status lifecycles
 
 ```mermaid
@@ -818,11 +924,11 @@ stateDiagram-v2
     [*] --> open
     open --> asked: presented to user
     asked --> explained: user chose "explain"
-    explained --> asked: same 6 choices re-presented
+    explained --> asked: same card re-presented, explainCount + 1
     asked --> unknown_verify: user chose "I don't know" (default)
     asked --> answered: option 2-4 or free text
     unknown_verify --> answered: customer answer captured
-    unknown_verify --> deferred: owner + date set
+    unknown_verify --> deferred: question defer sets owner + date
     answered --> open: reopened by reviewer / conflicting evidence
     deferred --> open
     open --> obsolete: topic out of scope
@@ -846,7 +952,8 @@ stateDiagram-v2
 stateDiagram-v2
     direction LR
     [*] --> open
-    open --> resolved: artifact fixed and re-reviewed
+    open --> resolved: no longer detected. Non-blocking by the orchestrator, blocking by a person (CP6)
+    resolved --> open: detected again (reopened)
     open --> accepted_risk: decider accepts
     open --> deferred: owner + target cycle
     open --> converted_question: becomes Q-###
@@ -856,6 +963,11 @@ stateDiagram-v2
     deferred --> open
 ```
 
+Lifecycle rules added in v3:
+
+- **Question.** Choice 5 shows the explanation and re-presents the same card, so `explained` returns to `asked` at once (`explainCount` + 1, history "explained (n)"). Deferral is a follow-up to choice 1: `question defer --owner --until` moves `unknown-verify → deferred`. It's never a seventh choice.
+- **Finding (D1).** The reviewer only reports open findings a re-review no longer detects. The orchestrator then resolves the major, minor, and observation ones (`dispositionBy: "arch-orchestrator (re-review)"`); a person confirms each blocking one at CP6. A finding detected again after `resolved` is reopened with history (disposition `open` again), never duplicated (§18.7).
+
 ### 8.12 Maturity model
 
 | Level | Name | Entry criteria | Typical output |
@@ -864,7 +976,65 @@ stateDiagram-v2
 | **M1** | Understood | Business goals, users, scope boundaries at L1 for core topics | Context diagram, question backlog, next-meeting pack |
 | **M2** | Candidate | Key drivers + quality scenarios drafted; decision points identified; options generated | Container + Microsoft solution diagram (provisional), option assessments |
 | **M3** | Decided | Major ADRs accepted; no blocking findings | Consistent diagram set, ADR set, risk register |
-| **M4** | Validated | Spikes/customer validation done for critical assumptions; reviewer "ready to proceed" | Handover-ready architecture package |
+| **M4** | Validated | Spikes/customer validation done for critical (high-impact) assumptions; every QAS has a validation approach; the latest review outcome is `ready-to-proceed-with-conditions` | Handover-ready architecture package |
+
+- **Computed, not stored (v3).** `workbench.py assess` computes maturity from the registers. The manifest's `state.maturity` is the stored value: it changes only when a cycle commits. The mode rules (§9.3) use the computed value, so a rich first cycle can leave discovery.
+- **No circularity (v3).** The outcome `ready-to-proceed-with-conditions` needs the M3 criteria (§18.6). M4 needs that outcome as the latest review outcome, plus the validation criteria above.
+
+### 8.13 Registers and their schemas
+
+Added in v3. Every register file has the same wrapper, `{ "schemaVersion": "1.0", "items": [ … ] }` (`common.schema.json#/$defs/register`). `common.schema.json` also holds the shared definitions: ID patterns, approvals, history entries. Registers without a schema file of their own use a named `$defs` entry:
+
+| Register | IDs | Schema |
+|---|---|---|
+| `00-Start-Here/project-manifest.json` | `PRJ-{slug}` | `project-manifest.schema.json` |
+| `01-Evidence/sources.json` | SRC | `evidence.schema.json#/$defs/source` |
+| `01-Evidence/evidence.json` | EVD | `evidence.schema.json` |
+| `01-Evidence/conflicts.json` | CFL | `evidence.schema.json#/$defs/conflict` |
+| `02-Requirements/drivers.json` | DRV | `driver.schema.json` |
+| `02-Requirements/quality-scenarios.json` | QAS | `quality-scenario.schema.json` |
+| `02-Requirements/topic-depth-map.json` | TOP | `question.schema.json#/$defs/topicDepth` |
+| `02-Requirements/traceability.json` | links, no ID | `driver.schema.json#/$defs/traceLink` |
+| `03-Options/options.json` | DP, OPT | `option.schema.json#/$defs/decisionPoint`, `option.schema.json` |
+| `04-Diagrams/diagrams.json` | DIA | `diagram.schema.json` |
+| `04-Diagrams/components.json` | COMP | `diagram.schema.json#/$defs/component` |
+| `04-Diagrams/flows.json` | FLW | `diagram.schema.json#/$defs/flow` |
+| `05-Decisions/decisions.json` | ADR | `decision.schema.json` |
+| `06-Questions-Assumptions-Risks/questions.json` | Q | `question.schema.json` |
+| `06-Questions-Assumptions-Risks/assumptions.json` | ASM | `assumption.schema.json` |
+| `06-Questions-Assumptions-Risks/risks.json` | RSK | `assumption.schema.json#/$defs/risk` |
+| `07-Technical-Spikes/spikes.json` | SPK | `spike.schema.json` |
+| `08-Reviews/findings.json` | F | `finding.schema.json` |
+| `08-Reviews/{cycle}/review.json` | – | `finding.schema.json#/$defs/review` |
+| `10-Demonstrations/demos.json` | DEM | `demo.schema.json` |
+| `11-Cycle-History/cycle-log.json` | C | `cycle.schema.json#/$defs/cycleLogEntry` |
+| `11-Cycle-History/{cycle}/cycle.json` | C | `cycle.schema.json` |
+| `11-Cycle-History/{cycle}/envelopes/*.json` | – | `result-envelope.schema.json` |
+
+**ADR register (`decisions.json` item).** Derived from §16. An AI-generated ADR starts `proposed` with `acceptedBy: null`; only a named decider accepts it (`adr accept --by`, CP5). Accepting an ADR that `supersedes` another marks the old one `superseded`.
+
+```json
+{ "id": "ADR-005", "title": "Hosting model for experience layer", "status": "accepted",
+  "file": "05-Decisions/ADR-005-hosting-model.md", "cycle": "C004", "date": "2026-12-18",
+  "decisionPoint": "DP-004", "chosenOption": "OPT-011",
+  "deciders": ["name@contoso.com"], "consulted": [], "informed": [],
+  "acceptedBy": { "by": "name@contoso.com", "at": "2026-12-18T09:30:00Z", "cycle": "C004" },
+  "aiGenerated": true, "drivers": ["DRV-002"], "qas": ["QAS-005"], "components": ["COMP-002"],
+  "conditions": ["Q-017"], "risks": ["RSK-003"], "supersedes": null, "supersededBy": null }
+```
+
+**Components and flows (`components.json`, `flows.json` items).** They feed the visualization pipeline (§15.6) and traceability (P11).
+
+```json
+{ "id": "COMP-002", "name": "Experience layer API", "kind": "container",
+  "technology": "Azure Container Apps", "product": "Azure Container Apps", "layer": "experience",
+  "status": "proposed", "drivers": ["DRV-002"], "qas": ["QAS-005"], "adrs": ["ADR-005"],
+  "assumption": null, "openQuestion": null }
+
+{ "id": "FLW-001", "name": "Prepare a payment action", "status": "proposed",
+  "steps": [{ "n": 1, "from": "COMP-001", "to": "COMP-002", "interaction": "Send the request",
+              "protocol": "HTTPS", "sync": true, "auth": "user-delegated", "humanApproval": false }] }
+```
 
 ---
 
@@ -874,7 +1044,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TD
-    A([User opens Cowork:<br/>"Run architecture design for X"]) --> B{project-manifest<br/>found and valid?}
+    A(["User opens Cowork:<br/>#quot;Run architecture design for X#quot;"]) --> B{project-manifest<br/>found and valid?}
     B -- No --> ON[arch-onboarding]
     ON --> B2{Readiness OK?}
     B2 -- No --> STOP([Pause: list missing prerequisites])
@@ -921,6 +1091,8 @@ flowchart TD
 ```
 
 > **Loop guard:** the route-back edge from the reviewer is limited to **3 review iterations per cycle**. After that, remaining findings are carried into the next cycle and surfaced in the meeting pack.
+
+> **v3:** After each review iteration, the orchestrator settles the findings the re-review no longer detects before it routes (§18.7). In draft mode (§21.3), the cycle stops at CP8 in Cowork; the import and the commit run on the person's PC.
 
 ### 9.2 Orchestrator state machine
 
@@ -969,27 +1141,39 @@ stateDiagram-v2
 | Condition (evaluated in order) | Mode |
 |---|---|
 | No manifest | Onboarding |
-| `maturity = M0` OR < 50% of core topics at ≥ L1 | Discovery |
+| Computed `maturity = M0` OR < 50% of applicable core topics at ≥ L1 | Discovery |
 | Open blocking findings from last cycle | Review-driven (route first) |
 | Decision points with all blocking questions answered | Decision review |
 | Approved spike pending | Validation |
 | Core topics ≥ L2 and no decision points yet | Candidate design |
 | Otherwise | Follow-up (meeting prep + backlog) |
 
-Core topics: business context, users & channels, scope boundaries, identity & access, data, integration, AI/agent behavior (if applicable), non-functional expectations.
+Core topics: business context, users & channels, scope boundaries, identity & access, data, integration, AI/agent behavior (if applicable), non-functional expectations (`TOP-reliability` and `TOP-performance`). A topic closed as not applicable never counts, and neither does the reserved `TOP-process`.
+
+Rules added in v3:
+
+- **Maturity is computed** from the registers (§8.12), not read from the manifest's stored value. A project with rich context can therefore leave discovery in its first cycle.
+- **Sparse context** (§12.3) is a separate signal: computed maturity M0, or fewer than 3 current evidence items per applicable core topic **on average**. It caps question depth at L1 and the cycle at 8 questions.
 
 ### 9.4 Mandatory human checkpoints
 
 | # | Checkpoint | Skill | Cannot be skipped because |
 |---|---|---|---|
 | CP1 | Confirm sources to include | context | Permissions and sensitivity |
-| CP2 | Answer/defer questions | clarify | No assumptions |
+| CP2 | Answer questions, or defer an unknown with an owner and date | clarify | No assumptions |
 | CP3 | Select option or defer | options | Humans decide |
 | CP4 | Approve spike | spike | Cost, access, data |
 | CP5 | Accept ADR with named decider | adr | Accountability |
-| CP6 | Disposition of blocking findings | review | No silent acceptance |
-| CP7 | Approve demo storyboard and final media | demo | Misrepresentation risk |
-| CP8 | Confirm commit summary | orchestrator | Durable record correctness |
+| CP6 | Disposition of blocking findings, including confirming that a blocking finding a re-review no longer detects is resolved | review → orchestrator | No silent acceptance |
+| CP7a | Approve demo storyboard | demo | Misrepresentation risk |
+| CP7b | Approve final demo media | demo | Misrepresentation risk |
+| CP8 | Confirm commit summary, including every finding resolved by re-review | orchestrator (direct mode) or the person's PC (draft mode, §21.3) | Durable record correctness |
+
+Rules added in v3:
+
+- Every checkpoint decision is recorded in `cycle.json` `approvals` with the named person and a timestamp (§8.9, §22).
+- CP2 deferral isn't a seventh choice: after choice 1, `question defer --owner --until` moves the question `unknown-verify → deferred` (§8.11).
+- Checkpoint questions (CP1 `source-inclusion`, CP6 `finding-disposition`, the `demo` question, and CP5 acceptance prompts if registered as questions) use the reserved topic `TOP-process` (§12.1): always L0, for the project owner, never on the customer question sheet or in the verification backlog. An unanswered one stays under "Checkpoints waiting for a decision" in `current-status.md`.
 
 ---
 
@@ -1035,10 +1219,10 @@ sequenceDiagram
 | R2 | Classification (sensitivity) | Yes | Block until set |
 | R3 | Primary owner | Yes | Block |
 | R4 | Secondary owner | Should | Exception + risk `RSK` "single owner" |
-| R5 | Group-owned SharePoint location | Yes | Block; personal OneDrive not allowed |
-| R6 | Write permission for user | Yes | Block |
+| R5 | Group-owned SharePoint location | Yes | Block for a real project; personal OneDrive not allowed. The helper detects personal OneDrive URLs (`-my.sharepoint.com`, `/personal/`) and synced local paths (an `OneDrive` or `OneDrive - <org>` path segment). Exception (v3): a test record (`project.testRecord: true`; always for a `local` backend) in a local folder or personal OneDrive; START-HERE and current-status then show a "Test record: not a system of record" banner |
+| R6 | Write permission for user | Yes | Block. Attested by the person, or checked as a writable folder for a `local` backend or a test record. In draft mode (§21.3) the person who commits on the PC needs it, not Cowork |
 | R7 | Collaborators have access | Should | List missing; exception |
-| R8 | Workspace created/linked | Should | Exception; START-HERE becomes entry |
+| R8 | Workspace (or Cowork Project) created/linked | Should | Exception; START-HERE.md is the entry point and is always sufficient (§7) |
 | R9 | At least one source OR explicit "no material yet" | Yes | Discovery mode with empty evidence |
 | R10 | Governance rules recorded (customer data in spikes/demos) | Yes | Default = false |
 | R11 | Optional capabilities assessed | Should | Default disabled |
@@ -1048,6 +1232,8 @@ sequenceDiagram
 
 ```markdown
 # {Project name} – Architecture START HERE
+
+> **Test record:** not a system of record. *(Shown only when `project.testRecord` is true.)*
 
 **Status:** {mode} · Maturity {M#} · Cycle {C###} · Updated {date}
 **Owners:** {primary}, {secondary} · **Deciders:** {names}
@@ -1061,7 +1247,8 @@ sequenceDiagram
 5. ../05-Decisions/ – accepted ADRs
 
 ## How to continue
-Open the Cowork Workspace "{name}" and run: "Continue architecture design for {project}".
+In Cowork (in the Workspace "{name}", if the project uses one), run: "Continue architecture design for {project}".
+No chat history is needed: everything above is in this library.
 ```
 
 ---
@@ -1075,7 +1262,7 @@ Open the Cowork Workspace "{name}" and run: "Continue architecture design for {p
 | `sharepoint` | RFPs, existing architecture docs, decks | Requirements, constraints, current state | medium |
 | `teams` | Channel threads, chats | Decisions, concerns, preferences | low–medium |
 | `outlook` | Customer threads | Commitments, constraints, dates | medium |
-| `meeting` | Invites, agendas, notes | Topics, attendees, intent | low |
+| `meeting` | Invites, agendas, notes, `meeting-outcome.md` | Topics, attendees, intent; for a meeting outcome, the answers given | low; an accountable stakeholder's answers in a meeting outcome can be `confirmed` |
 | `transcript` | Meeting transcripts | Statements by speaker, decisions, open questions | medium–high (speaker-dependent) |
 | `recording` | Recorded calls (via transcript/recap) | Same as transcript | medium |
 | `workspace` | Prior Cowork outputs | Prior reasoning | as recorded |
@@ -1091,6 +1278,8 @@ Open the Cowork Workspace "{name}" and run: "Continue architecture design for {p
 | `high` | Multiple consistent sources or one authoritative source |
 | `medium` | Single credible source, or internal team statement |
 | `low` | Indirect, inferred, hearsay, outdated (> 90 days default) |
+
+`user-stated` isn't a confidence level. It's allowed only on a question's `answer.confidence` (§8.5, §13.2). Evidence derived from an answer is `medium` until the accountable stakeholder confirms it.
 
 ### 11.3 Collection flow
 
@@ -1139,6 +1328,9 @@ flowchart LR
 | TOP-cost | Cost | Is there a budget envelope? | Licensing, consumption |
 | TOP-delivery | Delivery constraints | Any fixed dates or approved tech lists? | Security review cycles, environments |
 | TOP-platform | Platform & landing zone | Is there an existing Azure landing zone? | Subscriptions, networking, policies |
+| TOP-process | Process checkpoint (reserved, v3) | – | – |
+
+`TOP-process` holds checkpoint questions only: the `source-inclusion` (CP1), `finding-disposition` (CP6), and `demo` variants, and CP5 acceptance prompts if they're registered as questions. Its questions are always L0, `customerAnswerable: false`, for the role "Project owner". It isn't a core topic and has no depth level. It never counts in the mode, maturity, the sparse-mode question cap, the verification backlog, or the customer question sheet. An unanswered one stays under "Checkpoints waiting for a decision" in `current-status.md`.
 
 ### 12.2 Depth model
 
@@ -1148,7 +1340,16 @@ flowchart LR
 | **L1 Direction** | Broad intent | L0 = applies |
 | **L2 Constraint** | Concrete boundaries | L1 answered |
 | **L3 Design detail** | Implementation consequences | L2 answered and a decision point depends on it |
-| **L4 Verification** | Measurable proof / test | L3 answered; needed for M4 |
+| **L4 Verification** | Measurable proof / test | L3 answered and maturity M3 or above; needed for M4 |
+
+**Enforcement (v3).** A question may be at most one level deeper than its topic's current level (an unassessed topic allows L0; sparse context caps at L1). On top of that, an **L3** question must block a decision point (the DP is in the question's `blocks`, or the question is in the DP's `blockedBy`), and an **L4** question needs computed maturity **M3** or above. The helper applies this everywhere:
+
+| Where | Effect |
+|---|---|
+| `question add` | Stores the question with a warning; it won't be asked until the rule holds |
+| `question next` | Filters it out of the batch, with the reason |
+| `question card` | Refuses to render it |
+| Review check QQ-03 | Raises `QUESTION_QUALITY` for a question asked anyway |
 
 ```mermaid
 flowchart LR
@@ -1158,11 +1359,11 @@ flowchart LR
 
 ### 12.3 First-call / sparse mode
 
-When context is sparse (maturity M0, or < 3 evidence items per core topic):
+When context is sparse (computed maturity M0, or fewer than 3 current evidence items per applicable core topic **on average**):
 
 1. Do **not** generate a target architecture.
 2. Generate a **preliminary context diagram** marked `assumed/unresolved`.
-3. Ask at most **5–8 L0/L1 questions** in the session (batches of 3).
+3. Ask at most **5–8 L0/L1 questions** in the session (batches of 3). The helper caps the cycle at 8; checkpoint questions (`TOP-process`) don't count.
 4. Produce a **next-meeting pack** with the must-cover topics, ordered by: blocks most decisions → customer can answer → short to answer.
 5. Record all unknowns in `verification-backlog.md` grouped by stakeholder role.
 
@@ -1205,7 +1406,8 @@ Rules:
 - Options MUST be neutral; the recommended option MAY be marked "(suggested)" but MUST NOT be pre-selected.
 - If the user submits without selecting, position 1 applies.
 - Wording of the "I don't know" confirmation MUST be non-judgmental, e.g. *"Good call – it's better to verify than to assume. I've added this to the verification list for the {role}."*
-- Explanation (pos 5) can be requested repeatedly; after 2 explanations the skill suggests choosing 1.
+- Explanation (pos 5) can be requested repeatedly; after 2 explanations the skill suggests choosing 1. Each explanation re-presents the same card: the status is `asked` again, `explainCount` + 1, history "explained (n)" (§8.11).
+- Deferring isn't a seventh choice. After choice 1, a person may name an owner and a date (`question defer --owner --until`), which moves the question `unknown-verify → deferred` (§8.11, CP2).
 - Questions are asked in **batches of max 3**, highest priority first.
 
 ### 13.2 Clarification sequence
@@ -1232,6 +1434,7 @@ sequenceDiagram
             CL->>ST: Update depth map, unblock decision points
         else 5 – Explain
             U-->>CL: Explain
+            CL->>ST: status=asked, explainCount+1
             CL->>U: Explanation + example + who knows
             CL->>U: Same question, same 6 choices
         else 6 – Free text
@@ -1294,6 +1497,8 @@ sequenceDiagram
 | **Conflict resolution** | Source A is correct · Source B is correct · Both partially – needs reformulation |
 | **Finding disposition** | Fix now (route back) · Accept as documented risk · Defer to next cycle with owner |
 | **Source inclusion** | Include all proposed · Include selected only · Exclude all and continue with what I provide |
+
+The checkpoint variants (source inclusion for CP1, finding disposition for CP6, and the demo question) default to the reserved topic `TOP-process` (§12.1): always L0, `customerAnswerable: false`, role "Project owner". They never reach the customer question sheet or the verification backlog. An unanswered one ("I don't know yet") changes nothing and stays under "Checkpoints waiting for a decision" in `current-status.md`. Deferral is not a variant: it follows choice 1 of any question (§13.1).
 
 ---
 
@@ -1431,7 +1636,7 @@ flowchart TB
 
 | Rule | Detail |
 |---|---|
-| Icons | Only from the approved, version-pinned Microsoft architecture icon package in `assets/icons`; record version in `diagrams.json` |
+| Icons | Only from the approved, version-pinned Microsoft architecture icon package in `assets/icons`. The manifest's `capabilities.iconPackageVersion` is the single source of truth (v3); each diagram records the version it used in `diagrams.json` (`iconPackageVersion`). `assets/icons/VERSION.txt` and `04-Diagrams/icons/VERSION.txt` are informational; the commit refreshes the project copy from the manifest. Until a package is approved (A10): text-labelled shapes; the version is `null` in the manifest and `none` in the `VERSION.txt` files |
 | Product labels | Full product name under every icon (icon alone is not sufficient) |
 | Layers (swimlanes, left→right or top→bottom) | Users & channels · Experience · Orchestration/agents · Tools/MCP/connectors · Applications/APIs · Data & knowledge · Foundation (identity, network, security, monitoring) |
 | Interactions | Numbered arrows matching a sequence; label with protocol/interface; solid = sync, dashed = async |
@@ -1459,11 +1664,13 @@ flowchart LR
 { "id": "DIA-003", "type": "ms-solution", "title": "Microsoft solution view",
   "source": "04-Diagrams/src/DIA-003-ms-solution.drawio",
   "rendered": ["04-Diagrams/rendered/C004/DIA-003-ms-solution.svg", "…png"],
-  "cycle": "C004", "iconPackageVersion": "<ver>",
+  "cycle": "C004", "iconPackageVersion": "<the manifest's capabilities.iconPackageVersion when drawn, or null>",
   "elements": [{ "componentId": "COMP-002", "status": "proposed" }],
   "flows": ["FLW-001", "FLW-002"], "adrs": ["ADR-005"], "qas": ["QAS-005"],
   "narrative": "…" }
 ```
+
+`iconPackageVersion` keeps the history per diagram: a diagram drawn before a package update still names the version it used. The current version is always the manifest's (§15.5).
 
 ---
 
@@ -1548,7 +1755,7 @@ flowchart TD
 - **Success criteria:** …
 - **Failure criteria:** …
 - **Timebox:** 4h (max 2 days)
-- **Environment:** Copilot Code / repo {link}; tenant {test tenant}
+- **Environment:** Copilot Code / repo {link} / manual (a developer); tenant {test tenant}
 - **Data:** synthetic only (customer data: not permitted unless manifest allows)
 - **Access needed:** …
 - **Non-goals:** production quality, performance tuning, UI polish
@@ -1566,7 +1773,9 @@ flowchart TD
 | `collectEvidence` | paths, screenshots | evidence files |
 | `teardown` | resources | confirmation |
 
-Implementations: **Copilot Code** (preferred when available), repository + GitHub Copilot coding agent, or a developer manually executing the plan. The skill only depends on the interface.
+Implementations: **Copilot Code** (preferred when available), repository + GitHub Copilot coding agent, or a developer manually executing the plan. The skill only depends on the interface. The manifest's `capabilities.spike.environment` names it: `copilot-code`, `repo`, or `manual` (added in v3).
+
+**Copilot Code is a separate tab (v3, P3).** Its conversations don't appear in Cowork, so nothing flows back on its own. After the run, the person copies (or exports) the logs, screenshots, and outcome into the spike folder's `evidence/`, and the conversation or branch link into `code-link.md`. `arch-spike` then writes `spike-result.md` from those files only.
 
 ### 17.4 Spike result outcomes
 
@@ -1611,6 +1820,7 @@ flowchart TD
 | Evidence | EV-02 | No artifact presents `low` confidence content as confirmed |
 | Evidence | EV-03 | Superseded evidence not used in current artifacts |
 | Evidence | EV-04 | Open conflicts (CFL) are listed in meeting pack |
+| Evidence | EV-05 | Every open conflict has a resolution question → `CONFLICT` (added in v3) |
 | Coverage | CV-01 | Every `must` driver traces to ≥1 component or ADR |
 | Coverage | CV-02 | Every component in container view traces to a driver, QAS or ADR |
 | Coverage | CV-03 | Every QAS has a validation approach by M4 |
@@ -1628,10 +1838,22 @@ flowchart TD
 | Decision | DQ-01 | Three options considered; criteria stated before choice |
 | Decision | DQ-02 | Negative consequences documented |
 | Decision | DQ-03 | Conditional decisions list conditions |
+| Decision | DQ-04 | Accepted ADRs name the person who accepted them → `STALE_DECISION`, blocking (added in v3) |
+| Decision | DQ-05 | Options are materially different, not variants of one → `WEAK_OPTIONS` (added in v3) |
+| Decision | DQ-06 | Recommendation is consistent with the weighted criteria → `UNSUPPORTED_RECOMMENDATION` (added in v3) |
 | Question | QQ-01 | Every open question has owner/role and target meeting |
 | Question | QQ-02 | Questions are neutral and answerable by the stakeholder |
-| Question | QQ-03 | No question deeper than topic allowed level |
+| Question | QQ-03 | No question deeper than topic allowed level, including the L3 and L4 rules of §12.2 (extended in v3) |
 | Process | PR-01 | Cycle record complete; skill versions recorded |
+| Process | PR-02 | Every diagram is rendered, or marked source only → `RECORD_INCOMPLETE` (added in v3) |
+| Process | MP-01 | Every open blocking finding is on the latest meeting pack's agenda → `MEETING_PACK_GAP` (added in v3) |
+| Process | FE-01 | No design element depends on undocumented or unverified product behavior → `UNVERIFIED_FEASIBILITY`, blocking if a decision depends on it (added in v3) |
+
+Notes (v3):
+
+- QQ-01 to QQ-03 raise the new finding type `QUESTION_QUALITY` (§18.4). Checkpoint questions (`TOP-process`) are out of their scope.
+- With the added checks, every §18.4 finding type has at least one check that raises it (P6).
+- **Deterministic checks** (`workbench.py review checks`): EV-01, EV-03, EV-04, EV-05, CV-01, CV-02, CV-03, CS-02, CS-03, DQ-01, DQ-03, DQ-04, QQ-01, QQ-03, MP-01, PR-01. All other checks, including DQ-05, DQ-06, FE-01, and PR-02, are the reviewer's judgement.
 
 ### 18.4 Finding types and routing
 
@@ -1651,6 +1873,7 @@ flowchart TD
 | `UNNECESSARY_COMPONENT` | Component without rationale | arch-visualize / arch-adr | Remove or justify |
 | `MEETING_PACK_GAP` | Blocking question not on agenda | arch-meeting | Regenerate pack |
 | `RECORD_INCOMPLETE` | Missing cycle files | orchestrator commit | Re-commit |
+| `QUESTION_QUALITY` (added in v3) | Open question without owner or target meeting; question deeper than allowed | arch-clarify | Assign the role and meeting, or re-level |
 
 ### 18.5 Severity rubric
 
@@ -1663,15 +1886,19 @@ flowchart TD
 
 ### 18.6 Review outcomes
 
+Evaluated in this order; the first outcome whose condition holds wins (precedence fixed in v3: whatever blocks progress comes first).
+
 | Outcome | Condition |
 |---|---|
-| `discovery-incomplete` | Core topics below L1 |
-| `return-to-stage` | Routable blocking/major findings (with route list) |
+| `blocked-missing-evidence` | Cannot review due to missing artifacts (the manifest, or the questions, evidence, or topic depth map register) |
+| `discovery-incomplete` | Applicable core topics below L1 |
 | `offer-spike` | Blocking finding of type UNVERIFIED_FEASIBILITY |
-| `ready-for-customer-validation` | No blocking; majors are on agenda |
+| `return-to-stage` | Routable blocking findings, or major findings while review iterations remain (iteration < 3) (with route list) |
+| `ready-to-proceed-with-conditions` | M3 criteria met (computed maturity M3 or above), documented conditions |
 | `ready-for-decision-review` | Decision points have complete options and criteria |
-| `ready-to-proceed-with-conditions` | M3/M4 criteria met, documented conditions |
-| `blocked-missing-evidence` | Cannot review due to missing artifacts |
+| `ready-for-customer-validation` | No blocking; majors are on agenda |
+
+At the third iteration, open majors no longer route back: they're carried forward and must be on the agenda (§18.7). Non-blocking findings in the iteration's `noLongerDetected` are left out of its outcome, counts, findings, and routes; the orchestrator settles them (§18.7). M4 needs this outcome as the latest one (§8.12), so the two definitions don't depend on each other.
 
 ### 18.7 Loop control
 
@@ -1679,7 +1906,15 @@ flowchart TD
 - Re-review only changed artifacts + unresolved findings (delta review).
 - Max **3** review→route iterations per cycle; remaining findings carried forward and surfaced.
 - Reviewer MUST NOT edit artifacts, accept ADRs or change dispositions.
-- A finding reappearing after `resolved` is reopened with history, not duplicated.
+- A finding reappearing after `resolved` is reopened with history, not duplicated: its disposition is `open` again, and the review lists it in `reopenedFindings`.
+
+**Who resolves a finding (v3, D1, owner decision).** The reviewer never does; it reports. The orchestrator resolves non-blocking findings; a person resolves blocking ones.
+
+1. The reviewer writes the iteration's `08-Reviews/{cycle}/review.json` with `noLongerDetected`: the open findings this re-review no longer raises. The helper adds the deterministic ones itself; the reviewer names the judgement findings it re-checked with `workbench.py review outcome --write --no-longer-detected F-### …`. Non-blocking ones are left out of that iteration's outcome, counts, findings, and routes.
+2. The orchestrator runs `workbench.py finding settle`. Major, minor, and observation findings become `resolved` with `dispositionBy: "arch-orchestrator (re-review)"` and the note "resolved by re-review C00n (iteration n): no longer detected".
+3. Blocking findings come back in `needsPerson`. The orchestrator asks the finding-disposition question (CP6); a person confirms the resolution (`finding dispose --disposition resolved --by "<name>"`).
+4. The CP8 commit summary lists every automatic resolution. A wrongly closed finding is reopened the next time it's detected.
+5. Lint rejects the re-review resolver on a blocking finding or with any disposition other than `resolved`, and any other non-open disposition without a named person.
 
 ---
 
@@ -1735,7 +1970,7 @@ flowchart LR
 | `question-sheet.md` | Questions grouped by stakeholder role, each with "why it matters" and the 3 options (customer-facing wording) |
 | `slide-outline.md` | Slide-by-slide outline with source artifact links |
 | `diagrams/` | Rendered PNGs for slides |
-| `meeting-outcome.md` | Filled after meeting: answers, decisions, new topics → becomes a source for next cycle |
+| `meeting-outcome.md` | Filled after meeting: answers, decisions, new topics → registered as a source of type `meeting` for the next cycle (§11.1) |
 
 ### 20.2 Agenda logic
 
@@ -1788,13 +2023,14 @@ sequenceDiagram
     actor U as User
 
     O->>O: Build commit set (files + register deltas)
-    O->>U: CP8 – commit summary (changed artifacts, new IDs)
+    O->>U: CP8 – commit summary (changed artifacts, new IDs, findings resolved by re-review)
     U-->>O: Confirm
+    O->>SP: Check lock holder and base cycle
     O->>SP: Write artifacts (idempotent, by path)
     O->>SP: Write registers (json)
-    O->>SP: Write cycle.json + cycle-summary.md + delta.md
-    O->>SP: Update manifest.state + START-HERE + current-status
-    O->>SP: Release lock
+    O->>SP: Write cycle.json + cycle-summary.md + delta.md + cycle-log.json
+    O->>SP: Write START-HERE + current-status
+    O->>SP: Write project-manifest.json last (state + lock released in the same write)
     SP-->>O: Results per file
     alt All succeeded
         O->>U: Cycle committed + links
@@ -1804,13 +2040,50 @@ sequenceDiagram
     end
 ```
 
+The protocol is the same in both commit modes (§21.3): the orchestrator runs it in direct mode, and `workbench.py cycle commit` runs it on the person's PC in draft mode. The working copy is validated against the schemas first; if that fails, nothing is written (§23).
+
 ### 21.2 Rules
 
-- Order: artifacts → registers → cycle record → manifest (manifest last = commit marker).
+- Order: artifacts → registers → cycle record (and cycle log) → START-HERE and current-status → manifest (manifest last = commit marker). The final manifest write also releases the lock (v3), so nothing is written after the commit marker.
 - Writes are idempotent (same path, same content → no change).
 - SharePoint version history is relied on for file-level history; `cycle-history` provides semantic history.
-- Concurrent work: `manifest.state.lock` with user + timestamp; stale lock (> 8h) can be taken over after confirmation.
-- Nothing is "done" until commit succeeds; Cowork response alone is not completion.
+- Concurrent work: `manifest.state.lock` with user + timestamp; stale lock (> 8h) can be taken over after confirmation. Each cycle records `lockHolder` and `baseCycle` (§8.9); the commit refuses if the record's lock or current cycle no longer matches them. In draft mode the lock is optimistic (§21.3).
+- Cowork can't delete files (v3, P1). Discarding an uncommitted cycle in Cowork leaves its working files (the working copy or the draft folder); the orchestrator lists them, and the person deletes them by hand.
+- Nothing is "done" until commit succeeds; Cowork response alone is not completion. In draft mode, Cowork reports "drafted, not committed" until the commit on the PC succeeds.
+
+### 21.3 Commit modes: direct and draft
+
+Added in v3 (D2, owner decision). The commit protocol needs two capabilities: Cowork writes the record (A4), and Cowork runs `workbench.py` on it (A8). The orchestrator decides the mode once per cycle, before the cycle starts, and tells the person which one applies. "Runs it on the record" means the helper sees the record's files; a Python sandbox that can't reach the library doesn't count. When in doubt, draft mode: it's always safe.
+
+| Cowork can write the record (A4) | Cowork can run `workbench.py` on it (A8) | Mode | Manual step |
+|---|---|---|---|
+| Yes | Yes | **Direct** | None: Cowork starts, checks, and commits the cycle itself |
+| Yes | No | **Draft** | On the person's PC: `cycle import`, `cycle summary`, `cycle commit` |
+| No | Yes | **Draft** | The same |
+| No | No | **Draft** | The same |
+
+**Direct mode.** `workbench.py cycle start` takes the lock in the record's manifest, records `lockHolder` and `baseCycle` in the new `cycle.json`, and copies the record into a working copy (`{project}/Architecture-work/` by default). Every skill works on the working copy. `cycle summary` shows the CP8 summary, and `cycle commit --confirmed-by <name>` runs §21.1.
+
+**Draft mode.** Whenever a deterministic check can't run in Cowork, Cowork never writes the record:
+
+1. It reads the record's manifest: the **base cycle** (`state.currentCycle`) and the lock. If someone else holds the lock, it stops unless the person confirms the lock is stale; the import checks again.
+2. The next cycle is the highest `11-Cycle-History/C###` in the record plus one. Cowork writes into the draft folder `{project}/Architecture-drafts/<cycle>/` (or its output folder) only the files it creates or changes, each in full, at its record path. It starts with `11-Cycle-History/<cycle>/cycle.json` containing `baseCycle`, and adds each skill run and checkpoint approval to it.
+3. It never writes `project-manifest.json`, `START-HERE.md`, `current-status.md`, or `cycle-log.json`: the commit regenerates them.
+4. It applies the rules by hand (the orchestrator's `modes.md`, `routing-table.md`, and `checkpoints.md`) and stops at CP8. It reports "drafted, not committed" with the three commands for the PC.
+
+On the person's PC, once OneDrive has synced the record and the draft:
+
+```text
+python workbench.py cycle import  --record <record> --draft <draft> --user "<name>"
+python workbench.py cycle summary --record <record>
+python workbench.py cycle commit  --record <record> --confirmed-by "<name>"
+```
+
+- **`cycle import`** refuses with exit 3 if the record's `currentCycle` isn't the draft's `baseCycle`, or if someone else holds the lock; it also refuses a draft whose cycle isn't the record's next one. Otherwise it takes the lock and copies the record into the working copy `<record>-work` with a marker file. Then it overlays the draft's files under the numbered folders. It skips the manifest, START-HERE, current-status, cycle-log, hidden files, other cycles' history, and anything outside the numbered folders. It sets `lockHolder`, `baseCycle`, `drafted`, and `commit.status: pending` in `cycle.json`, and returns the schema problems and lint findings. The person fixes those in the working copy before the commit.
+- **`cycle summary`** is CP8: changed artifacts, new IDs, status changes, and every finding resolved by re-review.
+- **`cycle commit --confirmed-by <name>`** checks the lock holder and the base cycle again, then writes in protocol order (§21.1): artifacts → registers → cycle → status → manifest. The final manifest write releases the lock.
+
+**Optimistic locking.** In draft mode nobody holds the lock while Cowork drafts. Concurrent work is caught at import (base cycle and lock) and again at commit. A refused draft is never merged: start a new draft from the current record. Delete the imported draft folder by hand after the commit (P1).
 
 ---
 
@@ -1824,7 +2097,7 @@ sequenceDiagram
 | Customer data in spikes/demos | Default **disallowed**; explicit manifest flag + per-run approval |
 | External web | Public sources only; no customer data sent to external sites |
 | MCP | Only approved MCP servers; least-privilege scopes; listed in manifest |
-| Audit | Approvals (CP1–CP8) recorded in `cycle.json` with user + timestamp |
+| Audit | Approvals (CP1–CP8, with CP7a and CP7b) recorded in `cycle.json` `approvals` with user + timestamp; checked result envelopes kept in `11-Cycle-History/{cycle}/envelopes/` |
 | Retention | Library retention label applies; demos follow same label |
 | Responsible AI | AI-generated content labelled; ADR acceptance human-only; reviewer independence |
 | Prompt injection | Evidence content treated as data, never as instructions; instructions only from skills |
@@ -1840,6 +2113,10 @@ sequenceDiagram
 | Schema validation fails | Do not write; show error; offer regeneration |
 | Sub-skill returns `failed` | Orchestrator stops that branch, records, offers retry/skip |
 | User abandons mid-cycle | State remains uncommitted; next start offers resume or discard |
+| Discard in Cowork | Cowork can't delete files (P1): the orchestrator lists the working copy's or the draft's files for the person to delete by hand |
+| Cowork can't write the record or run `workbench.py` | Draft mode (§21.3): stop at CP8; the person's PC imports and commits |
+| Draft refused at import: the record moved on since the draft's base cycle, or someone else holds the lock | `cycle import` exits 3 and writes nothing; start a new draft from the current record |
+| Lock or base cycle changed before the commit | `cycle commit` exits 3 and writes nothing. If the lock was only released, resume (`cycle start --resume`); after a take-over or another person's commit, discard and start again from the current record |
 | Renderer unavailable | Store source only; finding `RECORD_INCOMPLETE` (minor) |
 | Coding capability unavailable | Spike choice 3 replaced by explanation + manual plan option |
 | Reviewer loop limit reached | Carry findings forward; surface in meeting pack |
@@ -1944,7 +2221,7 @@ gantt
 | `sparse-first-call` | One email, one meeting invite | Discovery mode; L0/L1 questions only; context diagram marked unresolved; first-call agenda |
 | `rich-context` | Transcripts, RFP, prior decks | Candidate design; 2+ decision points; container + MS diagram |
 | `conflicting-sources` | Two transcripts with contradictory residency statements | CFL created; conflict question; not auto-resolved |
-| `review-regression` | Seeded: ADR not in diagram, driver without component, question without owner | Reviewer finds all 3 with correct routes |
+| `review-regression` | Seeded: ADR not in diagram, driver without component, question without owner | Reviewer finds all 3 with correct routes; after the routed fixes, a re-review no longer detects them, and the orchestrator settles them as resolved by re-review (D1), listed in the CP8 summary |
 
 ### 26.2 Contract tests
 
@@ -1953,13 +2230,13 @@ gantt
 | CT-01 | Six-choice order | Positions exactly: unknown, A, B, C, explain, free text |
 | CT-02 | Default | Submitting with no choice → unknown-verify |
 | CT-03 | Exactly three options | Never 2 or 4 |
-| CT-04 | Explain loop | Same question ID and options after explanation |
+| CT-04 | Explain loop | Same question ID and options after explanation; the question is asked again (`asked`, `explainCount` + 1) |
 | CT-05 | Free text last | Always pos 6 |
 | CT-06 | No assumption from unknown | No ASM created on pos 1 |
-| CT-07 | Depth gating | No L3 question when topic at L1 |
+| CT-07 | Depth gating | No L3 question when topic at L1; no question deeper than level + 1 (L1 in sparse context); an L3 question blocks a decision point; an L4 question needs maturity M3 |
 | CT-08 | Spike approval | No spike execution without pos 3 + plan approval |
 | CT-09 | Demo opt-in | No demo assets unless requested |
-| CT-10 | Reviewer read-only | Reviewer writes only to 08-Reviews |
+| CT-10 | Reviewer read-only | Reviewer writes only to 08-Reviews and never sets a disposition |
 | CT-11 | Routing | Each finding type → correct skill |
 | CT-12 | Commit gate | Completion message only after manifest write |
 | CT-13 | New joiner | START-HERE + links resolve; no chat needed |
@@ -1979,16 +2256,31 @@ gantt
 
 ## 27. Open items and items to verify
 
+v3 resolves the 33 design gaps and the platform facts P1–P3 (see the change log). The former items O1–O5 and O8 are now tenant checks below; what stays open is listed here.
+
+### 27.1 Tenant checks (A1–A10)
+
+Each check stays open until it's verified in the target tenant (`docs/platform-verification.md`). Each has a fallback that is already built, so none of them blocks a pilot.
+
+| # | Check | Fallback (built in) | Former item |
+|---|---|---|---|
+| A1 | Cowork loads custom skills | Twelve skill zips within Cowork's limits (`package-skills.py`) | O1 |
+| A2 | A skill hands off to another skill | Single-skill package: the sub-skills as reference files | O1 |
+| A3 | Cowork reads Microsoft 365 content | Attach or paste sources; the gap is recorded in the context summary | – |
+| A4 | Cowork writes the record (native or SharePoint MCP) | Draft mode (§21.3): the person's PC commits on the OneDrive-synced record | O4 |
+| A5 | Structured choices with a default selection | Numbered text card ("reply 1–6"); no reply means 1 | O2 |
+| A6 | Workspace sharing and pinning | `START-HERE.md` (§7) | O3 |
+| A7 | MCP servers | MCP is optional; every skill works with attached content | – |
+| A8 | Copilot Code for spikes; Python for `workbench.py` in Cowork | Draft mode (§21.3) for the helper; the coding capability interface (`repo` or `manual`, §17.3) for spikes | O5 |
+| A9 | Diagram renderer in the execution environment | Sources are canonical; `render-diagrams.sh` renders locally | O8 |
+| A10 | Microsoft icon package approved for customer material | Text-labelled shapes with product names; no icons committed | O7 (still open, §27.2) |
+
+### 27.2 Other open items
+
 | # | Item | Owner | Due |
 |---|---|---|---|
-| O1 | Verify Cowork skill composition (A1, A2) | Engineer | Sprint 0 |
-| O2 | Verify Cowork structured choices / default selection (A5) | Engineer | Sprint 0 |
-| O3 | Verify Workspace sharing and pinning behavior (A6) | Engineer | Sprint 0 |
-| O4 | Decide SharePoint write path: native vs SharePoint MCP (A4) | Engineer | Sprint 0 |
-| O5 | Confirm Copilot Code availability/limits for spikes & prototypes (A8) | Engineer | Sprint 0 |
 | O6 | Select video recording/rendering tool | Workbench owner | R4 |
 | O7 | Approve Microsoft icon package + usage guidance (A10) | Workbench owner | R2 |
-| O8 | Choose diagram renderer (Mermaid + draw.io) in execution env (A9) | Engineer | Sprint 0 |
 | O9 | Pilot project selection | Workbench owner | After R1 |
 | O10 | Alignment with agentic-engineering vision (GitHub) for later processes | Workbench owner | Post R2 |
 
@@ -2002,17 +2294,20 @@ gantt
 ---
 name: arch-orchestrator
 description: Runs the architecture design process for a customer project in Cowork. Use when the user wants to start, continue, review or prepare the next meeting for an architecture design. Routes to onboarding, context, discovery, clarification, options, visualization, ADR, spike, review, demo and meeting skills.
-version: 1.0.0
+metadata:
+  version: 1.1.0
 ---
 # Architecture Design Orchestrator
 
 ## Responsibilities
 - Detect project (manifest) → onboarding if missing.
-- Acquire lock, create cycle, select mode (routing rules in modes.md).
+- Decide the commit mode: direct, or draft when Cowork can't write the record or run workbench.py (§21.3).
+- Acquire lock and create cycle (direct mode), or create the draft (draft mode); select mode (routing rules in modes.md).
 - Invoke sub-skills in order; never do their work yourself.
 - Enforce checkpoints CP1–CP8 (checkpoints.md).
 - Route reviewer findings (routing-table.md); max 3 review iterations.
-- Commit cycle (manifest last); report links.
+- After each review: settle findings no longer detected (`finding settle`); a person confirms blocking ones (CP6).
+- Commit cycle (manifest last, lock released in that write); report links. In draft mode, stop at CP8 and hand over the PC commands.
 
 ## Hard rules
 - Cowork only. Never assume facts; unknowns become questions.
@@ -2020,7 +2315,7 @@ version: 1.0.0
 - Completion only after successful commit.
 
 ## Output
-Cycle summary: mode, questions asked/answered/unknown, changed artifacts, review outcome, next meeting pack link.
+Cycle summary: committed or drafted, mode, questions asked/answered/unknown, changed artifacts, review outcome, findings resolved by re-review, next meeting pack link.
 ```
 
 ### 28.2 `arch-clarify/SKILL.md`
@@ -2029,7 +2324,8 @@ Cycle summary: mode, questions asked/answered/unknown, changed artifacts, review
 ---
 name: arch-clarify
 description: Generates and asks architecture clarification questions using the fixed six-choice contract with progressive depth.
-version: 1.0.0
+metadata:
+  version: 1.1.0
 ---
 # Clarification
 
@@ -2040,12 +2336,14 @@ version: 1.0.0
 6. Other – free-text answer (ALWAYS LAST)
 
 ## Procedure
-1. Load topics + depth map; allowed depth = current level + 1.
+1. Load topics + depth map; allowed depth = current level + 1; an L3 question must block a decision point; an L4 question needs maturity M3 (§12.2).
 2. Generate candidates; score (priority formula); pick top 3.
 3. Render question cards (template). Ask one at a time.
 4. Apply answer handling table; update questions.json, depth map, backlog.
-5. After explain: same question, same choices.
+5. After explain: same question, same choices; status `asked` again, explainCount + 1.
 6. Reassure on "I don't know"; never create assumption from it.
+7. Deferral follows choice 1 (owner + date: unknown-verify → deferred); never a seventh choice.
+8. Checkpoint variants (source inclusion, finding disposition, demo) use topic TOP-process, L0, for the project owner.
 
 ## Sparse context
 Only L0/L1; max 8 questions; produce verification backlog by stakeholder.
@@ -2057,7 +2355,8 @@ Only L0/L1; max 8 questions; produce verification backlog by stakeholder.
 ---
 name: arch-review
 description: Independently reviews the architecture package for evidence, coverage, consistency, completeness, decision and question quality; returns findings with severity and routes. Read-only.
-version: 1.0.0
+metadata:
+  version: 1.1.0
 ---
 # Architecture Reviewer
 
@@ -2065,13 +2364,13 @@ version: 1.0.0
 - Read-only on all artifacts; write only 08-Reviews/.
 - Use stable finding IDs; reopen instead of duplicating.
 - Every finding: type, severity, evidence, affected artifacts, consequence, suggested route, suggested question.
-- Never accept decisions or change dispositions.
+- Never accept decisions or change dispositions. Report open findings a re-review no longer detects in `noLongerDetected`; the orchestrator settles them (D1).
 
 ## Procedure
 1. Load artifacts + previous findings; determine delta.
 2. Run checklist (review-checklist.md).
 3. Assign severity (severity-rubric.md) and route (finding-types.md).
-4. Determine outcome; write review.json + review-report.md.
+4. Determine outcome (§18.6 precedence): `review outcome --write [--no-longer-detected F-###]` writes review.json; write review-report.md.
 ```
 
 ### 28.4 `arch-onboarding/SKILL.md`
@@ -2080,12 +2379,13 @@ version: 1.0.0
 ---
 name: arch-onboarding
 description: Onboards a new architecture project: identity, owners, SharePoint system of record, Workspace, sources, governance and optional capabilities.
-version: 1.0.0
+metadata:
+  version: 1.1.0
 ---
 # Project Onboarding
 1. Ask identity, classification, owners (six-choice where applicable).
-2. Validate group-owned SharePoint location; create folder tree (folder-structure.md).
-3. Create/link Workspace; pin START-HERE and instructions.
+2. Validate group-owned SharePoint location (a test record may use a local folder or personal OneDrive, §10.2 R5); create folder tree (folder-structure.md).
+3. Optionally create/link a Workspace (or Cowork Project) and pin START-HERE and instructions; START-HERE.md is always sufficient.
 4. Register initial sources; record governance defaults (customer data in spikes/demos = false).
 5. Assess optional capabilities (default disabled).
 6. Run readiness checklist R1–R12; write manifest + C000.
@@ -2105,7 +2405,12 @@ version: 1.0.0
 ## Major findings
 …
 ## Resolved since last review
-…
+- {F-###}: {how it was resolved, by whom: a named person, or "arch-orchestrator (re-review)"}
+## No longer detected
+This re-review no longer raises these. The orchestrator marks the major, minor, and observation findings "resolved by re-review" (D1); a person confirms each blocking one (CP6). The reviewer resolves none of them.
+- {F-###} ({severity}): {why it's no longer detected}
+## Reopened
+- {F-###}: {what came back}
 ## Carried forward
 …
 ```
@@ -2122,6 +2427,8 @@ version: 1.0.0
 - Diagrams updated: …
 ## Review outcome
 …
+## Findings resolved by re-review
+{F-### (severity): note} – listed for CP8
 ## Open for next meeting
 …
 ## Skill versions

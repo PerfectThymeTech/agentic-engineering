@@ -14,5 +14,5 @@
 5. [../05-Decisions/](../05-Decisions/) – accepted ADRs
 
 ## How to continue
-Open the Cowork Workspace "{name}" and run: "Continue architecture design for {project}".
+In Cowork (in the Workspace "{name}", if the project uses one), run: "Continue architecture design for {project}".
 No chat history is needed: everything above is in this library.

@@ -2496,7 +2496,8 @@ def render_start_here(project: Project) -> str:
     latest = state["currentCycle"]
     meeting = state.get("nextMeeting") or {}
     when = " – ".join(x for x in (meeting.get("date"), meeting.get("title")) if x) or "TBD"
-    workspace = manifest["locations"].get("workspace") or manifest["project"]["name"] + " – Architecture"
+    workspace = manifest["locations"].get("workspace")
+    where = f"In Cowork (in the Workspace \"{workspace}\"), run: " if workspace else "In Cowork, run: "
     owners = ", ".join(x for x in (people.get("primaryOwner"), people.get("secondaryOwner")) if x)
     return "\n".join([
         f"# {manifest['project']['name']} – Architecture START HERE", "",
@@ -2514,8 +2515,7 @@ def render_start_here(project: Project) -> str:
         "(../06-Questions-Assumptions-Risks/verification-backlog.md) – what we still need to know",
         "5. [../05-Decisions/](../05-Decisions/) – accepted ADRs", "",
         "## How to continue",
-        f"Open the Cowork Workspace \"{workspace}\" and run: "
-        f"\"Continue architecture design for {manifest['project']['id'].removeprefix('PRJ-')}\".",
+        f"{where}\"Continue architecture design for {manifest['project']['id'].removeprefix('PRJ-')}\".",
         "No chat history is needed: everything above is in this library.", ""])
 
 
