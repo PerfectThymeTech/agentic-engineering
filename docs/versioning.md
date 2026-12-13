@@ -40,7 +40,7 @@ changelog and record template upgrades in it.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v1.3.0
+   to=refs/template/tags/v1.4.0
    git diff "$from" "$to" -- .github tooling docs .specify REVIEW.md \
      ':(exclude).specify/assessments' | git apply --3way
    ```

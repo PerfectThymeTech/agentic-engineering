@@ -8,6 +8,8 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-13
+
 ### Added
 
 - Review triage tells you what it was denied. Its agent runs unattended, so
@@ -17,7 +19,7 @@ and how to upgrade a repository created from the template.
   for each command or host, once per pull request (`notify.py denied`). It
   points `curl` and `wget` to `web-fetch`, and explains that `gh` has no token
   in the sandbox. It needs Copilot CLI 1.0.115 or later, which gh-aw v1.4.8
-  pins: 1.0.103 didn't name what it denied.
+  pins: 1.0.103 didn't name what it denied (#139).
 
 ### Changed
 
@@ -26,14 +28,14 @@ and how to upgrade a repository created from the template.
   MCP gateway 0.5.17. `GH_AW_VERSION` in `ci.yml` now matches the `setup-cli`
   pin that #110 bumped. None of the breaking changes from 1.4.5 to 1.4.8
   affect the template's workflows. gh-aw's `conclusion` jobs now queue per
-  workflow (`queue: max`) instead of per pull request.
+  workflow (`queue: max`) instead of per pull request (#139).
 
 ### Fixed
 
 - Review triage couldn't run an adopter's project checks in another language
   than Python, so it escalated fixes it could have verified and pushed, and
-  nothing said why (#131). The template allows only `git`, `python3`, and
-  `python` in `tools.bash`. Now:
+  nothing said why (#131, #139). The template allows only `git`, `python3`,
+  and `python` in `tools.bash`. Now:
   - `sdd-review-triage.md` explains at `bash:` that the CLI matches the
     command name only (`"pwsh:*"` allows any `pwsh` command, no more than
     `python3:*` already does), and at `network:` how to allow package
@@ -513,7 +515,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.1.1...v1.2.0
