@@ -36,16 +36,18 @@ and how to upgrade a repository created from the template.
   push it adds the minutes left. It prints nothing without
   `SDD_SESSION_START` and never fails a tool call. The explicit checks in the
   loops stay.
-- The budget hook is not yet confirmed in cloud agent sessions: on throwaway
-  #133 a push's result carried no note, though the hook works in Copilot
-  CLI. Each hook run now appends one line (time, tool name, working
-  directory, where the session start came from; no other payload content)
-  to the gitignored `.specify/extensions/agentic/.runtime/budget-hook.log`,
-  kept to the last 200 lines. A second setup step copies the session start
-  to `.specify/extensions/agentic/.runtime/session-start` and
+- The budget hook is confirmed in cloud agent sessions (throwaway #136):
+  the push's result carries the minutes left. The cloud agent passes the
+  push tool to hooks as `engine-tools-report_progress`, so on throwaway
+  #133 the exact `report_progress` match missed it; any tool whose name
+  ends in `report_progress` now counts as a push. Each hook run also
+  appends one line (time, tool name, working directory, where the session
+  start came from; no other payload content) to the gitignored
+  `.specify/extensions/agentic/.runtime/budget-hook.log`, kept to the last
+  200 lines, so you can check how it ran. A second setup step copies the
+  session start to `.specify/extensions/agentic/.runtime/session-start` and
   `/tmp/sdd-session-start`, which `gates.py budget` reads when a hook
-  doesn't inherit `SDD_SESSION_START`. Any tool whose name ends in
-  `report_progress` counts as a push, for tools the cloud agent namespaces
+  doesn't inherit `SDD_SESSION_START`
   ([time budget](docs/setup.md#session-time-limit-and-budget)).
 - The rule to merge the default branch now handles the cloud agent's
   shallow clone (depth 2), where `git merge origin/main` failed with

@@ -27,7 +27,7 @@ the `gh` context or the `owner/repo` argument.
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two. The `sdd-developer` and `idea-assessor` profiles point to their rules in `.github/copilot-instructions.md` ([one source](#one-source-for-the-agents-rules)) | `.github/agents/` |
 | Instructions | `.github/copilot-instructions.md` (with the agents' rules, for every cloud agent session), `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions and records the session start for the [time budget](#session-time-limit-and-budget). With `SDD_AUTO_CONTINUE=on`, paused implementation [continues automatically](#automatic-continuation). Its `timeout-minutes: 59` (the maximum) limits the whole agent session, setup steps included | File |
-| Session context and budget | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start and `speckit.agentic.budget` after every tool call ([time budget](#session-time-limit-and-budget); cloud agent: default branch only, budget hook not yet confirmed there) | Spec Kit runtime events |
+| Session context and budget | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start and `speckit.agentic.budget` after every tool call ([time budget](#session-time-limit-and-budget); cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Dependency review`, `Project checks` | `.github/workflows/` |
 | Dependency review | The required `Dependency review` job in `ci.yml` runs GitHub's dependency review action on pull requests and fails when they add or update a dependency with a known high or critical vulnerability; the log and job summary name the package and the advisory. On merge-queue commits the job reports success without re-running the review, so the queue doesn't wait for it. It needs the dependency graph, which is on for public repositories. To resolve a finding, update to a fixed version or replace the dependency. If a maintainer confirms an advisory doesn't apply, document the exception by adding its GHSA ID to the action's `allow-ghsas` input; dismissing a pull-request review does not suppress this check | `.github/workflows/ci.yml` |
 | Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`, at least 3 days after a release (`cooldown`). Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments | `.github/dependabot.yml` |
@@ -672,17 +672,19 @@ works in small, pushed steps and stops early:
   explicit `gates.py budget` steps in the loops stay. Cloud agent sessions
   read the hooks file from the default branch only, so a change to it takes
   effect after it merges.
-- **Not yet confirmed in cloud agent sessions.** The hook works in Copilot
-  CLI, but on throwaway #133 (a cloud agent session on `main`) the push's
-  result carried no note, although the session had `SDD_SESSION_START` and
-  the hook command printed the note when run by hand. Until that's resolved,
-  rely on the explicit checks. To see whether and how the hook ran, each run
-  appends one line to the gitignored
-  `.specify/extensions/agentic/.runtime/budget-hook.log`: the time, tool
-  name, working directory, where the session start came from (`env`,
-  `file`, `tmp`, or `none`), the minutes left, and what it said. It never
-  logs other payload content and keeps the last 200 lines, even when hook
-  runs overlap. To inspect it, run
+- **Confirmed in cloud agent sessions.** On throwaway #136 (a cloud agent
+  session on `main`), the push's result ended with `Session time budget:
+  58 of 59 minutes left (reserve 12).`, and the hook ran after every tool
+  call in the checkout, reading `SDD_SESSION_START` from its environment.
+  The cloud agent passes the push tool to hooks as
+  `engine-tools-report_progress`, which is why the hook matches any name
+  ending in `report_progress`: on throwaway #133, before that match, the
+  push got no note. To check how the hook ran, each run appends one line to
+  the gitignored `.specify/extensions/agentic/.runtime/budget-hook.log`:
+  the time, tool name, working directory, where the session start came
+  from (`env`, `file`, `tmp`, or `none`), the minutes left, and what it
+  said (`note`, `stop`, or `none`). It never logs other payload content and
+  keeps the last 200 lines, even when hook runs overlap. To inspect it, run
   `cat .specify/extensions/agentic/.runtime/budget-hook.log`; no file means
   the hook didn't run in the checkout.
 - **A clean pause.** When the scope or the budget is used up, the agent
