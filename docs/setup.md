@@ -27,7 +27,7 @@ the `gh` context or the `owner/repo` argument.
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two. The `sdd-developer` and `idea-assessor` profiles point to their rules in `.github/copilot-instructions.md` ([one source](#one-source-for-the-agents-rules)) | `.github/agents/` |
 | Instructions | `.github/copilot-instructions.md` (with the agents' rules, for every cloud agent session), `.github/instructions/specs.instructions.md`, `.github/instructions/workflows.instructions.md`, `REVIEW.md` | Files |
 | Agent environment | `copilot-setup-steps.yml` installs the Specify CLI for Actions-based sessions and records the session start for the [time budget](#session-time-limit-and-budget). With `SDD_AUTO_CONTINUE=on`, paused implementation [continues automatically](#automatic-continuation). Its `timeout-minutes: 59` (the maximum) limits the whole agent session, setup steps included | File |
-| Session context | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start (cloud agent: default branch only) | Spec Kit runtime events |
+| Session context and budget | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start and `speckit.agentic.budget` after every tool call ([time budget](#session-time-limit-and-budget); cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Dependency review`, `Project checks` | `.github/workflows/` |
 | Dependency review | The required `Dependency review` job in `ci.yml` runs GitHub's dependency review action on pull requests and fails when they add or update a dependency with a known high or critical vulnerability; the log and job summary name the package and the advisory. On merge-queue commits the job reports success without re-running the review, so the queue doesn't wait for it. It needs the dependency graph, which is on for public repositories. To resolve a finding, update to a fixed version or replace the dependency. If a maintainer confirms an advisory doesn't apply, document the exception by adding its GHSA ID to the action's `allow-ghsas` input; dismissing a pull-request review does not suppress this check | `.github/workflows/ci.yml` |
 | Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`, at least 3 days after a release (`cooldown`). Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments | `.github/dependabot.yml` |
@@ -451,7 +451,7 @@ model. The IDs are exact catalog IDs, verified on 2026-12-07 with
 | `sdd-developer` | Copilot cloud agent | `claude-opus-5.5`, effort **high** requested (GitHub runs **medium** for now, [see below](#cloud-agent-model-and-effort)) | The strongest model for specify, plan, and implement (maintainer's choice, 2026-12-08) | `model:` in `.github/agents/sdd-developer.agent.md`, and `assign-to-agent.model` and `reasoning-effort` in `.github/workflows/sdd-intake.md` |
 | `idea-assessor` | Copilot cloud agent | `claude-opus-5.5`, effort **high** requested (GitHub runs **medium** for now) | Research and writing for the go or kill decision (maintainer's choice, 2026-12-08) | `model:` in `.github/agents/idea-assessor.agent.md`, and `assign-to-agent.model` and `reasoning-effort` in `.github/workflows/assess-intake.md` |
 | SDD spec-conformance review (`spec-reviewer`) | gh-aw | `gpt-6.2-sol?effort=high` | A different family (OpenAI) than the developer (Anthropic), so the review is independent; high effort for a careful review | `engine.model` in `.github/workflows/sdd-spec-review.md` (and `model:` in the agent file for IDE use) |
-| SDD review triage (`review-triager`) | gh-aw | `gpt-6.2-sol?effort=high` | Judges review comments on the developer's work, so also a different family; high effort because it edits code | `engine.model` in `.github/workflows/sdd-review-triage.md` (and the agent file) |
+| SDD review triage (`review-triager`) | gh-aw | Two tiers, chosen per round ([see below](#review-triage-model-tiers)): **strong** `gpt-6.2-sol?effort=high`, **cheap** `gpt-6.1-terra?effort=medium`; threat detection always strong | Judges review comments on the developer's work, so also a different family; the strong tier for decisions, security-relevant changes, and late rounds; the cheap tier for a few short Copilot findings | `TIERS` in the thread snapshot step of `.github/workflows/sdd-review-triage.md` (and the agent file's `model:` for IDE use); the fallback in `engine.model` and `safe-outputs.threat-detection` stay on the strong tier |
 | SDD intake, Assess intake | gh-aw | `claude-haiku-5.5?effort=low` | Cheap and fast: a completeness check and an assignment | `engine.model` in `sdd-intake.md` and `assess-intake.md` |
 | SDD daily dashboard | gh-aw | `claude-haiku-5.5?effort=low` | Cheap and fast: a summary of open work | `engine.model` in `sdd-dashboard.md` |
 | Copilot code review | GitHub | GitHub's choice, effort **Adaptive** with a maximum of **Balanced** | The model isn't configurable; the effort is (Settings → Copilot → Code review, or `review_effort` in the API). The maximum is UI-only ([manual step 9](#manual-steps)) | `setup-repo.sh` |
@@ -459,7 +459,8 @@ model. The IDs are exact catalog IDs, verified on 2026-12-07 with
 How the settings apply:
 
 - **gh-aw workflows** pass `engine.model` to Copilot CLI as `COPILOT_MODEL`
-  (check the compiled `.lock.yml`); threat detection uses the same model.
+  (check the compiled `.lock.yml`); threat detection uses the same model,
+  except in review triage, which pins it to the strong tier.
   A `?effort=low|medium|high` suffix becomes Copilot CLI's
   `--reasoning-effort` (gh-aw v1.4.4 accepts only those three; for `xhigh`,
   use `engine.args: ["--reasoning-effort", "xhigh"]`).
@@ -472,6 +473,48 @@ How the settings apply:
   different family than `sdd-developer`), run `gh aw compile`, and open an
   `sdd:exempt` pull request. Usage bills to the account behind
   `COPILOT_GITHUB_TOKEN` (workflows) or the assigning user (cloud agent).
+
+### Review triage model tiers
+
+Review triage picks a model per round with fixed rules, so a few short
+Copilot findings don't pay for the strongest model. After the workflow takes
+the lock, the `lock` job writes the round's thread snapshot (`threads.json`)
+and routes the round from it, before gh-aw's activation and agent jobs start.
+When no thread needs action any more, neither runs.
+
+| Tier | Model | When |
+| --- | --- | --- |
+| Cheap | `gpt-6.1-terra?effort=medium` | All of these: at most 3 threads need action; each is a Copilot code review thread without replies, with at most 1,000 characters of prose outside code blocks (4,000 in all, so a suggestion block fits); no thread is security-relevant; the round is round 1 or 2 |
+| Strong | `gpt-6.2-sol?effort=high` | Everything else, in particular: a person's `triage:` reply waits (a decision or `triage: explain`), in an unresolved or a resolved thread; round 3 (the last before the limit) and later; a thread that a person or the spec-conformance review started; a security-relevant thread |
+
+A thread is **security-relevant** when its path, or a path or file name in
+its comments, is in `.github/`, `.specify/`, `.agents/`, `tooling/ci/`,
+`tooling/repo/`, or `tooling/speckit/`, is `AGENTS.md`, `CODEOWNERS`, a
+`Dockerfile`, or a dependency manifest or lock file; when such a path or file
+name has a part naming auth, security, secrets, crypto, credentials, or
+permissions (for example `src/auth/` or `crypto.ts`); or when a comment
+mentions security, secrets, credentials, permissions, injection,
+vulnerabilities, exploits, or a CVE. Threat detection always runs on the
+strong tier. The run's summary page and the round summary comment's last line
+name the tier and why.
+
+Why `gpt-6.1-terra` at medium effort: it is in the `COPILOT_GITHUB_TOKEN`
+account's catalog at half of `gpt-6.2-sol`'s price per token, and it stays in
+the OpenAI family, independent of the developer (Claude Sonnet costs as much
+as `gpt-6.2-sol` and is the developer's family). In offline replays of four
+past rounds (2026-12-11, local Copilot CLI with the workflow's prompt and
+profile), it made the same or better decisions than `gpt-6.2-sol` at high
+effort for 5 to 10 AIC instead of 21 to 38. `gpt-6-luna` and `gpt-5.6-luna`
+cost 1 to 4 AIC but applied suggestions literally: they relabeled measured
+costs to the wrong model and changed a diagram that needed a person's check,
+so they aren't used. `gpt-6.2-sol` at medium effort saved only 15 to 37%,
+because input tokens, not reasoning, dominate a round's cost.
+
+To change a tier, edit `TIERS` (and the limits next to it) in the thread
+snapshot step of `.github/workflows/sdd-review-triage.md`, keep the strong
+tier equal to the fallback in `engine.model` and to
+`safe-outputs.threat-detection`, run `gh aw compile`, and run the harness
+tests (`TriageWorkflowTest`).
 
 ### Cloud agent model and effort
 
@@ -600,12 +643,50 @@ works in small, pushed steps and stops early:
   Spec Kit recommends bounded runs.
 - **A time budget.** The first setup step writes `SDD_SESSION_START` to
   `GITHUB_ENV`, and Copilot sets the session limit in
-  `COPILOT_AGENT_TIMEOUT_MIN`. `gates.py budget` reports the minutes left and
-  exits non-zero under a 12-minute reserve, enough to merge `main`, run the
-  tests, push, and refresh the status block. The agent checks it before each
-  task and before each clarify, analyze, or converge round. Without
-  `SDD_SESSION_START` (a local or live session) there's no time limit; the
-  phase bound still applies.
+  `COPILOT_AGENT_TIMEOUT_MIN`. After the checkout, a second step copies the
+  start to `.specify/extensions/agentic/.runtime/session-start` (gitignored)
+  and `/tmp/sdd-session-start`, which `gates.py budget` reads when its
+  environment lacks the variable, as a hook's may. `gates.py budget`
+  reports the minutes left and exits non-zero under a 12-minute reserve,
+  enough to merge `main`, run the tests, push, and refresh the status block.
+  The agent checks it before each task and before each clarify, analyze, or
+  converge round. Without a recorded start (a local or live session)
+  there's no time limit; the phase bound still applies.
+- **A check that doesn't depend on the agent.** The model can skip a step:
+  on throwaway #128, a first session posted its clarify round without
+  running `gates.py budget`. So the `agentic` extension also declares a
+  `post_tool_use` runtime event, which Spec Kit writes into
+  `.github/hooks/speckit.json` as a Copilot `postToolUse` hook. After every
+  tool call, the runtime runs `gates.py budget --format hook`
+  (`speckit.agentic.budget`), with no model involved. While time remains, it
+  adds only the minutes left to each push's result (a tool whose name ends
+  in `report_progress`; the cloud agent may namespace its tools). Under the
+  reserve, it adds a ⏱️ stop notice to the tool's result, once per minute
+  left for each identified agent. Calls without an agent ID use the root
+  throttle. The agent then pauses cleanly. It prints nothing without a
+  recorded start, never fails the tool call, and costs a Python start per
+  tool call. It runs after tool calls that succeed (`postToolUse`); a
+  failing command still counts as a successful tool call, so only
+  tool-level errors (`postToolUseFailure`) and payloads over Spec Kit's
+  1 MiB event limit skip it, and the next tool call checks again. The
+  explicit `gates.py budget` steps in the loops stay. Cloud agent sessions
+  read the hooks file from the default branch only, so a change to it takes
+  effect after it merges.
+- **Confirmed in cloud agent sessions.** On throwaway #136 (a cloud agent
+  session on `main`), the push's result ended with `Session time budget:
+  58 of 59 minutes left (reserve 12).`, and the hook ran after every tool
+  call in the checkout, reading `SDD_SESSION_START` from its environment.
+  The cloud agent passes the push tool to hooks as
+  `engine-tools-report_progress`, which is why the hook matches any name
+  ending in `report_progress`: on throwaway #133, before that match, the
+  push got no note. To check how the hook ran, each run appends one line to
+  the gitignored `.specify/extensions/agentic/.runtime/budget-hook.log`:
+  the time, tool name, working directory, where the session start came
+  from (`env`, `file`, `tmp`, or `none`), the minutes left, and what it
+  said (`note`, `stop`, or `none`). It never logs other payload content and
+  keeps the last 200 lines, even when hook runs overlap. To inspect it, run
+  `cat .specify/extensions/agentic/.runtime/budget-hook.log`; no file means
+  the hook didn't run in the checkout.
 - **A clean pause.** When the scope or the budget is used up, the agent
   merges `main`, logs `paused after T0xx: <reason>` in the ledger, keeps
   `awaiting=agent`, pushes, and refreshes the status block, which shows
@@ -703,7 +784,7 @@ the Actions run times. "Before" is the model's default effort.
 | SDD intake, Assess intake (`claude-haiku-5.5`) | 0.6–0.9 AIC, about 5 min (3 runs) | `low`: 0.8 AIC, 5.5 min | Same decisions. Runner setup dominates the time | Keep `low` |
 | SDD daily dashboard (`claude-haiku-5.5`) | 0.9 AIC, 5.0 min | `low`: 1.1 AIC, 4.8 min | No measurable difference | Keep `low` |
 | SDD spec-conformance review (`gpt-6.2-sol`) | 17–40 AIC (average 28), about 6 min (5 runs) | `high`: 19–52 AIC (average 34), about 7 min (4 runs) | Scales with the diff. On #40 it found four blocking gaps that Copilot code review missed, among them tests that only checked configuration strings and a required check that could pass without reviewing | Keep `high` |
-| SDD review triage (`gpt-6.2-sol`) | 47 AIC for 1 thread, 7 min | `high`: 60–88 AIC per round for 2–7 threads (13–37 AIC per thread), about 11 min | Sound decisions: it caught a real bug in a fix (`convert_to_draft`), rejected incorrect claims with evidence, and escalated design choices. A round queued behind another, with nothing left, still cost 13 AIC | Keep `high` |
+| SDD review triage (`gpt-6.2-sol`) | 47 AIC for 1 thread, 7 min | `high`: 60–88 AIC per round for 2–7 threads (13–37 AIC per thread), about 11 min | Sound decisions: it caught a real bug in a fix (`convert_to_draft`), rejected incorrect claims with evidence, and escalated design choices. A round queued behind another, with nothing left, still cost 13 AIC | Keep `high` for the strong tier; simple rounds run on the [cheap tier](#review-triage-model-tiers), and a round with nothing left no longer runs the agent |
 | Copilot code review (GitHub) | Adaptive, no maximum: on #45 it chose **Max** (12 models at xhigh), ran 31 min, and lost the review to `401 credential expired` | Adaptive with a maximum of **Balanced**: 2–5 min per review (4 reviews); a Balanced review of all of #45 (about 500 lines) took 15 min. All posted | Balanced still found the defects that the triage rounds then fixed | Keep Adaptive, maximum **Balanced** (UI only: Settings → Copilot → Code review → *Maximum review effort*) |
 | Copilot cloud agent (now `claude-opus-5.5`) | Medium (the default) | Not configurable by API ([see above](#cloud-agent-model-and-effort)) | Historical measurements on `claude-sonnet-5.5`: specify plus clarify round 1 took about 2 min; an answer to the next question or the approval took about 1.5 min; approval to implement plus converge took about 2 min. 18–58 AIC per session | Switched to `claude-opus-5.5` with high effort requested (2026-12-08, maintainer's choice) |
 
@@ -824,8 +905,9 @@ or comment. These guards keep strangers' text from steering an agent:
   - **Review threads come from a file too.** The GitHub tools return inline
     review comments without their authors, so `trusted-users` can't promote
     them and the triage couldn't read Copilot's threads (verified on
-    2026-12-07, pull request #29). Before the triage agent starts, a step
-    writes the unresolved threads to `/tmp/gh-aw/pr/threads.json` (and, as
+    2026-12-07, pull request #29). At the start of each round, after the
+    lock, a step writes the unresolved threads to `threads.json`, which the
+    agent reads at `/tmp/gh-aw/pr/threads.json` (and, as
     `resolved_threads`, resolved ones with a person's decision that triage
     still has to carry out) with each
     comment's author, whether its text is readable (an owner, member, or
@@ -1193,7 +1275,9 @@ with the steps below.
 
 Since gh-aw 1.3, workflows that don't name a model route Copilot inference by
 cost by default. All five workflows name a model (see
-[Models per agent](#models-per-agent)) and keep `model-routing: false`.
+[Models per agent](#models-per-agent)) and keep `model-routing: false`;
+review triage picks one of two named models with its own fixed rules
+([tiers](#review-triage-model-tiers)).
 
 ## Change the harness
 

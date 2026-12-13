@@ -107,6 +107,7 @@ class AgentRulesTest(unittest.TestCase):
             "Push after every logical step",
             "push with `report_progress` (you can't run `git push`)",
             "gates.py budget --feature-dir <dir>",
+            "A hook also checks the budget after every tool call",
             "One implement session takes at most one `tasks.md` phase",
             "`git merge --no-edit origin/main`",
             # Copilot's clone has depth 2: the merge fails as "unrelated histories" until it's unshallowed (#123).
