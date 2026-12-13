@@ -292,10 +292,11 @@ post-steps:
       python3 -I - <<'PY'
       import glob, json, os, re
 
-      # The CLI renders a denied tool call as a header at column 1, the indented
-      # command, an "Approval check", and what nobody could approve. Command
-      # output is always indented, so it can't open such a block. Names and
-      # hosts are validated before they reach a comment.
+      # The CLI (1.0.115 and later) renders a denied tool call as a header at
+      # column 1, the indented command, an "Approval check", and what nobody
+      # could approve. Command output is indented, so it can't open such a
+      # block. Names and hosts are validated before they reach a comment, which
+      # only suggests a fix: a maintainer decides.
       HEADER = " ✗ Shell  Permission denied because no interactive user response was available"
       COMMAND = re.compile(r"^\s+└ ✗ Denied, no one to approve shell command \(([A-Za-z0-9][A-Za-z0-9._+-]{0,63})\)\s*$")
       URL = re.compile(r"^\s+└ ✗ Denied, no one to approve URL\b(.*)$")

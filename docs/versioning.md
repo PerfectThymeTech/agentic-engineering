@@ -74,14 +74,28 @@ changelog and record template upgrades in it.
 
 Upgrading across several releases? Follow every section from your version on.
 
-### 1.3.0 to 1.3.1
+### 1.3.0 to 1.4.0
 
-A patch release: review triage tells you when it was denied a command or URL,
-and the docs say how to let it run your project checks and read sources
+The agentic workflows move to gh-aw v1.4.8, gh-aw's current stable release
+(1.4.4 was a prerelease), which pins Copilot CLI 1.0.115. Review triage now
+tells you when it was denied a command or URL, and the docs say how to let it
+run your project checks and read sources
 ([setup](setup.md#let-review-triage-run-your-checks-and-read-sources)).
 There's no new secret, variable, label, or setting, and nothing in
 `tooling/speckit/` changed. Bring in the changes, then:
 
+- **Recompile with gh-aw v1.4.8.** Install it
+  (`gh extension remove gh-aw`, then
+  `gh extension install github/gh-aw --pin v1.4.8`), run
+  `gh aw compile --validate`, and commit every `*.lock.yml` and
+  `.github/aw/actions-lock.json`. `ci.yml` now sets `GH_AW_VERSION: v1.4.8`,
+  matching the `setup-cli` pin, so `Harness checks` fails on a lock file
+  compiled with another version. None of gh-aw's breaking changes from 1.4.5
+  to 1.4.8 affect the template's workflows (Cursor and Kiro network opt-ins,
+  evenly dividing schedule intervals, the removed `goal: cost-speed`, `repos`
+  together with `allowed-repos`, project-mode work queues); check your own
+  agentic workflows against the
+  [release notes](https://github.com/github/gh-aw/releases).
 - **Your project checks.** If they aren't Python, add their command names to
   `tools.bash` in `.github/workflows/sdd-review-triage.md` (for example
   `"npm:*"` or `"pwsh:*"`), and for package installs their ecosystem to its
@@ -91,11 +105,12 @@ There's no new secret, variable, label, or setting, and nothing in
 - **External sources.** If triage should check sources outside GitHub, add
   their hosts to `network.allowed` and uncomment `web-fetch:`. Don't add
   `curl`.
-- **Regenerate the lock file.** Run `gh aw compile` and commit
-  `sdd-review-triage.lock.yml` with your changes. The workflow has a new step
-  in the agent job and a new `denied` job.
 - **What people notice.** After a round in which triage was denied a command
   or URL, one 🔔 on the pull request names the fix, once per command or host.
+  Footers of agentic workflow comments show full model IDs. Each workflow's
+  final reporting job (gh-aw's `conclusion`) now queues across pull requests
+  instead of running per pull request, so it may start a little later when
+  several rounds finish together.
 
 ### 1.2.1 to 1.3.0
 

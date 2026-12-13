@@ -20,7 +20,7 @@ the `gh` context or the `owner/repo` argument.
 | Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`). The *SDD agents' rules* section of `copilot-instructions.md` tells it to ignore that section; review effort **Adaptive** (more effort on larger or riskier changes), capped at **Balanced** ([manual step 9](#manual-steps)) | `setup-repo.sh`; the cap in the UI |
 | Tags and releases | Only repository admins create, move, or delete tags ([tag ruleset](#tag-ruleset-and-immutable-releases)). Releases are **immutable** once published: their tag and assets can't change | `setup-repo.sh` |
 | Code scanning | CodeQL default setup with the **extended** query suite (actions and Python) | `setup-repo.sh` |
-| Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.4 (`gh aw compile`) |
+| Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.8 (`gh aw compile`) |
 | Triage sweep | **SDD triage sweep** starts review triage as soon as a requested Copilot review lands, within minutes of other pull request activity, and every 15 minutes as a fallback, for Copilot code reviews, whose events GitHub doesn't run workflows for ([why](#copilot-code-reviews-and-the-triage-sweep)). No AI; off unless `AGENTIC_WORKFLOWS=on` | `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py` |
 | Spec Kit | 1.4.7 with the Copilot integration (skills), the `git`, `github`, and `assess` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
 | Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
@@ -462,7 +462,7 @@ How the settings apply:
   (check the compiled `.lock.yml`); threat detection uses the same model,
   except in review triage, which pins it to the strong tier.
   A `?effort=low|medium|high` suffix becomes Copilot CLI's
-  `--reasoning-effort` (gh-aw v1.4.4 accepts only those three; for `xhigh`,
+  `--reasoning-effort` (gh-aw v1.4.8 accepts only those three; for `xhigh`,
   use `engine.args: ["--reasoning-effort", "xhigh"]`).
   gh-aw ignores `model:` in imported agent files. `model-routing: false`
   stays set. An unavailable ID fails the run at its first inference request,
@@ -565,10 +565,14 @@ never runs checks.
 **When something is denied.** After each round, a step in the agent job
 scans its log for what the CLI denied, and the `denied` job posts one 🔔 on
 the pull request that names the fix for each command or host, once per pull
-request ([notifications](#notifications)). It reads only the CLI's own
-denial blocks, and also requires a structured denial in the session's
-events. For `curl` or `wget` it points to `web-fetch` instead, and for `gh`
-it explains that the sandbox has no GitHub token.
+request ([notifications](#notifications)). It reads the CLI's denial blocks
+(`Denied, no one to approve shell command (…)` or `… URL (…)`, which Copilot
+CLI 1.0.115 and later print; gh-aw 1.4.8 pins 1.0.115, while 1.0.103 didn't
+name what it denied) and needs a structured denial in the session's events
+too. For `curl` or `wget` it points to `web-fetch` instead, and for `gh` it
+explains that the sandbox has no GitHub token. The names are suggestions
+from the agent's run: allow a command only when it really is one of your
+checks.
 
 ### Cloud agent model and effort
 
@@ -1308,7 +1312,7 @@ organization):
 
 ## Upgrade gh-aw
 
-The agentic workflows are compiled with gh-aw v1.4.4. The compiled
+The agentic workflows are compiled with gh-aw v1.4.8. The compiled
 `*.lock.yml` files pin every action, including gh-aw's own runtime actions,
 so Dependabot skips them (`exclude-paths` in `.github/dependabot.yml`).
 Dependabot still bumps the `github/gh-aw/actions/setup-cli` pin in
@@ -1317,8 +1321,8 @@ with the steps below.
 
 1. Read the release notes from the current version up to the target, above
    all the *Breaking Changes* sections. gh-aw publishes most releases as
-   prereleases (for example, v1.2.3 through v1.4.8 after the v1.2.2 stable
-   release), and Dependabot proposes them too.
+   prereleases (for example, v1.2.3 through v1.4.6 between the stable
+   v1.2.2 and v1.4.8), and Dependabot proposes them too.
 2. Install the version (`gh extension remove gh-aw`, then
    `gh extension install github/gh-aw --pin <tag>`), run
    `gh aw compile --validate`, and commit the regenerated `*.lock.yml` files
