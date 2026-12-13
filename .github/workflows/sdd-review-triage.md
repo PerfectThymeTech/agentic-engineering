@@ -282,8 +282,8 @@ post-steps:
   - name: Find denied commands and URLs
     # Deterministic scan of the agent log for what the Copilot CLI denied
     # because nobody can approve it in an unattended run: a shell command
-    # outside `tools.bash`, or a URL. The finish job then names the fix on the
-    # pull request (notify.py denied).
+    # outside `tools.bash`, or a URL. The `denied` job then names the fix on
+    # the pull request (notify.py denied).
     id: denials
     if: always()
     env:
