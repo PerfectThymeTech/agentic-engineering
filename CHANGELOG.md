@@ -8,6 +8,18 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-13
+
+### Added
+
+- Project stages in the vision (`docs/vision.md`): **Explore → Design →
+  Prove → Scale** (scoping, architecture, MVP, production-grade system).
+  The two connected loops run in every stage, and the stages give them
+  direction: the technical user and the customer decide each move together,
+  stages are never skipped, a project can go back to an earlier one, and
+  the vision recommends one GitHub milestone per stage. Both diagrams gain
+  a stage band above the loops. Documentation only (#113).
+
 ### Changed
 
 - One source for the agents' rules: the `sdd-developer` and `idea-assessor`
@@ -24,7 +36,7 @@ and how to upgrade a repository created from the template.
   upgrade replaces it as one block. `Harness checks` runs a drift check
   (`tooling/tests/test_agent_rules.py`): the markers, thin profiles, the key
   rules in the section, and no second copy in another profile or
-  instructions file or elsewhere in `copilot-instructions.md`.
+  instructions file or elsewhere in `copilot-instructions.md` (#118).
 - The session time budget no longer depends on the agent remembering to run
   `gates.py budget`: a first session on throwaway #128 skipped it before its
   clarify round. The `agentic` extension (1.4.0) declares a `post_tool_use`
@@ -35,7 +47,7 @@ and how to upgrade a repository created from the template.
   stop notice to the tool's result, once per minute left, and after each
   push it adds the minutes left. It prints nothing without
   `SDD_SESSION_START` and never fails a tool call. The explicit checks in the
-  loops stay.
+  loops stay (#130).
 - The budget hook is confirmed in cloud agent sessions (throwaway #136):
   the push's result carries the minutes left. The cloud agent passes the
   push tool to hooks as `engine-tools-report_progress`, so on throwaway
@@ -47,18 +59,18 @@ and how to upgrade a repository created from the template.
   200 lines, so you can check how it ran. A second setup step copies the
   session start to `.specify/extensions/agentic/.runtime/session-start` and
   `/tmp/sdd-session-start`, which `gates.py budget` reads when a hook
-  doesn't inherit `SDD_SESSION_START`
-  ([time budget](docs/setup.md#session-time-limit-and-budget)).
+  doesn't inherit `SDD_SESSION_START` (#135, #137;
+  [time budget](docs/setup.md#session-time-limit-and-budget)).
 - The rule to merge the default branch now handles the cloud agent's
   shallow clone (depth 2), where `git merge origin/main` failed with
   "refusing to merge unrelated histories": unshallow first, and never merge
-  unrelated histories.
+  unrelated histories (#118).
 - The agents create the pipeline's artifacts without asking and stop only at
   the human gates. The rules now say the repository explicitly requests
   every Spec Kit and assessment file by path: live `@copilot` follow-ups
   without the custom agent (on Auto) had stopped before planning to ask for a
   request naming `plan.md` and `tasks.md`, because a cloud agent session
-  writes new Markdown files only on an explicit request.
+  writes new Markdown files only on an explicit request (#118).
 - Review triage runs each round on one of two models, chosen by fixed,
   tested rules before the agent starts: up to 3 short Copilot code review
   threads without replies, in round 1 or 2, with nothing security-relevant,
@@ -69,7 +81,8 @@ and how to upgrade a repository created from the template.
   thread on the harness, CI, agent instructions, repository settings, or a
   dependency manifest, or about security. Threat detection always uses the
   strong model. The run's summary page and the round summary comment's last
-  line name the tier and why ([setup](docs/setup.md#review-triage-model-tiers)).
+  line name the tier and why (#121;
+  [setup](docs/setup.md#review-triage-model-tiers)).
 - The `lock` job now writes the round's thread snapshot right after taking
   the lock (it moved from the agent job) and runs before gh-aw's activation
   job. When no thread needs action any more, for example because a person
@@ -79,7 +92,15 @@ and how to upgrade a repository created from the template.
   **Re-run failed jobs** on a triage run now publishes nothing and fails,
   because it would reuse the earlier attempt's snapshot and tier (also when
   only threat detection or publishing failed); add `sdd:re-triage` or use
-  **Re-run all jobs**.
+  **Re-run all jobs** (#121).
+- The docs that list the answers to an escalated review thread now name all
+  four: `triage: apply`, `triage: reject <reason>`, `triage: <instructions>`,
+  and `triage: explain <question>`. `docs/devices.md`'s *Answer questions
+  while away from your desk* recipe shows them, and says an explanation
+  leaves the thread open until a decision follows (#132).
+- CI's `github/gh-aw/actions/setup-cli` pin is v1.4.8 (Dependabot, #110). It
+  still installs the gh-aw CLI named in `GH_AW_VERSION` (v1.4.4), which the
+  lock files are compiled with, so they're unchanged.
 
 ### Fixed
 
@@ -478,7 +499,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.1.0...v1.1.1
