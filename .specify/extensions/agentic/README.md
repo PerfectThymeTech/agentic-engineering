@@ -17,7 +17,8 @@ requests, and agent sessions that can start and resume on any device.
 `post_tool_use` runs `speckit.agentic.budget` after every tool call, so the
 time budget is checked without the agent having to remember it. Copilot reads
 `.github/hooks/speckit.json`; cloud agent sessions use it only from the default
-branch.
+branch. Each budget hook run leaves one line in the gitignored
+`.runtime/budget-hook.log` next to this extension.
 
 ## Scripts
 
