@@ -454,8 +454,14 @@ def _hook_breadcrumb(now: float, tool_name: str, source: str, budget: dict, said
                 msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
             else:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            lines = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
-            path.write_text("".join(lines[-(HOOK_LOG_MAX_LINES - 1):] + [line]), encoding="utf-8")
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
+                path.write_text("".join(lines[-(HOOK_LOG_MAX_LINES - 1):] + [line]), encoding="utf-8")
+            finally:
+                # Closing releases flock; Windows may release a byte-range lock late, so unlock it explicitly.
+                if os.name == "nt":
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
     except (OSError, ValueError):
         pass
 
