@@ -81,6 +81,29 @@ and how to upgrade a repository created from the template.
   only threat detection or publishing failed); add `sdd:re-triage` or use
   **Re-run all jobs**.
 
+### Fixed
+
+- Review triage couldn't run an adopter's project checks in another language
+  than Python, so it escalated fixes it could have verified and pushed (#131).
+  Its agent runs unattended, so the Copilot CLI denies every shell command
+  outside `tools.bash` (`git`, `python3`, and `python` in the template), and
+  every URL. Nothing said so. Now:
+  - A step in the agent job scans the log for what the CLI denied, and a new
+    `denied` job (after threat detection) posts one 🔔 that names the fix for
+    each command or host, once per pull request (`notify.py denied`). It
+    points `curl` and `wget` to `web-fetch`, and explains that `gh` has no
+    token in the sandbox.
+  - `sdd-review-triage.md` explains at `bash:` that the CLI matches the
+    command name only (`"pwsh:*"` allows any `pwsh` command, no more than
+    `python3:*` already does), and at `network:` how to allow package
+    registries and external sources, with a commented `web-fetch:` example.
+  - The triager profile runs the commands in the `Project checks` job, never
+    works around a denied command, and uses `web_fetch` rather than `curl`
+    for external sources, treating fetched pages as untrusted.
+  - `docs/setup.md` has a new section, *Let review triage run your checks and
+    read sources*; step 6 of *Use this baseline in a new repository* and the
+    upgrade notes point to it.
+
 ## [1.2.1] - 2026-12-11
 
 ### Fixed

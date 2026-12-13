@@ -74,6 +74,29 @@ changelog and record template upgrades in it.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### 1.3.0 to 1.3.1
+
+A patch release: review triage tells you when it was denied a command or URL,
+and the docs say how to let it run your project checks and read sources
+([setup](setup.md#let-review-triage-run-your-checks-and-read-sources)).
+There's no new secret, variable, label, or setting, and nothing in
+`tooling/speckit/` changed. Bring in the changes, then:
+
+- **Your project checks.** If they aren't Python, add their command names to
+  `tools.bash` in `.github/workflows/sdd-review-triage.md` (for example
+  `"npm:*"` or `"pwsh:*"`), and for package installs their ecosystem to its
+  `network.allowed`. Without that, triage couldn't run them and escalated
+  fixes it could have pushed. If you already added entries, keep them: the
+  template only adds comments around `bash:` and `network:`.
+- **External sources.** If triage should check sources outside GitHub, add
+  their hosts to `network.allowed` and uncomment `web-fetch:`. Don't add
+  `curl`.
+- **Regenerate the lock file.** Run `gh aw compile` and commit
+  `sdd-review-triage.lock.yml` with your changes. The workflow has a new step
+  in the agent job and a new `denied` job.
+- **What people notice.** After a round in which triage was denied a command
+  or URL, one 🔔 on the pull request names the fix, once per command or host.
+
 ### 1.2.1 to 1.3.0
 
 The `sdd-developer` and `idea-assessor` rules now live in one place, the
