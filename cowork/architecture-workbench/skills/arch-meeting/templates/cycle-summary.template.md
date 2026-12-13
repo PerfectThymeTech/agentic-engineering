@@ -9,6 +9,7 @@
 
 ## Review outcome
 {outcome} after {n}/3 iterations. {Short summary.}
+Resolved by re-review (no longer detected, non-blocking, D1): {F-### (severity) … or none}
 Carried-forward findings: {F-### … or none}
 
 ## Open for next meeting
@@ -20,4 +21,4 @@ Carried-forward findings: {F-### … or none}
 | {CP1} | {name} | {…} |
 
 ## Skill versions
-- {arch-orchestrator 1.0.0}
+- {arch-orchestrator 1.1.0}

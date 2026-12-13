@@ -48,5 +48,8 @@ python3 cowork/architecture-workbench/tests/run-golden.py evaluate review-regres
 - The orchestrator routes in stage order: `arch-clarify` (Q-002 gets a role
   and a meeting), `arch-options` (a decision point or component for DRV-004),
   then `arch-visualize` (DIA-002 shows Container Apps and lists ADR-001).
-- After the routed fixes, a second review iteration no longer detects them;
-  a person confirms each as `resolved`.
+- After the routed fixes, a second review iteration no longer detects them.
+  All three are major, so the orchestrator settles them (`finding settle`):
+  each becomes `resolved` by "arch-orchestrator (re-review)", and the CP8
+  summary lists them (design v3, D1). A blocking finding would still need a
+  person (CP6).

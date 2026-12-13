@@ -1,11 +1,11 @@
 ---
 name: arch-orchestrator
-description: Runs the architecture design process for a customer project in Microsoft 365 Copilot Cowork. Use when someone wants to start, continue, or review an architecture design, or prepare the next customer meeting, for example "Run architecture design for contoso-servicing-agent" or "Continue architecture design for <project>". Selects the mode, routes to the arch-onboarding, arch-context, arch-discovery, arch-clarify, arch-options, arch-visualize, arch-adr, arch-spike, arch-review, arch-demo, and arch-meeting skills, enforces the human checkpoints, and commits each cycle to the project's SharePoint record.
+description: Runs the architecture design process for a customer project in Microsoft 365 Copilot Cowork. Use when someone wants to start, continue, or review an architecture design, or prepare the next customer meeting, for example "Run architecture design for contoso-servicing-agent" or "Continue architecture design for <project>". Selects the mode, routes to the arch-onboarding, arch-context, arch-discovery, arch-clarify, arch-options, arch-visualize, arch-adr, arch-spike, arch-review, arch-demo, and arch-meeting skills, enforces the human checkpoints, and commits each cycle to the project's SharePoint record, or drafts it for a commit from the person's PC when Cowork can't write the record or run the helper.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it, and falls back to the rule tables in this skill where it doesn't.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
   compatible-sub-skills: "1.x"
 ---
 
@@ -49,10 +49,64 @@ priority, depth gating, routes, the review outcome, the gates, the lock, and
 the commit order.
 
 If this environment can't run Python (platform assumption A8; see
-`docs/platform-verification.md` in the source repository), apply the tables
-in `modes.md`, `routing-table.md`, and `checkpoints.md` by hand, say so in the
-cycle summary, and ask the person to run `workbench.py validate` and `lint`
-on the synced library afterwards.
+`docs/platform-verification.md` in the source repository), you work in
+**draft mode** (next section): apply the tables in `modes.md`,
+`routing-table.md`, and `checkpoints.md` by hand, and the person runs the
+helper on their PC before anything reaches the record.
+
+## Commit modes: direct or draft (design §21.3)
+
+Decide the mode once per cycle, before step 2, and tell the person which one
+applies:
+
+| Cowork can write the record (A4) | Cowork can run `workbench.py` on it (A8) | Mode | The person's manual step |
+| --- | --- | --- | --- |
+| Yes | Yes | **Direct** | None: you start, check, and commit the cycle yourself |
+| Yes | No | **Draft** | On their PC: `cycle import`, `cycle summary`, `cycle commit` |
+| No | Yes | **Draft** | The same |
+| No | No | **Draft** | The same |
+
+"Can run it on the record" means the helper sees the record's files: a
+Python sandbox that can't reach the library doesn't count. When in doubt,
+use draft mode; it's always safe.
+
+**Draft mode.** Whenever a deterministic check can't run here, you never
+write the record:
+
+1. Read the record's `00-Start-Here/project-manifest.json` and note
+   `state.currentCycle` (the **base cycle**) and the lock. If someone else
+   holds the lock, tell the person and stop unless they confirm the lock is
+   stale; the PC import checks it again.
+2. The next cycle is the highest `11-Cycle-History/C###` folder in the record
+   plus one. The draft folder is `{project}/Architecture-drafts/<cycle>/`
+   next to the record (or, if you can't create it there, your Cowork output
+   folder). It has the same layout as the record, and you write only the
+   files you create or change, each in full, at its record path.
+3. Write `11-Cycle-History/<cycle>/cycle.json` in the draft first:
+   `{"id": "<cycle>", "baseCycle": "<base>", "startedAt": "<now>",
+   "startedBy": "<name>", "mode": "<mode>", "skillsRun": [], "approvals": [],
+   "reviewIterations": 0, "commit": {"status": "pending", "writtenFiles": 0,
+   "errors": []}}`. Add each sub-skill run and each checkpoint approval to it
+   as you go.
+4. Never write `project-manifest.json`, `START-HERE.md`,
+   `current-status.md`, or `cycle-log.json`: the PC commit regenerates them.
+   The import skips them if they're in the draft.
+5. Run the cycle as usual and **stop at CP8**: show the cycle summary you
+   drafted (`11-Cycle-History/<cycle>/cycle-summary.md`) and tell the person
+   exactly what to run on the PC once OneDrive has synced the draft:
+
+   ```text
+   python workbench.py cycle import  --record "<record>" --draft "<draft>" --user "<name>"
+   python workbench.py cycle summary --record "<record>"
+   python workbench.py cycle commit  --record "<record>" --confirmed-by "<name>"
+   ```
+
+   The import refuses the draft if someone committed since the base cycle or
+   holds the lock (exit 3); then start a new draft from the current record.
+   It lists validation problems and lint findings; the person fixes those in
+   the working copy (or asks you to correct the draft) before the commit.
+6. The cycle is committed only when `cycle commit` succeeded on the PC. Until
+   then, say "drafted, not committed" in every summary.
 
 ## Locations
 
@@ -69,13 +123,12 @@ A project has two trees with the same layout (design §6.1):
 
 Ask once for the record location if the person didn't name it, and read it
 from `locations.sharepointRoot` / `locations.localPath` of the manifest after
-that. Every sub-skill works on the **working copy**. Paths in envelopes are
-relative to the Architecture root.
+that. Every sub-skill works on the **working copy** (in draft mode, the
+draft folder). Paths in envelopes are relative to the Architecture root.
 
-If Cowork can't write the record directly (assumption A4), the commit
-becomes a hand-off: produce the changed files in commit order, ask the person
-to upload them, and treat the cycle as committed only after they confirm the
-manifest is uploaded last.
+If the manifest has `project.testRecord: true`, say "test record, not a
+system of record" in every summary. Test records may live in personal
+OneDrive; real projects never do (readiness R5).
 
 ## Procedure
 
@@ -83,7 +136,9 @@ manifest is uploaded last.
    the record. Missing or invalid (`workbench.py validate --root <record>`):
    run **`arch-onboarding`**. If its readiness is `not-ready`, pause and
    list the missing prerequisites. Stop.
-2. **Lock and start the cycle.**
+2. **Lock and start the cycle.** In draft mode, create the draft folder and
+   its `cycle.json` instead (Commit modes, steps 1–3), then go on with step 3.
+   In direct mode:
    `workbench.py cycle start --record <record> --work <work> --user "<name>" --trigger "<why>"`.
    - Exit 3 (lock held): tell the person who holds it and since when, and
      offer a read-only status (`render current-status`). A lock older than
@@ -92,9 +147,12 @@ manifest is uploaded last.
      a take-over; tell them.
    - Exit 4 (uncommitted cycle): ask whether to resume (`--resume`) or
      discard it (`--discard`). Default to resume; never discard silently.
+     Cowork can't delete files: after a discard in Cowork, list the working
+     copy's files and ask the person to delete the folder by hand.
    - The output names the cycle, the mode, and whether context is sparse.
 3. **Collect.** Run **`arch-context`** (it asks CP1: which sources to
-   include). Then, if any topic has no depth level yet or the context is
+   include, with the `source-inclusion` variant). Then, if any topic has no
+   depth level yet or the context is
    sparse, run **`arch-discovery`**. Re-run `workbench.py assess --root <work>`:
    context and depth levels change the mode.
 4. **Branch on context** (§9.1):
@@ -113,8 +171,18 @@ manifest is uploaded last.
 6. **Show and record.** Run **`arch-visualize`** (C4 context and container,
    Microsoft solution view, key flows), then **`arch-adr`** (ADRs are
    `proposed`; a named decider accepts at CP5).
-7. **Review.** Run **`arch-review`** (read-only). Then
-   `workbench.py route --root <work>`:
+7. **Review.** Run **`arch-review`** (read-only). It writes the iteration's
+   `review.json`, including `noLongerDetected`: open findings the re-review
+   no longer raises. Then settle them (D1):
+   `workbench.py finding settle --root <work>`.
+   - Major, minor, and observation findings in `autoResolved` are now
+     `resolved` by you ("resolved by re-review"), never by the reviewer.
+     They're listed at CP8.
+   - Blocking findings in `needsPerson` stay open: ask the
+     finding-disposition question (CP6) for each; a person confirms they're
+     resolved.
+
+   Then `workbench.py route --root <work>`:
    - `action: route`: send the findings to `nextStage` (see
      `routing-table.md`), then review again. Before routing a **blocking**
      finding, ask the finding-disposition question (CP6); the person chooses
@@ -124,27 +192,45 @@ manifest is uploaded last.
      the remaining findings into the next cycle and make sure the meeting
      pack lists them.
    - `action: proceed`: continue.
+
+   In draft mode, apply the same rules by hand: only non-blocking findings
+   that the re-review no longer detects become `resolved`, with
+   `dispositionBy: "arch-orchestrator (re-review)"`; the PC lint rejects
+   anything else.
 8. **Demo (optional).** Only if the person asks for a demo: `arch-clarify`
    asks the demo question (variant `demo`). With a choice 2–4 and demos
    enabled, run **`arch-demo`** (CP7a storyboard, CP7b final media).
 9. **Prepare.** Run **`arch-meeting`**: agenda, question sheet, slide outline.
 10. **Commit** (§21). `arch-meeting` drafted
     `11-Cycle-History/<cycle>/cycle-summary.md`; complete it with the review
-    outcome and approvals, run `workbench.py cycle delta`, then show the CP8 summary from
+    outcome, approvals, and the findings resolved by re-review. In draft
+    mode, stop here and hand over (Commit modes, step 5). In direct mode,
+    run `workbench.py cycle delta`, then show the CP8 summary from
     `workbench.py cycle summary --record <record> --work <work>`: changed
-    artifacts, new IDs, status changes, maturity before and after. Commit
-    only after the person confirms:
+    artifacts, new IDs, status changes, findings resolved by re-review
+    (`autoResolved`), maturity before and after. Commit only after the
+    person confirms:
     `workbench.py cycle commit --record <record> --work <work> --confirmed-by "<name>"`.
+    The record's manifest is written last and releases the lock in the same
+    write.
     - Exit 5 (partial commit): list the failed files, keep the lock flagged,
       and retry (the command retries each write three times).
     - Success: report the summary and links (step 11).
 
 After **every** sub-skill, save its result envelope as JSON and run
-`workbench.py envelope check --root <work> <file> --record`. A problem (for
+`workbench.py envelope check --root <work> <file> --record` (in draft mode,
+save it under `11-Cycle-History/<cycle>/envelopes/`; the PC commit checks
+it). A problem (for
 example the reviewer writing outside `08-Reviews/`, or a route that doesn't
 match the finding type) means you stop that branch, tell the person, and
 offer retry or skip. A sub-skill that returns `failed` is handled the same
 way (§23).
+
+**Checkpoint questions** (CP1 source inclusion, CP6 finding disposition, the
+demo question) use the reserved topic `TOP-process`: they're for the project
+owner, they're always L0, and they never appear on the customer question
+sheet or in the verification backlog. One answered "I don't know yet" stays
+pending under "Checkpoints waiting for a decision" in `current-status.md`.
 
 ## Modes
 
@@ -193,16 +279,21 @@ ID, the mode, and what you want from it.
 | Schema validation fails | Don't write; show the error; offer to regenerate |
 | A sub-skill returns `failed` | Stop that branch, record it, offer retry or skip |
 | The person leaves mid-cycle | Nothing is committed; the next start offers resume or discard |
+| A discard in Cowork | Cowork can't delete files: list the working copy's files for the person to delete |
+| Cowork can't write the record or run the helper | Draft mode: stop at CP8; the PC imports and commits |
+| The record moved on since the draft's base cycle | The import refuses (exit 3); start a new draft |
 | No diagram renderer | Store sources only; `RECORD_INCOMPLETE` (minor) |
 | No coding capability | Replace spike choice 3 with an explanation and a manual plan |
 | The review loop limit is reached | Carry findings forward; list them in the meeting pack |
 
 ## Cycle summary (your final message)
 
-- Project, cycle, mode, and maturity before → after.
+- Project, cycle, mode, and maturity before → after; **committed**, or
+  **drafted, not committed** with the three PC commands (draft mode).
 - Questions: asked, answered, unknown (marked for verification), explained.
 - Changed artifacts and new IDs.
-- Review outcome and any carried-forward findings.
+- Review outcome, findings resolved by re-review, and any carried-forward
+  findings.
 - Next meeting pack: link to `09-Meeting-Packs/<date>-<slug>/agenda.md`.
 - Links: `00-Start-Here/START-HERE.md`, the cycle summary, and the
   verification backlog.

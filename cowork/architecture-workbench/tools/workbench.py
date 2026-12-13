@@ -56,7 +56,7 @@ import shutil
 import sys
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SCHEMA_VERSION = "1.0"
 STALE_LOCK_HOURS = 8
 MAX_REVIEW_ITERATIONS = 3
@@ -2627,8 +2627,11 @@ def render_delta(record: Project, work: Project, cycle: str) -> str:
             label = key if FULL_ID_RE.match(key) else "link"
             lines.append(f"- Added {label}: {_label(after[key])}".rstrip(": "))
         for key in updated:
-            old, new = before[key].get("status"), after[key].get("status")
-            change = f"status {old} → {new}" if old != new else "updated"
+            field = "status" if "status" in after[key] or "disposition" not in after[key] else "disposition"
+            old, new = before[key].get(field), after[key].get(field)
+            change = f"{field} {old} → {new}" if old != new else "updated"
+            if field == "disposition" and old != new and after[key].get("dispositionBy") == AUTO_RESOLVER:
+                change += " (resolved by re-review)"
             lines.append(f"- {key}: {change}")
         for key in removed:
             lines.append(f"- ⚠️ Removed {key}: registers never delete items; mark them obsolete instead")
@@ -2853,6 +2856,10 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if rec == drf or rec in drf.parents or drf in rec.parents:
         raise WorkbenchError("the draft must be a separate folder, not the record or a folder inside or around it",
                              EXIT_USAGE)
+    wrk = work.root.resolve()
+    if wrk == drf or wrk in drf.parents or drf in wrk.parents:
+        raise WorkbenchError("the draft and the working copy must be separate folders: pass another --work",
+                             EXIT_USAGE)
     record_manifest = record.require_manifest()
     candidates = sorted((d for d in (draft / "11-Cycle-History").glob("C*") if d.is_dir() and CYCLE_RE.match(d.name)
                          and (d / "cycle.json").is_file()), key=lambda d: cycle_number(d.name)) \
@@ -2914,9 +2921,11 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     entry.setdefault("drafted", {"in": "cowork", "from": str(drf)})
     work.save_cycle_record(entry)
     check = validate_tree(work)
+    lint = lint_tree(work)
     return {"cycle": cycle, "work": str(work.root), "imported": imported, "skipped": skipped,
-            "valid": check["ok"], "problems": check["problems"], "project": manifest["project"]["id"],
-            "next": "Fix any problems in the working copy, then run `cycle summary` (CP8) and "
+            "valid": check["ok"], "problems": check["problems"], "lint": lint["problems"],
+            "project": manifest["project"]["id"],
+            "next": "Fix any problems or lint findings in the working copy, then run `cycle summary` (CP8) and "
                     "`cycle commit --confirmed-by \"<name>\"`."}
 
 

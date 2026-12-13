@@ -3,10 +3,11 @@
 - **Topics:** `TOP-security` (Security & compliance)
 - **Practices:** STRIDE threat modeling per trust boundary, Zero Trust, Azure Well-Architected Framework (Security), Microsoft Cloud Adoption Framework (govern, secure), Microsoft cloud security benchmark, quality attribute scenarios
 - **Typically answered by:** Security / compliance officer, Data protection officer, Enterprise architect, Identity architect, Platform / infrastructure owner
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1), adapts the wording to the
+the topic's allowed depth (current level + 1; an L3 question only when it blocks a
+decision point, an L4 question only from maturity M3), adapts the wording to the
 evidence it already has, scores them with the priority formula, and asks at
 most three at a time. Positions 1, 5, and 6 of the six-choice contract are
 fixed by the skill and aren't repeated here. Each question below supplies
@@ -129,7 +130,7 @@ exactly three neutral options for positions 2-4.
 ### QB-SEC-09 · How will the threat model be verified and kept current?
 
 - **Why it matters:** A threat model is only useful if mitigations are proven and the model is updated when the design changes.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Documented STRIDE threat model reviewed at design time and on every major change, with mitigations traced to tests**: ➕ systematic, design-integrated assurance · ➖ discipline needed to keep it current · → threat model as a versioned artifact; mitigation IDs referenced in tests
   - **B. Independent penetration test (including AI red teaming) before go-live**: ➕ adversarial, external evidence · ➖ point-in-time; findings arrive late · → test window and remediation buffer in the plan
@@ -142,7 +143,7 @@ exactly three neutral options for positions 2-4.
 ### QB-SEC-10 · How will compliance be evidenced to auditors and regulators?
 
 - **Why it matters:** Evidence collection shapes logging, documentation, and tooling; retrofitting it after go-live is expensive.
-- **Ask when:** L3 answered (QB-SEC-04); needed for the final maturity level.
+- **Ask when:** L3 answered (QB-SEC-04) and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Control mapping to the framework with collected evidence per control**: ➕ audit-ready and traceable · ➖ manual effort to maintain · → control matrix maintained with the architecture documentation
   - **B. Automated compliance dashboards against regulatory standards**: ➕ continuous and low effort · ➖ covers technical controls only · → regulatory compliance tooling configured for the subscriptions and tenant

@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Architecture discovery
@@ -37,9 +37,11 @@ questions (`arch-clarify` does) and you don't design the solution.
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), apply the rules
-in this file by hand, say so in your result envelope's summary, and ask the
-person to run `workbench.py validate` and `lint` on the synced library later.
+If this environment can't run Python (platform assumption A8), the
+orchestrator runs the cycle in draft mode: apply the rules in this file by
+hand, write each file you change in full into the draft folder, and say so
+in your result envelope's summary. The person's PC checks everything at
+`cycle import` before the commit.
 
 ## Inputs
 
@@ -112,7 +114,7 @@ instead of asking yourself.
 ```json
 {
   "skill": "arch-discovery",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "Sparse context: 6 topics at L0, 2 at L1; 3 drivers; no quality scenario measurable yet. Must-cover: TOP-business, TOP-users, TOP-integration.",

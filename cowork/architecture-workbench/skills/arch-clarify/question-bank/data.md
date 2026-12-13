@@ -3,10 +3,11 @@
 - **Topics:** `TOP-data` (Data)
 - **Practices:** C4 model (containers and data stores), arc42 (crosscutting concepts), Azure Well-Architected Framework (Security, Reliability), Microsoft Cloud Adoption Framework (data governance), Zero Trust (protect data), privacy by design, quality attribute scenarios
 - **Typically answered by:** Data protection officer, Business owner, Enterprise architect, Security / compliance officer, Service owner
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1), adapts the wording to the
+the topic's allowed depth (current level + 1; an L3 question only when it blocks a
+decision point, an L4 question only from maturity M3), adapts the wording to the
 evidence it already has, scores them with the priority formula, and asks at
 most three at a time. Positions 1, 5, and 6 of the six-choice contract are
 fixed by the skill and aren't repeated here. Each question below supplies
@@ -129,7 +130,7 @@ exactly three neutral options for positions 2-4.
 ### QB-DAT-09 · How will we verify that classification, residency, and retention rules are met?
 
 - **Why it matters:** Data protection obligations need evidence, not intent, before go-live and during audits.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Data protection impact assessment and records of processing signed off by the data protection officer**: ➕ formal legal assurance · ➖ document-based; does not test the build · → DPIA completed before go-live; data flows kept current
   - **B. Automated policy checks (allowed regions, retention settings, label scans)**: ➕ continuous and repeatable · ➖ covers only what policies can express · → policy-as-code and data governance scans in the pipeline and in production
@@ -142,7 +143,7 @@ exactly three neutral options for positions 2-4.
 ### QB-DAT-10 · How will data quality and freshness be measured in production?
 
 - **Why it matters:** Stale or wrong data silently degrades answers and actions; measurement turns freshness targets into observable signals.
-- **Ask when:** L3 answered (QB-DAT-08); needed for the final maturity level.
+- **Ask when:** L3 answered (QB-DAT-08) and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Automated quality rules with thresholds and alerts (completeness, staleness)**: ➕ early, objective detection · ➖ rules must be defined and maintained · → data quality monitoring component; alerts routed to data owners
   - **B. Periodic sampling by data owners**: ➕ business judgment on correctness · ➖ slow and partial · → sampling process and reporting in the operating model

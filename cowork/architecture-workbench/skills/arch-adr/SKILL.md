@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Decision and ADR capture
@@ -40,9 +40,11 @@ named person decides (design §16, principle P4).
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), apply the rules
-in this file by hand, say so in your result envelope's summary, and ask the
-person to run `workbench.py validate` and `lint` on the synced library later.
+If this environment can't run Python (platform assumption A8), the
+orchestrator runs the cycle in draft mode: apply the rules in this file by
+hand, write each file you change in full into the draft folder, and say so
+in your result envelope's summary. The person's PC checks everything at
+`cycle import` before the commit.
 
 ## Inputs
 
@@ -111,7 +113,9 @@ traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
 ## User interactions
 
 CP5, the acceptance question, asked to a decider. Never infer acceptance from
-a comment.
+a comment. It's a checkpoint prompt: if you register it in `questions.json`,
+use topic `TOP-process` (L0, the decider as `verifyWith.stakeholderRole`) so
+it never reaches the customer question sheet or the verification backlog.
 
 ## Fallbacks
 
@@ -124,7 +128,7 @@ a comment.
 ```json
 {
   "skill": "arch-adr",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "cycle": "C004",
   "status": "needs-user-input",
   "summary": "ADR-005 (hosting model, OPT-011) proposed; waiting for a decider (CP5). Supersedes nothing.",

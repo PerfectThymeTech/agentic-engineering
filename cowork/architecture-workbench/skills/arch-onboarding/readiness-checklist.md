@@ -11,8 +11,8 @@ or the person: `--attest R5=pass --attest R6=pass --attest R7=exception:"<note>"
 | R2 | Classification (sensitivity) | Yes | `project.classification` set | Block until set |
 | R3 | Primary owner | Yes | `people.primaryOwner` set | Block |
 | R4 | Secondary owner | Should | `people.secondaryOwner` set | Exception, plus risk RSK "single owner" |
-| R5 | Group-owned SharePoint location | Yes | Attested `pass` for a Team site library | Block. A personal OneDrive URL (`-my.sharepoint.com`, `/personal/`) always fails. A local test folder is an exception: never a system of record |
-| R6 | Write permission for the person | Yes | Attested `pass`, or a writable local test folder | Block |
+| R5 | Group-owned SharePoint location | Yes | Attested `pass` for a Team site library | Block. A personal OneDrive URL (`-my.sharepoint.com`, `/personal/`) or a synced personal OneDrive folder (`OneDrive` or `OneDrive - <org>`) fails for a real project. A **test record** (`project.testRecord: true`, set by `init --test-record` or a `local` backend) in a local folder or personal OneDrive is an exception: never a system of record, and START-HERE and current-status carry a "Test record" banner |
+| R6 | Write permission for the person | Yes | Attested `pass`, or a writable folder for a local backend or a test record | Block |
 | R7 | Collaborators have access | Should | Attested `pass` | Exception listing who is missing |
 | R8 | Workspace created or linked | Should | `locations.workspace` set | Exception: START-HERE.md is the entry point |
 | R9 | At least one source, or explicit "no material yet" | Yes | A registered source, or `onboarding.noMaterialYet` | Block; with "no material yet" the first cycle runs discovery with empty evidence |

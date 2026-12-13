@@ -25,18 +25,19 @@ and `workbench.py route --root <work>` returns the plan for all open findings
 | `RECORD_INCOMPLETE` | Missing cycle files | orchestrator commit | Re-commit |
 | `QUESTION_QUALITY` | Open question without owner or target meeting; question deeper than allowed | `arch-clarify` | Assign the role and meeting, or re-level |
 
-`QUESTION_QUALITY` isn't in the design's §18.4 table. The design's checks
-QQ-01 to QQ-03 need a route, and none of the 14 types fits, so the workbench
-adds this one. See `docs/design-gaps.md` in the source repository.
+`QUESTION_QUALITY` isn't in the v2 design's §18.4 table. The checks QQ-01 to
+QQ-03 need a route, and none of the 14 types fits, so design v3 adds this
+one (gap 15).
 
 ## How to route
 
 1. Route only **open** findings with severity **blocking** or **major**.
    Minor findings and observations are fixed opportunistically and listed in
-   the cycle summary.
+   the cycle summary. Findings in the review's `noLongerDetected` aren't
+   routed: settle them first (see "Who changes what").
 2. **Blocking findings first need a disposition (CP6).** Ask the
-   finding-disposition question (variant `finding-disposition`) through
-   `arch-clarify`:
+   finding-disposition question (variant `finding-disposition`, topic
+   `TOP-process`, for the project owner) through `arch-clarify`:
 
    | Choice | Effect |
    | --- | --- |
@@ -73,12 +74,19 @@ review's `iteration` in `08-Reviews/<cycle>/review.json` counts them, and
 ## Who changes what
 
 - The reviewer creates and updates findings and suggests a route. It never
-  edits artifacts, accepts ADRs, or sets dispositions.
-- A person sets every disposition (CP6). You record it.
+  edits artifacts, accepts ADRs, or sets dispositions. It reports the open
+  findings a re-review no longer detects in `noLongerDetected`.
+- **You settle them (D1, design v3):** after each review iteration, run
+  `workbench.py finding settle --root <work>`. Major, minor, and observation
+  findings the re-review no longer detects become `resolved` with
+  `dispositionBy: "arch-orchestrator (re-review)"` and the note "resolved by
+  re-review". The CP8 summary lists every one of them. A wrongly closed
+  finding comes back as `reopened` the next time it's detected.
+- **Blocking findings still need a person (CP6).** `finding settle` returns
+  them in `needsPerson`; ask the finding-disposition question and record the
+  person's decision with `finding dispose --disposition resolved --by
+  "<name>"`. Lint rejects a blocking finding resolved by re-review.
+- A person sets every other disposition (CP6). You record it.
 - A finding that comes back after `resolved` is reopened with history, not
   duplicated (`workbench.py review checks --write` does this for the
   deterministic checks).
-- When the reviewer reports a finding as no longer detected, mark it
-  `resolved` with `finding dispose --disposition resolved --by "<person who
-  confirmed the fix>"` after the person confirms. The design doesn't say who
-  sets `resolved`; the workbench keeps it a human decision.

@@ -3,10 +3,11 @@
 - **Topics:** `TOP-identity` (Identity & access)
 - **Practices:** Zero Trust, Azure Well-Architected Framework (Security), Microsoft Cloud Adoption Framework (identity and access management design area), STRIDE (spoofing, elevation of privilege), quality attribute scenarios
 - **Typically answered by:** Identity architect, Security / compliance officer, Enterprise architect, Platform / infrastructure owner
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1), adapts the wording to the
+the topic's allowed depth (current level + 1; an L3 question only when it blocks a
+decision point, an L4 question only from maturity M3), adapts the wording to the
 evidence it already has, scores them with the priority formula, and asks at
 most three at a time. Positions 1, 5, and 6 of the six-choice contract are
 fixed by the skill and aren't repeated here. Each question below supplies
@@ -129,7 +130,7 @@ exactly three neutral options for positions 2-4.
 ### QB-IDN-09 · How will we prove that users can only see and do what they are entitled to?
 
 - **Why it matters:** Authorization defects and oversharing are the most common causes of data exposure in grounded AI and collaboration solutions.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Automated positive and negative authorization tests per role in the pipeline**: ➕ repeatable, catches regressions · ➖ test identities and data to maintain · → test personas in a test tenant; authorization test suite
   - **B. Oversharing assessment of grounding sources plus access review sign-off**: ➕ finds real-world permission problems in content · ➖ point-in-time; remediation may take time · → permission clean-up before go-live; sensitivity labels and site restrictions
@@ -142,7 +143,7 @@ exactly three neutral options for positions 2-4.
 ### QB-IDN-10 · How will ongoing access hygiene be demonstrated after go-live?
 
 - **Why it matters:** Access drifts over time; continuous evidence keeps the authorization design valid beyond the launch.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Scheduled access reviews with recorded decisions**: ➕ auditable evidence for regulators · ➖ reviewer fatigue · → recurring reviews for groups, guests, and app roles
   - **B. Continuous monitoring and alerting on sign-ins and permission changes**: ➕ fast detection of misuse · ➖ alert tuning effort · → identity logs streamed to the SIEM; detection rules

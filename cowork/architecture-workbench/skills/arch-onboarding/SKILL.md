@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Project onboarding
@@ -19,7 +19,10 @@ sub-skill that writes the manifest, and only when you create it (§4.3).
 ## Hard rules
 
 - **The record is group-owned.** The system of record is a library or folder
-  in the engagement's Team site. Personal OneDrive is never the record (R5).
+  in the engagement's Team site. Personal OneDrive is never the record of a
+  real project (R5). A **test record** (`init --test-record`) may live in a
+  local folder or personal OneDrive: R5 becomes an exception, and every
+  status page says "Test record: not a system of record".
 - **Block on required checks.** R1, R2, R3, R5, R6, R9, and R10 must pass.
   Without them the project is `not-ready` and no cycle starts.
 - **Safe defaults.** Customer data in spikes and demos is `false`. Spikes,
@@ -35,9 +38,10 @@ sub-skill that writes the manifest, and only when you create it (§4.3).
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), apply the rules
-in this file by hand, say so in your result envelope's summary, and ask the
-person to run `workbench.py validate` and `lint` on the synced library later.
+If this environment can't run Python (platform assumption A8), ask the
+person to run `workbench.py init` (and later `readiness --write`) on their PC
+against the OneDrive-synced folder, with the values you collected. Don't
+hand-write the manifest and registers: `init` creates them valid.
 
 ## Inputs
 
@@ -62,14 +66,16 @@ Follow the onboarding sequence of design §10.1.
 2. **Owners (R3, R4).** Primary owner, secondary owner, deciders, reviewers.
    A missing secondary owner is an exception, recorded as a risk.
 3. **Location (R5, R6).** Ask where the record lives: an existing Team site
-   library, a new folder in it, or (for tests only) a local folder. Check that
+   library, a new folder in it, or (for tests only) a test folder: local, or
+   in personal OneDrive. Check that
    the site is group-owned and that the person can write to it, through
    SharePoint (natively or the SharePoint MCP server). If you can't check it,
-   ask the person to confirm and record the attestation.
+   ask the person to confirm and record the attestation. For a test folder,
+   add `--test-record` in step 4; never for a customer project.
 4. **Create the tree.**
-   `workbench.py init --root "<...>/{project}/Architecture" --name "<name>" --customer "<customer>" --initiative "<initiative>" --classification "<label>" --primary-owner "<name>" [--secondary-owner ...] [--decider ...] [--sharepoint-url <url>] [--backend sharepoint|onedrive-sync|local] [--workspace "<name>"] [--next-meeting-date YYYY-MM-DD --next-meeting-title "<title>"]`.
+   `workbench.py init --root "<...>/{project}/Architecture" --name "<name>" --customer "<customer>" --initiative "<initiative>" --classification "<label>" --primary-owner "<name>" [--secondary-owner ...] [--decider ...] [--sharepoint-url <url>] [--backend sharepoint|onedrive-sync|local] [--test-record] [--workspace "<name>"] [--next-meeting-date YYYY-MM-DD --next-meeting-title "<title>"]`.
    It refuses to overwrite an existing manifest. The `templates/` files show
-   what it writes.
+   what it writes. A `local` backend is always a test record.
 5. **Workspace (R8).** Offer: use an existing Workspace, create one, or
    later. Name it `{Customer} – {Initiative} – Architecture`. Pin
    `START-HERE.md`, the manifest, `context-summary.md`, `questions.json`, and
@@ -105,7 +111,7 @@ real alternatives, for example:
 
 | Question | Positions 2–4 |
 | --- | --- |
-| Where should the record live? | An existing Team site library · A new folder in the engagement's Team site · A local test folder (not a system of record) |
+| Where should the record live? | An existing Team site library · A new folder in the engagement's Team site · A test folder, local or in personal OneDrive (not a system of record) |
 | Shall we set up a Workspace? | Use an existing Workspace · Create a new Workspace · Later (START-HERE is the entry point) |
 | Customer data in spikes and demos? | Never (synthetic data only) · Spikes only, with approval per run · Spikes and demos, with approval per run |
 
@@ -125,7 +131,7 @@ Free-text identity answers (name, customer) are recorded verbatim.
 ```json
 {
   "skill": "arch-onboarding",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "cycle": "C000",
   "status": "ok",
   "summary": "Onboarded contoso-servicing-agent: ready-with-exceptions (R4 single owner, R8 no Workspace).",

@@ -3,10 +3,11 @@
 - **Topics:** `TOP-delivery` (Delivery constraints), `TOP-platform` (Platform & landing zone)
 - **Practices:** Microsoft Cloud Adoption Framework (Azure landing zones, governance), Azure Well-Architected Framework (Operational Excellence, Security), arc42 (constraints, deployment view), C4 model (deployment), Zero Trust (network segmentation), ATAM-style trade-offs
 - **Typically answered by:** Delivery lead, Platform / infrastructure owner, Enterprise architect, Security / compliance officer, Finance / procurement
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1), adapts the wording to the
+the topic's allowed depth (current level + 1; an L3 question only when it blocks a
+decision point, an L4 question only from maturity M3), adapts the wording to the
 evidence it already has, scores them with the priority formula, and asks at
 most three at a time. Positions 1, 5, and 6 of the six-choice contract are
 fixed by the skill and aren't repeated here. Each question below supplies
@@ -129,7 +130,7 @@ exactly three neutral options for positions 2-4.
 ### QB-DLV-09 · How will we confirm the delivery constraints are met before committing to the plan?
 
 - **Why it matters:** Verified constraints prevent a plan that silently depends on approvals, environments, or skills that are not available.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Pre-submission review of the design draft with the review boards**: ➕ surfaces blockers early · ➖ needs reviewer time before formal submission · → review findings recorded as decision inputs
   - **B. A walking skeleton deployed through all environments early**: ➕ proves pipelines, environments, and approvals end to end · ➖ early engineering effort · → minimal end-to-end deployment in the first iteration
@@ -243,7 +244,7 @@ exactly three neutral options for positions 2-4.
 ### QB-DLV-17 · How will we prove the design fits the landing zone?
 
 - **Why it matters:** Policy, DNS, and connectivity conflicts surface only on real deployment; early proof avoids late blockers.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Deploy test resources to the target subscription to validate policies, DNS, and connectivity**: ➕ direct, real evidence · ➖ needs the subscription early · → landing zone spike in the first iteration
   - **B. Platform team design review against the landing zone checklist**: ➕ expert validation without deployment · ➖ paper-based; may miss runtime issues · → review findings recorded in the decision log

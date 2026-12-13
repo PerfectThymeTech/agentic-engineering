@@ -498,6 +498,8 @@ class CommitGate(ProjectCase):
         wb.write_json(draft / "11-Cycle-History/C001/cycle.json", entry)
         with self.assertRaises(wb.WorkbenchError):
             wb.import_draft(self.reload(), draft, wb.Project(self.tmp / "work"), "Marvin Buss")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.import_draft(self.reload(), draft, wb.Project(draft / "nested-work"), "Marvin Buss")
         self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"])
 
 

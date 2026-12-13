@@ -2,7 +2,8 @@
 
 One folder per project in a **group-owned** library (the Team site of the
 engagement). `workbench.py init` creates this tree; never use personal
-OneDrive as the record (design §6).
+OneDrive as the record of a real project (design §6). A test record
+(`init --test-record`) may live there.
 
 ```text
 {project}/Architecture/
@@ -33,7 +34,7 @@ OneDrive as the record (design §6).
 │   ├── flows.json                        # FLW-### (workbench addition)
 │   ├── src/DIA-###-{slug}.mmd | .drawio
 │   ├── rendered/{cycle}/DIA-###-{slug}.svg | .png
-│   └── icons/VERSION.txt                 # Icon package version used ("none")
+│   └── icons/VERSION.txt                 # Informational copy of capabilities.iconPackageVersion ("none"), refreshed at commit
 ├── 05-Decisions/
 │   ├── decisions.json
 │   └── ADR-###-{slug}.md
@@ -58,10 +59,20 @@ OneDrive as the record (design §6).
     └── {cycle}/ (cycle.json, cycle-summary.md, delta.md, envelopes/)
 ```
 
-`components.json`, `flows.json`, and `envelopes/` aren't in the design's
-tree. The design gives components and flows IDs (§6.3) and uses them in
-diagrams and traceability, so they need a register; the envelopes are the
-audit trail of each skill run (§8.10, §22).
+`components.json`, `flows.json`, and `envelopes/` weren't in the v2 design's
+tree; design v3 adds them (gaps 11, 14). The design gives components and
+flows IDs (§6.3) and uses them in diagrams and traceability, so they need a
+register; the envelopes are the audit trail of each skill run (§8.10, §22).
+
+Next to the record, two folders may appear, and neither is part of it:
+
+- `{project}/Architecture-work/`: the working copy of the open cycle
+  (`cycle start`, or `cycle import` on the PC). Never edit the record while
+  one exists; the commit writes it.
+- `{project}/Architecture-drafts/{cycle}/`: a cycle Cowork drafted because it
+  couldn't write the record or run the helper (draft mode, design §21.3).
+  `cycle import` reads it; delete it by hand after the commit (Cowork can't
+  delete files).
 
 ## Naming rules (§6.2)
 

@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Architecture options
@@ -44,9 +44,11 @@ defers (CP3, design §14, principle P4).
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), apply the rules
-in this file by hand, say so in your result envelope's summary, and ask the
-person to run `workbench.py validate` and `lint` on the synced library later.
+If this environment can't run Python (platform assumption A8), the
+orchestrator runs the cycle in draft mode: apply the rules in this file by
+hand, write each file you change in full into the draft folder, and say so
+in your result envelope's summary. The person's PC checks everything at
+`cycle import` before the commit.
 
 ## Inputs
 
@@ -131,7 +133,7 @@ CP3, the selection question: six choices, the three options in positions
 ```json
 {
   "skill": "arch-options",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "cycle": "C004",
   "status": "needs-user-input",
   "summary": "DP-004 hosting model: 3 options; conditional recommendation OPT-011 if Q-017 resolves to <= 4h, otherwise OPT-010.",

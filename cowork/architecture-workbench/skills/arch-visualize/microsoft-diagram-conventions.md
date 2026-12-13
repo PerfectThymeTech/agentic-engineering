@@ -51,7 +51,11 @@ own product or service.
 To adopt a package: the workbench owner downloads it after accepting the
 terms, gets brand and legal guidance on storing it (committing the files to
 a repository or a skill package is redistribution), stores it in the
-engagement's library (not in this repository), records its version in
-`assets/icons/VERSION.txt`, the manifest's `capabilities.iconPackageVersion`,
-and `04-Diagrams/icons/VERSION.txt`, and fills the `icon` paths in
-`icon-catalog.json`. Until then, `icon` is `null` for every product.
+engagement's library (not in this repository), sets the manifest's
+`capabilities.iconPackageVersion` (the single source of truth, design v3
+gap 28), and fills the `icon` paths in `icon-catalog.json`. Each diagram
+records the version it used (`diagrams.json` `iconPackageVersion`), so
+history stays per diagram. `assets/icons/VERSION.txt` and
+`04-Diagrams/icons/VERSION.txt` are informational copies; the commit
+refreshes the project's copy from the manifest. Until then, `icon` is `null`
+for every product.

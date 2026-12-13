@@ -7,7 +7,7 @@
 - **Success criteria:** {…}
 - **Failure criteria:** {…}
 - **Timebox:** {4h} (max 2 days; manifest limit {n}h)
-- **Environment:** {Copilot Code | repo {link}}; tenant {test tenant}
+- **Environment:** {Copilot Code | repo {link} | manual (developer)}; tenant {test tenant}
 - **Data:** synthetic only (customer data: not permitted unless the manifest allows it and the approver confirms it for this run)
 - **Access needed:** {…}
 - **Non-goals:** production quality, performance tuning, UI polish

@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork for storyboard and narration. Protot
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Demonstrations (optional)
@@ -40,9 +40,11 @@ simulated, what's synthetic, and what isn't a commitment (design §19).
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), apply the rules
-in this file by hand, say so in your result envelope's summary, and ask the
-person to run `workbench.py validate` and `lint` on the synced library later.
+If this environment can't run Python (platform assumption A8), the
+orchestrator runs the cycle in draft mode: apply the rules in this file by
+hand, write each file you change in full into the draft folder, and say so
+in your result envelope's summary. The person's PC checks everything at
+`cycle import` before the commit.
 
 ## Inputs
 
@@ -79,7 +81,9 @@ recording tool is whatever the manifest names in
 The pipeline of §19.1:
 
 1. **Demo question.** The orchestrator has `arch-clarify` ask the demo
-   question (`"variant": "demo"`). Choice 1 (the default) means no demo.
+   question (`"variant": "demo"`, a checkpoint question under `TOP-process`
+   for the project owner, never on the customer question sheet). Choice 1
+   (the default) means no demo.
 2. **Register.** On choice 2, 3, or 4:
    `workbench.py add --root <work> --prefix DEM --file -` with `type`,
    `intent`, `audience`, `status: requested`, `requestedBy` (`question`,
@@ -126,7 +130,7 @@ The demo question (through `arch-clarify`), CP7a, and CP7b.
 ```json
 {
   "skill": "arch-demo",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "cycle": "C006",
   "status": "needs-user-input",
   "summary": "DEM-001 clickable prototype: storyboard drafted (6 scenes, all simulated, synthetic data); waiting for CP7a.",

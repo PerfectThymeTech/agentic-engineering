@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Clarification
@@ -38,8 +38,9 @@ the three options: `question add` rejects anything else.
   would actually give. You may mark one "(suggested)" (`"suggested": true`)
   but never pre-select it.
 - **Broad before deep.** Never ask deeper than the topic allows (its level
-  + 1; L1 in sparse context). The helper filters and refuses deeper
-  questions (CT-07).
+  + 1; L1 in sparse context). An L3 question must block a decision point
+  (`blocks`), and an L4 question needs maturity M3 or above. The helper
+  filters and refuses the others and says why (CT-07).
 - **At most three at a time, one at a time.** Ask the batch's questions one
   by one, and wait for each answer. In sparse context, at most eight
   questions per cycle.
@@ -53,9 +54,11 @@ the three options: `question add` rejects anything else.
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), apply the rules
-in this file by hand, say so in your result envelope's summary, and ask the
-person to run `workbench.py validate` and `lint` on the synced library later.
+If this environment can't run Python (platform assumption A8), the
+orchestrator runs the cycle in draft mode: apply the rules in this file by
+hand, write the full updated registers into the draft folder, and say so in
+your result envelope's summary. The person's PC checks everything at
+`cycle import` before the commit.
 
 ## Inputs
 
@@ -89,8 +92,9 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
    `workbench.py question add --root <work> --file -`. Don't add a question
    that duplicates an open one: extend the existing one instead.
 3. **Select the batch.** `workbench.py question next --root <work>`: the top
-   three by the priority score (§13.4), deeper questions filtered out, the
-   sparse cap applied.
+   three by the priority score (§13.4), deeper questions filtered out with a
+   `reason`, the sparse cap applied. Checkpoint questions (`TOP-process`)
+   never appear here; the skill that needs one asks it directly.
 4. **Ask, one at a time.** `workbench.py question card --root <work> --id Q-### --mark-asked`.
    Show the card exactly as rendered: in Cowork as a choice list with
    choice 1 selected by default; where choice lists aren't available
@@ -99,13 +103,17 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
 5. **Apply the answer.**
    `workbench.py question answer --root <work> --id Q-### [--choice N] --by "<name>" [--text "<verbatim>" --classification <class>] --render`
    and follow the handling table in `question-contract.md`:
-   - **1:** status `unknown-verify`; relay the helper's reassurance.
+   - **1:** status `unknown-verify`; relay the helper's reassurance. If the
+     person names who will find out and by when, record it as a deferral:
+     `workbench.py question defer --root <work> --id Q-### --owner "<name>" --until <date or C###> --by "<name>"`.
+     Deferring is a follow-up to choice 1, never a seventh choice.
    - **2–4:** status `answered`; the topic's depth rises; the helper lists
      decision points this unblocked. State the consequence briefly.
    - **5:** explain in plain language: what it means, an example, the
      consequence of each option, who likely knows, and where it might be
      documented. Then show **the same card again**: same ID, same six
-     choices (CT-04). After two explanations, suggest choice 1.
+     choices (CT-04); the question is `asked` again and `explainCount`
+     keeps the history. After two explanations, suggest choice 1.
    - **6:** record the person's words verbatim and classify them (direct,
      partial, new information, assumption, out of scope). For "probably…"
      or "I think…" answers, ask the assumption follow-up in
@@ -129,6 +137,12 @@ choice does.
 | `conflict` | Source A is correct · Source B is correct · Both partially – needs reformulation | `CONFLICT` findings |
 | `finding-disposition` | Fix now (route back) · Accept as documented risk · Defer to next cycle with owner | CP6 |
 | `source-inclusion` | Include all proposed · Include selected only · Exclude all and continue with what I provide | CP1 |
+
+`source-inclusion`, `finding-disposition`, and `demo` are **checkpoint
+questions**: without an explicit topic they get `TOP-process`, L0, the
+project owner as the role, and `customerAnswerable: false`. They never reach
+the customer question sheet or the verification backlog, and an unanswered
+one stays pending in `current-status.md`.
 
 For a conflict, show both statements with their sources and dates in
 `whatWeKnow`. Choice 2 or 3: set the conflict `status: resolved` with
@@ -157,7 +171,7 @@ representative.
 ```json
 {
   "skill": "arch-clarify",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "Asked 6 questions: 2 answered, 4 marked for verification (Business owner 2, Integration owner 2).",

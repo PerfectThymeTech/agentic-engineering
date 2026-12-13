@@ -26,17 +26,27 @@ contract tests CT-01 to CT-07 check it.
   choice 1.
 - Questions come in **batches of at most three**, highest priority first.
 - A question is never deeper than its topic allows (level + 1; L1 in sparse
-  context).
+  context). An **L3** question must also block a decision point, and an
+  **L4** question needs maturity M3 or above (§12.2, design v3).
+- **Deferring isn't a seventh choice.** After choice 1, a person can name an
+  owner and a date: `unknown-verify` → `deferred` (§8.11).
+- **Checkpoint questions** (variants `source-inclusion`,
+  `finding-disposition`, and `demo`) default to the reserved topic
+  `TOP-process`: L0, for the project owner (`customerAnswerable: false`),
+  never on the customer question sheet or in the verification backlog.
 
 ## Answer handling
 
 | Choice | Status | What happens | Helper |
 | --- | --- | --- | --- |
-| None, or 1 | `unknown-verify` | `verifyWith` role and target meeting kept or set; backlog regenerated; **no ASM** | `question answer --id Q` |
-| 1 with an owner and date | `deferred` | Same as above, plus `deferral` (owner, until) | `question answer --id Q --defer-owner "<name>" --defer-until <date or C###>` |
+| None, or 1 | `unknown-verify` | `verifyWith` role and target meeting kept or set; backlog regenerated; **no ASM**. A checkpoint question stays pending in `current-status.md` | `question answer --id Q` |
+| 1, then an owner and date | `deferred` | Same as above, plus `deferral` (owner, until) | `question defer --id Q --owner "<name>" --until <date or C###> --by "<name>"` (or `question answer --id Q --defer-owner … --defer-until …` in one step) |
 | 2–4 | `answered` | `answer` = the option, confidence `user-stated`; the topic's level rises to the question's level; unblocked decision points are listed | `question answer --id Q --choice N` |
-| 5 | `explained` | `explainCount` + 1; the same card again | `question answer --id Q --choice 5` |
+| 5 | `asked` again | `explainCount` + 1, history "explained (n)"; the same card again (§8.11: asked → explained → asked) | `question answer --id Q --choice 5` |
 | 6 | depends on the class | See the table below | `question answer --id Q --choice 6 --text "<verbatim>" --classification <class>` |
+
+`user-stated` is allowed on `answer.confidence` only. Evidence derived from an
+answer starts at `medium` until a source confirms it (§11.2).
 
 ## Free-text classification (§13.5)
 
@@ -96,7 +106,7 @@ labels.
 | CT-01 | Positions: unknown, A, B, C, explain, free text | schema `prefixItems`; `question add` |
 | CT-02 | No choice → `unknown-verify` | `question answer` without `--choice` |
 | CT-03 | Exactly three options | schema; `question add` |
-| CT-04 | Same ID and options after an explanation | `question answer --choice 5` returns the same card |
+| CT-04 | Same ID and options after an explanation; the question is `asked` again | `question answer --choice 5` returns the same card |
 | CT-05 | Free text is always position 6 | schema |
 | CT-06 | No assumption from choice 1 | `question answer`; `add --prefix ASM` refuses; `lint` |
-| CT-07 | No L3 question while the topic is at L1 | `question next` filter; `question card` refuses |
+| CT-07 | No question deeper than allowed: level + 1, L3 blocks a DP, L4 from M3 | `question next` filter; `question card` refuses; review QQ-03 |

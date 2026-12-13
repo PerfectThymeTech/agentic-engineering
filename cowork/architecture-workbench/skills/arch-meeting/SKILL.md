@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Meeting and presentation outputs
@@ -38,9 +38,11 @@ the final slide deck: the person builds it from your outline.
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), apply the rules
-in this file by hand, say so in your result envelope's summary, and ask the
-person to run `workbench.py validate` and `lint` on the synced library later.
+If this environment can't run Python (platform assumption A8), the
+orchestrator runs the cycle in draft mode: apply the rules in this file by
+hand, write each file you change in full into the draft folder, and say so
+in your result envelope's summary. The person's PC checks everything at
+`cycle import` before the commit.
 
 ## Inputs
 
@@ -85,12 +87,15 @@ rendered diagrams), and an empty `meeting-outcome.md`;
    major finding ID appears in it. Add a "Next steps" table with `ACT-###`
    actions and owners.
 3. **Question sheet** (`templates/question-sheet.template.md`). The open,
-   asked, explained, and unknown-verify questions, grouped by
+   asked, and unknown-verify customer questions, grouped by
    `verifyWith.stakeholderRole`, highest priority first
    (`workbench.py question next --limit 3` per batch shows the order), each
    with why it matters, the three options in customer-facing words, and what
    it blocks. Conflicts appear as their resolution question, with both
-   statements and sources.
+   statements and sources. Checkpoint questions (`TOP-process`: source
+   inclusion, finding disposition, the demo question) are for the project
+   owner and never go on the sheet; pending ones are listed in
+   `current-status.md`.
 4. **Slide outline** (`templates/slide-outline.template.md`): the §20.3 slide
    list, each slide linked to its source artifact. Add the demo slide only
    when a demo is `final-approved`.
@@ -119,14 +124,14 @@ agenda's notes.
 | Assumption | If it's not available |
 | --- | --- |
 | A9 renderer | Link the diagram sources in `diagrams/` and note that they aren't rendered |
-| A4 SharePoint writes | Produce the pack and include it in the commit hand-off |
+| A4 SharePoint writes | Draft mode: write the pack into the draft folder; the PC commit writes the record |
 
 ## Result envelope
 
 ```json
 {
   "skill": "arch-meeting",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "First-call pack for 2027-01-14: 5 agenda items, 8 questions for 3 roles, 0 blocking findings, 1 open conflict.",

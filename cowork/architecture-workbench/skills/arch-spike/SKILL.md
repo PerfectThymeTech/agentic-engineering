@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork for planning and recording. Executio
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Technical spikes (optional)
@@ -42,9 +42,11 @@ You never start one on your own.
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), apply the rules
-in this file by hand, say so in your result envelope's summary, and ask the
-person to run `workbench.py validate` and `lint` on the synced library later.
+If this environment can't run Python (platform assumption A8), the
+orchestrator runs the cycle in draft mode: apply the rules in this file by
+hand, write each file you change in full into the draft folder, and say so
+in your result envelope's summary. The person's PC checks everything at
+`cycle import` before the commit.
 
 ## Inputs
 
@@ -127,14 +129,14 @@ approval. Reviewing the result with the person is part of step 8.
 | --- | --- |
 | A8 Copilot Code | Run the spike in a repository with GitHub Copilot (Copilot CLI, VS Code, or the cloud agent), or hand the plan to a developer |
 | A8 no coding capability at all | Choice 3 becomes an explanation plus a manual plan; the spike stays `approved` until someone runs it |
-| A4 SharePoint writes | Produce the plan and result files and include them in the commit hand-off |
+| A4 SharePoint writes | Draft mode: write the plan and result files into the draft folder; the PC commit writes the record |
 
 ## Result envelope
 
 ```json
 {
   "skill": "arch-spike",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "cycle": "C005",
   "status": "ok",
   "summary": "SPK-001 closed: partially-confirmed. Delegated auth works for runs under 60 minutes; DP-004 keeps OPT-011 with a condition.",

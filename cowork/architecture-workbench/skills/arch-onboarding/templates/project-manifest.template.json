@@ -52,8 +52,8 @@
     "nextMeeting": { "date": "TBD", "title": null }
   },
   "skillVersions": {
-    "arch-orchestrator": "1.0.0",
-    "arch-onboarding": "1.0.0"
+    "arch-orchestrator": "1.1.0",
+    "arch-onboarding": "1.1.0"
   },
   "onboarding": {
     "noMaterialYet": false,

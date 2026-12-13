@@ -3,10 +3,11 @@
 - **Topics:** `TOP-integration` (Integration)
 - **Practices:** C4 model (system context and containers), arc42 (context and scope, runtime view), Azure Well-Architected Framework (Reliability, Security, Operational Excellence), Zero Trust (network segmentation), quality attribute scenarios
 - **Typically answered by:** Integration owner, Enterprise architect, Platform / infrastructure owner, Service owner
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1), adapts the wording to the
+the topic's allowed depth (current level + 1; an L3 question only when it blocks a
+decision point, an L4 question only from maturity M3), adapts the wording to the
 evidence it already has, scores them with the priority formula, and asks at
 most three at a time. Positions 1, 5, and 6 of the six-choice contract are
 fixed by the skill and aren't repeated here. Each question below supplies
@@ -129,7 +130,7 @@ exactly three neutral options for positions 2-4.
 ### QB-INT-09 · How will we prove that each integration works end to end before go-live?
 
 - **Why it matters:** Integration defects are a leading cause of late delivery; early evidence de-risks the riskiest interfaces.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Contract tests against mocks plus integration tests in a test environment**: ➕ repeatable and fast feedback · ➖ mocks can drift from reality · → contract definitions per interface; test environments for each target
   - **B. An early connectivity spike on the riskiest interface**: ➕ exposes network and authentication issues early · ➖ covers one interface only · → spike in the first iteration; results feed design decisions
@@ -142,7 +143,7 @@ exactly three neutral options for positions 2-4.
 ### QB-INT-10 · How will we verify behavior under failures and throttling?
 
 - **Why it matters:** Retry storms and quota exhaustion only show up under stress; verification proves the failure strategy works.
-- **Ask when:** L3 answered (QB-INT-07); needed for the final maturity level.
+- **Ask when:** L3 answered (QB-INT-07) and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Fault-injection tests (dependency down, slow, or erroring)**: ➕ proves the resilience design · ➖ needs tooling and a safe environment · → chaos experiments in pre-production
   - **B. Load tests against provider quotas and rate limits**: ➕ finds throttling limits before users do · ➖ may need vendor permission and test tenants · → load test plan per interface with quota thresholds

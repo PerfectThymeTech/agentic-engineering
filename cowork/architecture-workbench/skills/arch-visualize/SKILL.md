@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Architecture visualization
@@ -42,9 +42,11 @@ when a diagram needs something the registers don't have, you report the gap.
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), apply the rules
-in this file by hand, say so in your result envelope's summary, and ask the
-person to run `workbench.py validate` and `lint` on the synced library later.
+If this environment can't run Python (platform assumption A8), the
+orchestrator runs the cycle in draft mode: apply the rules in this file by
+hand, write each file you change in full into the draft folder, and say so
+in your result envelope's summary. The person's PC checks everything at
+`cycle import` before the commit.
 
 ## Inputs
 
@@ -126,14 +128,14 @@ choice. No checkpoint.
 | --- | --- |
 | A9 renderer | Store the source only (`renderStatus: source-only`); render later in Copilot CLI or VS Code with `render-diagrams.sh`, or view Mermaid on GitHub |
 | A10 icons | Text-labelled shapes with full product names (the default here) |
-| A4 SharePoint writes | Produce the files and include them in the commit hand-off |
+| A4 SharePoint writes | Draft mode: write the files into the draft folder; the PC commit writes the record |
 
 ## Result envelope
 
 ```json
 {
   "skill": "arch-visualize",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "DIA-001 provisional context diagram (4 elements: 1 assumed, 2 unresolved, 1 external); source only, no renderer.",

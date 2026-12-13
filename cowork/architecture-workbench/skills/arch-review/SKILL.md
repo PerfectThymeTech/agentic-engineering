@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Architecture reviewer
@@ -30,7 +30,9 @@ repository's spec-conformance reviewer.
   route (from the routing table, never another), and, where a person must
   answer, a suggested question.
 - **Never decide.** New findings are `open`. Dispositions (resolved, accepted
-  risk, deferred, converted) are a person's decision at CP6.
+  risk, deferred, converted) are a person's decision at CP6, except that the
+  orchestrator settles non-blocking findings a re-review no longer detects
+  (D1). You only report them as no longer detected; you never resolve one.
 - **Evidence for every claim.** Cite the artifact and ID. If you can't find
   the evidence, report it as missing; don't assume it exists.
 - **Fewer, sharper findings.** Merge duplicates. Severity follows
@@ -43,9 +45,11 @@ repository's spec-conformance reviewer.
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), apply the rules
-in this file by hand, say so in your result envelope's summary, and ask the
-person to run `workbench.py validate` and `lint` on the synced library later.
+If this environment can't run Python (platform assumption A8), the
+orchestrator runs the cycle in draft mode: apply the rules in this file by
+hand, write each file you change in full into the draft folder, and say so
+in your result envelope's summary. The person's PC checks everything at
+`cycle import` before the commit.
 
 ## Inputs
 
@@ -95,14 +99,22 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
 4. **Severity and route.** `severity-rubric.md` for the severity,
    `finding-types.md` for the type and its route.
 5. **Outcome.** `workbench.py review outcome --root <work> --write
-   --scope <scope> --trigger "<why>"` writes `review.json` for the next
-   iteration (at most three per cycle) with the outcome (§18.6), the counts,
-   and the routes. It refuses a fourth iteration.
+   --scope <scope> --trigger "<why>" [--no-longer-detected F-### ...]` writes
+   `review.json` for the next iteration (at most three per cycle) with the
+   outcome (§18.6), the counts, and the routes. It refuses a fourth
+   iteration. `noLongerDetected` lists the open findings this re-review no
+   longer raises: the helper adds the deterministic ones itself; you pass
+   the judgement findings (EV-02, CS-01, CP-01, ...) you re-checked and no
+   longer see. Non-blocking ones leave the outcome, the counts, and the
+   routes, because the orchestrator settles them next (D1); blocking ones
+   stay in until a person confirms (CP6). Name a finding only after you
+   re-checked its evidence; when in doubt, leave it open.
 6. **Report.** Write `08-Reviews/<cycle>/review-report.md` from
    `templates/review-report.template.md`: the outcome, the iteration, counts,
    blocking and major findings in full, resolved since the last review, no
-   longer detected (the orchestrator asks a person to confirm before they're
-   marked resolved), and carried forward.
+   longer detected (the orchestrator resolves the non-blocking ones as
+   "resolved by re-review"; a person confirms the blocking ones), and
+   carried forward.
 7. **Return** the envelope with one route per blocking or major finding.
 
 ## Outcomes (§18.6)
@@ -137,7 +149,7 @@ orchestrator asks the finding-disposition question for blocking findings
 ```json
 {
   "skill": "arch-review",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "cycle": "C004",
   "status": "ok",
   "summary": "Iteration 1/3, outcome return-to-stage: 1 blocking, 2 major, 1 minor.",

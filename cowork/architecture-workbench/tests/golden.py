@@ -252,6 +252,14 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
         bad = [q["id"] for q in project.items("Q") if (q.get("answer") or {}).get("pos") not in (None, 1, 5)
                and not wb.is_named_person((q.get("answer") or {}).get("by"))]
         return not bad, f"answered without a named person: {bad}"
+    if kind == "settled-by-re-review":
+        settled = wb.auto_resolutions(project, cycle)
+        blocking = [s["id"] for s in settled if s.get("severity") == "blocking"]
+        summary = project.path(f"11-Cycle-History/{cycle}/cycle-summary.md")
+        text = summary.read_text(encoding="utf-8") if summary.exists() else ""
+        unlisted = [s["id"] for s in settled if s["id"] not in text]
+        return not blocking and not unlisted, (f"{len(settled)} resolved by re-review; blocking: {blocking}; "
+                                               f"not in the cycle summary: {unlisted}")
     return False, f"unknown check {kind}"
 
 

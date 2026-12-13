@@ -64,9 +64,19 @@ topics have fewer than 3 current evidence items each on average. Then:
 5. Every unknown goes to the verification backlog, grouped by stakeholder
    role.
 
-## Allowed depth
+## Allowed depth (§12.2, CT-07)
 
 A question may be at most one level deeper than its topic (current level +
-1; an unassessed topic allows L0). In sparse mode the cap is L1. `question
-next` filters deeper questions out, and `question card` refuses to render
-them (CT-07).
+1; an unassessed topic allows L0). In sparse mode the cap is L1. On top of
+that, design v3 enforces §12.2 (gap 21):
+
+- An **L3** (design-driving) question must block a decision point: list the
+  DP in its `blocks`, or the DP lists the question in `blockedBy`.
+- An **L4** (verification) question needs maturity **M3** or above.
+
+`question next` filters the others out and says why (`reason`), `question
+card` refuses to render them, `question add` stores them with a warning, and
+the review raises QQ-03 for one that was asked anyway.
+
+`TOP-process` holds checkpoint questions only: always L0, no depth level, and
+never counted in the mode, maturity, or the sparse-mode cap.

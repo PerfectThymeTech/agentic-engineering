@@ -3,10 +3,11 @@
 - **Topics:** `TOP-reliability` (Reliability), `TOP-performance` (Performance & scale)
 - **Practices:** Azure Well-Architected Framework (Reliability, Performance Efficiency), quality attribute scenarios, ATAM-style trade-offs, arc42 (quality requirements), failure mode analysis
 - **Typically answered by:** Service owner, Business owner, Operations lead, Platform / infrastructure owner, Enterprise architect
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1), adapts the wording to the
+the topic's allowed depth (current level + 1; an L3 question only when it blocks a
+decision point, an L4 question only from maturity M3), adapts the wording to the
 evidence it already has, scores them with the priority formula, and asks at
 most three at a time. Positions 1, 5, and 6 of the six-choice contract are
 fixed by the skill and aren't repeated here. Each question below supplies
@@ -116,7 +117,7 @@ exactly three neutral options for positions 2-4.
 ### QB-REL-08 · How will we prove the availability and recovery targets?
 
 - **Why it matters:** Unpracticed recovery is assumed recovery; measured drills turn RTO, RPO, and availability claims into evidence.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. A scheduled disaster-recovery drill with measured RTO and RPO**: ➕ proves the full recovery path · ➖ planning effort and possible disruption · → DR drill in the release plan; results recorded against targets
   - **B. Fault-injection experiments in pre-production (chaos engineering)**: ➕ repeatable; tests degradation modes · ➖ pre-production may differ from production · → chaos experiments in the pipeline for key failure modes
@@ -230,7 +231,7 @@ exactly three neutral options for positions 2-4.
 ### QB-REL-16 · How will we prove performance at peak before go-live?
 
 - **Why it matters:** Load evidence at the agreed percentile and peak is the only way to close the performance scenarios for the final maturity level.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Load test at 1.5 to 2 times expected peak in a production-like environment**: ➕ direct evidence with headroom · ➖ test environment, quotas, and cost for model calls · → load test scripts and environment in the plan; results against percentiles
   - **B. Staged rollout with production telemetry and SLO alerts gating each ring**: ➕ real traffic, low test cost · ➖ early-ring users may feel problems · → SLO dashboards and ring gates in the rollout plan
@@ -243,7 +244,7 @@ exactly three neutral options for positions 2-4.
 ### QB-REL-17 · How will performance be tracked after go-live?
 
 - **Why it matters:** Model updates, data growth, and usage drift change performance over time; ongoing measurement keeps targets valid.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. SLOs with error budgets and alerts on percentiles**: ➕ objective, actionable signal · ➖ needs operational maturity to act on budgets · → SLO definitions and alerting in the monitoring design
   - **B. Monthly performance review against targets**: ➕ low overhead · ➖ slow reaction to regressions · → performance report in the service review

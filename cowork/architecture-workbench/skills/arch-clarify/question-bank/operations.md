@@ -3,10 +3,11 @@
 - **Topics:** `TOP-operations` (Operations)
 - **Practices:** Azure Well-Architected Framework (Operational Excellence), Microsoft Cloud Adoption Framework (manage), quality attribute scenarios, site reliability engineering (SLOs and error budgets), arc42 (deployment view)
 - **Typically answered by:** Operations lead, Service owner, Platform / infrastructure owner, Delivery lead
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1), adapts the wording to the
+the topic's allowed depth (current level + 1; an L3 question only when it blocks a
+decision point, an L4 question only from maturity M3), adapts the wording to the
 evidence it already has, scores them with the priority formula, and asks at
 most three at a time. Positions 1, 5, and 6 of the six-choice contract are
 fixed by the skill and aren't repeated here. Each question below supplies
@@ -129,7 +130,7 @@ exactly three neutral options for positions 2-4.
 ### QB-OPS-09 · How will operational readiness be proven before handover?
 
 - **Why it matters:** Readiness evidence prevents handing over a system that cannot be monitored, supported, or recovered.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Operational readiness review signed by the operations lead (runbooks, alerts, on-call, access)**: ➕ structured and auditable · ➖ checklist can be ticked without proof · → readiness checklist in the delivery plan
   - **B. Game day: simulate incidents and measure detection and resolution times**: ➕ proves people, process, and tooling together · ➖ planning effort · → scripted incident scenarios run before go-live
@@ -142,7 +143,7 @@ exactly three neutral options for positions 2-4.
 ### QB-OPS-10 · How will service levels be tracked after go-live?
 
 - **Why it matters:** Ongoing service-level evidence keeps operations accountable and shows when the architecture needs to change.
-- **Ask when:** L3 answered (QB-OPS-07); needed for the final maturity level.
+- **Ask when:** L3 answered (QB-OPS-07) and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. SLO dashboards with an error-budget policy**: ➕ objective trigger for reliability work · ➖ requires agreement on budget policy · → SLO definitions and burn-rate alerts
   - **B. Monthly service review with KPIs and incident trends**: ➕ simple, business-friendly · ➖ slow feedback loop · → service review report generated from monitoring data

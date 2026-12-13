@@ -3,10 +3,11 @@
 - **Topics:** `TOP-users` (Users, personas, channels)
 - **Practices:** C4 model (system context: people and external systems), quality attribute scenarios, Azure Well-Architected Framework (Performance Efficiency, Operational Excellence), Microsoft Responsible AI Standard (fairness, inclusiveness), WCAG accessibility guidelines
 - **Typically answered by:** Product owner, Business owner, End-user representative, Service owner
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1), adapts the wording to the
+the topic's allowed depth (current level + 1; an L3 question only when it blocks a
+decision point, an L4 question only from maturity M3), adapts the wording to the
 evidence it already has, scores them with the priority formula, and asks at
 most three at a time. Positions 1, 5, and 6 of the six-choice contract are
 fixed by the skill and aren't repeated here. Each question below supplies
@@ -142,7 +143,7 @@ exactly three neutral options for positions 2-4.
 ### QB-USR-10 · How will we verify that the experience works for each persona and channel?
 
 - **Why it matters:** Persona- and channel-level evidence proves that user-facing quality attributes are met before scale-out.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Scripted usability tests with representative users per persona**: ➕ direct evidence of fitness for purpose · ➖ recruiting and moderating effort · → test scenarios per persona and channel in the test plan
   - **B. Pilot telemetry plus a satisfaction survey with thresholds**: ➕ real usage at low cost · ➖ problems surface only after go-live · → telemetry per persona and channel; survey tooling

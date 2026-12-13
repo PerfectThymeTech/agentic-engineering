@@ -3,10 +3,11 @@
 - **Topics:** `TOP-ai` (AI & agents)
 - **Practices:** Microsoft Responsible AI Standard (human oversight, transparency, safety, fairness, privacy, accountability), Azure Well-Architected Framework (AI workloads), Zero Trust, STRIDE, quality attribute scenarios, ATAM-style trade-offs
 - **Typically answered by:** AI / data science lead, Product owner, Business owner, Security / compliance officer, Data protection officer
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1), adapts the wording to the
+the topic's allowed depth (current level + 1; an L3 question only when it blocks a
+decision point, an L4 question only from maturity M3), adapts the wording to the
 evidence it already has, scores them with the priority formula, and asks at
 most three at a time. Positions 1, 5, and 6 of the six-choice contract are
 fixed by the skill and aren't repeated here. Each question below supplies
@@ -142,7 +143,7 @@ exactly three neutral options for positions 2-4.
 ### QB-AI-10 · How will we prove answer and action quality before go-live, and keep proving it?
 
 - **Why it matters:** Generative output is probabilistic; only evaluation against agreed thresholds turns quality claims into testable acceptance criteria.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. A curated offline evaluation set with thresholds (for example groundedness, relevance, task success) run in the pipeline**: ➕ repeatable; catches regressions from prompt or model changes · ➖ building and maintaining the set takes domain effort · → evaluation dataset as a versioned artifact; quality gate in CI
   - **B. A pilot with real users rating answers and outcomes**: ➕ real-world signal · ➖ issues reach users first; ratings are noisy · → feedback capture in the UI; pilot exit criteria
@@ -155,7 +156,7 @@ exactly three neutral options for positions 2-4.
 ### QB-AI-11 · How will we prove the solution resists misuse and unsafe behavior?
 
 - **Why it matters:** Red teaming provides evidence for safety and security claims required by Responsible AI governance before release.
-- **Ask when:** L3 answered (QB-AI-08); needed for the final maturity level.
+- **Ask when:** L3 answered (QB-AI-08) and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Internal red-teaming exercise with documented scenarios before go-live**: ➕ domain-aware testing at moderate cost · ➖ internal blind spots · → red-team plan and findings tracked to closure
   - **B. Automated adversarial testing in the pipeline (jailbreak and injection test suites)**: ➕ repeatable on every change · ➖ misses novel attacks · → adversarial test suite as a quality gate

@@ -3,10 +3,11 @@
 - **Topics:** `TOP-cost` (Cost)
 - **Practices:** Azure Well-Architected Framework (Cost Optimization), Microsoft Cloud Adoption Framework (cloud financial management), FinOps practices, ATAM-style trade-offs, quality attribute scenarios
 - **Typically answered by:** Finance / procurement, Business owner, Product owner, Platform / infrastructure owner
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1), adapts the wording to the
+the topic's allowed depth (current level + 1; an L3 question only when it blocks a
+decision point, an L4 question only from maturity M3), adapts the wording to the
 evidence it already has, scores them with the priority formula, and asks at
 most three at a time. Positions 1, 5, and 6 of the six-choice contract are
 fixed by the skill and aren't repeated here. Each question below supplies
@@ -129,7 +130,7 @@ exactly three neutral options for positions 2-4.
 ### QB-CST-09 · How will the cost model be verified before committing to it?
 
 - **Why it matters:** Estimates for AI and consumption services are often off by large factors; verification protects the business case.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Bottom-up estimate validated by a spike that measures cost per transaction**: ➕ grounded in real consumption data · ➖ spike effort and test cost · → cost spike early in delivery; estimate updated with measured unit costs
   - **B. A pilot with real usage and cost tracking for 4 to 8 weeks**: ➕ real behavior and adoption included · ➖ commitment decisions wait for the pilot · → pilot tagging and cost reports; go or no-go on scale-out
@@ -142,7 +143,7 @@ exactly three neutral options for positions 2-4.
 ### QB-CST-10 · How will cost be monitored and controlled after go-live?
 
 - **Why it matters:** Ongoing cost governance catches runaway consumption and keeps unit cost within target.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Budgets and anomaly alerts per environment and workload**: ➕ early warning on overspend · ➖ alerts need owners who act · → budgets and anomaly detection configured in IaC
   - **B. A monthly FinOps review with unit economics**: ➕ continuous optimization culture · ➖ needs FinOps capacity · → cost and usage data joined in reports

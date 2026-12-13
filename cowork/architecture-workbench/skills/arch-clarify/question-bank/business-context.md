@@ -3,10 +3,11 @@
 - **Topics:** `TOP-business` (Business context & goals), `TOP-scope` (Scope boundaries)
 - **Practices:** arc42 (introduction and goals, constraints), C4 model (system context), ATAM-style trade-offs, quality attribute scenarios, Azure Well-Architected Framework, Microsoft Cloud Adoption Framework (strategy and plan)
 - **Typically answered by:** Business owner, Product owner, Finance / procurement, Enterprise architect, Delivery lead
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1), adapts the wording to the
+the topic's allowed depth (current level + 1; an L3 question only when it blocks a
+decision point, an L4 question only from maturity M3), adapts the wording to the
 evidence it already has, scores them with the priority formula, and asks at
 most three at a time. Positions 1, 5, and 6 of the six-choice contract are
 fixed by the skill and aren't repeated here. Each question below supplies
@@ -129,7 +130,7 @@ exactly three neutral options for positions 2-4.
 ### QB-BUS-09 · How will we prove that the success outcome was achieved?
 
 - **Why it matters:** A verification method agreed up front turns the business goal into a testable acceptance criterion for the final maturity level.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Before-and-after measurement against a baseline, signed off by the sponsor**: ➕ simple and credible · ➖ other changes in the period can distort results · → baseline capture before go-live; KPI dashboard at go-live
   - **B. Controlled pilot with a comparison group**: ➕ strongest evidence of causation · ➖ more effort, and some users wait longer · → ring-based rollout and per-group telemetry required
@@ -243,7 +244,7 @@ exactly three neutral options for positions 2-4.
 ### QB-BUS-17 · How will we confirm that the delivered scope matches what was agreed?
 
 - **Why it matters:** Scope verification closes the loop between requirements, design decisions, and acceptance.
-- **Ask when:** L3 answered; needed for the final maturity level.
+- **Ask when:** L3 answered and maturity M3 or above; needed for the final maturity level.
 - **Options:**
   - **A. Traceability from each in-scope requirement to a test and a demo sign-off**: ➕ complete, auditable evidence · ➖ upfront effort to maintain the trace · → requirement IDs referenced in decisions and tests
   - **B. Sponsor demo per phase with acceptance**: ➕ lightweight and fast · ➖ gaps can slip through · → demo scenarios derived from scope statements

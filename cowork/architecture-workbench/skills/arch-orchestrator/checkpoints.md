@@ -8,15 +8,24 @@ default. It never becomes an assumption or a yes.
 
 | # | Checkpoint | Skill | How it's asked | How it's recorded | Can't be skipped because |
 | --- | --- | --- | --- | --- | --- |
-| CP1 | Confirm the sources to include | `arch-context` | Source-inclusion question (variant `source-inclusion`: include all proposed · include selected only · exclude all and continue with what I provide) | Sources get `status: included` or `excluded` with `includedBy`; `approve --checkpoint CP1 --ref SRC-###` | Permissions and sensitivity |
-| CP2 | Answer or defer questions | `arch-clarify` | Six-choice question cards, at most 3 at a time | `question answer` (stores who, when, choice) | No assumptions |
+| CP1 | Confirm the sources to include | `arch-context` | Source-inclusion question (variant `source-inclusion`, topic `TOP-process`: include all proposed · include selected only · exclude all and continue with what I provide) | Sources get `status: included` or `excluded` with `includedBy`; `approve --checkpoint CP1 --ref SRC-###` | Permissions and sensitivity |
+| CP2 | Answer or defer questions | `arch-clarify` | Six-choice question cards, at most 3 at a time. Deferring isn't a seventh choice: after choice 1, `question defer` sets an owner and a date | `question answer`, then optionally `question defer --owner --until` (stores who, when, choice) | No assumptions |
 | CP3 | Select an option or defer | `arch-options` | Six-choice question: the three options in positions 2–4 | `option select --dp --option --by` (records CP3) | Humans decide |
 | CP4 | Approve a spike | `arch-spike` | Spike question (choice 3), then plan and timebox approval | Spike `approval`; `approve --checkpoint CP4 --ref SPK-###`; `gate spike` must allow it | Cost, access, data |
 | CP5 | Accept an ADR with a named decider | `arch-adr` | Accept, keep proposed, or reject | `adr accept --id --by` (records CP5) | Accountability |
-| CP6 | Disposition of blocking findings | `arch-review` → orchestrator | Finding-disposition question (fix now · accept as documented risk · defer with owner) | `finding dispose --by` (records CP6 for blocking findings) | No silent acceptance |
+| CP6 | Disposition of blocking findings | `arch-review` → orchestrator | Finding-disposition question (topic `TOP-process`: fix now · accept as documented risk · defer with owner). A blocking finding a re-review no longer detects also needs a person to confirm it's resolved | `finding dispose --by` (records CP6 for blocking findings) | No silent acceptance |
 | CP7a | Approve the demo storyboard | `arch-demo` | Approve, revise, or stop | Demo `storyboardApproval`; `approve --checkpoint CP7a --ref DEM-###` | Misrepresentation risk |
 | CP7b | Approve the final demo media | `arch-demo` | Approve, revise, or stop | Demo `finalApproval`; `approve --checkpoint CP7b --ref DEM-###` | Misrepresentation risk |
-| CP8 | Confirm the commit summary | orchestrator | Show `cycle summary`; confirm, fix first, or stop | `cycle commit --confirmed-by` (records CP8) | The durable record must be right |
+| CP8 | Confirm the commit summary | orchestrator (direct mode) or the person's PC (draft mode) | Show `cycle summary`, including the findings resolved by re-review; confirm, fix first, or stop | `cycle commit --confirmed-by` (records CP8) | The durable record must be right |
+
+CP7 is one checkpoint in two approvals (CP7a, CP7b), as §19.1 describes.
+
+Checkpoint questions (CP1, CP6, and the demo question) use the reserved topic
+`TOP-process`. They're for the project owner, always L0, never on the
+customer question sheet or in the verification backlog, and they never count
+toward the mode, maturity, or the sparse-mode question cap. One answered
+"I don't know yet" stays under "Checkpoints waiting for a decision" in
+`current-status.md` until someone decides.
 
 ## Rules for every checkpoint
 

@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # Context collection
@@ -41,9 +41,11 @@ clarification skill does that (design §11).
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), apply the rules
-in this file by hand, say so in your result envelope's summary, and ask the
-person to run `workbench.py validate` and `lint` on the synced library later.
+If this environment can't run Python (platform assumption A8), the
+orchestrator runs the cycle in draft mode: apply the rules in this file by
+hand, write each file you change in full into the draft folder, and say so
+in your result envelope's summary. The person's PC checks everything at
+`cycle import` before the commit.
 
 ## Inputs
 
@@ -70,11 +72,15 @@ Follow the collection flow of design §11.3.
    since their `lastProcessedCycle`, plus any the person asks for.
 2. **CP1: confirm the sources.** Ask the source-inclusion question (variant
    `source-inclusion`: include all proposed · include selected only · exclude
-   all and continue with what I provide). Record each source's `status`
+   all and continue with what I provide). It's a checkpoint question: leave
+   out `topic` and the helper files it under `TOP-process`, L0, for the
+   project owner, so it never reaches the customer question sheet or the
+   verification backlog. Record each source's `status`
    (`included` or `excluded`) with `includedBy` (name, time) and
    `workbench.py approve --checkpoint CP1 --by "<name>" --decision "<choice>" --ref SRC-###`.
-   Choice 1 ("I don't know yet") includes nothing new and continues with the
-   evidence already recorded.
+   Choice 1 ("I don't know yet") includes nothing new, continues with the
+   evidence already recorded, and leaves the checkpoint pending in
+   `current-status.md`.
 3. **Fetch.** Read each included source with the person's permissions. If it
    fails, set `lastError` on the source, continue with the others, and
    mention it in your summary (§23).
@@ -131,7 +137,7 @@ confirm.
 ```json
 {
   "skill": "arch-context",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "cycle": "C002",
   "status": "ok",
   "summary": "3 sources processed, 14 evidence items, 1 conflict (CFL-001, data residency), 1 source unreachable.",

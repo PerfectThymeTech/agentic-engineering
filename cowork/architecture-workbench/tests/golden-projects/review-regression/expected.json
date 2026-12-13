@@ -26,6 +26,7 @@
     { "check": "no-accepted-adr-without-decider", "ref": "CP5" },
     { "check": "six-choice-contract", "ref": "CT-01" },
     { "check": "answers-by-person", "ref": "§22" },
+    { "check": "settled-by-re-review", "ref": "D1: only non-blocking findings resolve by re-review, all listed at CP8" },
     { "check": "no-demo-or-spike", "ref": "CT-08, CT-09" }
   ]
 }

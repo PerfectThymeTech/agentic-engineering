@@ -27,10 +27,16 @@ implements the five operations.
 - **Copilot Code** runs in a separate **Code** tab, in a local (device) or
   cloud sandbox, can connect to GitHub, and is rolling out as a Frontier
   preview that needs a Copilot Credits spending policy. Conversations there
-  don't appear in Cowork. Treat it as available only after the tenant check
-  (A8 in `docs/platform-verification.md`).
+  don't appear in Cowork, so nothing flows back on its own: after the run,
+  the person copies (or exports) the logs, screenshots, and the outcome into
+  the spike folder's `evidence/` and pastes the conversation or branch link
+  into `code-link.md`. `arch-spike` then writes `spike-result.md` from those
+  files only (design v3, P3). Treat Copilot Code as available only after the
+  tenant check (A8 in `docs/platform-verification.md`).
 - **Cowork's own script runtime** isn't documented: don't assume a spike can
   run inside Cowork.
+- **A developer, manually** (`environment: manual`) is always available: the
+  plan is the brief, and the developer uploads the evidence.
 - **Repository + GitHub Copilot** is always a valid implementation. In this
   repository's process, a spike can be its own issue that runs through the
   SDD harness, which keeps the code reviewed and tracked.
