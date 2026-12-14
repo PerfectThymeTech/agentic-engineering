@@ -268,6 +268,8 @@ jobs:
           PR: ${{ steps.pr.outputs.number }}
           LEDGER_DIR: ${{ steps.eval.outputs.ledger_dir }}
           HARNESS: ${{ steps.harness.outputs.dir }}
+          UNRESOLVED_THREADS: ${{ steps.threads.outputs.unresolved }}
+          ESCALATED_THREADS: ${{ steps.threads.outputs.escalated }}
           # With automatic continuation on, the block says whether the next session
           # starts by itself, using the triage sweep's decision and trust rule.
           SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}

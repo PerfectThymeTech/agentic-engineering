@@ -104,6 +104,19 @@ def change_scope(ledger_dir: Path, paths: list[str] | None) -> str:
             f"{len(other) - tests} other path{'s' if len(other) - tests != 1 else ''}")
 
 
+def review_action(pr_url: str) -> str:
+    unresolved = os.environ.get("UNRESOLVED_THREADS", "")
+    escalated = os.environ.get("ESCALATED_THREADS", "")
+    discussion = f"[review discussion]({pr_url})" if pr_url else "review discussion"
+    if not (unresolved.isdecimal() and escalated.isdecimal()):
+        return f"Reviewers: check the {discussion} (counts unavailable)"
+    if int(escalated):
+        return f"Maintainer: decide {escalated} escalated of {unresolved} unresolved · {discussion}"
+    if int(unresolved):
+        return f"Review triage: {unresolved} unresolved · {discussion}"
+    return "Reviewers: review this revision"
+
+
 def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, note: str, pr_url: str,
                     *, metadata: dict[str, str] | None = None, question_count: int = 0) -> str:
     phase = snapshot["phase"]
@@ -127,7 +140,7 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
     elif snapshot.get("awaiting") == "human":
         action = "Maintainer: see the open decision"
     elif phase == "review":
-        action = "Reviewers: review this revision"
+        action = review_action(pr_url)
     elif note.startswith(auto_continue.CONTINUES_MARK):
         action = "Agent continues automatically"
     elif snapshot.get("paused") or note.startswith("⏹️"):

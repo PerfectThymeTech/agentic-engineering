@@ -776,6 +776,8 @@ and record lower-severity findings as risks.
             self.assertIn("3 unresolved", summary)
             self.assertIn("https://github.com/o/r/pull/7", summary)
             self.assertNotIn("merge", summary.lower())
+            with patch.dict(os.environ, {"UNRESOLVED_THREADS": "", "ESCALATED_THREADS": ""}):
+                self.assertIn("counts unavailable", status_block.feature_summary(d, {"phase": "review"}, [], "", ""))
 
     def test_assessments_keep_their_own_status_and_issue_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
