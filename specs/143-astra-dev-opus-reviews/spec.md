@@ -10,6 +10,14 @@
 
 **Input**: User description: "Issue #143: [Feature]: Develop with GPT-6.3 Astra, review with Claude Opus. I want you to upgrade the setup to leverage GPT 6.3 Astra for development and Claude Opus for any reviews. Work on this as a new feature. Effort should be high as well going forward."
 
+## Clarifications
+
+### Session 2026-12-14
+
+- Q: Which model and effort should review triage's cheap tier use now that reviews move to Claude? → A: A, `claude-sonnet-5.5` at medium effort (only the simplest rounds skip Claude Opus).
+- Q: Which model and effort should threat detection use in the two review workflows (spec review and review triage)? → A: A, `claude-opus-5.5` at high effort in both, the same as the strong tier and the spec review's model.
+- Q: Should the SDD intake, the Assess intake, and the daily dashboard keep Claude Haiku at low effort, or move to another model or effort? → A: C, move all three to `claude-opus-5.5` at high effort (their threat detection follows).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Development runs on GPT-6.3 Astra at high effort (Priority: P1)
@@ -31,7 +39,7 @@ As a maintainer, when I start an SDD feature or an idea assessment, the implemen
 
 ### User Story 2 - Reviews run on Claude Opus at high effort (Priority: P1)
 
-As a maintainer, every agent that judges the implementing agent's work (the spec-conformance review, review triage, and the threat detection that checks those agents' output) runs on Claude Opus, a different model family from the developer, with its reasoning effort stated.
+As a maintainer, every agent that judges the implementing agent's work (the spec-conformance review, review triage, and the threat detection that checks those agents' output) runs on Claude Opus (review triage's simplest rounds on Claude Sonnet), a different model family from the developer, with its reasoning effort stated.
 
 **Why this priority**: The other half of the request; it also keeps reviews independent of the model that wrote the code (Constitution V, Separation of Duties).
 
@@ -41,8 +49,9 @@ As a maintainer, every agent that judges the implementing agent's work (the spec
 
 1. **Given** the spec-conformance review, **When** it runs, **Then** it uses Claude Opus at high effort.
 2. **Given** a review triage round that needs the strong tier, **When** it runs, **Then** it uses Claude Opus at high effort, and the round summary names that model.
-3. **Given** a review triage round that qualifies for the cheap tier, **When** it runs, **Then** it uses the cheap-tier model and effort chosen in this spec, and the round summary names it. [NEEDS CLARIFICATION: Which model and effort does review triage's cheap tier use under Claude: Claude Sonnet, Claude Haiku, Claude Opus at a lower effort, or no cheap tier (every round on the strong tier)?]
-4. **Given** a review workflow's threat detection, **When** it checks the agent's output, **Then** it uses the model and effort chosen in this spec. [NEEDS CLARIFICATION: Does threat detection in the review workflows (spec review and review triage) run on Claude Opus at high effort like the strong tier, on Claude Opus at a lower effort, or on another model?]
+3. **Given** a review triage round that qualifies for the cheap tier, **When** it runs, **Then** it uses Claude Sonnet at medium effort, and the round summary names that model.
+4. **Given** a review workflow's threat detection, **When** it checks the agent's output, **Then** it uses Claude Opus at high effort, in every triage round (cheap tier included) and in every spec review.
+5. **Given** the SDD intake, the Assess intake, or the daily dashboard, **When** it runs, **Then** it uses Claude Opus at high effort, its threat detection included.
 
 ---
 
@@ -80,14 +89,14 @@ As a maintainer of a repository created from the template, I read the release's 
 - **FR-003**: The docs MUST name each development entry point that can't set effort (automated assignment; a `@copilot` comment that starts a new task) and its workaround (the Assign dialog with GPT-6.3 Astra and High; the pull request comment model picker with GPT-6.3 Astra and High).
 - **FR-004**: The spec-conformance review MUST run on Claude Opus at high effort, both in its workflow and in the `spec-reviewer` profile used from an IDE.
 - **FR-005**: Review triage's strong tier, its fallback, and the `review-triager` profile MUST use Claude Opus at high effort.
-- **FR-006**: Review triage's cheap tier MUST be an explicitly chosen model and effort, or the tiers MUST be removed with the reason recorded (see User Story 2, scenario 3).
-- **FR-007**: Threat detection in the review workflows MUST use an explicitly chosen model and effort, stated in the docs (see User Story 2, scenario 4).
-- **FR-008**: The intakes' and the daily dashboard's own models MUST be explicitly decided and stated in the docs with the reason. [NEEDS CLARIFICATION: Do the SDD intake, the Assess intake, and the daily dashboard keep Claude Haiku at low effort (they neither develop nor review), or move to another model or effort?]
+- **FR-006**: Review triage MUST keep its two tiers with their current routing rules; the cheap tier MUST use Claude Sonnet (`claude-sonnet-5.5`) at medium effort, and the docs MUST state why (a meaningful cost tier in the Claude family, apart from the developer's family).
+- **FR-007**: Threat detection in the spec review and in review triage MUST use Claude Opus at high effort, in every run and on both triage tiers, and the docs MUST state it.
+- **FR-008**: The SDD intake, the Assess intake, and the daily dashboard MUST run on Claude Opus (`claude-opus-5.5`) at high effort, their threat detection included, replacing Claude Haiku at low, and the docs MUST state the choice and its cost.
 - **FR-009**: Every reviewing agent MUST use a different model family than the implementing agent, and the docs MUST state this rule next to the models.
 - **FR-010**: The models MUST be verified as available, with their effort levels, to each account that runs them before the change merges: GPT-6.3 Astra for the cloud agent's assigning user, and Claude Opus (and any other model this spec adds to a workflow) for the workflows' token account. The evidence MUST be recorded in the feature's research.
 - **FR-011**: `docs/setup.md` MUST describe the new models per agent, the review triage tiers, and the effort per path, and keep the existing measurements as history labeled with the models they measured.
 - **FR-012**: The CHANGELOG MUST have an Unreleased entry, and `docs/versioning.md` MUST have upgrade notes that list the models to check per account, the expected cost change, and how to switch back.
-- **FR-013**: One live run per changed path MUST confirm the new models with their AIC before the pull request is ready for merge: a developer session, a spec review, and a triage round.
+- **FR-013**: One live run per changed path MUST confirm the new models with their AIC: a developer session, a spec review, and a triage round before the pull request is ready for merge, and an intake or dashboard run as soon as one can run the changed workflow (after the merge, for a workflow that runs only from the default branch).
 - **FR-014**: Copilot code review, the agents' prompts, and the SDD process MUST stay unchanged.
 
 ### Key Entities
@@ -100,16 +109,16 @@ As a maintainer of a repository created from the template, I read the release's 
 
 ### Measurable Outcomes
 
-- **SC-001**: No setting that selects the implementing or a reviewing model still names a previous model (Claude Opus for development; `gpt-6.2-sol` or `gpt-6.1-terra` for reviews); the harness tests check this.
+- **SC-001**: No setting that selects the implementing or a reviewing model still names a previous model (Claude Opus for development; `gpt-6.2-sol` or `gpt-6.1-terra` for reviews; Claude Haiku for the intakes and the dashboard); the harness tests check this.
 - **SC-002**: A live developer session logs GPT-6.3 Astra and, when started from the Assign dialog at High, high effort.
 - **SC-003**: A live spec review and a live triage round each log Claude Opus (or the chosen cheap-tier model) at the stated effort, and their AIC is recorded in the pull request.
 - **SC-004**: An adopter can switch every changed setting back by following the upgrade notes alone, with every setting and its previous value listed.
-- **SC-005**: The plan and the pull request state the expected cost change per path, compared with today's averages (spec review about 34 AIC per run, triage about 50 AIC per strong-tier round and about 7 per cheap-tier round).
+- **SC-005**: The plan and the pull request state the expected cost change per path, compared with today's averages (spec review about 34 AIC per run, triage about 50 AIC per strong-tier round and about 7 per cheap-tier round; about 0.8 AIC per intake run and 1.1 per dashboard run).
 
 ## Assumptions
 
 - "Claude Opus" means the newest Claude Opus model in both catalogs, `claude-opus-5.5`; "GPT-6.3 Astra" is `gpt-6.3-astra`. Both IDs and their effort levels are verified in the live catalogs during research (FR-010).
-- "Effort should be high going forward" applies to the new development and review models (the requester's comment on #143).
+- "Effort should be high going forward" applies to the new development and review models (the requester's comment on #143), and, by the clarify answer, to the intakes and the dashboard.
 - gh-aw accepts `low`, `medium`, and `high` as effort suffixes; high is within that range, so no workaround for `xhigh` is needed.
 - This repository keeps `SDD_INTAKE_ASSIGN=manual`, so its developer sessions start from the Assign dialog, which can set effort.
 - AI credit prices per model aren't published in the catalogs; cost expectations come from earlier measurements and the live runs.
