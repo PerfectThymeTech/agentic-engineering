@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork for storyboard and narration. Protot
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.1.0
+  version: 1.2.0
 ---
 
 # Demonstrations (optional)
@@ -130,7 +130,7 @@ The demo question (through `arch-clarify`), CP7a, and CP7b.
 ```json
 {
   "skill": "arch-demo",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "cycle": "C006",
   "status": "needs-user-input",
   "summary": "DEM-001 clickable prototype: storyboard drafted (6 scenes, all simulated, synthetic data); waiting for CP7a.",

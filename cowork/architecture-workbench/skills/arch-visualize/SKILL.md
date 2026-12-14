@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.1.0
+  version: 1.2.0
 ---
 
 # Architecture visualization
@@ -99,10 +99,12 @@ The pipeline of §15.6:
    container view's components match the brief's building blocks (names and
    count). `workbench.py lint --root <work>` must pass for your files.
 4. **Render.** `bash tools/render-diagrams.sh <work> <cycle> DIA-###` in the
-   source repository (or the installed copy), or the environment's renderer.
-   Exit code 3 means no renderer: keep the source, set `renderStatus:
-   source-only`, and tell the orchestrator (the reviewer records a minor
-   `RECORD_INCOMPLETE`).
+   source repository (or the installed copy), or the environment's renderer,
+   then `workbench.py diagrams sync --root <work> --cycle <cycle>`: it lists
+   the rendered files, or sets `renderStatus: source-only`. Exit code 3 (or
+   no renderer at all) isn't an error: the source is the artifact. Report it
+   as a `renderer-unavailable` **warning** in your envelope, with status
+   `ok`, never under `errors`, and don't raise a finding for it.
 5. **Narrate.** For each diagram, 5–10 lines of narrative plus the numbered
    flow description, in `diagrams.json` `narrative` and in the brief.
 6. **Register.** Add or update the diagram in `diagrams.json`
@@ -135,7 +137,7 @@ choice. No checkpoint.
 ```json
 {
   "skill": "arch-visualize",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "DIA-001 provisional context diagram (4 elements: 1 assumed, 2 unresolved, 1 external); source only, no renderer.",
@@ -147,7 +149,8 @@ choice. No checkpoint.
   "stateChanges": [{ "entity": "DIA-001", "op": "create" }, { "entity": "COMP-001", "op": "create" }],
   "routes": [],
   "userPrompts": [],
-  "errors": [{ "code": "renderer-unavailable", "message": "No Mermaid renderer; DIA-001 is source only." }]
+  "errors": [],
+  "warnings": [{ "code": "renderer-unavailable", "message": "No Mermaid renderer; DIA-001 is stored source only (render later with render-diagrams.sh)." }]
 }
 ```
 

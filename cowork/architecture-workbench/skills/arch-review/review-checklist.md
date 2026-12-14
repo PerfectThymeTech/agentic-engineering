@@ -13,6 +13,7 @@ type column is the finding type to use (see `finding-types.md`).
 | EV-03 | Superseded evidence isn't used in current artifacts (drivers, scenarios, accepted ADRs) | Helper | `MISSING_EVIDENCE` or `STALE_DECISION` | major |
 | EV-04 | Open conflicts are listed in the meeting pack | Helper | `MEETING_PACK_GAP` | major |
 | EV-05 | Every open conflict has a resolution question | Helper | `CONFLICT` | major |
+| EV-06 | An evidence statement names no party or term its source doesn't (quote, snapshot, or stored document) (v3.1) | Helper | `MISSING_EVIDENCE` | minor |
 
 ## Coverage and traceability
 
@@ -73,7 +74,7 @@ satisfies the check.
 | Check | Check | Decided by | Type | Default severity |
 | --- | --- | --- | --- | --- |
 | PR-01 | Cycle record complete; skill versions recorded | Helper | `RECORD_INCOMPLETE` | minor |
-| PR-02 | Every diagram is rendered, or marked source only (workbench addition) | You | `RECORD_INCOMPLETE` | minor |
+| PR-02 | Every diagram is rendered, or marked `renderStatus: source-only` (a warning, not a finding, when no renderer exists) | Helper | `RECORD_INCOMPLETE` | minor |
 | MP-01 | Every open blocking finding is on the latest meeting pack's agenda (workbench addition, from §18.4 `MEETING_PACK_GAP`) | Helper | `MEETING_PACK_GAP` | major |
 | FE-01 | A design element depends on undocumented or unverified product behavior (workbench addition, from §18.4 `UNVERIFIED_FEASIBILITY`) | You | `UNVERIFIED_FEASIBILITY` | blocking if a decision depends on it; otherwise major |
 

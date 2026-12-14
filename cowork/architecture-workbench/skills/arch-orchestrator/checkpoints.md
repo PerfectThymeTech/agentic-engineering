@@ -8,8 +8,8 @@ default. It never becomes an assumption or a yes.
 
 | # | Checkpoint | Skill | How it's asked | How it's recorded | Can't be skipped because |
 | --- | --- | --- | --- | --- | --- |
-| CP1 | Confirm the sources to include | `arch-context` | Source-inclusion question (variant `source-inclusion`, topic `TOP-process`: include all proposed · include selected only · exclude all and continue with what I provide) | Sources get `status: included` or `excluded` with `includedBy`; `approve --checkpoint CP1 --ref SRC-###` | Permissions and sensitivity |
-| CP2 | Answer or defer questions | `arch-clarify` | Six-choice question cards, at most 3 at a time. Deferring isn't a seventh choice: after choice 1, `question defer` sets an owner and a date | `question answer`, then optionally `question defer --owner --until` (stores who, when, choice) | No assumptions |
+| CP1 | Confirm the sources to include | `arch-context` | Only for sources nobody authorized yet: source-inclusion question (variant `source-inclusion`, topic `TOP-process`: include all proposed · include selected only · exclude all and continue with what I provide). Not asked for sources the person named or attached in this request (`--basis explicit-request --quote "<their words>"`) or that an earlier cycle included (`--basis prior-decision`) | Sources get `status: included` or `excluded` with `includedBy`; `approve --checkpoint CP1 --ref SRC-### [--basis ...]` | Permissions and sensitivity |
+| CP2 | Answer or defer the questions that block | `arch-clarify` | One six-choice question at a time, only those `question next` puts in `ask`. Deferring isn't a seventh choice: after choice 1, `question defer` sets an owner and a date | `question card --mark-asked`, `question answer`, optionally `question defer --owner --until`; `question stop --reason` when clarification ends | No assumptions |
 | CP3 | Select an option or defer | `arch-options` | Six-choice question: the three options in positions 2–4 | `option select --dp --option --by` (records CP3) | Humans decide |
 | CP4 | Approve a spike | `arch-spike` | Spike question (choice 3), then plan and timebox approval | Spike `approval`; `approve --checkpoint CP4 --ref SPK-###`; `gate spike` must allow it | Cost, access, data |
 | CP5 | Accept an ADR with a named decider | `arch-adr` | Accept, keep proposed, or reject | `adr accept --id --by` (records CP5) | Accountability |
@@ -27,16 +27,41 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
 "I don't know yet" stays under "Checkpoints waiting for a decision" in
 `current-status.md` until someone decides.
 
+## Gates and questions are different (design v3.1)
+
+- A **gate** (CP1, CP3–CP8) is a permission or a commitment: include these
+  sources, select this option, run this spike, accept this ADR, accept this
+  risk, approve this demo media, commit this cycle. Only a named person gives
+  it, and only for the item in front of them.
+- An **information question** (CP2) asks for a fact the design needs. Ask it
+  live only when it blocks the next step; otherwise it goes to the meeting.
+- **Reusing an authorization** is allowed only for CP1, and only when it's
+  explicit: the person named or attached the sources in this request (record
+  their words with `--basis explicit-request --quote`), or an earlier cycle
+  included them (`--basis prior-decision`). The helper refuses either basis
+  for CP2–CP8: ADR acceptance, risk acceptance, sharing, spike and demo
+  opt-ins, and the final commit are always asked. Relaxing that is the
+  owner's design decision, not yours.
+- An answer the person gives unprompted in their request is recorded as
+  theirs (`question answer --from-request`), not as a question you asked.
+
 ## Rules for every checkpoint
 
 - **Named people only.** The helper refuses `by` values such as `AI`,
   `Copilot`, `agent`, a skill name, `TBD`, or `unknown`.
 - **No answer means choice 1.** If the person submits without a selection,
-  or the session ends, nothing is approved.
-- **Ask, then wait.** Show the six choices (Cowork's choice list, or the
-  numbered text fallback: "Reply with a number from 1 to 6. If you reply
-  without a number, 1 applies."). Don't continue past the checkpoint in the
-  same message.
+  or the session ends, nothing is approved. Silence and inferred facts are
+  never approvals.
+- **Ask, then wait.** Prefer Cowork's interactive choice list: the six
+  choices in contract order, choice 1 marked as the default. Only when a
+  choice list isn't available, show the short text card
+  (`question card --format text`), which ends "Reply with a number from 1 to
+  6. No reply means 1: nothing is assumed." Don't continue past the
+  checkpoint in the same message, and don't claim clickable choices are shown
+  if they aren't.
+- **One decision at a time.** Show one checkpoint or question per message,
+  with the short summary (known facts and sources, consequence, next step,
+  the decision), not a questionnaire.
 - **One decision, one record.** If the person changes their mind, record a
   new decision; don't edit the old record.
 - **Async.** When nobody can answer now (a scheduled run, or the person left),

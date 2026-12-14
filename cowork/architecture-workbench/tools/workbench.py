@@ -56,7 +56,7 @@ import shutil
 import sys
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SCHEMA_VERSION = "1.0"
 STALE_LOCK_HOURS = 8
 MAX_REVIEW_ITERATIONS = 3

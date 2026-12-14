@@ -3,7 +3,7 @@
 - **Topics:** `TOP-operations` (Operations)
 - **Practices:** Azure Well-Architected Framework (Operational Excellence), Microsoft Cloud Adoption Framework (manage), quality attribute scenarios, site reliability engineering (SLOs and error budgets), arc42 (deployment view)
 - **Typically answered by:** Operations lead, Service owner, Platform / infrastructure owner, Delivery lead
-- **Version:** 1.1.0
+- **Version:** 1.2.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
 the topic's allowed depth (current level + 1; an L3 question only when it blocks a

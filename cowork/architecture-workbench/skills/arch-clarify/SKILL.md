@@ -1,20 +1,22 @@
 ---
 name: arch-clarify
-description: Asks architecture clarification questions with the fixed six-choice contract and progressive depth. Invoked by arch-orchestrator for open topics with gaps, for the reviewer routes AMBIGUOUS_REQUIREMENT, CONFLICT, and QUESTION_QUALITY, and to ask the special variants (spike, demo, conflict resolution, finding disposition, source inclusion) for other skills. Every question shows exactly six choices in a fixed order, "I don't know yet – mark for verification" is the default and never creates an assumption, and questions come in batches of at most three, highest priority first.
+description: Turns the gaps in an architecture project into questions with the fixed six-choice contract and progressive depth, and asks live only the ones that block the next step, one at a time. Invoked by arch-orchestrator for open topics with gaps, for the reviewer routes AMBIGUOUS_REQUIREMENT, CONFLICT, and QUESTION_QUALITY, and to ask the special variants (spike, demo, conflict resolution, finding disposition, source inclusion) for other skills. Every question shows exactly six choices in a fixed order, "I don't know yet – mark for verification" is the default and never creates an assumption, and questions that don't block go to the meeting's question sheet and the backlog instead of the person.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.1.0
+  version: 1.2.0
 ---
 
 # Clarification
 
-You turn the project's gaps into good questions and ask them, with the same
-six choices every time (design §13). You record exactly what the person
-chose. You never answer a question yourself, and an unknown stays an
-unknown: it goes to the verification backlog for the right stakeholder, not
-into the design as an assumption.
+You turn the project's gaps into good questions, with the same six choices
+every time (design §13). You ask the person in Cowork only what blocks the
+next step, one question at a time; everything else goes to the meeting's
+question sheet and the verification backlog for the stakeholder who can
+answer it. You record exactly what the person chose. You never answer a
+question yourself, and an unknown stays an unknown: it goes to the backlog,
+not into the design as an assumption.
 
 ## Contract (never deviate)
 
@@ -41,9 +43,20 @@ the three options: `question add` rejects anything else.
   + 1; L1 in sparse context). An L3 question must block a decision point
   (`blocks`), and an L4 question needs maturity M3 or above. The helper
   filters and refuses the others and says why (CT-07).
-- **At most three at a time, one at a time.** Ask the batch's questions one
-  by one, and wait for each answer. In sparse context, at most eight
-  questions per cycle.
+- **Ask only what blocks, one at a time.** Ask live only the question in
+  `question next`'s `ask` list: it blocks a decision point, a blocking
+  finding, or design work that relies on an open conflict. Ask it, apply the
+  answer, then call `question next` again. Never ask the person to confirm
+  a batch, to "continue", or to restate what the record or their request
+  already says. With enough context, ask nothing.
+- **Write, don't ask, the rest.** Questions in `forMeeting` stay `open`, go to
+  the meeting's question sheet and the backlog, and aren't shown to the
+  person in Cowork unless they ask to go through open questions
+  (`--include-non-blocking`, then `card --mark-asked --person-requested`).
+- **Count what was asked, not what was written.** The sparse-mode limit (8)
+  counts questions asked live. Checkpoint prompts, explanation repeats, and
+  answers the person gave unprompted don't count. Report the numbers only
+  with the `statement` from `question budget`.
 - **Every open question has an owner.** Set `verifyWith.stakeholderRole`
   (from the role list below) and `verifyWith.targetMeeting` (the next
   meeting's date, or `TBD`) on every question (review check QQ-01).
@@ -79,8 +92,10 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
 
 1. **Allowed depth.** `workbench.py assess --root <work>`: per topic, the
    allowed depth and whether context is sparse.
-2. **Candidates.** For each gap, open conflict, routed finding, and decision
-   point that's blocked, write a candidate question at the allowed depth.
+2. **Candidates.** First check the evidence, answered questions, and accepted
+   decisions: a gap they already close needs no question. For each remaining
+   gap, open conflict, routed finding, and decision point that's blocked,
+   write a candidate question at the allowed depth.
    Start from the question bank: pick the file for the topic
    (`question-bank/<area>.md`), the question for the level, and adapt its
    wording and options to what the evidence already says. Fill in
@@ -90,16 +105,21 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
    `customerAnswerable` (false when only a spike can answer it),
    `verifyWith`, and `forward` (the three options). Add each:
    `workbench.py question add --root <work> --file -`. Don't add a question
-   that duplicates an open one: extend the existing one instead.
-3. **Select the batch.** `workbench.py question next --root <work>`: the top
-   three by the priority score (§13.4), deeper questions filtered out with a
-   `reason`, the sparse cap applied. Checkpoint questions (`TOP-process`)
-   never appear here; the skill that needs one asks it directly.
-4. **Ask, one at a time.** `workbench.py question card --root <work> --id Q-### --mark-asked`.
-   Show the card exactly as rendered: in Cowork as a choice list with
-   choice 1 selected by default; where choice lists aren't available
-   (assumption A5), as the numbered text card (`--format text`): "Reply with
-   a number from 1 to 6. If you reply without a number, 1 applies."
+   that duplicates an open one: extend the existing one instead. If the
+   person's request already answers one, record it as theirs:
+   `question answer --id Q-### --choice N --by "<name>" --from-request`.
+3. **What blocks.** `workbench.py question next --root <work>`: `ask` holds
+   the one blocking question to ask now (highest priority, within the live
+   limit), `forMeeting` the non-blocking ones, `filteredDeeperThanAllowed`
+   the ones not allowed yet (with a `reason`). Checkpoint questions
+   (`TOP-process`) never appear here; the skill that needs one asks it
+   directly. If `ask` is empty, go to step 6.
+4. **Ask it.** `workbench.py question card --root <work> --id Q-### --mark-asked --format json`
+   gives the six choices for Cowork's interactive choice list: show them in
+   that order, choice 1 as the default, with a one-line "why it matters" and
+   the known facts with their sources. Only when a choice list isn't
+   available (assumption A5), show the short text card (`--format text`):
+   "Reply with a number from 1 to 6. No reply means 1: nothing is assumed."
 5. **Apply the answer.**
    `workbench.py question answer --root <work> --id Q-### [--choice N] --by "<name>" [--text "<verbatim>" --classification <class>] --render`
    and follow the handling table in `question-contract.md`:
@@ -118,10 +138,23 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
      partial, new information, assumption, out of scope). For "probably…"
      or "I think…" answers, ask the assumption follow-up in
      `question-contract.md` before you record anything.
-6. **Next batch or stop.** After three questions, offer the next batch or to
-   stop. Stopping is always fine: open questions stay in the backlog.
+6. **Stop and say why.** When `ask` is empty, the person stops, or the live
+   limit is reached, record it:
+   `workbench.py question stop --root <work> --reason no-blocking-questions|person-stopped|cap-reached --by "<name>"`.
+   The helper refuses a reason the counts contradict (for example
+   `cap-reached` with slots left). Put its `statement` in your envelope's
+   summary, word for word. Open questions stay in the backlog and on the
+   meeting's question sheet.
 7. **Backlog.** `workbench.py render backlog --root <work>` (the `--render`
-   flag on `question answer` already does it).
+   flag on `question answer` already does it). The backlog lists every open
+   customer question by role: not asked yet, to verify, or deferred.
+8. **Routed findings.** For `AMBIGUOUS_REQUIREMENT`, `QUESTION_QUALITY`, and
+   similar routes, fix the finding from what you have: write the missing
+   question with `raisedBy: F-###` and the right role and meeting, or
+   reassign the role. Ask it live only if it blocks. Return `ok` with the new
+   or changed question IDs, so the re-review can name them. Never return
+   `blocked` because of the live-question limit: writing a question doesn't
+   use a slot.
 
 ## Special variants
 
@@ -163,27 +196,28 @@ representative.
 
 | Assumption | If it's not available |
 | --- | --- |
-| A5 structured choices | Numbered text card (`question card --format text`), "reply with 1–6", default 1 |
-| A8 Python | Build the question JSON by hand from `templates/question.template.md`; keep the six positions exactly |
+| A5 structured choices | The short text card (`question card --format text`): six numbered choices and "Reply with a number from 1 to 6. No reply means 1: nothing is assumed." |
+| A8 Python | Build the question JSON by hand from `templates/question.template.md`; keep the six positions exactly; decide "blocks" with the rules in `question-contract.md` |
 
 ## Result envelope
 
 ```json
 {
   "skill": "arch-clarify",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "cycle": "C001",
   "status": "ok",
-  "summary": "Asked 6 questions: 2 answered, 4 marked for verification (Business owner 2, Integration owner 2).",
+  "summary": "0 of 8 first-call questions asked live; nothing else blocks the next step. 6 more questions go to the meeting's question sheet.",
   "writes": [
     { "path": "06-Questions-Assumptions-Risks/questions.json", "op": "update" },
     { "path": "06-Questions-Assumptions-Risks/verification-backlog.md", "op": "update" },
-    { "path": "02-Requirements/topic-depth-map.json", "op": "update" }
+    { "path": "11-Cycle-History/C001/cycle.json", "op": "update" }
   ],
-  "stateChanges": [{ "entity": "Q-001", "op": "status", "note": "unknown-verify" }],
+  "stateChanges": [{ "entity": "Q-002", "op": "create" }, { "entity": "Q-007", "op": "create", "note": "raised by F-001" }],
   "routes": [],
-  "userPrompts": [{ "question": "Q-001", "checkpoint": "CP2", "text": "What outcome defines success?" }],
-  "errors": []
+  "userPrompts": [],
+  "errors": [],
+  "warnings": []
 }
 ```
 

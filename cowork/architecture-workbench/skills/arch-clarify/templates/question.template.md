@@ -20,9 +20,27 @@ from `questions.json`; never re-order or drop a choice.
 6. ○ **Other – type your own answer**
 ```
 
-Text fallback (assumption A5): the same card, followed by "Reply with a number
-from 1 to 6. If you reply without a number, 1 applies: the question is marked
-for verification and nothing is assumed."
+The detailed card (`--format markdown`) is for artifacts and the explanation
+(choice 5). In Cowork, show the same six choices as an interactive choice
+list (`--format json`: `prompt`, `why`, and `choices` in order, with choice 1
+as the default and a one-line `hint` per option).
+
+Text fallback (assumption A5), only when a choice list can't be shown
+(`--format text`), short and plain for screen readers:
+
+```text
+{Full question?} ({Q-###}, {Topic name})
+Why it matters: {One sentence.}
+
+1. I don't know yet – mark for verification (default)
+2. {Option A}
+3. {Option B} (suggested)
+4. {Option C}
+5. Explain this question in more detail before I answer
+6. Other – type your own answer
+
+Reply with a number from 1 to 6. No reply means 1: nothing is assumed.
+```
 
 ## Input for `question add`
 

@@ -23,8 +23,25 @@ contract tests CT-01 to CT-07 check it.
   better to verify than to assume. I've added this to the verification list
   for the {role}."*
 - Explanations (choice 5) can be requested again. After two, suggest
-  choice 1.
-- Questions come in **batches of at most three**, highest priority first.
+  choice 1. An explanation repeats the same question; it isn't a new one
+  (`explainRepeats` in `question budget`).
+- **Ask live only what blocks, one at a time** (design v3.1). `question next`
+  puts a question in `ask` only when it blocks the next step: it blocks an
+  open or proposed decision point, it was raised by an open blocking finding,
+  or it resolves an open conflict that design work relies on (outside
+  discovery). Every other question goes to the meeting's question sheet and
+  the backlog (`forMeeting`). The helper never returns more than three at
+  once (the design's batch limit); the skills ask one at a time.
+- **The live limit counts what was asked.** In sparse context, at most eight
+  questions are asked live per cycle. Questions written for the meeting,
+  checkpoint prompts, explanation repeats, and answers the person gave
+  unprompted don't count. `question budget` gives the numbers and the one
+  sentence every artifact uses; `question stop` records why questions
+  stopped, and refuses a reason the numbers contradict.
+- **Show choices natively.** Use Cowork's interactive choice list
+  (`question card --format json`: the six choices in order, choice 1 the
+  default). The short text card (`--format text`) is the accessible fallback
+  only when a choice list can't be shown.
 - A question is never deeper than its topic allows (level + 1; L1 in sparse
   context). An **L3** question must also block a decision point, and an
   **L4** question needs maturity M3 or above (§12.2, design v3).
@@ -44,6 +61,7 @@ contract tests CT-01 to CT-07 check it.
 | 2–4 | `answered` | `answer` = the option, confidence `user-stated`; the topic's level rises to the question's level; unblocked decision points are listed | `question answer --id Q --choice N` |
 | 5 | `asked` again | `explainCount` + 1, history "explained (n)"; the same card again (§8.11: asked → explained → asked) | `question answer --id Q --choice 5` |
 | 6 | depends on the class | See the table below | `question answer --id Q --choice 6 --text "<verbatim>" --classification <class>` |
+| Given unprompted in the request | as above | Recorded as the person's answer, not counted as asked live | `question answer --id Q --choice N --by "<name>" --from-request` |
 
 `user-stated` is allowed on `answer.confidence` only. Evidence derived from an
 answer starts at `medium` until a source confirms it (§11.2).

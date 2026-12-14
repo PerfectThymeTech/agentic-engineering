@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.1.0
+  version: 1.2.0
 ---
 
 # Architecture reviewer
@@ -80,8 +80,8 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    cycle's `artifactsChanged`) plus every open finding.
 2. **Deterministic checks.** `workbench.py review checks --root <work>`
    returns candidate findings for the checks a script can decide (EV-01,
-   EV-03, EV-04, EV-05, CV-01, CV-02, CV-03, CS-02, CS-03, DQ-01, DQ-03,
-   DQ-04, QQ-01, QQ-03, MP-01, PR-01). Review each candidate: keep it, or
+   EV-03, EV-04, EV-05, EV-06, CV-01, CV-02, CV-03, CS-02, CS-03, DQ-01, DQ-03,
+   DQ-04, QQ-01, QQ-03, MP-01, PR-01, PR-02). Review each candidate: keep it, or
    drop it with a reason in the report if it's a false positive. Then record
    them: `workbench.py review checks --root <work> --write`. That assigns
    stable IDs, refreshes `lastSeen`, and reopens resolved findings that came
@@ -94,7 +94,7 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    different, not variants of one), DQ-06 (the recommendation follows the
    weighted criteria), QQ-02 (neutral, answerable questions), FE-01 (a
    design element depends on undocumented or unverified product behavior),
-   PR-02 (every diagram rendered or marked source only), and the AI checks
+   and the AI checks
    of CP-05 (human approval for consequential
    actions, grounding, evaluation, content safety). Look up an existing
    finding with the same check and artifacts before you add one. Add new
@@ -103,13 +103,16 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
 4. **Severity and route.** `severity-rubric.md` for the severity,
    `finding-types.md` for the type and its route.
 5. **Outcome.** `workbench.py review outcome --root <work> --write
-   --scope <scope> --trigger "<why>" [--no-longer-detected F-### ...]` writes
+   --scope <scope> --trigger "<why>" [--no-longer-detected F-###=Q-###,EVD-### ...]` writes
    `review.json` for the next iteration (at most three per cycle) with the
    outcome (§18.6), the counts, and the routes. It refuses a fourth
    iteration. `noLongerDetected` lists the open findings this re-review no
    longer raises: the helper adds the deterministic ones itself; you pass
    the judgement findings (EV-02, CS-01, CP-01, ...) you re-checked and no
-   longer see. Non-blocking ones leave the outcome, the counts, and the
+   longer see, each with what resolved it (`F-###=Q-###,EVD-###`: the
+   question now tracked, the corrected evidence, the changed artifact). The
+   helper refuses a judgement finding without one, so nothing is closed by
+   silence. Non-blocking ones leave the outcome, the counts, and the
    routes, because the orchestrator settles them next (D1); blocking ones
    stay in until a person confirms (CP6). Name a finding only after you
    re-checked its evidence; when in doubt, leave it open.
@@ -146,14 +149,14 @@ orchestrator asks the finding-disposition question for blocking findings
 | Assumption | If it's not available |
 | --- | --- |
 | A8 Python | Run the whole checklist by hand; keep IDs stable by searching `findings.json` before you add one |
-| A9 renderer | A diagram without rendered output is `RECORD_INCOMPLETE` (minor), not a blocker |
+| A9 renderer | A diagram marked `renderStatus: source-only` is fine: no finding. PR-02 (minor) only flags a diagram that is neither rendered nor marked source-only |
 
 ## Result envelope
 
 ```json
 {
   "skill": "arch-review",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "cycle": "C004",
   "status": "ok",
   "summary": "Iteration 1/3, outcome return-to-stage: 1 blocking, 2 major, 1 minor.",

@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.1.0
+  version: 1.2.0
 ---
 
 # Project onboarding
@@ -85,9 +85,15 @@ Follow the onboarding sequence of design §10.1.
    shared (assumption A6), record the exception: `START-HERE.md` is the
    entry point.
 6. **Initial sources (R9).** Ask for the Teams channel, key mail threads,
-   meeting series, and files. Register each with
+   meeting series, and files, unless the request or the attached Workspace
+   already names them. Register each with
    `workbench.py add --prefix SRC` (`status: proposed`; `arch-context` asks
-   CP1 later). If there's no material yet, record that explicitly
+   CP1 later, or records it without asking when the person named or
+   attached the source in their request). A document without a SharePoint
+   URL (an attached file, a test fixture) is copied to
+   `01-Evidence/sources/<file>` and registered with that path, so the record
+   is self-contained; lint flags a registered path that doesn't exist. If
+   there's no material yet, record that explicitly
    (`readiness --no-material-yet --write`): the first cycle then runs in
    discovery mode with empty evidence.
 7. **Governance (R10).** Record whether customer data is allowed in spikes
@@ -131,7 +137,7 @@ Free-text identity answers (name, customer) are recorded verbatim.
 ```json
 {
   "skill": "arch-onboarding",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "cycle": "C000",
   "status": "ok",
   "summary": "Onboarded contoso-servicing-agent: ready-with-exceptions (R4 single owner, R8 no Workspace).",

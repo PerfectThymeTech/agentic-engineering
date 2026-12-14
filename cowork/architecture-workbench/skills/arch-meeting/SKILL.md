@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.1.0
+  version: 1.2.0
 ---
 
 # Meeting and presentation outputs
@@ -86,22 +86,27 @@ rendered diagrams), and an empty `meeting-outcome.md`;
    carried-forward finding ID (`review.json` `carriedForward`), and open
    major finding ID appears in it. Add a "Next steps" table with `ACT-###`
    actions and owners.
-3. **Question sheet** (`templates/question-sheet.template.md`). The open,
-   asked, and unknown-verify customer questions, grouped by
-   `verifyWith.stakeholderRole`, highest priority first
-   (`workbench.py question next --limit 3` per batch shows the order), each
-   with why it matters, the three options in customer-facing words, and what
-   it blocks. Conflicts appear as their resolution question, with both
+3. **Question sheet** (`templates/question-sheet.template.md`). Every open
+   customer question (not asked yet, asked, to verify, or deferred), grouped
+   by `verifyWith.stakeholderRole`, highest priority first (the
+   `forMeeting` order from `workbench.py question next --include-non-blocking --limit 3`
+   shows it), each with why it matters, the three options in customer-facing
+   words, and what it blocks. In a first call, keep the sheet to the 5–8
+   questions that matter most (§12.3); the rest stay in the backlog.
+   Conflicts appear as their resolution question, with both
    statements and sources. Checkpoint questions (`TOP-process`: source
    inclusion, finding disposition, the demo question) are for the project
    owner and never go on the sheet; pending ones are listed in
-   `current-status.md`.
+   `current-status.md`. When the sheet or agenda says how many questions were
+   asked in Cowork or why questions stopped, use the `statement` from
+   `workbench.py question budget` word for word; never say a limit was
+   reached unless it says so (lint checks it).
 4. **Slide outline** (`templates/slide-outline.template.md`): the §20.3 slide
    list, each slide linked to its source artifact. Add the demo slide only
    when a demo is `final-approved`.
 5. **Diagrams.** Copy the latest rendered PNGs (`04-Diagrams/rendered/<cycle>/`)
-   into `diagrams/`, or link the sources when nothing is rendered (say so in
-   the outline).
+   into `diagrams/`, or link the sources when a diagram is `source-only` (say
+   "source only, rendered later" in the outline: a note, not an error).
 6. **Meeting outcome.** Create `meeting-outcome.md` with headings for answers
    (by question ID), decisions, new topics, and actions, to be filled after
    the meeting. In the next cycle `arch-context` reads it as a `meeting`
@@ -109,7 +114,9 @@ rendered diagrams), and an empty `meeting-outcome.md`;
 7. **Backlog.** `workbench.py render backlog --root <work>`.
 8. **Cycle summary draft.** Write `11-Cycle-History/<cycle>/cycle-summary.md`
    from `templates/cycle-summary.template.md` (the orchestrator shows it at
-   CP8 and commits it).
+   CP8 and commits it). The questions line is the `question budget`
+   `statement`; the status line says "pending: not committed" until the
+   commit succeeds.
 9. **`MEETING_PACK_GAP` route:** regenerate the agenda and question sheet,
    then re-check step 2.
 
@@ -131,7 +138,7 @@ agenda's notes.
 ```json
 {
   "skill": "arch-meeting",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "First-call pack for 2027-01-14: 5 agenda items, 8 questions for 3 roles, 0 blocking findings, 1 open conflict.",

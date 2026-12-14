@@ -56,13 +56,15 @@ topics have fewer than 3 current evidence items each on average. Then:
 1. Don't generate a target architecture.
 2. `arch-visualize` may draw a **preliminary context diagram**, marked
    assumed or unresolved.
-3. `arch-clarify` asks at most **8** questions this cycle, only L0 and L1,
-   in batches of 3.
+3. `arch-clarify` writes L0 and L1 questions only, and asks live at most
+   **8** of them this cycle, one at a time, and only those that block the
+   next step (`question next`'s `ask`). In a first call usually none block:
+   they go to the first-call question sheet instead (design v3.1).
 4. `arch-meeting` builds a **next-meeting pack** with the must-cover topics,
    ordered by: blocks the most decisions → the customer can answer → short
    to answer.
-5. Every unknown goes to the verification backlog, grouped by stakeholder
-   role.
+5. Every unknown and every question not asked yet goes to the verification
+   backlog, grouped by stakeholder role.
 
 ## Allowed depth (§12.2, CT-07)
 

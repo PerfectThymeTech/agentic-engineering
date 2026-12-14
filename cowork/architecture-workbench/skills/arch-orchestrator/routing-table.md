@@ -53,13 +53,21 @@ one (gap 15).
    stages run again anyway): `arch-context` → `arch-discovery` →
    `arch-clarify` → `arch-options` → spike gate → `arch-visualize` →
    `arch-adr` → `arch-meeting` → commit. `route --root` returns that stage as
-   `nextStage`.
+   `nextStage`. The stage fixes the finding from the evidence it has, without
+   asking the person unless the fix needs a gate or a blocking answer:
+   `arch-clarify` writes the missing question for the meeting (a routed
+   finding is never "blocked" by the live-question cap: the cap counts
+   questions asked live, not questions written), `arch-context` corrects a
+   statement against its source, `arch-meeting` puts the item on the agenda.
 4. Variants: route `CONFLICT` with the conflict variant question
    (positions 2–4: source A, source B, both partially) and
    `UNVERIFIED_FEASIBILITY` with the spike question. Never resolve a
    conflict yourself.
 5. After the routed stages ran, review again (delta review: changed artifacts
-   and unresolved findings only).
+   and unresolved findings only). The reviewer names each judgement finding
+   it no longer detects together with what resolved it
+   (`--no-longer-detected F-###=Q-###`); the helper refuses a judgement
+   finding without one. Then settle (see "Who changes what").
 
 ## Loop guard
 

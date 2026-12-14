@@ -1,24 +1,31 @@
 # Cycle {C###} summary – {date}
 **Mode:** {mode} · **Maturity:** {before} → {after}
+**Status:** {committed | drafted, pending: not committed (draft folder: {path})}
+
+## Known
+- {Three to five facts that matter for the next step, each with its source in plain words}
 
 ## What changed
 - New evidence: {n items from SRC-### …}
-- Questions: asked {n}, answered {n}, unknown {n}
+- Questions: {the `statement` from `workbench.py question budget`, word for word}
 - Decisions: {ADR-### (status) …}
-- Diagrams updated: {DIA-### …}
+- Diagrams updated: {DIA-### (rendered | source only) …}
 
 ## Review outcome
 {outcome} after {n}/3 iterations. {Short summary.}
-Resolved by re-review (no longer detected, non-blocking, D1): {F-### (severity) … or none}
+Resolved by re-review (no longer detected, non-blocking, D1): {F-### (severity, resolved by Q-### …) … or none}
 Carried-forward findings: {F-### … or none}
 
 ## Open for next meeting
 {Meeting date and title}: {top items}. Pack: `09-Meeting-Packs/{yyyy-mm-dd}-{slug}/agenda.md`.
 
+## Decision needed
+{The one checkpoint waiting for a person (for example CP8: confirm this summary), or "none"}
+
 ## Approvals (CP1–CP8)
-| Checkpoint | By | Decision |
-| --- | --- | --- |
-| {CP1} | {name} | {…} |
+| Checkpoint | By | Basis | Decision |
+| --- | --- | --- | --- |
+| {CP1} | {name} | {asked · explicit request ("<their words>") · earlier decision} | {…} |
 
 ## Skill versions
-- {arch-orchestrator 1.1.0}
+- {arch-orchestrator 1.2.0}

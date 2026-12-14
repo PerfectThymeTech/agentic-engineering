@@ -18,7 +18,8 @@ OneDrive as the record of a real project (design §6). A test record
 │   ├── evidence.json                     # EVD-###
 │   ├── conflicts.json                    # CFL-###
 │   ├── context-summary.md                # Latest reconciled understanding
-│   └── snapshots/{cycle}/                # Extracts captured at that cycle
+│   ├── sources/                          # Source documents stored in the record (attached files, test fixtures), registered by path
+│   └── snapshots/{cycle}/                # Verbatim extracts captured at that cycle
 ├── 02-Requirements/
 │   ├── drivers.json                      # DRV-###
 │   ├── quality-scenarios.json            # QAS-###
@@ -71,8 +72,12 @@ Next to the record, two folders may appear, and neither is part of it:
   one exists; the commit writes it.
 - `{project}/Architecture-drafts/{cycle}/`: a cycle Cowork drafted because it
   couldn't write the record or run the helper (draft mode, design §21.3).
-  `cycle import` reads it; delete it by hand after the commit (Cowork can't
-  delete files).
+  When Cowork can't write next to the record either, it drafts into its task
+  output folder instead, for example
+  `OneDrive\Documents\Cowork\Tasks\{task}\output\{project}\Architecture-drafts\{cycle}\`.
+  `cycle import --draft` accepts the cycle folder, the `Architecture-drafts`
+  folder, or the task's `output` folder. Delete the draft by hand after the
+  commit (Cowork can't delete files).
 
 ## Naming rules (§6.2)
 
