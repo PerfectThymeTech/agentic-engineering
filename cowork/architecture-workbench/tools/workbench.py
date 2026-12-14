@@ -1229,6 +1229,40 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
                              "hint": (o.get("consequence") or "") if o["kind"] == "option" else
                              (f"Nothing is assumed; it goes to the {role}." if o["kind"] == "unknown" else ""),
                              "suggested": bool(o.get("suggested")), "default": o["pos"] == 1} for o in options]}
+    if fmt == "native":
+        checkpoint = question.get("topic") == PROCESS_TOPIC
+        named = []
+        for option in options:
+            if option["kind"] == "freetext":
+                continue
+            label = option["label"]
+            if option["kind"] == "unknown":
+                label += " (default)"
+                description = ("Nothing changes until someone decides; this stays pending." if checkpoint else
+                               f"Nothing is assumed; it goes to the verification list for the {role}.")
+            elif option["kind"] == "explain":
+                description = "You get a plain-language explanation, then this same question again."
+            else:
+                if option.get("suggested"):
+                    label += " (suggested)"
+                description = option.get("consequence") or " · ".join(
+                    part for part in ("; ".join(option.get("pros", [])), "; ".join(option.get("cons", []))) if part)
+            named.append({"pos": option["pos"], "label": label, "description": description})
+        known = question.get("whatWeKnow") or ""
+        instruction = ("Choose one option; nothing is approved until you do." if checkpoint else
+                       "Choose the option that fits best, or describe another option in your own words.")
+        return {"tool": "ask_user", "questionId": question["id"], "question": question["title"],
+                "header": question["title"],
+                "message": " ".join(p for p in (instruction, question.get("whyItMatters", ""),
+                                                f"What we know: {known}" if known else "") if p),
+                "options": named, "allowFreeformInput": True,
+                "choiceMap": {**{str(i + 1): o["pos"] for i, o in enumerate(named)}, "freeform": 6},
+                "skip": ("no decision: the checkpoint stays pending" if checkpoint else
+                         "no answer: choice 1, marked for verification"),
+                "fallbackOptions": [f"{o['pos']}. {o['label'] if o['kind'] != 'freetext' else 'Other – type your own answer'}"
+                                    for o in options],
+                "fallbackInstruction": "Interactive choices aren't available here, so please reply with a number "
+                                       "from 1 to 6. No reply means 1: nothing is assumed."}
     if fmt == "text":
         lines = [f"{question['title']} ({question['id']}, {topic})",
                  f"Why it matters: {question.get('whyItMatters', '')}", ""]
@@ -3785,7 +3819,8 @@ def cmd_question(args: argparse.Namespace) -> int:
         if args.mark_asked and question.get("status") == "open":
             mark_asked(project, question["id"], args.person_requested)
             question = project.item(question["id"])
-        emit(render_card(project, question, args.format), "json" if args.format == "json" else "text")
+        emit(render_card(project, question, args.format),
+             "json" if args.format in ("json", "native") else "text")
         return EXIT_OK
     if args.action == "defer":
         if not (args.defer_owner and args.defer_until):
@@ -4034,7 +4069,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=1, help="questions to return in `ask` (one at a time by default)")
     p.add_argument("--include-non-blocking", action="store_true",
                    help="next: the person asked to go through the open questions too")
-    p.add_argument("--format", choices=["markdown", "text", "json"], default="markdown")
+    p.add_argument("--format", choices=["markdown", "text", "json", "native"], default="markdown",
+                   help="card: native = the ask_user single-select request; text = the numbered fallback")
     p.add_argument("--mark-asked", action="store_true")
     p.add_argument("--person-requested", action="store_true",
                    help="card --mark-asked: the person asked for this non-blocking question")

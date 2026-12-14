@@ -18,6 +18,12 @@ sub-skill that writes the manifest, and only when you create it (§4.3).
 
 ## Hard rules
 
+- **Talk to the person as `interaction-standard.md` says.** Every question or
+  approval is one native single-select question (Cowork's `ask_user`: five
+  options plus free text, in the six-choice order), asked alone; then wait.
+  Skip is no answer, never an approval. Messages are short and structured:
+  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
+  in the artifacts.
 - **The record is group-owned.** The system of record is a library or folder
   in the engagement's Team site. Personal OneDrive is never the record of a
   real project (R5). A **test record** (`init --test-record`) may live in a

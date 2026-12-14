@@ -18,6 +18,12 @@ clarification skill does that (design §11).
 
 ## Hard rules
 
+- **Talk to the person as `interaction-standard.md` says.** Every question or
+  approval is one native single-select question (Cowork's `ask_user`: five
+  options plus free text, in the six-choice order), asked alone; then wait.
+  Skip is no answer, never an approval. Messages are short and structured:
+  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
+  in the artifacts.
 - **Every evidence item carries its source, its date, and its speaker or
   author** where available. An item you can't attribute isn't evidence.
 - **Conflicts are never auto-resolved.** Two statements that contradict each

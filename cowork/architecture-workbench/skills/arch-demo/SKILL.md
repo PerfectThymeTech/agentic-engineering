@@ -17,6 +17,12 @@ simulated, what's synthetic, and what isn't a commitment (design §19).
 
 ## Hard rules
 
+- **Talk to the person as `interaction-standard.md` says.** Every question or
+  approval is one native single-select question (Cowork's `ask_user`: five
+  options plus free text, in the six-choice order), asked alone; then wait.
+  Skip is no answer, never an approval. Messages are short and structured:
+  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
+  in the artifacts.
 - **Only on request** (CT-09). No demo assets unless `capabilities.demo.enabled`
   is true **and** a person chose choice 2, 3, or 4 in the demo question this
   cycle. `workbench.py add --prefix DEM` refuses otherwise.

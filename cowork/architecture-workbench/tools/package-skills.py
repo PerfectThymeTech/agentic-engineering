@@ -40,6 +40,8 @@ HERE = Path(__file__).resolve().parent
 WORKBENCH_ROOT = HERE.parent
 SKILLS_DIR = WORKBENCH_ROOT / "skills"
 SCHEMAS_DIR = WORKBENCH_ROOT / "schemas"
+SHARED_DIR = WORKBENCH_ROOT / "skills" / "_shared"
+SHARED_FILES = ("interaction-standard.md",)
 
 MAX_SKILL_MD_CHARS = 20_000
 MAX_COMPANIONS = 20
@@ -114,12 +116,15 @@ def yaml_problems(text: str) -> list[str]:
     return problems
 
 
-def check_skill(folder: Path, bundled: int = 2) -> list[str]:
+def check_skill(folder: Path, bundled: int = 2 + len(SHARED_FILES)) -> list[str]:
     """Problems that would stop the skill from loading in Cowork, Copilot CLI, or VS Code."""
     problems = []
     skill_md = folder / "SKILL.md"
     text = skill_md.read_text(encoding="utf-8")
     problems += yaml_problems(text)
+    for shared in SHARED_FILES:
+        if shared not in text:
+            problems.append(f"SKILL.md doesn't point to {shared} (packaged into every skill)")
     meta = front_matter(text)
     name = meta.get("name", "")
     if not (1 <= len(name) <= 64 and NAME_RE.match(name)):
@@ -184,6 +189,8 @@ def add_scripts(target: Path) -> None:
     scripts.mkdir(parents=True, exist_ok=True)
     shutil.copy2(HERE / "workbench.py", scripts / "workbench.py")
     (scripts / "schemas.bundle.json").write_text(schema_bundle(), encoding="utf-8", newline="\n")
+    for shared in sorted(SHARED_DIR.glob("*.md")):
+        (target / shared.name).write_text(shared.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
 
 
 def workbench_version() -> str:

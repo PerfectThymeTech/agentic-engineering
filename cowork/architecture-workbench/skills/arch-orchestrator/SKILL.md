@@ -46,23 +46,20 @@ There is no separate audit or checklist mode. Work through the cycle:
 
 ## What the person sees
 
-At a checkpoint, a blocking question, and the end of the cycle, show this
-and nothing more:
-
-1. **Known:** three to five facts that matter for the next step, each with
-   its source in plain words ("the CIO's email of 2 December").
-2. **Consequence:** what that means for the design or the meeting.
-3. **Next:** what you'll do next, or what you did.
-4. **Decision needed:** the one checkpoint or blocking question, as a
-   choice list (`checkpoints.md`), or "none".
-
-Use Cowork's interactive choice list whenever it's available, with the six
-choices in contract order (`arch-clarify/question-contract.md`). Use the
-short text card (`question card --format text`) only when choices can't be
-shown. Don't claim that clickable choices are shown unless they are.
+At a checkpoint, a blocking question, and the end of the cycle, use the
+layout in `interaction-standard.md`: a one-line status, **✅ what we know**
+(facts with their sources), **➡️ what it means**, **▶️ next**, and **❓ your
+decision**, followed by one native single-select question. Nothing else: no
+step-by-step narration of helper commands.
 
 ## Hard rules
 
+- **Talk to the person as `interaction-standard.md` says.** Every question or
+  approval is one native single-select question (Cowork's `ask_user`: five
+  options plus free text, in the six-choice order), asked alone; then wait.
+  Skip is no answer, never an approval. Messages are short and structured:
+  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
+  in the artifacts.
 - **Cowork only.** Every choice, checkpoint, and output happens in this
   Cowork session. Don't rely on Copilot Chat features: treat anything only
   Chat offers as unavailable.

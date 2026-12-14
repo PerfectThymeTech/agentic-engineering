@@ -31,6 +31,12 @@ the three options: `question add` rejects anything else.
 
 ## Hard rules
 
+- **Talk to the person as `interaction-standard.md` says.** Every question or
+  approval is one native single-select question (Cowork's `ask_user`: five
+  options plus free text, in the six-choice order), asked alone; then wait.
+  Skip is no answer, never an approval. Messages are short and structured:
+  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
+  in the artifacts.
 - **Never answer for the person.** No reply, or a reply without a choice,
   means choice 1 (`question answer` with no `--choice`).
 - **Choice 1 never creates an assumption.** Confirm it without judgement,
@@ -114,12 +120,13 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
    the ones not allowed yet (with a `reason`). Checkpoint questions
    (`TOP-process`) never appear here; the skill that needs one asks it
    directly. If `ask` is empty, go to step 6.
-4. **Ask it.** `workbench.py question card --root <work> --id Q-### --mark-asked --format json`
-   gives the six choices for Cowork's interactive choice list: show them in
-   that order, choice 1 as the default, with a one-line "why it matters" and
-   the known facts with their sources. Only when a choice list isn't
-   available (assumption A5), show the short text card (`--format text`):
-   "Reply with a number from 1 to 6. No reply means 1: nothing is assumed."
+4. **Ask it.** `workbench.py question card --root <work> --id Q-### --mark-asked --format native`
+   gives the native single-select request (`header`, `question`, `message`,
+   five `options`, `allowFreeformInput: true`; free text is choice 6). Send
+   it with `ask_user` as the only pending question, then wait
+   (`interaction-standard.md`). Only when the question UI isn't available,
+   say so and show the short text card (`--format text`): "Reply with a
+   number from 1 to 6. No reply means 1: nothing is assumed."
 5. **Apply the answer.**
    `workbench.py question answer --root <work> --id Q-### [--choice N] --by "<name>" [--text "<verbatim>" --classification <class>] --render`
    and follow the handling table in `question-contract.md`:

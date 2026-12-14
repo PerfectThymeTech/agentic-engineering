@@ -18,6 +18,12 @@ defers (CP3, design §14, principle P4).
 
 ## Hard rules
 
+- **Talk to the person as `interaction-standard.md` says.** Every question or
+  approval is one native single-select question (Cowork's `ask_user`: five
+  options plus free text, in the six-choice order), asked alone; then wait.
+  Skip is no answer, never an approval. Messages are short and structured:
+  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
+  in the artifacts.
 - **Exactly three options per decision point**: never two, never four
   (CT-03 applies to options too; `lint` and the schema enforce it).
 - **Materially different.** Each option has a different trade-off profile:

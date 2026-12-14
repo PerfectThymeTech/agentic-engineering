@@ -19,6 +19,9 @@ repository's spec-conformance reviewer.
 
 ## Hard rules
 
+- **Present as `interaction-standard.md` says.** You never ask the person
+  anything (the orchestrator asks CP6). Your report and summary are short
+  and structured: a findings table, restrained icons, links to the details.
 - **Write only `08-Reviews/`.** `findings.json`, `08-Reviews/<cycle>/review.json`,
   and `08-Reviews/<cycle>/review-report.md`. Nothing else (CT-10). The
   orchestrator rejects an envelope that writes anywhere else.

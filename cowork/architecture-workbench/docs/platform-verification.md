@@ -23,8 +23,8 @@ re-run the checklist after Message Center notices.
 | A2 | A skill can hand off to another skill | **verify in tenant** | The orchestrator names each sub-skill; the single-skill package (sub-skills as `references/`) is the fallback |
 | A3 | Cowork reads Microsoft 365 content | **documented** (mail, calendar, files, Teams, meetings); **verify in tenant** (transcripts); **fallback** (recordings) | `arch-context` asks the person to attach what it can't read |
 | A4 | Cowork creates and updates files in SharePoint | **verify in tenant** (Office files and folders documented; Markdown and JSON in a named library not documented) | Without writes, draft mode (design §21.3): Cowork drafts the cycle and the PC commits it to the OneDrive-synced record with `cycle import` and `cycle commit` |
-| A5 | Structured user choices | **documented** (choice lists); **verify in tenant** (a default selection) | The numbered text card ("reply 1–6; no reply = 1") is built in |
-| A6 | Shared Workspaces | **verify in tenant** | `START-HERE.md` in SharePoint is always the entry point |
+| A5 | Structured user choices | **documented** (choice lists, Submit and Skip); **observed in one tenant** (2026-12-14: `ask_user` single-select dialog, free-text field, 5/6/12 options, no preselection); not yet observed with the 1.2.0 skills | Every question is one native single-select request (`interaction-standard.md`, `question card --format native`); the short numbered text card is an explicit fallback that keeps all six choices |
+| A6 | Shared Workspaces | **verify in tenant** (the C001 run was a standalone Cowork task, not a named Workspace) | `START-HERE.md` in SharePoint is always the entry point |
 | A7 | MCP servers for Cowork | **documented** (remote MCP connectors in plugins); **verify in tenant** (each server) | MCP is optional acceleration; every skill works with attached content |
 | A8 | Copilot Code for spikes and prototypes, and a script runtime for `workbench.py` | **verify in tenant** (Frontier preview; Cowork's script runtime not documented) | Spikes run through an interface: Copilot Code, a repository with GitHub Copilot, or a developer. Without the helper in Cowork, draft mode: every deterministic check runs on the PC at import and commit |
 | A9 | A diagram renderer in the execution environment | **fallback** | Mermaid and draw.io sources are canonical; `render-diagrams.sh` renders locally; GitHub renders Mermaid |
@@ -137,21 +137,48 @@ helper, it commits directly with no manual step.
 folder of the test library, **not** in a project record (Cowork can't delete
 them afterwards); check where they land and whether approvals appear.
 
-## A5: structured choices — documented in part
+## A5: structured choices — documented, observed in one tenant
 
 - Documented: Cowork "presents a set of choices"; you select with the arrow
-  keys and **Space**, then **Submit** or **Skip**, and you can "type your own
-  answer"; built-in Adaptive Cards skill; action approvals
-  ([Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork)).
-- Not documented: a pre-selected default, or what **Skip** returns to a skill.
+  keys and **Space**, then **Submit** or **Skip** ("Cowork continues with the
+  information it already has"); action approvals with **Approve All** and
+  "don't ask again"
+  ([Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork#answer-questions-from-cowork)).
+  No maximum number of choices is documented.
+- Example of a Cowork skill requesting choices: the Microsoft Learning
+  Cowork course skill calls `ask_user` one question at a time with `header`,
+  `question`, `message`, `options`, and `allowFreeformInput: true`
+  ([Cowork-Manager-Workshop SKILL.md](https://github.com/MicrosoftLearning/Cowork-Manager-Workshop/blob/main/docs/public/SKILL.md)).
+  It's an example, not a documented public tool API.
+- **Observed in one tenant** (the user's Microsoft 365 Cowork web tenant,
+  2026-12-14, a separate UI-only task on Auto, not with the workbench
+  skills): a prompt to "use the native Cowork ask_user interaction tool to
+  ask exactly one single-choice question" produced a real dialog with a
+  listbox. Five short named options rendered in order, plus a separate
+  "Describe another option" free-text field and **Skip**. Free text came back
+  correctly. Six and twelve named options also rendered, and the last option
+  came back correctly, so the limit is at least 12, not an established
+  maximum. Asking for free text off still showed the field. No option was
+  preselected. The full question in `question` became the dialog's visible
+  title.
+- Not yet observed: the 1.2.0 skills running this flow end to end.
 
-**Fallback (built in):** `workbench.py question card --format text` renders
-the numbered card ending with "Reply with a number from 1 to 6. If you reply
-without a number, 1 applies." `question answer` without `--choice` applies
-choice 1. **Skip** is treated as no choice: choice 1.
+**What the workbench does:** every question and approval is one native
+single-select request (`skills/_shared/interaction-standard.md`, packaged
+into every skill; `workbench.py question card --format native` builds it):
+the full question as `question`, five options in contract order, and free
+text as choice 6, with no duplicate "Other". "Default" means what Skip or no
+reply does (choice 1 for a question; nothing approved for a gate), not a
+preselection. **Fallback, explicit:** if the dialog isn't available, the
+skill says so and shows `question card --format text` with all six numbered
+choices, ending "Reply with a number from 1 to 6. No reply means 1: nothing
+is assumed." `question answer` without `--choice` applies choice 1. Skip is
+never an approval.
 
 **Tenant check:** run `contract-tests/six-choice-order.test.md` and
-`default-unknown.test.md`.
+`default-unknown.test.md` with the 1.2.0 skills: one dialog per question,
+five options plus the free-text field, the same dialog after "Explain", Skip
+recorded as choice 1 (questions) or pending (gates).
 
 ## A6: Workspaces — verify in tenant
 

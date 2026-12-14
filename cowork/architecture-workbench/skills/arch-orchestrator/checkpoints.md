@@ -52,13 +52,15 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
 - **No answer means choice 1.** If the person submits without a selection,
   or the session ends, nothing is approved. Silence and inferred facts are
   never approvals.
-- **Ask, then wait.** Prefer Cowork's interactive choice list: the six
-  choices in contract order, choice 1 marked as the default. Only when a
-  choice list isn't available, show the short text card
-  (`question card --format text`), which ends "Reply with a number from 1 to
-  6. No reply means 1: nothing is assumed." Don't continue past the
-  checkpoint in the same message, and don't claim clickable choices are shown
-  if they aren't.
+- **Ask, then wait.** Ask with one native single-select question
+  (`interaction-standard.md`): five options in contract order plus free text,
+  choice 1 the default. Only when the question UI isn't available, say so
+  and show the short text card (`question card --format text`), which ends
+  "Reply with a number from 1 to 6. No reply means 1: nothing is assumed."
+  Skip is no answer: nothing is approved and the gate stays pending.
+  Cowork's own action approvals ("Approve All", "don't ask again") never
+  count as a checkpoint. Don't continue past the checkpoint in the same
+  message, and don't claim clickable choices are shown if they aren't.
 - **One decision at a time.** Show one checkpoint or question per message,
   with the short summary (known facts and sources, consequence, next step,
   the decision), not a questionnaire.

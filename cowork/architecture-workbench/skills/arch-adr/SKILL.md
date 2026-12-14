@@ -17,6 +17,12 @@ named person decides (design §16, principle P4).
 
 ## Hard rules
 
+- **Talk to the person as `interaction-standard.md` says.** Every question or
+  approval is one native single-select question (Cowork's `ask_user`: five
+  options plus free text, in the six-choice order), asked alone; then wait.
+  Skip is no answer, never an approval. Messages are short and structured:
+  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
+  in the artifacts.
 - **AI-generated ADRs are always `proposed`.** `workbench.py add --prefix ADR`
   refuses any other status.
 - **Accepted only by a named decider (CP5).** `workbench.py adr accept --by`

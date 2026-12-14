@@ -18,6 +18,12 @@ You never start one on your own.
 
 ## Hard rules
 
+- **Talk to the person as `interaction-standard.md` says.** Every question or
+  approval is one native single-select question (Cowork's `ask_user`: five
+  options plus free text, in the six-choice order), asked alone; then wait.
+  Skip is no answer, never an approval. Messages are short and structured:
+  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
+  in the artifacts.
 - **Opt-in, every time.** A spike runs only when all of these hold (CT-08):
   `capabilities.spike.enabled` is true in the manifest; a person chose
   choice 3, "Run a short technical spike", in the spike question; a named

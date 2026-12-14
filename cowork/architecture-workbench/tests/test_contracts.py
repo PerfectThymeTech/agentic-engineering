@@ -715,6 +715,53 @@ class AuthorizationReuse(ProjectCase):
 
 
 class NewJoinerAndCoworkOnly(ProjectCase):
+    def test_native_card_is_one_single_select_with_five_options_and_free_text(self):
+        """Interaction standard: one native single-select request (ask_user), five named options in contract order,
+        free text as choice 6, the same request after an explanation, and Skip meaning no answer."""
+        qid = self.add_question(labels=("Teams", "The portal", "The CRM"), title="Where should agents use it?")
+        card = wb.render_card(self.project, self.project.item(qid), "native")
+        self.assertEqual((card["tool"], card["question"], card["header"], card["allowFreeformInput"]),
+                         ("ask_user", "Where should agents use it?", "Where should agents use it?", True),
+                         "the full question is the visible title (tenant check, 2026-12-14)")
+        self.assertEqual([o["pos"] for o in card["options"]], [1, 2, 3, 4, 5])
+        self.assertTrue(card["options"][0]["label"].startswith(wb.UNKNOWN_LABEL) and "(default)" in
+                        card["options"][0]["label"])
+        self.assertEqual(card["options"][4]["label"], wb.EXPLAIN_LABEL)
+        self.assertFalse([o for o in card["options"] if "Other" in o["label"]], "free text isn't duplicated")
+        self.assertEqual(card["choiceMap"]["freeform"], 6)
+        self.assertEqual(len(card["fallbackOptions"]), 6)
+        self.assertIn("no answer: choice 1", card["skip"])
+        wb.apply_answer(self.project, qid, 5, None, "Marvin Buss")
+        again = wb.render_card(self.reload(), self.project.item(qid), "native")
+        self.assertEqual(again, card, "after Explain the same question and choices come back (CT-04)")
+        code, cli = self.cli("question", "card", "--root", str(self.root), "--id", qid, "--format", "native")
+        self.assertEqual((code, cli["options"]), (0, card["options"]))
+        gate = wb.add_item_with_rules(self.project, "Q", {"variant": "source-inclusion", "title": "Include SRC-003?",
+                                                          "whyItMatters": "New source."})["id"]
+        gate_card = wb.render_card(self.reload(), self.project.item(gate), "native")
+        self.assertIn("checkpoint stays pending", gate_card["skip"])
+        self.assertIn("nothing is approved", gate_card["message"])
+
+    def test_every_packaged_skill_carries_the_interaction_standard(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        standard = (packager.SHARED_DIR / "interaction-standard.md").read_text(encoding="utf-8")
+        for rule in ("one at a time", "ask_user", "allowFreeformInput", "Skip and silence are no answer",
+                     "Explain keeps the question", "Explicit fallback", "No assumed limit", "never send question",
+                     "Approve All"):
+            self.assertIn(rule, standard)
+        with tempfile.TemporaryDirectory() as tmp:
+            packager.build_multi(Path(tmp))
+            single = packager.build_single(Path(tmp))
+            import zipfile
+            for archive in sorted((Path(tmp) / "multi").glob("arch-*.zip")):
+                with self.subTest(skill=archive.stem), zipfile.ZipFile(archive) as z:
+                    self.assertEqual(z.read("interaction-standard.md").decode("utf-8"), standard)
+                    self.assertIn("interaction-standard.md", z.read("SKILL.md").decode("utf-8"))
+            with zipfile.ZipFile(single) as z:
+                self.assertIn("interaction-standard.md", z.namelist())
+                self.assertTrue(all("ask_user" not in n for n in z.namelist()))
+        self.assertEqual(packager.check_all(), {})
+
     def test_ct13_start_here_links_resolve_without_chat(self):
         text = self.project.path(wb.START_HERE).read_text(encoding="utf-8")
         self.assertIn("## How to continue", text)
