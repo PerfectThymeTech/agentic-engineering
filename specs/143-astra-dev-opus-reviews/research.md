@@ -77,6 +77,20 @@ tokens dominate a round's cost, so an effort cut saved only 15–37% on
 replays applied suggestions literally); removing the tiers (rejected: every
 simple round would pay the strong tier's price).
 
+**Offline replays (2026-12-14, T025)**: two past cheap-tier-sized rounds,
+replayed with local Copilot CLI 1.0.126, this branch's workflow prompt and
+`review-triager` profile, on `claude-sonnet-5.5` at medium effort (the
+2026-12-11 harness, no side effects):
+
+| Round | Known outcome (strong tier, and `gpt-6.1-terra` medium) | `claude-sonnet-5.5` medium | AIC (Sonnet / terra / `gpt-6.2-sol` high) |
+| --- | --- | --- | --- |
+| #72 round 2 (1 thread) | Escalated: the fix is in `.github/workflows/`, which triage can't push | Same: escalated with the same cause and `sdd:needs-input` | 9.4 / 8.5 / 28.4 |
+| #67 round 1 (2 threads) | Thread 1 applied (a test checks both generated assignment configs). Thread 2 not applied: relabeling a measured row as Opus would misattribute Sonnet's costs | Thread 1: same fix. Thread 2: **differs**: applied a clarifying label (`claude-opus-5.5` now; measured on `claude-sonnet-5.5`), which keeps the measurements attributed to Sonnet instead of rejecting the suggestion | 14.1 / 10.3 / 21.1 |
+
+Two of three decisions match; the third is a defensible edit, not the
+misattribution the small models made, but not the known-good rejection
+either. Cost per round is in line with the expectation (about 10–20 AIC).
+
 ## R4. Threat detection (FR-007)
 
 **Decision**: `claude-opus-5.5?effort=high` in both review workflows
