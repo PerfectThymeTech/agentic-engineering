@@ -77,6 +77,54 @@ class RecordBoundary(ProjectCase):
         with self.assertRaises(wb.WorkbenchError):
             wb.import_draft(self.project, draft.root, wb.Project(self.tmp / "work"), PERSON)
 
+    def test_legacy_identity_is_assigned_once_only_to_an_idle_record(self):
+        manifest = self.project.require_manifest()
+        del manifest["project"]["recordId"]
+        self.project.save_manifest(manifest)
+        with self.assertRaisesRegex(wb.WorkbenchError, "legacy record"):
+            self.start_cycle(PERSON)
+        identifiers = []
+        for _ in range(2):
+            code, result = self.cli("readiness", "--root", str(self.root), "--write")
+            self.assertEqual(code, 0, result)
+            identifiers.append(self.project.require_manifest()["project"]["recordId"])
+        self.assertEqual(identifiers[0], identifiers[1])
+
+    def test_draft_cannot_self_authorize_a_source(self):
+        root = golden.build(self.golden_name, self.tmp / "onboarded", "onboarded")
+        record = wb.Project(root)
+        draft = self.draft()
+        entry = draft.cycle_record("C001")
+        entry.update(wb._identity(record.require_manifest()))
+        entry["approvals"] = [{"checkpoint": "CP1", "by": PERSON, "at": wb.iso(wb.now_utc()), "decision": "include",
+                               "basis": "prior-decision", "refs": ["SRC-001", "SRC-002"]}]
+        draft.save_cycle_record(entry)
+        draft.path(wb.MANIFEST).unlink()
+        with self.assertRaisesRegex(wb.WorkbenchError, "prior-decision"):
+            wb.import_draft(record, draft.root, wb.Project(self.tmp / "work"), PERSON)
+        entry["approvals"] = []
+        draft.save_cycle_record(entry)
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP1"):
+            wb.import_draft(record, draft.root, wb.Project(self.tmp / "work"), PERSON)
+
+    def test_cp8_rechecks_final_sheet_and_invalidates_stale_summary(self):
+        work = self.start_cycle(PERSON)
+        qid = question(work)
+        review_and_pack(work)
+        pack = wb.latest_meeting_pack(work)
+        wb.write_text(pack / "question-sheet.md", "# Empty")
+        with self.assertRaises(wb.WorkbenchError) as exc:
+            wb.commit_cycle(self.project, work, PERSON)
+        self.assertIn(qid, str(exc.exception.details))
+        self.assertFalse(golden._check({"check": "meeting-pack"}, work, "C001")[0])
+        wb.write_text(pack / "question-sheet.md", f"# Changed\n{qid}")
+        with self.assertRaisesRegex(wb.WorkbenchError, "summary"):
+            wb.commit_cycle(self.project, work, PERSON)
+        wb.summarize_cycle(self.project, work)
+        wb.commit_cycle(self.project, work, PERSON)
+        wb.write_text(self.root / "11-Cycle-History/C001/cycle-summary.md", "The question cap was reached.")
+        self.assertFalse(wb.lint_tree(self.reload())["ok"])
+
     def test_placeholder_and_invalid_summary(self):
         work = self.start_cycle(PERSON)
         review(work)
@@ -199,6 +247,9 @@ class RecordBoundary(ProjectCase):
         wb.mark_asked(work, first, True)
         with self.assertRaises(wb.WorkbenchError):
             wb.mark_asked(work, second, True)
+        work.item(first)["title"] = "Different question?"
+        with self.assertRaises(wb.WorkbenchError):
+            wb.mark_asked(work, first, True)
 
     def test_refuse_fixture_reuse(self):
         note = self.root / "saved.txt"
@@ -241,6 +292,17 @@ class DecisionBoundary(ProjectCase):
         for item in self.project.items("EVD")[4:]:
             item["freshness"] = "possibly-stale"
         self.assertEqual(wb.select_mode(self.project)["mode"], "discovery")
+
+    def test_skipped_cp3_is_not_a_selection(self):
+        work = self.start_cycle(PERSON)
+        dp = decision(work)
+        gate = question(work, purpose="CP3", ref=dp, blocks=[dp])
+        wb.mark_asked(work, gate)
+        wb.apply_answer(work, gate, None, None, PERSON)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.select_option(work, dp, "OPT-001", PERSON)
+        self.assertIsNone(work.item(dp).get("selection"))
+        self.assertNotIn(gate, wb.render_backlog(work))
 
 
 class ReviewBoundary(ProjectCase):
@@ -287,6 +349,32 @@ class ReviewBoundary(ProjectCase):
         self.assertEqual(summary["reviewOutcome"], first["outcome"])
         self.assertEqual(summary["routes"], first["routes"])
         self.assertFalse(golden._check({"check": "settled-by-re-review"}, work, work.current_cycle())[0])
+
+    def test_committed_unfixed_run_fails_golden_evaluation(self):
+        work = self.start_cycle(PERSON)
+        for _ in range(3):
+            snapshot = review(work)
+        pack = work.path("09-Meeting-Packs/2026-12-15-design")
+        wb.write_text(pack / "agenda.md", "\n".join(snapshot["carriedForward"]))
+        wb.write_text(pack / "question-sheet.md", "Q-002")
+        wb.write_text(pack / "slide-outline.md", "# Follow-up")
+        wb.summarize_cycle(self.project, work)
+        wb.commit_cycle(self.project, work, PERSON)
+        result = golden.evaluate(self.golden_name, self.root)
+        self.assertEqual([r["check"] for r in result["results"] if not r["ok"]], ["settled-by-re-review"])
+
+    def test_mismatched_decision_cannot_advance_maturity_or_pass_import(self):
+        work = self.start_cycle(PERSON)
+        review(work)
+        work.item("ADR-001")["chosenOption"] = "OPT-001"
+        work.save_register(wb.PREFIX_REGISTER["ADR"])
+        self.assertEqual(wb.compute_maturity(work)["maturity"], "M2")
+        draft = self.tmp / "manual-draft"
+        shutil.copytree(work.root, draft)
+        wb.discard_cycle(self.project, work, PERSON)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.import_draft(self.project, draft, work, PERSON)
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
 
 
 class GoldenCycles(unittest.TestCase):

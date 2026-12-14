@@ -76,6 +76,7 @@
           "type": ["object", "null"],
           "required": ["option", "by", "at"],
           "properties": {
+            "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
             "option": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] },
             "by": { "type": "string", "minLength": 1 },
             "at": { "type": "string", "format": "date-time" },

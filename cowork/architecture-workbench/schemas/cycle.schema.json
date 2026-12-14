@@ -101,6 +101,7 @@
           "by": { "type": "string", "minLength": 1 },
           "at": { "type": "string", "format": "date-time" },
           "decision": { "type": "string", "minLength": 1 },
+          "subjectDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "refs": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" } },
           "basis": {
             "description": "How the person decided: asked at the checkpoint (default), in their own explicit request (quote required; CP1 only), or a recorded earlier decision that still covers it (CP1, sources already included).",

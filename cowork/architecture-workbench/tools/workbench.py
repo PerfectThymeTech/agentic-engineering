@@ -789,10 +789,10 @@ def open_findings(project: Project, severities: tuple[str, ...] | None = None) -
 
 def answered(project: Project, question_id: str) -> bool:
     question = project.item(question_id)
-    if not question:
+    if not question or prefix_of(question_id) != "Q":
         return False
     answer = question.get("answer") or {}
-    return question.get("status") == "obsolete" or (
+    return (question.get("status") == "obsolete" and answer.get("pos") != 1) or (
         question.get("status") == "answered" and answer.get("pos") in (2, 3, 4, 6)
         and is_named_person(answer.get("by")) and answer.get("classification") not in ("partial", "assumption"))
 
@@ -823,7 +823,7 @@ def _selection_valid(project: Project, dp: dict, option: str | None, by: str | N
         return True  # Direct CP3 recorded by the named selector, without a stored card.
     card = cards[-1]
     answer = card.get("answer") or {}
-    return (answered(project, card["id"]) and answer.get("by") == by
+    return (card["status"] == "answered" and answered(project, card["id"]) and answer.get("by") == by
             and answer.get("pos") == sorted(options, key=id_number).index(option) + 2
             and card.get("askedBecause") == "checkpoint (CP3)")
 
@@ -933,7 +933,8 @@ def select_mode(project: Project) -> dict:
     if ready:
         return {**base, "mode": "decision-review", "rule": 4,
                 "reason": f"decision points with all blocking questions answered: {', '.join(ready)}"}
-    pending = [s["id"] for s in project.items("SPK") if s.get("status") == "approved"]
+    pending = [s["id"] for s in project.items("SPK") if s.get("status") == "approved"
+               and spike_gate(project, s["id"])["allowed"]]
     if pending:
         return {**base, "mode": "validation", "rule": 5, "reason": f"approved spike pending: {', '.join(pending)}"}
     if core_coverage(project, 2) == 1.0 and not project.items("DP"):
@@ -1138,12 +1139,15 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
     if question.get("status") in ("asked", "explained") and question.get("pendingCard") != _card_digest(question):
         raise WorkbenchError("pending card changed; restore the original question and choices before re-asking")
     if question.get("status") != "open":
+        if question.get("status") not in ("asked", "explained"):
+            raise WorkbenchError("only a pending card can be re-asked; reopen it explicitly first")
         return {"question": question_id, "status": question.get("status"), "askedBecause": question.get("askedBecause")}
     cycle = project.current_cycle()
     if checkpoint_card(question):
         if question.get("purpose") == "CP3":
             dp = project.item(question.get("ref") or "")
-            if not dp or unresolved(project, dp) or select_mode(project)["sparse"]:
+            if (not dp or prefix_of(dp["id"]) != "DP" or dp["status"] not in ("open", "proposed")
+                    or unresolved(project, dp) or select_mode(project)["sparse"]):
                 raise WorkbenchError("CP3 requires a decision point with resolved prerequisites and current evidence")
         why = f"checkpoint ({question.get('purpose') or question.get('variant', 'process')})"
     else:
@@ -1822,7 +1826,8 @@ def _source_permission(base: Project, project: Project, source: dict, cycle: str
     if (source["status"] != "included" or identifier in governance["excludedSources"]
             or source["type"] not in governance["allowedSourceTypes"]):
         raise WorkbenchError(f"{identifier} is not permitted for evidence")
-    if _previously_included(base, project, source):
+    entries = [a for a in approvals_for(project, "CP1", identifier) if a["cycle"] == cycle]
+    if _previously_included(base, project, source) and (not entries or entries[-1].get("basis") == "prior-decision"):
         return
     if source["type"] == "user" and not source.get("location"):
         statements = [e for e in project.items("EVD") if e["sourceId"] == identifier]
@@ -1831,7 +1836,6 @@ def _source_permission(base: Project, project: Project, source: dict, cycle: str
                for e in statements):
             return
     by = (source.get("includedBy") or {}).get("by")
-    entries = [a for a in approvals_for(project, "CP1", identifier) if a["cycle"] == cycle]
     if entries:
         last = entries[-1]
         _validate_approval(project, base, last)
@@ -2497,10 +2501,10 @@ def _subject_digest(project: Project, checkpoint: str, item: dict) -> str:
 def _optional_approved(project: Project, item: dict, checkpoint: str, field: str) -> bool:
     approval = item.get(field) or {}
     entries = approvals_for(project, checkpoint, item["id"])
-    if not entries or not approval.get("cycle"):
+    if not entries or not approval.get("cycle") or not is_named_person(approval.get("by")):
         return False
     last = entries[-1]
-    if (last["decision"].lower() not in OPTIONAL_DECISIONS[checkpoint] or last["refs"] != [item["id"]]
+    if (last["decision"].lower() not in OPTIONAL_DECISIONS[checkpoint] or last.get("refs") != [item["id"]]
             or not _approved(project, checkpoint, item["id"], approval.get("by"), last["decision"], approval["cycle"])):
         return False
     try:
@@ -2510,7 +2514,8 @@ def _optional_approved(project: Project, item: dict, checkpoint: str, field: str
 
 
 def _opted_in(project: Project, item: dict, question: dict | None, variant: str, positions: tuple[int, ...]) -> bool:
-    if not question or question.get("variant") != variant or not answered(project, question["id"]):
+    if (not question or question.get("status") != "answered" or question.get("variant") != variant
+            or not answered(project, question["id"])):
         return False
     if (question.get("askedBecause") != f"checkpoint ({variant})" or not question.get("askedInCycle")
             or question["answer"]["pos"] not in positions or question.get("ref") not in (None, item.get("id"))):
@@ -2559,7 +2564,8 @@ def _demo_dir(project: Project, demo_id: str) -> Path | None:
     folder = project.path("10-Demonstrations")
     if not folder.is_dir():
         return None
-    return next((d for d in folder.iterdir() if d.is_dir() and d.name.startswith(demo_id)), None)
+    matches = [d for d in folder.iterdir() if d.is_dir() and (d.name == demo_id or d.name.startswith(demo_id + "-"))]
+    return matches[0] if len(matches) == 1 else None
 
 
 def demo_gate(project: Project, demo: dict, stage: str) -> dict:
@@ -2680,7 +2686,8 @@ def sync_rendered(project: Project, cycle: str) -> dict:
         existing = [r for r in diagram.get("rendered", []) if project.exists(r)]
         rendered = sorted(set(existing) | set(new))
         diagram["rendered"] = rendered
-        current = new or [r for r in existing if f"/{diagram['cycle']}/" in r]
+        current = [r for r in rendered if Path(r).stem == stem
+                   and cycle_number(Path(r).parent.name) >= cycle_number(diagram["cycle"])]
         diagram["renderStatus"] = "rendered" if current else "source-only"
         if not current:
             warnings.append({"code": "renderer-unavailable",
@@ -3893,9 +3900,12 @@ def _review_snapshot(work: Project, cycle: str) -> dict:
         raise WorkbenchError("missing or mismatched review iterations")
     hits = deterministic_checks(work)
     keys = {_finding_key(f) for f in hits}
-    recorded = {_finding_key(f) for f in work.items("F") if f.get("disposition") != "resolved"}
+    recorded = {_finding_key(f): f for f in work.items("F") if f.get("disposition") != "resolved"}
     for candidate in hits:
-        if (candidate["severity"] in ROUTABLE_SEVERITIES and _finding_key(candidate) not in recorded
+        matched = recorded.get(_finding_key(candidate))
+        if matched and (matched["severity"] != candidate["severity"] or matched["type"] != candidate["type"]):
+            raise WorkbenchError(f"{matched['id']}: review check severity or type changed")
+        if (candidate["severity"] in ROUTABLE_SEVERITIES and not matched
                 and not review.get("exclusions", {}).get(_candidate_id(candidate), "").strip()):
             raise WorkbenchError(f"{_candidate_id(candidate)}: current finding missing from review")
     settled = {s["id"] for s in auto_resolutions(work, cycle)}
@@ -3909,7 +3919,10 @@ def _review_snapshot(work: Project, cycle: str) -> dict:
     plan = route_plan(work)
     routes = [{"finding": r["finding"], "to": r["to"][0]} for r in plan["routes"]]
     outcome = review_outcome(work, review["iteration"])["outcome"]
-    if (review["outcome"] != outcome or set(review["findings"]) != {f["id"] for f in open_findings(work)}
+    current = open_findings(work)
+    counts = {s: sum(f["severity"] == s for f in current) for s in ("blocking", "major", "minor", "observation")}
+    if (review["outcome"] != outcome or review["counts"] != counts
+            or sorted(review["findings"]) != sorted(f["id"] for f in current)
             or (not plan["limitReached"] and review["routes"] != routes)):
         raise WorkbenchError(f"{cycle}: stale review outcome, findings or routes; re-review the current work")
     return {"reviewOutcome": outcome, "reviewIterations": review["iteration"], "routes": routes,
@@ -3938,8 +3951,13 @@ def _preflight(record: Project, work: Project, cycle: str) -> dict:
     for old in record.cycle_dirs():
         if work.cycle_record(old) != record.cycle_record(old):
             raise WorkbenchError(f"cannot rewrite the approval history of {old}")
+    for prefix in ("SRC", "EVD", "DP", "OPT", "ADR", "Q", "SPK", "DEM"):
+        removed = [item["id"] for item in record.items(prefix) if not work.item(item["id"])]
+        if removed:
+            raise WorkbenchError(f"preserve prior register entries; missing {', '.join(removed)}")
     for source in work.items("SRC"):
-        if source["status"] == "included" and source != record.item(source["id"]):
+        if source["status"] == "included" and (source != record.item(source["id"]) or any(
+                a["checkpoint"] == "CP1" and source["id"] in a["refs"] for a in entry["approvals"])):
             _source_permission(record, work, source, cycle)
         location = source.get("location")
         if (source["status"] == "included" and is_project_path(location) and record.exists(location)
@@ -3951,6 +3969,9 @@ def _preflight(record: Project, work: Project, cycle: str) -> dict:
             if not source or item["sourceType"] != source["type"]:
                 raise WorkbenchError(f"{item['id']}: missing or inconsistent source")
             _source_permission(record, work, source, cycle)
+            if item.get("inferred") and item["confidence"] != "confirmed" and (
+                    item["statementType"] != "opinion" or item["confidence"] != "low"):
+                raise WorkbenchError(f"{item['id']}: unconfirmed inferences are low-confidence opinions")
     for finding in record.items("F"):
         current = work.item(finding["id"])
         if not current or any(current.get(k) != finding.get(k) for k in ("severity", "origin", "checkId", "firstSeen")):
@@ -3976,30 +3997,33 @@ def _preflight(record: Project, work: Project, cycle: str) -> dict:
                 work, "CP5", adr["id"], adr["acceptedBy"]["by"], f"accepted {adr['id']}", cycle):
             raise WorkbenchError(f"{adr['id']}: missing new CP5")
     assessment = select_mode(work)
-    if entry.get("sparse") != assessment["sparse"]:
+    if entry.get("sparse") != assessment["sparse"] or entry["mode"] not in MODES:
         raise WorkbenchError("record the effective mode and sparse flag at the post-discovery handoff")
     if assessment["sparse"]:
         if (entry["mode"] not in ("discovery", "review") or any(not record.item(i["id"]) for prefix in ("DP", "OPT", "ADR")
                 for i in work.items(prefix)) or any(d != record.item(d["id"]) and (
                     d["type"] != "c4-context" or not d.get("provisional")) for d in work.items("DIA"))):
             raise WorkbenchError("sparse context: no target design, only provisional context")
-    elif not record.items("DP") and work.items("DP") and entry["mode"] != "candidate-design":
-        raise WorkbenchError("first design needs the candidate-design handoff before creating decision points")
-    for prefix, folder, pattern in (("SPK", "07-Technical-Spikes", "SPK-*/*"), ("DEM", "10-Demonstrations", "DEM-*/*")):
-        for path in work.path(folder).glob(pattern):
-            if not path.is_file() and path.name != "media":
+    elif not record.items("DP") and work.items("DP"):
+        if entry["mode"] != "candidate-design" or core_coverage(work, 2) < 1:
+            raise WorkbenchError("first design needs L2 core coverage and a candidate-design handoff")
+    elif not work.items("DP") and assessment["mode"] == "candidate-design" and entry["mode"] == "discovery":
+        raise WorkbenchError("discovery snapshot is stale; record the post-discovery handoff")
+    for prefix, folder in (("SPK", "07-Technical-Spikes"), ("DEM", "10-Demonstrations")):
+        for path in work.path(folder).rglob("*"):
+            if not path.is_file() or path.name == ".gitkeep" or path == work.path(PREFIX_REGISTER[prefix]):
                 continue
-            identifier = path.parent.name.split("-", 2)
-            item = work.item("-".join(identifier[:2]))
-            if not item:
+            parts = path.relative_to(work.path(folder)).parts
+            item = work.item("-".join(parts[0].split("-", 2)[:2]))
+            if not item or len(parts) < 2 or prefix_of(item["id"]) != prefix:
                 raise WorkbenchError(f"{path.name}: unregistered optional artifact")
             if prefix == "SPK":
                 if path.name == "spike-plan.md" and item.get("plan") == path.relative_to(work.root).as_posix():
                     continue
                 gate = spike_gate(work, item["id"], completed=True)
             else:
-                stage = "publish" if path.name == "media" and any(path.iterdir()) else (
-                    "request" if path.name in ("storyboard.md", "disclosures.md", "media") else "prototype")
+                stage = "publish" if parts[1] == "media" else (
+                    "request" if path.name in ("storyboard.md", "disclosures.md") else "prototype")
                 gate = demo_gate(work, item, stage)
             if not gate["allowed"]:
                 raise WorkbenchError(f"{path.name}: optional gate closed", EXIT_FAIL, gate["reasons"])
@@ -4012,6 +4036,8 @@ def _preflight(record: Project, work: Project, cycle: str) -> dict:
         agenda = (pack / "agenda.md").read_text(encoding="utf-8")
         if any(fid not in agenda for fid in review["carriedForward"]):
             raise WorkbenchError("put every carried-forward finding on the agenda")
+    elif not review["routes"]:
+        raise WorkbenchError("prepare the final meeting pack before CP8")
     return {**lint, "review": review}
 
 
@@ -4119,6 +4145,8 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         if not marker.get("shownSnapshot") or marker["shownSnapshot"] != _snapshot(work, cycle):
             raise WorkbenchError("show the current cycle summary before confirming CP8")
         review = checked["review"]
+        if open_findings(work, ("blocking",)):
+            raise WorkbenchError("obtain a named CP6 disposition for open blockers before commit")
         if review["routes"] and not review["carriedForward"]:
             raise WorkbenchError("route and re-review unresolved findings before commit")
         pack = latest_meeting_pack(work)
@@ -4493,7 +4521,7 @@ def cmd_question(args: argparse.Namespace) -> int:
             reason = depth_check(project, question, bool(mode.get("sparse")))
             if reason:
                 raise WorkbenchError(f"don't ask {question['id']} yet: {reason} (depth gating, CT-07)")
-        if args.mark_asked and question.get("status") == "open":
+        if args.mark_asked:
             mark_asked(project, question["id"], args.person_requested)
             question = project.item(question["id"])
         emit(render_card(project, question, args.format),
