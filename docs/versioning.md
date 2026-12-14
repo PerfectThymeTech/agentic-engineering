@@ -74,6 +74,74 @@ changelog and record template upgrades in it.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### 1.4.0 to 1.5.0
+
+The model split flips. The implementing agents (`sdd-developer`,
+`idea-assessor`) now run on GPT-6.3 Astra, and every agent that reviews
+their work runs on Claude: the spec-conformance review, review triage, and
+their threat detection on Claude Opus 5.5, triage's cheap tier on Claude
+Sonnet 5.5. The intakes and the dashboard move from Claude Haiku 5.5 to
+Claude Opus 5.5. Effort is **high** everywhere it can be set, except the
+cheap tier (**medium**) ([models per agent](setup.md#models-per-agent)).
+Reviews stay on a different model family than the developer, and the
+harness tests now check that. There's no new secret, variable, label, check,
+gate, or workflow, and nothing in `tooling/speckit/` changed. Bring in the
+changes, then:
+
+- **Check both catalogs before you merge.** An unavailable model fails a
+  run at its first inference request.
+
+  | Account | Needs | How to check |
+  | --- | --- | --- |
+  | Whoever assigns Copilot (the cloud agent bills them) | `gpt-6.3-astra` | It's offered in the issue's **Assign** → **Copilot** dialog, or listed by `GET https://api.githubcopilot.com/models` with that user's token |
+  | The account behind `COPILOT_GITHUB_TOKEN` (the agentic workflows) | `claude-opus-5.5`, `claude-sonnet-5.5` | `gh aw models` (its *AWF Model Inventory*) |
+
+  Both GPT-6.3 Astra and Claude Opus 5.5 need Copilot Pro+, Business,
+  Enterprise, or Max. In an organization, an admin may have to enable them
+  in the Copilot policies first.
+- **Recompile.** Run `gh aw compile` with gh-aw v1.4.8 and commit every
+  `*.lock.yml`. Every lock file changes, even for workflows you didn't touch:
+  gh-aw lists each agent profile's model in it. If you changed a model
+  setting yourself, merge it into the files in the
+  [models table](setup.md#models-per-agent) and update the table:
+  `AgentModelTest`, `ModelDocsTest`, and `TriageWorkflowTest` fail when the
+  settings disagree with each other or with the table, or when a reviewer
+  shares the developer's model family.
+- **Cost.** Expect roughly twice the AI credits per feature. Claude Opus 5.5
+  costs twice `gpt-6.2-sol` per token, GPT-6.3 Astra twice Claude Opus 5.5,
+  and Claude Sonnet 5.5 twice `gpt-6.1-terra`. Expected per run:
+
+  | Path | 1.4.0 | 1.5.0 (expected) |
+  | --- | --- | --- |
+  | Developer session at High | about 95 AIC | about 190 AIC |
+  | Spec review | about 34 AIC | about 68 AIC |
+  | Triage round, strong tier | about 50 AIC | about 100 AIC |
+  | Triage round, cheap tier | about 7 AIC | about 14 AIC |
+  | Intake | about 0.8 AIC | about 35–50 AIC |
+  | Dashboard | about 1.1 AIC | about 45–60 AIC (daily with `SDD_DASHBOARD=on`) |
+
+  The pull request for #143 has the first measured runs.
+- **What people notice.** The 🔔 asking a maintainer to assign Copilot
+  (`SDD_INTAKE_ASSIGN=manual`) and the approval's hint now say to pick
+  **GPT-6.3 Astra** and **High**. A task started on Claude Opus 5.5 keeps
+  that model for its `@copilot` follow-ups; new tasks use the new one. The
+  round summary's tier line names the Claude models.
+- **Switch back** (all of it, or only one side; keep the reviewers on a
+  different family than the developer). Set each setting to its 1.4.0 value,
+  update the [models table](setup.md#models-per-agent), run `gh aw compile`
+  and the harness tests:
+
+  | Setting | 1.4.0 value |
+  | --- | --- |
+  | `model:` in `.github/agents/sdd-developer.agent.md` and `idea-assessor.agent.md` | `claude-opus-5.5` |
+  | `assign-to-agent.model` in `.github/workflows/sdd-intake.md` and `assess-intake.md` | `claude-opus-5.5` |
+  | `AGENT_MODELS` and the `sdd:approval` hint in `tooling/ci/notify.py` | `Claude Opus 5.5` |
+  | `model:` in `.github/agents/spec-reviewer.agent.md` and `review-triager.agent.md` | `gpt-6.2-sol` |
+  | `engine.model` in `.github/workflows/sdd-spec-review.md` | `gpt-6.2-sol?effort=high` |
+  | `TIERS` in `.github/workflows/sdd-review-triage.md` | strong `gpt-6.2-sol?effort=high`, cheap `gpt-6.1-terra?effort=medium` |
+  | The `engine.model` fallback and `safe-outputs.threat-detection` model in `sdd-review-triage.md` | `gpt-6.2-sol?effort=high` |
+  | `engine.model` in `sdd-intake.md`, `assess-intake.md`, and `sdd-dashboard.md` | `claude-haiku-5.5?effort=low` |
+
 ### 1.3.0 to 1.4.0
 
 The agentic workflows move to gh-aw v1.4.8, gh-aw's current stable release
