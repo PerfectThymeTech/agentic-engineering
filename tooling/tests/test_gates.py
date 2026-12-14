@@ -1707,11 +1707,39 @@ class TriageSweepTest(unittest.TestCase):
 class AgentModelTest(unittest.TestCase):
     """The cloud agent's model and effort: each intake assigns its custom agent with the profile's model."""
 
+    @staticmethod
+    def profile_model(agent):
+        profile = (ROOT / f".github/agents/{agent}.agent.md").read_text(encoding="utf-8")
+        return re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
+
+    @staticmethod
+    def models_table_cell(row):
+        """The Model cell of a row in the "Models per agent" table of docs/setup.md."""
+        docs = (ROOT / "docs/setup.md").read_text(encoding="utf-8")
+        section = docs.split("\n## Models per agent\n", 1)[1].split("\n## ", 1)[0]
+        cells = [line.split(" | ") for line in section.splitlines() if line.startswith(f"| {row} | ")]
+        assert len(cells) == 1, f"one row {row!r} in Models per agent"
+        return cells[0][2]
+
+    def test_one_developer_model_named_everywhere(self):
+        # Contract C1 and C4 (specs/143-astra-dev-opus-reviews/contracts/model-settings.md).
+        model = self.profile_model("sdd-developer")
+        self.assertEqual(self.profile_model("idea-assessor"), model)
+        # notify.py names the model for people: its display name, lowercased with dashes, is the ID.
+        display_id = lambda name: name.lower().replace(" ", "-")
+        self.assertEqual({agent: display_id(name) for agent, name in notify.AGENT_MODELS.items()},
+                         {"sdd-developer": model, "idea-assessor": model})
+        hint = re.search(r"choose (.+?) and High", notify.HINTS["sdd:approval"])
+        self.assertIsNotNone(hint)
+        self.assertEqual(display_id(hint.group(1)), model)
+        for row in ("`sdd-developer`", "`idea-assessor`"):
+            with self.subTest(row=row):
+                self.assertTrue(self.models_table_cell(row).startswith(f"`{model}`, "))
+
     def test_intakes_assign_the_profile_model_at_high_effort(self):
         for agent, intake in (("sdd-developer", "sdd-intake"), ("idea-assessor", "assess-intake")):
             with self.subTest(agent=agent):
-                profile = (ROOT / f".github/agents/{agent}.agent.md").read_text(encoding="utf-8")
-                model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
+                model = self.profile_model(agent)
                 source = (ROOT / f".github/workflows/{intake}.md").read_text(encoding="utf-8")
                 block = source.split("  assign-to-agent:\n", 1)[1].split("\n---\n", 1)[0]
                 fields = dict(re.findall(r"^    ([\w-]+):\s*(\S.*)$", block, re.M))
