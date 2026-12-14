@@ -72,3 +72,5 @@ on the human's behalf.
 - 2026-12-14 — review round 2: 1 applied, 0 rejected, 0 escalated
 - 2026-12-14 — review round 3: 1 applied, 0 rejected, 2 escalated
 - 2026-12-14 — review round 4: 0 applied, 0 rejected, 2 escalated
+- 2026-12-14 — escalated thread FR-004/FR-005 (IDE effort): @marvinbuss chose a documented exception (docs/setup.md)
+- 2026-12-14 — escalated thread FR-010 (Sonnet medium): @marvinbuss chose a live check; run 49324944925 ran claude-sonnet-5.5 at medium under COPILOT_GITHUB_TOKEN, 16.9 AIC

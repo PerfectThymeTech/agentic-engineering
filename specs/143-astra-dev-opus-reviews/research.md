@@ -24,6 +24,16 @@ uses `claude-sonnet-5.5`. All three are exact catalog IDs.
 - Final proof is the live runs: the cloud agent's
   `[cca-engine] Model resolution … resolved="gpt-6.3-astra"` line, and
   `COPILOT_MODEL` plus the AIC in `gh aw logs` for the workflows.
+- **Sonnet at medium from the workflow account** (2026-12-14, escalated
+  review thread on #144, the maintainer chose a live check): a scratch
+  branch, deleted afterwards, switched only the dashboard to
+  `claude-sonnet-5.5?effort=medium` and ran it once by `workflow_dispatch`
+  ([run 49324944925](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49324944925)).
+  Under `COPILOT_GITHUB_TOKEN`, the agent logged
+  `session.start model=claude-sonnet-5.5 … reasoningEffort=medium`, and
+  threat detection ran with `COPILOT_MODEL: claude-sonnet-5.5?effort=medium`:
+  16.9 AIC in 5.8 minutes. The offline replays in R3 ran under the local
+  account `marvinbuss`, whose catalog lists the same efforts.
 
 **Alternatives considered**: assuming the IDs from the issue (rejected: the
 issue asks to verify); `gpt-6.2-astra` (rejected: the user asked for 6.3).
