@@ -8,13 +8,29 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-14
+
+### Changed
+
+- Develop with GPT-6.3 Astra, review with Claude (#143, #144). The
+  `sdd-developer` and `idea-assessor` profiles and both intake assignments
+  now select `gpt-6.3-astra`. Choose **High** in the Assign dialog or
+  comment picker; automated assignments still use the model's default effort.
+  Spec review, strong-tier triage, the intakes, the dashboard, and threat
+  detection use `claude-opus-5.5?effort=high`. Simple triage rounds use
+  `claude-sonnet-5.5?effort=medium` with Opus High for detection. GitHub's
+  Copilot code review is unchanged. Harness tests check that the settings
+  match the documentation and that development and review use different
+  model families. Budget roughly twice the AI credits per feature or more.
+  Check model access and costs in the [upgrade notes](docs/versioning.md#140-to-150).
+
 ### Fixed
 
 - Review triage's denial notice was never posted: GitHub refused the
   `denied` job's comment with HTTP 403 "Resource not accessible by
   integration", because a comment on a pull request needs
   `pull-requests: write`, also through the issues endpoint, and the job had
-  only `issues: write` (#148). The job now has `pull-requests: write`, and
+  only `issues: write` (#148, #151). The job now has `pull-requests: write`, and
   `notify.py denied` reports a refused comment with its method, path, HTTP
   status, GitHub's reason, the token permissions the endpoint accepts, and
   the request ID, never the comment or a token. Shell built-ins and file or
@@ -530,7 +546,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.0...v1.2.1
