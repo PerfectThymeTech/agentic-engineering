@@ -82,3 +82,4 @@ on the human's behalf.
 - 2026-12-14 — escalated threads (round 6): merge conflict resolved by merging main; @marvinbuss chose apply for the strong-tier companion settings (docs/setup.md)
 - 2026-12-14 — review round 7: 2 applied, 0 rejected, 0 escalated
 - 2026-12-14 — review round 8: 0 applied, 0 rejected, 1 escalated
+- 2026-12-14 — escalated thread (round 8): @marvinbuss chose apply; fresh-task wording qualified in docs/versioning.md

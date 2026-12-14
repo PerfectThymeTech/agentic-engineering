@@ -123,8 +123,13 @@ changes, then:
 - **What people notice.** The 🔔 asking a maintainer to assign Copilot
   (`SDD_INTAKE_ASSIGN=manual`) and the approval's hint now say to pick
   **GPT-6.3 Astra** and **High**. A task started on Claude Opus 5.5 keeps
-  that model for its `@copilot` follow-ups; new tasks use the new one. The
-  round summary's tier line names the Claude models.
+  that model for its `@copilot` follow-ups. New tasks get GPT-6.3 Astra only
+  where something selects it: the intakes' automatic assignment requests it
+  (at the model's default effort, since GitHub ignores the requested
+  effort), and the Assign dialog or the comment model picker sets it with
+  High when a maintainer picks both. An `@copilot` comment that starts a
+  fresh task without a model choice still runs on Auto at the default
+  effort. The round summary's tier line names the Claude models.
 - **Switch back.** Restore the developer and review settings together when
   using the 1.4.1 defaults. Restoring only one side would put the developer
   and reviewers on the same model family and fail the harness tests. Change
