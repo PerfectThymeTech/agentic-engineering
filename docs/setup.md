@@ -655,6 +655,7 @@ The first measured GPT-6.3 Astra session at High (throwaway #145,
 2026-12-14: specify up to the first clarify gate, about 3 minutes) cost
 109 AIC. Earlier, Claude Sonnet sessions cost 18–58 AIC (11 sessions in the
 first feature run). Check the agent tasks API before you plan a budget.
+
 ### One source for the agents' rules
 
 `@copilot` follow-ups and automatic continuations run without the custom
