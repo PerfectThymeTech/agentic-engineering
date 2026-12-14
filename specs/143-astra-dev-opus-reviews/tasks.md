@@ -43,7 +43,7 @@ Model settings are cited as `data-model.md` *Model setting* rows M1 to M16 (fiel
 **Goal**: Offline and live evidence for SC-001 to SC-005. Live runs follow [quickstart.md](quickstart.md) step 3; record each run's model, effort, and AIC.
 
 - [ ] T018 Run quickstart step 1: compile with a clean diff, the harness tests, and the three greps (no output). Confirm the diff touches only the files in plan.md's structure and this feature's directory (SC-001, FR-014)
-- [ ] T019 Re-check both catalogs (quickstart step 2) and record the result in `specs/143-astra-dev-opus-reviews/research.md` R1 if it changed (FR-010)
+- [X] T019 Re-check both catalogs (quickstart step 2) and record the result in `specs/143-astra-dev-opus-reviews/research.md` R1 if it changed (FR-010)
 - [ ] T020 Live dashboard run: `gh workflow run sdd-dashboard.lock.yml --ref marvinbuss-143-astra-dev-opus-reviews`; record model and AIC from `gh aw audit` (FR-013)
 - [ ] T021 Live spec review: add `sdd:re-review` to the pull request; record model (agent and threat detection) and AIC (FR-013, SC-003)
 - [ ] T022 Live triage round: after Copilot code review, add `sdd:re-triage`; record the tier line, model, and AIC (FR-013, SC-003)
