@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -63,3 +63,4 @@ on the human's behalf.
 - 2026-12-14 — implement session: T018–T025 (Phase 4: Verification)
 - 2026-12-14 — T022: triage skips draft PRs; @marvinbuss chose to mark #144 ready before converge so a live triage round can run on this branch's lock
 - 2026-12-14 — review round 1: 1 applied, 1 rejected, 0 escalated
+- 2026-12-14 — implementation complete

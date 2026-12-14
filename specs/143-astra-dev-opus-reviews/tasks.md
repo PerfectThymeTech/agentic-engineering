@@ -48,7 +48,7 @@ Model settings are cited as `data-model.md` *Model setting* rows M1 to M16 (fiel
 - [X] T021 Live spec review: add `sdd:re-review` to the pull request; record model (agent and threat detection) and AIC (FR-013, SC-003)
 - [X] T022 Live triage round: after Copilot code review, add `sdd:re-triage`; record the tier line, model, and AIC (FR-013, SC-003)
 - [X] T023 Live developer session: create a throwaway issue with `gh issue create` (title starting "Throwaway:", label `sdd:feature` only, no `sdd:ready`, body referencing #143); a maintainer assigns it from **Assign** → **Copilot** with `sdd-developer`, GPT-6.3 Astra, and High; the session stops at its first clarify gate. Record the `[cca-engine]` model and effort lines and the AIC from the agent tasks API, then close the issue and its pull request and delete its branch (FR-013, SC-002)
-- [ ] T024 Put the measured runs next to research R2's expectations, the release type, and the post-merge intake check (quickstart step 3, last row) in the pull request body (SC-003, SC-005)
+- [X] T024 Put the measured runs next to research R2's expectations, the release type, and the post-merge intake check (quickstart step 3, last row) in the pull request body (SC-003, SC-005)
 - [X] T025 Replay two past cheap-tier triage rounds offline (local Copilot CLI with the workflow's prompt and the `review-triager` profile, as on 2026-12-11) on `claude-sonnet-5.5` at medium effort; compare each decision with the round's actual outcome and record decisions and AIC in `specs/143-astra-dev-opus-reviews/research.md` R3 and the pull request body (FR-006, FR-013, SC-003)
 
 ## Dependencies
