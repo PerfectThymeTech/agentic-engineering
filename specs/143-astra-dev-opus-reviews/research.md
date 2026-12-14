@@ -160,7 +160,7 @@ everywhere that doesn't develop.
 
 ## R8. Release type
 
-**Decision**: **minor** (1.4.0 → 1.5.0).
+**Decision**: **minor** (1.4.0 → 1.5.0; after #151 added the 1.4.1 patch notes, the upgrade notes go 1.4.1 to 1.5.0).
 
 **Rationale**: `docs/versioning.md` makes a release major when taking it
 needs action in an adopting repository or changes a human step. This change

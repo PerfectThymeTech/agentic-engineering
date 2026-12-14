@@ -78,3 +78,4 @@ on the human's behalf.
 - 2026-12-14 — review follow-ups T028–T029 done; 216 tests green, locks clean
 - 2026-12-14 — review round 5: 4 applied, 0 rejected, 0 escalated
 - 2026-12-14 — review round 6: 0 applied, 0 rejected, 2 escalated
+- 2026-12-14 — merged main (#151): upgrade notes now 1.4.1 to 1.5.0; both CHANGELOG entries kept; 218 tests green
