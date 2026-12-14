@@ -24,10 +24,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
+import sdd_gates  # noqa: E402
 
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 START, END = "<!-- sdd-status:start -->", "<!-- sdd-status:end -->"
-BLOCK_RE = re.compile(re.escape(START) + r".*?" + re.escape(END), re.S)
+BLOCK_RE = re.compile(r"^" + re.escape(START) + r"\r?\n.*?^" + re.escape(END) + r"(?=\r?$)", re.M | re.S)
 FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
 QUESTION_RE = re.compile(r"## (Q\d+):[ \t]*(\S.*?)\s*")
 QUESTION_FIELD_RE = re.compile(r"\*\*(Question|Recommended):\*\*(.*)", re.S)
@@ -109,18 +110,48 @@ def continuation_note(repo: str, number: str, ledger_dir: Path, head_sha: str) -
     return auto_continue.status_note(mode, ledger, earlier, decision)
 
 
+def status_region(body: str) -> re.Match | None:
+    if body.count(START) != 1 or body.count(END) != 1:
+        return None
+    return BLOCK_RE.search(body)
+
+
 def replace_block(body: str, block: str) -> str | None:
     """The description with `block` in place of the current one, or None when it
     has no markers or already shows `block`."""
-    if not BLOCK_RE.search(body or ""):
+    region = status_region(body or "")
+    if not region or region.group().replace("\r\n", "\n") == block:
         return None
-    updated = BLOCK_RE.sub(lambda _: block, body, count=1)
-    return None if updated == body else updated
+    return body[:region.start()] + block + body[region.end():]
 
 
 def gh(*args: str, input_text: str | None = None) -> str:
-    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True,
-                          encoding="utf-8", input=input_text).stdout
+    # Binary stdin preserves the author's line endings even on Windows.
+    return subprocess.run(["gh", *args], check=True, capture_output=True,
+                          input=input_text.encode("utf-8") if input_text is not None else None).stdout.decode("utf-8")
+
+
+def gate_status(ledger_dir: Path, *args: str) -> str:
+    return subprocess.run([sys.executable, str(GATES), "status", "--feature-dir", str(ledger_dir), *args],
+                          check=True, capture_output=True, text=True, encoding="utf-8",
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
+
+
+def matches_issue(body: str, snapshot: dict) -> bool:
+    issue = snapshot.get("issue", "")
+    if not issue.isdecimal():
+        return False
+    authored = BLOCK_RE.sub("", body)
+    closes = sdd_gates.closing_issues(authored)
+    if snapshot["kind"] == "assess":
+        return not closes and int(issue) in sdd_gates.referenced_issues(authored)
+    return closes == {int(issue)}
+
+
+def revision(pr: dict) -> tuple:
+    head, base = pr.get("head") or {}, pr.get("base") or {}
+    return (pr.get("state"), pr.get("title"), pr.get("body"), pr.get("updated_at"),
+            (head.get("repo") or {}).get("full_name"), head.get("sha"), base.get("sha"), base.get("ref"))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -132,22 +163,34 @@ def main(argv: list[str] | None = None) -> int:
     ledger_dir = Path(args.ledger_dir)
     head_sha = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"],
                                        text=True, encoding="utf-8").strip()
-    status_md = subprocess.run([sys.executable, str(GATES), "status", "--feature-dir", str(ledger_dir)],
-                               check=True, capture_output=True, text=True, encoding="utf-8").stdout
-    status_md = auto_continue.apply_note(status_md, continuation_note(repo, args.number, ledger_dir, head_sha))
-    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
-    block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}")
-    # Read the live head and description just before the update, so an older
-    # run can skip the write and edits outside the block survive.
-    pr = json.loads(gh("api", f"repos/{repo}/pulls/{args.number}"))
-    if (pr.get("head") or {}).get("sha") != head_sha:
+    endpoint = f"repos/{repo}/pulls/{args.number}"
+    pr = json.loads(gh("api", endpoint))
+    head = pr.get("head") or {}
+    if head.get("sha") != head_sha:
         print(f"Skipping status refresh for #{args.number}: the pull request head changed.")
         return 0
-    updated = replace_block(pr.get("body") or "", block)
-    if updated is None:
-        print("The status block is current, or the description has no sdd-status markers.")
+    if pr.get("state") != "open" or (head.get("repo") or {}).get("full_name") != repo:
+        print(f"Skipping #{args.number}: not an open pull request in this repository.")
         return 0
-    gh("api", "--method", "PATCH", f"repos/{repo}/pulls/{args.number}", "-F", "body=@-", input_text=updated)
+    body = pr.get("body") or ""
+    snapshot = json.loads(gate_status(ledger_dir, "--format", "json"))
+    if not status_region(body) or not matches_issue(body, snapshot):
+        print(f"Skipping #{args.number}: missing or ambiguous status markers or issue association.")
+        return 0
+    note = continuation_note(repo, args.number, ledger_dir, head_sha)
+    status_md = auto_continue.apply_note(gate_status(ledger_dir), note)
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+    block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}")
+    updated = replace_block(body, block)
+    if updated is None:
+        print("The status block is current.")
+        return 0
+    # GitHub's PR edit API has no expected-body parameter. Recheck immediately
+    # before publishing; never replay an old proposal over a detected edit.
+    if revision(json.loads(gh("api", endpoint))) != revision(pr):
+        print(f"Skipping #{args.number}: the pull request changed during refresh.")
+        return 0
+    gh("api", "--method", "PATCH", endpoint, "-F", "body=@-", input_text=updated)
     print(f"Refreshed the status block of #{args.number} from {ledger_dir.as_posix()}/gates.md.")
     return 0
 
