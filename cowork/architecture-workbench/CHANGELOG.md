@@ -7,6 +7,13 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+- Bind drafts to an immutable record instance and base, and enforce readiness,
+  provenance, human checkpoints, decision links, re-review evidence and final
+  meeting coverage before commit. See the [upgrade and recovery instructions](../../docs/architecture-workbench.md#which-manual-step-applies).
+- Preserve the effective mode, live question budget, render history and the
+  confirmed delta across retries. Refuse fixture reuse. The combined skills
+  archive is transport only; use an empty package output directory.
+
 ## [1.2.0] - 2026-12-14
 
 Implements design v3.1: the fixes from the first Cowork run (C001) and the

@@ -77,10 +77,12 @@ depending on how many questions you answer live.
 | --- | --- |
 | "Someone holds the lock" | Ask them, or wait; after 8 hours you can take it over after confirming |
 | "Uncommitted cycle" | Resume it, or discard it (nothing was written to the record). In Cowork, delete the working files it lists by hand: Cowork can't delete files |
-| "Partial commit" | Retry the commit; the lock stays flagged until it succeeds |
+| "Partial commit" | Retry only the same snapshot, working folder and confirmer. Otherwise the owner must restore the complete base. Never start another cycle over partial work |
 | A diagram isn't rendered | Fine: the source is the artifact; render it later with `render-diagrams.sh` |
 | The skills can't write SharePoint or run the helper | Draft mode: Cowork stops at CP8; run `cycle import`, `cycle summary`, and `cycle commit` on your PC against the synced record |
 | `cycle import` says the record moved on | Someone committed after the draft started; start a new cycle from the current record |
+| Import refused or work already exists | Correct an invalid draft before importing. Resume accepted work instead of reimporting; discard only by explicit choice. Run `cycle summary` again after changes. CP8 is a separate named human confirmation |
+| Legacy record or draft lacks a record ID | Finish or recover open work first, back up the idle record, run `readiness --write` once, sync and redraft. Never patch an ID into an existing draft |
 | The answers look wrong | Run `workbench.py validate` and `lint` on the synced library and share the output |
 
 ## Quality signals (design §24)

@@ -459,11 +459,22 @@ the first run (step 6 below), then use this table:
 
 "Runs it on the record" means the script can see the record's files. A Python
 sandbox that can't reach the folder counts as **No**. In draft mode Cowork
-says "drafted, not committed" and prints the three commands with your paths;
-nothing reaches the record until `cycle commit` succeeds on your PC. The
-import is safe to rerun until you commit, and it refuses a draft whose base
-cycle is behind the record (someone committed in between) or while someone
-else holds the lock.
+says "drafted, pending: not committed" and prints the import and summary
+commands with your paths. A successful import takes the lock. Don't reimport
+over open work: use `cycle start --resume` to edit the working copy, or
+explicitly discard the uncommitted work before importing a corrected draft.
+Re-run `cycle summary` after edits. Never discard a partial commit.
+
+**Compatibility.** New records have an immutable `project.recordId` as well
+as a reusable project slug. Existing records remain readable. Before upgrading,
+finish pending cycles with the original helper or restore the complete base;
+back up the idle record, run `readiness --root <record> --write` once and
+sync it before drafting. This generates the ID only if missing. Never paste
+an ID into an old draft, copy a record for a new engagement, or invent
+missing approvals. Recreate drafts from the bound record. If historical
+decisions lack matching CP3/CP5 or optional approvals, preserve their history
+and obtain the missing decisions before proceeding. Use a single writer:
+manifest replacement cannot exclude concurrent OneDrive clients.
 
 ### What the tenant check showed
 
@@ -493,6 +504,7 @@ OneDrive otherwise:
 
 ```powershell
 $OD = if ($env:OneDriveCommercial) { $env:OneDriveCommercial } else { $env:OneDrive }
+if (-not $OD -or -not (Test-Path -LiteralPath $OD)) { throw "Confirm the intended synced test account first" }
 $WB = "cowork\architecture-workbench\tools\workbench.py"
 ```
 
@@ -501,11 +513,20 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 2. **Install or refresh the skills in OneDrive.** Cowork reads hand-written
    skills from `OneDrive\Documents\Cowork\skills\<name>\`. The smallest safe
    refresh replaces only the twelve `arch-*` folders; other skills there stay
-   untouched. Look first, then replace, then check:
+   untouched. Confirm the target account and get a restorable backup of the
+   exact existing folders outside skill discovery. Verify the dry-run list
+   contains only the expected twelve names; stop if the single-skill layout
+   is also present. Replacement isn't atomic.
 
    ```powershell
    $SK = "$OD\Documents\Cowork\skills"
    python cowork\architecture-workbench\tools\install-skills.py --target $SK --force --dry-run   # lists the 12 folders it would replace
+   ```
+
+   Only after verifying the backup and dry run, refresh and compare the
+   installed files byte-for-byte with the built folders. Wait for sync.
+
+   ```powershell
    python cowork\architecture-workbench\tools\install-skills.py --target $SK --force
    Get-ChildItem $SK -Directory -Filter "arch-*" | ForEach-Object {
      "{0}: {1}" -f $_.Name, ((Select-String "$($_.FullName)\SKILL.md" -Pattern '^  version:').Line.Trim()) }   # all 1.2.0
@@ -524,8 +545,12 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    stays untouched:
 
    ```powershell
-   $TEST = "$OD\Cowork-Tests\ws-$(Get-Date -Format yyyy-MM-dd)"
-   python cowork\architecture-workbench\tests\run-golden.py prepare sparse-first-call --to $TEST --stage onboarded
+   $SCENARIO = "sparse-first-call"
+   $RUN = "$SCENARIO-$([guid]::NewGuid().ToString('N'))"
+   $TEST = "$OD\Cowork-Tests\$RUN"
+   $WORK = "$env:LOCALAPPDATA\wb-work\$RUN"
+   python cowork\architecture-workbench\tests\run-golden.py prepare $SCENARIO --to $TEST --stage onboarded
+   if ($LASTEXITCODE) { throw "Use a fresh run folder" }
    $REC = "$TEST\contoso-servicing-assistant\Architecture"
    python $WB readiness --root $REC --write
    python $WB lint --root $REC
@@ -536,11 +561,17 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    record: nothing needs to be pasted. For a project of your own, use
    `workbench.py init --root "$TEST\<slug>\Architecture" --backend onedrive-sync --test-record ...`
    instead (without `--test-record`, a personal OneDrive path fails R5 on
-   purpose). Wait until OneDrive shows the folder as synced.
+   purpose). Wait until OneDrive shows the folder as synced. For rich context
+   repeat with `rich-context`, a fresh run ID, and `woodgrove-servicing-agent`
+   instead of `contoso-servicing-assistant`. Keep review-regression separate:
+   the two Woodgrove fixtures intentionally share a slug.
 4. **Give Cowork the folder, from a named Workspace (A6).** To test the
    Workspace path, create a Copilot Workspace, add the
    `contoso-servicing-assistant` folder from step 3 as a reference, and start
-   Cowork from it. Without Workspaces, open a **new** Cowork conversation and
+   Cowork from it. For the requested run select **GPT-6.3 Astra**, **High**
+   effort in the session controls and verify both. If unavailable, report
+   that limitation; skills can't switch the runtime or verify its identity.
+   Without Workspaces, open a **new** Cowork conversation and
    choose **Attach cloud files and folders** for the same folder.
 5. **Run a cycle.** Say (naming the sources authorizes them, so CP1 isn't
    asked):
@@ -581,21 +612,26 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 
    ```powershell
    $DRAFT = "<the draft folder or the task's output folder>"
-   $WORK = "$env:USERPROFILE\wb-work\contoso-servicing-assistant"   # outside OneDrive
-   python $WB cycle import --record $REC --draft $DRAFT --work $WORK --user "Your Name"
+   $OPERATOR = Read-Host "Your full name"
+   python $WB cycle import --record $REC --draft $DRAFT --work $WORK --user $OPERATOR
+   if ($LASTEXITCODE) { throw "Import refused; inspect the error before continuing" }
    python $WB cycle summary --record $REC --work $WORK
-   python $WB cycle commit --record $REC --work $WORK --confirmed-by "Your Name"
    ```
 
    `cycle import` names the draft it found and the pending status, lists what
    it took and what it skipped (the manifest, START-HERE, current-status, the
-   cycle log, anything outside the numbered folders), schema problems, and
-   lint findings. Lint now also catches the C001 issues: a statement that
-   names a party its source doesn't (EV-06), an `ok` envelope that lists
-   errors, and a "question limit reached" claim while slots remain. Fix
-   problems in `$WORK` (or ask Cowork to correct the draft and import
-   again), read the summary (CP8), then commit. Afterwards you can delete the
-   draft folder; Cowork can't delete files.
+   cycle log, anything outside the numbered folders). The draft must copy
+   `projectId`, `recordId`, `baseCycle` from the manifest and record the
+   effective `mode` and Boolean `sparse` after discovery. Invalid imports
+   fail without replacing work. Correct the draft first. Review EV-06
+   warnings against the actual text: lexical checks can't prove meaning or
+   attribution. Check the review outcome, unresolved routes, settlements,
+   and meeting coverage. Stop if anything is wrong or missing.
+
+   **Separate human action:** only after reading and confirming this exact
+   PC summary, run `python $WB cycle commit --record $REC --work $WORK --confirmed-by $OPERATOR`.
+   A test request, action approval or Skip never authorizes CP8. Wait for
+   sync and verify the committed marker before retiring the draft.
 
    In direct mode, skip this step: Cowork committed the cycle itself.
 8. **Validate the synced folder:**
@@ -626,7 +662,8 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 
    `cowork/architecture-workbench/dist/` (ignored by Git) then holds one zip
    per skill (`multi/arch-*.zip`, each with `interaction-standard.md`), all twelve in
-   `arch-workbench-skills-1.2.0.zip`, and the single-skill fallback
+   `arch-workbench-skills-1.2.0.zip` (**transport only**, not a Cowork
+   upload: no root `SKILL.md`), and the single-skill fallback
    `arch-workbench-single-1.2.0.zip`.
 3. **Upload** in Cowork: **Plugins > Add > Upload**, one zip per skill (each
    has `SKILL.md` at its root, as Cowork requires). Or copy the folders as in
@@ -658,7 +695,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 | "the record's lock is held by nobody …" (exit 3) at commit | The lock was released or taken over. Resume with `cycle start --resume` to take it again; if the record moved on, discard the working copy and start a new cycle |
 | "isn't a working copy of this record" | Point `--work` at a dedicated folder. The helper only replaces empty folders and working copies it created for this record (they carry `.workbench-work.json`); never the record, a folder inside or around it, or another project |
 | "cycle C00n … isn't committed" (exit 4) | Resume with `cycle start --resume`, or `cycle discard` (nothing reached the record); a commit that failed before writing leaves the cycle open the same way |
-| "partial commit" (exit 5) | Retry `cycle commit`; the lock stays flagged until it succeeds, and nobody can take it over meanwhile. If the holder can't retry, an owner restores the record's files from SharePoint version history and runs `lock release --force` |
+| "partial commit" (exit 5) | Retry `cycle commit` with the original working folder, unchanged snapshot and same confirmer. Never regenerate the delta or start another cycle. Otherwise restore the complete pre-cycle record including its history, remove partial additions via the approved recovery process, verify it, then use owner `lock release --force` only if still needed |
 | `question card` refuses a question | It's deeper than its topic allows (depth gating, CT-07): level + 1 at most, an L3 question must block a decision point (`blocks`), and an L4 question needs maturity M3. `question next` shows the reason |
 | Personal OneDrive fails R5 | Intended for real projects. For a test, re-create the record with `init --test-record` (or `--backend local`) |
 | `cycle import` says the record moved on (exit 3) | Someone committed after Cowork started the draft. Start a new cycle in Cowork from the current record; the old draft can't be committed |

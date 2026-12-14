@@ -1219,8 +1219,8 @@ Rules added in v3.1:
 | Condition (evaluated in order) | Mode |
 |---|---|
 | No manifest | Onboarding |
-| Computed `maturity = M0` OR < 50% of applicable core topics at ≥ L1 | Discovery |
 | Open blocking findings from last cycle | Review-driven (route first) |
+| Sparse OR < 50% of applicable core topics at ≥ L1 | Discovery |
 | Decision points with all blocking questions answered | Decision review |
 | Approved spike pending | Validation |
 | Core topics ≥ L2 and no decision points yet | Candidate design |
@@ -1231,7 +1231,7 @@ Core topics: business context, users & channels, scope boundaries, identity & ac
 Rules added in v3:
 
 - **Maturity is computed** from the registers (§8.12), not read from the manifest's stored value. A project with rich context can therefore leave discovery in its first cycle.
-- **Sparse context** (§12.3) is a separate signal: computed maturity M0, or fewer than 3 current evidence items per applicable core topic **on average**. It caps question depth at L1 and the cycle at 8 questions asked live (v3.1: questions written for the meeting don't count, §13.2).
+- **Sparse context** (§12.3) is a separate signal: computed maturity M0, or fewer than 3 current evidence items per applicable core topic **on average**. Neither possibly-stale nor superseded evidence counts. It forbids a target design even during review, caps question depth at L1 and the cycle at 8 information questions asked live. Persist the post-discovery `mode` and `sparse` with `assess --handoff` before creating DPs. Keep the initial `startMode` and projected next mode distinct.
 
 ### 9.4 Mandatory human checkpoints
 
@@ -1569,7 +1569,7 @@ sequenceDiagram
 Rules added in v3.1 (ask only what blocks):
 
 - **Known context first.** Before writing a question, `arch-clarify` checks the evidence, answered questions, and accepted decisions; a gap they already close needs no question. An answer the person gave unprompted in their request is recorded as theirs (`question answer --choice N --by "<name>" --from-request`), not as a question asked.
-- **What blocks.** `workbench.py question next` splits the allowed questions into `ask` and `forMeeting`. A customer question is in `ask` only when it blocks the next step: it blocks an open or proposed decision point (its `blocks`, or the DP's `blockedBy`), it was raised by an open blocking finding (`raisedBy`), or it resolves an open conflict that current design work relies on (a `conflict` variant, outside discovery mode). `ask` holds one question by default (`--limit`, never more than 3) and stays within the sparse cap. `forMeeting` holds the rest: they stay `open` and go to the meeting's question sheet and the backlog without a prompt. Checkpoint questions never appear here; the skill that owns the checkpoint asks them.
+- **What blocks.** `workbench.py question next` splits questions into `ask` and `forMeeting`. A fact or conflict must block an open or proposed decision point (`blocks` or `blockedBy`) or an open blocking finding (`raisedBy`). The mode alone isn't a dependency. `blockers` is computed before the live limit. Ask one card at a time, including gates; Explain repeats that card, Skip grants nothing. CP3 selection cards (`purpose: CP3`, `ref: DP-###`) don't count as prerequisites or information questions. Missing facts keep the recommendation conditional; CP5 and M3 require the same DP and option as the named CP3 selection.
 - **Marking a question asked.** `question card --mark-asked` records `askedInCycle` and `askedBecause` (§8.5). It refuses a non-blocking question unless the person asked to go through the open questions (`question next --include-non-blocking`, then `card --mark-asked --person-requested`), and it refuses once the sparse cap is reached.
 - **The budget.** `workbench.py question budget` counts the customer questions asked live this cycle, not the ones written. It counts checkpoint prompts, explanation repeats, and answers from the request apart, and returns the cap (8 in sparse context, otherwise none), the slots `remaining`, and one `statement` sentence. The cycle summary, the agenda, the question sheet, and envelope summaries use that sentence word for word when they say how many questions were asked or why questions stopped (§20.1).
 - **The stop.** When `ask` is empty, the person stops, or the cap is reached, `arch-clarify` records it with `question stop --reason no-blocking-questions|person-stopped|cap-reached --by "<name>"` (`cycle.json` `clarification`, §8.9). The helper refuses a reason the counts contradict, for example `cap-reached` with slots left.
@@ -2153,7 +2153,7 @@ At the third iteration, open majors no longer route back: they're carried forwar
 
 - **Fixed from available evidence.** A routed major or minor finding is fixed at its stage from the evidence already there, without asking the person unless the fix needs a gate or a blocking answer. `arch-clarify` writes the tracked question for the meeting (with `raisedBy: F-###`, the role, and the meeting), `arch-context` corrects a statement against its source, and `arch-meeting` adds the agenda item. The re-review then runs within the 3-iteration limit.
 - **The live-question cap never blocks a routed finding.** The cap counts questions asked live, not questions written (§13.2), so `arch-clarify` never returns `blocked` because of it.
-- **Resolved only with what resolved it.** A judgement finding is reported as no longer detected only together with the IDs that resolved it: `--no-longer-detected F-###=Q-###,EVD-###` (the question now tracked, the corrected evidence, the changed artifact). The helper refuses a judgement finding without them and checks that the IDs exist. They're stored as `resolutionRefs` in `review.json` and written to the finding's `dispositionRef` and note at settlement; `finding settle` returns a judgement finding without them in `needsPerson`.
+- **Resolved only with what resolved it.** A `checkId` is not evidence of deterministic origin. Keep earlier iterations in `priorReviews`. A deterministic finding must have been detected and must now clear on fresh checks. Exclude a new false positive separately with `review checks --write --exclude "CHECK:REF=reason"`. A judgement finding requires a later review and related, changed IDs (`--no-longer-detected F-###=Q-###,EVD-###`), verified against item fingerprints or a new question linked by `raisedBy`. `finding settle` and the commit preflight recheck the evidence. Blocking dispositions still require CP6.
 - **Never by hiding.** A finding is never closed by hiding it, rewording the check, or accepting a risk on the person's behalf. Accepting a risk is a person's decision (CP6, §9.4).
 
 ---
@@ -2308,11 +2308,11 @@ Added in v3 (D2, owner decision). The commit protocol needs two capabilities: Co
 | No | Yes | **Draft** | The same |
 | No | No | **Draft** | The same |
 
-**Direct mode.** `workbench.py cycle start` takes the lock in the record's manifest, records `lockHolder` and `baseCycle` in the new `cycle.json`, and copies the record into a working copy (`{project}/Architecture-work/` by default). Every skill works on the working copy. `cycle summary` shows the CP8 summary, and `cycle commit --confirmed-by <name>` runs §21.1.
+**Direct mode.** `workbench.py cycle start` binds the lock to one work ID and cycle. Record `projectId`, `recordId`, `lockHolder` and `baseCycle` in the new `cycle.json`. Every skill works on the working copy. `cycle summary` shows the CP8 summary, and only a separate named confirmation authorizes `cycle commit` (§21.1).
 
 **Draft mode.** Whenever a deterministic check can't run in Cowork, Cowork never writes the record:
 
-1. It reads the record's manifest: the **base cycle** (`state.currentCycle`) and the lock. If someone else holds the lock, it stops unless the person confirms the lock is stale; the import checks again.
+1. Copy `project.id`, `project.recordId` and `state.currentCycle` into the draft cycle's `projectId`, `recordId` and `baseCycle`. Never infer them from the path. Missing ID: back up the idle record, run `readiness --write` once and redraft. Never retrofit a legacy draft. Check the lock before starting.
 2. The next cycle is the highest `11-Cycle-History/C###` in the record plus one. Cowork writes into the draft folder `{project}/Architecture-drafts/<cycle>/` if it can create files next to the record; otherwise into its task's output folder as `<project-slug>/Architecture-drafts/<cycle>/` (v3.1, the C001 layout: `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`). It tells the person the exact folder. It writes only the files it creates or changes, each in full, at its record path. It starts with `11-Cycle-History/<cycle>/cycle.json` containing `baseCycle`, and adds each skill run, each checkpoint approval (with its `basis`, §9.4), and the clarification stop (`clarification.stopReason`, §13.2) to it.
 3. It never writes `project-manifest.json`, `START-HERE.md`, `current-status.md`, or `cycle-log.json`: the commit regenerates them.
 4. It applies the rules by hand (the orchestrator's `modes.md`, `routing-table.md`, and `checkpoints.md`; the draft procedure is in `commit-modes.md`) and does all the safe work, including routing and re-review, through the CP8 summary, then stops at CP8. It reports "drafted, pending: not committed" with the exact draft folder and the three commands for the PC.
@@ -2324,16 +2324,15 @@ On the person's PC, once OneDrive has synced the record and the draft:
 ```text
 python workbench.py cycle import  --record <record> --draft <draft or task output folder> --user "<name>"
 python workbench.py cycle summary --record <record>
-python workbench.py cycle commit  --record <record> --confirmed-by "<name>"
 ```
 
 - **`--draft`** (v3.1) accepts the cycle folder, its `Architecture-drafts` folder, or the Cowork task's `output` folder. Given a parent folder, the import looks for `Architecture-drafts` folders, picks the record's next cycle, and, when several projects drafted that cycle, the one under the record's project slug. It names the folder to pass when it can't find exactly one draft.
-- **`cycle import`** refuses with exit 3 if the record's `currentCycle` isn't the draft's `baseCycle`, or if someone else holds the lock; it also refuses a draft whose cycle isn't the record's next one. Otherwise it takes the lock and copies the record into the working copy `<record>-work` with a marker file. Then it overlays the draft's files under the numbered folders. It skips the manifest, START-HERE, current-status, cycle-log, hidden files, other cycles' history, and anything outside the numbered folders. It sets `lockHolder`, `baseCycle`, `drafted`, and `commit.status: pending` in `cycle.json`, and returns the schema problems and lint findings. The person fixes those in the working copy before the commit. Its status line says the cycle is imported, "pending: not committed", and that the record is still at the base cycle (v3.1).
+- **`cycle import`** checks readiness, slug, instance and base before overlay. It stages only the numbered files, skipping the manifest, generated status and log, hidden files and prior history. Import, summary and commit reject invalid schemas, lint errors, unsupported approvals, missing review evidence and uncovered meeting items. Failed staging restores the prior lock; fix the draft first. Successful import is pending, not committed. Resume an existing working copy rather than overwriting it.
 - **`cycle summary`** is CP8: changed artifacts, new IDs, status changes, every finding resolved by re-review, the `question budget` statement, and `recordStatus` ("pending: not committed until `cycle commit` succeeds", v3.1).
 - **`cycle status`** (v3.1) says whether a cycle is open in the working copy and pending, not committed, who holds the lock, and the record's last committed cycle.
 - **`cycle commit --confirmed-by <name>`** checks the lock holder and the base cycle again, then writes in protocol order (§21.1): artifacts → registers → cycle → status → manifest. The final manifest write releases the lock.
 
-**Optimistic locking.** In draft mode nobody holds the lock while Cowork drafts. Concurrent work is caught at import (base cycle and lock) and again at commit. A refused draft is never merged: start a new draft from the current record. Delete the imported draft folder by hand after the commit (P1).
+**Optimistic locking.** Use one writer; synced files don't provide distributed exclusion. Changed work requires a fresh summary. After a partial commit only retry the exact confirmed snapshot in the original working folder, preserving the delta and one CP8. Otherwise restore the entire base before releasing the lock. Never merge a rejected draft.
 
 ---
 

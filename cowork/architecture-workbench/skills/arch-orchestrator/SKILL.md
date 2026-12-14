@@ -32,8 +32,8 @@ There is no separate audit or checklist mode. Work through the cycle:
   `workbench.py question next` puts it in `ask`: it blocks a decision point,
   a blocking finding, or design work that relies on an open conflict. Ask one
   at a time. Everything else goes to the meeting's question sheet and the
-  backlog without asking (`forMeeting`). With enough context, a cycle asks
-  nothing.
+  backlog without asking (`forMeeting`). With enough context, ask no
+  information questions. Human gates still apply.
 - **Gates aren't questions.** Checkpoints (CP1–CP8) are decisions and
   permissions a person gives; information questions are answers. Keep them
   apart (`checkpoints.md`).
@@ -49,8 +49,8 @@ There is no separate audit or checklist mode. Work through the cycle:
 At a checkpoint, a blocking question, and the end of the cycle, use the
 layout in `interaction-standard.md`: a one-line status, **✅ what we know**
 (facts with their sources), **➡️ what it means**, **▶️ next**, and **❓ your
-decision**, followed by one native single-select question. Nothing else: no
-step-by-step narration of helper commands.
+decision** only if needed, followed by one native single-select question
+when an answer is required. No closing prompt or command narration.
 
 ## Hard rules
 
@@ -156,23 +156,28 @@ OneDrive; real projects never do (readiness R5).
      discard it (`--discard`). Default to resume; never discard silently.
      Cowork can't delete files: after a discard in Cowork, list the working
      copy's files and ask the person to delete the folder by hand.
-   - The output names the cycle, the mode, and whether context is sparse.
+   - The initial mode is provisional. For `review`, route open blockers
+     first (step 7); never fall through to design.
 3. **Collect.** Run **`arch-context`**. CP1 (which sources to include) is
    asked only for sources nobody authorized yet: sources the person named or
    attached in this request, and sources an earlier cycle included, are
    recorded without asking (`checkpoints.md`). Then, if any topic has no
    depth level yet or the context is sparse, run **`arch-discovery`**.
-   Re-run `workbench.py assess --root <work>`: context and depth levels
-   change the mode.
+   Reconcile depth with current evidence. Run `workbench.py assess --root
+   <work> --handoff` now, before creating DPs. In drafts save that `mode`
+   and `sparse` in cycle.json. Later assessments predict the next step;
+   never overwrite this handoff. Dispatch by `modes.md`.
 4. **Clarify only what blocks** (§9.1, v3.1). Run **`arch-clarify`**. It
    writes the questions the gaps call for, asks live only the ones
    `question next` puts in `ask` (one at a time), carries the rest to the
    meeting, and records the stop with `question stop`. With sparse context
    (a first call), usually nothing blocks: the questions go to the
    first-call question sheet, and nobody in Cowork is asked to guess. Don't
-   let anyone generate a target architecture in `discovery` mode.
-   `arch-visualize` may draw a preliminary context diagram marked assumed or
-   unresolved; then go to step 7.
+   generate a target in discovery or whenever `sparse` is true.
+   In discovery, draw only provisional context; go to step 7. For
+   `follow-up`, update the backlog then go to step 7. For `validation`,
+   recheck the exact approved spike plan with `gate spike`, run only if
+   allowed, update affected proposals, then go to step 7.
 5. **Decide.** If `assess` shows decision points whose blocking questions
    are answered, or `candidate-design` mode, run **`arch-options`**: exactly
    three options per decision point, then the person selects or defers
@@ -225,7 +230,8 @@ OneDrive; real projects never do (readiness R5).
     outcome, approvals, the findings resolved by re-review, and the
     `statement` from `workbench.py question budget` (word for word: it's
     the only accurate account of what was asked and why questions stopped).
-    In draft mode, stop here and hand over (`commit-modes.md`, step 5). In direct mode,
+    Check the final agenda and question sheet, not an earlier pack. Repair
+    omissions before CP8. In draft mode, hand over (`commit-modes.md`, step 5). In direct mode,
     run `workbench.py cycle delta`, then show the CP8 summary from
     `workbench.py cycle summary --record <record> --work <work>`: changed
     artifacts, new IDs, status changes, findings resolved by re-review
@@ -262,8 +268,8 @@ pending under "Checkpoints waiting for a decision" in `current-status.md`.
 | Condition | Mode |
 | --- | --- |
 | No manifest | Onboarding |
-| Maturity M0, or under 50% of core topics at L1 or deeper | `discovery` |
 | Open blocking findings | `review` (route first) |
+| Sparse, or under 50% of core topics at L1 or deeper | `discovery` |
 | Decision points with all blocking questions answered | `decision-review` |
 | An approved spike is pending | `validation` |
 | All core topics at L2 or deeper and no decision points yet | `candidate-design` |

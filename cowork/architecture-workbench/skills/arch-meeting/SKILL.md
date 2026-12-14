@@ -97,8 +97,9 @@ rendered diagrams), and an empty `meeting-outcome.md`;
    by `verifyWith.stakeholderRole`, highest priority first (the
    `forMeeting` order from `workbench.py question next --include-non-blocking --limit 3`
    shows it), each with why it matters, the three options in customer-facing
-   words, and what it blocks. In a first call, keep the sheet to the 5–8
-   questions that matter most (§12.3); the rest stay in the backlog.
+   words, and what it blocks. In a first call, lead with at most 5–8 that
+   matter most (§12.3), without padding. List any remaining open IDs by
+   stakeholder in a backlog appendix. Keep CP3 and other gates off the sheet.
    Conflicts appear as their resolution question, with both
    statements and sources. Checkpoint questions (`TOP-process`: source
    inclusion, finding disposition, the demo question) are for the project

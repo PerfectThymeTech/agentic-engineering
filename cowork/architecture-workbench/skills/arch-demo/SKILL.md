@@ -116,7 +116,8 @@ The pipeline of §19.1:
    them in the media itself.
 9. **CP7b.** Ask the person to approve the final media (approve · revise ·
    stop). On approval: set `finalApproval` and `status: final-approved`,
-   record CP7b, check `gate demo --stage publish`, and only then store the
+   record `approve --checkpoint CP7b --by "<name>" --decision "final media approved" --ref DEM-###`,
+   check `gate demo --stage publish`, and only then store the
    media in `media/`. Revising goes back to step 5.
 
 ## User interactions

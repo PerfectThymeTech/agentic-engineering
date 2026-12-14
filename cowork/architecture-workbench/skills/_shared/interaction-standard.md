@@ -4,6 +4,13 @@ This file is copied into every workbench skill when it's packaged or
 installed. It says how you ask and how you present. The skill's own rules
 say *what* to ask; this file says *how*.
 
+Run the work, not an audit. Use the record, current sources and prior
+answers first. Lead with what changed and its consequence, cite the source
+in plain words, and state the next action. Show only the evidence needed
+for this decision, not a ledger or a repeat of the last summary. Omit the
+decision section and the question entirely unless a material fact is missing
+or a human gate is due. Never ask permission for routine work.
+
 ## Ask with a native single-select question, one at a time
 
 Every question to the person is a **native structured single-select

@@ -79,7 +79,7 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
 ## Procedure
 
 1. **Load** the artifacts read-only and the previous findings. For a delta
-   review, list what changed this cycle (`workbench.py cycle summary` or the
+   review, list what changed this cycle (the orchestrator's `delta.md` or the
    cycle's `artifactsChanged`) plus every open finding.
 2. **Deterministic checks.** `workbench.py review checks --root <work>`
    returns candidate findings for the checks a script can decide (EV-01,
@@ -88,7 +88,10 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    drop it with a reason in the report if it's a false positive. Then record
    them: `workbench.py review checks --root <work> --write`. That assigns
    stable IDs, refreshes `lastSeen`, and reopens resolved findings that came
-   back.
+   back. For each new false positive append `--exclude "CHECK:REF=reason"`
+   using the exact `candidateId` returned (including any comma-separated
+   references). This is a documented exclusion, never a resolution. It
+   cannot suppress an existing finding.
 3. **Judgement checks.** Run the rest of `review-checklist.md` yourself: EV-02
    (low confidence shown as confirmed), CS-01 (diagram and brief agree on
    names and count), CS-04 (terminology), CS-05 (data flows match the
@@ -102,7 +105,8 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    actions, grounding, evaluation, content safety). Look up an existing
    finding with the same check and artifacts before you add one. Add new
    ones with `workbench.py add --root <work> --prefix F --file -` (the
-   helper sets `open`, `firstSeen`, and checks the route).
+   helper sets `origin: judgement`, `open`, `firstSeen`, and checks the
+   route). `checkId` alone never makes a finding deterministic.
 4. **Severity and route.** `severity-rubric.md` for the severity,
    `finding-types.md` for the type and its route.
 5. **Outcome.** `workbench.py review outcome --root <work> --write
@@ -114,8 +118,16 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    the judgement findings (EV-02, CS-01, CP-01, ...) you re-checked and no
    longer see, each with what resolved it (`F-###=Q-###,EVD-###`: the
    question now tracked, the corrected evidence, the changed artifact). The
-   helper refuses a judgement finding without one, so nothing is closed by
-   silence. Non-blocking ones leave the outcome, the counts, and the
+   helper requires an earlier review that raised the finding and a changed,
+   related register item or a new question linked by `raisedBy`. It checks
+   this again at settlement and CP8. Never override a live deterministic hit.
+   In manual drafts retain earlier review objects in `priorReviews` in order
+   (omit nested history); each `detected` maps deterministic finding IDs to
+   `CHECK:REF[,REF]` from their evidence. Use `origin: deterministic` only
+   for those checks. For judgement resolutions the helper compares `items`
+   fingerprints from both reviews. Without a helper to capture those or
+   independent review, leave the finding open for re-review, never guess.
+   Non-blocking ones leave the outcome, the counts, and the
    routes, because the orchestrator settles them next (D1); blocking ones
    stay in until a person confirms (CP6). Name a finding only after you
    re-checked its evidence; when in doubt, leave it open.

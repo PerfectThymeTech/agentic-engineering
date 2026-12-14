@@ -136,7 +136,7 @@ Free-text identity answers (name, customer) are recorded verbatim.
 | A4 SharePoint writes | Create the tree locally (or as a download) and ask the person to upload it to the library; readiness R6 stays failed until they confirm |
 | A6 Workspaces | Record an R8 exception; `START-HERE.md` is the entry point |
 | A7 MCP | Leave `capabilities.mcp` empty; sources are attached by hand |
-| A8 Python | Fill `templates/project-manifest.template.json` by hand and create the folders of `folder-structure.md` |
+| A8 Python | Use `init` and `readiness --write` on the PC. Never invent or copy `project.recordId` from another instance |
 
 ## Result envelope
 

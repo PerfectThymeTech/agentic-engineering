@@ -70,7 +70,7 @@ root with `python3` (or `python`).
 | `tools/lint-artifacts.py` | `--root <Architecture>` lints a project; `--skills` checks the skills against the Agent Skills format and Cowork limits |
 | `tools/render-diagrams.sh` | Renders Mermaid and draw.io sources to SVG and PNG (`MMDC`, `DRAWIO` override the renderers) |
 | `tools/install-skills.py` | `--target personal` (Copilot CLI and VS Code), `--target project --dest <dir>`, or any folder; `--layout single` for the one-skill fallback |
-| `tools/package-skills.py` | Builds `dist/` upload zips for Cowork (one per skill, all skills, and the single-skill fallback) |
+| `tools/package-skills.py` | Use an empty `--out` folder. Upload the twelve individual zips or the single-skill fallback. The combined archive is for transport only |
 
 ## Tests
 

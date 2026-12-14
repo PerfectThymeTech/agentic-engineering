@@ -6,8 +6,8 @@ Usage:
 
 Layouts:
   multi   One folder and one .zip per skill (SKILL.md at the zip root), plus
-          arch-workbench-skills-<version>.zip with all twelve folders. Upload
-          each zip in Cowork (Plugins > Add > Upload), or copy the folders to
+          arch-workbench-skills-<version>.zip for transport only. Upload
+          the individual zips in Cowork (Plugins > Add > Upload), or copy the folders to
           OneDrive /Documents/Cowork/skills/. This is the default design.
   single  One skill, arch-workbench, whose SKILL.md is the orchestrator and
           whose references/ hold one file per sub-skill. This is the fallback
@@ -313,9 +313,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": not problems, "problems": problems}, indent=2))
         return 1 if problems else 0
     out = Path(args.out)
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        parser.error("choose an empty --out directory; existing packages and files are never deleted")
+    out.mkdir(parents=True, exist_ok=True)
     built: list[Path] = []
     if args.layout in ("multi", "both"):
         built += build_multi(out)
@@ -326,8 +326,19 @@ def main(argv: list[str] | None = None) -> int:
         package_problems += check_package(folder)
     if (out / "single" / "arch-workbench").exists():
         package_problems += check_package(out / "single" / "arch-workbench")
+    upload, transport = [], []
+    for path in built:
+        rel = path.relative_to(out).as_posix()
+        if path.name.startswith("arch-workbench-skills-"):
+            transport.append(rel)
+            continue
+        with zipfile.ZipFile(path) as archive:
+            if "SKILL.md" not in archive.namelist() or len(archive.namelist()) > 100:
+                package_problems.append(f"{rel}: need a root SKILL.md and at most 100 files")
+        upload.append(rel)
     print(json.dumps({"ok": not package_problems, "version": workbench_version(),
                       "built": [p.relative_to(out).as_posix() for p in built], "out": str(out),
+                      "coworkUpload": upload, "transportOnly": transport,
                       "problems": package_problems}, indent=2))
     return 0 if not package_problems else 1
 

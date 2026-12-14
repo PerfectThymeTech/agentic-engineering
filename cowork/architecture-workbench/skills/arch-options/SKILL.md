@@ -104,17 +104,21 @@ selection question in `questions.json`, and traceability links
    don't exist.
 8. **Write the assessment** `03-Options/DP-###-<slug>.md` from
    `templates/option-assessment.template.md`.
-9. **CP3: selection.** Create the selection question
+9. **CP3: selection.** First check both `Q.blocks` and `DP.blockedBy`.
+   A missing, skipped, partial or deferred fact keeps the recommendation
+   conditional. Don't ask for a selection until the prerequisites are
+   resolved. Create the selection question with `purpose: CP3`
    (`workbench.py question add`): `topic` = the main topic, `depthLevel` =
    the topic's current level, `title` "Which option should we take for
    DP-### {title}?", `ref` and `blocks` = the decision point, and `forward` =
    the three options in ID order, each label "OPT-### – {name}" with its
    main pro and con; mark the recommended one `"suggested": true`. The
    orchestrator has `arch-clarify` ask it (or render it here with `question
-   card`). On choice 2–4 record the selection:
+   card --mark-asked --format native`). Record the named card answer
+   before applying it. On choice 2–4 record the matching selection:
    `workbench.py option select --root <work> --dp DP-### --option OPT-### --by "<name>"`.
    The decision point stays `proposed` until `arch-adr` records an accepted
-   ADR. Choice 1 keeps it open, on the verification backlog.
+   ADR. Choice 1 keeps the gate pending in current status, not on the customer sheet.
 10. **Routed findings.** `WEAK_OPTIONS`: replace the weakest option with one
     that has a different trade-off profile (keep the IDs of the options you
     keep; new options get new IDs; mark the replaced one `rejected` with a

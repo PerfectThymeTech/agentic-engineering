@@ -14,18 +14,23 @@ start the cycle (`SKILL.md`, step 2), and tell the person which one applies.
 Python sandbox that can't reach the library doesn't count. When in doubt,
 use draft mode; it's always safe.
 
-**How to tell, without side effects:** try step 2's `workbench.py cycle
+**How to tell:** try step 2's `workbench.py cycle
 start` (direct mode). If Python isn't available, or the helper can't read or
 write the record (a path or permission error, not exit 3, 4, or 10), switch
 to draft mode and tell the person which check failed (A8: no Python or no
 access to the files; A4: no write access). Don't write test files into the
-record: Cowork can't delete them. The person may also ask for draft mode.
+record: Cowork can't delete them. A successful start owns a lock. A failed
+staging attempt restores the previous lock; verify `cycle status` before
+switching modes. Never switch to bypass a refusal or a partial commit.
 
 **Draft mode.** Whenever a deterministic check can't run here, you never
 write the record:
 
 1. Read the record's `00-Start-Here/project-manifest.json` and note
-   `state.currentCycle` (the **base cycle**) and the lock. If someone else
+   `project.id`, immutable `project.recordId`, `state.currentCycle` (the
+   **base cycle**) and the lock. Missing recordId: have the owner back up
+   the idle record and run `readiness --write` once on the PC, then start a
+   fresh draft. Never retrofit an old draft or invent its identity. If someone else
    holds the lock, tell the person and stop unless they confirm the lock is
    stale; the PC import checks it again.
 2. The next cycle is the highest `11-Cycle-History/C###` folder in the record
@@ -38,31 +43,45 @@ write the record:
    has the record's layout; write only the files you create or change, each
    in full, at its record path.
 3. Write `11-Cycle-History/<cycle>/cycle.json` in the draft first:
-   `{"id": "<cycle>", "baseCycle": "<base>", "startedAt": "<now>",
-   "startedBy": "<name>", "mode": "<mode>", "skillsRun": [], "approvals": [],
+   `{"id": "<cycle>", "projectId": "<project.id>", "recordId": "<project.recordId>",
+   "baseCycle": "<base>", "startedAt": "<now>", "startedBy": "<name>",
+   "startMode": "<initial mode>", "mode": "<mode>", "sparse": true, "skillsRun": [], "approvals": [],
    "reviewIterations": 0, "commit": {"status": "pending", "writtenFiles": 0,
    "errors": []}}`. Add each sub-skill run, each checkpoint approval (with its
    `basis`), and the clarification stop (`clarification.stopReason`) as you
-   go. Count only questions you asked live (`checkpoints.md`).
+   go. Replace mode and sparse at the post-discovery handoff, before
+   options. Count only information questions asked live (`checkpoints.md`).
+   Keep `08-Reviews/<cycle>/review.json` with its iteration history and
+   actual routes. No reviewer or verifiable evidence: report the specific
+   missing input, never fabricate a clean review or an approval.
 4. Never write `project-manifest.json`, `START-HERE.md`,
    `current-status.md`, or `cycle-log.json`: the PC commit regenerates them.
    The import skips them if they're in the draft.
 5. Run the whole cycle, including routing and re-review, and **stop at
    CP8**: show the cycle summary you drafted
-   (`11-Cycle-History/<cycle>/cycle-summary.md`) and the three commands the
-   person runs on the PC once OneDrive has synced the draft. `--draft` takes
+   (`11-Cycle-History/<cycle>/cycle-summary.md`) and only the import and
+   summary commands. Use a unique work folder outside sync. `--draft` takes
    the cycle folder, its `Architecture-drafts` folder, or the task's
    `output` folder:
 
    ```text
-   python workbench.py cycle import  --record "<record>" --draft "<draft or task output folder>" --user "<name>"
-   python workbench.py cycle summary --record "<record>"
-   python workbench.py cycle commit  --record "<record>" --confirmed-by "<name>"
+   python workbench.py cycle import  --record "<record>" --draft "<draft or task output folder>" --work "<work>" --user "<name>"
+   python workbench.py cycle summary --record "<record>" --work "<work>"
    ```
 
    The import refuses the draft if someone committed since the base cycle or
    holds the lock (exit 3); then start a new draft from the current record.
-   It lists validation problems and lint findings; the person fixes those in
-   the working copy (or asks you to correct the draft) before the commit.
+   Invalid imports fail without publishing a working copy: correct the
+   draft and try again. Exit 4 means a working copy exists: resume it
+   (`cycle start --resume`) or explicitly discard it before reimporting.
+   Show warnings and unresolved routes. After the person has reviewed the
+   PC summary and explicitly confirmed, they separately run
+   `cycle commit --record "<record>" --work "<work>" --confirmed-by "<real name>"`.
+   Changes invalidate the summary. Never supply CP8 in the draft or a command batch.
 6. The cycle is committed only when `cycle commit` succeeded on the PC. Until
    then, say "drafted, pending: not committed" in every summary.
+   Exit 5: retry only the identical commit with the same confirmer and
+   work path. Don't regenerate the delta, change files, discard, take over,
+   or start another cycle. If recovery is impossible, the owner restores
+   the entire pre-cycle record from backup/version history before clearing
+   the lock. A synced manifest is not a distributed lock: use one writer.

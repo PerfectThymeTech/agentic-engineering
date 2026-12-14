@@ -100,7 +100,9 @@ Follow the collection flow of design §11.3.
 2. **CP1: confirm the sources, only if needed.** Sources the person named or
    attached in this request: include them and record
    `workbench.py approve --checkpoint CP1 --by "<name>" --decision "included as requested" --ref SRC-### --basis explicit-request --quote "<their words>"`.
-   Sources an earlier cycle included: `--basis prior-decision`. For any other
+   Sources included unchanged in the base record: `--basis prior-decision`.
+   Register a revised original as a separate source; never replace the base
+   document or treat a newly included source as prior authorization. For any other
    proposed source, ask the source-inclusion question (variant
    `source-inclusion`: include all proposed · include selected only · exclude
    all and continue with what I provide), once for all of them. It's a
@@ -108,7 +110,8 @@ Follow the collection flow of design §11.3.
    `TOP-process`, L0, for the project owner, so it never reaches the customer
    question sheet or the verification backlog. Record each source's `status`
    (`included` or `excluded`) with `includedBy` (name, time, cycle) and
-   `workbench.py approve --checkpoint CP1 --by "<name>" --decision "<choice>" --ref SRC-###`.
+   `workbench.py approve --checkpoint CP1 --by "<name>" --decision "include" --ref SRC-###`
+   for each included source, or decision `exclude` for an excluded one.
    Choice 1 ("I don't know yet") includes nothing new, continues with the
    evidence already recorded, and leaves the checkpoint pending in
    `current-status.md`.

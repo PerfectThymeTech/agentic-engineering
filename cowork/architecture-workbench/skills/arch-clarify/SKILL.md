@@ -118,8 +118,12 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
    the one blocking question to ask now (highest priority, within the live
    limit), `forMeeting` the non-blocking ones, `filteredDeeperThanAllowed`
    the ones not allowed yet (with a `reason`). Checkpoint questions
-   (`TOP-process`) never appear here; the skill that needs one asks it
-   directly. If `ask` is empty, go to step 6.
+   (including `purpose: CP3`, spike and demo cards on any topic) never
+   appear here; the skill that needs one asks it directly. Link a conflict
+   to the DP or blocking finding that actually needs it; otherwise carry
+   both positions to the meeting. A pending card takes priority. If `ask`
+   is empty, check `blockers` and `remaining` before step 6: a cap is not
+   a resolution. Don't re-ask skipped facts.
 4. **Ask it.** `workbench.py question card --root <work> --id Q-### --mark-asked --format native`
    gives the native single-select request (`header`, `question`, `message`,
    five `options`, `allowFreeformInput: true`; free text is choice 6). Send

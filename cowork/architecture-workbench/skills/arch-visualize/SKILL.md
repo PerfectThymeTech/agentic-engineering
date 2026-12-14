@@ -100,25 +100,25 @@ The pipeline of §15.6:
    `%% DIA-### · cycle C### · <title>`, then the component map comment.
    Get IDs with `workbench.py next-id --root <work> DIA`; keep the ID when
    you update a diagram.
-3. **Validate.** Every element maps to a COMP-### and has a status class;
+3. **Register first.** Add or update `diagrams.json` before lint or sync
+   (`add --prefix DIA` with the ID reserved in step 2). Set `type`, `title`,
+   `source`, `cycle` (this cycle for a changed source), `provisional`,
+   `iconPackageVersion`, `elements`, `flows`, `adrs`, `qas`, `narrative`.
+   Keep historical `rendered` paths, but set `renderStatus: source-only`
+   until the new source has a current render.
+4. **Validate.** Every element maps to a COMP-### and has a status class;
    the legend is present; unresolved elements name their question; the
    container view's components match the brief's building blocks (names and
    count). `workbench.py lint --root <work>` must pass for your files.
-4. **Render.** `bash tools/render-diagrams.sh <work> <cycle> DIA-###` in the
+5. **Render.** `bash tools/render-diagrams.sh <work> <cycle> DIA-###` in the
    source repository (or the installed copy), or the environment's renderer,
    then `workbench.py diagrams sync --root <work> --cycle <cycle>`: it lists
    the rendered files, or sets `renderStatus: source-only`. Exit code 3 (or
    no renderer at all) isn't an error: the source is the artifact. Report it
    as a `renderer-unavailable` **warning** in your envelope, with status
    `ok`, never under `errors`, and don't raise a finding for it.
-5. **Narrate.** For each diagram, 5–10 lines of narrative plus the numbered
+6. **Narrate.** For each diagram, 5–10 lines of narrative plus the numbered
    flow description, in `diagrams.json` `narrative` and in the brief.
-6. **Register.** Add or update the diagram in `diagrams.json`
-   (`add --prefix DIA` for a new one, **with the `id` you used in step 2**:
-   the source file's name already reserves it; edit the item for an update): `type`,
-   `title`, `source`, `rendered`, `renderStatus`, `cycle`, `provisional`,
-   `iconPackageVersion` (the manifest's value or `null`), `elements`
-   (componentId and status), `flows`, `adrs`, `qas`, `narrative`.
 7. **Routed findings.** `DIAGRAM_ADR_MISMATCH`: show the accepted ADR's
    choice and remove superseded ones. `DIAGRAM_NARRATIVE_MISMATCH`: align the
    diagram with the brief, or report which one is wrong. `COVERAGE_GAP`: add

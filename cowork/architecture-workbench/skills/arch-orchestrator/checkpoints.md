@@ -29,6 +29,17 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
 
 ## Gates and questions are different (design v3.1)
 
+- CP3 cards use `purpose: CP3`, `ref: DP-###` and the design topic.
+  CP3, spike and demo cards count as gates regardless of topic. Record
+  `question card --mark-asked --format native` before asking; never use
+  `--from-request` for gates. In drafts set `askedInCycle`, `askedBecause`
+  (`checkpoint (CP3)`, `checkpoint (spike)` or `checkpoint (demo)`),
+  and the actual named answer. Don't reuse one answer for another item.
+- For CP4, CP7a and CP7b, `approve` binds the exact plan or storyboard and
+  relevant settings to the named cycle approval. A changed plan needs a new
+  approval. Without helper access leave optional work proposed or requested;
+  don't run, prototype or publish. Resume it with the helper and explicit
+  approval on a later cycle. Never invent a `subjectDigest`.
 - A **gate** (CP1, CP3–CP8) is a permission or a commitment: include these
   sources, select this option, run this spike, accept this ADR, accept this
   risk, approve this demo media, commit this cycle. Only a named person gives

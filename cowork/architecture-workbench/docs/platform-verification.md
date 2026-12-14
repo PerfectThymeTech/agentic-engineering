@@ -79,7 +79,7 @@ the skill chip appears and the skill reads `routing-table.md`.
 composition" section tells the model to read `references/<sub-skill>.md` when
 the sub-skill isn't available.
 
-**Tenant check:** upload the multi-skill zip, run a cycle, and watch whether
+**Tenant check:** upload each of the twelve individual skill zips, run a cycle, and watch whether
 the `arch-context` and `arch-clarify` chips appear when the orchestrator
 names them. If they don't, delete the twelve skills and upload
 `arch-workbench-single-<version>.zip` instead.
@@ -297,7 +297,7 @@ copy of this table.
 | --- | --- | --- | --- |
 | 1 | Cowork opens for you; you have a Microsoft 365 Copilot license and the Cowork spending policy | A1 | |
 | 2 | Upload `arch-orchestrator.zip`; in a new conversation the skill chip appears and it reads `routing-table.md` | A1 | |
-| 3 | Upload all twelve zips (or the combined zip); no validation errors | A1 | |
+| 3 | Upload all twelve individual zips; no validation errors. The combined archive is transport only, with no root `SKILL.md` | A1 | |
 | 4 | The orchestrator's hand-off makes the `arch-context` chip appear; otherwise switch to the single-skill package | A2 | |
 | 5 | Cowork reads a channel thread, a mail thread, a SharePoint file, and a meeting transcript | A3 | |
 | 6 | Cowork writes `test.md` and `test.json` into a scratch folder of the test library (not a record: Cowork can't delete files) | A4 | |

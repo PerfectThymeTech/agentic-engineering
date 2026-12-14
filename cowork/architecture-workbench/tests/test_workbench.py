@@ -577,8 +577,14 @@ class Tools(unittest.TestCase):
 
     def test_both_package_layouts_stay_within_cowork_limits(self):
         packager = load_tool("package_skills", "package-skills.py")
-        with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout"):
+        from io import StringIO
+        with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout", new_callable=StringIO) as output:
             self.assertEqual(packager.main(["--out", tmp]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(len(result["coworkUpload"]), 13)
+            self.assertEqual(len(result["transportOnly"]), 1)
+            with patch("sys.stderr"), self.assertRaises(SystemExit):
+                packager.main(["--out", tmp])
             single = Path(tmp) / "single" / "arch-workbench"
             self.assertEqual(packager.check_package(single), [])
             self.assertEqual(len(list((Path(tmp) / "multi").glob("*.zip"))), 12)

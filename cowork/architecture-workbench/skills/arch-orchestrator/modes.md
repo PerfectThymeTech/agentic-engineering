@@ -9,8 +9,8 @@ hand when the helper can't run (design §9.3, §12.3, §8.12).
 | # | Condition | Mode | What the cycle does |
 | --- | --- | --- | --- |
 | 1 | No manifest | Onboarding | `arch-onboarding` only |
-| 2 | Maturity M0, or under 50% of the applicable core topics at L1 or deeper | `discovery` | Context, discovery, L0/L1 questions, a provisional context diagram, the first-call meeting pack |
 | 3 | Open blocking findings | `review` | Route the findings first (`routing-table.md`), then continue |
+| 2 | Sparse, or under 50% of the applicable core topics at L1 or deeper | `discovery` | Context, discovery, L0/L1 questions, a provisional context diagram, the first-call meeting pack |
 | 4 | Decision points whose blocking questions are all answered | `decision-review` | Options and selection (CP3), ADRs (CP5) |
 | 5 | An approved spike is pending | `validation` | `arch-spike`, then update decision points and ADRs |
 | 6 | All applicable core topics at L2 or deeper, and no decision points yet | `candidate-design` | Identify decision points, generate options, container and Microsoft solution views |
@@ -38,7 +38,12 @@ A topic closed as not applicable (`applies: false`) never counts.
 `assess` computes maturity from the registers. The manifest's stored maturity
 changes only when a cycle commits. The mode uses the **computed** maturity,
 so a project with rich context can leave discovery in its first cycle: run
-`assess` again after `arch-context` and `arch-discovery`.
+`assess --handoff` after `arch-context` and `arch-discovery`, before adding
+decision points. The rule numbers are stable identifiers, not priorities.
+Reconcile depth against current sources: `possibly-stale` and `superseded`
+items don't count. Sparse overrides any permission to design, even on a
+review route. A skipped or deferred prerequisite in either `Q.blocks` or
+`DP.blockedBy` still blocks; the `purpose: CP3` selection card is not a fact.
 
 | Level | Entry criteria the helper checks |
 | --- | --- |

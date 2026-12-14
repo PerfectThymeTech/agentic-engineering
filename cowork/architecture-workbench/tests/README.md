@@ -11,6 +11,14 @@ Three layers, from fully deterministic to human-judged:
 Run every command from the repository root. Everything uses the Python 3
 standard library only.
 
+`test_review_fixes.py` runs all four synthetic cycles end to end, including
+fresh sparse and rich intake, post-discovery handoff, task-output import,
+separate CP8 and the unresolved review negative control. These tests simulate
+model output and human choices; they don't verify visual quality, reviewer
+isolation or tenant behavior. Use a unique run/scenario directory for `--to`
+and a separate unique `--work` directory. Preparation refuses existing
+records, including the other Woodgrove scenario with the same slug.
+
 ## Golden projects (design §26.1)
 
 | Name | Setup | Expected |

@@ -83,7 +83,11 @@ traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    sets `status: proposed`, `aiGenerated: true`, and the cycle. Write the
    file with `- **Status:** proposed`; the word after `**Status:**` must
    equal the register status (`lint` checks it).
-3. **CP5: acceptance.** Ask a decider (the manifest's `people.deciders`):
+3. **CP5: acceptance.** First verify the ADR's `decisionPoint` and
+   `chosenOption` match a named CP3 selection, with no missing, skipped or
+   deferred prerequisite on either side of the link. Meeting notes alone
+   are not CP3 or CP5. Otherwise keep it proposed. Ask a decider
+   (the manifest's `people.deciders`):
 
    | Choice | Effect |
    | --- | --- |
