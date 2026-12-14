@@ -576,11 +576,16 @@ checks.
 
 ### Cloud agent model and effort
 
+The implementing agents run on `gpt-6.3-astra` at **High** effort
+(maintainer's choice, 2026-12-14, #143). Until then they ran on Claude Opus
+5.5; the evidence below was gathered on that model and still describes how
+GitHub picks a session's model and effort.
+
 Verified live on 2026-12-08 (throwaway issue #64 and its pull requests,
 compared with the sessions of #37 to #40 and #61). Each cloud agent session
 runs as an Actions run (**Running Copilot cloud agent** for an assignment,
 **Addressing comment on PR #N** for an `@copilot` comment). Its log shows what
-the session got, for example:
+the session got, for example (a Claude Opus 5.5 session from that day):
 
 ```text
 [cca-engine] Model resolution: env="sweagent-capi:claude-opus-5.5" settings="sweagent-capi:claude-opus-5.5" → resolved="claude-opus-5.5"
@@ -592,27 +597,29 @@ lists each session's `model` and `usage` (AI credits × 10⁹).
 
 | Entry point | Model | Effort |
 | --- | --- | --- |
-| SDD intake or Assess intake assigns the agent (gh-aw `assign-to-agent`) | `assign-to-agent.model`: `claude-opus-5.5`. It overrides the agent profile's `model:` | **medium**. gh-aw forwards `reasoning-effort: high` as `agent_assignment.reasoning_effort`, but GitHub ignores it (also as `reasoning_level`). It stays set so it applies once GitHub honors it |
-| `@copilot` comment on the pull request | The model of the task it joins (`claude-opus-5.5` from the intake or the dialog), but **without the custom agent**: every such session logs "Proceeding without custom agent." So the agents' rules live in `.github/copilot-instructions.md`, which every cloud agent session gets in its prompt, and the profiles only point there ([one source for the rules](#one-source-for-the-agents-rules)) | The task's effort: **high** after a dialog start at High (#81), **medium** after an intake start |
-| `@copilot` comment that starts a new task (seen after someone reassigned Copilot in the UI without choosing a model or agent) | **Auto** (for example `gpt-6-luna`), without the custom agent | **medium** |
+| SDD intake or Assess intake assigns the agent (gh-aw `assign-to-agent`, `SDD_INTAKE_ASSIGN=auto`) | `assign-to-agent.model`: `gpt-6.3-astra`. It overrides the agent profile's `model:` | **The model's default** (it was medium for Claude Opus 5.5). gh-aw forwards `reasoning-effort: high` as `agent_assignment.reasoning_effort`, but GitHub ignores it (also as `reasoning_level`). It stays set so it applies once GitHub honors it. Workaround: the Assign dialog (below) |
+| `@copilot` comment on the pull request | The model of the task it joins (`gpt-6.3-astra` from the intake or the dialog), but **without the custom agent**: every such session logs "Proceeding without custom agent." So the agents' rules live in `.github/copilot-instructions.md`, which every cloud agent session gets in its prompt, and the profiles only point there ([one source for the rules](#one-source-for-the-agents-rules)) | The task's effort: **high** after a dialog start at High (#81), the model's default after an intake start |
+| `@copilot` comment that starts a new task (seen after someone reassigned Copilot in the UI without choosing a model or agent) | **Auto** (for example `gpt-6-luna`), without the custom agent | The default. Workaround: pick GPT-6.3 Astra and High in the comment box's model picker |
 | Assign to Copilot dialog, the model picker below the pull request comment box, the Agents tab, or GitHub Mobile | What you pick | What you pick |
 
-Verified on #81 (2026-12-08): a dialog assignment with `sdd-developer`,
-Claude Opus 5.5, and High logged `Selecting custom agent "sdd-developer"` and
-`resolved="high"`; a later `@copilot` comment without a model choice logged
-`Proceeding without custom agent.` and `resolved="high"`. Earlier follow-ups on
-intake-started tasks (#63, #65) also ran without the custom agent, at medium.
+Verified on #81 (2026-12-08, on Claude Opus 5.5): a dialog assignment with
+`sdd-developer`, Claude Opus 5.5, and High logged
+`Selecting custom agent "sdd-developer"` and `resolved="high"`; a later
+`@copilot` comment without a model choice logged
+`Proceeding without custom agent.` and `resolved="high"`. Earlier follow-ups
+on intake-started tasks (#63, #65) also ran without the custom agent, at
+medium.
 
-To get high effort today, start or continue the work yourself in one of the
+To get high effort, start or continue the work yourself in one of the
 pickers. Two paths are verified (2026-12-08):
 
 - **Start a feature:** on the issue, choose **Assign** → **Copilot**. The
   dialog has pickers for the repository, the branch, the custom agent, the
   model, and the effort (up to **Extra High**). Pick `sdd-developer` (or
-  `idea-assessor` for an idea), **Claude Opus 5.5**, and **High** or **Extra
-  High**, instead of adding `sdd:ready` (or `assess:ready`).
+  `idea-assessor` for an idea), **GPT-6.3 Astra**, and **High**, instead of
+  adding `sdd:ready` (or `assess:ready`).
 - **Implementation:** answer the approval question on GitHub.com with
-  `@copilot approve`, and choose **Claude Opus 5.5** and **High** in the comment
+  `@copilot approve`, and choose **GPT-6.3 Astra** and **High** in the comment
   box's model picker before you send it. The approval's 🔔 notification
   repeats this.
 
@@ -621,14 +628,14 @@ default effort, because GitHub ignores the effort an API assignment asks for.
 When you reassign Copilot in the UI, pick the model and agent again, or later
 `@copilot` comments run on Auto.
 
-**Cost.** Opus costs more AI credits per session than Sonnet, and high effort
-more again once it applies. Three near-empty Opus sessions (start, one reply,
-stop: about 1 minute) cost 30–34 AIC each, about as much as a full Sonnet
-session did in the first feature run (18–58 AIC per session, 11 sessions:
-specify and clarify, an answer, implement and converge). Working Opus
-sessions cost more than that; check the first feature's sessions in the
-agent tasks API before you plan a budget.
-
+**Cost.** GPT-6.3 Astra costs twice as much per token as Claude Opus 5.5
+($8 input, $40 output per million tokens, against $4 and $20; above 272K
+input tokens in one request, $16 and $60), so expect about twice Opus's
+session costs: about 190 AIC for a working session at High (#81's first Opus
+session cost about 95) and 60–70 AIC for a near-empty one (Opus: 30–34).
+Earlier, Claude Sonnet sessions cost 18–58 AIC (11 sessions in the first
+feature run). The pull request for #143 records the first measured GPT-6.3
+Astra session; check the agent tasks API before you plan a budget.
 ### One source for the agents' rules
 
 `@copilot` follow-ups and automatic continuations run without the custom
@@ -811,8 +818,8 @@ intakes accept `auto` and `manual` regardless of case. To change it later, run
 
 | Value | After its checks, the intake… |
 | --- | --- |
-| `auto` (the default; also when unset or any value other than `manual`, in any letter case) | Assigns Copilot with the `sdd-developer` (or `idea-assessor`) agent and Claude Opus 5.5. Hands-off from any device, but the session runs at the model's default effort. |
-| `manual` | Labels the issue (`sdd:specify` or `assess:running`) and comments as usual, but doesn't assign Copilot. Instead it posts a 🔔 mention: "Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `sdd-developer` agent, Claude Opus 5.5, and High". A maintainer then assigns Copilot from the issue's dialog, which sets the effort. |
+| `auto` (the default; also when unset or any value other than `manual`, in any letter case) | Assigns Copilot with the `sdd-developer` (or `idea-assessor`) agent and GPT-6.3 Astra. Hands-off from any device, but the session runs at the model's default effort, not High. |
+| `manual` | Labels the issue (`sdd:specify` or `assess:running`) and comments as usual, but doesn't assign Copilot. Instead it posts a 🔔 mention: "Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `sdd-developer` agent, GPT-6.3 Astra, and High". A maintainer then assigns Copilot from the issue's dialog, which sets the effort. |
 
 Both values run the same checks first: the author gate and conversation lock,
 the completeness check, and the `needs-info` round. With `manual`, the
@@ -824,7 +831,7 @@ effort it started with: on #81 (2026-12-08) a dialog assignment at High ran
 `resolved="high"`, and a later `@copilot` comment without a model choice ran
 `resolved="high"` too, so one choice in the dialog covers the clarify and
 analyze answers and the approval. With `auto` every session of the task runs
-at the default effort (medium), because GitHub ignores the effort the intake
+at the model's default effort, because GitHub ignores the effort the intake
 asks for. The cost of `manual` is one step on GitHub.com (or anywhere the
 dialog offers the effort picker) per feature or idea, and High effort uses more
 AI credits per session (#81's first session: about 95 AIC). Keep `auto` for
