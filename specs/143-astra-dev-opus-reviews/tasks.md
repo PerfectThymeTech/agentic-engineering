@@ -73,3 +73,8 @@ Phase 1 alone delivers the developer half (MVP for US1); Phase 2 the review half
 
 - [X] T026 Add the live measurements (developer session 109.0, spec review 167.6, triage strong 111.6, cheap-tier replays 9.4 and 14.1, dashboard 42.6 AIC) next to the estimates in the 1.4.0 to 1.5.0 cost table of `docs/versioning.md` and the cost statements in `docs/setup.md`, and set the spec review's expectation to the measured range per FR-012, SC-005 (partial)
 - [X] T027 Update the *Automatic continuation* cost bullet in `docs/setup.md` (about 30 AIC for an idle Opus session) for GPT-6.3 Astra per FR-011 (partial)
+
+## Phase 6: Review follow-ups
+
+- [ ] T028 In `tooling/tests/test_gates.py`, check that the compiled `agent` and `detection` jobs of `sdd-spec-review`, `sdd-intake`, `assess-intake`, and `sdd-dashboard` set `COPILOT_MODEL` to the workflow's `engine.model` (with effort), comparing settings rather than model names (escalated review thread on #144; FR-007, FR-008, SC-001)
+- [ ] T029 In `docs/versioning.md` (1.4.0 to 1.5.0) and `docs/setup.md` (*Intake assignment*), name the account that assigns Copilot in each mode (manual: the person using the dialog; auto: the account behind `GH_AW_AGENT_TOKEN`), keep the inference account check separate, and record in research R1 that `GH_AW_AGENT_TOKEN` belongs to the verified assigning user (escalated review thread on #144; FR-010, FR-012)
