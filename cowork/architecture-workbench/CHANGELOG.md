@@ -55,6 +55,9 @@ questions. All twelve skills and the question bank are at 1.2.0.
 - A missing diagram renderer is a warning, not an error or a finding.
 - The verification backlog lists every open customer question (not asked
   yet, to verify, deferred); the text card is short and plain.
+- Every card format shows what's known even without `whatWeKnow`: a conflict
+  question's two statements (source A, then source B, with speaker and date)
+  on choices 2 and 3, otherwise the current evidence.
 
 ### Removed
 

@@ -1214,19 +1214,49 @@ def priority(project: Project, question: dict, cycle: str, sparse: bool) -> dict
             "customerAnswerable": answerable, "ageInCycles": age, "depthAboveAllowed": deeper}
 
 
+def _attributed(evidence: dict) -> str:
+    who = evidence.get("speakerOrAuthor") or evidence.get("sourceTitle") or evidence.get("sourceId") or "a source"
+    when = evidence.get("sourceDate")
+    return f"{who}{', ' + when if when else ''}: \"{evidence.get('statement', '')}\""
+
+
+def card_context(project: Project, question: dict) -> tuple[str, dict[str, str]]:
+    """What a card shows as known, and descriptions for a conflict's sides: the
+    question's `whatWeKnow`, otherwise the conflict's two statements (source A is
+    the conflict's first evidence item), otherwise its current evidence. Every
+    card format uses it, so the person always sees what each choice stands for."""
+    sides: dict[str, str] = {}
+    conflict = project.item(question.get("ref") or "") if question.get("variant") == "conflict" else None
+    if conflict and conflict.get("id", "").startswith("CFL-"):
+        statements = [project.item(e) for e in conflict.get("evidence", [])[:2]]
+        for code, label, evidence in zip(("source-a", "source-b"), ("Source A", "Source B"), statements):
+            if evidence:
+                sides[code] = _attributed(evidence)
+        if len(sides) == 2:
+            sides["both-partially"] = "Each is partly right; the question is reformulated and asked again."
+    known = question.get("whatWeKnow") or ""
+    if not known and sides.get("source-a") and sides.get("source-b"):
+        known = f"Source A ({sides['source-a']}) · Source B ({sides['source-b']})"
+    if not known:
+        evidence = [project.item(e) for e in question.get("currentEvidence", [])]
+        known = "; ".join(_attributed(e) for e in evidence if e)
+    return known, sides
+
+
 def render_card(project: Project, question: dict, fmt: str = "markdown") -> str | dict:
     """The question card (§13.3). Positions and default never vary; `text` is the
     numbered fallback when Cowork can't show a choice list (A5)."""
     topic = TOPIC_NAMES.get(question.get("topic", ""), question.get("topic", ""))
     role = (question.get("verifyWith") or {}).get("stakeholderRole") or "right stakeholder"
     options = question["options"]
+    known, sides = card_context(project, question)
     if fmt == "json":
         return {"question": question["id"], "title": question["title"], "topic": question.get("topic"),
                 "depthLevel": question.get("depthLevel"), "default": 1,
                 "prompt": question["title"], "why": question.get("whyItMatters", ""),
                 "allowFreeText": True, "explainCount": int(question.get("explainCount", 0)),
                 "choices": [{"pos": o["pos"], "kind": o["kind"], "label": o["label"],
-                             "hint": (o.get("consequence") or "") if o["kind"] == "option" else
+                             "hint": (o.get("consequence") or sides.get(o.get("code", ""), "")) if o["kind"] == "option" else
                              (f"Nothing is assumed; it goes to the {role}." if o["kind"] == "unknown" else ""),
                              "suggested": bool(o.get("suggested")), "default": o["pos"] == 1} for o in options]}
     if fmt == "native":
@@ -1246,9 +1276,9 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
                 if option.get("suggested"):
                     label += " (suggested)"
                 description = option.get("consequence") or " · ".join(
-                    part for part in ("; ".join(option.get("pros", [])), "; ".join(option.get("cons", []))) if part)
+                    part for part in ("; ".join(option.get("pros", [])), "; ".join(option.get("cons", []))) if part) \
+                    or sides.get(option.get("code", ""), "")
             named.append({"pos": option["pos"], "label": label, "description": description})
-        known = question.get("whatWeKnow") or ""
         instruction = ("Choose one option; nothing is approved until you do." if checkpoint else
                        "Choose the option that fits best, or describe another option in your own words.")
         return {"tool": "ask_user", "questionId": question["id"], "question": question["title"],
@@ -1278,11 +1308,7 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
     lines = [f"**{question['id']} · {topic} · Level {question.get('depthLevel')}**",
              f"### {question['title']}", "",
              f"**Why this matters:** {question.get('whyItMatters', '')}"]
-    known = question.get("whatWeKnow")
-    if not known:
-        evidence = [project.item(e) for e in question.get("currentEvidence", [])]
-        known = "; ".join(f"{e['statement']} ({e['id']})" for e in evidence if e) or "Nothing recorded yet."
-    lines.append(f"**What we know:** {known}")
+    lines.append(f"**What we know:** {known or 'Nothing recorded yet.'}")
     blocks = []
     for dp_id in question.get("blocks", []):
         dp = project.item(dp_id)
@@ -1302,6 +1328,8 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
                 detail.append("➕ " + "; ".join(option["pros"]))
             if option.get("cons"):
                 detail.append("➖ " + "; ".join(option["cons"]))
+            if not detail and sides.get(option.get("code", "")):
+                detail.append(sides[option["code"]])
             lines.append(f"{option['pos']}. {mark} **{label}**" + (" – " + " · ".join(detail) if detail else ""))
         elif option["kind"] == "explain":
             lines.append(f"{option['pos']}. {mark} **{option['label']}**")

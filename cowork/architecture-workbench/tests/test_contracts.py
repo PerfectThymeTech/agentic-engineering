@@ -583,6 +583,21 @@ class ExecutionFirst(ProjectCase):
         self.assertIsNone(wb.blocking_reason(self.project, self.project.item(qid), "discovery"),
                           "in a first call the conflict goes to the meeting, where its owners decide")
 
+    def test_a_conflict_card_shows_what_each_side_says(self):
+        conflict = wb._add_item(self.project, "CFL", {"topics": ["TOP-data"], "evidence": ["EVD-001", "EVD-002"],
+                                                      "description": "Two statements disagree", "status": "open"})
+        qid = wb.add_item_with_rules(self.reload(), "Q", {"variant": "conflict", "ref": conflict, "topic": "TOP-data",
+                                                          "depthLevel": "L0", "title": "Which statement holds?",
+                                                          "whyItMatters": "Design relies on it."})["id"]
+        first, second = (self.project.item(e)["statement"] for e in ("EVD-001", "EVD-002"))
+        card = wb.render_card(self.reload(), self.project.item(qid), "native")
+        sides = {o["pos"]: o["description"] for o in card["options"]}
+        self.assertIn(first, sides[2], "source A is the conflict's first evidence item")
+        self.assertIn(second, sides[3])
+        self.assertTrue(sides[4])
+        self.assertIn(f"Source A (", card["message"])
+        self.assertIn(second, wb.render_card(self.project, self.project.item(qid), "markdown"))
+
     def test_the_budget_counts_live_questions_apart_from_checkpoints_explanations_and_request_answers(self):
         asked = self.add_question(topic="TOP-reliability", level="L1", title="Availability?")
         told = self.add_question(topic="TOP-cost", level="L0", title="Budget?")
