@@ -74,7 +74,7 @@ changelog and record template upgrades in it.
 
 Upgrading across several releases? Follow every section from your version on.
 
-### 1.4.0 to 1.5.0
+### 1.4.1 to 1.5.0
 
 The model split flips. The implementing agents (`sdd-developer`,
 `idea-assessor`) now run on GPT-6.3 Astra, and every agent that reviews
@@ -112,7 +112,7 @@ changes, then:
   Opus 5.5, and Claude Sonnet 5.5 twice `gpt-6.1-terra`. Per run (first
   measurements on 2026-12-14, in the pull request for #143):
 
-  | Path | 1.4.0 | 1.5.0 expected | 1.5.0 measured |
+  | Path | 1.4.1 | 1.5.0 expected | 1.5.0 measured |
   | --- | --- | --- | --- |
   | Developer session at High | about 95 AIC | about 190 AIC | 109 AIC for specify up to the first clarify gate (about 3 minutes) |
   | Spec review | about 34 AIC | about 70–170 AIC, by the size of the diff | 168 AIC on a 29-file pull request, mostly Claude's cache writes |
@@ -126,7 +126,7 @@ changes, then:
   that model for its `@copilot` follow-ups; new tasks use the new one. The
   round summary's tier line names the Claude models.
 - **Switch back.** Restore the developer and review settings together when
-  using the 1.4.0 defaults. Restoring only one side would put the developer
+  using the 1.4.1 defaults. Restoring only one side would put the developer
   and reviewers on the same model family and fail the harness tests. Change
   one side independently only if every reviewer stays on a different model
   family from the developer. The intake and dashboard `engine.model` settings
@@ -135,7 +135,7 @@ changes, then:
   [models table](setup.md#models-per-agent), then run `gh aw compile` and the
   harness tests:
 
-  | Setting | 1.4.0 value |
+  | Setting | 1.4.1 value (the same as 1.4.0) |
   | --- | --- |
   | `model:` in `.github/agents/sdd-developer.agent.md` and `idea-assessor.agent.md` | `claude-opus-5.5` |
   | `assign-to-agent.model` in `.github/workflows/sdd-intake.md` and `assess-intake.md` | `claude-opus-5.5` |
@@ -145,6 +145,21 @@ changes, then:
   | `TIERS` in `.github/workflows/sdd-review-triage.md` | strong `gpt-6.2-sol?effort=high`, cheap `gpt-6.1-terra?effort=medium` |
   | The `engine.model` fallback and `safe-outputs.threat-detection` model in `sdd-review-triage.md` | `gpt-6.2-sol?effort=high` |
   | `engine.model` in `sdd-intake.md`, `assess-intake.md`, and `sdd-dashboard.md` | `claude-haiku-5.5?effort=low` |
+### 1.4.0 to 1.4.1
+
+A patch release: review triage's denial notice is posted now (GitHub
+refused it before, #148), and it no longer suggests allowing shell built-ins
+such as `cd` or `rm`. There's no new secret, variable, label, or setting.
+Bring in the changes, then:
+
+- **Recompile review triage.** `sdd-review-triage.md` gives the `denied`
+  job `pull-requests: write`. If you customized the workflow, merge your
+  changes, run `gh aw compile` with gh-aw v1.4.8, and commit
+  `sdd-review-triage.lock.yml`.
+- **What people notice.** After a round in which triage was denied a
+  project check or a URL, the 🔔 appears on the pull request. If GitHub
+  refuses it, the `denied` job fails with the HTTP status and the token
+  permissions the endpoint accepts.
 
 ### 1.3.0 to 1.4.0
 

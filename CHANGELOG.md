@@ -30,7 +30,21 @@ and how to upgrade a repository created from the template.
   release: no new secret, variable, label, check, gate, or workflow, and the
   human steps stay the same, only the model they pick changes, like the
   model switches in 1.1.0 and 1.3.0. Check both Copilot catalogs before
-  upgrading ([upgrade notes](docs/versioning.md#140-to-150)).
+  upgrading ([upgrade notes](docs/versioning.md#141-to-150)).
+### Fixed
+
+- Review triage's denial notice was never posted: GitHub refused the
+  `denied` job's comment with HTTP 403 "Resource not accessible by
+  integration", because a comment on a pull request needs
+  `pull-requests: write`, also through the issues endpoint, and the job had
+  only `issues: write` (#148). The job now has `pull-requests: write`, and
+  `notify.py denied` reports a refused comment with its method, path, HTTP
+  status, GitHub's reason, the token permissions the endpoint accepts, and
+  the request ID, never the comment or a token. Shell built-ins and file or
+  text utilities (`cd`, `rm`, `sed`, …), which the CLI names when it denies
+  a compound command, no longer get a notice that suggests allowing them;
+  the job log still lists them, and they can't push a real project check
+  out of the scan, whose cap rises from 10 to 50.
 
 ## [1.4.0] - 2026-12-13
 
