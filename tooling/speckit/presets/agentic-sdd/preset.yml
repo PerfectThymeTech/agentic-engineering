@@ -45,7 +45,7 @@ provides:
       name: "speckit.analyze"
       file: "commands/speckit.analyze.wrap.md"
       strategy: "wrap"
-      description: "Interactive remediation loop: every finding becomes a human question until a pass is clean, then approval"
+      description: "Check each planned push against project validators; resolve findings in the human loop before approval"
 
     - type: "command"
       name: "speckit.implement"

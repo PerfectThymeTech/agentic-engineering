@@ -25,7 +25,7 @@ placeholder job yields a concrete inspection, not a sample command.
 **Independent test**: Compare each valid task and mutation in the matrix.
 Only evidenced gaps reach the human question loop.
 
-- [ ] T002 [US2] Extend `tooling/tests/test_validator_tasks.py` first for valid and invalid plans. Add read-only per-push checks to `tooling/speckit/presets/agentic-sdd/commands/speckit.analyze.wrap.md` and align `tooling/speckit/presets/agentic-sdd/preset.yml`, `tooling/speckit/presets/agentic-sdd/README.md`, `docs/process.md` and `CHANGELOG.md` with FR-001 and FR-004 through FR-006.
+- [X] T002 [US2] Extend `tooling/tests/test_validator_tasks.py` first for valid and invalid plans. Add read-only per-push checks to `tooling/speckit/presets/agentic-sdd/commands/speckit.analyze.wrap.md` and align `tooling/speckit/presets/agentic-sdd/preset.yml`, `tooling/speckit/presets/agentic-sdd/README.md`, `docs/process.md` and `CHANGELOG.md` with FR-001 and FR-004 through FR-006.
   Check: `python3 -m unittest tooling.tests.test_validator_tasks tooling.tests.test_gates.GatesLedgerTest tooling.tests.test_reapproval` passes. Verify Spec Kit sync renders the check inside each pass before approval in `.github/skills/speckit-analyze/SKILL.md` and walk the [matrix](quickstart.md) for omissions, unsupported checks, red exceptions and passing rejection tests.
 
 ## Phase 5: Polish & Cross-Cutting Concerns

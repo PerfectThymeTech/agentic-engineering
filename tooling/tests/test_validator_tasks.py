@@ -55,3 +55,32 @@ class TaskGenerationTest(unittest.TestCase):
         self.assertEqual(approved_lines(example), approved_lines(example.replace("[ ]", "[X]")))
         self.assertNotEqual(approved_lines(example), approved_lines(task))
         self.assertNotEqual(approved_lines(example), approved_lines(example.replace("make diagrams", "echo ok")))
+
+
+class PushAnalysisTest(unittest.TestCase):
+    def setUp(self):
+        before, _ = wrapper("analyze")
+        run = before.index("`gates.py budget`")
+        report = before.index("Increment `analyze_passes`", run)
+        self.assertLess(report, before.index("3. **Ask about each remaining finding."))
+        self.rules = " ".join(before[run:report].split())
+
+    def test_each_pass_checks_evidence_before_reporting_and_asking(self):
+        for rule in ("Project checks", "Do not run discovered commands", "each planned push",
+                     "shared files", "unsupported command", "manual check", "older tasks",
+                     "task IDs", "source location", "specific fix"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, self.rules)
+
+    def test_examples_distinguish_a_gap_from_a_valid_intermediate_state(self):
+        # The pairs are part of the model-facing contract, not a second analyzer.
+        cases = {
+            "Diagram": ("index entry already exists", "index entry deferred"),
+            "Test-first": ("required bug reproducer", "optional red push"),
+            "Negative test": ("asserts rejection and passes", "unrelated failure"),
+        }
+        for case, (valid, invalid) in cases.items():
+            with self.subTest(case=case):
+                self.assertRegex(self.rules, rf"\| {case} \| [^|]*{valid}[^|]*\| [^|]*{invalid}[^|]*\|")
+        self.assertIn("explicitly requires a separate failing step", self.rules)
+        self.assertIn("same check passes", self.rules)

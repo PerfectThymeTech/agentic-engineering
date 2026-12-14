@@ -190,8 +190,17 @@ groups into sub-issues. Each sub-issue can go to a different person or agent.
 ## 6. Analyze loop and approval (human)
 
 `/speckit-analyze` checks the spec, plan, and tasks for consistency, coverage
-gaps, ambiguity, and constitution conflicts. In this repository it's
-interactive: **each finding becomes a question** with a recommended fix:
+gaps, ambiguity, and constitution conflicts. It also checks what would be
+true after each push, without executing the project's commands. If T012
+adds a diagram and T013 indexes it, the agent cites the rule that would
+reject T012 and proposes moving the index entry into T012. An existing
+entry needs no edit. Older tasks can rely on an unambiguous check and
+expected result in their phase or plan.
+
+Analysis flags unsupported commands, missing verification and unsafe
+parallel work, not formatting differences. A required failing step needs
+a specific failure and a follow-up fix. It doesn't excuse other failures.
+In this repository **each finding becomes a question** with a recommended fix:
 
 ```text
 Question: How should we resolve FR-007 having no implementing task? (C1, HIGH)

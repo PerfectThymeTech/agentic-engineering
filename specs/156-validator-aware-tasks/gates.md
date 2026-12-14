@@ -51,3 +51,5 @@ on the human's behalf.
 - 2026-12-15 — approved for implementation by @marvinbuss
 - 2026-12-15 — implement session: T001 (Phase 3: User Story 1 - Plan a verifiable push)
 - 2026-12-15 — paused after T001: Phase 3 done
+- 2026-12-15 — resumed: T002 per-push analysis
+- 2026-12-15 — implement session: T002 (Phase 4: User Story 2 - Detect invalid intermediate states)
