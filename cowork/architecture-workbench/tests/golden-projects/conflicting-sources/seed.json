@@ -16,10 +16,11 @@
   "attest": { "R5": "pass", "R6": "pass", "R7": "pass" },
   "stages": {
     "onboarded": {
+      "files": { "01-Evidence/sources/transcript-session-1.md": "@inputs/transcript-session-1.md", "01-Evidence/sources/transcript-session-2.md": "@inputs/transcript-session-2.md" },
       "items": {
         "SRC": [
-          { "type": "transcript", "title": "Transcript: working session 1 (CIO, Head of Claims)", "location": "inputs/transcript-session-1.md", "date": "2026-11-12", "status": "proposed" },
-          { "type": "transcript", "title": "Transcript: working session 2 (DPO, Head of Claims)", "location": "inputs/transcript-session-2.md", "date": "2026-11-26", "status": "proposed" }
+          { "type": "transcript", "title": "Transcript: working session 1 (CIO, Head of Claims)", "location": "01-Evidence/sources/transcript-session-1.md", "date": "2026-11-12", "status": "proposed" },
+          { "type": "transcript", "title": "Transcript: working session 2 (DPO, Head of Claims)", "location": "01-Evidence/sources/transcript-session-2.md", "date": "2026-11-26", "status": "proposed" }
         ]
       }
     },

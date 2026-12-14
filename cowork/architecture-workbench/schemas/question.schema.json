@@ -93,7 +93,11 @@
       }
     },
     "askedInCycle": { "anyOf": [{ "$ref": "common.schema.json#/$defs/cycleId" }, { "type": "null" }] },
-    "explainCount": { "type": "integer", "minimum": 0 }
+    "explainCount": { "type": "integer", "minimum": 0 },
+    "askedBecause": {
+      "description": "Why the question was asked live in Cowork: the blocking reason from `question next`, the person's request to go through open questions, a checkpoint, or that the person answered it in their own request (design v3.1).",
+      "type": ["string", "null"]
+    }
   },
   "$defs": {
     "unknownChoice": {

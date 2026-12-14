@@ -270,8 +270,10 @@ class Questions(ProjectCase):
 
     def test_text_card_has_the_numbered_fallback(self):
         card = wb.render_card(self.project, self.project.item(self.add_question()), "text")
-        self.assertIn("Reply with a number from 1 to 6", card)
-        self.assertIn("1. ◉ **I don't know yet – mark for verification** *(default)*", card)
+        self.assertIn("Reply with a number from 1 to 6. No reply means 1: nothing is assumed.", card)
+        self.assertIn("1. I don't know yet – mark for verification (default)", card)
+        self.assertNotIn("◉", card, "the fallback is plain text for screen readers")
+        self.assertEqual(len(card.splitlines()), 11, "question, why, the six choices, and one reply line")
 
 
 class ModesAndMaturity(unittest.TestCase):

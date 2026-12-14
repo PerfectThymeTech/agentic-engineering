@@ -54,12 +54,32 @@
       }
     },
     "questions": {
+      "description": "Customer questions asked live in Cowork this cycle (not generated ones), from `question budget`. Checkpoint prompts and explanation repeats are counted apart.",
       "type": "object",
       "properties": {
         "asked": { "type": "integer", "minimum": 0 },
         "answered": { "type": "integer", "minimum": 0 },
         "unknown": { "type": "integer", "minimum": 0 },
-        "explained": { "type": "integer", "minimum": 0 }
+        "explained": { "type": "integer", "minimum": 0 },
+        "explainRepeats": { "type": "integer", "minimum": 0 },
+        "checkpointPrompts": { "type": "integer", "minimum": 0 },
+        "answeredFromRequest": { "type": "integer", "minimum": 0 },
+        "notAskedForMeeting": { "type": "integer", "minimum": 0 },
+        "cap": { "type": ["integer", "null"], "minimum": 0 },
+        "remaining": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "clarification": {
+      "description": "Why clarification stopped this cycle (`question stop`, design v3.1). cap-reached is valid only when no live slot is left.",
+      "type": "object",
+      "required": ["stopReason"],
+      "properties": {
+        "stopReason": { "type": "string", "enum": ["no-blocking-questions", "person-stopped", "cap-reached"] },
+        "by": { "type": ["string", "null"] },
+        "at": { "$ref": "common.schema.json#/$defs/dateTime" },
+        "askedAtStop": { "type": "integer", "minimum": 0 },
+        "remainingAtStop": { "type": ["integer", "null"], "minimum": 0 },
+        "note": { "type": ["string", "null"] }
       }
     },
     "artifactsChanged": { "type": "array", "items": { "type": "string" } },
@@ -78,7 +98,12 @@
           "by": { "type": "string", "minLength": 1 },
           "at": { "type": "string", "format": "date-time" },
           "decision": { "type": "string", "minLength": 1 },
-          "refs": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" } }
+          "refs": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" } },
+          "basis": {
+            "description": "How the person decided: asked at the checkpoint (default), in their own explicit request (quote required; CP1 only), or a recorded earlier decision that still covers it (CP1, sources already included).",
+            "type": "string", "enum": ["asked", "explicit-request", "prior-decision"]
+          },
+          "quote": { "type": ["string", "null"], "description": "The person's own words when basis is explicit-request." }
         }
       }
     },

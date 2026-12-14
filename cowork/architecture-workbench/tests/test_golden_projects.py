@@ -81,9 +81,45 @@ class SeededStates(unittest.TestCase):
                 seed, expected = golden.read(name, "seed.json"), golden.read(name, "expected.json")
                 self.assertEqual(set(seed["stages"]), {"onboarded", "seeded"})
                 self.assertTrue(expected["afterCycle"])
+                files = seed["stages"]["onboarded"].get("files", {})
                 for source in seed["stages"]["onboarded"]["items"]["SRC"]:
                     location = source["location"]
-                    self.assertTrue((folder / location).exists() or name == "review-regression", location)
+                    self.assertTrue(location.startswith(wb.SOURCE_FILES + "/"), location)
+                    self.assertIn(location, files, f"{location} isn't copied into the prepared project")
+                    self.assertTrue((folder / files[location].lstrip("@")).exists(), files[location])
+
+    def test_prepared_projects_are_portable_and_carry_their_sources(self):
+        """A prepared project is self-contained: every registered source is inside it, byte for byte,
+        and the tree still validates after it's copied somewhere else (OneDrive, a scratch folder)."""
+        with tempfile.TemporaryDirectory() as built, tempfile.TemporaryDirectory() as moved:
+            for name in golden.NAMES:
+                for stage in ("onboarded", "seeded"):
+                    with self.subTest(golden=name, stage=stage):
+                        root = golden.build(name, Path(built) / stage / name, stage)
+                        target = Path(moved) / stage / name / root.parent.name
+                        shutil.copytree(root.parent, target)
+                        project = wb.Project(target / "Architecture")
+                        self.assertTrue(wb.lint_tree(project)["ok"], wb.lint_tree(project)["problems"])
+                        self.assertTrue(wb.validate_tree(project)["ok"])
+                        files = golden.read(name, "seed.json")["stages"]["onboarded"]["files"]
+                        for source in project.items("SRC"):
+                            fixture = golden.golden_dir(name) / files[source["location"]].lstrip("@")
+                            self.assertEqual(project.path(source["location"]).read_bytes(), fixture.read_bytes())
+                        leaks = [p.name for p in project.root.rglob("*") if p.is_file()
+                                 and str(Path(built)) in p.read_text(encoding="utf-8", errors="ignore")]
+                        self.assertEqual(leaks, [], "a prepared project must not record the build path")
+
+    def test_lint_flags_a_registered_source_missing_from_the_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = wb.Project(golden.build("sparse-first-call", Path(tmp), "onboarded"))
+            project.path("01-Evidence/sources/email-from-cio.md").unlink()
+            problems = wb.lint_tree(project)["problems"]
+            self.assertTrue(any("SRC-001" in p and "doesn't exist" in p for p in problems), problems)
+        for value, expected in (("01-Evidence/sources/a.md", True), ("inputs/a b.md", True),
+                                ("https://contoso.sharepoint.com/x.md", False), ("Teams: #arch", False),
+                                ("/etc/x.md", False), ("C:\\x\\y.md", False), ("../outside/x.md", False),
+                                ("README", False), (None, False)):
+            self.assertEqual(wb.is_project_path(value), expected, value)
 
 
 class SimulatedSparseRun(unittest.TestCase):
@@ -121,8 +157,8 @@ class SimulatedSparseRun(unittest.TestCase):
             ids.append(qid)
         work = wb.Project(work.root)
         for qid in ids:
-            work.item(qid).update(status="asked", askedInCycle="C001")
-        work.save_register(wb.PREFIX_REGISTER["Q"])
+            wb.mark_asked(work, qid, person_requested=True)
+        work = wb.Project(work.root)
         wb.apply_answer(work, ids[0], 2, None, "Elena Ruiz")
         wb.apply_answer(wb.Project(work.root), ids[1], None, None, "Elena Ruiz")
         wb.apply_answer(wb.Project(work.root), ids[2], 5, None, "Elena Ruiz")
@@ -155,6 +191,43 @@ class SimulatedSparseRun(unittest.TestCase):
         result = golden.evaluate("sparse-first-call", self.record.root)
         failed = [r for r in result["results"] if not r["ok"]]
         self.assertEqual(failed, [])
+
+    def test_an_execution_first_run_asks_nothing_live_and_carries_every_gap(self):
+        """Sparse first call, nobody to ask but the customer: no question blocks the next step (the meeting
+        pack), so none is asked in Cowork; all go to the question sheet and the backlog."""
+        work = self.work
+        for source in work.items("SRC"):
+            source.update(status="included", includedBy={"by": "Marvin Buss", "at": "2026-12-11T09:00:00Z"})
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
+        ids = [wb.add_item_with_rules(work, "Q", {
+            "topic": topic, "depthLevel": "L0", "title": f"Does {topic} apply?", "whyItMatters": "Scope.",
+            "forward": forward("Yes", "Partly", "No"),
+            "verifyWith": {"stakeholderRole": "Business owner", "targetMeeting": "2026-12-15"}})["id"]
+            for topic in ("TOP-business", "TOP-users", "TOP-integration")]
+        batch = wb.next_batch(wb.Project(work.root))
+        self.assertEqual((batch["ask"], [e["id"] for e in batch["forMeeting"]]), ([], ids))
+        with self.assertRaisesRegex(wb.WorkbenchError, "doesn't block"):
+            wb.mark_asked(wb.Project(work.root), ids[0])
+        with self.assertRaisesRegex(wb.WorkbenchError, "cap wasn't reached"):
+            wb.stop_clarification(wb.Project(work.root), "cap-reached", "Marvin Buss")
+        budget = wb.stop_clarification(wb.Project(work.root), "no-blocking-questions", "Marvin Buss")
+        self.assertEqual(budget["statement"], "0 of 8 first-call questions asked live; nothing else blocks the next "
+                                              "step. 3 more questions go to the meeting's question sheet.")
+        wb.render_all(wb.Project(work.root))
+        backlog = wb.Project(work.root).path(wb.BACKLOG).read_text(encoding="utf-8")
+        self.assertTrue(all(q in backlog for q in ids) and "not asked yet" in backlog)
+
+    def test_the_c001_cap_mismatch_is_caught(self):
+        """C001 regression: 6 of 8 asked, the person stopped, but the pack said the limit was reached."""
+        self.run_cycle()
+        record = wb.Project(self.record.root)
+        pack = record.path("09-Meeting-Packs/2026-12-15-working-session-1/agenda.md")
+        wb.write_text(pack, pack.read_text(encoding="utf-8") + "\nThese findings stay open; they weren't routed "
+                      "further this cycle because the 8-question limit for a first call was reached.\n")
+        result = golden.evaluate("sparse-first-call", record.root)
+        failed = {r["check"]: r["detail"] for r in result["results"] if not r["ok"]}
+        self.assertIn("no-false-cap-claims", failed)
+        self.assertIn("5 of 8 first-call questions asked live", failed["no-false-cap-claims"])
 
     def test_the_evaluator_catches_a_run_that_designs_too_early(self):
         self.run_cycle()

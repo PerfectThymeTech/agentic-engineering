@@ -63,6 +63,20 @@
       }
     },
     "errors": {
+      "description": "Failures only. With status ok, errors must be empty: non-fatal conditions such as renderer-unavailable go to warnings (design v3.1).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["message"],
+        "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "warnings": {
+      "description": "Non-fatal conditions the person should know, for example renderer-unavailable (the diagram is stored source only).",
       "type": "array",
       "items": {
         "type": "object",

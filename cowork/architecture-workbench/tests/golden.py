@@ -3,7 +3,9 @@
 Each golden project in tests/golden-projects/<name>/ has:
 
 - README.md      the scenario, how to run it, and what to expect;
-- inputs/        the source documents (fictional) a person would attach or point Cowork at;
+- inputs/        the source documents (fictional) a person would attach or point Cowork at; build()
+                 copies each registered one to its project path (01-Evidence/sources/<file>), so a
+                 prepared project is self-contained;
 - seed.json      the project's onboarding data and its state at two stages:
                  "onboarded" (sources only: the starting point for a real run) and
                  "seeded" (the state after context collection and discovery, for deterministic tests);
@@ -138,6 +140,10 @@ def build(name: str, dest: Path, stage: str = "seeded") -> Path:
         for rel, content in data.get("files", {}).items():
             wb.write_text(project.path(rel), _resolve_file(name, content))
     manifest = project.require_manifest()
+    missing = [f"{s['id']} → {s['location']}" for s in project.items("SRC")
+               if wb.is_project_path(s.get("location")) and not project.exists(s["location"])]
+    if missing:
+        raise SystemExit(f"{name}: registered sources missing from the prepared project: {', '.join(missing)}")
     readiness = wb.evaluate_readiness(project, manifest)
     manifest["state"]["readiness"] = readiness["readiness"]
     manifest["onboarding"]["readinessChecks"] = readiness["checks"]
@@ -194,9 +200,18 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
         return not bad, f"assumptions from choice 1: {bad}"
     if kind == "unknowns-in-backlog":
         text = project.path(wb.BACKLOG).read_text(encoding="utf-8") if project.exists(wb.BACKLOG) else ""
-        missing = [q["id"] for q in project.items("Q") if q.get("status") in ("unknown-verify", "deferred")
-                   and q["id"] not in text]
+        missing = [q["id"] for q in project.items("Q") if q.get("status") in ("open", "unknown-verify", "deferred")
+                   and q.get("topic") != wb.PROCESS_TOPIC and q["id"] not in text]
         return not missing, f"not in backlog: {missing}"
+    if kind == "live-questions-justified":
+        unjustified = [q["id"] for q in project.items("Q") if q.get("askedInCycle") == cycle
+                       and q.get("topic") != wb.PROCESS_TOPIC and not q.get("askedBecause")]
+        budget = wb.question_budget(project, cycle)
+        return not unjustified, (f"{budget['asked']} asked live; without a blocking reason or the person's request: "
+                                 f"{unjustified}")
+    if kind == "no-false-cap-claims":
+        claims = wb.false_cap_claims(project, cycle)
+        return not claims, f"{wb.question_budget(project, cycle)['statement']} Claims: {claims}"
     if kind == "decision-points":
         count = len(project.items("DP"))
         low, high = check.get("min", 0), check.get("max", 10**6)

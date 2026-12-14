@@ -23,13 +23,14 @@
   },
   "stages": {
     "onboarded": {
+      "files": { "01-Evidence/sources/transcript-workshop-1.md": "@inputs/transcript-workshop-1.md", "01-Evidence/sources/transcript-workshop-2.md": "@inputs/transcript-workshop-2.md", "01-Evidence/sources/rfp-excerpt.md": "@inputs/rfp-excerpt.md", "01-Evidence/sources/prior-deck-notes.md": "@inputs/prior-deck-notes.md" },
       "items": {
         "SRC": [
           {
             "id": "SRC-001",
             "type": "transcript",
             "title": "Transcript: workshop 1 (servicing, architecture, identity)",
-            "location": "inputs/transcript-workshop-1.md",
+            "location": "01-Evidence/sources/transcript-workshop-1.md",
             "date": "2026-11-05",
             "status": "proposed"
           },
@@ -37,7 +38,7 @@
             "id": "SRC-002",
             "type": "transcript",
             "title": "Transcript: workshop 2 (service owner, CISO)",
-            "location": "inputs/transcript-workshop-2.md",
+            "location": "01-Evidence/sources/transcript-workshop-2.md",
             "date": "2026-11-19",
             "status": "proposed"
           },
@@ -45,7 +46,7 @@
             "id": "SRC-003",
             "type": "sharepoint",
             "title": "RFP-2026-117 Servicing agent experience (excerpt)",
-            "location": "inputs/rfp-excerpt.md",
+            "location": "01-Evidence/sources/rfp-excerpt.md",
             "date": "2026-10-20",
             "status": "proposed"
           },
@@ -53,7 +54,7 @@
             "id": "SRC-004",
             "type": "sharepoint",
             "title": "Deck: Servicing modernization – current state",
-            "location": "inputs/prior-deck-notes.md",
+            "location": "01-Evidence/sources/prior-deck-notes.md",
             "date": "2026-10-28",
             "status": "proposed"
           }

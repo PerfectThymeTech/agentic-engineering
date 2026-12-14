@@ -16,8 +16,10 @@
 #   draw.io   the draw.io desktop CLI (drawio, draw.io, or DRAWIO=...).
 #
 # Exit codes: 0 everything rendered; 3 a renderer is missing or failed, so
-# those diagrams stay source only. Record that as a RECORD_INCOMPLETE finding
-# (minor) and set renderStatus to source-only (design §23).
+# those diagrams stay source only. That's a warning, not an error: the sources
+# are the artifacts. Either way, run `workbench.py diagrams sync --root ROOT
+# --cycle CYCLE` afterwards: it records the rendered files, or renderStatus
+# source-only, in diagrams.json (design v3.1, §23).
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
@@ -108,6 +110,6 @@ done
 
 echo "${rendered} diagram(s) rendered into 04-Diagrams/rendered/${cycle}"
 if [[ "${missing}" -ne 0 ]]; then
-  echo "Some diagrams are source only: record RECORD_INCOMPLETE (minor) and renderStatus source-only." >&2
+  echo "warning: some diagrams stay source only (renderer-unavailable); run workbench.py diagrams sync --root ${root} --cycle ${cycle}" >&2
   exit 3
 fi

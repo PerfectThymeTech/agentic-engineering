@@ -71,6 +71,11 @@
         "newFindings": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } },
         "reopenedFindings": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } },
         "noLongerDetected": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } },
+        "resolutionRefs": {
+          "description": "For each judgement finding the reviewer reports as no longer detected: the IDs that resolve it (a question now asked or tracked, updated evidence, a changed artifact). Required for judgement findings (design v3.1).",
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" }, "minItems": 1 }
+        },
         "carriedForward": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } },
         "routes": {
           "type": "array",

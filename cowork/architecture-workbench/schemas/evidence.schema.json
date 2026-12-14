@@ -34,7 +34,11 @@
       "description": "True when the statement is the model's inference rather than something a source said. Inferences are opinions with low confidence unless confirmed (§11.4).",
       "type": "boolean"
     },
-    "snapshot": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] }
+    "snapshot": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] },
+    "quote": {
+      "description": "The source's own words this statement rests on, verbatim (design v3.1). The statement keeps the source's meaning and attribution: a resolved referent (\"you\" → a named company) is a separate inferred item with low confidence.",
+      "type": ["string", "null"]
+    }
   },
   "$defs": {
     "sourceType": {

@@ -348,7 +348,7 @@ class ReviewerAndRouting(ProjectCase):
         question["verifyWith"] = {"stakeholderRole": "Data owner", "targetMeeting": "Design review"}
         work.save_register(wb.PREFIX_REGISTER["Q"])
         # QQ-01 (F-003) is fixed; the reviewer judges that F-001 and the blocking finding are gone too.
-        review = wb.write_review(wb.Project(work.root), "delta", None, "1.0.0", ["F-001", blocker])
+        review = wb.write_review(wb.Project(work.root), "delta", None, "1.0.0", ["F-001", f"{blocker}=ADR-001"])
         self.assertEqual(review["noLongerDetected"], ["F-001", "F-003", blocker])
         self.assertNotIn("F-003", review["findings"])
         self.assertIn(blocker, review["findings"])
@@ -503,6 +503,215 @@ class CommitGate(ProjectCase):
         with self.assertRaises(wb.WorkbenchError):
             wb.import_draft(self.reload(), draft, wb.Project(draft / "nested-work"), "Marvin Buss")
         self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"])
+
+    def test_d2_import_finds_the_draft_in_a_cowork_task_output_folder(self):
+        """The real C001 layout: Cowork wrote the draft into its task's output folder, not next to the record."""
+        output = self.tmp / "OneDrive" / "Documents" / "Cowork" / "Tasks" / "kickoff-2026-12-14" / "output"
+        target = output / "contoso-servicing-assistant" / wb.DRAFTS_DIR / "C001"
+        target.parent.mkdir(parents=True)
+        shutil.move(str(self.draft()), str(target))
+        for given in (output, output.parent, target.parent, target):
+            with self.subTest(draft=given.name):
+                self.assertEqual(wb.resolve_draft(self.reload(), given), target)
+        result = wb.import_draft(self.reload(), output, wb.Project(self.tmp / "work"), "Marvin Buss")
+        self.assertEqual((result["draft"], result["cycle"]), (str(target), "C001"))
+        self.assertIn("pending: not committed", result["status"])
+        code, status = self.cli("cycle", "status", "--record", str(self.root), "--work", str(self.tmp / "work"))
+        self.assertIn("C001 is open", status["state"])
+        self.assertIn("not committed", status["state"])
+        summary = wb.summarize_cycle(self.reload(), wb.Project(self.tmp / "work"))
+        self.assertIn("pending: not committed", summary["recordStatus"])
+        shutil.copytree(target, output / "other-project" / wb.DRAFTS_DIR / "C001")
+        self.assertEqual(wb.resolve_draft(self.reload(), output), target, "the project slug disambiguates")
+        empty = self.tmp / "Tasks-empty"
+        empty.mkdir()
+        with self.assertRaisesRegex(wb.WorkbenchError, "no single draft"):
+            wb.resolve_draft(self.reload(), empty)
+
+
+class ExecutionFirst(ProjectCase):
+    """Design v3.1: ask live only what blocks the next step, count what was actually asked, and say why it
+    stopped. Sufficient context means zero questions; missing or conflicting context means one at a time."""
+
+    golden_name = "rich-context"
+
+    def decision_point(self, blocked_by: list[str]) -> None:
+        for i in range(1, 4):
+            wb._add_item(self.project, "OPT", {"id": f"OPT-00{i}", "decisionPoint": "DP-001", "name": str(i),
+                                               "reversibility": "easy", "status": "candidate"})
+        wb._add_item(self.project, "DP", {"id": "DP-001", "title": "Hosting", "criteria": ["cost"],
+                                          "options": ["OPT-001", "OPT-002", "OPT-003"], "blockedBy": blocked_by,
+                                          "status": "open"})
+
+    def test_sufficient_context_asks_nothing(self):
+        work = self.start_cycle()
+        batch = wb.next_batch(work)
+        self.assertEqual(batch["ask"], [])
+        self.assertIn("Nothing blocks the next step", batch["next"])
+        budget = wb.stop_clarification(work, "no-blocking-questions", "Marvin Buss")
+        self.assertEqual((budget["asked"], budget["stopReason"]), (0, "no-blocking-questions"))
+        self.assertEqual(wb.Project(work.root).cycle_record("C001")["clarification"]["stopReason"],
+                         "no-blocking-questions")
+
+    def test_missing_context_that_blocks_a_decision_is_asked_one_at_a_time(self):
+        blocking = self.add_question(topic="TOP-reliability", level="L1", title="What availability is needed?")
+        later = self.add_question(topic="TOP-cost", level="L0", title="Is there a budget envelope?")
+        self.decision_point([blocking])
+        work = self.start_cycle()
+        code, batch = self.cli("question", "next", "--root", str(work.root))
+        self.assertEqual([e["id"] for e in batch["ask"]], [blocking], "one at a time by default")
+        self.assertEqual(batch["ask"][0]["blockingReason"], "blocks DP-001")
+        self.assertEqual([e["id"] for e in batch["forMeeting"]], [later])
+        with self.assertRaisesRegex(wb.WorkbenchError, "doesn't block"):
+            wb.mark_asked(work, later)
+        with self.assertRaisesRegex(wb.WorkbenchError, "blocking questions are still open"):
+            wb.stop_clarification(work, "no-blocking-questions", "Marvin Buss")
+        self.assertEqual(wb.mark_asked(work, blocking)["askedBecause"], "blocks DP-001")
+        self.assertEqual(wb.mark_asked(wb.Project(work.root), later, person_requested=True)["askedBecause"],
+                         wb.PERSON_REQUESTED)
+
+    def test_conflicting_context_blocks_once_design_work_relies_on_it(self):
+        conflict = wb._add_item(self.project, "CFL", {"topics": ["TOP-data"], "evidence": ["EVD-001", "EVD-002"],
+                                                      "description": "Residency: EU only vs. anywhere",
+                                                      "status": "open"})
+        qid = wb.add_item_with_rules(self.reload(), "Q", {"variant": "conflict", "ref": conflict, "topic": "TOP-data",
+                                                          "depthLevel": "L0", "title": "Where may data be stored?",
+                                                          "whyItMatters": "Region choice."})["id"]
+        self.project.item(conflict)["question"] = qid
+        self.project.save_register(wb.PREFIX_REGISTER["CFL"])
+        self.assertIn("open conflict", wb.blocking_reason(self.reload(), self.project.item(qid), "candidate-design"))
+        self.assertIsNone(wb.blocking_reason(self.project, self.project.item(qid), "discovery"),
+                          "in a first call the conflict goes to the meeting, where its owners decide")
+
+    def test_the_budget_counts_live_questions_apart_from_checkpoints_explanations_and_request_answers(self):
+        asked = self.add_question(topic="TOP-reliability", level="L1", title="Availability?")
+        told = self.add_question(topic="TOP-cost", level="L0", title="Budget?")
+        self.decision_point([asked])
+        work = self.start_cycle()
+        checkpoint = wb.add_item_with_rules(work, "Q", {"variant": "source-inclusion", "title": "Include SRC-005?",
+                                                        "whyItMatters": "New source."})["id"]
+        wb.mark_asked(wb.Project(work.root), checkpoint)
+        wb.mark_asked(wb.Project(work.root), asked)
+        wb.apply_answer(wb.Project(work.root), asked, 5, None, "Marvin Buss")
+        wb.apply_answer(wb.Project(work.root), asked, 5, None, "Marvin Buss")
+        wb.apply_answer(wb.Project(work.root), asked, 2, None, "Marvin Buss")
+        wb.apply_answer(wb.Project(work.root), told, 6, "About 50k for the pilot", "Marvin Buss", "direct",
+                        from_request=True)
+        budget = wb.question_budget(wb.Project(work.root))
+        self.assertEqual({k: budget[k] for k in ("asked", "answered", "explainRepeats", "checkpointPrompts",
+                                                 "answeredFromRequest", "cap", "remaining")},
+                         {"asked": 1, "answered": 1, "explainRepeats": 2, "checkpointPrompts": 1,
+                          "answeredFromRequest": 1, "cap": None, "remaining": None})
+        self.assertTrue(budget["statement"].startswith("1 question asked live"))
+
+    def test_a_false_cap_claim_or_stop_reason_is_a_lint_problem(self):
+        root = golden.build("sparse-first-call", self.tmp / "sparse", "onboarded")
+        record = wb.Project(root)
+        work_root = self.tmp / "sparse-work"
+        wb.start_cycle(record, wb.Project(work_root), "Marvin Buss", "first call", False, False, False)
+        work = wb.Project(work_root)
+        with self.assertRaisesRegex(wb.WorkbenchError, "cap wasn't reached"):
+            wb.stop_clarification(work, "cap-reached", "Marvin Buss")
+        wb.write_text(work.path("11-Cycle-History/C001/cycle-summary.md"),
+                      "# Cycle C001\n\nThe majors route to arch-clarify, which was blocked by the 8-question "
+                      "first-call limit; they stay open.\n")
+        entry = work.cycle_record("C001")
+        entry["clarification"] = {"stopReason": "cap-reached"}
+        work.save_cycle_record(entry)
+        problems = wb.lint_tree(wb.Project(work_root))["problems"]
+        self.assertTrue(any("stop reason cap-reached" in p for p in problems), problems)
+        self.assertTrue(any("says the question limit was reached" in p and "0 of 8" in p for p in problems), problems)
+
+
+class SourceFidelity(ProjectCase):
+    def test_ev06_flags_a_party_the_source_never_named(self):
+        """C001: "what you need from us" became "what Microsoft needs from Contoso"."""
+        root = golden.build("sparse-first-call", self.tmp / "c001", "onboarded")
+        project = wb.Project(root)
+        item = {"sourceId": "SRC-001", "sourceType": "outlook", "sourceTitle": "Email from Elena Ruiz (CIO)",
+                "sourceDate": "2026-12-02", "speakerOrAuthor": "Elena Ruiz (CIO, Contoso Bank)",
+                "statement": "The CIO wants to understand what's possible and what Microsoft needs from Contoso.",
+                "statementType": "preference", "topics": ["TOP-business"], "confidence": "medium",
+                "freshness": "current", "supersededBy": None, "conflictsWith": []}
+        result = wb.add_item_with_rules(project, "EVD", dict(item))
+        self.assertTrue(any("Microsoft" in w for w in result["warnings"]), result["warnings"])
+        checks = [f for f in wb.deterministic_checks(wb.Project(root)) if f["checkId"] == "EV-06"]
+        self.assertEqual(len(checks), 1)
+        self.assertEqual((checks[0]["type"], checks[0]["suggestedRoute"]), ("MISSING_EVIDENCE", "arch-context"))
+        faithful = dict(item, statement="The CIO wants to understand what's possible and what we need from Contoso.",
+                        quote="I'd like to use the first working session to understand what's possible and what "
+                              "you need from us.")
+        self.assertEqual(wb.add_item_with_rules(wb.Project(root), "EVD", faithful)["warnings"], [])
+        inferred = wb.add_item_with_rules(wb.Project(root), "EVD", dict(item, inferred=True))
+        stored = wb.Project(root).item(inferred["id"])
+        self.assertEqual((stored["confidence"], stored["statementType"]), ("low", "opinion"))
+        self.assertEqual(len([f for f in wb.deterministic_checks(wb.Project(root)) if f["checkId"] == "EV-06"]), 1,
+                         "an inference recorded as one, at low confidence, isn't flagged")
+
+
+class RendererAndRouting(ProjectCase):
+    golden_name = "review-regression"
+
+    def envelope(self, **overrides) -> dict:
+        data = {"skill": "arch-visualize", "version": "1.2.0", "cycle": "C001", "status": "ok", "summary": "x",
+                "writes": [], "stateChanges": [], "routes": [], "userPrompts": [], "errors": []}
+        data.update(overrides)
+        return data
+
+    def test_renderer_unavailable_is_a_warning_and_source_only_is_no_finding(self):
+        unavailable = {"code": "renderer-unavailable", "message": "No Mermaid renderer; DIA-001 is source only."}
+        self.assertFalse(wb.check_envelope(self.project, self.envelope(errors=[unavailable]))["ok"])
+        self.assertTrue(wb.check_envelope(self.project, self.envelope(warnings=[unavailable]))["ok"])
+        synced = wb.sync_rendered(self.project, "C001")
+        self.assertEqual({d["renderStatus"] for d in synced["diagrams"]}, {"source-only"})
+        self.assertEqual({w["code"] for w in synced["warnings"]}, {"renderer-unavailable"})
+        self.assertEqual([f for f in wb.deterministic_checks(self.reload()) if f["checkId"] == "PR-02"], [])
+        wb.write_text(self.project.path("04-Diagrams/rendered/C001/DIA-002-c4-container.svg"), "<svg/>")
+        synced = {d["id"]: d for d in wb.sync_rendered(self.reload(), "C001")["diagrams"]}
+        self.assertEqual(synced["DIA-002"]["rendered"], ["04-Diagrams/rendered/C001/DIA-002-c4-container.svg"])
+        self.assertEqual(synced["DIA-002"]["renderStatus"], "rendered")
+        diagram = self.reload().item("DIA-001")
+        diagram.update(renderStatus="rendered", rendered=[])
+        self.project.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.assertEqual([f["affectedArtifacts"] for f in wb.deterministic_checks(self.reload())
+                          if f["checkId"] == "PR-02"], [["DIA-001"]])
+
+    def test_a_judgement_finding_resolves_only_with_what_resolved_it(self):
+        work = self.start_cycle()
+        judged = wb.add_item_with_rules(work, "F", {
+            "type": "AMBIGUOUS_REQUIREMENT", "severity": "major", "dimension": "coverage",
+            "description": "[CP-02] Residency not asked", "evidence": ["DRV-001"], "affectedArtifacts": ["DRV-001"],
+            "consequence": "x"})["id"]
+        with self.assertRaisesRegex(wb.WorkbenchError, "judgement finding"):
+            wb.write_review(wb.Project(work.root), "delta", None, "1.2.0", [judged])
+        with self.assertRaisesRegex(wb.WorkbenchError, "unknown resolving"):
+            wb.write_review(wb.Project(work.root), "delta", None, "1.2.0", [f"{judged}=Q-999"])
+        review = wb.write_review(wb.Project(work.root), "delta", None, "1.2.0", [f"{judged}=Q-002"])
+        self.assertEqual(review["resolutionRefs"], {judged: ["Q-002"]})
+        settled = wb.settle_findings(wb.Project(work.root))
+        self.assertIn(judged, settled["autoResolved"])
+        finding = wb.Project(work.root).item(judged)
+        self.assertEqual(finding["dispositionRef"], "Q-002")
+        self.assertIn("resolved by Q-002", finding["dispositionNote"])
+
+
+class AuthorizationReuse(ProjectCase):
+    def test_only_cp1_may_come_from_an_explicit_request_or_an_earlier_decision(self):
+        work = self.start_cycle()
+        with self.assertRaisesRegex(wb.WorkbenchError, "own words"):
+            wb.record_approval(work, "CP1", "Marvin Buss", "include", ["SRC-001"], "explicit-request")
+        entry = wb.record_approval(work, "CP1", "Marvin Buss", "include the two attached files", ["SRC-001"],
+                                   "explicit-request", "Use the email and the invite I attached.")
+        self.assertEqual((entry["basis"], entry["quote"]), ("explicit-request", "Use the email and the invite I attached."))
+        for checkpoint in ("CP3", "CP4", "CP5", "CP6", "CP7a", "CP7b", "CP8"):
+            with self.subTest(checkpoint=checkpoint), self.assertRaisesRegex(wb.WorkbenchError, "when asked"):
+                wb.record_approval(work, checkpoint, "Marvin Buss", "yes", [], "explicit-request", "Accept it all.")
+        self.assertTrue(wb.record_approval(work, "CP1", "Marvin Buss", "still included", ["SRC-001"],
+                                           "prior-decision"))
+        work.item("SRC-002").update(status="proposed")
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "ask CP1"):
+            wb.record_approval(wb.Project(work.root), "CP1", "Marvin Buss", "x", ["SRC-002"], "prior-decision")
 
 
 class NewJoinerAndCoworkOnly(ProjectCase):

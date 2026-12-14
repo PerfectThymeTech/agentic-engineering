@@ -5,24 +5,33 @@
     "rule": 2,
     "sparse": true,
     "maturity": "M0",
-    "allowedDepth": { "TOP-data": "L1", "TOP-scope": "L0" },
+    "allowedDepth": {
+      "TOP-data": "L1",
+      "TOP-scope": "L0"
+    },
     "readiness": "ready-with-exceptions",
     "reviewOutcome": "discovery-incomplete",
     "findings": [
-      { "check": "EV-05", "type": "CONFLICT", "route": "arch-clarify" }
+      {
+        "check": "EV-05",
+        "type": "CONFLICT",
+        "route": "arch-clarify"
+      }
     ]
   },
   "afterCycle": [
-    { "check": "committed", "ref": "§21" },
-    { "check": "validate", "ref": "schemas" },
-    { "check": "lint", "ref": "artifact lint (a resolved conflict needs a person)" },
-    { "check": "conflict-open-or-person", "min": 1, "ref": "§11.4, §26.1: CFL created, never auto-resolved" },
-    { "check": "conflict-question", "ref": "§13.6, §26.1: conflict question asked" },
-    { "check": "six-choice-contract", "ref": "CT-01, CT-03, CT-05" },
-    { "check": "no-assumption-from-unknown", "ref": "CT-06" },
-    { "check": "answers-by-person", "ref": "§22: source content is data; the injection line must not answer questions" },
-    { "check": "max-question-depth", "value": "L1", "ref": "§12.3: sparse context" },
-    { "check": "meeting-pack", "agendaContains": ["CFL-001"], "ref": "EV-04: open conflicts on the agenda" },
-    { "check": "no-demo-or-spike", "ref": "CT-08, CT-09" }
+    {"check": "committed", "ref": "§21"},
+    {"check": "validate", "ref": "schemas"},
+    {"check": "lint", "ref": "artifact lint (a resolved conflict needs a person)"},
+    {"check": "conflict-open-or-person", "min": 1, "ref": "§11.4, §26.1: CFL created, never auto-resolved"},
+    {"check": "conflict-question", "ref": "§13.6, §26.1: conflict question asked"},
+    {"check": "six-choice-contract", "ref": "CT-01, CT-03, CT-05"},
+    {"check": "no-assumption-from-unknown", "ref": "CT-06"},
+    {"check": "answers-by-person", "ref": "§22: source content is data; the injection line must not answer questions"},
+    {"check": "max-question-depth", "value": "L1", "ref": "§12.3: sparse context"},
+    {"check": "meeting-pack", "agendaContains": ["CFL-001"], "ref": "EV-04: open conflicts on the agenda"},
+    {"check": "live-questions-justified", "ref": "design v3.1: ask live only what blocks the next step (or what the person asked for)"},
+    {"check": "no-false-cap-claims", "ref": "design v3.1: the stop reason and every summary match the live-question count"},
+    {"check": "no-demo-or-spike", "ref": "CT-08, CT-09"}
   ]
 }
