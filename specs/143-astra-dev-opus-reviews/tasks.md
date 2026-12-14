@@ -15,7 +15,7 @@ Model settings are cited as `data-model.md` *Model setting* rows M1 to M16 (fiel
 - [X] T003 [US1] Set `assign-to-agent.model: gpt-6.3-astra` (keep `reasoning-effort: high`) and its comment in `.github/workflows/sdd-intake.md` and `.github/workflows/assess-intake.md`; run `gh aw compile sdd-intake assess-intake` (data-model.md M3, M4; FR-001, FR-002)
 - [X] T004 [P] [US1] In `tooling/ci/notify.py`, set `AGENT_MODELS` to `GPT-6.3 Astra` for both agents and the `sdd:approval` hint to "choose GPT-6.3 Astra and High" (data-model.md M5, M6; FR-002)
 - [X] T005 [US1] In `docs/setup.md`, update *Cloud agent model and effort* (entry-point table, the two verified paths, the cost paragraph with research R2's developer numbers; keep the 2026-12-08 log excerpt and #81 as history labeled Claude Opus 5.5) and *Intake assignment* (both rows, the 🔔 text); name each entry point that can't set effort and its workaround (FR-002, FR-003, FR-011)
-- [ ] T006 [P] [US1] In `docs/process.md`, name GPT-6.3 Astra in the Assign-dialog row, the `sdd:ready` note, and the approval hint (FR-002, FR-003)
+- [X] T006 [P] [US1] In `docs/process.md`, name GPT-6.3 Astra in the Assign-dialog row, the `sdd:ready` note, and the approval hint (FR-002, FR-003)
 - [ ] T007 [US1] Run `python3 -m unittest discover -s tooling/tests` and `gh aw compile --validate --no-check-update` with a clean diff; both pass (SC-001)
 
 ## Phase 2: Reviews on Claude Opus (User Story 2, P1)
