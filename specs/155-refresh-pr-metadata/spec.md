@@ -12,6 +12,14 @@
 through review. The generated metadata must also follow the squash format
 specified in #142.
 
+## Clarifications
+
+### Session 2026-12-14
+
+- Q: What should a maintainer see first on mobile? → A: Stage and round, task progress, next action and scope first; revision/check links and open questions below; collapse the full gate table.
+- Q: How should refresh handle older PRs with only status markers? → A: Refresh the block and show a non-blocking squash preview; do not migrate the title or text outside the block automatically.
+- Q: Should the summary copy pass/fail state? → A: No. Link the revision and actual matching checks, noting unavailable evidence explicitly.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See what the revision contains and who acts next (Priority: P1)
@@ -90,6 +98,9 @@ proposed squash title and body.
    detects the change, **Then** it does not publish the stale proposal.
 4. **Given** an assessment, **When** its status refreshes, **Then** it keeps
    its assessment title and references the idea without closing it.
+5. **Given** an older PR with only a marked status block, **When** the block
+   refreshes, **Then** it previews the proposed squash metadata without
+   migrating even an exact `[#N]` title or appending a reference.
 
 ### Edge Cases
 
@@ -111,10 +122,10 @@ proposed squash title and body.
 - **FR-001**: New feature PRs MUST separate a short, stage-neutral explanation
   of intent from a generated current summary. Both agent and automatic
   refreshes MUST use the same rules, including when the agent stops early.
-- **FR-002**: The first four nonblank visible lines of the generated summary
-  MUST convey current scope, ledger stage and applicable round or pass,
-  completed/total tasks when known, and the next actor or action. The summary
-  MUST not require horizontal table scrolling.
+- **FR-002**: Show four short lines first: ledger stage with applicable round
+  or pass, completed/total tasks when known, next actor or action, and change
+  scope. Revision/check links and open questions MUST follow, with the full
+  gate table collapsed below. The summary MUST not require horizontal scrolling.
 - **FR-003**: The summary MUST use the actual change set against the PR base,
   distinguish feature artifacts from other changes and identify test changes
   where recognizable. It MUST not infer implementation completion from paths.
@@ -123,18 +134,19 @@ proposed squash title and body.
   It MUST use available gate counts and existing review links for escalations,
   not decide threads, approve work or assert merge readiness.
 - **FR-005**: Evidence MUST identify the head revision and link to that
-  revision and available matching checks. Only results verified for that
-  revision may be attributed to it. Missing, inaccessible, incomplete or
-  unrelated results MUST NOT be described as passing.
-- **FR-006**: Creation and refresh MUST support the #142 squash input:
+  revision and available matching checks without copying check outcomes.
+  Mark missing, inaccessible or incomplete evidence explicitly; never link
+  another revision's runs as evidence.
+- **FR-006**: Creation and refresh of newly managed PRs MUST support the #142 squash input:
   `type(scope): description` (feature `feat`, bug `fix`), `Closes #N` as
   the first line and one managed `Refs #N` as the last nonblank line after
   status, checklist and any Copilot suffix. Feature lookup MUST use issue
   association or branch, not require a title prefix.
 - **FR-007**: Refresh MUST preserve custom titles and unowned text, including
   author edits, checklist state, suffix and issue links. It MUST safely skip
-  ambiguous ownership or association, make any legacy format warnings
-  advisory, and never change closed PRs or history.
+  ambiguous ownership or association and never change closed PRs or history.
+  For older feature PRs with only status markers, refresh MUST include an
+  advisory squash preview inside the block and change nothing outside it.
 - **FR-008**: Refresh MUST recheck the live revision and metadata before
   publishing, skip detected conflicts, and make no write for identical
   content. Automatic updates MUST NOT start a bot feedback loop.
@@ -164,8 +176,8 @@ proposed squash title and body.
   convergence and review examples, a reader can identify progress and next
   action in the first four visible summary lines without expanding details.
 - **SC-002**: Across successive revisions with successful, pending, failed,
-  missing and inaccessible results, zero earlier-revision successes are
-  presented as current and every displayed result is traceable to its revision.
+  missing and inaccessible results, zero outcomes are copied and every check
+  link leads to a run for the displayed revision.
 - **SC-003**: Both feature and bug examples produce the scoped title and
   boundary lines in FR-006 at creation and after a suffix and repeated refresh.
   Every custom-title, author-edit and assessment example retains its unowned

@@ -2,8 +2,8 @@
 feature: 155-refresh-pr-metadata
 issue: 155
 awaiting: agent
-clarify: pending
-clarify_rounds: 0
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Gate ledger: 155-refresh-pr-metadata
@@ -42,3 +42,6 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-15 — clarify round 1: 3 answered, 0 deferred
+- 2026-12-15 — clarify passed after 1 round(s); fresh scan found no remaining questions
