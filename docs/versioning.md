@@ -31,6 +31,11 @@ changelog and record template upgrades in it.
 
 ## Upgrade a repository created from the template
 
+Run the optional [read-only preflight](setup.md#read-only-setup-and-upgrade-preflight)
+before and after the upgrade. Once the template tags below are available,
+it can flag local customizations against your recorded version. Run it
+before changing `tooling/TEMPLATE_VERSION` to keep that comparison meaningful.
+
 1. **Read the changelog** from your `tooling/TEMPLATE_VERSION` to the target
    release. A major release lists the actions it needs.
 2. **Bring in the template's changes** on a branch, for example:

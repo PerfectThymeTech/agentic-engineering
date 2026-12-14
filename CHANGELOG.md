@@ -8,6 +8,12 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- Optional [read-only setup and upgrade preflight](docs/setup.md#read-only-setup-and-upgrade-preflight):
+  check local tools, workflow locks, agent settings, hooks and project
+  checks, with opt-in disposable compilation and GitHub metadata checks.
+
 ## [1.5.0] - 2026-12-14
 
 ### Changed

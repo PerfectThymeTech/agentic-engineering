@@ -3,6 +3,61 @@
 This page lists what is configured for this repository, the steps that only
 work in the web UI, and how to reuse the baseline in a new repository.
 
+## Read-only setup and upgrade preflight
+
+Run the optional doctor from the repository root before activation, and
+before and after applying a template update. It needs Python 3.10+ (standard
+library only). Use a trusted checkout and trusted tools on `PATH`.
+
+```bash
+python3 -I tooling/repo/doctor.py
+python3 -I tooling/repo/doctor.py --compile --repo owner/repo
+python3 -I tooling/repo/doctor.py --github --repo owner/repo
+```
+
+Use **your repository's exact owner and name**, not the template's: gh-aw
+seeds scheduled workflows with that identity. You can combine both flags.
+Each line reports `VERIFIED` for the named check only, `FAILED` for a
+detected problem, or `UNKNOWN` when the check needs more evidence, with a
+next step. Exit status is `1` if any check failed, `0` otherwise (including
+unknowns), `2` for invalid arguments. This is not a required check. A
+missing or mismatched local tool matters for maintaining the harness, not
+necessarily for using the committed skills.
+
+- **Default, offline:** checks local tools, the Specify and CI gh-aw pins,
+  generated Spec Kit metadata and helpers, cloud setup and budget hooks,
+  agent profiles, assignments, review tiers, activation references and lock
+  headers. It compares simple, literal `project` job commands with local
+  tool names and [triage's shell and package rules](#let-review-triage-run-your-checks-and-read-sources).
+  It never runs project commands. This is a check of the template's YAML
+  layout, not a YAML or shell interpreter. Review custom actions, wrappers,
+  dynamic steps, package scripts, private mirrors and runner images manually.
+  If the [local template tag](versioning.md#upgrade-a-repository-created-from-the-template)
+  is available, the doctor flags differences in high-conflict files to
+  preserve, not changes to overwrite. It doesn't fetch tags or apply updates.
+- **`--compile`:** with the matching gh-aw extension (currently v1.4.8),
+  recompiles the five framework workflows in a temporary Git repository
+  using the working files, including uncommitted edits. Only those sources,
+  locks, four agent profiles, `aw.json` and the actions lock are copied.
+  No project history, credentials or remote configuration is copied.
+  The doctor compares the generated files byte for byte and discards the
+  copy. The compiler may need network access for uncached references.
+  Unsupported imports, extra profiles or a failed compiler can leave the
+  comparison unknown. This doesn't replace CI's `--validate` checks. For
+  drift, [recompile separately](#upgrade-gh-aw) and review **all** locks.
+- **`--github`:** uses your authenticated `gh` for GitHub.com GET requests
+  only. Checks the two required Actions secret **names**, including shared
+  organization secrets, default-branch lock names, Actions enablement and
+  repository switches. An unreadable scope is not proof a secret is missing.
+  An `off` switch can be intentional. No secret values are requested and
+  no settings, permissions, Automations or workflows are changed.
+
+Even a clean report cannot confirm token validity, organizational access,
+model availability, actual effort, hook execution or package downloads.
+Check [both model catalogs](#models-per-agent) under the relevant accounts,
+review the [manual steps](#manual-steps) and verify a controlled live run
+after activation. The doctor never activates workflows or installs tools.
+
 ## What is configured
 
 These settings were applied to this repository on 2026-12-03, while it was a
