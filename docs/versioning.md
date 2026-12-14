@@ -93,7 +93,7 @@ changes, then:
 
   | Account | Needs | How to check |
   | --- | --- | --- |
-  | Whoever assigns Copilot (the cloud agent bills them) | `gpt-6.3-astra` | It's offered in the issue's **Assign** → **Copilot** dialog, or listed by `GET https://api.githubcopilot.com/models` with that user's token |
+  | The account that assigns Copilot (the cloud agent bills it): with `SDD_INTAKE_ASSIGN=manual`, each person who uses the Assign dialog or the comment model picker; with `auto`, the account behind `GH_AW_AGENT_TOKEN` | `gpt-6.3-astra` | It's offered in the issue's **Assign** → **Copilot** dialog, or listed by `GET https://api.githubcopilot.com/models` with that account's token. With `auto`, check the `GH_AW_AGENT_TOKEN` account before you merge, even if you verified a person's dialog |
   | The account behind `COPILOT_GITHUB_TOKEN` (the agentic workflows) | `claude-opus-5.5`, `claude-sonnet-5.5` | `gh aw models` (its *AWF Model Inventory*) |
 
   Both GPT-6.3 Astra and Claude Opus 5.5 need Copilot Pro+, Business,

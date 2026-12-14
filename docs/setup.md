@@ -846,7 +846,7 @@ intakes accept `auto` and `manual` regardless of case. To change it later, run
 
 | Value | After its checks, the intake… |
 | --- | --- |
-| `auto` (the default; also when unset or any value other than `manual`, in any letter case) | Assigns Copilot with the `sdd-developer` (or `idea-assessor`) agent and GPT-6.3 Astra. Hands-off from any device, but the session runs at the model's default effort, not High. |
+| `auto` (the default; also when unset or any value other than `manual`, in any letter case) | Assigns Copilot with the `sdd-developer` (or `idea-assessor`) agent and GPT-6.3 Astra, as the account behind `GH_AW_AGENT_TOKEN`: that account's Copilot catalog must have `gpt-6.3-astra`, and the sessions bill it. Hands-off from any device, but the session runs at the model's default effort, not High. |
 | `manual` | Labels the issue (`sdd:specify` or `assess:running`) and comments as usual, but doesn't assign Copilot. Instead it posts a 🔔 mention: "Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `sdd-developer` agent, GPT-6.3 Astra, and High". A maintainer then assigns Copilot from the issue's dialog, which sets the effort. |
 
 Both values run the same checks first: the author gate and conversation lock,

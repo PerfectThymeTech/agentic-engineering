@@ -18,6 +18,14 @@ uses `claude-sonnet-5.5`. All three are exact catalog IDs.
 - The gh-aw account doesn't need `gpt-6.3-astra`: no workflow runs the
   developer model. The intakes only *request* it through `assign-to-agent`,
   which the cloud agent resolves against the assigning account.
+- **Assigning accounts per mode** (escalated review thread on #144): with
+  `SDD_INTAKE_ASSIGN=manual` (this repository) the person who uses the
+  Assign dialog or the comment model picker assigns; with `auto` the intakes
+  assign as the account behind `GH_AW_AGENT_TOKEN`. The maintainer confirmed
+  that `GH_AW_AGENT_TOKEN` belongs to `marvinbuss`, the account whose
+  catalog lists `gpt-6.3-astra` above and who started the live developer
+  session, so the evidence covers both modes here. Adopters check each
+  account separately (`docs/versioning.md`, 1.4.0 to 1.5.0).
 - The inventory doesn't list efforts. Both Claude models accept `high` and
   `medium` in the user catalog, and gh-aw passes `?effort=` as Copilot CLI's
   `--reasoning-effort`; the live runs (R7) confirm it for the token account.
