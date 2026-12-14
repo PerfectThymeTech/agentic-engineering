@@ -107,20 +107,19 @@ changes, then:
   `AgentModelTest`, `ModelDocsTest`, and `TriageWorkflowTest` fail when the
   settings disagree with each other or with the table, or when a reviewer
   shares the developer's model family.
-- **Cost.** Expect roughly twice the AI credits per feature. Claude Opus 5.5
-  costs twice `gpt-6.2-sol` per token, GPT-6.3 Astra twice Claude Opus 5.5,
-  and Claude Sonnet 5.5 twice `gpt-6.1-terra`. Expected per run:
+- **Cost.** Expect roughly twice the AI credits per feature, or more. Claude
+  Opus 5.5 costs twice `gpt-6.2-sol` per token, GPT-6.3 Astra twice Claude
+  Opus 5.5, and Claude Sonnet 5.5 twice `gpt-6.1-terra`. Per run (first
+  measurements on 2026-12-14, in the pull request for #143):
 
-  | Path | 1.4.0 | 1.5.0 (expected) |
-  | --- | --- | --- |
-  | Developer session at High | about 95 AIC | about 190 AIC |
-  | Spec review | about 34 AIC | about 68 AIC |
-  | Triage round, strong tier | about 50 AIC | about 100 AIC |
-  | Triage round, cheap tier | about 7 AIC | about 14 AIC |
-  | Intake | about 0.8 AIC | about 35–50 AIC |
-  | Dashboard | about 1.1 AIC | about 45–60 AIC (daily with `SDD_DASHBOARD=on`) |
-
-  The pull request for #143 has the first measured runs.
+  | Path | 1.4.0 | 1.5.0 expected | 1.5.0 measured |
+  | --- | --- | --- | --- |
+  | Developer session at High | about 95 AIC | about 190 AIC | 109 AIC for specify up to the first clarify gate (about 3 minutes) |
+  | Spec review | about 34 AIC | about 70–170 AIC, by the size of the diff | 168 AIC on a 29-file pull request, mostly Claude's cache writes |
+  | Triage round, strong tier | about 50 AIC | about 100 AIC | 112 AIC for 2 threads |
+  | Triage round, cheap tier | about 7 AIC | about 14 AIC | 9 and 14 AIC in offline replays of two past rounds |
+  | Intake | about 0.8 AIC | about 35–50 AIC | not yet measured |
+  | Dashboard | about 1.1 AIC | about 45–60 AIC (daily with `SDD_DASHBOARD=on`) | 43 AIC |
 - **What people notice.** The 🔔 asking a maintainer to assign Copilot
   (`SDD_INTAKE_ASSIGN=manual`) and the approval's hint now say to pick
   **GPT-6.3 Astra** and **High**. A task started on Claude Opus 5.5 keeps

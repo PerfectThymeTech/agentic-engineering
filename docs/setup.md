@@ -457,10 +457,10 @@ token, which also lists each model's effort levels).
 | --- | --- | --- | --- | --- |
 | `sdd-developer` | Copilot cloud agent | `gpt-6.3-astra`, effort **high** (the Assign dialog and the comment model picker set it; an automated assignment runs the model's default, [see below](#cloud-agent-model-and-effort)) | The strongest OpenAI model for specify, plan, and implement, a different family than the Claude reviewers (maintainer's choice, 2026-12-14, #143) | `model:` in `.github/agents/sdd-developer.agent.md`, and `assign-to-agent.model` and `reasoning-effort` in `.github/workflows/sdd-intake.md` |
 | `idea-assessor` | Copilot cloud agent | `gpt-6.3-astra`, effort **high** (as for `sdd-developer`) | Research and writing for the go or kill decision; the same model as `sdd-developer` (maintainer's choice, 2026-12-14, #143) | `model:` in `.github/agents/idea-assessor.agent.md`, and `assign-to-agent.model` and `reasoning-effort` in `.github/workflows/assess-intake.md` |
-| SDD spec-conformance review (`spec-reviewer`) | gh-aw | `claude-opus-5.5?effort=high`, threat detection the same | A different family (Anthropic) than the developer (OpenAI), so the review is independent; the strongest Claude model at high effort for a careful review (maintainer's choice, 2026-12-14, #143) | `engine.model` in `.github/workflows/sdd-spec-review.md` (and `model:` in the agent file for IDE use) |
+| SDD spec-conformance review (`spec-reviewer`) | gh-aw | `claude-opus-5.5?effort=high`, threat detection the same | A different family (Anthropic) than the developer (OpenAI), so the review is independent; the strongest Claude model at high effort for a careful review (maintainer's choice, 2026-12-14, #143). About 70–170 AIC per review, by the size of the diff (168 AIC measured on a 29-file pull request: Claude's cache writes cost twice `gpt-6.2-sol`'s) | `engine.model` in `.github/workflows/sdd-spec-review.md` (and `model:` in the agent file for IDE use) |
 | SDD review triage (`review-triager`) | gh-aw | Two tiers, chosen per round ([see below](#review-triage-model-tiers)): **strong** `claude-opus-5.5?effort=high`, **cheap** `claude-sonnet-5.5?effort=medium`; threat detection always strong | Judges review comments on the developer's work, so also the Anthropic family; the strong tier for decisions, security-relevant changes, and late rounds; the cheap tier for a few short Copilot findings | `TIERS` in the thread snapshot step of `.github/workflows/sdd-review-triage.md` (and the agent file's `model:` for IDE use); the fallback in `engine.model` and `safe-outputs.threat-detection` stay on the strong tier |
 | SDD intake, Assess intake | gh-aw | `claude-opus-5.5?effort=high`, threat detection the same | A completeness check and an assignment, on the strongest Claude model at high effort (maintainer's choice, 2026-12-14, #143). It costs 20 to 40 times as much per token as the former Claude Haiku 5.5 at low (20× on cached input, 40× otherwise), and high effort uses more tokens: expect about 35–50 AIC per run instead of 0.8 | `engine.model` in `sdd-intake.md` and `assess-intake.md` |
-| SDD daily dashboard | gh-aw | `claude-opus-5.5?effort=high` | A summary of open work, on the same model as the intakes (maintainer's choice, 2026-12-14, #143): about 45–60 AIC per run instead of 1.1, so about 1,400–1,800 AIC a month with `SDD_DASHBOARD=on` | `engine.model` in `sdd-dashboard.md` |
+| SDD daily dashboard | gh-aw | `claude-opus-5.5?effort=high` | A summary of open work, on the same model as the intakes (maintainer's choice, 2026-12-14, #143): about 45–60 AIC per run instead of 1.1 (43 AIC measured on 2026-12-14), so about 1,300–1,800 AIC a month with `SDD_DASHBOARD=on` | `engine.model` in `sdd-dashboard.md` |
 | Copilot code review | GitHub | GitHub's choice, effort **Adaptive** with a maximum of **Balanced** | The model isn't configurable; the effort is (Settings → Copilot → Code review, or `review_effort` in the API). The maximum is UI-only ([manual step 9](#manual-steps)) | `setup-repo.sh` |
 
 How the settings apply:
@@ -651,9 +651,10 @@ When you reassign Copilot in the UI, pick the model and agent again, or later
 input tokens in one request, $16 and $60), so expect about twice Opus's
 session costs: about 190 AIC for a working session at High (#81's first Opus
 session cost about 95) and 60–70 AIC for a near-empty one (Opus: 30–34).
-Earlier, Claude Sonnet sessions cost 18–58 AIC (11 sessions in the first
-feature run). The pull request for #143 records the first measured GPT-6.3
-Astra session; check the agent tasks API before you plan a budget.
+The first measured GPT-6.3 Astra session at High (throwaway #145,
+2026-12-14: specify up to the first clarify gate, about 3 minutes) cost
+109 AIC. Earlier, Claude Sonnet sessions cost 18–58 AIC (11 sessions in the
+first feature run). Check the agent tasks API before you plan a budget.
 ### One source for the agents' rules
 
 `@copilot` follow-ups and automatic continuations run without the custom
@@ -859,8 +860,11 @@ hands-off starts from any device.
 
 These measurements predate #143: they measured the models named in each row,
 not the current ones (GPT-6.3 Astra for development, Claude for everything
-else). The pull request for #143 records the first measurements of the
-current models; the expected costs are in
+else). The first measurements of the current models (2026-12-14, the pull
+request for #143): a GPT-6.3 Astra developer session 109 AIC, a spec review
+168 AIC on a 29-file pull request, a strong-tier triage round 112 AIC for 2
+threads, Sonnet cheap-tier replays 9 and 14 AIC, a dashboard run 43 AIC; all
+on high effort except the cheap tier. The expected costs are in
 [Models per agent](#models-per-agent) and
 [Cloud agent model and effort](#cloud-agent-model-and-effort).
 
