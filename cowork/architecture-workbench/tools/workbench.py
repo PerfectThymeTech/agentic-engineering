@@ -949,7 +949,7 @@ def blocking_reason(project: Project, question: dict, mode: str | None = None) -
     return None
 
 
-def next_batch(project: Project, limit: int = MAX_BATCH, include_non_blocking: bool = False) -> dict:
+def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = False) -> dict:
     """What to ask now (execution first): `ask` holds the blocking customer
     questions, highest priority first, within the limit and the sparse cap of
     live questions. `forMeeting` holds the non-blocking ones: they go to the
@@ -2375,6 +2375,9 @@ def check_envelope(project: Project, envelope: object) -> dict:
     if envelope.get("status") == "ok" and envelope.get("errors"):
         problems.append("status is ok but errors are listed: report non-fatal conditions (for example "
                         "renderer-unavailable) under warnings, or use status blocked or failed")
+    for warning in envelope.get("warnings", []) if isinstance(envelope.get("warnings"), list) else []:
+        if isinstance(warning, dict):
+            warnings.append(f"{warning.get('code', 'warning')}: {warning.get('message', '')}".rstrip(": "))
     for error in envelope.get("errors", []) if isinstance(envelope.get("errors"), list) else []:
         if isinstance(error, dict) and error.get("code") == "renderer-unavailable":
             problems.append("renderer-unavailable isn't an error: the diagram is stored source-only; report it "
@@ -3981,7 +3984,7 @@ def cmd_cycle(args: argparse.Namespace) -> int:
         current = record.require_manifest()["state"]["currentCycle"]
         lock = lock_status(record)
         if pending:
-            state = (f"{pending} is open in {work.root.as_posix()}: pending, not committed. The record is at "
+            state = (f"{pending} is open in {work.root.as_posix()}: pending: not committed. The record is at "
                      f"{current}.")
         elif lock["heldBy"]:
             state = f"{lock['heldBy']} holds the lock for {lock['cycle']}; the record is at {current}."

@@ -217,13 +217,14 @@ class Questions(ProjectCase):
         self.assertEqual(score["score"], 16)
         self.assertEqual(score["blocksDecision"], 3)
 
-    def test_batches_have_at_most_three_highest_first(self):
+    def test_one_question_at_a_time_and_the_ranking_is_highest_first(self):
         low = self.add_question()
         high = self.add_question(blocks=["DP-001"])
         for _ in range(3):
             self.add_question()
-        batch = wb.next_batch(self.reload())
-        self.assertEqual(len(batch["batch"]), 3)
+        self.assertEqual([q["id"] for q in wb.next_batch(self.reload())["batch"]], [high], "one at a time")
+        batch = wb.next_batch(self.project, 10)
+        self.assertEqual(len(batch["batch"]), wb.MAX_BATCH)
         self.assertEqual(batch["batch"][0]["id"], high)
         self.assertIn(low, [q["id"] for q in batch["batch"]])
 

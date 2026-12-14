@@ -38,10 +38,12 @@ contract tests CT-01 to CT-07 check it.
   unprompted don't count. `question budget` gives the numbers and the one
   sentence every artifact uses; `question stop` records why questions
   stopped, and refuses a reason the numbers contradict.
-- **Show choices natively.** Use Cowork's interactive choice list
-  (`question card --format json`: the six choices in order, choice 1 the
-  default). The short text card (`--format text`) is the accessible fallback
-  only when a choice list can't be shown.
+- **Show choices natively.** Ask with Cowork's native single-select request
+  (`question card --format native`, built for `ask_user`: five named
+  options in the six-choice order, choice 1 the default, free text as
+  choice 6; see `interaction-standard.md`). The short text card
+  (`--format text`) is the explicit fallback, only when the dialog can't be
+  shown.
 - A question is never deeper than its topic allows (level + 1; L1 in sparse
   context). An **L3** question must also block a decision point, and an
   **L4** question needs maturity M3 or above (§12.2, design v3).

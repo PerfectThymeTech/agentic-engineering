@@ -186,8 +186,6 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
     if kind == "max-questions-asked":
         asked = [q for q in project.items("Q") if q.get("askedInCycle") == cycle and q.get("topic") != wb.PROCESS_TOPIC]
         return len(asked) <= check["value"], f"{len(asked)} asked"
-    if kind == "min-questions":
-        return len(questions) >= check["value"], f"{len(questions)} question(s) this cycle"
     if kind == "six-choice-contract":
         bad = [q["id"] for q in project.items("Q") if [o.get("kind") for o in q.get("options", [])]
                != ["unknown", "option", "option", "option", "explain", "freetext"]

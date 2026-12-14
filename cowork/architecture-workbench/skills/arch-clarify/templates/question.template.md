@@ -21,9 +21,10 @@ from `questions.json`; never re-order or drop a choice.
 ```
 
 The detailed card (`--format markdown`) is for artifacts and the explanation
-(choice 5). In Cowork, show the same six choices as an interactive choice
-list (`--format json`: `prompt`, `why`, and `choices` in order, with choice 1
-as the default and a one-line `hint` per option).
+(choice 5). In Cowork, ask the same question as one native single-select
+request (`--format native`: the full question as `question`, five named
+options in order with choice 1 as the default, `allowFreeformInput` for
+choice 6; see `interaction-standard.md`).
 
 Text fallback (assumption A5), only when a choice list can't be shown
 (`--format text`), short and plain for screen readers:
