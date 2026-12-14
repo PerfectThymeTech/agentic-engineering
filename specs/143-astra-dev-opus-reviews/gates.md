@@ -11,10 +11,10 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: pending
-converge_passes: 0
-converge_gap_passes: 0
+implement: in-progress
+converge: in-progress
+converge_passes: 1
+converge_gap_passes: 1
 review_rounds: 1
 updated: 2026-12-14
 ---
@@ -64,3 +64,4 @@ on the human's behalf.
 - 2026-12-14 — T022: triage skips draft PRs; @marvinbuss chose to mark #144 ready before converge so a live triage round can run on this branch's lock
 - 2026-12-14 — review round 1: 1 applied, 1 rejected, 0 escalated
 - 2026-12-14 — implementation complete
+- 2026-12-14 — converge pass 1: 2 task(s) appended (T026–T027)

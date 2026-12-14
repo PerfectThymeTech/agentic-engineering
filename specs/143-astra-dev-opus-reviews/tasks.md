@@ -68,3 +68,8 @@ Model settings are cited as `data-model.md` *Model setting* rows M1 to M16 (fiel
 ## Implementation strategy
 
 Phase 1 alone delivers the developer half (MVP for US1); Phase 2 the review half. Ship both with Phase 3 in one pull request (one release), then verify live in Phase 4 before the pull request is ready for merge.
+
+## Phase 5: Convergence
+
+- [ ] T026 Add the live measurements (developer session 109.0, spec review 167.6, triage strong 111.6, cheap-tier replays 9.4 and 14.1, dashboard 42.6 AIC) next to the estimates in the 1.4.0 to 1.5.0 cost table of `docs/versioning.md` and the cost statements in `docs/setup.md`, and set the spec review's expectation to the measured range per FR-012, SC-005 (partial)
+- [ ] T027 Update the *Automatic continuation* cost bullet in `docs/setup.md` (about 30 AIC for an idle Opus session) for GPT-6.3 Astra per FR-011 (partial)
