@@ -8,6 +8,29 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- Develop with GPT-6.3 Astra, review with Claude (#143). The implementing
+  agents (`sdd-developer`, `idea-assessor`, and the intakes'
+  `assign-to-agent`) move from Claude Opus 5.5 to `gpt-6.3-astra`. Every
+  agent that reviews their work moves to Claude: the spec-conformance
+  review, review triage's strong tier and fallback, and both workflows'
+  threat detection to `claude-opus-5.5?effort=high`; triage's cheap tier
+  from `gpt-6.1-terra` to `claude-sonnet-5.5?effort=medium`. The intakes
+  and the dashboard move from `claude-haiku-5.5?effort=low` to
+  `claude-opus-5.5?effort=high`. Effort is high everywhere it can be set,
+  except the cheap tier; automated assignment still runs the model's
+  default, so the 🔔 and the approval hint ask for GPT-6.3 Astra and High in
+  the Assign dialog or the comment model picker. Reviews stay on a different
+  model family than the developer, and new harness tests check it and that
+  the model settings agree with each other and with the *Models per agent*
+  table. Expect about twice the AI credits per feature (prices per token:
+  Opus 5.5 is twice `gpt-6.2-sol`, Astra twice Opus); the intakes and the
+  dashboard rise from about 1 AIC to about 35–60 per run. A **minor**
+  release: no new secret, variable, label, check, gate, or workflow, and the
+  human steps stay the same, only the model they pick changes, like the
+  model switches in 1.1.0 and 1.3.0. Check both Copilot catalogs before
+  upgrading ([upgrade notes](docs/versioning.md#141-to-150)).
 ### Fixed
 
 - Review triage's denial notice was never posted: GitHub refused the

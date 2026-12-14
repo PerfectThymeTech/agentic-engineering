@@ -1707,11 +1707,33 @@ class TriageSweepTest(unittest.TestCase):
 class AgentModelTest(unittest.TestCase):
     """The cloud agent's model and effort: each intake assigns its custom agent with the profile's model."""
 
+    @staticmethod
+    def profile_model(agent):
+        profile = (ROOT / f".github/agents/{agent}.agent.md").read_text(encoding="utf-8")
+        return re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
+
+    @staticmethod
+    def models_table_cell(row):
+        """The Model cell of a row in the "Models per agent" table of docs/setup.md."""
+        docs = (ROOT / "docs/setup.md").read_text(encoding="utf-8")
+        section = docs.split("\n## Models per agent\n", 1)[1].split("\n## ", 1)[0]
+        cells = [line.split(" | ") for line in section.splitlines() if line.startswith(f"| {row} | ")]
+        assert len(cells) == 1, f"one row {row!r} in Models per agent"
+        return cells[0][2]
+
+    def test_one_developer_model_named_everywhere(self):
+        # Contract C1 and C4 (specs/143-astra-dev-opus-reviews/contracts/model-settings.md); NotifyTest checks
+        # that notify.py's messages name the same model.
+        model = self.profile_model("sdd-developer")
+        self.assertEqual(self.profile_model("idea-assessor"), model)
+        for row in ("`sdd-developer`", "`idea-assessor`"):
+            with self.subTest(row=row):
+                self.assertTrue(self.models_table_cell(row).startswith(f"`{model}`, "))
+
     def test_intakes_assign_the_profile_model_at_high_effort(self):
         for agent, intake in (("sdd-developer", "sdd-intake"), ("idea-assessor", "assess-intake")):
             with self.subTest(agent=agent):
-                profile = (ROOT / f".github/agents/{agent}.agent.md").read_text(encoding="utf-8")
-                model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
+                model = self.profile_model(agent)
                 source = (ROOT / f".github/workflows/{intake}.md").read_text(encoding="utf-8")
                 block = source.split("  assign-to-agent:\n", 1)[1].split("\n---\n", 1)[0]
                 fields = dict(re.findall(r"^    ([\w-]+):\s*(\S.*)$", block, re.M))
@@ -1729,6 +1751,40 @@ class AgentModelTest(unittest.TestCase):
                              assignment.get("reasoning-effort")),
                             (agent, model, "high"),
                         )
+
+
+class ModelDocsTest(unittest.TestCase):
+    """Contract C4: the "Models per agent" table in docs/setup.md names each workflow's current model."""
+
+    @staticmethod
+    def engine_model(workflow):
+        frontmatter = (ROOT / f".github/workflows/{workflow}.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]
+        return re.search(r"\nengine:\n  id: copilot\n(?:  .*\n)*?  model: (\S+)\n", frontmatter).group(1)
+
+    def test_the_table_names_each_workflows_model_and_effort(self):
+        triage = (ROOT / ".github/workflows/sdd-review-triage.md").read_text(encoding="utf-8")
+        tiers = dict(re.findall(r'"(strong|cheap)": "([^"]+)"', triage.split("TIERS = ", 1)[1].split("\n", 1)[0]))
+        self.assertEqual(self.engine_model("assess-intake"), self.engine_model("sdd-intake"))
+        cell = AgentModelTest.models_table_cell
+        for row, model in (("SDD spec-conformance review (`spec-reviewer`)", self.engine_model("sdd-spec-review")),
+                           ("SDD intake, Assess intake", self.engine_model("sdd-intake")),
+                           ("SDD daily dashboard", self.engine_model("sdd-dashboard"))):
+            with self.subTest(row=row):
+                self.assertTrue(cell(row).startswith(f"`{model}`"))
+        triage_cell = cell("SDD review triage (`review-triager`)")
+        self.assertIn(f"**strong** `{tiers['strong']}`", triage_cell)
+        self.assertIn(f"**cheap** `{tiers['cheap']}`", triage_cell)
+
+    def test_compiled_agent_and_threat_detection_use_the_engine_model(self):
+        # gh-aw writes engine.model into the agent and detection jobs; an override in either would bypass the table.
+        # Review triage routes per round and pins detection to the strong tier (TriageWorkflowTest).
+        for workflow in ("sdd-spec-review", "sdd-intake", "assess-intake", "sdd-dashboard"):
+            with self.subTest(workflow=workflow):
+                lock = (ROOT / f".github/workflows/{workflow}.lock.yml").read_text(encoding="utf-8")
+                jobs = dict(re.findall(r"(?ms)^  ([a-z_]+):\n(.*?)(?=^  [a-z_]+:\n|\Z)", lock.split("\njobs:\n", 1)[1]))
+                for job in ("agent", "detection"):
+                    self.assertEqual(re.findall(r"COPILOT_MODEL: (\S+)", jobs[job]), [self.engine_model(workflow)],
+                                     job)
 
 
 class TriageWorkflowTest(unittest.TestCase):
@@ -2060,10 +2116,21 @@ class TriageWorkflowTest(unittest.TestCase):
     def test_the_round_runs_on_the_routed_model_and_threat_detection_stays_strong(self):
         frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
         tiers = dict(re.findall(r'"(strong|cheap)": "([^"]+)"', frontmatter.split("TIERS = ", 1)[1].split("\n", 1)[0]))
-        # The fallback (no routing output) is the strong tier, and the cheap tier is a different, OpenAI-family model.
+        # The fallback (no routing output) is the strong tier, and the cheap tier is a different model.
         self.assertIn(f"  model: ${{{{ needs.lock.outputs.model || '{tiers['strong']}' }}}}\n", frontmatter)
         self.assertNotEqual(tiers["cheap"], tiers["strong"])
-        self.assertTrue(tiers["cheap"].startswith("gpt-"))
+        # Contract C2 and C3 (specs/143-astra-dev-opus-reviews/contracts/model-settings.md): the spec review and the
+        # reviewer profiles use the strong tier's model, and no reviewer shares the developer's model family.
+        self.assertEqual(ModelDocsTest.engine_model("sdd-spec-review"), tiers["strong"])
+        strong_id = tiers["strong"].split("?", 1)[0]
+        for agent in ("spec-reviewer", "review-triager"):
+            with self.subTest(agent=agent):
+                self.assertEqual(AgentModelTest.profile_model(agent), strong_id)
+        family = lambda model: model.split("-", 1)[0]
+        developer = family(AgentModelTest.profile_model("sdd-developer"))
+        for model in (*tiers.values(), AgentModelTest.profile_model("spec-reviewer")):
+            with self.subTest(model=model):
+                self.assertNotEqual(family(model), developer)
         self.assertIn(f"  threat-detection:\n    engine:\n      id: copilot\n      model: {tiers['strong']}\n", frontmatter)
         # The lock job routes before gh-aw's activation, which reads engine.model; nothing runs without work.
         jobs = frontmatter.split("\njobs:\n", 1)[1]
@@ -2344,10 +2411,13 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("`@copilot approve`", approval)
         self.assertIn("(https://h/o/r/blob/HEAD/docs/process.md#6-analyze-loop-and-approval-human)", approval)
         self.assertIn("2 escalated review thread(s)", approval)
-        # The approval hint names the implementing agent's model, at high effort.
+        # The approval hint names the implementing agent's model, at high effort: its display name, lowercased
+        # with dashes, is the profile's model ID.
         profile = (ROOT / ".github/agents/sdd-developer.agent.md").read_text(encoding="utf-8")
         model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
-        self.assertIn(f"choose {model.replace('-', ' ').title()} and High in the comment box's model picker", approval)
+        hint = re.search(r"choose (.+?) and High in the comment box's model picker", approval)
+        self.assertIsNotNone(hint)
+        self.assertEqual(hint.group(1).lower().replace(" ", "-"), model)
         self.assertNotIn("model picker", " ".join(notify.waiting_reasons("sdd:clarify", True, 0, False)))
 
     def test_manual_intake_assignment_asks_for_the_agent_model_and_effort(self):
@@ -2356,10 +2426,14 @@ class NotifyTest(unittest.TestCase):
                 profile = (ROOT / f".github/agents/{agent}.agent.md").read_text(encoding="utf-8")
                 model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
                 reasons = notify.waiting_reasons("", False, 0, False, "https://h/o/r/blob/HEAD/", agent)
-                self.assertEqual(reasons, [
-                    f"Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `{agent}` agent, "
-                    f"{model.replace('-', ' ').title()}, and High "
-                    "([how](https://h/o/r/blob/HEAD/docs/setup.md#intake-assignment))"])
+                self.assertEqual(len(reasons), 1)
+                ask = re.fullmatch(
+                    rf"Ready: assign Copilot from the issue \(\*\*Assign\*\* → \*\*Copilot\*\*\) with the `{agent}` "
+                    r"agent, (.+?), and High \(\[how\]\(https://h/o/r/blob/HEAD/docs/setup\.md#intake-assignment\)\)",
+                    reasons[0])
+                self.assertIsNotNone(ask)
+                # The model's display name, lowercased with dashes, is the profile's model ID.
+                self.assertEqual(ask.group(1).lower().replace(" ", "-"), model)
         self.assertEqual(notify.waiting_reasons("", False, 0, False), [])
 
     def test_intakes_hand_assignment_to_a_person_when_manual(self):
