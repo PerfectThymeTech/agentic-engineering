@@ -359,7 +359,7 @@ def api_failure(err: subprocess.CalledProcessError) -> str:
         if sep and name.strip().lower() in FAILURE_HEADERS:
             headers[name.strip().lower()] = value.strip()
     try:
-        reply = json.loads(rest.strip().splitlines()[-1]) if rest.strip() else {}
+        reply = json.loads(rest) if rest.strip() else {}
     except ValueError:
         reply = {}
     reply = reply if isinstance(reply, dict) else {}

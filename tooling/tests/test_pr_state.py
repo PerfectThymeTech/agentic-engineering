@@ -577,25 +577,29 @@ class DeniedNoticeTest(unittest.TestCase):
     def test_reports_a_refused_comment_without_its_body_or_a_token(self):
         # #148: the denied job's POST failed with an uncaught traceback and no HTTP status.
         token = "ghs_" + "A" * 36
-        response = ("HTTP/2.0 403 Forbidden\r\nX-Accepted-Github-Permissions: issues=write; pull_requests=write\r\n"
-                    "X-Github-Request-Id: ABCD:1234\r\nX-Oauth-Scopes: repo, workflow\r\n\r\n"
-                    '{"message":"Resource not accessible by integration","documentation_url":'
-                    '"https://docs.github.com/rest/issues/comments#create-an-issue-comment","status":"403"}')
-        refused = subprocess.CalledProcessError(
-            1, ["gh", "api", "--method", "POST", "repos/o/r/issues/7/comments", "-F", "body=@-", "--include"],
-            output=response, stderr=f"gh: Resource not accessible by integration (HTTP 403)\nAuthorization: token {token}\n")
-        posted, called = self.run_denied({"commands": ["npm"]}, refuse=refused, code=1)
-        self.assertEqual(posted, [])
-        self.assertIn("--include", next(c for c in called if c[:3] == ("api", "--method", "POST")))
-        self.assertEqual(self.out.strip().splitlines()[-1],
-                         "::error::Couldn't post the denial notice on #7: POST repos/o/r/issues/7/comments failed: "
-                         "HTTP 403 Resource not accessible by integration. The endpoint accepts these token "
-                         "permissions: issues=write; pull_requests=write. Docs: "
-                         "https://docs.github.com/rest/issues/comments#create-an-issue-comment. Request ID: ABCD:1234.")
-        for secret in (token, "workflow", "review triage was denied", "npm:*"):
-            self.assertNotIn(secret, self.out)
+        headers = ("HTTP/2.0 403 Forbidden\r\nX-Accepted-Github-Permissions: issues=write; pull_requests=write\r\n"
+                   "X-Github-Request-Id: ABCD:1234\r\nX-Oauth-Scopes: repo, workflow\r\n\r\n")
+        response = {"message": "Resource not accessible by integration",
+                    "documentation_url": "https://docs.github.com/rest/issues/comments#create-an-issue-comment",
+                    "status": "403"}
+        cmd = ["gh", "api", "--method", "POST", "repos/o/r/issues/7/comments", "-F", "body=@-", "--include"]
+        stderr = f"gh: Resource not accessible by integration (HTTP 403)\nAuthorization: token {token}\n"
+        for indent in (None, 2):
+            with self.subTest(indent=indent):
+                refused = subprocess.CalledProcessError(1, cmd, output=headers + json.dumps(response, indent=indent),
+                                                        stderr=stderr)
+                posted, called = self.run_denied({"commands": ["npm"]}, refuse=refused, code=1)
+                self.assertEqual(posted, [])
+                self.assertIn("--include", next(c for c in called if c[:3] == ("api", "--method", "POST")))
+                self.assertEqual(self.out.strip().splitlines()[-1],
+                                 "::error::Couldn't post the denial notice on #7: POST repos/o/r/issues/7/comments failed: "
+                                 "HTTP 403 Resource not accessible by integration. The endpoint accepts these token "
+                                 "permissions: issues=write; pull_requests=write. Docs: "
+                                 "https://docs.github.com/rest/issues/comments#create-an-issue-comment. Request ID: ABCD:1234.")
+                for secret in (token, "workflow", "review triage was denied", "npm:*"):
+                    self.assertNotIn(secret, self.out)
         # Without an HTTP response (no network): the exit code and gh's last line, token removed.
-        offline = subprocess.CalledProcessError(1, refused.cmd, output="",
+        offline = subprocess.CalledProcessError(1, cmd, output="",
                                                 stderr=f"error connecting to api.github.com with token {token}\n")
         self.run_denied({"commands": ["npm"]}, refuse=offline, code=1)
         self.assertIn("POST repos/o/r/issues/7/comments failed (exit 1) error connecting to api.github.com "
