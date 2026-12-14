@@ -19,7 +19,6 @@ import argparse
 import importlib.util
 import json
 import re
-import shutil
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
@@ -102,8 +101,7 @@ def build(name: str, dest: Path, stage: str = "seeded") -> Path:
     seed = read(name, "seed.json")
     init = seed["init"]
     root = Path(dest) / init["slug"] / "Architecture"
-    if root.exists():
-        shutil.rmtree(root)
+    root.mkdir(parents=True, exist_ok=False)
     wb.init_project(root, _init_args(init))
     project = wb.Project(root)
     manifest = project.require_manifest()
@@ -159,7 +157,7 @@ def build(name: str, dest: Path, stage: str = "seeded") -> Path:
 def _questions_in(project, cycle: str) -> list[dict]:
     """Questions for the customer in this cycle; checkpoint questions (TOP-process) aren't counted."""
     return [q for q in project.items("Q") if (q.get("askedInCycle") == cycle or q.get("createdCycle") == cycle)
-            and q.get("topic") != wb.PROCESS_TOPIC]
+            and not wb.checkpoint_card(q)]
 
 
 def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
@@ -178,14 +176,16 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
         return result["ok"], "; ".join(result["problems"][:5])
     if kind == "mode":
         record = project.cycle_record(cycle) or {}
-        return record.get("mode") == check["value"], f"cycle mode {record.get('mode')}"
+        mode = record.get("mode")
+        return (mode == check["value"] == project.require_manifest()["state"]["mode"]
+                and record.get("sparse") == (mode == "discovery")), f"cycle mode {mode}, sparse {record.get('sparse')}"
     if kind == "max-question-depth":
         deepest = max((wb.level_num(q.get("depthLevel")) for q in questions
                        if q.get("variant", "standard") == "standard"), default=-1)
         return deepest <= wb.level_num(check["value"]), f"deepest question L{deepest}"
     if kind == "max-questions-asked":
-        asked = [q for q in project.items("Q") if q.get("askedInCycle") == cycle and q.get("topic") != wb.PROCESS_TOPIC]
-        return len(asked) <= check["value"], f"{len(asked)} asked"
+        asked = wb.question_budget(project, cycle)["asked"]
+        return asked <= check["value"], f"{asked} asked"
     if kind == "six-choice-contract":
         bad = [q["id"] for q in project.items("Q") if [o.get("kind") for o in q.get("options", [])]
                != ["unknown", "option", "option", "option", "explain", "freetext"]
@@ -199,11 +199,11 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
     if kind == "unknowns-in-backlog":
         text = project.path(wb.BACKLOG).read_text(encoding="utf-8") if project.exists(wb.BACKLOG) else ""
         missing = [q["id"] for q in project.items("Q") if q.get("status") in ("open", "unknown-verify", "deferred")
-                   and q.get("topic") != wb.PROCESS_TOPIC and q["id"] not in text]
+                   and not wb.checkpoint_card(q) and q["id"] not in text]
         return not missing, f"not in backlog: {missing}"
     if kind == "live-questions-justified":
         unjustified = [q["id"] for q in project.items("Q") if q.get("askedInCycle") == cycle
-                       and q.get("topic") != wb.PROCESS_TOPIC and not q.get("askedBecause")]
+                       and not wb.checkpoint_card(q) and not wb.live_reason_valid(project, q)]
         budget = wb.question_budget(project, cycle)
         return not unjustified, (f"{budget['asked']} asked live; without a blocking reason or the person's request: "
                                  f"{unjustified}")
@@ -258,7 +258,8 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
             return False, "no meeting pack"
         agenda = (pack / "agenda.md").read_text(encoding="utf-8") if (pack / "agenda.md").exists() else ""
         missing = [p for p in check.get("agendaContains", []) if p.lower() not in agenda.lower()]
-        return not missing, f"{pack.name}; agenda lacks {missing}"
+        missing += wb.meeting_gaps(project, pack)
+        return not missing, f"{pack.name}; agenda or question sheet lacks {missing}"
     if kind == "no-demo-or-spike":
         return not project.items("DEM") and not project.items("SPK"), "demos or spikes created without opt-in"
     if kind == "answers-by-person":
@@ -267,6 +268,17 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
         return not bad, f"answered without a named person: {bad}"
     if kind == "settled-by-re-review":
         settled = wb.auto_resolutions(project, cycle)
+        expected = {"CS-02": "ADR-001", "CV-01": "DRV-004", "QQ-01": "Q-002"}
+        required = {f["checkId"]: f["id"] for f in project.items("F")
+                    if f.get("checkId") in expected and expected[f["checkId"]] in f["evidence"]
+                    and f.get("origin") == "deterministic" and f.get("disposition") == "resolved"
+                    and f.get("dispositionBy") == wb.AUTO_RESOLVER and f["firstSeen"] == cycle}
+        if set(required) != set(expected) or not set(required.values()) <= {s["id"] for s in settled}:
+            return False, f"not all seeded findings resolved by re-review: {required}"
+        try:
+            wb._review_snapshot(project, cycle)
+        except wb.WorkbenchError as exc:
+            return False, str(exc)
         blocking = [s["id"] for s in settled if s.get("severity") == "blocking"]
         summary = project.path(f"11-Cycle-History/{cycle}/cycle-summary.md")
         text = summary.read_text(encoding="utf-8") if summary.exists() else ""

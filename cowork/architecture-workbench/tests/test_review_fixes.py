@@ -1,0 +1,426 @@
+"""Regression controls for the independent 1.2.0 review. Synthetic records only."""
+
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import golden
+from support import ProjectCase, forward, review_and_pack, wb
+from test_golden_projects import FIRST_CALL_AGENDA
+
+
+PERSON = "Ada Example"
+
+
+def review(work):
+    wb.record_checks(work, wb.deterministic_checks(work))
+    return wb.write_review(work, "full", None, "1.2.0")
+
+
+def question(work, **fields):
+    return wb.add_item_with_rules(work, "Q", {
+        "topic": "TOP-business", "depthLevel": "L0", "title": "Scope?", "whyItMatters": "Scope.",
+        "forward": forward("Yes", "Partly", "No"),
+        "verifyWith": {"stakeholderRole": "Owner", "targetMeeting": "Next"}, **fields})["id"]
+
+
+def decision(work):
+    options = [wb._add_item(work, "OPT", {"decisionPoint": "DP-001", "name": name,
+                                         "reversibility": "easy", "status": "candidate"}) for name in "ABC"]
+    return wb.add_item_with_rules(work, "DP", {"id": "DP-001", "title": "Hosting", "criteria": ["cost"],
+                                                "options": options, "blockedBy": [], "status": "open"})["id"]
+
+
+class RecordBoundary(ProjectCase):
+    def draft(self):
+        work = self.start_cycle(PERSON)
+        review_and_pack(work)
+        draft = self.tmp / "output" / self.root.parent.name / wb.DRAFTS_DIR / "C001"
+        shutil.copytree(work.root, draft)
+        wb.discard_cycle(self.project, work, PERSON)
+        return wb.Project(draft)
+
+    def test_wrong_slug_even_for_direct_path_and_single_output(self):
+        draft = self.draft()
+        wrong = self.tmp / "output" / "other" / wb.DRAFTS_DIR / "C001"
+        wrong.parent.mkdir(parents=True)
+        draft.root.rename(wrong)
+        for path in (wrong, wrong.parent, self.tmp / "output"):
+            with self.subTest(path=path), self.assertRaises(wb.WorkbenchError):
+                wb.import_draft(self.project, path, wb.Project(self.tmp / "work"), PERSON)
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+
+    def test_same_slug_different_instance(self):
+        draft = self.draft()
+        other = wb.Project(golden.build(self.golden_name, self.tmp / "second"))
+        with self.assertRaises(wb.WorkbenchError):
+            wb.import_draft(other, draft.root, wb.Project(self.tmp / "work"), PERSON)
+        self.assertIsNone(wb.lock_status(other)["heldBy"])
+
+    def test_draft_preflight(self):
+        draft = self.draft()
+        entry = draft.cycle_record("C001")
+        entry["approvals"] = [{"checkpoint": "CP5", "decision": "accepted", "by": "Copilot",
+                               "basis": "prior-decision", "at": wb.iso(wb.now_utc())}]
+        draft.save_cycle_record(entry)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.import_draft(self.project, draft.root, wb.Project(self.tmp / "work"), PERSON)
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+
+    def test_not_ready_draft(self):
+        draft = self.draft()
+        manifest = self.project.require_manifest()
+        manifest["state"]["readiness"] = "not-ready"
+        self.project.save_manifest(manifest)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.import_draft(self.project, draft.root, wb.Project(self.tmp / "work"), PERSON)
+
+    def test_placeholder_and_invalid_summary(self):
+        work = self.start_cycle(PERSON)
+        review(work)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, work, "Your Name")
+        wb.write_text(work.path("11-Cycle-History/C001/cycle-summary.md"), "The first-call question limit was reached.")
+        for action in (wb.summarize_cycle, lambda r, w: wb.commit_cycle(r, w, PERSON)):
+            with self.assertRaises(wb.WorkbenchError):
+                action(self.project, work)
+
+    def test_failed_staging_releases_lock(self):
+        with patch.object(shutil, "copytree", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            self.start_cycle(PERSON)
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+
+    def partial(self):
+        work = self.start_cycle(PERSON)
+        question(work)
+        review_and_pack(work)
+
+        def fail(target, data):
+            if target.name == "START-HERE.md":
+                raise OSError("write failed")
+            wb._write_bytes(target, data)
+
+        with self.assertRaises(wb.WorkbenchError) as exc:
+            wb.commit_cycle(self.project, work, PERSON, fail)
+        self.assertEqual(exc.exception.code, wb.EXIT_PARTIAL)
+        return work
+
+    def test_partial_blocks_same_holder(self):
+        self.partial()
+        with self.assertRaises(wb.WorkbenchError):
+            wb.start_cycle(self.reload(), wb.Project(self.tmp / "other"), PERSON, None, False, False, False)
+
+    def test_partial_retry_preserves_original_delta_and_confirmation(self):
+        work = self.partial()
+        wb.commit_cycle(self.reload(), wb.Project(work.root), PERSON)
+        self.assertIn("Added Q-001", self.project.path("11-Cycle-History/C001/delta.md").read_text("utf-8"))
+        self.assertEqual(sum(a["checkpoint"] == "CP8" for a in self.project.cycle_record("C001")["approvals"]), 1)
+        self.assertEqual(self.project.cycle_record("C001")["commit"]["status"], "committed")
+        self.assertIsNone(self.project.open_cycle())
+
+    def test_partial_rejects_changed_snapshot(self):
+        work = self.partial()
+        wb.write_text(work.path("11-Cycle-History/C001/delta.md"), "replaced")
+        with self.assertRaisesRegex(wb.WorkbenchError, "snapshot"):
+            wb.commit_cycle(self.reload(), work, PERSON)
+
+    def test_missing_review_and_invalid_envelope_fail_even_for_manual_draft(self):
+        draft = self.draft()
+        work = wb.Project(self.tmp / "work")
+        path = draft.path("08-Reviews/C001/review.json")
+        original = wb.read_json(path)
+        path.unlink()
+        with self.assertRaisesRegex(wb.WorkbenchError, "review required"):
+            wb.import_draft(self.project, draft.root, work, PERSON)
+        wb.write_json(path, original)
+        envelope = {"skill": "arch-review", "version": "1.2.0", "cycle": "C001", "status": "ok", "summary": "x",
+                    "writes": [{"path": "05-Decisions/decisions.json", "op": "update"}],
+                    "stateChanges": [], "routes": [], "userPrompts": [],
+                    "errors": [{"code": "renderer-unavailable", "message": "No renderer"}]}
+        wb.write_json(draft.path("11-Cycle-History/C001/envelopes/review.json"), envelope)
+        with self.assertRaises(wb.WorkbenchError) as exc:
+            wb.import_draft(self.project, draft.root, work, PERSON)
+        self.assertIn("CT-10", str(exc.exception.details))
+        self.assertIn("renderer-unavailable", str(exc.exception.details))
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+        self.assertFalse(work.root.exists())
+
+    def test_ev06_and_verbatim_quote(self):
+        draft = self.draft()
+        item = draft.item("EVD-001")
+        item["statement"] = "Microsoft needs details from the customer."
+        item["quote"] = item["statement"]
+        draft.save_register(wb.PREFIX_REGISTER["EVD"])
+        work = wb.Project(self.tmp / "work")
+        with self.assertRaises(wb.WorkbenchError) as exc:
+            wb.import_draft(self.project, draft.root, work, PERSON)
+        self.assertIn("quote", str(exc.exception.details))
+        item.pop("quote")
+        draft.save_register(wb.PREFIX_REGISTER["EVD"])
+        result = wb.import_draft(self.project, draft.root, work, PERSON)
+        for warnings in (result["lintWarnings"], wb.summarize_cycle(self.project, work)["warnings"]):
+            self.assertTrue(any("EV-06" in w and "Microsoft" in w for w in warnings))
+
+    def test_unprompted_answer_does_not_hide_capped_blocker(self):
+        work = self.start_cycle(PERSON)
+        for _ in range(8):
+            qid = question(work)
+            wb.mark_asked(work, qid, True)
+            wb.apply_answer(work, qid, 1, None, PERSON)
+        wb.apply_answer(work, question(work), 2, None, PERSON, from_request=True)
+        blocker = wb.add_item_with_rules(work, "F", {"type": "MISSING_EVIDENCE", "severity": "blocking",
+            "dimension": "evidence", "description": "scope", "evidence": ["EVD-001"],
+            "affectedArtifacts": ["EVD-001"], "consequence": "unknown"})["id"]
+        qid = question(work, raisedBy=blocker)
+        batch = wb.next_batch(work)
+        self.assertEqual((batch["ask"], batch["blockers"]), ([], [qid]))
+        self.assertIn("cap reached", batch["next"])
+        self.assertTrue(golden._check({"check": "max-questions-asked", "value": 8}, work, "C001")[0])
+        with self.assertRaises(wb.WorkbenchError):
+            wb.stop_clarification(work, "no-blocking-questions", PERSON)
+        wb.stop_clarification(work, "cap-reached", PERSON)
+
+    def test_proposed_source_is_not_permission(self):
+        work = self.start_cycle(PERSON)
+        work.item("SRC-001")["status"] = "proposed"
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
+        item = dict(work.item("EVD-001"))
+        item.pop("id")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.add_item_with_rules(work, "EVD", item)
+
+    def test_one_pending_even_after_explain(self):
+        work = self.start_cycle(PERSON)
+        first, second = question(work), question(work)
+        wb.mark_asked(work, first, True)
+        wb.apply_answer(work, first, 5, None, PERSON)
+        wb.mark_asked(work, first, True)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.mark_asked(work, second, True)
+
+    def test_refuse_fixture_reuse(self):
+        note = self.root / "saved.txt"
+        note.write_text("preserve", encoding="utf-8")
+        with self.assertRaises(FileExistsError):
+            golden.build(self.golden_name, self.tmp)
+        self.assertEqual(note.read_text("utf-8"), "preserve")
+
+
+class DecisionBoundary(ProjectCase):
+    golden_name = "rich-context"
+
+    def test_one_sided_skip_blocks_selection(self):
+        work = self.start_cycle(PERSON)
+        dp = decision(work)
+        gap = question(work, blocks=[dp])
+        wb.mark_asked(work, gap)
+        wb.apply_answer(work, gap, None, None, PERSON)
+        self.assertNotEqual(wb.select_mode(work)["mode"], "decision-review")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.select_option(work, dp, "OPT-001", PERSON)
+
+    def test_cp3_card_and_mismatched_cp5(self):
+        work = self.start_cycle(PERSON)
+        dp = decision(work)
+        gate = question(work, purpose="CP3", ref=dp, blocks=[dp])
+        wb.mark_asked(work, gate)
+        wb.apply_answer(work, gate, 2, None, PERSON)
+        wb.select_option(work, dp, "OPT-001", PERSON)
+        self.assertEqual(wb.question_budget(work)["asked"], 0)
+        adr = wb.add_item_with_rules(work, "ADR", {"title": "Hosting", "file": "05-Decisions/ADR-001-host.md",
+                                                    "decisionPoint": dp, "chosenOption": "OPT-002"})["id"]
+        with self.assertRaises(wb.WorkbenchError):
+            wb.accept_adr(work, adr, PERSON)
+        work.item(adr)["chosenOption"] = "OPT-001"
+        wb.accept_adr(work, adr, PERSON)
+        self.assertEqual(work.item(dp)["status"], "decided")
+
+    def test_stale_depth_cannot_produce_target(self):
+        for item in self.project.items("EVD")[4:]:
+            item["freshness"] = "possibly-stale"
+        self.assertEqual(wb.select_mode(self.project)["mode"], "discovery")
+
+
+class ReviewBoundary(ProjectCase):
+    golden_name = "review-regression"
+
+    def test_judgement_check_is_not_automatic(self):
+        work = self.start_cycle(PERSON)
+        fid = wb.add_item_with_rules(work, "F", {
+            "checkId": "CS-01", "type": "AMBIGUOUS_REQUIREMENT", "severity": "major", "dimension": "coverage",
+            "description": "Missing owner", "evidence": ["Q-002"], "affectedArtifacts": ["Q-002"],
+            "consequence": "Unknown"})["id"]
+        self.assertNotIn(fid, review(work)["noLongerDetected"])
+        with self.assertRaises(wb.WorkbenchError):
+            wb.write_review(work, "affected", None, "1.2.0", [f"{fid}=Q-002"])
+
+    def test_current_deterministic_hits_cannot_be_overridden(self):
+        work = self.start_cycle(PERSON)
+        first = review(work)
+        self.assertEqual(first["outcome"], "return-to-stage")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.write_review(work, "affected", None, "1.2.0", first["findings"])
+        first["noLongerDetected"] = first["findings"]
+        wb.write_json(work.path("08-Reviews/C002/review.json"), first)
+        with self.assertRaisesRegex(wb.WorkbenchError, "still detected"):
+            wb.settle_findings(work)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.summarize_cycle(self.project, work)
+
+    def test_reasoned_new_candidate_exclusion_is_not_resolution(self):
+        work = self.start_cycle(PERSON)
+        found = wb.deterministic_checks(work)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.record_checks(work, found, ["QQ-01:Q-002="])
+        result = wb.record_checks(work, found, ["QQ-01:Q-002=Test designation in meeting notes"])
+        self.assertEqual(len(result["created"]), 2)
+        snapshot = wb.write_review(work, "full", None, "1.2.0")
+        self.assertIn("QQ-01:Q-002", snapshot["exclusions"])
+        self.assertEqual(snapshot["noLongerDetected"], [])
+
+    def test_summary_and_negative_control(self):
+        work = self.start_cycle(PERSON)
+        first = review(work)
+        summary = wb.summarize_cycle(self.project, work)
+        self.assertEqual(summary["reviewOutcome"], first["outcome"])
+        self.assertEqual(summary["routes"], first["routes"])
+        self.assertFalse(golden._check({"check": "settled-by-re-review"}, work, work.current_cycle())[0])
+
+
+class GoldenCycles(unittest.TestCase):
+    """Exercise real helper handoffs; the human choices and skill output are synthetic."""
+
+    def collect(self, name, work):
+        seed = golden.read(name, "seed.json")["stages"]["seeded"]
+        refs = [s["id"] for s in work.items("SRC")]
+        wb.record_approval(work, "CP1", PERSON, "included as requested", refs,
+                           "explicit-request", "Use the supplied documents.")
+        for source in work.items("SRC"):
+            source.update(status="included", includedBy={"by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
+        for prefix, items in seed["items"].items():
+            if prefix == "TRACE":
+                work.register(wb.TRACEABILITY)["items"].extend(items)
+                work.save_register(wb.TRACEABILITY)
+            else:
+                for item in items:
+                    wb.add_item_with_rules(work, prefix, item)
+        for entry in seed.get("depth", []):
+            wb.set_depth(work, entry["topic"], entry.get("level"), entry.get("applies"), entry["basis"], None)
+        with patch("sys.stdout"):
+            self.assertEqual(wb.main(["assess", "--root", str(work.root), "--handoff"]), 0)
+
+    def design(self, work):
+        for number, title in enumerate(("Hosting", "Identity"), 1):
+            dp = f"DP-{number:03}"
+            options = [wb.add_item_with_rules(work, "OPT", {"decisionPoint": dp, "name": f"{title} {label}",
+                        "reversibility": "easy", "status": "candidate"})["id"] for label in "ABC"]
+            wb.add_item_with_rules(work, "DP", {"id": dp, "title": title, "criteria": ["cost"],
+                                   "options": options, "blockedBy": [], "status": "open"})
+            card = question(work, purpose="CP3", ref=dp, blocks=[dp], forward=forward(*options))
+            wb.mark_asked(work, card)
+            wb.apply_answer(work, card, 3, None, PERSON)
+            wb.select_option(work, dp, options[1], PERSON)
+            path = f"05-Decisions/ADR-{number:03}-{title.lower()}.md"
+            wb.add_item_with_rules(work, "ADR", {"title": title, "file": path, "decisionPoint": dp,
+                                                  "chosenOption": options[1]})
+            wb.write_text(work.path(path), f"# {title}\n**Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
+        self.assertEqual(wb.select_mode(work)["mode"], "decision-review")
+        self.assertEqual(wb.question_budget(work)["checkpointPrompts"], 2)
+
+    def diagrams(self, work, rich):
+        status = "proposed" if rich else "unresolved"
+        component = wb.add_item_with_rules(work, "COMP", {"name": "Servicing", "kind": "software-system",
+            "drivers": [d["id"] for d in work.items("DRV")], "status": status})["id"]
+        kinds = ("c4-context", "c4-container", "ms-solution") if rich else ("c4-context",)
+        for number, kind in enumerate(kinds, 1):
+            identifier = f"DIA-{number:03}"
+            path = f"04-Diagrams/src/{identifier}-{kind}.mmd"
+            wb.write_text(work.path(path), f"%% {identifier} C001 {kind}\nflowchart TD\n"
+                          f"  service[Servicing]:::{status}\n  legend[Legend: {status}]\n")
+            wb.add_item_with_rules(work, "DIA", {"id": identifier, "type": kind, "title": kind,
+                "source": path, "cycle": "C001", "provisional": not rich,
+                "elements": [{"componentId": component, "status": status}]})
+        self.assertEqual(len(wb.sync_rendered(work, "C001")["warnings"]), len(kinds))
+
+    def regression(self, work):
+        first = review(work)
+        self.assertEqual([r["to"] for r in first["routes"]], ["arch-clarify", "arch-options", "arch-visualize"])
+        self.assertFalse(golden._check({"check": "settled-by-re-review"}, work, "C002")[0])
+        work.item("Q-002")["verifyWith"] = {"stakeholderRole": "Operations", "targetMeeting": "Design review"}
+        work.save_register(wb.PREFIX_REGISTER["Q"])
+        work.item("COMP-005")["drivers"].append("DRV-004")
+        work.save_register(wb.PREFIX_REGISTER["COMP"])
+        diagram = work.item("DIA-002")
+        diagram.update(adrs=["ADR-001"], cycle="C002")
+        work.save_register(wb.PREFIX_REGISTER["DIA"])
+        source = work.path(diagram["source"])
+        text = source.read_text("utf-8").replace("C001", "C002").replace("Azure App Service", "Azure Container Apps")
+        wb.write_text(source, "\n".join(line for line in text.splitlines() if not line.startswith(("%% Seeded", "%% but"))))
+        wb.write_text(work.path("04-Diagrams/rendered/C001/DIA-002-c4-container.svg"), "<svg/>")
+        diagram["rendered"] = ["04-Diagrams/rendered/C001/DIA-002-c4-container.svg"]
+        wb.sync_rendered(work, "C002")
+        self.assertEqual(diagram["renderStatus"], "source-only")
+        self.assertEqual(len(diagram["rendered"]), 1)
+        self.assertEqual(review(work)["iteration"], 2)
+        self.assertEqual(len(wb.settle_findings(work)["autoResolved"]), 3)
+
+    def run_scenario(self, name, tmp):
+        regression = name == "review-regression"
+        stage = "seeded" if regression else "onboarded"
+        record = wb.Project(golden.build(name, tmp / name, stage))
+        work = wb.Project(tmp / name / "working")
+        cycle = wb.start_cycle(record, work, PERSON, name, False, False, False)["cycle"]
+        if not regression:
+            self.collect(name, work)
+        if name == "rich-context":
+            self.design(work)
+            self.diagrams(work, True)
+        elif name == "sparse-first-call":
+            for topic in ("business", "scope", "data", "users", "integration"):
+                question(work, topic=f"TOP-{topic}")
+            self.diagrams(work, False)
+        elif name == "conflicting-sources":
+            qid = wb.add_item_with_rules(work, "Q", {"variant": "conflict", "ref": "CFL-001", "topic": "TOP-data",
+                "depthLevel": "L0", "title": "Where?", "whyItMatters": "Residency",
+                "verifyWith": {"stakeholderRole": "DPO", "targetMeeting": "Design review"}})["id"]
+            work.item("CFL-001")["question"] = qid
+            work.save_register(wb.PREFIX_REGISTER["CFL"])
+            self.assertFalse(wb.next_batch(work)["ask"])
+        else:
+            self.regression(work)
+        wb.stop_clarification(work, "no-blocking-questions", PERSON)
+        pack = work.path("09-Meeting-Packs/2026-12-15-design")
+        agenda = FIRST_CALL_AGENDA if name == "sparse-first-call" else "\n".join(
+            i["id"] for i in work.items("CFL") + work.items("DP"))
+        wb.write_text(pack / "agenda.md", agenda)
+        wb.write_text(pack / "question-sheet.md", "\n".join(q["id"] for q in work.items("Q") if not wb.checkpoint_card(q)))
+        wb.write_text(pack / "slide-outline.md", "# Decision and next steps\n")
+        wb.write_text(work.path(f"11-Cycle-History/{cycle}/cycle-summary.md"), "**Status:** drafted, pending: not committed\n")
+        if not regression:
+            review(work)
+        if name in ("sparse-first-call", "rich-context"):
+            draft = tmp / name / "output" / record.root.parent.name / wb.DRAFTS_DIR / cycle
+            shutil.copytree(work.root, draft)
+            wb.discard_cycle(record, work, PERSON)
+            work = wb.Project(tmp / name / "pc")
+            wb.import_draft(record, tmp / name / "output", work, PERSON)
+        summary = wb.summarize_cycle(record, work)
+        self.assertEqual(summary["questions"]["asked"], 0)
+        committed = wb.commit_cycle(record, work, PERSON)
+        self.assertEqual(committed["order"][-1], wb.MANIFEST)
+        self.assertEqual(record.cycle_record(cycle)["reviewOutcome"], summary["reviewOutcome"])
+        self.assertNotIn("pending", record.path(f"11-Cycle-History/{cycle}/cycle-summary.md").read_text("utf-8"))
+        result = golden.evaluate(name, record.root)
+        self.assertTrue(result["ok"], [r for r in result["results"] if not r["ok"]])
+
+    def test_end_to_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in golden.NAMES:
+                with self.subTest(scenario=name):
+                    try:
+                        self.run_scenario(name, Path(tmp))
+                    except wb.WorkbenchError as exc:
+                        self.fail(f"{exc}: {exc.details}")

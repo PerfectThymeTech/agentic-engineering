@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 import golden
-from support import ProjectCase, forward, load_tool, wb
+from support import ProjectCase, forward, load_tool, review_and_pack, wb
 
 SIX = ["unknown", "option", "option", "option", "explain", "freetext"]
 
@@ -211,6 +211,7 @@ class OptInGates(ProjectCase):
     def variant_question(self, variant: str, choice: int | None) -> str:
         qid = wb.add_item_with_rules(self.project, "Q", {"variant": variant, "topic": "TOP-ai", "depthLevel": "L0",
                                                          "title": f"{variant}?", "whyItMatters": "x"})["id"]
+        wb.mark_asked(self.reload(), qid)
         wb.apply_answer(self.reload(), qid, choice, None, "Marvin Buss")
         return qid
 
@@ -228,16 +229,23 @@ class OptInGates(ProjectCase):
         wb.write_text(self.project.path("07-Technical-Spikes/SPK-001-x/spike-plan.md"), "# plan\n")
         work = self.start_cycle()
         item = work.item(spike)
-        item["approval"] = {"by": "Marvin Buss", "at": "2026-12-10T10:00:00Z"}
+        item["approval"] = {"by": "Marvin Buss", "at": "2026-12-10T10:00:00Z", "cycle": "C001"}
         work.save_register(wb.PREFIX_REGISTER["SPK"])
         self.assertFalse(wb.spike_gate(work, spike)["allowed"], "CP4 must be recorded in a cycle")
         envelope = {"skill": "arch-spike", "version": "1.0.0", "cycle": "C001", "status": "ok", "summary": "x",
                     "writes": [{"path": "07-Technical-Spikes/SPK-001-x/spike-result.md", "op": "create"}],
                     "stateChanges": [], "routes": [], "userPrompts": [], "errors": []}
         self.assertFalse(wb.check_envelope(work, envelope)["ok"])
+        wb.record_approval(work, "CP4", "Marvin Buss", "declined", [spike])
+        self.assertFalse(wb.spike_gate(work, spike)["allowed"])
+        item["status"] = "approved"
+        work.save_register(wb.PREFIX_REGISTER["SPK"])
+        self.assertFalse(wb.spike_gate(work, spike)["allowed"])
         wb.record_approval(work, "CP4", "Marvin Buss", "plan approved", [spike])
         self.assertTrue(wb.spike_gate(wb.Project(work.root), spike)["allowed"])
         self.assertTrue(wb.check_envelope(wb.Project(work.root), envelope)["ok"])
+        wb.write_text(work.path(item["plan"]), "changed plan")
+        self.assertFalse(wb.spike_gate(work, spike)["allowed"])
 
     def test_ct08_unknown_or_other_choices_never_open_the_gate(self):
         self.enable("spike")
@@ -261,17 +269,27 @@ class OptInGates(ProjectCase):
         with self.assertRaises(wb.WorkbenchError):
             wb.add_item_with_rules(self.reload(), "DEM", request(declined))
         demo = wb.add_item_with_rules(self.reload(), "DEM", request(asked))["id"]
-        item = self.reload().item(demo)
+        self.project = self.start_cycle()
+        item = self.project.item(demo)
         self.assertFalse(wb.demo_gate(self.project, item, "prototype")["allowed"])
-        item["storyboardApproval"] = {"by": "Marvin Buss", "at": "2026-12-10T10:00:00Z"}
+        folder = self.project.path(f"10-Demonstrations/{demo}-journey")
+        wb.write_text(folder / "storyboard.md", "Scene 1")
+        item["storyboardApproval"] = {"by": "Marvin Buss", "at": "2026-12-10T10:00:00Z", "cycle": "C001"}
+        item["status"] = "storyboard-approved"
+        self.assertFalse(wb.demo_gate(self.project, item, "prototype")["allowed"])
+        wb.record_approval(self.project, "CP7a", "Marvin Buss", "storyboard approved", [demo])
         self.assertTrue(wb.demo_gate(self.project, item, "prototype")["allowed"])
-        item["finalApproval"] = {"by": "Marvin Buss", "at": "2026-12-10T11:00:00Z"}
+        item["finalApproval"] = {"by": "Marvin Buss", "at": "2026-12-10T11:00:00Z", "cycle": "C001"}
+        item["status"] = "final-approved"
         publish = wb.demo_gate(self.project, item, "publish")
         self.assertFalse(publish["allowed"])
         self.assertTrue(any("disclosures" in r for r in publish["reasons"]))
-        folder = self.project.path(f"10-Demonstrations/{demo}-journey")
         wb.write_text(folder / "disclosures.md", "".join(f"## {d}\n" for d in wb.DEMO_DISCLOSURES))
+        self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
+        wb.record_approval(self.project, "CP7b", "Marvin Buss", "final media approved", [demo])
         self.assertTrue(wb.demo_gate(self.project, item, "publish")["allowed"])
+        self.project.item(asked)["askedBecause"] = wb.FROM_REQUEST
+        self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
 
     def test_ct09_lint_flags_demo_assets_without_opt_in(self):
         wb._add_item(self.project, "DEM", {"type": "storyboard", "status": "requested", "dataPolicy": "synthetic-only",
@@ -339,16 +357,18 @@ class ReviewerAndRouting(ProjectCase):
     def test_d1_the_orchestrator_settles_what_a_re_review_no_longer_detects(self):
         work = self.start_cycle()
         wb.record_checks(work, wb.deterministic_checks(work))
-        wb.write_review(wb.Project(work.root), "delta", None, "1.0.0")
-        work = wb.Project(work.root)
         blocker = wb.add_item_with_rules(work, "F", {
             "type": "STALE_DECISION", "severity": "blocking", "dimension": "decision", "description": "x",
             "evidence": ["ADR-001"], "affectedArtifacts": ["ADR-001"], "consequence": "x"})["id"]
+        wb.write_review(work, "delta", None, "1.0.0")
+        work.item("ADR-001")["title"] += " (clarified)"
+        work.save_register(wb.PREFIX_REGISTER["ADR"])
+        work.item("COMP-003")["drivers"].append("DRV-004")
+        work.save_register(wb.PREFIX_REGISTER["COMP"])
         question = work.item("Q-002")
         question["verifyWith"] = {"stakeholderRole": "Data owner", "targetMeeting": "Design review"}
         work.save_register(wb.PREFIX_REGISTER["Q"])
-        # QQ-01 (F-003) is fixed; the reviewer judges that F-001 and the blocking finding are gone too.
-        review = wb.write_review(wb.Project(work.root), "delta", None, "1.0.0", ["F-001", f"{blocker}=ADR-001"])
+        review = wb.write_review(wb.Project(work.root), "delta", None, "1.0.0", [f"{blocker}=ADR-001"])
         self.assertEqual(review["noLongerDetected"], ["F-001", "F-003", blocker])
         self.assertNotIn("F-003", review["findings"])
         self.assertIn(blocker, review["findings"])
@@ -362,9 +382,7 @@ class ReviewerAndRouting(ProjectCase):
         self.assertIn("resolved by re-review", finding["dispositionNote"])
         self.assertEqual(work.item(blocker)["disposition"], "open")
         self.assertEqual([p for p in wb.lint_tree(work)["problems"] if p.startswith("F-")], [])
-        summary = wb.summarize_cycle(self.project, work)
-        self.assertEqual([a["id"] for a in summary["autoResolved"]], ["F-001", "F-003"])
-        self.assertIn("resolved by re-review", summary["confirm"])
+        self.assertEqual([a["id"] for a in wb.auto_resolutions(work, "C002")], ["F-001", "F-003"])
         work.item(blocker).update(disposition="resolved", dispositionBy=wb.AUTO_RESOLVER)
         work.save_register(wb.PREFIX_REGISTER["F"])
         self.assertTrue([p for p in wb.lint_tree(wb.Project(work.root))["problems"] if blocker in p])
@@ -378,6 +396,7 @@ class CommitGate(ProjectCase):
                                            "whyItMatters": "x", "forward": forward("A", "B", "C"),
                                            "verifyWith": {"stakeholderRole": "Product owner", "targetMeeting": "TBD"}})
         order = []
+        review_and_pack(work)
 
         def writer(target: Path, data: bytes) -> None:
             order.append(target.relative_to(self.root).as_posix())
@@ -394,7 +413,8 @@ class CommitGate(ProjectCase):
 
     def test_ct12_partial_commit_reports_and_keeps_the_lock(self):
         work = self.start_cycle()
-        wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "x", "status": "included"})
+        wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "x", "status": "proposed"})
+        review_and_pack(work)
 
         def failing(target: Path, data: bytes) -> None:
             if target.name == "sources.json":
@@ -433,6 +453,7 @@ class CommitGate(ProjectCase):
         manifest = work.require_manifest()
         manifest["capabilities"]["iconPackageVersion"] = "2026-11"
         work.save_manifest(manifest)
+        review_and_pack(work)
         wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
         self.assertTrue(self.project.path(wb.ICON_VERSION).read_text(encoding="utf-8").startswith("2026-11\n"))
 
@@ -440,7 +461,8 @@ class CommitGate(ProjectCase):
         """What Cowork leaves in its output folder when it can't write the record (D2)."""
         draft = self.tmp / "cowork-output"
         shutil.copytree(self.root, draft)
-        entry = {"id": cycle, "baseCycle": base, "startedAt": "2026-12-13T09:00:00Z", "startedBy": "Marvin Buss",
+        entry = {**wb._identity(self.project.require_manifest()), "sparse": True,
+                 "id": cycle, "baseCycle": base, "startedAt": "2026-12-13T09:00:00Z", "startedBy": "Marvin Buss",
                  "mode": "discovery", "skillsRun": [], "approvals": [], "reviewIterations": 0,
                  "commit": {"status": "pending", "writtenFiles": 0, "errors": []}, **cycle_fields}
         wb.write_json(draft / f"11-Cycle-History/{cycle}/cycle.json", entry)
@@ -454,6 +476,7 @@ class CommitGate(ProjectCase):
         project.save_manifest(manifest)
         wb.write_text(draft / ".hidden/notes.md", "x")
         wb.write_text(draft / "Unrelated/notes.md", "x")
+        review_and_pack(project)
         return draft
 
     def test_d2_a_cowork_draft_is_imported_and_committed_on_the_pc(self):
@@ -567,6 +590,9 @@ class ExecutionFirst(ProjectCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "blocking questions are still open"):
             wb.stop_clarification(work, "no-blocking-questions", "Marvin Buss")
         self.assertEqual(wb.mark_asked(work, blocking)["askedBecause"], "blocks DP-001")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.mark_asked(work, later, person_requested=True)
+        wb.apply_answer(work, blocking, 1, None, "Marvin Buss")
         self.assertEqual(wb.mark_asked(wb.Project(work.root), later, person_requested=True)["askedBecause"],
                          wb.PERSON_REQUESTED)
 
@@ -579,9 +605,11 @@ class ExecutionFirst(ProjectCase):
                                                           "whyItMatters": "Region choice."})["id"]
         self.project.item(conflict)["question"] = qid
         self.project.save_register(wb.PREFIX_REGISTER["CFL"])
-        self.assertIn("open conflict", wb.blocking_reason(self.reload(), self.project.item(qid), "candidate-design"))
+        self.assertIsNone(wb.blocking_reason(self.reload(), self.project.item(qid), "candidate-design"))
         self.assertIsNone(wb.blocking_reason(self.project, self.project.item(qid), "discovery"),
                           "in a first call the conflict goes to the meeting, where its owners decide")
+        self.decision_point([qid])
+        self.assertEqual(wb.blocking_reason(self.project, self.project.item(qid)), "blocks DP-001")
 
     def test_a_conflict_card_shows_what_each_side_says(self):
         conflict = wb._add_item(self.project, "CFL", {"topics": ["TOP-data"], "evidence": ["EVD-001", "EVD-002"],
@@ -606,6 +634,7 @@ class ExecutionFirst(ProjectCase):
         checkpoint = wb.add_item_with_rules(work, "Q", {"variant": "source-inclusion", "title": "Include SRC-005?",
                                                         "whyItMatters": "New source."})["id"]
         wb.mark_asked(wb.Project(work.root), checkpoint)
+        wb.apply_answer(wb.Project(work.root), checkpoint, None, None, "Marvin Buss")
         wb.mark_asked(wb.Project(work.root), asked)
         wb.apply_answer(wb.Project(work.root), asked, 5, None, "Marvin Buss")
         wb.apply_answer(wb.Project(work.root), asked, 5, None, "Marvin Buss")
@@ -641,7 +670,7 @@ class ExecutionFirst(ProjectCase):
 class SourceFidelity(ProjectCase):
     def test_ev06_flags_a_party_the_source_never_named(self):
         """C001: "what you need from us" became "what Microsoft needs from Contoso"."""
-        root = golden.build("sparse-first-call", self.tmp / "c001", "onboarded")
+        root = golden.build("sparse-first-call", self.tmp / "c001", "seeded")
         project = wb.Project(root)
         item = {"sourceId": "SRC-001", "sourceType": "outlook", "sourceTitle": "Email from Elena Ruiz (CIO)",
                 "sourceDate": "2026-12-02", "speakerOrAuthor": "Elena Ruiz (CIO, Contoso Bank)",
@@ -695,12 +724,15 @@ class RendererAndRouting(ProjectCase):
         work = self.start_cycle()
         judged = wb.add_item_with_rules(work, "F", {
             "type": "AMBIGUOUS_REQUIREMENT", "severity": "major", "dimension": "coverage",
-            "description": "[CP-02] Residency not asked", "evidence": ["DRV-001"], "affectedArtifacts": ["DRV-001"],
+            "description": "[CP-02] Residency not asked", "evidence": ["DRV-001"], "affectedArtifacts": ["Q-002"],
             "consequence": "x"})["id"]
         with self.assertRaisesRegex(wb.WorkbenchError, "judgement finding"):
             wb.write_review(wb.Project(work.root), "delta", None, "1.2.0", [judged])
         with self.assertRaisesRegex(wb.WorkbenchError, "unknown resolving"):
             wb.write_review(wb.Project(work.root), "delta", None, "1.2.0", [f"{judged}=Q-999"])
+        wb.write_review(work, "delta", None, "1.2.0")
+        work.item("Q-002")["title"] = "Who owns EU residency?"
+        work.save_register(wb.PREFIX_REGISTER["Q"])
         review = wb.write_review(wb.Project(work.root), "delta", None, "1.2.0", [f"{judged}=Q-002"])
         self.assertEqual(review["resolutionRefs"], {judged: ["Q-002"]})
         settled = wb.settle_findings(wb.Project(work.root))

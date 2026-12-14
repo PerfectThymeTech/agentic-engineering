@@ -7,6 +7,9 @@
   "required": ["id", "startedAt", "startedBy", "mode", "skillsRun", "approvals", "reviewIterations", "commit"],
   "properties": {
     "id": { "$ref": "common.schema.json#/$defs/cycleId" },
+    "projectId": { "type": "string", "pattern": "^PRJ-[a-z0-9][a-z0-9-]*$" },
+    "recordId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "startMode": { "type": "string" },
     "startedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
     "committedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
     "startedBy": { "type": "string", "minLength": 1 },

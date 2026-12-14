@@ -9,6 +9,7 @@
   "properties": {
     "id": { "$ref": "common.schema.json#/$defs/questionId" },
     "topic": { "$ref": "common.schema.json#/$defs/topicId" },
+    "purpose": { "type": "string", "enum": ["information", "CP3"] },
     "depthLevel": { "$ref": "common.schema.json#/$defs/depthLevel" },
     "variant": {
       "description": "Special question variants (§13.6). They keep the six choices; positions 2–4 carry fixed codes.",

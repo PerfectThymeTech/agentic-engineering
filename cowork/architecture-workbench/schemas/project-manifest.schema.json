@@ -13,6 +13,7 @@
       "required": ["id", "name", "customer", "initiative", "createdAt", "classification", "engagementType"],
       "properties": {
         "id": { "type": "string", "pattern": "^PRJ-[a-z0-9][a-z0-9-]*$" },
+        "recordId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
         "name": { "type": "string", "minLength": 1 },
         "customer": { "type": "string", "minLength": 1 },
         "initiative": { "type": "string", "minLength": 1 },
@@ -122,6 +123,8 @@
           "required": ["heldBy", "since"],
           "properties": {
             "heldBy": { "type": ["string", "null"] },
+            "workId": { "type": ["string", "null"] },
+            "snapshot": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
             "since": { "$ref": "common.schema.json#/$defs/dateTime" },
             "cycle": { "anyOf": [{ "$ref": "common.schema.json#/$defs/cycleId" }, { "type": "null" }] },
             "flag": { "type": ["string", "null"], "enum": ["partial-commit", null] }

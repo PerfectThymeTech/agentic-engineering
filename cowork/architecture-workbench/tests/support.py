@@ -26,6 +26,18 @@ def forward(*labels: str) -> list[dict]:
     return [{"label": label, "pros": ["pro"], "cons": ["con"], "consequence": "consequence"} for label in labels]
 
 
+def review_and_pack(work):
+    """Supply the normal preconditions for the low-level commit tests."""
+    pack = work.path("09-Meeting-Packs/2026-12-15-design")
+    wb.write_text(pack / "agenda.md", "# Agenda\nReview scope\n")
+    wb.write_text(pack / "question-sheet.md", "\n".join(q["id"] for q in work.items("Q")))
+    wb.write_text(pack / "slide-outline.md", "# Design\n")
+    wb.record_checks(work, wb.deterministic_checks(work))
+    wb.write_review(work, "full", None, "1.2.0")
+    if work.exists(wb.WORK_MARKER):
+        wb.summarize_cycle(wb.Project(wb.read_json(work.root / wb.WORK_MARKER)["record"]), work)
+
+
 class ProjectCase(unittest.TestCase):
     """A fresh copy of a golden project in a temporary folder for each test."""
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import golden
-from support import ProjectCase, forward, load_tool, wb
+from support import ProjectCase, forward, load_tool, review_and_pack, wb
 
 
 class SchemaValidator(unittest.TestCase):
@@ -194,18 +194,18 @@ class IdsAndRegisters(ProjectCase):
         for name in ("Copilot", "agent", "arch-adr", "TBD", ""):
             with self.subTest(name=name), self.assertRaises(wb.WorkbenchError):
                 wb.accept_adr(self.project, adr, name)
-        result = wb.accept_adr(self.project, adr, "Marvin Buss")
-        self.assertEqual(self.reload().item(adr)["status"], "accepted")
-        self.assertIsNone(result["warning"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP3"):
+            wb.accept_adr(self.project, adr, "Marvin Buss")
 
     def test_accepting_a_superseding_adr_marks_the_old_one(self):
-        old = wb.add_item_with_rules(self.project, "ADR", {"title": "a", "file": "05-Decisions/ADR-001-a.md"})["id"]
-        wb.accept_adr(self.project, old, "Marvin Buss")
-        new = wb.add_item_with_rules(self.reload(), "ADR", {"title": "b", "file": "05-Decisions/ADR-002-b.md",
-                                                            "supersedes": old})["id"]
-        wb.accept_adr(self.reload(), new, "Marvin Buss")
-        self.assertEqual(self.reload().item(old)["status"], "superseded")
-        self.assertEqual(self.project.item(old)["supersededBy"], new)
+        self.project = wb.Project(golden.build("review-regression", self.tmp / "decided"))
+        work = self.start_cycle()
+        new = wb.add_item_with_rules(work, "ADR", {"title": "b", "file": "05-Decisions/ADR-002-b.md",
+                                                  "decisionPoint": "DP-001", "chosenOption": "OPT-002",
+                                                  "supersedes": "ADR-001"})["id"]
+        wb.accept_adr(work, new, "Marvin Buss")
+        self.assertEqual(work.item("ADR-001")["status"], "superseded")
+        self.assertEqual(work.item("ADR-001")["supersededBy"], new)
 
 
 class Questions(ProjectCase):
@@ -280,7 +280,8 @@ class Questions(ProjectCase):
 class ModesAndMaturity(unittest.TestCase):
     def test_golden_projects_hit_each_mode_rule(self):
         with tempfile.TemporaryDirectory() as tmp:
-            modes = {name: wb.select_mode(wb.Project(golden.build(name, Path(tmp))))["mode"] for name in golden.NAMES}
+            modes = {name: wb.select_mode(wb.Project(golden.build(name, Path(tmp) / name)))["mode"]
+                     for name in golden.NAMES}
         self.assertEqual(modes, {"sparse-first-call": "discovery", "rich-context": "candidate-design",
                                  "conflicting-sources": "discovery", "review-regression": "follow-up"})
 
@@ -337,6 +338,7 @@ class LockAndCycle(ProjectCase):
         work = self.start_cycle()
         qid = wb.add_item_with_rules(work, "Q", {"topic": "TOP-users", "depthLevel": "L0", "title": "q?",
                                                  "whyItMatters": "x", "forward": forward("A", "B", "C")})["id"]
+        review_and_pack(work)
         summary = wb.summarize_cycle(self.project, wb.Project(work.root))
         self.assertIn(qid, summary["newIds"])
         self.assertIn("confirm", summary)
@@ -344,7 +346,8 @@ class LockAndCycle(ProjectCase):
 
     def test_commit_writes_delta_cycle_log_and_releases_the_lock(self):
         work = self.start_cycle()
-        wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "x", "status": "included"})
+        wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "x", "status": "proposed"})
+        review_and_pack(work)
         wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
         record = self.reload()
         self.assertIn("Added SRC-003", record.path("11-Cycle-History/C001/delta.md").read_text(encoding="utf-8"))
@@ -359,7 +362,8 @@ class LockAndCycle(ProjectCase):
 
     def test_a_failed_commit_keeps_the_cycle_open_and_retryable(self):
         work = self.start_cycle()
-        wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "keep me", "status": "included"})
+        wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "keep me", "status": "proposed"})
+        review_and_pack(work)
         components = work.path("04-Diagrams/components.json")
         good = components.read_text(encoding="utf-8")
         components.write_text("{ broken", encoding="utf-8")
@@ -372,6 +376,7 @@ class LockAndCycle(ProjectCase):
             wb.start_cycle(self.project, reopened, "Marvin Buss", None, False, False, False)
         self.assertEqual(ctx.exception.code, wb.EXIT_UNCOMMITTED, "never discarded silently")
         components.write_text(good, encoding="utf-8")
+        wb.summarize_cycle(self.project, wb.Project(work.root))
         self.assertEqual(wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")["status"], "committed")
         self.assertTrue(any(s.get("title") == "keep me" for s in self.reload().items("SRC")))
 
@@ -379,11 +384,12 @@ class LockAndCycle(ProjectCase):
         with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T08:00:00Z"}):
             alice = wb.Project(self.tmp / "alice")
             wb.start_cycle(self.project, alice, "Alice Example", None, False, False, False)
-            wb.add_item_with_rules(wb.Project(alice.root), "SRC", {"type": "user", "title": "Alice", "status": "included"})
+            wb.add_item_with_rules(wb.Project(alice.root), "SRC", {"type": "user", "title": "Alice", "status": "proposed"})
         with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T18:00:00Z"}):
             bob = wb.Project(self.tmp / "bob")
             wb.start_cycle(self.reload(), bob, "Bob Example", None, True, False, False)
-            wb.add_item_with_rules(wb.Project(bob.root), "SRC", {"type": "user", "title": "Bob", "status": "included"})
+            wb.add_item_with_rules(wb.Project(bob.root), "SRC", {"type": "user", "title": "Bob", "status": "proposed"})
+            review_and_pack(wb.Project(bob.root))
             with self.assertRaises(wb.WorkbenchError) as ctx:
                 wb.commit_cycle(self.reload(), wb.Project(alice.root), "Alice Example")
             self.assertEqual(ctx.exception.code, wb.EXIT_LOCKED)
@@ -404,6 +410,7 @@ class LockAndCycle(ProjectCase):
         with self.assertRaises(wb.WorkbenchError):
             wb.commit_cycle(self.reload(), wb.Project(work.root), "Marvin Buss")
         wb.start_cycle(self.reload(), wb.Project(work.root), "Marvin Buss", None, False, True, False)
+        review_and_pack(wb.Project(work.root))
         self.assertEqual(self.reload().require_manifest()["state"]["lock"]["cycle"], "C001")
         self.assertEqual(wb.commit_cycle(self.reload(), wb.Project(work.root), "Marvin Buss")["status"], "committed")
 
@@ -446,6 +453,7 @@ class LockAndCycle(ProjectCase):
     def test_the_marker_is_never_committed_and_lets_the_next_cycle_reuse_the_folder(self):
         work = self.start_cycle()
         self.assertTrue((work.root / wb.WORK_MARKER).exists())
+        review_and_pack(work)
         wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
         self.assertFalse(self.project.path(wb.WORK_MARKER).exists())
         nxt = wb.start_cycle(self.reload(), wb.Project(work.root), "Marvin Buss", None, False, False, False)
@@ -455,7 +463,8 @@ class LockAndCycle(ProjectCase):
         with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T08:00:00Z"}):
             alice = wb.Project(self.tmp / "alice")
             wb.start_cycle(self.project, alice, "Alice Example", None, False, False, False)
-            wb.add_item_with_rules(wb.Project(alice.root), "SRC", {"type": "user", "title": "A", "status": "included"})
+            wb.add_item_with_rules(wb.Project(alice.root), "SRC", {"type": "user", "title": "A", "status": "proposed"})
+            review_and_pack(wb.Project(alice.root))
 
             def failing(target: Path, data: bytes) -> None:
                 if target.name == "START-HERE.md":
@@ -470,16 +479,10 @@ class LockAndCycle(ProjectCase):
                 wb.start_cycle(self.reload(), bob, "Bob Example", None, True, False, False)
             self.assertEqual(ctx.exception.code, wb.EXIT_LOCKED)
             self.assertIn("partly written", str(ctx.exception))
-            wb.release_lock(self.reload(), "Bob Example", force=True)
+            wb.commit_cycle(self.reload(), wb.Project(alice.root), "Alice Example")
             started = wb.start_cycle(self.reload(), bob, "Bob Example", None, False, False, False)
             self.assertEqual(started["cycle"], "C002")
-            wb.commit_cycle(self.reload(), wb.Project(bob.root), "Bob Example")
-        self.assertIsNone(self.reload().open_cycle(), "the abandoned partial C001 doesn't count as open")
-        self.assertEqual(wb.start_cycle(self.reload(), wb.Project(bob.root), "Bob Example", None, False, False,
-                                        False)["cycle"], "C003")
-        discarded = wb.discard_cycle(self.reload(), wb.Project(alice.root), "Alice Example")
-        self.assertEqual(discarded["discarded"], "C001")
-        self.assertFalse(alice.root.exists())
+            self.assertIsNone(self.reload().open_cycle())
 
     def test_only_valid_envelopes_are_stored_under_a_known_skill_name(self):
         work = self.start_cycle()
@@ -498,6 +501,7 @@ class LockAndCycle(ProjectCase):
             self.assertEqual(wb.main(["envelope", "check", "--root", str(work.root), str(path), "--record"]), 0)
         self.assertEqual([p.name for p in work.path("11-Cycle-History/C001/envelopes").glob("*.json")],
                          ["01-arch-context.json"])
+        review_and_pack(work)
         self.assertEqual(wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")["status"], "committed")
 
 

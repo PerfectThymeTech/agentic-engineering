@@ -56,7 +56,7 @@ class SeededStates(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for name in golden.NAMES:
                 with self.subTest(golden=name):
-                    root = golden.build(name, Path(tmp))
+                    root = golden.build(name, Path(tmp) / name)
                     project = wb.Project(root)
                     self.assertTrue(wb.validate_tree(project)["ok"], wb.validate_tree(project)["problems"])
                     self.assertTrue(wb.lint_tree(project)["ok"], wb.lint_tree(project)["problems"])
@@ -67,7 +67,7 @@ class SeededStates(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for name in golden.NAMES:
                 with self.subTest(golden=name):
-                    project = wb.Project(golden.build(name, Path(tmp), "onboarded"))
+                    project = wb.Project(golden.build(name, Path(tmp) / name, "onboarded"))
                     self.assertEqual(project.items("EVD"), [])
                     self.assertTrue(all(s["status"] == "proposed" for s in project.items("SRC")))
                     self.assertEqual(wb.select_mode(project)["mode"], "discovery")
@@ -156,14 +156,16 @@ class SimulatedSparseRun(unittest.TestCase):
                 "verifyWith": {"stakeholderRole": role, "targetMeeting": "2026-12-15"}})["id"]
             ids.append(qid)
         work = wb.Project(work.root)
-        for qid in ids:
-            wb.mark_asked(work, qid, person_requested=True)
-        work = wb.Project(work.root)
+        wb.mark_asked(work, ids[0], person_requested=True)
         wb.apply_answer(work, ids[0], 2, None, "Elena Ruiz")
+        wb.mark_asked(wb.Project(work.root), ids[1], person_requested=True)
         wb.apply_answer(wb.Project(work.root), ids[1], None, None, "Elena Ruiz")
+        wb.mark_asked(wb.Project(work.root), ids[2], person_requested=True)
         wb.apply_answer(wb.Project(work.root), ids[2], 5, None, "Elena Ruiz")
         wb.apply_answer(wb.Project(work.root), ids[2], 1, None, "Elena Ruiz")
+        wb.mark_asked(wb.Project(work.root), ids[3], person_requested=True)
         wb.apply_answer(wb.Project(work.root), ids[3], 6, "Customer data, no payments", "Elena Ruiz", "direct")
+        wb.mark_asked(wb.Project(work.root), ids[4], person_requested=True)
         wb.apply_answer(wb.Project(work.root), ids[4], 1, None, "Elena Ruiz")
         work = wb.Project(work.root)
         for cid, name, kind, status in (("COMP-001", "Servicing agent", "person", "confirmed"),
@@ -184,6 +186,9 @@ class SimulatedSparseRun(unittest.TestCase):
         wb.write_text(pack / "question-sheet.md", "# Question sheet\n\n" + "".join(f"- {q}\n" for q in ids))
         wb.write_text(pack / "slide-outline.md", "# Slide outline\n\n1. Objective of this session\n")
         wb.render_all(work)
+        wb.record_checks(work, wb.deterministic_checks(work))
+        wb.write_review(work, "full", None, "1.2.0")
+        wb.summarize_cycle(self.record, work)
         wb.commit_cycle(self.record, wb.Project(work.root), "Marvin Buss")
 
     def test_a_good_first_call_run_passes_every_after_cycle_check(self):

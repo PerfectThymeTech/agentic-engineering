@@ -54,6 +54,10 @@ import os
 import re
 import shutil
 import sys
+import tempfile
+import time
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 VERSION = "1.2.0"
@@ -372,7 +376,12 @@ def as_list(value: object) -> list:
 
 
 def is_named_person(name: str | None) -> bool:
-    return bool(name and name.strip() and not NOT_A_DECIDER.match(name.strip()))
+    if not isinstance(name, str):
+        return False
+    name = " ".join(name.split())
+    return bool(name and any(c.isalpha() for c in name) and not NOT_A_DECIDER.match(name)
+                and not re.fullmatch(r"<.*>|\[.*\]|(?:your|full|first last|user) name|name|first last|"
+                                     r"placeholder|user|owner|reviewer|microsoft copilot|github copilot", name, re.I))
 
 
 def is_project_path(value: str | None) -> bool:
@@ -765,7 +774,7 @@ def core_coverage(project: Project, minimum: int) -> float:
 def evidence_per_core_topic(project: Project) -> dict[str, int]:
     counts = {t["id"]: 0 for t in applicable_core(project)}
     for item in project.items("EVD"):
-        if item.get("freshness") == "superseded":
+        if item.get("freshness") != "current":
             continue
         for topic in item.get("topics", []):
             if topic in counts:
@@ -780,7 +789,52 @@ def open_findings(project: Project, severities: tuple[str, ...] | None = None) -
 
 def answered(project: Project, question_id: str) -> bool:
     question = project.item(question_id)
-    return bool(question and question.get("status") in ("answered", "obsolete"))
+    if not question:
+        return False
+    answer = question.get("answer") or {}
+    return question.get("status") == "obsolete" or (
+        question.get("status") == "answered" and answer.get("pos") in (2, 3, 4, 6)
+        and is_named_person(answer.get("by")) and answer.get("classification") not in ("partial", "assumption"))
+
+
+def checkpoint_card(q: dict) -> bool:
+    return (q.get("topic") == PROCESS_TOPIC or q.get("purpose") == "CP3"
+            or q.get("variant") in (*PROCESS_VARIANTS, "spike"))
+
+
+def prerequisites(project: Project, dp: dict) -> set[str]:
+    ids = set(dp.get("blockedBy", []))
+    ids.update(q["id"] for q in project.items("Q") if dp["id"] in q.get("blocks", []))
+    return {i for i in ids if not ((project.item(i) or {}).get("purpose") == "CP3"
+                                   and project.item(i).get("ref") == dp["id"])}
+
+
+def unresolved(project: Project, dp: dict) -> list[str]:
+    return sorted(i for i in prerequisites(project, dp) if not answered(project, i))
+
+
+def _selection_valid(project: Project, dp: dict, option: str | None, by: str | None) -> bool:
+    options = dp.get("options", [])
+    if (not is_named_person(by) or unresolved(project, dp) or len(set(options)) != 3 or option not in options
+            or any((project.item(i) or {}).get("decisionPoint") != dp["id"] for i in options)):
+        return False
+    cards = [q for q in project.items("Q") if q.get("purpose") == "CP3" and q.get("ref") == dp["id"]]
+    if not cards:
+        return True  # Direct CP3 recorded by the named selector, without a stored card.
+    card = cards[-1]
+    answer = card.get("answer") or {}
+    return (answered(project, card["id"]) and answer.get("by") == by
+            and answer.get("pos") == sorted(options, key=id_number).index(option) + 2
+            and card.get("askedBecause") == "checkpoint (CP3)")
+
+
+def _decision_matches(project: Project, dp: dict, adr: dict) -> bool:
+    selection = dp.get("selection") or {}
+    option = selection.get("option")
+    return (adr.get("decisionPoint") == dp["id"] and adr.get("chosenOption") == option
+            and _selection_valid(project, dp, option, selection.get("by"))
+            and [i for i in dp["options"] if project.item(i).get("status") == "selected"] == [option]
+            and _approved(project, "CP3", dp["id"], selection.get("by"), f"selected {option}", other=option))
 
 
 def latest_review(project: Project) -> dict | None:
@@ -819,12 +873,15 @@ def compute_maturity(project: Project) -> dict:
     if not dps:
         missing["M2"].append("no decision point")
     for dp in dps:
-        opts = [o for o in dp.get("options", []) if o in options]
+        opts = {o for o in dp.get("options", []) if o in options and options[o].get("decisionPoint") == dp["id"]}
         if len(opts) != 3:
             missing["M2"].append(f"{dp['id']} has {len(opts)} option(s), needs 3")
     for dp in dps:
         adr = adrs.get(dp.get("adr") or "")
-        if dp.get("status") != "decided" or not adr or adr.get("status") != "accepted":
+        if (dp.get("status") != "decided" or not adr or adr.get("status") != "accepted"
+                or not _decision_matches(project, dp, adr)
+                or not _approved(project, "CP5", adr["id"], (adr.get("acceptedBy") or {}).get("by"),
+                                 f"accepted {adr['id']}", (adr.get("acceptedBy") or {}).get("cycle"))):
             missing["M3"].append(f"{dp['id']} has no accepted ADR")
     blocking = open_findings(project, ("blocking",))
     if blocking:
@@ -864,15 +921,15 @@ def select_mode(project: Project) -> dict:
     base = {"maturity": maturity, "storedMaturity": manifest.get("state", {}).get("maturity"),
             "coreCoverageL1": round(coverage, 2), "coreCoverageL2": round(core_coverage(project, 2), 2),
             "evidencePerCoreTopic": counts, "sparse": sparse}
-    if maturity == "M0" or coverage < 0.5:
-        return {**base, "mode": "discovery", "rule": 2,
-                "reason": "maturity M0" if maturity == "M0" else "fewer than 50% of core topics at L1 or deeper"}
     blocking = open_findings(project, ("blocking",))
     if blocking:
         return {**base, "mode": "review", "rule": 3,
                 "reason": f"open blocking findings: {', '.join(f['id'] for f in blocking)}"}
-    ready = [dp["id"] for dp in project.items("DP") if dp.get("status") != "decided"
-             and all(answered(project, q) for q in dp.get("blockedBy", []))]
+    if sparse or coverage < 0.5:
+        return {**base, "mode": "discovery", "rule": 2,
+                "reason": "sparse current evidence or maturity M0" if sparse else "fewer than 50% of core topics at L1"}
+    ready = [dp["id"] for dp in project.items("DP") if dp.get("status") in ("open", "proposed")
+             and not unresolved(project, dp)]
     if ready:
         return {**base, "mode": "decision-review", "rule": 4,
                 "reason": f"decision points with all blocking questions answered: {', '.join(ready)}"}
@@ -929,23 +986,15 @@ def blocking_reason(project: Project, question: dict, mode: str | None = None) -
     """Why a customer question blocks the next step of this cycle, or None
     (execution first, design v3.1). Only blocking questions are asked live;
     the others go to the meeting's question sheet and the backlog."""
-    if question.get("topic") == PROCESS_TOPIC:
+    if checkpoint_card(question):
         return None
-    live = ("open", "proposed")
-    dps = [d for d in question.get("blocks", []) if prefix_of(d) == "DP" and (project.item(d) or {}).get("status")
-           in live]
-    dps += [dp["id"] for dp in project.items("DP") if question.get("id") in dp.get("blockedBy", [])
-            and dp.get("status") in live and dp["id"] not in dps]
+    dps = [dp["id"] for dp in project.items("DP") if dp.get("status") in ("open", "proposed")
+           and question.get("id") in prerequisites(project, dp)]
     if dps:
         return f"blocks {', '.join(sorted(dps, key=id_number))}"
     finding = project.item(question.get("raisedBy") or "")
     if finding and finding.get("disposition") == "open" and finding.get("severity") == "blocking":
         return f"needed to resolve blocking finding {finding['id']}"
-    if question.get("variant") == "conflict":
-        conflict = project.item(question.get("ref") or "")
-        mode = mode or select_mode(project)["mode"]
-        if conflict and conflict.get("status") == "open" and mode != "discovery":
-            return f"resolves open conflict {conflict['id']} that current design work relies on"
     return None
 
 
@@ -963,11 +1012,11 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
     maturity = compute_maturity(project)["maturity"]
     budget = question_budget(project)
     cap = min(limit, MAX_BATCH)
-    if sparse:
+    if budget["cap"] is not None:
         cap = min(cap, budget["remaining"])
     ranked, filtered = [], []
     for question in project.items("Q"):
-        if question.get("status") not in ("open", "asked", "explained") or question.get("topic") == PROCESS_TOPIC:
+        if question.get("status") not in ("open", "asked", "explained") or checkpoint_card(question):
             continue
         reason = depth_check(project, question, sparse, maturity)
         if reason:
@@ -986,11 +1035,18 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                         "blockingReason": why,
                         "role": (question.get("verifyWith") or {}).get("stakeholderRole")})
     live = [e for e in entries if e["blocking"] or include_non_blocking]
+    blockers = [q["id"] for q in project.items("Q") if q.get("status") in ("open", "asked", "explained")
+                and blocking_reason(project, q)]
+    pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
+    ask = [e for e in entries if e["id"] in pending] if pending else live[:cap]
     return {"cycle": cycle, "sparse": sparse, "askedThisCycle": budget["asked"], "cap": cap,
-            "remaining": budget["remaining"], "ask": live[:cap],
+            "remaining": budget["remaining"], "ask": ask, "blockers": blockers, "pending": pending,
             "forMeeting": [e for e in entries if not e["blocking"]], "batch": entries[:cap],
             "filteredDeeperThanAllowed": filtered,
-            "next": ("Ask the first question in `ask`, one at a time." if live[:cap] else
+            "next": ("Wait for the pending card; re-ask only that card." if pending else
+                     "Ask the first question in `ask`, one at a time." if ask else
+                     "Live cap reached; carry remaining gaps to the meeting." if budget["remaining"] == 0 else
+                     "Prerequisites remain; defer the decision and carry the gaps to the meeting." if blockers else
                      "Nothing blocks the next step: don't ask; carry `forMeeting` to the question sheet and "
                      "backlog, and record the stop with `question stop --reason no-blocking-questions`.")}
 
@@ -1001,17 +1057,16 @@ def question_budget(project: Project, cycle: str | None = None) -> dict:
     repeats, checkpoint prompts (counted apart), the sparse cap, the slots left,
     and the recorded stop reason, with one sentence every artifact reuses."""
     cycle = cycle or project.current_cycle()
-    mode = select_mode(project)
-    sparse = bool(mode.get("sparse"))
+    entry = project.cycle_record(cycle) or {}
+    sparse = entry["sparse"] if "sparse" in entry else bool(select_mode(project).get("sparse"))
     questions = project.items("Q")
-    customer = [q for q in questions if q.get("topic") != PROCESS_TOPIC]
+    customer = [q for q in questions if not checkpoint_card(q)]
     asked = [q for q in customer if q.get("askedInCycle") == cycle and q.get("askedBecause") != FROM_REQUEST]
     from_request = [q for q in customer if q.get("askedInCycle") == cycle and q.get("askedBecause") == FROM_REQUEST]
     not_asked = [q for q in customer if q.get("status") == "open" and not q.get("askedInCycle")]
-    checkpoints = [q for q in questions if q.get("topic") == PROCESS_TOPIC and q.get("askedInCycle") == cycle]
+    checkpoints = [q for q in questions if checkpoint_card(q) and q.get("askedInCycle") == cycle]
     cap = SPARSE_MAX_QUESTIONS if sparse else None
     remaining = max(0, cap - len(asked)) if cap is not None else None
-    entry = project.cycle_record(cycle) or {}
     stop = entry.get("clarification") or {}
     budget = {
         "cycle": cycle, "sparse": sparse, "cap": cap, "asked": len(asked), "remaining": remaining,
@@ -1057,7 +1112,7 @@ def stop_clarification(project: Project, reason: str, by: str, note: str | None 
     if reason == "cap-reached" and (budget["cap"] is None or budget["remaining"] > 0):
         raise WorkbenchError(f"the cap wasn't reached: {budget['statement']} Use person-stopped or "
                              "no-blocking-questions.")
-    if reason == "no-blocking-questions" and next_batch(project)["ask"]:
+    if reason == "no-blocking-questions" and next_batch(project)["blockers"]:
         raise WorkbenchError("blocking questions are still open: ask them, or record person-stopped")
     if reason == "person-stopped" and not is_named_person(by):
         raise WorkbenchError("person-stopped needs the name of the person who stopped", EXIT_USAGE)
@@ -1078,11 +1133,19 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
     question = project.item(question_id)
     if question is None or prefix_of(question_id) != "Q":
         raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
+    if any(q["id"] != question_id and q.get("status") in ("asked", "explained") for q in project.items("Q")):
+        raise WorkbenchError("another card is pending: wait for its answer or Skip before asking another")
+    if question.get("status") in ("asked", "explained") and question.get("pendingCard") != _card_digest(question):
+        raise WorkbenchError("pending card changed; restore the original question and choices before re-asking")
     if question.get("status") != "open":
         return {"question": question_id, "status": question.get("status"), "askedBecause": question.get("askedBecause")}
     cycle = project.current_cycle()
-    if question.get("topic") == PROCESS_TOPIC:
-        why = f"checkpoint ({question.get('variant', 'process')})"
+    if checkpoint_card(question):
+        if question.get("purpose") == "CP3":
+            dp = project.item(question.get("ref") or "")
+            if not dp or unresolved(project, dp) or select_mode(project)["sparse"]:
+                raise WorkbenchError("CP3 requires a decision point with resolved prerequisites and current evidence")
+        why = f"checkpoint ({question.get('purpose') or question.get('variant', 'process')})"
     else:
         why = blocking_reason(project, question)
         if not why and not person_requested:
@@ -1094,11 +1157,16 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
             raise WorkbenchError(f"the first-call limit of {budget['cap']} live questions is reached: carry "
                                  f"{question_id} to the meeting and record `question stop --reason cap-reached`")
         why = why or PERSON_REQUESTED
-    question.update(status="asked", askedInCycle=cycle, askedBecause=why)
+    question.update(status="asked", askedInCycle=cycle, askedBecause=why, pendingCard=_card_digest(question))
     question.setdefault("history", []).append(history_entry(cycle, f"asked ({why})"))
     touch(question, cycle)
     project.save_register(PREFIX_REGISTER["Q"])
     return {"question": question_id, "status": "asked", "askedBecause": why}
+
+
+def _card_digest(question: dict) -> str:
+    fields = ("id", "purpose", "variant", "topic", "title", "ref", "options", "whatWeKnow", "whyItMatters")
+    return hashlib.sha256(json.dumps([question.get(k) for k in fields], sort_keys=True).encode()).hexdigest()
 
 
 CAP_CLAIM_RE = re.compile(r"\b(limit|cap)\b", re.IGNORECASE)
@@ -1260,7 +1328,7 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
                              (f"Nothing is assumed; it goes to the {role}." if o["kind"] == "unknown" else ""),
                              "suggested": bool(o.get("suggested")), "default": o["pos"] == 1} for o in options]}
     if fmt == "native":
-        checkpoint = question.get("topic") == PROCESS_TOPIC
+        checkpoint = checkpoint_card(question)
         named = []
         for option in options:
             if option["kind"] == "freetext":
@@ -1373,6 +1441,15 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
     if question.get("status") in ("answered", "obsolete"):
         raise WorkbenchError(f"{question_id} is already {question['status']}; reopen it before answering again")
+    if not is_named_person(by) and choice not in (None, 1, 5):
+        raise WorkbenchError("a named person answers the question")
+    if checkpoint_card(question) and from_request:
+        raise WorkbenchError("gates need a prompted answer; use CP1 approval for explicit source authorization")
+    if question.get("pendingCard") and question["pendingCard"] != _card_digest(question):
+        raise WorkbenchError("the pending card changed before the answer")
+    if not from_request and any(q["id"] != question_id and q.get("status") in ("asked", "explained")
+                                for q in project.items("Q")):
+        raise WorkbenchError("another card is pending")
     cycle = project.current_cycle()
     pos = 1 if choice is None else choice
     if pos not in range(1, 7):
@@ -1400,7 +1477,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         if deferral:
             question["deferral"] = {"owner": deferral[0], "until": deferral[1]}
         role_name = verify.get("stakeholderRole") or "right stakeholder"
-        if question.get("topic") == PROCESS_TOPIC:
+        if checkpoint_card(question):
             result["message"] = ("Nothing changes until you decide; this checkpoint stays pending in "
                                  "current-status.md.")
         else:
@@ -1410,7 +1487,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         question["status"] = "answered"
         question["answer"] = {"pos": pos, "text": option["label"], "by": by, "at": stamp,
                               "confidence": "user-stated", "classification": None}
-        result["depth"] = _depth_raise(project, question["topic"], question["depthLevel"], question_id, cycle)
+        if not checkpoint_card(question):
+            result["depth"] = _depth_raise(project, question["topic"], question["depthLevel"], question_id, cycle)
         result["message"] = f"Recorded: {option['label']}."
         if option.get("consequence"):
             result["consequence"] = option["consequence"]
@@ -1438,7 +1516,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                   "classification": classification}
         if classification in ("direct", "partial"):
             question["status"] = "answered"
-            result["depth"] = _depth_raise(project, question["topic"], question["depthLevel"], question_id, cycle)
+            if not checkpoint_card(question):
+                result["depth"] = _depth_raise(project, question["topic"], question["depthLevel"], question_id, cycle)
             if classification == "partial":
                 result["followUpNeeded"] = (f"Add a follow-up question at {question['depthLevel']} for the part "
                                             "that's still open, and link it in answer.followUp.")
@@ -1472,7 +1551,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     project.save_register(PREFIX_REGISTER["Q"])
     if question["status"] == "answered":
         for dp in project.items("DP"):
-            if question_id in dp.get("blockedBy", []) and all(answered(project, q) for q in dp["blockedBy"]):
+            if question_id in prerequisites(project, dp) and not unresolved(project, dp):
                 result["unblocked"].append(dp["id"])
     result["status"] = question["status"]
     result.setdefault("message", "")
@@ -1592,6 +1671,8 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         item.setdefault("acceptedBy", None)
         item.setdefault("cycle", cycle)
     if prefix == "DP":
+        if project.open_cycle() and select_mode(project)["sparse"]:
+            raise WorkbenchError("sparse context: collect current evidence before proposing a target design")
         for option_id in item.get("options", []):
             option = project.item(option_id)
             if option is None:
@@ -1612,6 +1693,7 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         if not gate["allowed"]:
             raise WorkbenchError("demo not allowed", EXIT_FAIL, gate["reasons"])
     if prefix == "F":
+        item["origin"] = "judgement"
         item.setdefault("disposition", "open")
         if item["disposition"] != "open":
             raise WorkbenchError("the reviewer never sets a disposition; a person decides it (CP6)")
@@ -1630,6 +1712,13 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         source = project.item(item.get("sourceId", ""))
         if item.get("sourceId") in excluded or (source and source.get("status") == "excluded"):
             raise WorkbenchError(f"{item.get('sourceId')} is excluded; skip it and log the skip (§11.4)")
+        if not source or source.get("status") != "included":
+            raise WorkbenchError("evidence needs an included source (CP1)")
+        if project.exists(WORK_MARKER):
+            base = Project(read_json(project.root / WORK_MARKER)["record"])
+            _source_permission(base, project, source, cycle)
+        if not _quote_matches(project, item):
+            raise WorkbenchError("the quote isn't in the stored original; transcribe it verbatim")
         if item.get("inferred") and item.get("confidence") != "confirmed":
             item["statementType"] = "opinion"
             item["confidence"] = "low"
@@ -1683,14 +1772,9 @@ APPROVAL_BASES = ("asked", "explicit-request", "prior-decision")
 REUSABLE_CHECKPOINTS = ("CP1",)
 
 
-def record_approval(project: Project, checkpoint: str, by: str, decision: str, refs: list[str],
-                    basis: str = "asked", quote: str | None = None) -> dict:
-    """Record a checkpoint decision in the open cycle's cycle.json (§22 audit).
-    `basis` says how the person decided (design v3.1): asked at the checkpoint
-    (default); in their own explicit request, quoted (`explicit-request`); or by
-    a recorded earlier decision that still covers it (`prior-decision`). Only
-    CP1 (source inclusion) may reuse an authorization; CP2–CP8 are commitments
-    a person makes when asked, and silence or an inference is never one."""
+def _validate_approval(project: Project, base: Project, entry: dict) -> None:
+    checkpoint, by = entry["checkpoint"], entry["by"]
+    basis, quote, refs = entry.get("basis", "asked"), entry.get("quote"), entry.get("refs", [])
     if checkpoint not in CHECKPOINTS:
         raise WorkbenchError(f"unknown checkpoint {checkpoint} (one of {', '.join(CHECKPOINTS)})", EXIT_USAGE)
     if not is_named_person(by):
@@ -1702,20 +1786,75 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
                              "a request or an earlier decision (relaxing this is the owner's decision)")
     if basis == "explicit-request" and not (quote and quote.strip()):
         raise WorkbenchError("explicit-request needs the person's own words (--quote)", EXIT_USAGE)
+    if checkpoint == "CP8":
+        raise WorkbenchError("CP8 is recorded only by cycle commit, after the person sees the summary")
+    if not entry["decision"].strip() or not refs or any(not project.item(r) for r in refs):
+        raise WorkbenchError(f"{checkpoint} needs a decision and valid register references")
+    required = {"CP1": "SRC", "CP2": "Q", "CP3": "DP", "CP4": "SPK", "CP5": "ADR",
+                "CP6": "F", "CP7a": "DEM", "CP7b": "DEM"}
+    if not any(prefix_of(r) == required[checkpoint] for r in refs):
+        raise WorkbenchError(f"{checkpoint} requires a {required[checkpoint]} reference")
+    if checkpoint in OPTIONAL_DECISIONS and len(refs) != 1:
+        raise WorkbenchError(f"{checkpoint} applies to exactly one item")
+    if checkpoint == "CP1" and any(prefix_of(r) != "SRC" for r in refs):
+        raise WorkbenchError("CP1 references only sources")
+    if basis == "prior-decision":
+        for ref in refs:
+            source = project.item(ref)
+            if not _previously_included(base, project, source):
+                raise WorkbenchError(f"prior-decision covers only earlier included sources; ask CP1 for {ref}")
+
+
+def _previously_included(base: Project, project: Project, source: dict) -> bool:
+    previous = base.item(source["id"]) or {}
+    if (previous.get("status") != "included" or source.get("status") != "included"
+            or not is_named_person((previous.get("includedBy") or {}).get("by"))
+            or any(previous.get(k) != source.get(k) for k in ("location", "type", "title", "includedBy"))):
+        return False
+    path = previous.get("location")
+    return not is_project_path(path) or (base.exists(path) and project.exists(path)
+                                        and _digest(base.path(path)) == _digest(project.path(path)))
+
+
+def _source_permission(base: Project, project: Project, source: dict, cycle: str) -> None:
+    governance = base.require_manifest()["governance"]
+    identifier = source["id"]
+    if (source["status"] != "included" or identifier in governance["excludedSources"]
+            or source["type"] not in governance["allowedSourceTypes"]):
+        raise WorkbenchError(f"{identifier} is not permitted for evidence")
+    if _previously_included(base, project, source):
+        return
+    if source["type"] == "user" and not source.get("location"):
+        statements = [e for e in project.items("EVD") if e["sourceId"] == identifier]
+        if statements and all(any(e["id"] in q.get("currentEvidence", []) and e["statement"] == (q.get("answer") or {}).get("text")
+                   and is_named_person((q.get("answer") or {}).get("by")) for q in project.items("Q"))
+               for e in statements):
+            return
+    by = (source.get("includedBy") or {}).get("by")
+    entries = [a for a in approvals_for(project, "CP1", identifier) if a["cycle"] == cycle]
+    if entries:
+        last = entries[-1]
+        _validate_approval(project, base, last)
+        if (last["by"] == by and last.get("basis") != "prior-decision"
+                and re.fullmatch(r"include(?:d(?: as requested)?| all| all proposed| selected(?: only)?)?",
+                                 last["decision"].strip(), re.I)):
+            return
+    raise WorkbenchError(f"{identifier}: missing matching affirmative CP1 for this source and cycle")
+
+
+def record_approval(project: Project, checkpoint: str, by: str, decision: str, refs: list[str],
+                    basis: str = "asked", quote: str | None = None) -> dict:
     cycle = project.open_cycle()
     if not cycle:
         raise WorkbenchError("no open cycle in this tree; start one with `cycle start`")
-    if basis == "prior-decision":
-        sources = [r for r in refs if prefix_of(r) == "SRC"]
-        fresh = [r for r in sources if (project.item(r) or {}).get("status") != "included"
-                 or ((project.item(r) or {}).get("includedBy") or {}).get("cycle") == cycle]
-        if not sources or fresh:
-            raise WorkbenchError("prior-decision covers only sources a person included in an earlier cycle; ask "
-                                 f"CP1 for {', '.join(fresh) or 'these sources'}")
     record = project.cycle_record(cycle) or {}
     entry = {"checkpoint": checkpoint, "by": by, "at": iso(now_utc()), "decision": decision, "refs": refs}
     if basis != "asked":
         entry.update(basis=basis, quote=quote)
+    base = Project(read_json(project.root / WORK_MARKER)["record"]) if project.exists(WORK_MARKER) else project
+    _validate_approval(project, base, entry)
+    if checkpoint in OPTIONAL_DECISIONS and decision.lower() in OPTIONAL_DECISIONS[checkpoint]:
+        entry["subjectDigest"] = _subject_digest(project, checkpoint, project.item(refs[0]))
     record.setdefault("approvals", []).append(entry)
     project.save_cycle_record(record)
     return {"cycle": cycle, **entry}
@@ -1727,8 +1866,18 @@ def approvals_for(project: Project, checkpoint: str, ref: str) -> list[dict]:
         record = project.cycle_record(cycle) or {}
         for approval in record.get("approvals", []):
             if approval.get("checkpoint") == checkpoint and ref in approval.get("refs", []):
-                found.append({"cycle": cycle, **approval})
+                found.append({**approval, "cycle": cycle})
     return found
+
+
+def _approved(project: Project, checkpoint: str, ref: str, by: str, decision: str,
+              cycle: str | None = None, other: str | None = None) -> bool:
+    entries = approvals_for(project, checkpoint, ref)
+    if not entries or not is_named_person(by):
+        return False
+    last = entries[-1]
+    return (last["by"] == by and last.get("basis", "asked") == "asked" and last["decision"] == decision
+            and (cycle is None or last["cycle"] == cycle) and (not other or other in last["refs"]))
 
 
 def select_option(project: Project, dp_id: str, option_id: str, by: str) -> dict:
@@ -1741,8 +1890,11 @@ def select_option(project: Project, dp_id: str, option_id: str, by: str) -> dict
         raise WorkbenchError(f"{option_id} isn't one of {dp_id}'s options")
     if not is_named_person(by):
         raise WorkbenchError("only a named person selects an option (CP3)")
+    if (not project.open_cycle() or dp.get("status") == "decided" or select_mode(project)["sparse"]
+            or not _selection_valid(project, dp, option_id, by)):
+        raise WorkbenchError("CP3 needs an open cycle, current evidence, resolved prerequisites and a matching choice")
     cycle = project.current_cycle()
-    dp["selection"] = {"option": option_id, "by": by, "at": iso(now_utc())}
+    dp["selection"] = {"option": option_id, "by": by, "at": iso(now_utc()), "cycle": cycle}
     dp["status"] = "proposed" if dp.get("status") != "decided" else dp["status"]
     dp.setdefault("history", []).append(history_entry(cycle, f"{option_id} selected", by))
     touch(dp, cycle)
@@ -1766,6 +1918,10 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
         raise WorkbenchError(f"{adr_id} is {adr.get('status')}; only a proposed ADR can be accepted")
     if not is_named_person(by):
         raise WorkbenchError("an ADR is accepted only by a named person, never by an agent (CP5)")
+    dp = project.item(adr.get("decisionPoint") or "")
+    if (not project.open_cycle() or not dp or select_mode(project)["sparse"]
+            or not _decision_matches(project, dp, adr)):
+        raise WorkbenchError("CP5 requires the matching CP3 selection and no unresolved prerequisites")
     manifest = project.manifest() or {}
     deciders = manifest.get("people", {}).get("deciders", [])
     cycle = project.current_cycle()
@@ -1956,7 +2112,7 @@ def deterministic_checks(project: Project) -> list[dict]:
     for question in project.items("Q"):
         if question.get("status") not in ("open", "asked", "explained", "unknown-verify", "deferred"):
             continue
-        if question.get("topic") == PROCESS_TOPIC:
+        if checkpoint_card(question):
             continue
         verify = question.get("verifyWith") or {}
         if not verify.get("stakeholderRole") or not verify.get("targetMeeting"):
@@ -1979,7 +2135,8 @@ def deterministic_checks(project: Project) -> list[dict]:
                                   "Conflicts are never auto-resolved; a person must choose."))
     pack = latest_meeting_pack(project)
     if pack:
-        text = "".join(p.read_text(encoding="utf-8") for p in pack.glob("*.md"))
+        agenda = pack / "agenda.md"
+        text = agenda.read_text(encoding="utf-8") if agenda.is_file() else ""
         for conflict in project.items("CFL"):
             if conflict.get("status") == "open" and conflict["id"] not in text:
                 found.append(_finding("EV-04", "MEETING_PACK_GAP", "major", "evidence",
@@ -2036,30 +2193,34 @@ COMMON_CAPITALIZED = {
 NAMED_TERM_RE = re.compile(r"\b[A-Z][A-Za-z0-9&]*(?:[-'][A-Za-z0-9&]+)*\b")
 
 
-def _evidence_source_text(project: Project, item: dict) -> str:
-    """The text an evidence item may draw on: its quote, its snapshot, and the
-    source document when it's stored in the project. Empty when none is
-    available (then EV-06 can't judge and stays silent)."""
-    parts = [item.get("quote") or ""]
-    for rel in (item.get("snapshot"), (project.item(item.get("sourceId") or "") or {}).get("location")):
-        if is_project_path(rel) and project.exists(rel):
-            parts.append(project.path(rel).read_text(encoding="utf-8", errors="ignore"))
-    text = "\n".join(p for p in parts if p)
-    if not text.strip():
-        return ""
+def _original_text(project: Project, item: dict) -> str | None:
     source = project.item(item.get("sourceId") or "") or {}
-    return "\n".join([text, source.get("title") or "", item.get("sourceTitle") or "", item.get("speakerOrAuthor") or ""])
+    for rel in (source.get("location"), item.get("snapshot")):
+        if is_project_path(rel) and project.path(rel).is_file() and Path(rel).suffix.lower() in (
+                ".md", ".txt", ".csv", ".json", ".vtt", ".html"):
+            return project.path(rel).read_text(encoding="utf-8-sig")
+    return None
+
+
+def _quote_matches(project: Project, item: dict) -> bool:
+    quote = item.get("quote")
+    original = _original_text(project, item)
+    return not quote or original is None or " ".join(quote.split()) in " ".join(original.split())
+
+
+def _evidence_source_text(project: Project, item: dict) -> str:
+    original = _original_text(project, item)
+    return original if original is not None else item.get("quote") or ""
 
 
 def _unsupported_terms(statement: str, source_text: str) -> list[str]:
-    """Names and terms (capitalized words and acronyms, not at the start of a
-    sentence) that the statement uses and the source text doesn't contain."""
+    """Lexical warning only; a named party may be the first word of a sentence."""
     haystack = source_text.lower()
     found: list[str] = []
     for sentence in re.split(r"(?<=[.!?:;])\s+", statement):
-        for index, match in enumerate(NAMED_TERM_RE.finditer(sentence)):
+        for match in NAMED_TERM_RE.finditer(sentence):
             term = match.group(0)
-            if (index == 0 and match.start() <= 1) or term in COMMON_CAPITALIZED or FULL_ID_RE.match(term) \
+            if term in COMMON_CAPITALIZED or FULL_ID_RE.match(term) \
                     or re.match(r"^(TOP|[A-Z]{1,4})-\d", term) or len(term) < 2:
                 continue
             stem = term[:-2] if term.endswith("'s") else term
@@ -2081,15 +2242,35 @@ def _finding_key(finding: dict) -> tuple:
             tuple(sorted(finding.get("evidence", []))))
 
 
-def record_checks(project: Project, found: list[dict]) -> dict:
+DETERMINISTIC_CHECKS = frozenset("EV-01 EV-03 EV-04 EV-05 EV-06 CV-01 CV-02 CV-03 CS-02 CS-03 "
+                                 "DQ-01 DQ-03 DQ-04 QQ-01 QQ-03 MP-01 PR-01 PR-02".split())
+
+
+def _candidate_id(candidate: dict) -> str:
+    return candidate["checkId"] + ":" + ",".join(candidate["evidence"])
+
+
+def record_checks(project: Project, found: list[dict], exclude: list[str] | None = None) -> dict:
     """Merge deterministic findings into findings.json with stable IDs: a known
     finding gets a new lastSeen, a resolved one is reopened with history, a new
     one gets the next F-###. Dispositions are never changed here."""
     cycle = project.current_cycle()
     rel = PREFIX_REGISTER["F"]
-    existing = {_finding_key(f): f for f in project.items("F") if f.get("checkId")}
+    existing = {_finding_key(f): f for f in project.items("F") if f.get("origin") == "deterministic"}
+    exclusions = {}
+    candidates = {_candidate_id(f): f for f in found}
+    for value in exclude or []:
+        key, _, reason = value.partition("=")
+        if key not in candidates or not reason.strip() or _finding_key(candidates[key]) in existing:
+            raise WorkbenchError("exclude only a new candidate with CHECK:REF[,REF]=reason", EXIT_USAGE)
+        exclusions[key] = reason.strip()
+    exclusion_path = project.path(f"{REVIEWS_DIR}/{cycle}/exclusions.json")
+    if exclusions or exclusion_path.exists():
+        write_json(exclusion_path, exclusions)
     created, reopened, seen = [], [], []
     for candidate in found:
+        if _candidate_id(candidate) in exclusions:
+            continue
         key = _finding_key(candidate)
         match = existing.get(key)
         if match:
@@ -2102,23 +2283,62 @@ def record_checks(project: Project, found: list[dict]) -> dict:
             touch(match, cycle)
             seen.append(match["id"])
             continue
-        item = {**candidate, "cycle": cycle, "disposition": "open", "dispositionBy": None, "dispositionNote": None,
+        item = {**candidate, "origin": "deterministic", "cycle": cycle, "disposition": "open",
+                "dispositionBy": None, "dispositionNote": None,
                 "firstSeen": cycle, "lastSeen": cycle}
         identifier = _add_item(project, "F", item, cycle)
         existing[key] = project.item(identifier) or item
         created.append(identifier)
         seen.append(identifier)
     project.save_register(rel)
-    detected = set(seen)
-    gone = [f["id"] for f in open_findings(project) if f.get("checkId") and f["id"] not in detected]
     return {"cycle": cycle, "created": created, "reopened": reopened, "stillOpen": sorted(set(seen) - set(created)),
-            "noLongerDetected": gone}
+            "noLongerDetected": undetected_findings(project), "excluded": exclusions}
 
 
 def undetected_findings(project: Project) -> list[str]:
     """Open findings from deterministic checks that the checks no longer raise."""
     current = {_finding_key(f) for f in deterministic_checks(project)}
-    return [f["id"] for f in open_findings(project) if f.get("checkId") and _finding_key(f) not in current]
+    return [f["id"] for f in open_findings(project) if f.get("origin") == "deterministic"
+            and _finding_key(f) not in current]
+
+
+def _item_digest(project: Project, identifier: str) -> str:
+    item = project.item(identifier)
+    if not item:
+        raise WorkbenchError(f"unknown resolving ID {identifier}")
+    content = {k: v for k, v in item.items() if k not in ("updatedAt", "updatedCycle", "history")}
+    path = item.get("file") or item.get("source")
+    if is_project_path(path) and project.path(path).is_file():
+        content["fileDigest"] = _digest(project.path(path))
+    return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+
+
+def _check_resolution(project: Project, review: dict, finding_id: str, hits: set) -> None:
+    finding = project.item(finding_id)
+    if not finding or _finding_key(finding) in hits:
+        raise WorkbenchError(f"{finding_id}: unknown or still detected; fix it before re-review")
+    history = review.get("priorReviews", [])
+    prior = next((r for r in reversed(history) if finding_id in r["findings"]), None)
+    if not prior or not 0 < prior["iteration"] < review["iteration"]:
+        raise WorkbenchError(f"{finding_id}: re-review requires an earlier review that raised it")
+    if finding.get("origin") == "deterministic":
+        if (finding.get("checkId") not in DETERMINISTIC_CHECKS
+                or prior.get("detected", {}).get(finding_id) != _candidate_id(finding)):
+            raise WorkbenchError(f"{finding_id}: no matching deterministic detection in the earlier review")
+        return
+    refs = review.get("resolutionRefs", {}).get(finding_id) or []
+    if not refs:
+        raise WorkbenchError(f"{finding_id}: a judgement finding needs resolving IDs")
+    for ref in refs:
+        digest = _item_digest(project, ref)
+        item = project.item(ref)
+        if (ref not in finding["affectedArtifacts"] + finding["evidence"] and item.get("raisedBy") != finding_id
+                and not set(_refs(item)).intersection(finding["affectedArtifacts"] + finding["evidence"])):
+            raise WorkbenchError(f"{finding_id}: unrelated resolving ID {ref}")
+        if (ref not in prior.get("items", {}) and item.get("raisedBy") != finding_id
+                or prior.get("items", {}).get(ref) == digest
+                or review.get("items", {}).get(ref) != digest):
+            raise WorkbenchError(f"{finding_id}: {ref} needs a verified change since the earlier review")
 
 
 def settle_findings(project: Project) -> dict:
@@ -2133,15 +2353,15 @@ def settle_findings(project: Project) -> dict:
     review = read_json(path)
     iteration = review.get("iteration") if isinstance(review, dict) else None
     resolution_refs = (review.get("resolutionRefs") or {}) if isinstance(review, dict) else {}
+    hits = {_finding_key(f) for f in deterministic_checks(project)}
+    for finding_id in review.get("noLongerDetected", []):
+        _check_resolution(project, review, finding_id, hits)
     resolved, needs_person = [], []
     for finding_id in (review.get("noLongerDetected", []) if isinstance(review, dict) else []):
         finding = project.item(finding_id)
         if not finding or finding.get("disposition") != "open":
             continue
         if finding.get("severity") == "blocking":
-            needs_person.append(finding_id)
-            continue
-        if not finding.get("checkId") and not resolution_refs.get(finding_id):
             needs_person.append(finding_id)
             continue
         refs = resolution_refs.get(finding_id, [])
@@ -2199,7 +2419,7 @@ def review_outcome(project: Project, iteration: int | None = None, exclude: set[
     if MATURITY.index(compute_maturity(project)["maturity"]) >= 3:
         return {"outcome": "ready-to-proceed-with-conditions", "reason": "M3 criteria met"}
     complete = [dp["id"] for dp in project.items("DP") if dp.get("status") in ("open", "proposed")
-                and len(dp.get("options", [])) == 3 and dp.get("criteria")]
+                and len(dp.get("options", [])) == 3 and dp.get("criteria") and not unresolved(project, dp)]
     if complete:
         return {"outcome": "ready-for-decision-review",
                 "reason": f"decision points with complete options and criteria: {', '.join(complete)}"}
@@ -2252,7 +2472,61 @@ def dispose_finding(project: Project, finding_id: str, disposition: str, by: str
 # Opt-in gates (§17, §19) and result envelopes (§8.10, §4.3)
 # ---------------------------------------------------------------------------
 
-def spike_gate(project: Project, spike_id: str) -> dict:
+OPTIONAL_DECISIONS = {"CP4": ("plan and timebox approved", "plan approved"),
+                      "CP7a": ("storyboard approved",), "CP7b": ("final media approved", "media approved")}
+
+
+def _subject_digest(project: Project, checkpoint: str, item: dict) -> str:
+    if checkpoint == "CP4":
+        fields = ("id", "question", "gateQuestion", "timeboxHours", "environment", "dataPolicy", "plan",
+                  "decisionPoints", "adrs")
+        path = project.path(item.get("plan") or "")
+    else:
+        fields = ("id", "type", "intent", "audience", "dataPolicy", "requestedBy", "designVersion")
+        folder = _demo_dir(project, item["id"])
+        path = folder / "storyboard.md" if folder else None
+    if not path or not path.is_file():
+        raise WorkbenchError(f"{checkpoint} needs the actual plan or storyboard")
+    subject = {key: item.get(key) for key in fields}
+    subject["content"] = _digest(path)
+    if checkpoint == "CP7b":
+        subject["prototypeLink"] = item.get("prototypeLink")
+    return hashlib.sha256(json.dumps(subject, sort_keys=True).encode()).hexdigest()
+
+
+def _optional_approved(project: Project, item: dict, checkpoint: str, field: str) -> bool:
+    approval = item.get(field) or {}
+    entries = approvals_for(project, checkpoint, item["id"])
+    if not entries or not approval.get("cycle"):
+        return False
+    last = entries[-1]
+    if (last["decision"].lower() not in OPTIONAL_DECISIONS[checkpoint] or last["refs"] != [item["id"]]
+            or not _approved(project, checkpoint, item["id"], approval.get("by"), last["decision"], approval["cycle"])):
+        return False
+    try:
+        return last.get("subjectDigest") == _subject_digest(project, checkpoint, item)
+    except WorkbenchError:
+        return False
+
+
+def _opted_in(project: Project, item: dict, question: dict | None, variant: str, positions: tuple[int, ...]) -> bool:
+    if not question or question.get("variant") != variant or not answered(project, question["id"]):
+        return False
+    if (question.get("askedBecause") != f"checkpoint ({variant})" or not question.get("askedInCycle")
+            or question["answer"]["pos"] not in positions or question.get("ref") not in (None, item.get("id"))):
+        return False
+    if variant == "demo":
+        request = item["requestedBy"]
+        if request.get("by") != question["answer"]["by"] or request.get("cycle") != question["askedInCycle"]:
+            return False
+        others = [d for d in project.items("DEM") if d["requestedBy"]["question"] == question["id"]]
+    else:
+        others = [s for s in project.items("SPK") if s.get("gateQuestion") == question["id"]]
+    return (question["askedInCycle"] == item.get("createdCycle", project.current_cycle())
+            and all(other["id"] == item.get("id") for other in others))
+
+
+def spike_gate(project: Project, spike_id: str, *, completed: bool = False) -> dict:
     """CT-08: a spike runs only with spikes enabled, choice 3 of the spike
     question, and an approved plan and timebox (CP4)."""
     manifest = project.require_manifest()
@@ -2265,13 +2539,12 @@ def spike_gate(project: Project, spike_id: str) -> dict:
         reasons.append("spikes are disabled in the manifest (capabilities.spike.enabled = false); ask the owner "
                        "to enable them or choose another answer")
     question = project.item(spike.get("gateQuestion") or "")
-    if not question or question.get("variant") != "spike" or (question.get("answer") or {}).get("pos") != 3:
+    if not _opted_in(project, spike, question, "spike", (3,)):
         reasons.append("the person hasn't chosen 'Run a short technical spike' (choice 3 of the spike question)")
-    approval = spike.get("approval") or {}
-    if not is_named_person(approval.get("by")):
-        reasons.append("the spike plan and timebox aren't approved by a named person (CP4)")
-    elif not approvals_for(project, "CP4", spike_id):
-        reasons.append("the CP4 approval isn't recorded in a cycle (`approve --checkpoint CP4`)")
+    if spike.get("status") not in (("approved", "running", "closed") if completed else ("approved", "running")):
+        reasons.append("the spike is not approved to run")
+    if not _optional_approved(project, spike, "CP4", "approval"):
+        reasons.append("missing named CP4 approval for this exact plan and timebox")
     limit = capability.get("maxTimeboxHours", 16)
     if float(spike.get("timeboxHours", 0)) > float(limit):
         reasons.append(f"timebox {spike.get('timeboxHours')}h exceeds the manifest's {limit}h")
@@ -2299,14 +2572,16 @@ def demo_gate(project: Project, demo: dict, stage: str) -> dict:
         reasons.append("demos are disabled in the manifest (capabilities.demo.enabled = false)")
     request = demo.get("requestedBy") or {}
     question = project.item(request.get("question", ""))
-    if not question or question.get("variant") != "demo" or (question.get("answer") or {}).get("pos") not in (2, 3, 4):
+    if not _opted_in(project, demo, question, "demo", (2, 3, 4)):
         reasons.append("nobody asked for a demo: the demo question needs a person's choice 2, 3, or 4")
     if demo.get("dataPolicy") == "customer-data-approved" and not manifest["governance"]["customerDataInDemos"]:
         reasons.append("customer data isn't allowed in demos (governance.customerDataInDemos = false)")
-    if stage in ("prototype", "publish") and not is_named_person((demo.get("storyboardApproval") or {}).get("by")):
+    if stage in ("prototype", "publish") and (
+            demo.get("status") not in ("storyboard-approved", "prototyping", "recorded", "final-approved")
+            or not _optional_approved(project, demo, "CP7a", "storyboardApproval")):
         reasons.append("the storyboard isn't approved (CP7a)")
     if stage == "publish":
-        if not is_named_person((demo.get("finalApproval") or {}).get("by")):
+        if demo.get("status") != "final-approved" or not _optional_approved(project, demo, "CP7b", "finalApproval"):
             reasons.append("the final media isn't approved (CP7b)")
         folder = _demo_dir(project, demo.get("id", ""))
         disclosures = folder / "disclosures.md" if folder else None
@@ -2323,7 +2598,7 @@ def demo_gate(project: Project, demo: dict, stage: str) -> dict:
 def check_envelope(project: Project, envelope: object) -> dict:
     problems = list(schemas().validate(envelope, "result-envelope"))
     warnings: list[str] = []
-    if not isinstance(envelope, dict):
+    if problems or not isinstance(envelope, dict):
         return {"ok": False, "problems": problems, "warnings": warnings}
     skill = envelope.get("skill")
     tops = {f.split("/")[0] for f in FOLDERS}
@@ -2341,7 +2616,7 @@ def check_envelope(project: Project, envelope: object) -> dict:
             if skill not in ("arch-spike", "arch-orchestrator"):
                 problems.append(f"{path}: only arch-spike writes spike folders")
             elif spike.group(2) != "spike-plan.md" and project.item(spike.group(1)):
-                gate = spike_gate(project, spike.group(1))
+                gate = spike_gate(project, spike.group(1), completed=True)
                 if not gate["allowed"]:
                     problems.append(f"{path}: spike gate closed (CT-08): {'; '.join(gate['reasons'])}")
             elif spike.group(2) != "spike-plan.md":
@@ -2393,6 +2668,10 @@ def sync_rendered(project: Project, cycle: str) -> dict:
     if not CYCLE_RE.match(cycle or ""):
         raise WorkbenchError("cycle must look like C004", EXIT_USAGE)
     results, warnings = [], []
+    registered = {d["source"] for d in project.items("DIA")}
+    for source in project.path("04-Diagrams/src").glob("DIA-*.*"):
+        if source.relative_to(project.root).as_posix() not in registered:
+            raise WorkbenchError(f"register {source.name} before syncing renders")
     for diagram in project.items("DIA"):
         stem = Path(diagram.get("source", "")).stem
         folder = project.path(f"04-Diagrams/rendered/{cycle}")
@@ -2401,8 +2680,9 @@ def sync_rendered(project: Project, cycle: str) -> dict:
         existing = [r for r in diagram.get("rendered", []) if project.exists(r)]
         rendered = sorted(set(existing) | set(new))
         diagram["rendered"] = rendered
-        diagram["renderStatus"] = "rendered" if rendered else "source-only"
-        if not rendered:
+        current = new or [r for r in existing if f"/{diagram['cycle']}/" in r]
+        diagram["renderStatus"] = "rendered" if current else "source-only"
+        if not current:
             warnings.append({"code": "renderer-unavailable",
                              "message": f"{diagram['id']} is stored source only; render it later with "
                                         "render-diagrams.sh"})
@@ -2487,6 +2767,33 @@ def _refs(value: object, key: str | None = None):
         yield value
 
 
+def live_reason_valid(project: Project, q: dict) -> bool:
+    reason = q.get("askedBecause") or ""
+    if reason == PERSON_REQUESTED:
+        return True
+    if reason == FROM_REQUEST:
+        return bool(q.get("answer") and is_named_person(q["answer"].get("by")))
+    if reason.startswith("blocks "):
+        refs = reason[7:].split(", ")
+        return all(prefix_of(i) == "DP" and project.item(i) and q["id"] in prerequisites(project, project.item(i))
+                   for i in refs)
+    finding = project.item(q.get("raisedBy") or "")
+    return bool(finding and finding.get("severity") == "blocking"
+                and reason == f"needed to resolve blocking finding {finding['id']}")
+
+
+def meeting_gaps(project: Project, pack: Path) -> list[str]:
+    sheet = pack / "question-sheet.md"
+    agenda = pack / "agenda.md"
+    questions = sheet.read_text(encoding="utf-8") if sheet.is_file() else ""
+    topics = agenda.read_text(encoding="utf-8") if agenda.is_file() else ""
+    missing = [q["id"] for q in project.items("Q") if not checkpoint_card(q)
+               and q["status"] in ("open", "unknown-verify", "deferred") and q["id"] not in questions]
+    missing += [c["id"] for c in project.items("CFL") if c["status"] == "open" and c["id"] not in topics]
+    missing += [f["id"] for f in open_findings(project, ("blocking",)) if f["id"] not in topics]
+    return missing
+
+
 def lint_tree(project: Project) -> dict:
     problems: list[str] = []
     warnings: list[str] = []
@@ -2529,8 +2836,16 @@ def lint_tree(project: Project) -> dict:
                                 "(CT-06)")
     for dp in project.items("DP"):
         options = dp.get("options", [])
-        if len(options) != 3:
+        if len(set(options)) != 3:
             problems.append(f"{dp['id']}: needs exactly three options, has {len(options)}")
+        selection = dp.get("selection") or {}
+        if selection and (not _selection_valid(project, dp, selection.get("option"), selection.get("by"))
+                          or not _approved(project, "CP3", dp["id"], selection.get("by"),
+                                           f"selected {selection.get('option')}", selection.get("cycle"),
+                                           selection.get("option"))):
+            problems.append(f"{dp['id']}: blocked, inconsistent or unapproved selection (CP3)")
+        if dp.get("status") == "decided" and (project.item(dp.get("adr") or "") or {}).get("status") != "accepted":
+            problems.append(f"{dp['id']}: decided without an accepted ADR")
         for option_id in options:
             option = project.item(option_id)
             if option and option.get("decisionPoint") != dp["id"]:
@@ -2550,8 +2865,12 @@ def lint_tree(project: Project) -> dict:
             by = (adr.get("acceptedBy") or {}).get("by")
             if not is_named_person(by):
                 problems.append(f"{adr['id']}: accepted without a named decider (CP5)")
-            elif not approvals_for(project, "CP5", adr["id"]):
-                warnings.append(f"{adr['id']}: accepted, but no CP5 approval is recorded in a cycle")
+            dp = project.item(adr.get("decisionPoint") or "")
+            if (not dp or dp.get("adr") != adr["id"] or dp.get("status") != "decided"
+                    or not _decision_matches(project, dp, adr)
+                    or not _approved(project, "CP5", adr["id"], by, f"accepted {adr['id']}",
+                                     (adr.get("acceptedBy") or {}).get("cycle"))):
+                problems.append(f"{adr['id']}: missing or inconsistent CP3/CP5 decision chain")
         if project.exists(adr.get("file", "")):
             text = project.path(adr["file"]).read_text(encoding="utf-8")
             status = re.search(r"\*\*Status:\*\*\s*([a-z]+)", text)
@@ -2576,16 +2895,27 @@ def lint_tree(project: Project) -> dict:
         for rendered in diagram.get("rendered", []):
             if not project.exists(rendered):
                 warnings.append(f"{diagram['id']}: rendered file {rendered} is missing")
+        if diagram.get("renderStatus") == "rendered" and not any(
+                project.exists(r) and cycle_number(Path(r).parent.name) >= cycle_number(diagram["cycle"])
+                and Path(r).stem == Path(source).stem for r in diagram.get("rendered", [])):
+            problems.append(f"{diagram['id']}: only historical renders; sync or mark source-only")
+        if diagram.get("renderStatus") == "source-only":
+            warnings.append(f"{diagram['id']}: source-only, no current render")
     for spike in project.items("SPK"):
         if spike.get("status") == "closed" and (not spike.get("result") or not project.exists(spike["result"])):
             problems.append(f"{spike['id']}: closed without spike-result.md")
-        if spike.get("status") in ("running", "closed") and not is_named_person((spike.get("approval") or {}).get("by")):
-            problems.append(f"{spike['id']}: ran without an approved plan (CP4, CT-08)")
+        if spike.get("status") in ("approved", "running", "closed") or spike.get("result") or spike.get("codeLink"):
+            gate = spike_gate(project, spike["id"], completed=True)
+            if not gate["allowed"]:
+                problems.append(f"{spike['id']}: {'; '.join(gate['reasons'])} (CT-08)")
     capability = manifest.get("capabilities", {})
     if project.items("DEM") and not capability.get("demo", {}).get("enabled"):
         problems.append("10-Demonstrations: demos exist but the manifest doesn't enable them (CT-09)")
     for demo in project.items("DEM"):
-        gate = demo_gate(project, demo, "request")
+        stage = "publish" if demo.get("status") == "final-approved" or demo.get("media") else (
+            "prototype" if demo.get("status") in ("storyboard-approved", "prototyping", "recorded")
+            or demo.get("prototypeLink") else "request")
+        gate = demo_gate(project, demo, stage)
         if not gate["allowed"]:
             problems.append(f"{demo['id']}: {'; '.join(gate['reasons'])} (CT-09)")
         folder = _demo_dir(project, demo["id"])
@@ -2610,12 +2940,33 @@ def lint_tree(project: Project) -> dict:
         snapshot = item.get("snapshot") or ""
         if is_project_path(snapshot) and not project.exists(snapshot.replace("\\", "/")):
             problems.append(f"{item['id']}: snapshot {snapshot} doesn't exist in the project")
-    # The open cycle's question accounting matches what was asked live (design v3.1).
-    open_cycle = project.open_cycle()
-    if open_cycle:
+    # Keep checking the most recent cycle after its manifest has been committed.
+    open_cycle = project.current_cycle()
+    if open_cycle and open_cycle != "C000":
         budget = question_budget(project, open_cycle)
         entry = project.cycle_record(open_cycle) or {}
         stop = (entry.get("clarification") or {}).get("stopReason")
+        if budget["cap"] is not None and budget["asked"] > budget["cap"]:
+            problems.append(f"{open_cycle}: live question cap exceeded")
+        if stop == "person-stopped" and not is_named_person(entry["clarification"].get("by")):
+            problems.append(f"{open_cycle}: person-stopped needs a named person")
+        if stop == "no-blocking-questions" and next_batch(project)["blockers"]:
+            problems.append(f"{open_cycle}: unresolved live blockers remain")
+        if entry.get("recordId"):
+            for q in project.items("Q"):
+                if q.get("askedInCycle") != open_cycle:
+                    continue
+                if not checkpoint_card(q) and not live_reason_valid(project, q):
+                    problems.append(f"{q['id']}: missing or invalid live reason")
+                if q.get("status") in ("asked", "explained"):
+                    problems.append(f"{q['id']}: a card is pending; wait for the answer or Skip")
+                if q.get("answer") and q["answer"].get("pos") not in (1, 5) and not is_named_person(q["answer"].get("by")):
+                    problems.append(f"{q['id']}: answer requires a named person")
+            for approval in entry.get("approvals", []):
+                if (not is_named_person(approval.get("by")) or (approval.get("basis", "asked") != "asked"
+                        and approval.get("checkpoint") != "CP1") or (approval.get("basis") == "explicit-request"
+                        and not (approval.get("quote") or "").strip())):
+                    problems.append(f"{open_cycle}: invalid {approval.get('checkpoint')} approval")
         if stop == "cap-reached" and (budget["cap"] is None or budget["remaining"] > 0):
             problems.append(f"11-Cycle-History/{open_cycle}/cycle.json: stop reason cap-reached, but "
                             f"{budget['statement']}")
@@ -2633,8 +2984,20 @@ def lint_tree(project: Project) -> dict:
                 problems.append(f"{rel}: not a JSON object")
                 continue
             checked = check_envelope(project, {k: v for k, v in envelope.items()})
-            problems += [f"{rel}: {p}" for p in checked["problems"] if not p.startswith("$")
-                         and "spike gate" not in p and "demo gate" not in p]
+            problems += [f"{rel}: {p}" for p in checked["problems"]]
+            warnings += [f"{rel}: {w}" for w in checked["warnings"]]
+            if envelope.get("cycle") != open_cycle or envelope.get("status") in ("failed", "blocked"):
+                problems.append(f"{rel}: wrong cycle or unsuccessful envelope")
+    for item in project.items("EVD"):
+        if not _quote_matches(project, item):
+            problems.append(f"{item['id']}: quote is not in the stored original")
+        if not item.get("inferred") and (text := _evidence_source_text(project, item)):
+            if added := _unsupported_terms(item["statement"], text):
+                warnings.append(f"EV-06 {item['id']}: verify attribution of {', '.join(added)} against {item['sourceId']}")
+    if open_cycle and (project.cycle_record(open_cycle) or {}).get("recordId"):
+        pack = latest_meeting_pack(project)
+        if pack and (missing := meeting_gaps(project, pack)):
+            problems.append(f"{pack.name}: agenda or question sheet missing {', '.join(missing)}")
     # Findings: a person disposes of them (CP6); only the orchestrator's re-review
     # settlement may resolve a non-blocking one without a person (D1).
     for finding in project.items("F"):
@@ -2812,7 +3175,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
     manifest = {
         "$schema": "../schemas/project-manifest.schema.json",
         "schemaVersion": SCHEMA_VERSION,
-        "project": {"id": f"PRJ-{slug}", "name": args.name, "customer": args.customer,
+        "project": {"id": f"PRJ-{slug}", "recordId": uuid.uuid4().hex, "name": args.name, "customer": args.customer,
                     "initiative": args.initiative, "createdAt": today(), "classification": args.classification,
                     "engagementType": args.engagement_type, "testRecord": test_record},
         "locations": {"backend": backend, "workspace": args.workspace,
@@ -2973,7 +3336,7 @@ def render_current_status(project: Project) -> str:
         lines += [f"| {f['id']} | {f['type']} | {f['description']} | {f['suggestedRoute']} |" for f in blocking]
     else:
         lines.append("No open blocking findings.")
-    pending = [q for q in project.items("Q") if q.get("topic") == PROCESS_TOPIC
+    pending = [q for q in project.items("Q") if checkpoint_card(q)
                and q.get("status") in ("open", "asked", "explained", "unknown-verify", "deferred")]
     lines += ["", "## Checkpoints waiting for a decision", ""]
     if pending:
@@ -2983,7 +3346,7 @@ def render_current_status(project: Project) -> str:
         lines.append("None.")
     counts: dict[str, int] = {}
     for question in project.items("Q"):
-        if question.get("topic") == PROCESS_TOPIC:
+        if checkpoint_card(question):
             continue
         counts[question.get("status", "open")] = counts.get(question.get("status", "open"), 0) + 1
     lines += ["", "## Questions", "", "| Status | Count |", "| --- | --- |"]
@@ -3010,7 +3373,7 @@ def render_backlog(project: Project) -> str:
     groups: dict[str, list[dict]] = {}
     for question in project.items("Q"):
         if question.get("status") not in ("open", "unknown-verify", "deferred") \
-                or question.get("topic") == PROCESS_TOPIC:
+                or checkpoint_card(question):
             continue
         role = (question.get("verifyWith") or {}).get("stakeholderRole") or UNASSIGNED_ROLE
         groups.setdefault(role, []).append(question)
@@ -3103,29 +3466,30 @@ def lock_status(record: Project) -> dict:
     return result
 
 
-def acquire_lock(record: Project, user: str, take_over: bool = False, cycle: str | None = None) -> dict:
+def acquire_lock(record: Project, user: str, take_over: bool = False, cycle: str | None = None,
+                 work_id: str | None = None) -> dict:
     if not is_named_person(user):
         raise WorkbenchError("the lock is held by a named person", EXIT_USAGE)
     manifest = record.require_manifest()
     status = lock_status(record)
     holder = status["heldBy"]
+    previous = dict(manifest["state"].get("lock") or {})
+    if status["flag"] == "partial-commit" or record.open_cycle():
+        raise WorkbenchError("a cycle was partly written: retry `cycle commit` in the original working copy, "
+                             "or restore the complete base before an owner releases the lock", EXIT_LOCKED, status)
+    if holder == user and status["cycle"] and (not work_id or previous.get("workId") != work_id):
+        raise WorkbenchError("resume or discard the original working copy first", EXIT_LOCKED, status)
     if holder and holder != user:
         if not status["stale"]:
             raise WorkbenchError(f"{holder} holds the lock since {status['since']} (cycle {status['cycle']}). "
                                  "Offer read-only status instead.", EXIT_LOCKED, status)
-        if status["flag"] == "partial-commit":
-            raise WorkbenchError(f"{holder}'s cycle {status['cycle']} was partly written to the record and can't "
-                                 "be taken over: ask them to retry `cycle commit`. If that's impossible, an owner "
-                                 "restores the record's files from SharePoint version history and runs `lock "
-                                 "release --force` first.", EXIT_LOCKED, status)
         if not take_over:
             raise WorkbenchError(f"{holder}'s lock is stale ({status['ageHours']} h, over {STALE_LOCK_HOURS} h). "
                                  "Take it over only after the person confirms (--take-over).", EXIT_LOCKED, status)
-    previous = dict(manifest["state"].get("lock") or {})
     # A take-over never inherits the previous holder's cycle: that working copy can't commit any more.
     manifest["state"]["lock"] = {"heldBy": user, "since": iso(now_utc()),
                                  "cycle": cycle or (status["cycle"] if holder == user else None),
-                                 "flag": previous.get("flag") if holder == user else None}
+                                 "workId": work_id, "flag": None}
     record.save_manifest(manifest)
     return {"lock": manifest["state"]["lock"], "tookOverFrom": holder if holder and holder != user else None}
 
@@ -3135,8 +3499,8 @@ def release_lock(record: Project, user: str, force: bool = False) -> dict:
     lock = manifest["state"].get("lock") or {}
     if lock.get("heldBy") and lock["heldBy"] != user and not force:
         raise WorkbenchError(f"{lock['heldBy']} holds the lock, not {user}", EXIT_LOCKED)
-    if lock.get("flag") == "partial-commit" and not force:
-        raise WorkbenchError("a partial commit is flagged: retry `cycle commit` before releasing the lock")
+    if lock.get("flag") == "partial-commit" and (not force or record.open_cycle()):
+        raise WorkbenchError("retry `cycle commit` or restore the complete base before forcing lock release")
     manifest["state"]["lock"] = {"heldBy": None, "since": None, "cycle": None, "flag": None}
     record.save_manifest(manifest)
     return {"released": True, "previous": lock}
@@ -3175,7 +3539,9 @@ def _removable_work(record: Project, work: Project) -> bool:
         data = json.loads(marker.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return False
-    return isinstance(data, dict) and data.get("record") == str(record.root.resolve())
+    return (isinstance(data, dict) and data.get("record") == str(record.root.resolve())
+            and data.get("recordId") == record.require_manifest()["project"].get("recordId")
+            and data.get("work") == str(root.resolve()))
 
 
 def _require_removable(record: Project, work: Project) -> None:
@@ -3196,9 +3562,19 @@ def _check_work_belongs(record: Project, work: Project) -> None:
     if made_from != str(record.root.resolve()):
         raise WorkbenchError(f"{work.root.as_posix()} is a working copy of {made_from}, not of "
                              f"{record.root.resolve().as_posix()}: pass the record it was made from", EXIT_USAGE)
-    ids = [((p.manifest() or {}).get("project") or {}).get("id") for p in (record, work)]
-    if not ids[0] or ids[0] != ids[1]:
-        raise WorkbenchError(f"the working copy belongs to project {ids[1]}, the record to {ids[0]}", EXIT_USAGE)
+    identity = _identity(record.require_manifest())
+    if (_identity(work.require_manifest()) != identity or data.get("recordId") != identity["recordId"]
+            or data.get("work") != str(work.root.resolve()) or not data.get("workId")):
+        raise WorkbenchError("the working copy belongs to a different project, record instance or work path", EXIT_USAGE)
+    cycle = work.open_cycle()
+    if cycle:
+        entry = work.cycle_record(cycle)
+        if (cycle != data.get("cycle") or entry.get("baseCycle") != data.get("baseCycle")
+                or any(entry.get(key) != value for key, value in identity.items())):
+            raise WorkbenchError("working cycle identity does not match its original base", EXIT_LOCKED)
+        lock = record.require_manifest()["state"]["lock"]
+        if lock.get("workId") and lock["workId"] != data["workId"]:
+            raise WorkbenchError("the record is locked to a different working copy", EXIT_LOCKED)
 
 
 def _remove_work(record: Project, work: Project) -> None:
@@ -3207,13 +3583,64 @@ def _remove_work(record: Project, work: Project) -> None:
         shutil.rmtree(work.root)
 
 
+def _identity(manifest: dict) -> dict:
+    info = manifest["project"]
+    if not info.get("recordId"):
+        raise WorkbenchError("legacy record: back up the idle record and run `readiness --write` once; "
+                             "start a fresh draft from that manifest", EXIT_ONBOARDING)
+    return {"projectId": info["id"], "recordId": info["recordId"]}
+
+
+def _ready(record: Project) -> dict:
+    manifest = record.require_manifest()
+    readiness = evaluate_readiness(record, manifest)
+    if manifest["state"]["readiness"] == "not-ready" or readiness["blocking"]:
+        raise WorkbenchError("readiness is not-ready: finish onboarding (R1–R12) before the first cycle",
+                             EXIT_ONBOARDING, readiness["blocking"])
+    _identity(manifest)
+    return manifest
+
+
+@contextmanager
+def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str):
+    """Publish a complete working copy only after staging and validation succeed."""
+    _require_removable(record, work)
+    manifest = record.require_manifest()
+    work_id = uuid.uuid4().hex
+    work.root.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=work.root.parent) as temp:
+        staged = Project(Path(temp) / "tree")
+        acquire_lock(record, user, take_over, cycle, work_id)
+        published = False
+        try:
+            shutil.copytree(record.root, staged.root, ignore=_ignore_copy)
+            write_json(staged.root / WORK_MARKER, {"record": str(record.root.resolve()), **_identity(manifest),
+                       "cycle": cycle, "baseCycle": manifest["state"]["currentCycle"], "workId": work_id,
+                       "work": str(work.root.resolve()), "createdAt": iso(now_utc())})
+            yield staged
+            _remove_work(record, work)
+            # Windows can briefly hold a newly copied directory open.
+            for attempt in range(MAX_WRITE_ATTEMPTS):
+                try:
+                    staged.root.rename(work.root)
+                    break
+                except PermissionError:
+                    if os.name != "nt" or attempt == MAX_WRITE_ATTEMPTS - 1:
+                        raise
+                    time.sleep(0.1 * (attempt + 1))
+            published = True
+        finally:
+            if not published:
+                current = record.require_manifest()
+                if current["state"]["lock"].get("workId") == work_id:
+                    current["state"]["lock"] = manifest["state"]["lock"]
+                    record.save_manifest(current)
+
+
 def start_cycle(record: Project, work: Project, user: str, trigger: str | None, take_over: bool,
                 resume: bool, discard: bool) -> dict:
     _check_work_location(record, work)
-    record_manifest = record.require_manifest()
-    if record_manifest["state"]["readiness"] == "not-ready":
-        raise WorkbenchError("readiness is not-ready: finish onboarding (R1–R12) before the first cycle",
-                             EXIT_ONBOARDING, evaluate_readiness(record, record_manifest)["blocking"])
+    record_manifest = _ready(record)
     pending = work.open_cycle() if work.root.is_dir() else None
     if pending:
         if resume:
@@ -3226,7 +3653,7 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
                                      "more; discard it and start a new cycle", EXIT_LOCKED)
             status = lock_status(record)
             if status["heldBy"] != user or status["cycle"] != pending:
-                acquire_lock(record, user, take_over, pending)
+                acquire_lock(record, user, take_over, pending, read_json(work.root / WORK_MARKER)["workId"])
             if entry and entry.get("lockHolder", entry.get("startedBy")) != user:
                 entry["lockHolder"] = user
                 work.save_cycle_record(entry)
@@ -3238,27 +3665,21 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
     _require_removable(record, work)
     numbers = [cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(record_manifest["state"]["currentCycle"])]
     cycle = cycle_id(max(numbers) + 1)
-    acquire_lock(record, user, take_over, cycle)
-    _remove_work(record, work)
-    shutil.copytree(record.root, work.root, ignore=_ignore_copy)
-    write_json(work.root / WORK_MARKER, {"record": str(record.root.resolve()), "cycle": cycle,
-                                         "createdAt": iso(now_utc()),
-                                         "note": "Working copy of the record above; never committed to it."})
-    work = Project(work.root)
-    mode = select_mode(work)
-    manifest = work.require_manifest()
-    open_ids = [f["id"] for f in open_findings(work)]
+    mode = select_mode(record)
+    open_ids = [f["id"] for f in open_findings(record)]
     record_entry = {
         "id": cycle, "startedAt": iso(now_utc()), "committedAt": None, "startedBy": user, "lockHolder": user,
-        "baseCycle": record_manifest["state"]["currentCycle"], "mode": mode["mode"],
+        **_identity(record_manifest), "baseCycle": record_manifest["state"]["currentCycle"],
+        "startMode": mode["mode"], "mode": mode["mode"],
         "sparse": bool(mode.get("sparse")), "trigger": trigger,
         "inputs": {"newSources": [], "openFindings": open_ids}, "skillsRun": [],
         "questions": {"asked": 0, "answered": 0, "unknown": 0, "explained": 0}, "artifactsChanged": [],
-        "reviewOutcome": None, "reviewIterations": 0, "maturityBefore": manifest["state"]["maturity"],
+        "reviewOutcome": None, "reviewIterations": 0, "maturityBefore": record_manifest["state"]["maturity"],
         "maturityAfter": None, "nextMeetingPack": None, "approvals": [], "skillVersions": skill_versions()
-        or manifest.get("skillVersions", {}),
+        or record_manifest.get("skillVersions", {}),
         "commit": {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}}
-    work.save_cycle_record(record_entry)
+    with _stage(record, work, user, take_over, cycle) as staged:
+        staged.save_cycle_record(record_entry)
     return {"cycle": cycle, "resumed": False, "work": str(work.root), "record": str(record.root), **mode}
 
 
@@ -3272,10 +3693,14 @@ def discard_cycle(record: Project, work: Project, user: str) -> dict:
         if entry.get("commit", {}).get("status") == "partial" and not moved_on:
             raise WorkbenchError(f"{pending} was partly written to the record; retry `cycle commit` instead of "
                                  "discarding")
-    _remove_work(record, work)
     lock = lock_status(record)
+    if lock["flag"] and lock["cycle"] == pending:
+        raise WorkbenchError("cannot discard a partial commit; retry with the original working copy", EXIT_LOCKED)
+    work_id = read_json(work.root / WORK_MARKER).get("workId") if pending and work.exists(WORK_MARKER) else None
+    _remove_work(record, work)
     released = False
-    if pending and lock["heldBy"] == user and lock["cycle"] == pending and not lock["flag"]:
+    if (pending and lock["heldBy"] == user and lock["cycle"] == pending and not lock["flag"]
+            and record.require_manifest()["state"]["lock"].get("workId") == work_id):
         release_lock(record, user)
         released = True
     return {"discarded": pending, "lockReleased": released, "note": "the working copy was removed"}
@@ -3298,12 +3723,14 @@ def resolve_draft(record: Project, path: Path) -> Path:
     path = Path(path)
     if not path.is_dir():
         raise WorkbenchError(f"draft folder {path.as_posix()} doesn't exist", EXIT_USAGE)
-    if (path / "11-Cycle-History").is_dir():
-        return path
     manifest = record.require_manifest()
     numbers = [cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(manifest["state"]["currentCycle"])]
     expected = cycle_id(max(numbers) + 1)
     slug = manifest["project"]["id"].removeprefix("PRJ-")
+    if (path / "11-Cycle-History").is_dir():
+        if path.parent.name == DRAFTS_DIR and path.parent.parent.name != slug:
+            raise WorkbenchError(f"draft folder doesn't match project {slug}", EXIT_USAGE)
+        return path
     roots = [path] if path.name == DRAFTS_DIR else []
     if not roots:
         base_depth = len(path.parts)
@@ -3317,8 +3744,7 @@ def resolve_draft(record: Project, path: Path) -> Path:
             else:
                 dirs[:] = [d for d in dirs if not d.startswith(".")]
     candidates = [r / expected for r in roots if (r / expected / "11-Cycle-History").is_dir()]
-    if len(candidates) > 1:
-        candidates = [c for c in candidates if c.parent.parent.name == slug] or candidates
+    candidates = [c for c in candidates if c.parent.parent.name == slug]
     if len(candidates) == 1:
         return candidates[0]
     found = sorted(str(p) for r in roots for p in r.iterdir() if p.is_dir()) if roots else []
@@ -3343,7 +3769,7 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if wrk == drf or wrk in drf.parents or drf in wrk.parents:
         raise WorkbenchError("the draft and the working copy must be separate folders: pass another --work",
                              EXIT_USAGE)
-    record_manifest = record.require_manifest()
+    record_manifest = _ready(record)
     candidates = sorted((d for d in (draft / "11-Cycle-History").glob("C*") if d.is_dir() and CYCLE_RE.match(d.name)
                          and (d / "cycle.json").is_file()), key=lambda d: cycle_number(d.name)) \
         if (draft / "11-Cycle-History").is_dir() else []
@@ -3358,6 +3784,12 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     entry = read_json(drafted[0] / "cycle.json")
     if not isinstance(entry, dict):
         raise WorkbenchError(f"{cycle}/cycle.json isn't a JSON object", EXIT_USAGE)
+    if (entry.get("id") != cycle or (draft.parent.name == DRAFTS_DIR and draft.name != cycle)
+            or any(entry.get(key) != value for key, value in _identity(record_manifest).items())):
+        raise WorkbenchError("draft cycle, projectId or recordId mismatch: start a fresh draft from this record",
+                             EXIT_USAGE)
+    if (draft / MANIFEST).is_file() and _identity(Project(draft).require_manifest()) != _identity(record_manifest):
+        raise WorkbenchError("draft manifest belongs to a different project or record instance", EXIT_USAGE)
     base = entry.get("baseCycle")
     current = record_manifest["state"]["currentCycle"]
     if not base:
@@ -3373,13 +3805,14 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if pending:
         raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: commit or discard it first",
                              EXIT_UNCOMMITTED, {"cycle": pending})
-    _require_removable(record, work)
-    acquire_lock(record, user, take_over, cycle)
-    _remove_work(record, work)
-    shutil.copytree(record.root, work.root, ignore=_ignore_copy)
-    write_json(work.root / WORK_MARKER, {"record": str(rec), "cycle": cycle, "createdAt": iso(now_utc()),
-                                         "draft": str(drf), "note": "Working copy imported from a Cowork draft."})
-    work = Project(work.root)
+    with _stage(record, work, user, take_over, cycle) as staged:
+        result = _overlay(record, staged, draft, entry, user)
+    return {**result, "work": str(work.root)}
+
+
+def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str) -> dict:
+    cycle, base = entry["id"], entry["baseCycle"]
+    record_manifest = record.require_manifest()
     tops = {f.split("/")[0] for f in FOLDERS}
     imported, skipped = [], []
     for path in sorted(draft.rglob("*")):
@@ -3396,25 +3829,21 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
         imported.append(rel)
     manifest = work.require_manifest()
     entry = {**entry, "id": cycle, "baseCycle": base, "lockHolder": user}
-    entry.setdefault("startedAt", iso(now_utc()))
-    entry.setdefault("startedBy", user)
-    entry.setdefault("mode", select_mode(work)["mode"])
-    entry.setdefault("skillsRun", [])
-    entry.setdefault("approvals", [])
-    entry.setdefault("maturityBefore", record_manifest["state"]["maturity"])
-    entry["reviewIterations"] = review_iterations(work)
+    errors = schemas().validate(entry, "cycle")
+    if errors or entry["commit"]["status"] != "pending" or entry.get("committedAt"):
+        raise WorkbenchError("expected a valid pending draft cycle", EXIT_FAIL, errors)
+    entry["startMode"] = select_mode(record)["mode"]
+    entry["maturityBefore"] = record_manifest["state"]["maturity"]
     entry["commit"] = {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}
-    entry.setdefault("drafted", {"in": "cowork", "from": str(drf)})
+    entry["drafted"] = {"in": "cowork", "from": str(draft.resolve())}
     work.save_cycle_record(entry)
-    check = validate_tree(work)
-    lint = lint_tree(work)
-    return {"cycle": cycle, "draft": str(draft), "work": str(work.root),
+    lint = _preflight(record, work, cycle)
+    return {"cycle": cycle, "draft": str(draft),
             "status": f"{cycle} imported, pending: not committed. The record is still at {base}.",
             "imported": imported, "skipped": skipped,
-            "valid": check["ok"], "problems": check["problems"], "lint": lint["problems"],
+            "valid": True, "problems": [], "lint": lint["problems"],
             "lintWarnings": lint["warnings"], "project": manifest["project"]["id"],
-            "next": "Fix any problems or lint findings in the working copy, then run `cycle summary` (CP8) and "
-                    "`cycle commit --confirmed-by \"<name>\"`."}
+            "next": "Run `cycle summary` and show CP8. Stop for a separate named confirmation."}
 
 
 def changed_files(record: Project, work: Project) -> list[str]:
@@ -3454,13 +3883,147 @@ def _question_counts(project: Project, cycle: str) -> dict:
         {"cap": budget["cap"], "remaining": budget["remaining"]}
 
 
+def _review_snapshot(work: Project, cycle: str) -> dict:
+    path = work.path(f"{REVIEWS_DIR}/{cycle}/review.json")
+    if not path.is_file():
+        raise WorkbenchError(f"{cycle}: independent review required before CP8")
+    review = read_json(path)
+    history = review.get("priorReviews", []) + [review]
+    if any(r["cycle"] != cycle or r["iteration"] != i for i, r in enumerate(history, 1)):
+        raise WorkbenchError("missing or mismatched review iterations")
+    hits = deterministic_checks(work)
+    keys = {_finding_key(f) for f in hits}
+    recorded = {_finding_key(f) for f in work.items("F") if f.get("disposition") != "resolved"}
+    for candidate in hits:
+        if (candidate["severity"] in ROUTABLE_SEVERITIES and _finding_key(candidate) not in recorded
+                and not review.get("exclusions", {}).get(_candidate_id(candidate), "").strip()):
+            raise WorkbenchError(f"{_candidate_id(candidate)}: current finding missing from review")
+    settled = {s["id"] for s in auto_resolutions(work, cycle)}
+    for finding_id in set(review.get("noLongerDetected", [])) | settled:
+        evidence = next((r for r in reversed(history) if finding_id in r.get("noLongerDetected", [])), None)
+        if not evidence:
+            raise WorkbenchError(f"{finding_id}: no re-review evidence")
+        _check_resolution(work, {**evidence, "priorReviews": history[:evidence["iteration"] - 1]}, finding_id, keys)
+        if (work.item(finding_id) or {}).get("severity") != "blocking" and finding_id not in settled:
+            raise WorkbenchError(f"{finding_id}: run finding settle before CP8")
+    plan = route_plan(work)
+    routes = [{"finding": r["finding"], "to": r["to"][0]} for r in plan["routes"]]
+    outcome = review_outcome(work, review["iteration"])["outcome"]
+    if (review["outcome"] != outcome or set(review["findings"]) != {f["id"] for f in open_findings(work)}
+            or (not plan["limitReached"] and review["routes"] != routes)):
+        raise WorkbenchError(f"{cycle}: stale review outcome, findings or routes; re-review the current work")
+    return {"reviewOutcome": outcome, "reviewIterations": review["iteration"], "routes": routes,
+            "carriedForward": plan["carriedForward"], "reviewer": review["reviewer"],
+            "exclusions": review.get("exclusions", {})}
+
+
+def _preflight(record: Project, work: Project, cycle: str) -> dict:
+    record, work = Project(record.root), Project(work.root)
+    base = _ready(record)
+    check = validate_tree(work)
+    if not check["ok"]:
+        raise WorkbenchError("schema validation failed; nothing committed", EXIT_FAIL, check["problems"])
+    manifest = _ready(work)
+    entry = work.cycle_record(cycle)
+    if (entry.get("baseCycle") != base["state"]["currentCycle"] or manifest["state"]["currentCycle"] != entry["baseCycle"]
+            or work.open_cycle() != cycle or not is_named_person(entry["startedBy"])):
+        raise WorkbenchError("cycle base moved, invalid starter, or working cycle not pending", EXIT_LOCKED)
+    if (manifest["governance"] != base["governance"] or any(manifest["capabilities"][k] != base["capabilities"][k]
+                                                           for k in ("spike", "demo"))):
+        raise WorkbenchError("change source or optional permissions on the idle record, not inside a cycle")
+    for approval in entry["approvals"]:
+        _validate_approval(work, record, approval)
+    if set(work.cycle_dirs()) != set(record.cycle_dirs()) | {cycle}:
+        raise WorkbenchError("only the next cycle may be added to the record")
+    for old in record.cycle_dirs():
+        if work.cycle_record(old) != record.cycle_record(old):
+            raise WorkbenchError(f"cannot rewrite the approval history of {old}")
+    for source in work.items("SRC"):
+        if source["status"] == "included" and source != record.item(source["id"]):
+            _source_permission(record, work, source, cycle)
+        location = source.get("location")
+        if (source["status"] == "included" and is_project_path(location) and record.exists(location)
+                and work.exists(location) and _digest(record.path(location)) != _digest(work.path(location))):
+            raise WorkbenchError(f"{source['id']}: keep the original intact; register a changed copy as a new source")
+    for item in work.items("EVD"):
+        if item != record.item(item["id"]):
+            source = work.item(item["sourceId"])
+            if not source or item["sourceType"] != source["type"]:
+                raise WorkbenchError(f"{item['id']}: missing or inconsistent source")
+            _source_permission(record, work, source, cycle)
+    for finding in record.items("F"):
+        current = work.item(finding["id"])
+        if not current or any(current.get(k) != finding.get(k) for k in ("severity", "origin", "checkId", "firstSeen")):
+            raise WorkbenchError(f"{finding['id']}: preserve the original finding and severity")
+    for finding in work.items("F"):
+        previous = record.item(finding["id"]) or {}
+        if finding["disposition"] == "open" or finding == previous:
+            continue
+        if finding.get("dispositionBy") == AUTO_RESOLVER:
+            if finding["id"] not in {s["id"] for s in auto_resolutions(work, cycle)}:
+                raise WorkbenchError(f"{finding['id']}: missing settlement history")
+        elif finding["severity"] == "blocking" and not _approved(
+                work, "CP6", finding["id"], finding.get("dispositionBy"), finding["disposition"], cycle):
+            raise WorkbenchError(f"{finding['id']}: missing CP6 for this disposition")
+    for dp in work.items("DP"):
+        prior = record.item(dp["id"]) or {}
+        selection = dp.get("selection")
+        if selection and prior.get("selection") != selection and not _approved(
+                work, "CP3", dp["id"], selection.get("by"), f"selected {selection['option']}", cycle, selection["option"]):
+            raise WorkbenchError(f"{dp['id']}: missing new CP3")
+    for adr in work.items("ADR"):
+        if adr["status"] == "accepted" and adr != record.item(adr["id"]) and not _approved(
+                work, "CP5", adr["id"], adr["acceptedBy"]["by"], f"accepted {adr['id']}", cycle):
+            raise WorkbenchError(f"{adr['id']}: missing new CP5")
+    assessment = select_mode(work)
+    if entry.get("sparse") != assessment["sparse"]:
+        raise WorkbenchError("record the effective mode and sparse flag at the post-discovery handoff")
+    if assessment["sparse"]:
+        if (entry["mode"] not in ("discovery", "review") or any(not record.item(i["id"]) for prefix in ("DP", "OPT", "ADR")
+                for i in work.items(prefix)) or any(d != record.item(d["id"]) and (
+                    d["type"] != "c4-context" or not d.get("provisional")) for d in work.items("DIA"))):
+            raise WorkbenchError("sparse context: no target design, only provisional context")
+    elif not record.items("DP") and work.items("DP") and entry["mode"] != "candidate-design":
+        raise WorkbenchError("first design needs the candidate-design handoff before creating decision points")
+    for prefix, folder, pattern in (("SPK", "07-Technical-Spikes", "SPK-*/*"), ("DEM", "10-Demonstrations", "DEM-*/*")):
+        for path in work.path(folder).glob(pattern):
+            if not path.is_file() and path.name != "media":
+                continue
+            identifier = path.parent.name.split("-", 2)
+            item = work.item("-".join(identifier[:2]))
+            if not item:
+                raise WorkbenchError(f"{path.name}: unregistered optional artifact")
+            if prefix == "SPK":
+                if path.name == "spike-plan.md" and item.get("plan") == path.relative_to(work.root).as_posix():
+                    continue
+                gate = spike_gate(work, item["id"], completed=True)
+            else:
+                stage = "publish" if path.name == "media" and any(path.iterdir()) else (
+                    "request" if path.name in ("storyboard.md", "disclosures.md", "media") else "prototype")
+                gate = demo_gate(work, item, stage)
+            if not gate["allowed"]:
+                raise WorkbenchError(f"{path.name}: optional gate closed", EXIT_FAIL, gate["reasons"])
+    lint = lint_tree(work)
+    if not lint["ok"]:
+        raise WorkbenchError("cycle lint failed; nothing committed", EXIT_FAIL, lint["problems"])
+    review = _review_snapshot(work, cycle)
+    pack = latest_meeting_pack(work)
+    if pack:
+        agenda = (pack / "agenda.md").read_text(encoding="utf-8")
+        if any(fid not in agenda for fid in review["carriedForward"]):
+            raise WorkbenchError("put every carried-forward finding on the agenda")
+    return {**lint, "review": review}
+
+
 def summarize_cycle(record: Project, work: Project) -> dict:
     """What CP8 shows before the commit: changed artifacts, new IDs, status changes."""
+    record, work = Project(record.root), Project(work.root)
     _check_work_belongs(record, work)
     cycle = work.open_cycle()
     if not cycle:
         raise WorkbenchError("no open cycle in the working copy")
     record_entry = work.cycle_record(cycle) or {}
+    checked = _preflight(record, work, cycle)
     new_ids = sorted(work.all_ids() - record.all_ids(), key=lambda x: (prefix_of(x), id_number(x)))
     status_changes = []
     for identifier in sorted(work.all_ids() & record.all_ids(), key=lambda x: (prefix_of(x), id_number(x))):
@@ -3471,7 +4034,7 @@ def summarize_cycle(record: Project, work: Project) -> dict:
     files = changed_files(record, work)
     maturity = compute_maturity(work)
     budget = question_budget(work, cycle)
-    return {"cycle": cycle, "recordStatus": f"{cycle} is pending: not committed until `cycle commit` succeeds; the "
+    summary = {"cycle": cycle, "recordStatus": f"{cycle} is pending: not committed until `cycle commit` succeeds; the "
                                             f"record is at {record.require_manifest()['state']['currentCycle']}",
             "mode": record_entry.get("mode"), "changedFiles": commit_groups(files, cycle),
             "newIds": new_ids, "statusChanges": status_changes, "questions": _question_counts(work, cycle),
@@ -3480,9 +4043,14 @@ def summarize_cycle(record: Project, work: Project) -> dict:
             "openBlockingFindings": [f["id"] for f in open_findings(work, ("blocking",))],
             "autoResolved": auto_resolutions(work, cycle),
             "approvals": record_entry.get("approvals", []), "skillsRun": record_entry.get("skillsRun", []),
-            "reviewOutcome": record_entry.get("reviewOutcome"),
+            "startMode": record_entry["startMode"], "sparse": record_entry["sparse"],
+            "nextMode": select_mode(work)["mode"], "warnings": checked["warnings"], **checked["review"],
             "confirm": "Show this summary to the person (CP8), including every finding resolved by re-review. "
                        "Commit only after they confirm."}
+    marker = read_json(work.root / WORK_MARKER)
+    marker["shownSnapshot"] = _snapshot(work, cycle)
+    write_json(work.root / WORK_MARKER, marker)
+    return summary
 
 
 def _write_bytes(target: Path, data: bytes) -> None:
@@ -3492,6 +4060,20 @@ def _write_bytes(target: Path, data: bytes) -> None:
     os.replace(tmp, target)
 
 
+def _snapshot(work: Project, cycle: str) -> str:
+    """Fingerprint the confirmed work, excluding only mutable retry bookkeeping."""
+    files = {}
+    for path in work.root.rglob("*"):
+        if not path.is_file() or path.name == WORK_MARKER or path.name.endswith(".tmp-workbench"):
+            continue
+        rel = path.relative_to(work.root).as_posix()
+        if rel == f"11-Cycle-History/{cycle}/cycle.json":
+            files[rel] = {k: v for k, v in read_json(path).items() if k != "commit"}
+        else:
+            files[rel] = _digest(path)
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
 def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None) -> dict:
     """The cycle commit (§21.1). Nothing is done until the record's manifest is
     written, and it is written last. The working copy's cycle stays open
@@ -3499,6 +4081,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     failure at any step can be retried and the working copy is never discarded
     silently."""
     writer = writer or _write_bytes
+    record, work = Project(record.root), Project(work.root)
     _check_work_location(record, work)
     _check_work_belongs(record, work)
     cycle = work.open_cycle()
@@ -3518,21 +4101,48 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     if entry.get("baseCycle") and current != entry["baseCycle"]:
         raise WorkbenchError(f"the record moved on to {current} since {cycle} started from {entry['baseCycle']}",
                              EXIT_LOCKED)
+    bound = record.require_manifest()["state"]["lock"]
+    if bound.get("workId") != read_json(work.root / WORK_MARKER)["workId"]:
+        raise WorkbenchError("lock is not bound to this working copy", EXIT_LOCKED)
+    if bound.get("flag") == "partial-commit":
+        if (_snapshot(work, cycle) != bound.get("snapshot") or entry["approvals"][-1]["by"] != confirmed_by):
+            raise WorkbenchError("retry only the original confirmed snapshot and confirmer; otherwise restore the base",
+                                 EXIT_LOCKED)
+        entry["commit"]["attempts"] += 1
+        entry["commit"]["errors"] = []
+        return _write_commit(record, work, cycle, entry, writer)
+    marker = read_json(work.root / WORK_MARKER)
     stamp = iso(now_utc())
     attempts = int(entry.get("commit", {}).get("attempts", 0)) + 1
     try:
+        checked = _preflight(record, work, cycle)
+        if not marker.get("shownSnapshot") or marker["shownSnapshot"] != _snapshot(work, cycle):
+            raise WorkbenchError("show the current cycle summary before confirming CP8")
+        review = checked["review"]
+        if review["routes"] and not review["carriedForward"]:
+            raise WorkbenchError("route and re-review unresolved findings before commit")
+        pack = latest_meeting_pack(work)
+        if not pack:
+            raise WorkbenchError("prepare the final meeting pack before commit")
+        if not any(s["skill"] == "arch-review" for s in entry["skillsRun"]):
+            entry["skillsRun"].append({**review["reviewer"], "result": "ok"})
         entry.setdefault("approvals", []).append({"checkpoint": "CP8", "by": confirmed_by, "at": stamp,
                                                   "decision": "commit summary confirmed", "refs": [cycle]})
         maturity = compute_maturity(work)["maturity"]
-        review_path = work.path(f"{REVIEWS_DIR}/{cycle}/review.json")
-        if review_path.exists():
-            entry["reviewOutcome"] = (read_json(review_path) or {}).get("outcome")
+        entry.update(review)
         entry.update({"committedAt": stamp, "maturityAfter": maturity, "questions": _question_counts(work, cycle),
                       "reviewIterations": review_iterations(work)})
         entry["commit"] = {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": attempts}
         work.save_cycle_record(entry)
-        if not work.exists(f"11-Cycle-History/{cycle}/cycle-summary.md"):
-            write_text(work.path(f"11-Cycle-History/{cycle}/cycle-summary.md"), _generated_summary(work, entry))
+        summary = work.path(f"11-Cycle-History/{cycle}/cycle-summary.md")
+        text = summary.read_text(encoding="utf-8") if summary.exists() else _generated_summary(work, entry)
+        text = re.sub(r"(?:drafted,\s*)?pending:\s*not committed", "committed", text, flags=re.I)
+        if "committed" not in text.lower():
+            text += f"\n**Record status:** {cycle} committed.\n"
+        for resolved in auto_resolutions(work, cycle):
+            if resolved["id"] not in text:
+                text += f"\n- {resolved['id']}: {resolved['note']}\n"
+        write_text(summary, text)
         write_text(work.path(f"11-Cycle-History/{cycle}/delta.md"), render_delta(record, work, cycle))
         log = work.register(CYCLE_LOG)
         log["items"] = [i for i in log["items"] if i.get("id") != cycle] + [{
@@ -3562,22 +4172,35 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
             sorted(work.all_ids() - record.all_ids())) | {Path(f).stem for f in groups["artifacts"]})
         entry["commit"]["writtenFiles"] = len(files)
         work.save_cycle_record(entry)
-    except Exception as exc:
+    except (WorkbenchError, OSError) as exc:
         problems = getattr(exc, "details", None)
         errors = ([f"{k}: {v[0]}" for k, v in problems.items()] if isinstance(problems, dict) and problems
                   and all(isinstance(v, list) and v for v in problems.values()) else [str(exc)])
         entry["commit"] = {"status": "failed", "writtenFiles": 0, "attempts": attempts, "errors": errors}
-        try:
-            work.save_cycle_record(entry)
-        except OSError:
-            pass
+        entry["approvals"] = [a for a in entry.get("approvals", []) if a.get("checkpoint") != "CP8"]
+        work.save_cycle_record(entry)
         raise
+    data = record.require_manifest()
+    if data["state"]["lock"] != bound or data["state"]["currentCycle"] != current:
+        raise WorkbenchError("record changed before writing; restore or resume the original cycle", EXIT_LOCKED)
+    data["state"]["lock"].update(flag="partial-commit", snapshot=_snapshot(work, cycle))
+    record.save_manifest(data)
+    return _write_commit(record, work, cycle, entry, writer)
+
+
+def _write_commit(record: Project, work: Project, cycle: str, entry: dict, writer) -> dict:
+    attempts = entry["commit"]["attempts"]
+    maturity = entry["maturityAfter"]
     # The record's copy of cycle.json says committed; the working copy says so only after success.
     cycle_rel = f"11-Cycle-History/{cycle}/cycle.json"
     committed_entry = json.loads(json.dumps(entry))
     committed_entry["commit"]["status"] = "committed"
-    committed_bytes = dump_json(committed_entry).encode("utf-8")
     files = changed_files(record, work)
+    # On retry both trees can hold the same partial cycle.json. It must still be finalized.
+    if cycle_rel not in files:
+        files.append(cycle_rel)
+    committed_entry["commit"]["writtenFiles"] = len(files)
+    committed_bytes = dump_json(committed_entry).encode("utf-8")
     groups = commit_groups(files, cycle)
     written, failed, order = [], [], []
     for group in ("artifacts", "registers", "cycle", "status", "manifest"):
@@ -3594,7 +4217,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
                 except Exception as exc:  # any write failure counts; the commit marker isn't written after one
                     if attempt == MAX_WRITE_ATTEMPTS:
                         failed.append({"path": rel, "error": str(exc)})
-    committed = not failed and (not groups["manifest"] or MANIFEST in written)
+    committed = not failed and MANIFEST in written
     if committed:
         final = record.require_manifest()
         committed = final["state"]["currentCycle"] == cycle
@@ -3603,12 +4226,9 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
                            "errors": [f"{f['path']}: {f['error']}" for f in failed]}
         work.save_cycle_record(entry)
         try:
-            data = record.require_manifest()
-            data["state"]["lock"] = {**(data["state"].get("lock") or {}), "flag": "partial-commit"}
-            record.save_manifest(data)
             _write_bytes(record.path(cycle_rel), work.path(cycle_rel).read_bytes())
-        except (OSError, WorkbenchError):
-            pass
+        except OSError as exc:
+            failed.append({"path": cycle_rel, "error": str(exc)})
         raise WorkbenchError(f"partial commit of {cycle}: {len(failed)} file(s) failed; the lock stays flagged. "
                              "Retry `cycle commit`.", EXIT_PARTIAL, {"written": written, "failed": failed})
     work.save_cycle_record(committed_entry)
@@ -3658,7 +4278,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         raise WorkbenchError(f"not open findings: {', '.join(unknown)}", EXIT_USAGE)
     for finding_id in named:
         finding = project.item(finding_id) or {}
-        if finding.get("checkId"):
+        if finding.get("origin") == "deterministic":
             continue
         given = refs.get(finding_id, [])
         if not given:
@@ -3668,7 +4288,11 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         missing = [r for r in given if not project.item(r)]
         if missing:
             raise WorkbenchError(f"{finding_id}: unknown resolving IDs {', '.join(missing)}", EXIT_USAGE)
-    gone = sorted(set(undetected_findings(project)) | set(named), key=id_number)
+    path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
+    old = read_json(path) if path.exists() else {}
+    prior = old.get("priorReviews", []) + [{k: v for k, v in old.items() if k != "priorReviews"}] if old else []
+    raised = {fid for r in prior for fid in r["findings"]}
+    gone = sorted((set(undetected_findings(project)) & raised) | set(named), key=id_number)
     settling = {i for i in gone if (project.item(i) or {}).get("severity") != "blocking"}
     iteration = previous + 1
     outcome = review_outcome(project, iteration, settling)
@@ -3676,9 +4300,16 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     counts = {s: sum(f.get("severity") == s for f in findings) for s in ("blocking", "major", "minor", "observation")}
     limit = iteration >= MAX_REVIEW_ITERATIONS
     routable = [f for f in findings if f.get("severity") in ROUTABLE_SEVERITIES]
-    path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
-    old = read_json(path) if path.exists() else {}
+    hits = {_finding_key(f) for f in deterministic_checks(project)}
+    excluded = path.with_name("exclusions.json")
+    tracked = {r for f in findings if f.get("origin") != "deterministic"
+               for r in f["affectedArtifacts"] + f["evidence"] if project.item(r)}
+    tracked.update(r for values in refs.values() for r in values)
     record = {
+        "priorReviews": prior, "items": {r: _item_digest(project, r) for r in sorted(tracked)},
+        "detected": {f["id"]: _candidate_id(f) for f in findings if f.get("origin") == "deterministic"
+                     and _finding_key(f) in hits},
+        "exclusions": read_json(excluded) if excluded.exists() else {},
         "cycle": cycle, "iteration": iteration, "scope": scope, "trigger": trigger, "reviewedAt": iso(now_utc()),
         "outcome": outcome["outcome"], "findings": [f["id"] for f in findings],
         "newFindings": [f["id"] for f in findings if f.get("firstSeen") == cycle],
@@ -3694,6 +4325,8 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     errors = schemas().validate(record, "finding", "review")
     if errors:
         raise WorkbenchError("review.json doesn't match its schema", EXIT_USAGE, errors)
+    for fid in gone:
+        _check_resolution(project, record, fid, hits)
     write_json(path, record)
     return {**record, "reason": outcome["reason"]}
 
@@ -3763,6 +4396,10 @@ def cmd_readiness(args: argparse.Namespace) -> int:
         manifest["onboarding"]["noMaterialYet"] = True
     result = evaluate_readiness(project, manifest)
     if args.write:
+        if not manifest["project"].get("recordId"):
+            if project.open_cycle() or manifest["state"]["lock"].get("heldBy") or project.exists(WORK_MARKER):
+                raise WorkbenchError("finish or recover the legacy cycle before binding the idle record")
+            manifest["project"]["recordId"] = uuid.uuid4().hex
         manifest["state"]["readiness"] = result["readiness"]
         manifest["onboarding"]["readinessChecks"] = result["checks"]
         manifest["onboarding"]["evaluatedAt"] = iso(now_utc())
@@ -3808,6 +4445,15 @@ def cmd_add(args: argparse.Namespace) -> int:
 def cmd_assess(args: argparse.Namespace) -> int:
     project = _project(args)
     result = select_mode(project)
+    if args.handoff:
+        cycle = project.open_cycle()
+        if not cycle or not project.exists(WORK_MARKER):
+            raise WorkbenchError("record the post-discovery handoff in an open working copy")
+        entry = project.cycle_record(cycle)
+        if any(dp.get("createdCycle") == cycle for dp in project.items("DP")):
+            raise WorkbenchError("record the handoff before creating decision points")
+        entry.update(mode=result["mode"], sparse=result["sparse"])
+        project.save_cycle_record(entry)
     if project.manifest() is not None:
         result["maturityDetail"] = compute_maturity(project)
         result["allowedDepth"] = {t: level_str(a) if (a := allowed_level(project, t, bool(result.get("sparse"))))
@@ -3896,9 +4542,9 @@ def cmd_review(args: argparse.Namespace) -> int:
     project.require_manifest()
     if args.action == "checks":
         found = deterministic_checks(project)
-        result: dict = {"candidates": found}
+        result: dict = {"candidates": [{**f, "candidateId": _candidate_id(f)} for f in found]}
         if args.write:
-            result["recorded"] = record_checks(project, found)
+            result["recorded"] = record_checks(project, found, args.exclude)
         emit(result)
         return EXIT_OK
     if args.write:
@@ -3996,6 +4642,8 @@ def cmd_cycle(args: argparse.Namespace) -> int:
         emit(summarize_cycle(record, work))
     elif args.action == "delta":
         _check_work_belongs(record, work)
+        if lock_status(record)["flag"]:
+            raise WorkbenchError("preserve the original delta and retry the partial commit", EXIT_LOCKED)
         cycle = work.open_cycle()
         if not cycle:
             raise WorkbenchError("no open cycle in the working copy")
@@ -4084,7 +4732,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("add", cmd_add, help="add a validated item (or a list) to its register")
     p.add_argument("--prefix", required=True, choices=sorted(PREFIX_REGISTER))
     p.add_argument("--file", required=True, help="JSON file, or - for stdin")
-    command("assess", cmd_assess, help="mode (§9.3), sparse context, maturity, allowed depth")
+    p = command("assess", cmd_assess, help="mode (§9.3), sparse context, maturity, allowed depth")
+    p.add_argument("--handoff", action="store_true", help="persist mode after discovery, before design")
     p = command("depth", cmd_depth, help="set a topic's depth level or applicability")
     p.add_argument("--topic", required=True)
     p.add_argument("--level", choices=["L0", "L1", "L2", "L3", "L4"])
@@ -4137,6 +4786,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("review", cmd_review, help="deterministic review checks and the review outcome")
     p.add_argument("action", choices=["checks", "outcome"])
+    p.add_argument("--exclude", action="append", metavar="CHECK:REF=REASON",
+                   help="document a new false-positive candidate on checks --write")
     p.add_argument("--write", action="store_true")
     p.add_argument("--scope", choices=["delta", "full", "affected", "requested"], default="delta")
     p.add_argument("--trigger")

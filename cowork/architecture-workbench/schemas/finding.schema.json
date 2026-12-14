@@ -11,6 +11,7 @@
   ],
   "properties": {
     "id": { "$ref": "common.schema.json#/$defs/findingId" },
+    "origin": { "type": "string", "enum": ["deterministic", "judgement"] },
     "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
     "checkId": {
       "description": "The review-checklist check that raised it, such as CS-02.",
@@ -57,6 +58,10 @@
       "properties": {
         "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
         "iteration": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "priorReviews": { "type": "array", "maxItems": 2, "items": { "$ref": "#/$defs/review" } },
+        "detected": { "type": "object", "additionalProperties": { "type": "string" } },
+        "items": { "type": "object", "additionalProperties": { "type": "string" } },
+        "exclusions": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },
         "scope": { "type": "string", "enum": ["delta", "full", "affected", "requested"] },
         "trigger": { "type": ["string", "null"] },
         "reviewedAt": { "$ref": "common.schema.json#/$defs/dateTime" },

@@ -90,7 +90,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{name}: {golden.read(name, 'expected.json')['scenario']}")
         return 0
     if args.command == "prepare":
-        root = golden.build(args.name, Path(args.to), args.stage)
+        try:
+            root = golden.build(args.name, Path(args.to), args.stage)
+        except FileExistsError as exc:
+            parser.error(f"{exc.filename} already exists. Choose a fresh run/scenario directory with --to.")
         print(json.dumps({"golden": args.name, "stage": args.stage, "root": str(root),
                           "next": f"Run a cycle on this record, then: run-golden.py evaluate {args.name} --root {root}"},
                          indent=2))
