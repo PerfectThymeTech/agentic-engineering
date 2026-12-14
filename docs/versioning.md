@@ -40,7 +40,7 @@ changelog and record template upgrades in it.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v1.4.0
+   to=refs/template/tags/v1.5.0
    git diff "$from" "$to" -- .github tooling docs .specify REVIEW.md \
      ':(exclude).specify/assessments' | git apply --3way
    ```
@@ -74,19 +74,16 @@ changelog and record template upgrades in it.
 
 Upgrading across several releases? Follow every section from your version on.
 
-### 1.4.1 to 1.5.0
+### 1.4.0 to 1.5.0
 
-The model split flips. The implementing agents (`sdd-developer`,
-`idea-assessor`) now run on GPT-6.3 Astra, and every agent that reviews
-their work runs on Claude: the spec-conformance review, review triage, and
-their threat detection on Claude Opus 5.5, triage's cheap tier on Claude
-Sonnet 5.5. The intakes and the dashboard move from Claude Haiku 5.5 to
-Claude Opus 5.5. Effort is **high** everywhere it can be set, except the
-cheap tier (**medium**) ([models per agent](setup.md#models-per-agent)).
-Reviews stay on a different model family than the developer, and the
-harness tests now check that. There's no new secret, variable, label, check,
-gate, or workflow, and nothing in `tooling/speckit/` changed. Bring in the
-changes, then:
+This minor release changes the [models per agent](setup.md#models-per-agent)
+(#144) and fixes review triage's denial notice (#151). The implementing
+agents (`sdd-developer`, `idea-assessor`) move to GPT-6.3 Astra. Spec review,
+strong-tier triage, the intakes, the dashboard, and threat detection use
+Claude Opus 5.5 at High. Triage's cheap tier uses Claude Sonnet 5.5 at
+Medium. GitHub's Copilot code review is unchanged. There's no new secret,
+variable, label, check, gate, or workflow, and nothing in `tooling/speckit/`
+changed. Bring in the changes, then:
 
 - **Check both catalogs before you merge.** An unavailable model fails a
   run at its first inference request.
@@ -99,7 +96,10 @@ changes, then:
   Both GPT-6.3 Astra and Claude Opus 5.5 need Copilot Pro+, Business,
   Enterprise, or Max. In an organization, an admin may have to enable them
   in the Copilot policies first.
-- **Recompile.** Run `gh aw compile` with gh-aw v1.4.8 and commit every
+- **Recompile.** If you customized `sdd-review-triage.md`, keep
+  `pull-requests: write` on the `denied` job. `issues: write` alone couldn't
+  post its notice on a pull request (#148). Run `gh aw compile` with
+  gh-aw v1.4.8 and commit every
   `*.lock.yml`. Every lock file changes, even for workflows you didn't touch:
   gh-aw lists each agent profile's model in it. If you changed a model
   setting yourself, merge it into the files in the
@@ -109,17 +109,22 @@ changes, then:
   shares the developer's model family.
 - **Cost.** Expect roughly twice the AI credits per feature, or more. Claude
   Opus 5.5 costs twice `gpt-6.2-sol` per token, GPT-6.3 Astra twice Claude
-  Opus 5.5, and Claude Sonnet 5.5 twice `gpt-6.1-terra`. Per run (first
-  measurements on 2026-12-14, in the pull request for #143):
+  Opus 5.5, and Claude Sonnet 5.5 twice `gpt-6.1-terra` at default context
+  prices. The workflow figures below are agent costs, not totals including
+  threat detection. First measurements on 2026-12-14 (#144 and the
+  [post-merge intake](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49370386968)):
 
-  | Path | 1.4.1 | 1.5.0 expected | 1.5.0 measured |
+  | Path | 1.4.0 | 1.5.0 expected | 1.5.0 measured |
   | --- | --- | --- | --- |
   | Developer session at High | about 95 AIC | about 190 AIC | 109 AIC for specify up to the first clarify gate (about 3 minutes) |
   | Spec review | about 34 AIC | about 70–170 AIC, by the size of the diff | 168 AIC on a 29-file pull request, mostly Claude's cache writes |
   | Triage round, strong tier | about 50 AIC | about 100 AIC | 112 AIC for 2 threads |
   | Triage round, cheap tier | about 7 AIC | about 14 AIC | 9 and 14 AIC in offline replays of two past rounds |
-  | Intake | about 0.8 AIC | about 35–50 AIC | not yet measured |
+  | Intake | about 0.8 AIC | about 35–50 AIC | 30.79 AIC for an incomplete feature issue |
   | Dashboard | about 1.1 AIC | about 45–60 AIC (daily with `SDD_DASHBOARD=on`) | 43 AIC |
+
+  On that intake, threat detection added 31.40 AIC for a total of 62.19 AIC.
+
 - **What people notice.** The 🔔 asking a maintainer to assign Copilot
   (`SDD_INTAKE_ASSIGN=manual`) and the approval's hint now say to pick
   **GPT-6.3 Astra** and **High**. A task started on Claude Opus 5.5 keeps
@@ -129,9 +134,13 @@ changes, then:
   effort), and the Assign dialog or the comment model picker sets it with
   High when a maintainer picks both. An `@copilot` comment that starts a
   fresh task without a model choice still runs on Auto at the default
-  effort. The round summary's tier line names the Claude models.
+  effort. The round summary's tier line names the Claude models. After a
+  denied project check or URL, triage now posts a 🔔 on the pull request.
+  It no longer suggests allowing shell built-ins or utilities such as `cd`
+  or `rm`. If GitHub refuses the comment, the `denied` job reports the
+  HTTP status and the token permissions the endpoint accepts.
 - **Switch back.** Restore the developer and review settings together when
-  using the 1.4.1 defaults. Restoring only one side would put the developer
+  using the 1.4.0 defaults. Restoring only one side would put the developer
   and reviewers on the same model family and fail the harness tests. Change
   one side independently only if every reviewer stays on a different model
   family from the developer. The intake and dashboard `engine.model` settings
@@ -140,7 +149,7 @@ changes, then:
   [models table](setup.md#models-per-agent), then run `gh aw compile` and the
   harness tests:
 
-  | Setting | 1.4.1 value (the same as 1.4.0) |
+  | Setting | 1.4.0 value |
   | --- | --- |
   | `model:` in `.github/agents/sdd-developer.agent.md` and `idea-assessor.agent.md` | `claude-opus-5.5` |
   | `assign-to-agent.model` in `.github/workflows/sdd-intake.md` and `assess-intake.md` | `claude-opus-5.5` |
@@ -150,21 +159,6 @@ changes, then:
   | `TIERS` in `.github/workflows/sdd-review-triage.md` | strong `gpt-6.2-sol?effort=high`, cheap `gpt-6.1-terra?effort=medium` |
   | The `engine.model` fallback and `safe-outputs.threat-detection` model in `sdd-review-triage.md` | `gpt-6.2-sol?effort=high` |
   | `engine.model` in `sdd-intake.md`, `assess-intake.md`, and `sdd-dashboard.md` | `claude-haiku-5.5?effort=low` |
-### 1.4.0 to 1.4.1
-
-A patch release: review triage's denial notice is posted now (GitHub
-refused it before, #148), and it no longer suggests allowing shell built-ins
-such as `cd` or `rm`. There's no new secret, variable, label, or setting.
-Bring in the changes, then:
-
-- **Recompile review triage.** `sdd-review-triage.md` gives the `denied`
-  job `pull-requests: write`. If you customized the workflow, merge your
-  changes, run `gh aw compile` with gh-aw v1.4.8, and commit
-  `sdd-review-triage.lock.yml`.
-- **What people notice.** After a round in which triage was denied a
-  project check or a URL, the 🔔 appears on the pull request. If GitHub
-  refuses it, the `denied` job fails with the HTTP status and the token
-  permissions the endpoint accepts.
 
 ### 1.3.0 to 1.4.0
 
