@@ -31,6 +31,12 @@ Keep the current inline grammar unchanged. A trusted triage acknowledgment
 names the ID, action and author and links the actual response. No synthetic
 user replies. Verify the source before treating an acknowledgment as final.
 
+A code is single-use. Of competing eligible grouped responses, only the
+newest complete response can win before processing. Reject timestamp ties;
+never combine actions or revive superseded commands. Unselected entries
+remain awaiting input. After consumption or partial publication, require a
+fresh code for remaining work. Recheck the winner before publication.
+
 ## Evidence and handoff
 
 For each available named check: link, outcome, associated revision and

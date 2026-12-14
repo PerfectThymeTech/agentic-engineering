@@ -7,7 +7,7 @@ clarify_rounds: 1
 plan: done
 tasks: done
 analyze: pending
-analyze_passes: 0
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -47,3 +47,4 @@ on the human's behalf.
 - 2026-12-15 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-15 — plan created or updated
 - 2026-12-15 — tasks created or updated
+- 2026-12-15 — analyze pass 1: maintainer chose A for A1 and C1; updated contract, data model and tasks; reopen analysis and approval
