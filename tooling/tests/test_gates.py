@@ -1775,6 +1775,17 @@ class ModelDocsTest(unittest.TestCase):
         self.assertIn(f"**strong** `{tiers['strong']}`", triage_cell)
         self.assertIn(f"**cheap** `{tiers['cheap']}`", triage_cell)
 
+    def test_compiled_agent_and_threat_detection_use_the_engine_model(self):
+        # gh-aw writes engine.model into the agent and detection jobs; an override in either would bypass the table.
+        # Review triage routes per round and pins detection to the strong tier (TriageWorkflowTest).
+        for workflow in ("sdd-spec-review", "sdd-intake", "assess-intake", "sdd-dashboard"):
+            with self.subTest(workflow=workflow):
+                lock = (ROOT / f".github/workflows/{workflow}.lock.yml").read_text(encoding="utf-8")
+                jobs = dict(re.findall(r"(?ms)^  ([a-z_]+):\n(.*?)(?=^  [a-z_]+:\n|\Z)", lock.split("\njobs:\n", 1)[1]))
+                for job in ("agent", "detection"):
+                    self.assertEqual(re.findall(r"COPILOT_MODEL: (\S+)", jobs[job]), [self.engine_model(workflow)],
+                                     job)
+
 
 class TriageWorkflowTest(unittest.TestCase):
     """The deterministic steps inline in .github/workflows/sdd-review-triage.md."""

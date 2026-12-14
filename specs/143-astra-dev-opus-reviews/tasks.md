@@ -76,5 +76,5 @@ Phase 1 alone delivers the developer half (MVP for US1); Phase 2 the review half
 
 ## Phase 6: Review follow-ups
 
-- [ ] T028 In `tooling/tests/test_gates.py`, check that the compiled `agent` and `detection` jobs of `sdd-spec-review`, `sdd-intake`, `assess-intake`, and `sdd-dashboard` set `COPILOT_MODEL` to the workflow's `engine.model` (with effort), comparing settings rather than model names (escalated review thread on #144; FR-007, FR-008, SC-001)
+- [X] T028 In `tooling/tests/test_gates.py`, check that the compiled `agent` and `detection` jobs of `sdd-spec-review`, `sdd-intake`, `assess-intake`, and `sdd-dashboard` set `COPILOT_MODEL` to the workflow's `engine.model` (with effort), comparing settings rather than model names (escalated review thread on #144; FR-007, FR-008, SC-001)
 - [ ] T029 In `docs/versioning.md` (1.4.0 to 1.5.0) and `docs/setup.md` (*Intake assignment*), name the account that assigns Copilot in each mode (manual: the person using the dialog; auto: the account behind `GH_AW_AGENT_TOKEN`), keep the inference account check separate, and record in research R1 that `GH_AW_AGENT_TOKEN` belongs to the verified assigning user (escalated review thread on #144; FR-010, FR-012)
