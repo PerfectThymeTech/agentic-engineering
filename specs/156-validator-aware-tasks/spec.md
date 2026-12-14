@@ -10,6 +10,12 @@
 
 **Input**: Plan independently verifiable tasks around project validators.
 
+## Clarifications
+
+### Session 2026-12-14
+
+- Q: When should a deliberately failing test get its own pushed task? → A: Only for bug reproducers or when the project or feature explicitly requires a separate failing step. Name the expected failure and follow-up fix.
+
 ## User Scenarios & Testing
 
 ### User Story 1 - Plan one verifiable change at a time (Priority: P1)
@@ -87,10 +93,12 @@ task with lists that include registration, reproduce a bug, or test rejection.
   gaps, including unsupported commands and unverifiable outcomes, through
   the existing human decision loop. Identify task, evidence, consequence
   and proposed remedy. Do not edit during a pass.
-- **FR-005**: Preserve deliberate test-first work, including a bug's first
-  failing reproducer. Identify the specific expected failure and the task
-  restoring a pass. Distinguish a passing test that demonstrates rejection.
-  Neither excuses other failures or removes the final passing requirement.
+- **FR-005**: Write tests first within the same task by default. A separate
+  failing task is for a bug's mandatory first reproducer or an explicit
+  project or feature requirement for a separate failing step only. Identify
+  the specific expected failure and the task restoring a pass. Distinguish
+  a passing test that demonstrates rejection. Neither excuses other failures
+  or removes the final passing requirement.
 - **FR-006**: Preserve task identities, story and parallel labels, existing
   task lists and equivalent verification in context. Do not require a new
   field, configuration, gate or format-only question. Retain approval and

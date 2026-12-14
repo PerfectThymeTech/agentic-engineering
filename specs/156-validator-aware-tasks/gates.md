@@ -2,8 +2,8 @@
 feature: 156-validator-aware-tasks
 issue: 156
 awaiting: agent
-clarify: pending
-clarify_rounds: 0
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Gate ledger: 156-validator-aware-tasks
@@ -42,3 +42,6 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-15 — clarify round 1: 1 answered (FR-005, option A), 0 deferred
+- 2026-12-15 — clarify passed after 1 round; fresh scan found no remaining questions
