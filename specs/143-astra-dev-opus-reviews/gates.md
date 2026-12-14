@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 8
+review_rounds: 9
 updated: 2026-12-14
 ---
 
@@ -83,3 +83,4 @@ on the human's behalf.
 - 2026-12-14 — review round 7: 2 applied, 0 rejected, 0 escalated
 - 2026-12-14 — review round 8: 0 applied, 0 rejected, 1 escalated
 - 2026-12-14 — escalated thread (round 8): @marvinbuss chose apply; fresh-task wording qualified in docs/versioning.md
+- 2026-12-14 — review round 9: 1 applied, 0 rejected, 0 escalated
