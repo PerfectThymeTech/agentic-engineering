@@ -17,6 +17,7 @@
 - Q: Which model and effort should review triage's cheap tier use now that reviews move to Claude? → A: A, `claude-sonnet-5.5` at medium effort (only the simplest rounds skip Claude Opus).
 - Q: Which model and effort should threat detection use in the two review workflows (spec review and review triage)? → A: A, `claude-opus-5.5` at high effort in both, the same as the strong tier and the spec review's model.
 - Q: Should the SDD intake, the Assess intake, and the daily dashboard keep Claude Haiku at low effort, or move to another model or effort? → A: C, move all three to `claude-opus-5.5` at high effort (their threat detection follows).
+- Q: How should SC-001 relate to the harness tests, which check agreement and family separation rather than previous model names (analyze I1)? → A: A, reword SC-001: the tests check agreement with each other and with the docs table plus family separation; the quickstart searches confirm no previous model remains.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -109,7 +110,7 @@ As a maintainer of a repository created from the template, I read the release's 
 
 ### Measurable Outcomes
 
-- **SC-001**: No setting that selects the implementing or a reviewing model still names a previous model (Claude Opus for development; `gpt-6.2-sol` or `gpt-6.1-terra` for reviews; Claude Haiku for the intakes and the dashboard); the harness tests check this.
+- **SC-001**: No setting that selects the implementing or a reviewing model still names a previous model (Claude Opus for development; `gpt-6.2-sol` or `gpt-6.1-terra` for reviews; Claude Haiku for the intakes and the dashboard). The harness tests check that every model setting agrees with the others and with the *Models per agent* table in the docs, and that the reviewers' model family differs from the developer's; the quickstart searches confirm that no previous model remains.
 - **SC-002**: A live developer session logs GPT-6.3 Astra and, when started from the Assign dialog at High, high effort.
 - **SC-003**: A live spec review and a live triage round each log Claude Opus (or the chosen cheap-tier model) at the stated effort, and their AIC is recorded in the pull request.
 - **SC-004**: An adopter can switch every changed setting back by following the upgrade notes alone, with every setting and its previous value listed.
