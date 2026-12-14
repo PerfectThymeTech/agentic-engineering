@@ -44,9 +44,13 @@ output), default tier; 1 AIC = $0.01.
 | `claude-haiku-5.5` (≤ 100K) | $0.10 | $0.01 | $0.125 | $0.50 | today's intakes and dashboard; above 100K $0.50 / $0.05 / $0.625 / $2.50 |
 
 Every price ratio between old and new model is the same across the four
-columns, so at equal token counts a run's cost scales by that ratio. Effort
-changes the token count: the intakes and the dashboard move from low to high,
-so they will use more reasoning tokens than the ratio alone predicts.
+columns, except Claude Haiku 5.5 to Claude Opus 5.5: 40× on input, cache
+writes, and output, but 20× on cached input. So at equal token counts a run's
+cost scales by that ratio, and an intake or dashboard run by 20–40×, depending
+on its share of cached input. Effort changes the token count separately: the
+intakes and the dashboard move from low to high, so they will use more
+reasoning tokens than the price ratio alone predicts, by an amount not known
+before the live runs.
 
 | Path | Today (measured) | Change | Expected per run |
 | --- | --- | --- | --- |
@@ -54,8 +58,8 @@ so they will use more reasoning tokens than the ratio alone predicts.
 | Spec review (agent + threat detection) | `gpt-6.2-sol` high: 19–52, average 34 | → Opus high, 2× | 38–104, ~68 |
 | Triage, strong tier | `gpt-6.2-sol` high: ~50 average (60–88 for 2–7 threads) | → Opus high, 2× | ~100 (120–176 for 2–7 threads) |
 | Triage, cheap tier | `gpt-6.1-terra` medium: 5–10, ~7 | → Sonnet 5.5 medium, 2× | 10–20, ~14 |
-| SDD / Assess intake | Haiku low: 0.6–0.9, ~0.8 | → Opus high, ≥ 40× | ~35–50 |
-| Daily dashboard | Haiku low: ~1.1 | → Opus high, ≥ 40× | ~45–60 per run; ~1,400–1,800 a month if `SDD_DASHBOARD=on` (it isn't in this repository: manual runs only) |
+| SDD / Assess intake | Haiku low: 0.6–0.9, ~0.8 | → Opus high, 20–40× per token, plus more tokens at high effort | ~35–50 |
+| Daily dashboard | Haiku low: ~1.1 | → Opus high, 20–40× per token, plus more tokens at high effort | ~45–60 per run; ~1,400–1,800 a month if `SDD_DASHBOARD=on` (it isn't in this repository: manual runs only) |
 
 A typical feature here (one intake, about six developer sessions, two spec
 reviews, three triage rounds) costs about 790 AIC today and about 1,600 AIC
