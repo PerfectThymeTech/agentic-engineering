@@ -55,3 +55,6 @@ on the human's behalf.
 - 2026-12-14 — paused after T007: Phase 1: Development on GPT-6.3 Astra done
 - 2026-12-14 — resumed: Phase 2 (T008–T015)
 - 2026-12-14 — implement session: T008–T015 (Phase 2: Reviews on Claude Opus)
+- 2026-12-14 — paused after T015: Phase 2: Reviews on Claude Opus done
+- 2026-12-14 — resumed: Phase 3 (T016–T017)
+- 2026-12-14 — implement session: T016–T017 (Phase 3: Adopters)
