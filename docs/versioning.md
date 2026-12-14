@@ -125,10 +125,15 @@ changes, then:
   **GPT-6.3 Astra** and **High**. A task started on Claude Opus 5.5 keeps
   that model for its `@copilot` follow-ups; new tasks use the new one. The
   round summary's tier line names the Claude models.
-- **Switch back** (all of it, or only one side; keep the reviewers on a
-  different family than the developer). Set each setting to its 1.4.0 value,
-  update the [models table](setup.md#models-per-agent), run `gh aw compile`
-  and the harness tests:
+- **Switch back.** Restore the developer and review settings together when
+  using the 1.4.0 defaults. Restoring only one side would put the developer
+  and reviewers on the same model family and fail the harness tests. Change
+  one side independently only if every reviewer stays on a different model
+  family from the developer. The intake and dashboard `engine.model` settings
+  (not the intakes' `assign-to-agent.model` settings) can be rolled back
+  separately. Use the values below, update the
+  [models table](setup.md#models-per-agent), then run `gh aw compile` and the
+  harness tests:
 
   | Setting | 1.4.0 value |
   | --- | --- |
