@@ -61,3 +61,4 @@ on the human's behalf.
 - 2026-12-14 — paused after T017: Phase 3: Adopters done
 - 2026-12-14 — resumed: Phase 4 (T018–T025)
 - 2026-12-14 — implement session: T018–T025 (Phase 4: Verification)
+- 2026-12-14 — T022: triage skips draft PRs; @marvinbuss chose to mark #144 ready before converge so a live triage round can run on this branch's lock
