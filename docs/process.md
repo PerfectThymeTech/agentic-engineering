@@ -362,7 +362,12 @@ gh-aw doesn't push it: it opens a `[review]` pull request (label
 `needs-review`) into the branch instead. The round's `Applied in` replies
 then describe changes that are only there, so the last job posts a 🔔
 naming that pull request: merge it into the branch if the changes are
-right, or close it and answer the threads again. The last job also starts the
+right, or close it and answer the threads again. If the Copilot CLI denied
+triage a shell command or URL in the round, the `denied` job, which runs
+only when threat detection passed, posts a 🔔 that names the fix for each
+command or host not yet announced on the pull request
+([setup](setup.md#let-review-triage-run-your-checks-and-read-sources)).
+The last job also starts the
 spec-conformance review again when triage added `sdd:re-review`. For
 `SDD gates`, it waits for active runs on the head to finish, then reruns the
 pull request's own failed or cancelled runs at most once each. The lock can
@@ -605,6 +610,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | A 🔔 says the pull request runs an older copy of the review automation | Select **Update branch** on the pull request (or merge `main` into it). While a Copilot session works on it, comment `@copilot merge main into this branch` instead, so you don't push under the session. Until then, triage and the spec-conformance review follow the rules from before the change (#63). |
 | A `triage:` reply got no response | Add `sdd:re-triage`. The reply's own run uses the triage workflow from the pull request's merge commit, so on a pull request behind `main` an older copy can skip it (#63). The triage sweep also starts triage for a reply that no triage reply followed, within minutes or by schedule (best effort). Updating the branch from `main` avoids the older copy. |
 | Triage answered my `triage: explain` and nothing else happened | Expected: an explanation isn't a decision, so the thread stays escalated. Reply in the thread with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. |
+| Triage escalates fixes it couldn't verify, or a 🔔 says it was denied a command or URL | Its agent runs unattended, so the Copilot CLI denies every shell command outside `tools.bash` in `.github/workflows/sdd-review-triage.md`, and every URL. Add your project checks' command names there (and their package ecosystem to `network.allowed`), or the hosts of the sources it should check plus `web-fetch:`, then run `gh aw compile` ([setup](setup.md#let-review-triage-run-your-checks-and-read-sources)). Answer the escalated threads as usual. |
 | Triage says it couldn't finish a round | Some or all of its push and replies were rejected, usually because someone (often Copilot) pushed to the branch during the round. Threads it couldn't answer still need action. Add `sdd:re-triage` to run it again. |
 | A re-run triage run fails, saying it reused or found the thread snapshot of an earlier attempt | Expected after **Re-run failed jobs**: the round would reuse an earlier attempt's threads and model tier, so the agent and the publishing job don't run. Add `sdd:re-triage` (or use **Re-run all jobs**) instead. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |

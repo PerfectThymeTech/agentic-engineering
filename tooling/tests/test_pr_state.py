@@ -470,6 +470,143 @@ class DivertedNoticeTest(unittest.TestCase):
                 self.assertTrue(notify.merge_ready(str(d)))
 
 
+class DeniedNoticeTest(unittest.TestCase):
+    def run_denied(self, scan, comments=(), state="open", refuse=None, code=0):
+        """Runs `notify.py denied` for #7 with this denial scan (a dict, or None for no file).
+        `refuse` is the CalledProcessError that posting raises; the output lands in self.out."""
+        pr = {**pull(mergeable=True, state="blocked"), "state": state}
+        posted, called = [], []
+
+        def gh(*args, **kwargs):
+            called.append(args)
+            if args[:3] == ("api", "--method", "POST"):
+                if refuse:
+                    raise refuse
+                posted.append((args[3], kwargs.get("input_text", "")))
+                return "{}"
+            if args[1] == "repos/o/r/pulls/7":
+                return json.dumps(pr)
+            if args[1] == "repos/o/r/issues/3":
+                return json.dumps({"user": {"login": "carol"}})
+            raise AssertionError(f"unexpected gh call: {args}")
+
+        def gh_list(path):
+            if path == "repos/o/r/issues/7/comments?per_page=100":
+                return list(comments)
+            raise AssertionError(f"unexpected list: {path}")
+
+        out = StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "denials.json")
+            if scan is not None:
+                path.write_text(json.dumps(scan), encoding="utf-8")
+            with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice"}), \
+                    patch.object(notify, "gh", side_effect=gh), patch.object(notify, "gh_list", side_effect=gh_list), \
+                    redirect_stdout(out):
+                self.assertEqual(notify.main(["denied", "--number", "7", "--file", str(path)]), code)
+        self.out = out.getvalue()
+        return posted, called
+
+    def test_names_the_fix_once_per_denied_command_or_host(self):
+        # #131: the north-star rounds were denied `pwsh` (its project check) and URLs on learn.microsoft.com.
+        scan = {"commands": ["pwsh", "curl", "gh"], "hosts": ["learn.microsoft.com"]}
+        posted, _ = self.run_denied(scan)
+        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
+        body = posted[0][1]
+        self.assertTrue(body.startswith("🔔 @carol @alice: review triage was denied something it tried"), body)
+        self.assertIn("- `pwsh`: if it runs one of your project checks, add `\"pwsh:*\"` to `tools.bash` in "
+                      "`.github/workflows/sdd-review-triage.md`", body)
+        self.assertIn("matches the command name only", body)
+        self.assertIn("- `curl`: don't allow it", body)
+        self.assertIn("- `gh`: don't allow it. The sandbox has no GitHub token", body)
+        self.assertIn("- A URL on `learn.microsoft.com`: if triage should check sources there, add "
+                      "`learn.microsoft.com` to `network.allowed` and uncomment `web-fetch:`", body)
+        self.assertIn("docs/setup.md#let-review-triage-run-your-checks-and-read-sources", body)
+        for m in ("command=pwsh", "command=curl", "command=gh", "host=learn.microsoft.com"):
+            self.assertIn(f"<!-- sdd-notify:denied {m} -->", body)
+        # Later rounds announce only what's new.
+        announced = {"user": BOT, "created_at": "2026-12-13T10:00:00Z", "body": body}
+        self.assertEqual(self.run_denied(scan, comments=[announced])[0], [], "once per command and host")
+        again = self.run_denied({"commands": ["pwsh", "npm"], "hosts": ["learn.microsoft.com"]}, comments=[announced])[0]
+        self.assertEqual(len(again), 1)
+        self.assertIn("`\"npm:*\"`", again[0][1])
+        self.assertNotIn("pwsh", again[0][1])
+        # Someone else's comment with the marker doesn't suppress the notice.
+        forged = {"user": {"login": "mallory"}, "created_at": "2026-12-13T10:00:00Z", "body": body}
+        self.assertEqual(len(self.run_denied(scan, comments=[forged])[0]), 1)
+
+    def test_distinguishes_denied_commands_with_plus_signs_across_rounds(self):
+        posted, _ = self.run_denied({"commands": ["clang"]})
+        prior = [{"user": BOT, "created_at": "2026-12-13T10:00:00Z", "body": posted[0][1]}]
+
+        scan = {"commands": ["clang", "clang++"]}
+        posted, _ = self.run_denied(scan, comments=prior)
+        self.assertEqual(len(posted), 1)
+        body = posted[0][1]
+        self.assertIn('`"clang++:*"`', body)
+        self.assertIn("<!-- sdd-notify:denied command=clang++ -->", body)
+        self.assertNotIn("<!-- sdd-notify:denied command=clang -->", body)
+
+        prior.append({"user": BOT, "created_at": "2026-12-13T11:00:00Z", "body": body})
+        self.assertEqual(self.run_denied(scan, comments=prior)[0], [])
+
+    def test_stays_quiet_without_a_valid_denial(self):
+        # No scan, an empty one, or only invalid entries (validated again here): no API calls at all.
+        for scan in (None, {}, {"commands": [], "hosts": []}, "not an object",
+                     {"commands": ["rm -rf /", "`x`", 7], "hosts": ["Example.COM", "localhost", "a..b"]}):
+            with self.subTest(scan=scan):
+                self.assertEqual(self.run_denied(scan), ([], []))
+        self.assertEqual(self.run_denied({"commands": ["pwsh"]}, state="closed")[0], [])
+
+    def test_keeps_shell_builtins_and_file_utilities_out_of_the_notice(self):
+        # #148: the #144 round was denied `cd` and `rm` (a compound command and a cleanup step).
+        self.assertEqual(self.run_denied({"commands": ["cd", "rm"]}), ([], []), "no notice, no API call")
+        self.assertIn("aren't project checks", self.out)
+        self.assertIn(": cd, rm.", self.out)
+        # Real project checks and hosts are still announced, also behind more than ten utilities.
+        utilities = ["awk", "cat", "cd", "cp", "find", "grep", "head", "ls", "mkdir", "mv", "rm", "sed"]
+        posted, _ = self.run_denied({"commands": [*utilities, "npm"], "hosts": ["learn.microsoft.com"]})
+        self.assertEqual(len(posted), 1)
+        body = posted[0][1]
+        self.assertIn('`"npm:*"`', body)
+        self.assertIn("A URL on `learn.microsoft.com`", body)
+        self.assertNotIn("`cd`", body)
+        self.assertNotIn("command=rm", body)
+        self.assertIn(": awk, cat, cd, cp, find, grep, head, ls, mkdir, mv.", self.out)
+
+    def test_reports_a_refused_comment_without_its_body_or_a_token(self):
+        # #148: the denied job's POST failed with an uncaught traceback and no HTTP status.
+        token = "ghs_" + "A" * 36
+        headers = ("HTTP/2.0 403 Forbidden\r\nX-Accepted-Github-Permissions: issues=write; pull_requests=write\r\n"
+                   "X-Github-Request-Id: ABCD:1234\r\nX-Oauth-Scopes: repo, workflow\r\n\r\n")
+        response = {"message": "Resource not accessible by integration",
+                    "documentation_url": "https://docs.github.com/rest/issues/comments#create-an-issue-comment",
+                    "status": "403"}
+        cmd = ["gh", "api", "--method", "POST", "repos/o/r/issues/7/comments", "-F", "body=@-", "--include"]
+        stderr = f"gh: Resource not accessible by integration (HTTP 403)\nAuthorization: token {token}\n"
+        for indent in (None, 2):
+            with self.subTest(indent=indent):
+                refused = subprocess.CalledProcessError(1, cmd, output=headers + json.dumps(response, indent=indent),
+                                                        stderr=stderr)
+                posted, called = self.run_denied({"commands": ["npm"]}, refuse=refused, code=1)
+                self.assertEqual(posted, [])
+                self.assertIn("--include", next(c for c in called if c[:3] == ("api", "--method", "POST")))
+                self.assertEqual(self.out.strip().splitlines()[-1],
+                                 "::error::Couldn't post the denial notice on #7: POST repos/o/r/issues/7/comments failed: "
+                                 "HTTP 403 Resource not accessible by integration. The endpoint accepts these token "
+                                 "permissions: issues=write; pull_requests=write. Docs: "
+                                 "https://docs.github.com/rest/issues/comments#create-an-issue-comment. Request ID: ABCD:1234.")
+                for secret in (token, "workflow", "review triage was denied", "npm:*"):
+                    self.assertNotIn(secret, self.out)
+        # Without an HTTP response (no network): the exit code and gh's last line, token removed.
+        offline = subprocess.CalledProcessError(1, cmd, output="",
+                                                stderr=f"error connecting to api.github.com with token {token}\n")
+        self.run_denied({"commands": ["npm"]}, refuse=offline, code=1)
+        self.assertIn("POST repos/o/r/issues/7/comments failed (exit 1) error connecting to api.github.com "
+                      "with [redacted].", self.out)
+        self.assertNotIn(token, self.out)
+
+
 class StatusBlockTest(unittest.TestCase):
     QUESTIONS = "---\nfeature: 003-x\ngate: analyze\nround: 2\nstatus: open\n---\n\n# Open questions\n\n## Q1: Keep the review trigger?\n"
     CHECKED_OUT_SHA = "a" * 40

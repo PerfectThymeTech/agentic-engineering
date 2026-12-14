@@ -181,6 +181,15 @@ engine:
 # Keep an explicit model (gh-aw 1.3+ would otherwise route by cost).
 model-routing: false
 timeout-minutes: 30
+# The firewall's allowlist for the agent. To let triage check external
+# sources, add their hosts here and uncomment `web-fetch:` under tools (a
+# GET-only fetch tool; the firewall re-checks redirects). Don't rely on
+# `curl`: in an unattended run nobody can approve its URLs. When a project
+# check installs packages, add its ecosystem too (node, python, dotnet, go,
+# java, ...). Then run `gh aw compile`. For example:
+#   network:
+#     allowed: [defaults, node, learn.microsoft.com]
+# docs/setup.md#let-review-triage-run-your-checks-and-read-sources
 network: defaults
 imports:
   - .github/agents/review-triager.agent.md
@@ -207,7 +216,17 @@ tools:
     integrity-proxy: false
     toolsets: [default]
   edit:
+  # Shell commands the agent may run. The run is unattended, so the Copilot
+  # CLI denies every other command. It matches rules on the command name
+  # only: "pwsh:*" allows any pwsh command, and a rule can't be narrowed to
+  # one script (that grants no more than "python3:*" already does in the
+  # sandbox). Add the command names your project checks run (the `Project
+  # checks` job in ci.yml), for example "npm:*" or "pwsh:*", and the
+  # ecosystem for their packages to `network` above, then run
+  # `gh aw compile`. After a round, a 🔔 on the pull request names any
+  # command or URL triage was denied.
   bash: ["git:*", "python3:*", "python:*"]
+  # web-fetch:
 pre-agent-steps:
   - name: Write the pull request's changes for the agent
     # In public repositories gh-aw's integrity filter withholds pull request
@@ -259,6 +278,120 @@ pre-agent-steps:
     with:
       name: triage-threads
       path: /tmp/gh-aw/pr
+post-steps:
+  - name: Find denied commands and URLs
+    # Deterministic scan of the agent log for what the Copilot CLI denied
+    # because nobody can approve it in an unattended run: a shell command
+    # outside `tools.bash`, or a URL. The `denied` job then names the fix on
+    # the pull request (notify.py denied).
+    id: denials
+    if: always()
+    env:
+      DENIALS_JSON: ${{ runner.temp }}/triage-denials/denials.json
+    run: |
+      python3 -I - <<'PY'
+      import glob, json, os, re
+
+      # The CLI (1.0.115 and later) renders a denied tool call as a header at
+      # column 1, the indented command, an "Approval check", and what nobody
+      # could approve. Command output is indented, so it can't open such a
+      # block. Names and hosts are validated before they reach a comment, which
+      # only suggests a fix: a maintainer decides.
+      HEADER = " ✗ Shell  Permission denied because no interactive user response was available"
+      COMMAND = re.compile(r"^\s+└ ✗ Denied, no one to approve shell command \(([A-Za-z0-9][A-Za-z0-9._+-]{0,63})\)\s*$")
+      URL = re.compile(r"^\s+└ ✗ Denied, no one to approve URL\b(.*)$")
+      # A host the CLI truncated ("learn.micro...") isn't followed by one of these, so it's skipped.
+      HOST = re.compile(r"\(\S*?https?://([A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?"
+                        r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)+)(?=[:/?#)\s]|$)")
+      # A guard against a runaway log. The notifier announces at most ten, after it set
+      # aside shell built-ins and file utilities, which sort before most check names.
+      LIMIT = 50
+
+      def scan(lines):
+          """Only the results after a block's last "Approval check" count: the CLI renders them after the
+          command's own text, which could otherwise echo denial-shaped lines."""
+          commands, hosts = set(), set()
+          in_block, results = False, None
+
+          def read_results(rows):
+              url_next = False
+              for line in rows:
+                  if url_next:
+                      url_next = False
+                      if found := HOST.match(line.strip()):
+                          hosts.add(found.group(1).lower())
+                          continue
+                  if found := COMMAND.match(line):
+                      commands.add(found.group(1))
+                  elif found := URL.match(line):
+                      rest = found.group(1).strip()
+                      if not rest:
+                          url_next = True
+                      elif host := HOST.match(rest):
+                          hosts.add(host.group(1).lower())
+
+          for line in lines:
+              line = line.rstrip("\r\n")
+              header = line.startswith(HEADER)
+              if header or not line.startswith("  "):
+                  if results:
+                      read_results(results)
+                  in_block, results = header, None
+              elif in_block and line == "   Approval check":
+                  results = []
+              elif results is not None:
+                  results.append(line)
+          if results:
+              read_results(results)
+          return commands, hosts
+
+      def denied_calls():
+          """Tool calls the session's structured events record as denied, or None without readable events."""
+          count, seen = 0, False
+          for path in glob.glob(os.environ.get("SESSION_EVENTS",
+                                               "/tmp/gh-aw/sandbox/agent/logs/copilot-session-state/*/events.jsonl")):
+              try:
+                  with open(path, encoding="utf-8") as f:
+                      for line in f:
+                          seen = True
+                          try:
+                              event = json.loads(line)
+                          except ValueError:
+                              continue
+                          if event.get("type") == "tool.execution_complete":
+                              count += ((event.get("data") or {}).get("error") or {}).get("code") == "denied"
+              except OSError:
+                  continue
+          return count if seen else None
+
+      try:
+          with open(os.environ.get("AGENT_LOG", "/tmp/gh-aw/agent-stdio.log"), encoding="utf-8", errors="replace") as f:
+              commands, hosts = scan(f)
+      except OSError:
+          commands, hosts = set(), set()
+      # The structured events, when readable, must show a denial too.
+      if denied_calls() == 0:
+          commands, hosts = set(), set()
+      result = {"commands": sorted(commands)[:LIMIT], "hosts": sorted(hosts)[:LIMIT]}
+      os.makedirs(os.path.dirname(os.environ["DENIALS_JSON"]), exist_ok=True)
+      with open(os.environ["DENIALS_JSON"], "w", encoding="utf-8") as f:
+          json.dump(result, f)
+      items = [f"- shell command `{c}`" for c in result["commands"]] + [f"- URL on `{h}`" for h in result["hosts"]]
+      text = "### Denied in this round\n\n" + ("\n".join(items) if items else "Nothing was denied.") + "\n"
+      print(text)
+      if os.environ.get("GITHUB_STEP_SUMMARY"):
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write(text)
+      PY
+  - name: Upload the denied commands and URLs
+    if: always() && steps.denials.outcome == 'success'
+    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+    with:
+      name: triage-denials
+      path: ${{ runner.temp }}/triage-denials/denials.json
+      if-no-files-found: ignore
+      overwrite: true
+      retention-days: 1
 safe-outputs:
   # Threat detection keeps the strong model in every tier: the cheap tier
   # saves on the agent, not on the security check of its output.
@@ -669,6 +802,46 @@ jobs:
     if: needs.lock.outputs.attempt == github.run_attempt
   conclusion:
     needs: [lock]
+  denied:
+    # Names the fix for each shell command or URL that the agent was denied
+    # (the post-step scan above), once per pull request. A job of its own:
+    # it reads the agent's artifact, which gh-aw allows only after threat
+    # detection passed, unlike the status-only finish job. Commenting on a
+    # pull request needs pull-requests: write, also through the issues
+    # endpoint (#148: HTTP 403 with only issues: write).
+    needs: [agent]
+    if: always() && needs.agent.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number || inputs.item_number }}
+    steps:
+      - name: Download the denied commands and URLs
+        id: denied
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: triage-denials
+          path: ${{ runner.temp }}/triage-denials
+      - name: Check out the notifier
+        if: steps.denied.outcome == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tooling/ci
+            .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
+      - name: Tell people what triage was denied
+        if: steps.denied.outcome == 'success'
+        env:
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+        run: python3 tooling/ci/notify.py denied --number "${PR}" --file "${RUNNER_TEMP}/triage-denials/denials.json"
   finish:
     # Runs after every round, even a failed one: releases the lock, approves
     # the pull request runs that a triage push started where GitHub holds them

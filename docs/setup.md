@@ -20,7 +20,7 @@ the `gh` context or the `owner/repo` argument.
 | Copilot code review | Uses repository instructions (`.github/copilot-instructions.md`, `.github/instructions/`, `REVIEW.md`). The *SDD agents' rules* section of `copilot-instructions.md` tells it to ignore that section; review effort **Adaptive** (more effort on larger or riskier changes), capped at **Balanced** ([manual step 9](#manual-steps)) | `setup-repo.sh`; the cap in the UI |
 | Tags and releases | Only repository admins create, move, or delete tags ([tag ruleset](#tag-ruleset-and-immutable-releases)). Releases are **immutable** once published: their tag and assets can't change | `setup-repo.sh` |
 | Code scanning | CodeQL default setup with the **extended** query suite (actions and Python) | `setup-repo.sh` |
-| Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.4 (`gh aw compile`) |
+| Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.8 (`gh aw compile`) |
 | Triage sweep | **SDD triage sweep** starts review triage as soon as a requested Copilot review lands, within minutes of other pull request activity, and every 15 minutes as a fallback, for Copilot code reviews, whose events GitHub doesn't run workflows for ([why](#copilot-code-reviews-and-the-triage-sweep)). No AI; off unless `AGENTIC_WORKFLOWS=on` | `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py` |
 | Spec Kit | 1.4.7 with the Copilot integration (skills), the `git`, `github`, and `assess` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
 | Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
@@ -462,7 +462,7 @@ How the settings apply:
   (check the compiled `.lock.yml`); threat detection uses the same model,
   except in review triage, which pins it to the strong tier.
   A `?effort=low|medium|high` suffix becomes Copilot CLI's
-  `--reasoning-effort` (gh-aw v1.4.4 accepts only those three; for `xhigh`,
+  `--reasoning-effort` (gh-aw v1.4.8 accepts only those three; for `xhigh`,
   use `engine.args: ["--reasoning-effort", "xhigh"]`).
   gh-aw ignores `model:` in imported agent files. `model-routing: false`
   stays set. An unavailable ID fails the run at its first inference request,
@@ -515,6 +515,70 @@ snapshot step of `.github/workflows/sdd-review-triage.md`, keep the strong
 tier equal to the fallback in `engine.model` and to
 `safe-outputs.threat-detection`, run `gh aw compile`, and run the harness
 tests (`TriageWorkflowTest`).
+
+### Let review triage run your checks and read sources
+
+Review triage verifies a fix before it pushes it, with the repository's
+checks (procedure step 4 in `.github/agents/review-triager.agent.md`). Its
+agent runs unattended (`--no-ask-user`), so the Copilot CLI denies every
+shell command that isn't in `tools.bash`, and every URL, with
+`Denied, no one to approve …`. The template allows only its own stack:
+`git`, `python3`, and `python`. With checks in another language, triage
+can't verify its fixes and escalates them instead (#131).
+
+**Your project checks.** For each command your `Project checks` job runs
+(`.github/workflows/ci.yml`), add its name to `tools.bash` in
+`.github/workflows/sdd-review-triage.md`, for example `"npm:*"`,
+`"pwsh:*"`, `"dotnet:*"`, `"go:*"`, or `"make:*"`. The CLI matches rules
+on the command name only: `shell(pwsh -File tools/check.ps1)` never
+matches, and `"pwsh:*"` allows any `pwsh` command. That grants no more
+than `"python3:*"` already does inside the sandbox; the firewall, the
+read-only token, threat detection, and the safe outputs stay the limits.
+The runner image already has the common toolchains (`node`, `dotnet`, `go`,
+`java`, `pwsh`). When a check installs packages (`npm ci`,
+`dotnet restore`, `go mod download`), also allow its registry with an
+ecosystem identifier in `network.allowed` (`node`, `python`, `dotnet`,
+`go`, `java`, …; see gh-aw's
+[network reference](https://github.github.com/gh-aw/reference/network/)):
+
+```yaml
+network:
+  allowed: [defaults, node]
+tools:
+  bash: ["git:*", "python3:*", "python:*", "npm:*"]
+```
+
+**External sources.** When reviews should be checked against external
+documentation, add those hosts to `network.allowed` and uncomment
+`web-fetch:` under `tools` (the workflow has a commented example).
+`web-fetch` is gh-aw's fetch tool: GET only, and the firewall re-checks
+redirects. Don't add `curl`: `network.allowed` doesn't make it work (gh-aw
+passes no `--allow-url`, so the CLI still asks to approve each URL), and it
+could also send data. A domain also covers its subdomains. Fetched pages are
+untrusted data, like review comments.
+
+After either change, run `gh aw compile` and commit both workflow files.
+The spec-conformance review needs neither: it reads the diff and the
+artifacts with read-only commands, checks citations rather than sources, and
+never runs checks.
+
+**When something is denied.** After each round, a step in the agent job
+scans its log for what the CLI denied, and the `denied` job posts one 🔔 on
+the pull request that names the fix for each command or host, once per pull
+request ([notifications](#notifications)). It reads the CLI's denial blocks
+(`Denied, no one to approve shell command (…)` or `… URL (…)`, which Copilot
+CLI 1.0.115 and later print; gh-aw 1.4.8 pins 1.0.115, while 1.0.103 didn't
+name what it denied) and needs a structured denial in the session's events
+too. For `curl` or `wget` it points to `web-fetch` instead, and for `gh` it
+explains that the sandbox has no GitHub token. Shell built-ins and file or
+text utilities (`cd`, `rm`, `sed`, …) get no notice: the CLI names them
+when it denies a compound command such as `cd dir && …`, they aren't
+project checks, and triage has its own file tools. They stay in the step
+summary and the `denied` job's log. The names are suggestions
+from the agent's run: allow a command only when it really is one of your
+checks. If GitHub refuses the comment, the `denied` job fails with the
+request's method, path, HTTP status, GitHub's reason, and the token
+permissions the endpoint accepts, never the comment itself.
 
 ### Cloud agent model and effort
 
@@ -810,6 +874,7 @@ GitHub Mobile like any mention.
 | Copilot's draft pull request whose ledger passed every gate. A cloud agent session can't mark it ready itself | The pull request | `SDD gates`: mentions the requester and the maintainers to select **Ready for review**, once per draft round (until it's converted back to draft) |
 | A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | `SDD conflicts` (`.github/workflows/sdd-conflicts.yml`), on every push, which checks every open pull request that isn't a draft (Copilot's drafts merge the base branch when their session resumes). Once per head commit; for Copilot's pull requests it gives the one comment that asks Copilot to merge the base branch |
 | A pull request that still runs an older copy of the review automation. Pull request events run review triage, the spec-conformance review, and the triage sweep's review waiter from the pull request's merge commit. GitHub rebuilds it when the pull request's head changes, but not reliably when `main` moves: on #63 it stayed five hours old through two merges to `main`, while on #88 it once followed `main` within seconds | The pull request | `SDD conflicts`, on pushes to the default branch (`notify.py harness`): for open, mergeable pull requests that aren't drafts, whose merge commit lacks a latest change to one of those workflows. It checks commit ancestry rather than timestamps and asks once per change for **Update branch**, or, while a Copilot session works on the pull request, for `@copilot merge main into this branch` |
+| A shell command or URL that review triage was denied, so it couldn't verify a fix ([details](#let-review-triage-run-your-checks-and-read-sources)) | The pull request | Review triage's `denied` job (`notify.py denied`), after the round's threat detection passed: one comment that names the fix for each new command or host, once per pull request |
 
 - **The requester** is the author of the issue the pull request implements
   (from its ledger), or else the pull request's author.
@@ -1213,7 +1278,11 @@ organization):
    Constraints*.
 6. When `/speckit-plan` picks a stack for the first feature, put its build and
    test commands in the `Project checks` job (`.github/workflows/ci.yml`) and
-   any tools the agent needs in `copilot-setup-steps.yml`. Keep its
+   any tools the agent needs in `copilot-setup-steps.yml`. Add those
+   commands' names to `tools.bash` in `.github/workflows/sdd-review-triage.md`
+   (and, for package installs, their ecosystem to its `network.allowed`),
+   then run `gh aw compile`, so review triage can verify its fixes
+   ([why](#let-review-triage-run-your-checks-and-read-sources)). Keep its
    `timeout-minutes` at 59, the maximum: Copilot applies it to the whole
    agent session, so the time your setup steps take comes out of the agent's
    working time, and a session that reaches the limit is cancelled with its
@@ -1249,7 +1318,7 @@ organization):
 
 ## Upgrade gh-aw
 
-The agentic workflows are compiled with gh-aw v1.4.4. The compiled
+The agentic workflows are compiled with gh-aw v1.4.8. The compiled
 `*.lock.yml` files pin every action, including gh-aw's own runtime actions,
 so Dependabot skips them (`exclude-paths` in `.github/dependabot.yml`).
 Dependabot still bumps the `github/gh-aw/actions/setup-cli` pin in
@@ -1258,8 +1327,8 @@ with the steps below.
 
 1. Read the release notes from the current version up to the target, above
    all the *Breaking Changes* sections. gh-aw publishes most releases as
-   prereleases (for example, v1.2.3 through v1.4.8 after the v1.2.2 stable
-   release), and Dependabot proposes them too.
+   prereleases (for example, v1.2.3 through v1.4.6 between the stable
+   v1.2.2 and v1.4.8), and Dependabot proposes them too.
 2. Install the version (`gh extension remove gh-aw`, then
    `gh extension install github/gh-aw --pin <tag>`), run
    `gh aw compile --validate`, and commit the regenerated `*.lock.yml` files
