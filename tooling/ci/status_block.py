@@ -14,6 +14,7 @@ Environment: GH_TOKEN, GITHUB_REPOSITORY, optional GITHUB_SERVER_URL.
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -21,6 +22,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
@@ -32,20 +34,23 @@ BLOCK_RE = re.compile(r"^" + re.escape(START) + r"\r?\n.*?^" + re.escape(END) + 
 FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
 QUESTION_RE = re.compile(r"## (Q\d+):[ \t]*(\S.*?)\s*")
 QUESTION_FIELD_RE = re.compile(r"\*\*(Question|Recommended):\*\*(.*)", re.S)
+TEST_PATH = re.compile(r"(?:^|/)(?:tests?/|test_[^/]+$|[^/]+[._](?:test|spec)\.[^/]+$)", re.I)
+QUESTION_ESCAPES = {ord(c): f"&#{ord(c)};" for c in r"\[]`@#/*_~"}
 FEATURE_FILES = ["spec.md", "plan.md", "tasks.md", "gates.md", "questions.md"]
 ASSESSMENT_FILES = ["intake.md", "research.md", "problem.md", "concept.md", "decision.md", "gates.md",
                     "questions.md"]
 
 
-def open_questions(ledger_dir: Path) -> list[tuple[str, str]]:
-    """The (Qn, summary) pairs of questions.md while its front matter says `status: open`."""
+def open_questions(ledger_dir: Path) -> tuple[dict[str, str], list[tuple[str, str]]]:
+    """Return the active gate and round with their (Qn, summary) pairs."""
     path = ledger_dir / "questions.md"
     if not path.exists():
-        return []
+        return {}, []
     text = path.read_text(encoding="utf-8")
     front = FRONT_RE.match(text)
     if not (front and re.search(r"^status:\s*open\s*$", front.group(1), re.M)):
-        return []
+        return {}, []
+    metadata = dict(re.findall(r"^(gate|round):[ \t]*(\w+)[ \t]*$", front.group(1), re.M))
     # The template includes a sample question inside an HTML comment.
     markdown = re.sub(r"<!--.*?-->|<!--.*\Z", "", text[front.end():], flags=re.S)
     questions = []
@@ -64,24 +69,97 @@ def open_questions(ledger_dir: Path) -> list[tuple[str, str]]:
         summary = fields.get("Question") or topic
         if fields.get("Recommended"):
             summary += f" (recommended: {fields['Recommended']})"
-        questions.append((number, summary))
-    return questions
+        # A question is text, not an issue command, mention or Markdown link.
+        plain = html.escape(summary, quote=False).translate(QUESTION_ESCAPES)
+        questions.append((number, plain))
+    return metadata, questions
 
 
-def render(status_md: str, ledger_dir: Path, blob_base: str) -> str:
+def changed_paths(base: str, head: str) -> list[str] | None:
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base):
+        print("Change scope unavailable: missing or invalid base revision.", file=sys.stderr)
+        return None
+    try:
+        # Count both sides of a rename, including moves into the spec directory.
+        paths = subprocess.check_output(["git", "diff", "--name-only", "-z", "--no-renames", f"{base}...{head}"],
+                                        text=True, encoding="utf-8", errors="replace")
+    except subprocess.CalledProcessError as error:
+        print(f"Change scope unavailable: git diff exited {error.returncode}.", file=sys.stderr)
+        return None
+    return [path for path in paths.split("\0") if path]
+
+
+def change_scope(ledger_dir: Path, paths: list[str] | None) -> str:
+    if paths is None:
+        return "unavailable"
+    if not paths:
+        return "No changed paths"
+    other = [path for path in paths if not path.startswith(f"specs/{ledger_dir.name}/")]
+    if not other:
+        return f"Feature artifacts only ({len(paths)})"
+    tests = sum(bool(TEST_PATH.search(path)) for path in other)
+    artifacts = len(paths) - len(other)
+    return (f"{artifacts} feature artifact{'s' if artifacts != 1 else ''} · "
+            f"{tests} test path{'s' if tests != 1 else ''} · "
+            f"{len(other) - tests} other path{'s' if len(other) - tests != 1 else ''}")
+
+
+def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, note: str, pr_url: str,
+                    *, metadata: dict[str, str] | None = None, question_count: int = 0) -> str:
+    phase = snapshot["phase"]
+    if phase == "implement" and snapshot.get("implement") == "done":
+        phase = "converge"
+    stage = phase.capitalize()
+    if phase in ("clarify", "analyze", "converge", "review"):
+        unit = "pass" if phase in ("analyze", "converge") else "round"
+        counter = "passes" if unit == "pass" else "rounds"
+        count = snapshot.get(f"{phase}_{counter}", "0")
+        if metadata and metadata.get("gate") == phase:
+            count = metadata.get("round", count)
+        if str(count).isdecimal() and str(count) != "0":
+            stage += f" · {unit} {count}"
+    total = snapshot.get("tasks_total", 0)
+    progress = f"{snapshot['tasks_done']}/{total}" if total else "No tasks listed"
+    if question_count:
+        action = f"Answer {question_count} open question" + ("s" if question_count != 1 else "")
+    elif phase == "approval":
+        action = "Maintainer: approve or request changes"
+    elif snapshot.get("awaiting") == "human":
+        action = "Maintainer: see the open decision"
+    elif phase == "review":
+        action = "Reviewers: review this revision"
+    elif note.startswith(auto_continue.CONTINUES_MARK):
+        action = "Agent continues automatically"
+    elif snapshot.get("paused") or note.startswith("⏹️"):
+        action = "Comment `@copilot continue`"
+    else:
+        action = "Agent continues the current stage"
+    return "\n".join([f"- **Stage:** {stage}", f"- **Tasks:** {progress}", f"- **Next:** {action}",
+                      f"- **Changes:** {change_scope(ledger_dir, paths)}"])
+
+
+def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict | None = None,
+           paths: list[str] | None = None, note: str = "", pr_url: str = "") -> str:
     """The whole block, markers included. Links are absolute: relative links in a
     pull request description resolve against the pull request's page."""
     files = ASSESSMENT_FILES if (ledger_dir / "intake.md").exists() else FEATURE_FILES
-    links = [f"[{name[:-3]}]({blob_base}/{ledger_dir.as_posix()}/{name})"
+    links = [f"[{name[:-3]}]({blob_base}/{quote(ledger_dir.as_posix(), safe='/:')}/{name})"
              for name in files if (ledger_dir / name).exists()]
-    lines = [START, "<!-- SDD gates rewrites this block from the ledger on every run. -->",
-             "### SDD status", "", status_md.strip()]
+    metadata, questions = open_questions(ledger_dir)
+    lines = [START, "<!-- SDD gates rewrites this block from the ledger on every run. -->", "### SDD status", ""]
+    feature = snapshot is not None and snapshot["kind"] == "sdd"
+    if feature:
+        lines.append(feature_summary(ledger_dir, snapshot, paths, note, pr_url,
+                                     metadata=metadata, question_count=len(questions)))
+    else:
+        lines.append(status_md.strip())
     if links:
         lines += ["", "Artifacts: " + " · ".join(links)]
-    questions = open_questions(ledger_dir)
     if questions:
         lines += [""] + [f"- **{number}**: {summary}" for number, summary in questions]
         lines += ["", "Answer in one pull request comment, for example `@copilot Q1: B, Q2: yes`."]
+    if feature:
+        lines += ["", "<details>", "<summary>Gate details</summary>", "", status_md.strip(), "", "</details>", ""]
     return "\n".join([*lines, END])
 
 
@@ -180,7 +258,12 @@ def main(argv: list[str] | None = None) -> int:
     note = continuation_note(repo, args.number, ledger_dir, head_sha)
     status_md = auto_continue.apply_note(gate_status(ledger_dir), note)
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
-    block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}")
+    paths = changed_paths(pr["base"].get("sha", ""), head_sha) if snapshot["kind"] == "sdd" else None
+    block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}", snapshot=snapshot,
+                   paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{args.number}")
+    if not status_region(block) or sdd_gates.closing_issues(block):
+        print(f"Skipping #{args.number}: the generated block contains conflicting metadata.")
+        return 0
     updated = replace_block(body, block)
     if updated is None:
         print("The status block is current.")
