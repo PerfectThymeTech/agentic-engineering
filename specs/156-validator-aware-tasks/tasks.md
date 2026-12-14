@@ -17,7 +17,7 @@ No new configuration, scripts or storage. Both stories use the
 **Independent test**: Each paired example yields one checkable task. A
 placeholder job yields a concrete inspection, not a sample command.
 
-- [ ] T001 [US1] Add generation contract and compatibility tests in `tooling/tests/test_validator_tasks.py`, then move `tooling/speckit/presets/agentic-sdd/commands/speckit.tasks.append.md` to `speckit.tasks.wrap.md` in that directory and update `tooling/speckit/presets/agentic-sdd/preset.yml` (1.4.0). Apply FR-001 through FR-003, FR-005 and FR-006 before core generation; retain the ledger reset after the core. Document in `tooling/speckit/presets/agentic-sdd/README.md`, `docs/process.md` and `CHANGELOG.md`.
+- [X] T001 [US1] Add generation contract and compatibility tests in `tooling/tests/test_validator_tasks.py`, then move `tooling/speckit/presets/agentic-sdd/commands/speckit.tasks.append.md` to `speckit.tasks.wrap.md` in that directory and update `tooling/speckit/presets/agentic-sdd/preset.yml` (1.4.0). Apply FR-001 through FR-003, FR-005 and FR-006 before core generation; retain the ledger reset after the core. Document in `tooling/speckit/presets/agentic-sdd/README.md`, `docs/process.md` and `CHANGELOG.md`.
   Check: `python3 -m unittest tooling.tests.test_validator_tasks tooling.tests.test_gates.GatesLedgerTest tooling.tests.test_reapproval` passes, including mixed old/new task progress and changed check vs tick. Verify Spec Kit sync renders the guidance before generation and the ledger reset afterward in `.github/skills/speckit-tasks/SKILL.md`.
 
 ## Phase 4: User Story 2 - Detect invalid intermediate states (P2)

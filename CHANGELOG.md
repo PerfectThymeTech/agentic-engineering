@@ -8,6 +8,13 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- `/speckit-tasks` uses project checks to group dependent edits in one
+  push and describe how to verify it. Tests go first within that task
+  unless a bug reproducer or an explicit requirement calls for a separate
+  failing step. Existing task lists need no migration (#156).
+
 ## [1.5.0] - 2026-12-14
 
 ### Changed
