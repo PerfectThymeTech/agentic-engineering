@@ -1,0 +1,67 @@
+# Temporary (#148): reproduces review triage's `denied` job with a synthetic
+# denial scan, under the job's released permissions and under the candidate
+# fix, so the refused comment's HTTP status and reason show in the log. Each
+# job uses different commands, so deduplication can't hide the second post.
+# Never merged: lives only in a throwaway draft pull request.
+name: Diagnose 148 (temporary)
+on:
+  pull_request:
+    types: [opened, synchronize]
+permissions: {}
+jobs:
+  released:
+    name: Released permissions (issues write, pull-requests read)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Check out the notifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tooling/ci
+            .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
+      - name: Tell people what triage was denied
+        env:
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/triage-denials"
+          printf '%s' '{"commands": ["cd", "npm", "rm"], "hosts": []}' > "${RUNNER_TEMP}/triage-denials/denials.json"
+          python3 tooling/ci/notify.py denied --number "${PR}" --file "${RUNNER_TEMP}/triage-denials/denials.json"
+  candidate:
+    name: Candidate (issues write, pull-requests write)
+    needs: [released]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Check out the notifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tooling/ci
+            .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
+      - name: Tell people what triage was denied
+        env:
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/triage-denials"
+          printf '%s' '{"commands": ["cd", "pwsh", "rm"], "hosts": ["learn.microsoft.com"]}' > "${RUNNER_TEMP}/triage-denials/denials.json"
+          python3 tooling/ci/notify.py denied --number "${PR}" --file "${RUNNER_TEMP}/triage-denials/denials.json"
