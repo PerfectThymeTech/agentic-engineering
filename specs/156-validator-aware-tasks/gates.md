@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 0
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-15
@@ -54,3 +54,4 @@ on the human's behalf.
 - 2026-12-15 — resumed: T002 per-push analysis
 - 2026-12-15 — implement session: T002 (Phase 4: User Story 2 - Detect invalid intermediate states)
 - 2026-12-15 — implementation complete
+- 2026-12-15 — converged after 1 pass; tests green (31 targeted tests). All six offline scenarios checked against the rendered instructions; no gaps.
