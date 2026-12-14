@@ -2,7 +2,7 @@
 feature: 143-astra-dev-opus-reviews
 issue: 143
 awaiting: agent
-clarify: in-progress
+clarify: passed
 clarify_rounds: 1
 plan: pending
 tasks: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-14 — clarify round 1: 3 answered, 0 deferred
+- 2026-12-14 — clarify passed after 1 round(s); fresh scan found no remaining questions
