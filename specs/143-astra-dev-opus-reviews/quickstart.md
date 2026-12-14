@@ -36,7 +36,7 @@ picker (or in `GET https://api.githubcopilot.com/models`).
 
 | Run | Start | Expect |
 | --- | --- | --- |
-| Developer session | Throwaway SDD issue → **Assign** → **Copilot**: `sdd-developer`, GPT-6.3 Astra, High | Actions log: `resolved="gpt-6.3-astra"`, `resolved="high"`; AIC from the agent tasks API `usage` |
+| Developer session | Throwaway issue (`gh issue create`, title "Throwaway: …", label `sdd:feature` only, no `sdd:ready`) → **Assign** → **Copilot**: `sdd-developer`, GPT-6.3 Astra, High; it stops at its first clarify gate | Actions log: `resolved="gpt-6.3-astra"`, `resolved="high"`; AIC from the agent tasks API `usage`; then close the issue and its pull request and delete the branch |
 | Spec review | Add `sdd:re-review` to this pull request | `COPILOT_MODEL: claude-opus-5.5?effort=high` in the run; AIC from `gh aw audit <run-id>` |
 | Triage round | After Copilot code review, add `sdd:re-triage` | Round summary: `Model tier: **strong** (\`claude-opus-5.5?effort=high\`)` or the cheap tier with `claude-sonnet-5.5?effort=medium`; AIC |
 | Dashboard | `gh workflow run sdd-dashboard.lock.yml --ref <branch>` | `claude-opus-5.5?effort=high`; AIC |
