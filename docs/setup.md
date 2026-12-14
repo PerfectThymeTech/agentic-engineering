@@ -817,8 +817,10 @@ session without a person:
   `GH_AW_GITHUB_BLOCKED_USERS` count), reading Copilot's runs for the
   branch with `actions: read`. When the sweep stops continuation while the
   block still shows 🔁, it reruns `SDD gates` to refresh it.
-- **Cost.** Each session costs its own AI credits (about 30 AIC for an
-  idle Opus session, more for a working one).
+- **Cost.** Each session costs its own AI credits on the task's model:
+  about 60–70 AIC for a near-idle GPT-6.3 Astra session (twice what Claude
+  Opus 5.5 cost), more for a working one
+  ([cost](#cloud-agent-model-and-effort)).
 
 It's off by default. `SDD_AUTO_CONTINUE=on tooling/repo/setup-repo.sh owner/repo`
 turns it on, or set the variable in Settings → Secrets and variables →
