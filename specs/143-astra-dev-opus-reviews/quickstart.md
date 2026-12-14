@@ -40,6 +40,7 @@ picker (or in `GET https://api.githubcopilot.com/models`).
 | Spec review | Add `sdd:re-review` to this pull request | `COPILOT_MODEL: claude-opus-5.5?effort=high` in the run; AIC from `gh aw audit <run-id>` |
 | Triage round | After Copilot code review, add `sdd:re-triage` | Round summary: `Model tier: **strong** (\`claude-opus-5.5?effort=high\`)` or the cheap tier with `claude-sonnet-5.5?effort=medium`; AIC |
 | Dashboard | `gh workflow run sdd-dashboard.lock.yml --ref <branch>` | `claude-opus-5.5?effort=high`; AIC |
+| Cheap tier (offline) | Replay two past cheap-tier rounds with local Copilot CLI on `claude-sonnet-5.5` at medium | Same or better decisions than the actual rounds; AIC |
 | Intake (after merge) | Incomplete test issue with `sdd:ready` | `claude-opus-5.5?effort=high`; AIC; then delete the issue |
 
 ## 4. Switch back (adopters)

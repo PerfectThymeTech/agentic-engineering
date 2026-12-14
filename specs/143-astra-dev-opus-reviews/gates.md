@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -47,3 +47,4 @@ on the human's behalf.
 - 2026-12-14 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-14 — plan created or updated
 - 2026-12-14 — tasks created or updated
+- 2026-12-14 — analyze pass 1: 3 finding(s) (2 MEDIUM, 1 LOW), asked live

@@ -49,6 +49,7 @@ Model settings are cited as `data-model.md` *Model setting* rows M1 to M16 (fiel
 - [ ] T022 Live triage round: after Copilot code review, add `sdd:re-triage`; record the tier line, model, and AIC (FR-013, SC-003)
 - [ ] T023 Live developer session: a maintainer assigns a throwaway SDD issue from **Assign** → **Copilot** with `sdd-developer`, GPT-6.3 Astra, and High; record `[cca-engine]` model and effort lines and the AIC from the agent tasks API, then close the issue and its pull request (FR-013, SC-002)
 - [ ] T024 Put the measured runs next to research R2's expectations, the release type, and the post-merge intake check (quickstart step 3, last row) in the pull request body (SC-003, SC-005)
+- [ ] T025 Replay two past cheap-tier triage rounds offline (local Copilot CLI with the workflow's prompt and the `review-triager` profile, as on 2026-12-11) on `claude-sonnet-5.5` at medium effort; compare each decision with the round's actual outcome and record decisions and AIC in `specs/143-astra-dev-opus-reviews/research.md` R3 and the pull request body (FR-006, FR-013, SC-003)
 
 ## Dependencies
 
@@ -62,7 +63,7 @@ Model settings are cited as `data-model.md` *Model setting* rows M1 to M16 (fiel
 - Phase 1: T002, T004, and T006 touch different files after T001.
 - Phase 2: T009 alongside T010 to T012.
 - Phase 3: T016 and T017.
-- Phase 4: T020 and T023 can run while T021 and T022 wait for reviews.
+- Phase 4: T020, T023, and T025 can run while T021 and T022 wait for reviews.
 
 ## Implementation strategy
 
