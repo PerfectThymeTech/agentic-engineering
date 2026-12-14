@@ -36,7 +36,7 @@ Model settings are cited as `data-model.md` *Model setting* rows M1 to M16 (fiel
 **Goal**: Upgrade notes and the CHANGELOG tell an adopter what to check, what it costs, and how to switch back. **Independent test**: from `docs/versioning.md` and `CHANGELOG.md` alone, list the models per account, the cost change, and every setting with its previous value.
 
 - [X] T016 [P] [US3] Add a *1.4.0 to 1.5.0* section at the top of *Upgrade notes* in `docs/versioning.md`: the models per account and how to check each catalog (research R1), the Copilot policy that may need to enable them in an organization, the expected cost change (research R2), what people notice (the 🔔 and the approval hint name GPT-6.3 Astra), and how to switch back (every row of data-model.md with its *Today* value, then `gh aw compile` and the tests) (FR-012, SC-004)
-- [ ] T017 [P] [US3] Add an **Unreleased → Changed** entry to `CHANGELOG.md`: the new models per agent and effort, the cost change, and that the release is minor and why (research R8) (FR-012)
+- [X] T017 [P] [US3] Add an **Unreleased → Changed** entry to `CHANGELOG.md`: the new models per agent and effort, the cost change, and that the release is minor and why (research R8) (FR-012)
 
 ## Phase 4: Verification
 
