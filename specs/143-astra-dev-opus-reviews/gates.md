@@ -53,3 +53,5 @@ on the human's behalf.
 - 2026-12-14 — approved for implementation by @marvinbuss
 - 2026-12-14 — implement session: T001–T007 (Phase 1: Development on GPT-6.3 Astra)
 - 2026-12-14 — paused after T007: Phase 1: Development on GPT-6.3 Astra done
+- 2026-12-14 — resumed: Phase 2 (T008–T015)
+- 2026-12-14 — implement session: T008–T015 (Phase 2: Reviews on Claude Opus)

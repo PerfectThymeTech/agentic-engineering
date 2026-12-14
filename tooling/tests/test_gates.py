@@ -1753,6 +1753,29 @@ class AgentModelTest(unittest.TestCase):
                         )
 
 
+class ModelDocsTest(unittest.TestCase):
+    """Contract C4: the "Models per agent" table in docs/setup.md names each workflow's current model."""
+
+    @staticmethod
+    def engine_model(workflow):
+        frontmatter = (ROOT / f".github/workflows/{workflow}.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]
+        return re.search(r"\nengine:\n  id: copilot\n(?:  .*\n)*?  model: (\S+)\n", frontmatter).group(1)
+
+    def test_the_table_names_each_workflows_model_and_effort(self):
+        triage = (ROOT / ".github/workflows/sdd-review-triage.md").read_text(encoding="utf-8")
+        tiers = dict(re.findall(r'"(strong|cheap)": "([^"]+)"', triage.split("TIERS = ", 1)[1].split("\n", 1)[0]))
+        self.assertEqual(self.engine_model("assess-intake"), self.engine_model("sdd-intake"))
+        cell = AgentModelTest.models_table_cell
+        for row, model in (("SDD spec-conformance review (`spec-reviewer`)", self.engine_model("sdd-spec-review")),
+                           ("SDD intake, Assess intake", self.engine_model("sdd-intake")),
+                           ("SDD daily dashboard", self.engine_model("sdd-dashboard"))):
+            with self.subTest(row=row):
+                self.assertTrue(cell(row).startswith(f"`{model}`"))
+        triage_cell = cell("SDD review triage (`review-triager`)")
+        self.assertIn(f"**strong** `{tiers['strong']}`", triage_cell)
+        self.assertIn(f"**cheap** `{tiers['cheap']}`", triage_cell)
+
+
 class TriageWorkflowTest(unittest.TestCase):
     """The deterministic steps inline in .github/workflows/sdd-review-triage.md."""
 
@@ -2073,10 +2096,21 @@ class TriageWorkflowTest(unittest.TestCase):
     def test_the_round_runs_on_the_routed_model_and_threat_detection_stays_strong(self):
         frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
         tiers = dict(re.findall(r'"(strong|cheap)": "([^"]+)"', frontmatter.split("TIERS = ", 1)[1].split("\n", 1)[0]))
-        # The fallback (no routing output) is the strong tier, and the cheap tier is a different, OpenAI-family model.
+        # The fallback (no routing output) is the strong tier, and the cheap tier is a different model.
         self.assertIn(f"  model: ${{{{ needs.lock.outputs.model || '{tiers['strong']}' }}}}\n", frontmatter)
         self.assertNotEqual(tiers["cheap"], tiers["strong"])
-        self.assertTrue(tiers["cheap"].startswith("gpt-"))
+        # Contract C2 and C3 (specs/143-astra-dev-opus-reviews/contracts/model-settings.md): the spec review and the
+        # reviewer profiles use the strong tier's model, and no reviewer shares the developer's model family.
+        self.assertEqual(ModelDocsTest.engine_model("sdd-spec-review"), tiers["strong"])
+        strong_id = tiers["strong"].split("?", 1)[0]
+        for agent in ("spec-reviewer", "review-triager"):
+            with self.subTest(agent=agent):
+                self.assertEqual(AgentModelTest.profile_model(agent), strong_id)
+        family = lambda model: model.split("-", 1)[0]
+        developer = family(AgentModelTest.profile_model("sdd-developer"))
+        for model in (*tiers.values(), AgentModelTest.profile_model("spec-reviewer")):
+            with self.subTest(model=model):
+                self.assertNotEqual(family(model), developer)
         self.assertIn(f"  threat-detection:\n    engine:\n      id: copilot\n      model: {tiers['strong']}\n", frontmatter)
         # The lock job routes before gh-aw's activation, which reads engine.model; nothing runs without work.
         jobs = frontmatter.split("\njobs:\n", 1)[1]
