@@ -53,3 +53,4 @@ on the human's behalf.
 - 2026-12-15 — paused after T004: Phase 1: Mobile progress and safe refresh done
 - 2026-12-15 — resumed: T005 revision evidence tests
 - 2026-12-15 — implement session: T005–T006 (Phase 2: Revision evidence)
+- 2026-12-15 — paused after T006: Phase 2: Revision evidence done
