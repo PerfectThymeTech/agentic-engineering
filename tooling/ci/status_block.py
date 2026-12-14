@@ -36,6 +36,8 @@ QUESTION_RE = re.compile(r"## (Q\d+):[ \t]*(\S.*?)\s*")
 QUESTION_FIELD_RE = re.compile(r"\*\*(Question|Recommended):\*\*(.*)", re.S)
 TEST_PATH = re.compile(r"(?:^|/)(?:tests?/|test_[^/]+$|[^/]+[._](?:test|spec)\.[^/]+$)", re.I)
 QUESTION_ESCAPES = {ord(c): f"&#{ord(c)};" for c in r"\[]`@#/*_~"}
+PRIORITY_CHECKS = ("SDD gates", "Harness checks", "Project checks", "Dependency review")
+MAX_CHECK_LINKS = 4
 FEATURE_FILES = ["spec.md", "plan.md", "tasks.md", "gates.md", "questions.md"]
 ASSESSMENT_FILES = ["intake.md", "research.md", "problem.md", "concept.md", "decision.md", "gates.md",
                     "questions.md"]
@@ -151,8 +153,52 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
                       f"- **Changes:** {change_scope(ledger_dir, paths)}"])
 
 
+def check_evidence(server: str, repo: str, head: str) -> str:
+    """Link observed runs, not conclusions that can change on a rerun."""
+    base = f"{server}/{repo}"
+    revision_link = f"Revision: [`{head[:7]}`]({base}/commit/{head})"
+    unavailable = f"{revision_link} · Checks unavailable"
+    try:
+        page = json.loads(gh("api", f"repos/{repo}/commits/{head}/check-runs?per_page=100"))
+    except (subprocess.CalledProcessError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        print(f"Check evidence unavailable: {type(error).__name__}.", file=sys.stderr)
+        return unavailable
+    runs = page.get("check_runs") if isinstance(page, dict) else None
+    if not isinstance(runs, list):
+        print("Check evidence unavailable: invalid check-run response.", file=sys.stderr)
+        return unavailable
+    if not runs:
+        return f"{unavailable} (no runs returned)"
+
+    # Never use details_url: apps can send readers to arbitrary destinations.
+    allowed = re.compile(re.escape(base) + rf"/(?:actions/runs/[0-9]+(?:/job/[0-9]+)?|runs/[0-9]+|"
+                         rf"commit/{head}/checks/[0-9]+)", re.I)
+    links: dict[str, tuple[int, str]] = {}
+    for run in runs:
+        if not isinstance(run, dict) or run.get("head_sha") != head:
+            continue
+        url, name = run.get("html_url"), run.get("name")
+        if not isinstance(url, str) or not allowed.fullmatch(url):
+            continue
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,39}", name):
+            name = "Check " + url.rsplit("/", 1)[-1]
+        # Several suites can report the same job. Prefer the newest check ID.
+        identifier = run.get("id")
+        candidate = (identifier if isinstance(identifier, int) else 0, url)
+        if name not in links or candidate > links[name]:
+            links[name] = candidate
+    if not links:
+        return f"{unavailable} (no matching links)"
+    names = [name for name in PRIORITY_CHECKS if name in links]
+    names.extend(sorted(links.keys() - set(PRIORITY_CHECKS)))
+    shown = names[:MAX_CHECK_LINKS]
+    partial = len(shown) != len(runs) or page.get("total_count") != len(runs)
+    label = "Checks (partial)" if partial else "Checks"
+    return f"{revision_link} · {label}: " + " · ".join(f"[{name}]({links[name][1]})" for name in shown)
+
+
 def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict | None = None,
-           paths: list[str] | None = None, note: str = "", pr_url: str = "") -> str:
+           paths: list[str] | None = None, note: str = "", pr_url: str = "", evidence: str = "") -> str:
     """The whole block, markers included. Links are absolute: relative links in a
     pull request description resolve against the pull request's page."""
     files = ASSESSMENT_FILES if (ledger_dir / "intake.md").exists() else FEATURE_FILES
@@ -164,6 +210,8 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
     if feature:
         lines.append(feature_summary(ledger_dir, snapshot, paths, note, pr_url,
                                      metadata=metadata, question_count=len(questions)))
+        if evidence:
+            lines += ["", evidence]
     else:
         lines.append(status_md.strip())
     if links:
@@ -271,9 +319,12 @@ def main(argv: list[str] | None = None) -> int:
     note = continuation_note(repo, args.number, ledger_dir, head_sha)
     status_md = auto_continue.apply_note(gate_status(ledger_dir), note)
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
-    paths = changed_paths(pr["base"].get("sha", ""), head_sha) if snapshot["kind"] == "sdd" else None
+    paths, evidence = None, ""
+    if snapshot["kind"] == "sdd":
+        paths = changed_paths(pr["base"].get("sha", ""), head_sha)
+        evidence = check_evidence(server, repo, head_sha)
     block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}", snapshot=snapshot,
-                   paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{args.number}")
+                   paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{args.number}", evidence=evidence)
     if not status_region(block) or sdd_gates.closing_issues(block):
         print(f"Skipping #{args.number}: the generated block contains conflicting metadata.")
         return 0

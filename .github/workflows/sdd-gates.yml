@@ -46,6 +46,8 @@ permissions:
   # Read Copilot's runs for the branch, so the status block shows whether
   # automatic continuation stopped (tooling/ci/auto_continue.py).
   actions: read
+  # The advisory status block links check runs for the exact PR head.
+  checks: read
   contents: read
   pull-requests: write
   issues: write

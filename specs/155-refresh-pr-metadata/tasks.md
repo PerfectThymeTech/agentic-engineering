@@ -32,7 +32,7 @@ converge and review. A stale or ambiguous refresh makes no write.
 missing or partial evidence without copying results.
 
 - [X] T005 [US2] Add failing evidence tests in `tooling/tests/test_pr_state.py` for matching, stale and hostile links, success, pending and failed outcomes, denied reads, truncation and missing results (FR-005, FR-009, SC-002).
-- [ ] T006 [US2] Add the bounded revision check lookup, validation, explicit unavailable/partial states and stable links in `tooling/ci/status_block.py`; grant `checks: read` in `.github/workflows/sdd-gates.yml`, preserve advisory failure handling and run the evidence tests (data-model.md `Check.evidence`, `Revision.identity`; FR-005, FR-009, SC-002).
+- [X] T006 [US2] Add the bounded revision check lookup, validation, explicit unavailable/partial states and stable links in `tooling/ci/status_block.py`; grant `checks: read` in `.github/workflows/sdd-gates.yml`, preserve advisory failure handling and run the evidence tests (data-model.md `Check.evidence`, `Revision.identity`; FR-005, FR-009, SC-002).
 
 ## Phase 3: Squash inputs and ownership (User Story 3, P1)
 

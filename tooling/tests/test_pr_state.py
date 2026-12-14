@@ -843,6 +843,18 @@ and record lower-severity findings as risks.
         self.assertIn("partial", line.lower())
         self.assertLessEqual(line.count("]("), 5, "revision plus at most four check links")
 
+    def test_evidence_prefers_newer_check_and_marks_a_short_page_partial(self):
+        base = "https://github.com/o/r"
+        run = {"name": "Harness checks", "head_sha": self.CHECKED_OUT_SHA, "id": 11, "html_url": base + "/runs/11"}
+        old = {**run, "id": 9, "html_url": base + "/runs/9"}
+        for runs in ([run], [run, old], [old, run]):
+            with self.subTest(runs=runs), patch.object(status_block, "gh", return_value=json.dumps(
+                    {"total_count": 2, "check_runs": runs})):
+                line = status_block.check_evidence("https://github.com", "o/r", self.CHECKED_OUT_SHA)
+                self.assertIn("partial", line.lower())
+                self.assertIn(run["html_url"], line)
+                self.assertNotIn(old["html_url"], line)
+
     def test_assessments_keep_their_own_status_and_issue_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / ".specify" / "assessments" / "003-x"
