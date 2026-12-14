@@ -441,10 +441,17 @@ You can always run it from the Actions tab.
 ## Models per agent
 
 Every agent names its model explicitly, so a review is always done by a
-different model family than the work it checks, and cheap tasks use a cheap
-model. The IDs are exact catalog IDs, verified on 2026-12-07 with
-`gh aw models` (its *AWF Model Inventory* lists what the
-`COPILOT_GITHUB_TOKEN` account can use).
+different model family than the work it checks: the implementing agents run
+on OpenAI's GPT-6.3 Astra, and every agent that reviews their work runs on
+Anthropic's Claude (maintainer's choice, 2026-12-14, #143). The intakes and
+the dashboard run on Claude Opus too, and every model that can take an
+effort runs at **high**, except review triage's cheap tier (**medium**). The
+IDs are exact catalog IDs, verified on 2026-12-14: `gh aw models` (its *AWF
+Model Inventory* lists what the `COPILOT_GITHUB_TOKEN` account can use) lists
+`claude-opus-5.5` and `claude-sonnet-5.5`; `gpt-6.3-astra`, which only the
+cloud agent runs, is in the assigning user's catalog (the Assign dialog's
+model picker, or `GET https://api.githubcopilot.com/models` with that user's
+token, which also lists each model's effort levels).
 
 | Agent | Runs in | Model | Why | Change it in |
 | --- | --- | --- | --- | --- |
@@ -469,9 +476,13 @@ How the settings apply:
   so trigger one cheap live event after a change.
 - **Copilot cloud agent sessions:** see
   [Cloud agent model and effort](#cloud-agent-model-and-effort).
-- To change a model, edit the files in the table (keep the reviewers on a
-  different family than `sdd-developer`), run `gh aw compile`, and open an
-  `sdd:exempt` pull request. Usage bills to the account behind
+- To change a model, edit the files in the table and this table, run
+  `gh aw compile` (a changed agent profile changes every lock file, because
+  gh-aw lists each profile's model in it), and run the harness tests:
+  `AgentModelTest`, `ModelDocsTest`, and `TriageWorkflowTest` check that the
+  settings agree with each other and with this table, and that every
+  reviewer stays on a different model family than `sdd-developer`. Then open
+  an `sdd:exempt` pull request. Usage bills to the account behind
   `COPILOT_GITHUB_TOKEN` (workflows) or the assigning user (cloud agent).
 
 ### Review triage model tiers
@@ -484,8 +495,8 @@ When no thread needs action any more, neither runs.
 
 | Tier | Model | When |
 | --- | --- | --- |
-| Cheap | `gpt-6.1-terra?effort=medium` | All of these: at most 3 threads need action; each is a Copilot code review thread without replies, with at most 1,000 characters of prose outside code blocks (4,000 in all, so a suggestion block fits); no thread is security-relevant; the round is round 1 or 2 |
-| Strong | `gpt-6.2-sol?effort=high` | Everything else, in particular: a person's `triage:` reply waits (a decision or `triage: explain`), in an unresolved or a resolved thread; round 3 (the last before the limit) and later; a thread that a person or the spec-conformance review started; a security-relevant thread |
+| Cheap | `claude-sonnet-5.5?effort=medium` | All of these: at most 3 threads need action; each is a Copilot code review thread without replies, with at most 1,000 characters of prose outside code blocks (4,000 in all, so a suggestion block fits); no thread is security-relevant; the round is round 1 or 2 |
+| Strong | `claude-opus-5.5?effort=high` | Everything else, in particular: a person's `triage:` reply waits (a decision or `triage: explain`), in an unresolved or a resolved thread; round 3 (the last before the limit) and later; a thread that a person or the spec-conformance review started; a security-relevant thread |
 
 A thread is **security-relevant** when its path, or a path or file name in
 its comments, is in `.github/`, `.specify/`, `.agents/`, `tooling/ci/`,
@@ -498,23 +509,30 @@ vulnerabilities, exploits, or a CVE. Threat detection always runs on the
 strong tier. The run's summary page and the round summary comment's last line
 name the tier and why.
 
-Why `gpt-6.1-terra` at medium effort: it is in the `COPILOT_GITHUB_TOKEN`
-account's catalog at half of `gpt-6.2-sol`'s price per token, and it stays in
-the OpenAI family, independent of the developer (Claude Sonnet costs as much
-as `gpt-6.2-sol` and is the developer's family). In offline replays of four
-past rounds (2026-12-11, local Copilot CLI with the workflow's prompt and
-profile), it made the same or better decisions than `gpt-6.2-sol` at high
-effort for 5 to 10 AIC instead of 21 to 38. `gpt-6-luna` and `gpt-5.6-luna`
-cost 1 to 4 AIC but applied suggestions literally: they relabeled measured
-costs to the wrong model and changed a diagram that needed a person's check,
-so they aren't used. `gpt-6.2-sol` at medium effort saved only 15 to 37%,
-because input tokens, not reasoning, dominate a round's cost.
+Why `claude-sonnet-5.5` at medium effort (maintainer's choice, 2026-12-14,
+#143): it is in the `COPILOT_GITHUB_TOKEN` account's catalog at half of
+Claude Opus 5.5's price per token, and it stays in the Claude family,
+independent of the developer's OpenAI family. Claude Haiku 5.5 is cheaper
+but small, and small models did badly in the earlier tier choice (below).
+Opus at a lower effort would save little, because input tokens, not
+reasoning, dominate a round's cost.
+
+How the earlier tiers were chosen (2026-12-11, when the developer ran on
+Claude and the tiers were `gpt-6.2-sol` at high and `gpt-6.1-terra` at
+medium): in offline replays of four past rounds (local Copilot CLI with the
+workflow's prompt and profile), `gpt-6.1-terra` made the same or better
+decisions than `gpt-6.2-sol` at high effort for 5 to 10 AIC instead of 21 to
+38. `gpt-6-luna` and `gpt-5.6-luna` cost 1 to 4 AIC but applied suggestions
+literally: they relabeled measured costs to the wrong model and changed a
+diagram that needed a person's check. `gpt-6.2-sol` at medium effort saved
+only 15 to 37%.
 
 To change a tier, edit `TIERS` (and the limits next to it) in the thread
 snapshot step of `.github/workflows/sdd-review-triage.md`, keep the strong
 tier equal to the fallback in `engine.model` and to
-`safe-outputs.threat-detection`, run `gh aw compile`, and run the harness
-tests (`TriageWorkflowTest`).
+`safe-outputs.threat-detection`, update the *Models per agent* table, run
+`gh aw compile`, and run the harness tests (`TriageWorkflowTest` and
+`ModelDocsTest`).
 
 ### Let review triage run your checks and read sources
 
@@ -839,7 +857,14 @@ hands-off starts from any device.
 
 ### Reasoning effort, measured
 
-The effort levels above were tuned during the first real feature run (#37
+These measurements predate #143: they measured the models named in each row,
+not the current ones (GPT-6.3 Astra for development, Claude for everything
+else). The pull request for #143 records the first measurements of the
+current models; the expected costs are in
+[Models per agent](#models-per-agent) and
+[Cloud agent model and effort](#cloud-agent-model-and-effort).
+
+The effort levels were tuned during the first real feature run (#37
 and #38, in parallel, plus harness pull requests #41 to #46) on 2026-12-07.
 Numbers come from `gh aw logs` and `gh aw audit` (AI credits, AIC) and from
 the Actions run times. "Before" is the model's default effort.
@@ -851,7 +876,7 @@ the Actions run times. "Before" is the model's default effort.
 | SDD spec-conformance review (`gpt-6.2-sol`) | 17–40 AIC (average 28), about 6 min (5 runs) | `high`: 19–52 AIC (average 34), about 7 min (4 runs) | Scales with the diff. On #40 it found four blocking gaps that Copilot code review missed, among them tests that only checked configuration strings and a required check that could pass without reviewing | Keep `high` |
 | SDD review triage (`gpt-6.2-sol`) | 47 AIC for 1 thread, 7 min | `high`: 60–88 AIC per round for 2–7 threads (13–37 AIC per thread), about 11 min | Sound decisions: it caught a real bug in a fix (`convert_to_draft`), rejected incorrect claims with evidence, and escalated design choices. A round queued behind another, with nothing left, still cost 13 AIC | Keep `high` for the strong tier; simple rounds run on the [cheap tier](#review-triage-model-tiers), and a round with nothing left no longer runs the agent |
 | Copilot code review (GitHub) | Adaptive, no maximum: on #45 it chose **Max** (12 models at xhigh), ran 31 min, and lost the review to `401 credential expired` | Adaptive with a maximum of **Balanced**: 2–5 min per review (4 reviews); a Balanced review of all of #45 (about 500 lines) took 15 min. All posted | Balanced still found the defects that the triage rounds then fixed | Keep Adaptive, maximum **Balanced** (UI only: Settings → Copilot → Code review → *Maximum review effort*) |
-| Copilot cloud agent (now `claude-opus-5.5`) | Medium (the default) | Not configurable by API ([see above](#cloud-agent-model-and-effort)) | Historical measurements on `claude-sonnet-5.5`: specify plus clarify round 1 took about 2 min; an answer to the next question or the approval took about 1.5 min; approval to implement plus converge took about 2 min. 18–58 AIC per session | Switched to `claude-opus-5.5` with high effort requested (2026-12-08, maintainer's choice) |
+| Copilot cloud agent (`claude-sonnet-5.5`, then `claude-opus-5.5`) | Medium (the default) | Not configurable by API ([see above](#cloud-agent-model-and-effort)) | Historical measurements on `claude-sonnet-5.5`: specify plus clarify round 1 took about 2 min; an answer to the next question or the approval took about 1.5 min; approval to implement plus converge took about 2 min. 18–58 AIC per session | Switched to `claude-opus-5.5` with high effort requested (2026-12-08, maintainer's choice) |
 
 The human gates, not the agents, set the pace. Each of the six answers in
 this run waited between 35 minutes and 2.5 hours. After an answer, the agent
