@@ -474,6 +474,12 @@ How the settings apply:
   gh-aw ignores `model:` in imported agent files. `model-routing: false`
   stays set. An unavailable ID fails the run at its first inference request,
   so trigger one cheap live event after a change.
+- **IDE use of the custom agents:** a profile's `model:` picks the model
+  when you choose the agent in an IDE (`spec-reviewer` and `review-triager`
+  name `claude-opus-5.5`, `sdd-developer` and `idea-assessor`
+  `gpt-6.3-astra`), but a profile can't set the reasoning effort. Pick
+  **High** in the IDE's model or effort picker (exception approved by the
+  maintainer on #144).
 - **Copilot cloud agent sessions:** see
   [Cloud agent model and effort](#cloud-agent-model-and-effort).
 - To change a model, edit the files in the table and this table, run
