@@ -684,7 +684,7 @@ and record lower-severity findings as risks.
             with self.subTest(body=body):
                 self.assertIsNone(status_block.replace_block(body, "replacement"))
 
-    def refresh(self, directory, *, first=None, second=None, paths=(), note="", counts=None):
+    def refresh(self, directory, *, first=None, second=None, paths=(), note="", counts=None, checks=None):
         pr = pull(sha=self.CHECKED_OUT_SHA, body="Closes #3\n\n" + status_block.START +
                   "\nold\n" + status_block.END + "\n\n- [x] Author checklist")
         pr["base"]["sha"] = "f" * 40
@@ -697,6 +697,10 @@ and record lower-severity findings as risks.
             if args[:3] == ("api", "--method", "PATCH"):
                 writes.append(input_text)
                 return "{}"
+            if args == ("api", f"repos/o/r/commits/{self.CHECKED_OUT_SHA}/check-runs?per_page=100"):
+                if isinstance(checks, Exception):
+                    raise checks
+                return json.dumps(checks if checks is not None else {"total_count": 0, "check_runs": []})
             self.assertEqual(args, ("api", "repos/o/r/pulls/7"))
             return json.dumps(next(reads))
 
@@ -779,6 +783,66 @@ and record lower-severity findings as risks.
             with patch.dict(os.environ, {"UNRESOLVED_THREADS": "", "ESCALATED_THREADS": ""}):
                 self.assertIn("counts unavailable", status_block.feature_summary(d, {"phase": "review"}, [], "", ""))
 
+    def test_refresh_replaces_previous_evidence_with_exact_revision_links_only(self):
+        sha = self.CHECKED_OUT_SHA
+        previous = "b" * 40
+        url = "https://github.com/o/r/actions/runs/77/job/"
+        old = f"Closes #3\n{status_block.START}\n[{previous}]({url}1) success\n{status_block.END}"
+        checks = [
+            {"name": "Old", "head_sha": previous, "html_url": url + "1", "conclusion": "success"},
+            {"name": "Build", "head_sha": sha, "html_url": url + "2", "conclusion": "failure"},
+            {"name": "Tests", "head_sha": sha, "html_url": url + "3", "status": "in_progress"},
+            {"name": "Lint", "head_sha": sha, "html_url": url + "4", "conclusion": "success"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp)
+            body, = self.refresh(d, first={"body": old}, checks={"total_count": 4, "check_runs": checks})
+            self.assertIn(f"https://github.com/o/r/commit/{sha}", body)
+            for job in ("2", "3", "4"):
+                self.assertIn(url + job, body)
+            for stale in (previous, url + "1", "success", "failure", "in_progress"):
+                self.assertNotIn(stale, body)
+            self.assertLess(body.index(url + "2"), body.index("**Q1**"))
+            self.assertIn("partial", body.lower())
+            checks[2].update(status="completed", conclusion="success")
+            self.assertEqual(self.refresh(d, first={"body": body},
+                                          checks={"total_count": 4, "check_runs": checks[::-1]}), [])
+
+    def test_missing_or_denied_evidence_keeps_revision_link_and_removes_stale_claim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            for checks in (None, {"check_runs": None}, subprocess.CalledProcessError(1, "gh", stderr="denied")):
+                with self.subTest(checks=checks):
+                    body, = self.refresh(d, checks=checks)
+                    self.assertIn("/commit/" + self.CHECKED_OUT_SHA, body)
+                    self.assertIn("checks unavailable", body.lower())
+                    self.assertNotIn("\nold\n", body)
+                    self.assertIn("**Tasks:**", body)
+
+    def test_partial_evidence_is_bounded_and_never_trusts_external_links_or_markup(self):
+        sha = self.CHECKED_OUT_SHA
+        base = "https://git.example.com/o/r"
+
+        def run(name, url):
+            return {"name": name, "head_sha": sha, "html_url": url}
+
+        unsafe = [run("X](https://bad.invalid) @all", f"{base}/runs/35"),
+                  run("Wrong repo", "https://git.example.com/o/other/runs/37"),
+                  run("Injected", f"{base}/runs/39) [link](https://bad.invalid"),
+                  run("Fake", "https://bad.invalid/o/r/runs/38")]
+        with patch.object(status_block, "gh", return_value=json.dumps({"total_count": 4, "check_runs": unsafe})):
+            line = status_block.check_evidence("https://git.example.com", "o/r", sha)
+        self.assertNotIn("bad.invalid", line)
+        self.assertNotIn("@all", line)
+        self.assertNotIn("other/", line)
+        runs = [run(f"Job {n}", f"{base}/actions/runs/{n}/job/{n}") for n in range(10, 16)]
+        runs.append(run("SDD gates", f"{base}/actions/runs/99/job/42"))
+        with patch.object(status_block, "gh", return_value=json.dumps({"total_count": 200, "check_runs": runs})):
+            line = status_block.check_evidence("https://git.example.com", "o/r", sha)
+        self.assertIn(f"[SDD gates]({base}/actions/runs/99/job/42)", line)
+        self.assertIn("partial", line.lower())
+        self.assertLessEqual(line.count("]("), 5, "revision plus at most four check links")
+
     def test_assessments_keep_their_own_status_and_issue_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / ".specify" / "assessments" / "003-x"
@@ -803,6 +867,8 @@ and record lower-severity findings as risks.
                     patched.append(input_text)
                     pr["body"] = input_text
                     return "{}"
+                if "/check-runs?" in args[1]:
+                    return '{"total_count":0,"check_runs":[]}'
                 return json.dumps(pr)
 
             env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_SERVER_URL": "https://github.com"}
