@@ -570,9 +570,15 @@ request ([notifications](#notifications)). It reads the CLI's denial blocks
 CLI 1.0.115 and later print; gh-aw 1.4.8 pins 1.0.115, while 1.0.103 didn't
 name what it denied) and needs a structured denial in the session's events
 too. For `curl` or `wget` it points to `web-fetch` instead, and for `gh` it
-explains that the sandbox has no GitHub token. The names are suggestions
+explains that the sandbox has no GitHub token. Shell built-ins and file or
+text utilities (`cd`, `rm`, `sed`, …) get no notice: the CLI names them
+when it denies a compound command such as `cd dir && …`, they aren't
+project checks, and triage has its own file tools. They stay in the step
+summary and the `denied` job's log. The names are suggestions
 from the agent's run: allow a command only when it really is one of your
-checks.
+checks. If GitHub refuses the comment, the `denied` job fails with the
+request's method, path, HTTP status, GitHub's reason, and the token
+permissions the endpoint accepts, never the comment itself.
 
 ### Cloud agent model and effort
 

@@ -303,7 +303,9 @@ post-steps:
       # A host the CLI truncated ("learn.micro...") isn't followed by one of these, so it's skipped.
       HOST = re.compile(r"\(\S*?https?://([A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?"
                         r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)+)(?=[:/?#)\s]|$)")
-      LIMIT = 10
+      # A guard against a runaway log. The notifier announces at most ten, after it set
+      # aside shell built-ins and file utilities, which sort before most check names.
+      LIMIT = 50
 
       def scan(lines):
           """Only the results after a block's last "Approval check" count: the CLI renders them after the
@@ -804,7 +806,9 @@ jobs:
     # Names the fix for each shell command or URL that the agent was denied
     # (the post-step scan above), once per pull request. A job of its own:
     # it reads the agent's artifact, which gh-aw allows only after threat
-    # detection passed, unlike the status-only finish job.
+    # detection passed, unlike the status-only finish job. Commenting on a
+    # pull request needs pull-requests: write, also through the issues
+    # endpoint (#148: HTTP 403 with only issues: write).
     needs: [agent]
     if: always() && needs.agent.result != 'skipped'
     runs-on: ubuntu-latest
@@ -812,7 +816,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-      pull-requests: read
+      pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number || inputs.item_number }}

@@ -2028,6 +2028,12 @@ class TriageWorkflowTest(unittest.TestCase):
         ran = {"type": "tool.execution_complete", "data": {"success": True}}
         self.assertEqual(self.denials(self.DENIED_LOG, events=[ran]), {"commands": [], "hosts": []})
         self.assertEqual(self.denials(" $ git status\n   clean\n"), {"commands": [], "hosts": []})
+        # #148: built-ins and file utilities sort before most check names, and the notifier sets them aside,
+        # so they can't push a real check like npm out of the scan.
+        header = " ✗ Shell  Permission denied because no interactive user response was available.\n   x\n   Approval check\n"
+        names = ["awk", "cat", "cd", "cp", "find", "grep", "head", "ls", "mkdir", "mv", "rm", "sed", "npm"]
+        log = header + "".join(f"     └ ✗ Denied, no one to approve shell command ({n})\n" for n in names)
+        self.assertEqual(self.denials(log)["commands"], sorted(names))
 
     def test_the_denied_job_reads_the_scan_only_after_threat_detection(self):
         frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
@@ -2038,6 +2044,8 @@ class TriageWorkflowTest(unittest.TestCase):
         denied = jobs.split("  denied:\n", 1)[1].split("\n  finish:\n", 1)[0]
         self.assertIn("    needs: [agent]\n", denied)
         self.assertIn("    if: always() && needs.agent.result != 'skipped'\n", denied)
+        # #148: with pull-requests: read, GitHub refused the comment (HTTP 403), also through the issues endpoint.
+        self.assertIn("    permissions:\n      contents: read\n      issues: write\n      pull-requests: write\n", denied)
         self.assertIn('run: python3 tooling/ci/notify.py denied --number "${PR}" --file '
                       '"${RUNNER_TEMP}/triage-denials/denials.json"', denied)
         # gh-aw adds the detection gate: the scan comes from the agent's log.
@@ -2045,6 +2053,7 @@ class TriageWorkflowTest(unittest.TestCase):
         job = lock.split("\n  denied:\n", 1)[1].split("\n    runs-on:", 1)[0]
         self.assertIn("- detection", job)
         self.assertIn("needs.detection.outputs.detection_success == 'true'", job)
+        self.assertRegex(lock.split("\n  denied:\n", 1)[1].split("\n    steps:", 1)[0], r"\n      pull-requests: write\b")
         # The finish job (status-only, it runs whatever detection found) doesn't read the agent's artifacts.
         self.assertNotIn("triage-denials", jobs.split("\n  finish:\n", 1)[1])
 

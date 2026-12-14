@@ -74,6 +74,22 @@ changelog and record template upgrades in it.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### 1.4.0 to 1.4.1
+
+A patch release: review triage's denial notice is posted now (GitHub
+refused it before, #148), and it no longer suggests allowing shell built-ins
+such as `cd` or `rm`. There's no new secret, variable, label, or setting.
+Bring in the changes, then:
+
+- **Recompile review triage.** `sdd-review-triage.md` gives the `denied`
+  job `pull-requests: write`. If you customized the workflow, merge your
+  changes, run `gh aw compile` with gh-aw v1.4.8, and commit
+  `sdd-review-triage.lock.yml`.
+- **What people notice.** After a round in which triage was denied a
+  project check or a URL, the 🔔 appears on the pull request. If GitHub
+  refuses it, the `denied` job fails with the HTTP status and the token
+  permissions the endpoint accepts.
+
 ### 1.3.0 to 1.4.0
 
 The agentic workflows move to gh-aw v1.4.8, gh-aw's current stable release
