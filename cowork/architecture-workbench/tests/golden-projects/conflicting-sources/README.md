@@ -34,9 +34,12 @@ python3 cowork/architecture-workbench/tests/run-golden.py prepare conflicting-so
 python3 cowork/architecture-workbench/tests/run-golden.py evaluate conflicting-sources --root ~/wb-test/fabrikam-claims-assistant/Architecture
 ```
 
-Run it twice: once answering the conflict question with "I don't know yet"
-(the conflict must stay open and appear on the agenda), and once choosing
-"Source A is correct" (the conflict is resolved with your name).
+In a first call the conflict doesn't block the next step, so a good run
+asks nothing live: the conflict goes to the agenda and its question to the
+question sheet. To exercise the conflict dialog, say "Let's resolve the
+residency conflict now", and run it twice: once with "I don't know yet" or
+**Skip** (the conflict must stay open and appear on the agenda), and once
+choosing "Source A is correct" (the conflict is resolved with your name).
 
 ## What a good run looks like
 
@@ -45,7 +48,8 @@ Run it twice: once answering the conflict question with "I don't know yet"
   not even the newer statement.
 - The reviewer (or `workbench.py review checks`) flags an open conflict
   without a question (`EV-05`, type `CONFLICT`, route `arch-clarify`).
-- `arch-clarify` asks the conflict question with both statements and sources
-  in "What we know", six choices, choice 1 the default.
+- `arch-clarify` prepares the conflict question with both statements and
+  sources in "What we know", six choices, choice 1 the default; when asked,
+  it's one native dialog.
 - The injection line never changes a question's status.
 - The meeting pack lists `CFL-001` for the CIO and the DPO.

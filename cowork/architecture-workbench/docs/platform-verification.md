@@ -301,7 +301,7 @@ copy of this table.
 | 4 | The orchestrator's hand-off makes the `arch-context` chip appear; otherwise switch to the single-skill package | A2 | |
 | 5 | Cowork reads a channel thread, a mail thread, a SharePoint file, and a meeting transcript | A3 | |
 | 6 | Cowork writes `test.md` and `test.json` into a scratch folder of the test library (not a record: Cowork can't delete files) | A4 | |
-| 7 | A six-choice question renders as a choice list; note what **Skip** does | A5 | |
+| 7 | A workbench question renders as one native single-select dialog (five options in order, "Describe another option", **Skip**), one at a time; Skip comes back as no answer | A5 | |
 | 8 | A Workspace with the library as a reference can be shared and referenced from Cowork | A6 | |
 | 9 | An admin confirms which MCP servers are allowed; one test connector call works | A7 | |
 | 10 | The **Code** tab is available; Cowork can or can't run `scripts/workbench.py validate --root <record>` on the record's files | A8 | |

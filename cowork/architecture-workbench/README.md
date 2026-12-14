@@ -15,10 +15,11 @@ deterministic helper, human gates, an independent reviewer with a round
 limit) one stage earlier. The approach and the local setup are in
 [`docs/architecture-workbench.md`](../../docs/architecture-workbench.md).
 
-- **Spec:** [`docs/implementation-design.md`](docs/implementation-design.md) (v3; v2 kept as [`implementation-design-v2.md`](docs/implementation-design-v2.md))
+- **Spec:** [`docs/implementation-design.md`](docs/implementation-design.md) (v3.1; v2 kept as [`implementation-design-v2.md`](docs/implementation-design-v2.md))
 - **Platform:** [`docs/platform-verification.md`](docs/platform-verification.md) (A1–A10 and the tenant checklist)
 - **Using it:** [`docs/operating-guide.md`](docs/operating-guide.md)
-- **Gaps found in v2 and how v3 resolves them:** [`docs/design-gaps.md`](docs/design-gaps.md)
+- **Gaps found in v2 and in the first Cowork run, and how v3 and v3.1 resolve them:** [`docs/design-gaps.md`](docs/design-gaps.md)
+- **How the skills ask and present:** [`skills/_shared/interaction-standard.md`](skills/_shared/interaction-standard.md) (one native single-select question at a time; packaged into every skill)
 
 ## Skills
 
@@ -28,7 +29,7 @@ limit) one stage earlier. The approach and the local setup are in
 | `arch-onboarding` | Project identity, owners, SharePoint tree, readiness R1–R12 | — |
 | `arch-context` | Evidence with source, date, speaker; conflicts never auto-resolved | CP1 |
 | `arch-discovery` | Topic depth L0–L4, drivers, quality scenarios, brief | — |
-| `arch-clarify` | Six-choice questions, batches of three, the question bank | CP2 |
+| `arch-clarify` | Six-choice questions, only what blocks the next step, one at a time; the question bank | CP2 |
 | `arch-options` | Criteria first, exactly three options, conditional recommendation | CP3 |
 | `arch-visualize` | C4 and Microsoft solution diagrams with a status legend | — |
 | `arch-adr` | ADRs, always proposed until a named decider accepts | CP5 |
@@ -42,9 +43,10 @@ limit) one stage earlier. The approach and the local setup are in
 ```text
 cowork/architecture-workbench/
 ├── README.md, CHANGELOG.md
-├── docs/            implementation-design.md (v3), implementation-design-v2.md, platform-verification.md,
+├── docs/            implementation-design.md (v3.1), implementation-design-v2.md, platform-verification.md,
 │                    operating-guide.md, vision.md, design-gaps.md
 ├── skills/          the 12 arch-* skills (SKILL.md, supporting files, templates/, question-bank/)
+│                    and _shared/interaction-standard.md (copied into every skill when packaged)
 ├── schemas/         14 entity schemas + common.schema.json
 ├── assets/icons/    VERSION.txt only: no icon files are committed (A10)
 ├── tests/           unit and contract tests, golden projects, contract scripts, evaluation rubric
@@ -63,7 +65,7 @@ root with `python3` (or `python`).
 
 | Tool | Use |
 | --- | --- |
-| `tools/workbench.py` | The deterministic rules: `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `depth`, `question` (`add`, `next`, `card`, `answer`, `defer`), `option`, `adr`, `route`, `review`, `finding` (`dispose`, `settle`), `envelope`, `gate`, `approve`, `lock`, `cycle` (`start`, `status`, `summary`, `delta`, `commit`, `discard`, `import`), `render`. Run `--help` on any command |
+| `tools/workbench.py` | The deterministic rules: `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `depth`, `question` (`add`, `next`, `budget`, `stop`, `card` with `--format native`, `answer`, `defer`), `option`, `adr`, `route`, `review`, `finding` (`dispose`, `settle`), `envelope`, `gate`, `approve`, `lock`, `cycle` (`start`, `status`, `summary`, `delta`, `commit`, `discard`, `import`), `diagrams sync`, `render`. Run `--help` on any command |
 | `tools/validate-schemas.py` | `--root <Architecture>` validates a project; `--self-check` checks the schemas |
 | `tools/lint-artifacts.py` | `--root <Architecture>` lints a project; `--skills` checks the skills against the Agent Skills format and Cowork limits |
 | `tools/render-diagrams.sh` | Renders Mermaid and draw.io sources to SVG and PNG (`MMDC`, `DRAWIO` override the renderers) |

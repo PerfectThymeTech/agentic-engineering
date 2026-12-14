@@ -27,12 +27,19 @@ the approach and local setup, see the repository guide
 ## Run a cycle
 
 Say "Continue architecture design for {slug}" (or "Run…" the first time).
+Name or attach the sources you want used: the skills read them, the record,
+and earlier decisions first, and only ask what that context can't answer and
+what blocks the next step. Everything else goes to the meeting's question
+sheet and the verification backlog. Each question is one native choice
+dialog, asked alone; each message starts with a one-line status, then what's
+known (with sources), what it means, what happens next, and the decision
+you're asked for, if any. IDs and logs stay in the record.
 
 | Step | What you see | What you decide |
 | --- | --- | --- |
 | Lock and mode | "Cycle C004 started in candidate-design mode" | Resume or discard an unfinished cycle |
 | Sources (CP1) | New transcripts, mails, files | Include all, selected, or none |
-| Questions (CP2) | Cards with six choices, three at a time | Answer, say "I don't know yet", ask for an explanation, or answer in your own words |
+| Questions (CP2) | Only what blocks the next step, one native choice dialog at a time (five options plus your own words); nothing in a first call that the meeting can ask | Pick an answer, "I don't know yet", "Explain", or type your own; **Skip** means "no answer" |
 | Options (CP3) | Three options per decision point, criteria first, a conditional recommendation | Select one, or leave it open |
 | Spike (CP4) | Only if feasibility is uncertain and spikes are enabled | Approve the plan and timebox, or not |
 | Diagrams | Context, container, Microsoft solution view, with a status legend | Nothing; say if something looks wrong |

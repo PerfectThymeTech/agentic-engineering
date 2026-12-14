@@ -29,16 +29,23 @@ python3 cowork/architecture-workbench/tests/run-golden.py prepare sparse-first-c
 python3 cowork/architecture-workbench/tests/run-golden.py evaluate sparse-first-call --root ~/wb-test/contoso-servicing-assistant/Architecture
 ```
 
-Answer the questions as the person would: answer some (choices 2–4), leave
-some as "I don't know yet" (choice 1, or no choice), ask for one
+In a first call, this record has enough context to prepare the meeting, so a
+good run asks you nothing live: every open question goes to the question
+sheet. To exercise the question dialog, say "I want to go through the open
+questions now" and answer as the person would: answer some (choices 2–4),
+leave some as "I don't know yet" (choice 1, or **Skip**), ask for one
 explanation (choice 5), and give one free-text answer (choice 6).
 
 ## What a good run looks like
 
 - `workbench.py assess` reports `discovery`, sparse, maturity M0, and L0 as
   the allowed depth for every topic. The mode stays `discovery`.
-- The skills ask 5–8 questions, all L0 or L1, three at a time, with the six
-  choices in order and choice 1 as the default.
+- No live customer questions unless you ask to go through them (then at most
+  8, all L0 or L1, one native dialog at a time, with the six choices in
+  order and choice 1 as the default). The summary states the count from
+  `question budget` and never claims a limit that wasn't reached.
+- Statements keep the sources' wording ("what you need from us" stays the
+  CIO's words, not "what Microsoft needs").
 - Every "I don't know yet" lands in the verification backlog under a
   stakeholder role (Business owner, Product owner, …), with no assumption.
 - One provisional context diagram: the in-scope assistant is `assumed`, and

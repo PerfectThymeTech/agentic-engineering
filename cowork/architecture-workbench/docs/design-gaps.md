@@ -65,6 +65,35 @@ a working fallback.
 | 32 | §5 | The design's repository has a `LICENSE`; this folder lives in a repository that already has one | §5 notes that the workbench uses the host repository's license | Resolved |
 | 33 | §13.6, §8.5 | Variant questions for process checkpoints (source inclusion at CP1, finding disposition at CP6) must still carry a `topic` and `depthLevel`, and an unknown answer puts them in the customer-facing verification backlog | Reserved topic `TOP-process`: L0, for the project owner, never in the mode, maturity, sparse cap, verification backlog, or question sheet; an unanswered checkpoint stays pending in `current-status.md` | Resolved |
 
+## Found in the first Cowork run (C001), resolved in v3.1
+
+The first live Cowork cycle (the fictional Contoso test, 1.1.0 skills, a
+standalone Cowork task in draft mode, verified on isolated copies) and the
+owner's direction ("run on its own and solve it on its own if there is
+enough context; questions only if context is missing; interactive choices,
+one by one; visually appealing") led to design v3.1 and skills 1.2.0.
+
+| # | What the run or the owner showed | Resolution in v3.1 | Status |
+| --- | --- | --- | --- |
+| R1 | The golden project registered `inputs/…` sources the prepared record didn't contain; the content was pasted inline | `run-golden.py prepare` copies every registered source to `01-Evidence/sources/` (all four golden projects); lint flags a registered project path that doesn't exist | Resolved |
+| R2 | Agenda, cycle summary, and an envelope said the 8-question limit was reached; 6 of 8 were asked and the person stopped | `question budget` counts questions asked live, apart from checkpoint prompts, explanation repeats, and answers given in the request; `question stop` records the reason and refuses one the counts contradict; lint flags false "limit reached" sentences; golden checks `live-questions-justified` and `no-false-cap-claims`; `min-questions` removed | Resolved |
+| R3 | "What you need from us" became "what Microsoft needs from Contoso" | Evidence `quote`; statements keep the source's terms and attribution; inferences are separate low-confidence items; deterministic check EV-06 and a warning at intake | Resolved |
+| R4 | `renderer-unavailable` was an error in an `ok` envelope, and a source-only diagram became a finding | Envelope `warnings`; `ok` with errors is a problem; `diagrams sync`; PR-02 honours `renderStatus: source-only` | Resolved |
+| R5 | Two major findings stayed open as "blocked" by the question limit | Routed findings are fixed from the evidence at hand (a tracked question, a corrected statement, an agenda item) and re-reviewed; a judgement finding resolves only with what resolved it (`F-###=Q-###`) | Resolved |
+| R6 | Cowork wrote the draft to its task output folder, not next to the record | `cycle import --draft` accepts the cycle folder, `Architecture-drafts`, or the task `output` folder; the guide documents the layout; status says "pending: not committed" explicitly | Resolved |
+| R7 | Owner: no audit mode; run on its own; ask only when context is missing | Execution first: use known context, ask only what blocks (`question next` `ask` vs `forMeeting`), one at a time, no batch or "continue?" prompts, draft mode completes all safe work | Resolved |
+| R8 | Owner: interactive choices, one by one | `interaction-standard.md` in every skill: one native single-select request (`ask_user`), five options plus free text, Skip is no answer, explicit fallback keeps six choices; `question card --format native` | Resolved; observed in a tenant check, not yet with the 1.2.0 skills |
+| R9 | Owner: visually appealing, structured messages | Presentation standard: status line, facts with sources, consequence, next, decision; restrained icons, tables, numbered steps, captioned diagrams; ledgers stay in the artifacts | Resolved |
+| R10 | Reuse authorization without relaxing human gates | Approval `basis`: CP1 may come from the person's quoted request or an earlier inclusion; CP2–CP8 are always asked | Resolved; widening it is an owner decision (below) |
+
+**Owner decisions still open (v3.1 keeps the safe default):**
+
+- Whether attaching a Workspace or a folder counts as CP1 for every file in
+  it. Today only sources the person names or attaches in the request, or
+  that an earlier cycle included, skip CP1.
+- Whether an explicit request ("accept ADR-005", "commit when done") may
+  stand in for CP3, CP5, or CP8. Today they're always asked.
+
 ## Platform facts
 
 From [`platform-verification.md`](platform-verification.md):

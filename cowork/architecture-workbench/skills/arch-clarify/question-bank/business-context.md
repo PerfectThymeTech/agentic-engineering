@@ -8,9 +8,11 @@
 `arch-clarify` uses these questions as starting points. It picks questions for
 the topic's allowed depth (current level + 1; an L3 question only when it blocks a
 decision point, an L4 question only from maturity M3), adapts the wording to the
-evidence it already has, scores them with the priority formula, and asks at
-most three at a time. Positions 1, 5, and 6 of the six-choice contract are
-fixed by the skill and aren't repeated here. Each question below supplies
+evidence it already has, and scores them with the priority formula. It asks
+only what the context can't answer and what blocks the next step, one
+question at a time; the rest go to the meeting's question sheet. Positions
+1, 5, and 6 of the six-choice contract are fixed by the skill and aren't
+repeated here. Each question below supplies
 exactly three neutral options for positions 2-4.
 
 ## `TOP-business` · L0 Relevance

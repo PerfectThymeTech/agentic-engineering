@@ -24,8 +24,9 @@ All golden projects are test records (`project.testRecord`, local backend):
 readiness shows R5 as an exception, and START-HERE carries the test banner.
 
 Each folder has a `README.md` (scenario and what a good run looks like),
-`inputs/` (fictional source documents; `review-regression` has `files/`
-instead), `seed.json` (onboarded and seeded stages), and `expected.json`
+`inputs/` (fictional source documents, copied to `01-Evidence/sources/` when
+prepared; `review-regression` also has `files/` with its seeded artifacts),
+`seed.json` (onboarded and seeded stages), and `expected.json`
 (`beforeCycle` for the helper, `afterCycle` for a real run).
 
 ```bash
@@ -53,3 +54,18 @@ python3 cowork/architecture-workbench/tests/run-golden.py evaluate sparse-first-
 | CT-12 | Commit gate | `CommitGate` | golden `committed` check |
 | CT-13 | New joiner | `NewJoinerAndCoworkOnly` | open START-HERE.md in the synced library and follow the links |
 | CT-14 | Cowork only | `NewJoinerAndCoworkOnly` (skill text check) | the tenant checklist in `docs/platform-verification.md` |
+
+## Execution first and the first Cowork run (v3.1)
+
+| What | Unit test (helper) | Script or golden check |
+| --- | --- | --- |
+| Sufficient context: no live questions in a first call; everything goes to the meeting | `ExecutionFirst`, `test_an_execution_first_run_asks_nothing_live_and_carries_every_gap` | `execution-first.test.md` script A; golden `live-questions-justified` |
+| Missing or conflicting context: exactly the blocking question, one at a time, as a native card | `ExecutionFirst` | `execution-first.test.md` script B; `six-choice-order.test.md` |
+| Question counts and the stop reason agree everywhere (the C001 "limit reached" mismatch) | `ExecutionFirst`, `test_the_c001_cap_mismatch_is_caught`, `test_a_false_cap_claim_or_stop_reason_is_a_lint_problem` | golden `no-false-cap-claims` |
+| Statements keep their source's words and attribution (EV-06) | `SourceFidelity` | the review of a real run |
+| A missing renderer is a warning; source-only diagrams aren't findings | `RendererAndRouting` | `render-diagrams.sh` exit 3, then `diagrams sync` |
+| Routine findings are fixed and re-reviewed with what resolved them | `RendererAndRouting`, `ReviewerAndRouting` | `reviewer-routing.test.md` |
+| Reused authorization (CP1 only) | `AuthorizationReuse` | `execution-first.test.md` |
+| Draft import from a Cowork task's `output` folder | `test_d2_import_finds_the_draft_in_a_cowork_task_output_folder` | step 7 of the guide's OneDrive walkthrough |
+| Packaged skills carry `interaction-standard.md` | `NewJoinerAndCoworkOnly` | `package-skills.py --check-only` |
+| Prepared golden projects contain every registered source | `test_prepared_projects_are_portable_and_carry_their_sources` | `run-golden.py prepare` |

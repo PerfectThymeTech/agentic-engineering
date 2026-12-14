@@ -1,7 +1,7 @@
 """Contract tests CT-01 to CT-14 (design §26.2), checked against the deterministic helper.
 
-The behavioral side of the same contracts (does the model actually show the six choices,
-ask three at a time, and route findings) is covered by the conversational scripts in
+The behavioral side of the same contracts (does the model actually ask one native choice
+at a time, only what blocks, and route findings) is covered by the conversational scripts in
 contract-tests/ and the golden-project evaluation (run-golden.py evaluate).
 """
 

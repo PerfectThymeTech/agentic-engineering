@@ -7,6 +7,59 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-14
+
+Implements design v3.1: the fixes from the first Cowork run (C001) and the
+owner's direction to run execution-first with native, one-at-a-time
+questions. All twelve skills and the question bank are at 1.2.0.
+
+### Added
+
+- `skills/_shared/interaction-standard.md`, packaged and installed into every
+  skill: one native single-select question at a time (`ask_user`; the full
+  question as the visible title; five options in the six-choice order plus
+  free text; Skip is no answer; an explicit text fallback that keeps all six
+  choices; no assumed choice limit), and a presentation standard (status
+  line, facts with sources, restrained icons, tables, numbered steps,
+  captioned diagrams, ledgers kept in the artifacts). `package-skills.py`
+  checks that every SKILL.md points to it.
+- `question card --format native` (the `ask_user` request), `question
+  budget`, `question stop --reason`, `question next` `ask` and `forMeeting`,
+  `card --mark-asked --person-requested`, `question answer --from-request`.
+- `diagrams sync` (rendered files or `renderStatus: source-only`).
+- Approval `basis` and `quote` (`approve --basis explicit-request|prior-decision`,
+  CP1 only).
+- Deterministic checks EV-06 (a statement names what its source doesn't) and
+  PR-02; lint of false "question limit reached" claims, of stop reasons the
+  counts contradict, and of the open cycle's stored envelopes.
+- Schema fields: question `askedBecause`; cycle `clarification` and the new
+  question counts; approval `basis`/`quote`; evidence `quote`; envelope
+  `warnings`; review `resolutionRefs`.
+- `arch-orchestrator/commit-modes.md`; contract script
+  `execution-first.test.md`; golden checks `live-questions-justified` and
+  `no-false-cap-claims`; regression tests for every C001 finding.
+
+### Changed
+
+- Execution first: the skills use known context before asking, ask only what
+  blocks the next step, one at a time, never in batches or with "continue?"
+  prompts, and complete all safe work in draft mode.
+- Golden projects carry their sources in `01-Evidence/sources/`
+  (review-regression gets its own `inputs/`); lint flags a registered path
+  that doesn't exist.
+- `cycle import --draft` accepts a Cowork task's `output` folder;
+  `cycle status`, `cycle import`, and `cycle summary` say "pending: not
+  committed" explicitly.
+- A judgement finding is settled by re-review only with what resolved it
+  (`--no-longer-detected F-###=Q-###`).
+- A missing diagram renderer is a warning, not an error or a finding.
+- The verification backlog lists every open customer question (not asked
+  yet, to verify, deferred); the text card is short and plain.
+
+### Removed
+
+- The golden check `min-questions` (an arbitrary minimum).
+
 ## [1.1.0] - 2026-12-13
 
 Implements design v3, which resolves the 33 gaps and 3 platform facts found
