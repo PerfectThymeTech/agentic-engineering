@@ -538,7 +538,12 @@ snapshot step of `.github/workflows/sdd-review-triage.md`, keep the strong
 tier equal to the fallback in `engine.model` and to
 `safe-outputs.threat-detection`, update the *Models per agent* table, run
 `gh aw compile`, and run the harness tests (`TriageWorkflowTest` and
-`ModelDocsTest`).
+`ModelDocsTest`). A change to the **strong** tier also changes the
+spec-conformance review: set `engine.model` in
+`.github/workflows/sdd-spec-review.md` to the same value (with its effort),
+and `model:` in `.github/agents/spec-reviewer.agent.md` and
+`review-triager.agent.md` to its model ID; `TriageWorkflowTest` checks all
+of them. A change to the cheap tier alone touches only `TIERS` and the table.
 
 ### Let review triage run your checks and read sources
 
