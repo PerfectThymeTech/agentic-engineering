@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 5
+review_rounds: 6
 updated: 2026-12-14
 ---
 
@@ -77,3 +77,4 @@ on the human's behalf.
 - 2026-12-14 — escalated threads 3 and 4: @marvinbuss chose B (GH_AW_AGENT_TOKEN is marvinbuss's; document per-mode assigning account) and A (compiled detection test); T028–T029 added
 - 2026-12-14 — review follow-ups T028–T029 done; 216 tests green, locks clean
 - 2026-12-14 — review round 5: 4 applied, 0 rejected, 0 escalated
+- 2026-12-14 — review round 6: 0 applied, 0 rejected, 2 escalated
