@@ -1722,16 +1722,10 @@ class AgentModelTest(unittest.TestCase):
         return cells[0][2]
 
     def test_one_developer_model_named_everywhere(self):
-        # Contract C1 and C4 (specs/143-astra-dev-opus-reviews/contracts/model-settings.md).
+        # Contract C1 and C4 (specs/143-astra-dev-opus-reviews/contracts/model-settings.md); NotifyTest checks
+        # that notify.py's messages name the same model.
         model = self.profile_model("sdd-developer")
         self.assertEqual(self.profile_model("idea-assessor"), model)
-        # notify.py names the model for people: its display name, lowercased with dashes, is the ID.
-        display_id = lambda name: name.lower().replace(" ", "-")
-        self.assertEqual({agent: display_id(name) for agent, name in notify.AGENT_MODELS.items()},
-                         {"sdd-developer": model, "idea-assessor": model})
-        hint = re.search(r"choose (.+?) and High", notify.HINTS["sdd:approval"])
-        self.assertIsNotNone(hint)
-        self.assertEqual(display_id(hint.group(1)), model)
         for row in ("`sdd-developer`", "`idea-assessor`"):
             with self.subTest(row=row):
                 self.assertTrue(self.models_table_cell(row).startswith(f"`{model}`, "))
@@ -2363,10 +2357,13 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("`@copilot approve`", approval)
         self.assertIn("(https://h/o/r/blob/HEAD/docs/process.md#6-analyze-loop-and-approval-human)", approval)
         self.assertIn("2 escalated review thread(s)", approval)
-        # The approval hint names the implementing agent's model, at high effort.
+        # The approval hint names the implementing agent's model, at high effort: its display name, lowercased
+        # with dashes, is the profile's model ID.
         profile = (ROOT / ".github/agents/sdd-developer.agent.md").read_text(encoding="utf-8")
         model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
-        self.assertIn(f"choose {model.replace('-', ' ').title()} and High in the comment box's model picker", approval)
+        hint = re.search(r"choose (.+?) and High in the comment box's model picker", approval)
+        self.assertIsNotNone(hint)
+        self.assertEqual(hint.group(1).lower().replace(" ", "-"), model)
         self.assertNotIn("model picker", " ".join(notify.waiting_reasons("sdd:clarify", True, 0, False)))
 
     def test_manual_intake_assignment_asks_for_the_agent_model_and_effort(self):
@@ -2375,10 +2372,14 @@ class NotifyTest(unittest.TestCase):
                 profile = (ROOT / f".github/agents/{agent}.agent.md").read_text(encoding="utf-8")
                 model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
                 reasons = notify.waiting_reasons("", False, 0, False, "https://h/o/r/blob/HEAD/", agent)
-                self.assertEqual(reasons, [
-                    f"Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `{agent}` agent, "
-                    f"{model.replace('-', ' ').title()}, and High "
-                    "([how](https://h/o/r/blob/HEAD/docs/setup.md#intake-assignment))"])
+                self.assertEqual(len(reasons), 1)
+                ask = re.fullmatch(
+                    rf"Ready: assign Copilot from the issue \(\*\*Assign\*\* → \*\*Copilot\*\*\) with the `{agent}` "
+                    r"agent, (.+?), and High \(\[how\]\(https://h/o/r/blob/HEAD/docs/setup\.md#intake-assignment\)\)",
+                    reasons[0])
+                self.assertIsNotNone(ask)
+                # The model's display name, lowercased with dashes, is the profile's model ID.
+                self.assertEqual(ask.group(1).lower().replace(" ", "-"), model)
         self.assertEqual(notify.waiting_reasons("", False, 0, False), [])
 
     def test_intakes_hand_assignment_to_a_person_when_manual(self):
