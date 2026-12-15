@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -39,3 +40,70 @@ class SettingsTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, name) as error:
                         ci_recovery.parse_settings({**ENABLED, name: value})
                     self.assertNotIn("unexpected-text", str(error.exception))
+
+
+class PolicyTest(unittest.TestCase):
+    def setUp(self):
+        self.project = {
+            "path": ".github/workflows/project.yml", "target": "merge",
+            "required": {
+                "Required summary": {"Integration (Windows)": ["Run integration tests"],
+                                     "Integration (Linux)": ["Run integration tests"]},
+                "Build": {"Build": ["Compile"]},
+            },
+        }
+        self.example = json.dumps({"workflows": [self.project]})
+
+    def test_documented_policy_distinguishes_contributors_from_direct_jobs(self):
+        policy = ci_recovery.parse_policy(self.example)
+        workflow = policy[".github/workflows/project.yml"]
+        self.assertEqual(workflow.target, "merge")
+        self.assertEqual(workflow.required["Build"], {"Build": ("Compile",)})
+        self.assertEqual(workflow.required["Required summary"], {
+            "Integration (Windows)": ("Run integration tests",),
+            "Integration (Linux)": ("Run integration tests",),
+        })
+
+    def test_multiple_workflows_match_only_the_exact_file_not_display_names(self):
+        path = ".github/workflows/custom backend.yaml"
+        other = {"path": path, "target": "head", "required": {"Unit": {"Unit": ["Build", "Run tests"]}}}
+        policy = ci_recovery.parse_policy(json.dumps({"workflows": [self.project, other]}))
+        self.assertEqual(policy[path].target, "head")
+        self.assertNotIn("CI", policy)
+        self.assertNotIn("custom backend.yaml", policy)
+
+    def test_invalid_document_or_duplicate_json_keys_cannot_silently_override_policy(self):
+        for text in ("{", "null", "[]", "{}", '{"workflows":[]}', '{"workflows":[null]}',
+                     self.example.replace('"workflows":', '"extra": true, "workflows":'),
+                     self.example.replace('"workflows":', '"workflows": [], "workflows":'),
+                     self.example.replace('"target":', '"target": "head", "target":'),
+                     self.example.replace('"Build": ["Compile"]', '"Build": [], "Build": ["Compile"]')):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                ci_recovery.parse_policy(text)
+
+    def test_invalid_or_framework_workflow_rejects_the_whole_policy(self):
+        for name in ("../checks.yml", "nested/ci.yml", "ci*.yml", "project.yml", "ci.yml@main",
+                     "sdd-gates.yml", "sdd-spec-review.lock.yml", "sdd-review-triage.lock.yml",
+                     "sdd-triage-sweep.yml", "assess-intake.lock.yml", "speckit-sync.yml",
+                     "copilot-setup-steps.yml", "ci.yml\n", "ci.yml?x", "a\\b.yml"):
+            other = dict(self.project, path=f".github/workflows/{name}", required={"Unit": {"Unit": ["Test"]}})
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                ci_recovery.parse_policy(json.dumps({"workflows": [self.project, other]}))
+
+    def test_require_literal_unambiguous_job_and_step_evidence(self):
+        for required in (None, {}, {"Build": {}}, {"": {"Job": ["Test"]}},
+                         {"Build": {"Job": []}}, {"Build": {"Job": "Test"}},
+                         {"Build": {"Job": ["Test", "Test"]}}, {"Build": {"Job": [None]}},
+                         {"Build": {"Job": [" test "]}}, {"Build": {"*": ["Test"]}},
+                         {"Build": {"Job": ["Test\n@copilot"]}}, {"Build": {"Job": ["${{ inputs.step }}"]}},
+                         {"Build": {"Build": ["Compile"], "Test": ["Run"]}},
+                         {"A": {"Test": ["Run"]}, "B": {"Test": ["Run"]}},
+                         {"A": {"B": ["Run"]}, "B": {"C": ["Run"]}}):
+            with self.subTest(required=required), self.assertRaises(ValueError):
+                ci_recovery.parse_policy(json.dumps({"workflows": [dict(self.project, required=required)]}))
+
+    def test_wrong_event_override_target_or_path_is_not_accepted(self):
+        for changes in ({"event": "push"}, {"target": "latest"}, {"target": []}, {"path": 42},
+                        {"path": "project.yml"}, {"path": ".github/workflows/project.yml/../ci.yml"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                ci_recovery.parse_policy(json.dumps({"workflows": [dict(self.project, **changes)]}))

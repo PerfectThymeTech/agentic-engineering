@@ -17,7 +17,7 @@ external actions, settings changes or new issues during validation.
 - [X] T001 Test opt-in and invalid, missing and zero limits first in `tooling/tests/test_ci_recovery.py`; implement strict independent enablement and bounded settings in `tooling/ci/ci_recovery.py` (FR-001, FR-007, FR-011; [data-model.md](data-model.md) Policy, contract Trusted inputs).
   Implement [data-model.md](data-model.md#constrained-fields) `Policy.enabled`, `Policy.retries`, `Policy.repairs`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` passes with continuation both on and off, invalid inputs blocked and no network access.
-- [ ] T002 Test the contract example, renamed project workflows, direct jobs, mapped summaries, duplicate and hostile policy cases first in `tooling/tests/test_ci_recovery.py`; implement exact trusted policy parsing in `tooling/ci/ci_recovery.py` (FR-002, FR-003, FR-011; [data-model.md](data-model.md) Policy, `contracts/recovery.md`).
+- [X] T002 Test the contract example, renamed project workflows, direct jobs, mapped summaries, duplicate and hostile policy cases first in `tooling/tests/test_ci_recovery.py`; implement exact trusted policy parsing in `tooling/ci/ci_recovery.py` (FR-002, FR-003, FR-011; [data-model.md](data-model.md) Policy, `contracts/recovery.md`).
   Implement [data-model.md](data-model.md#constrained-fields) `Policy.path`, `Policy.target`, `Policy.required`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` accepts the documented example but never treats a wildcard, framework workflow or ambiguous contributor as authority.
 
