@@ -15,7 +15,7 @@ implement: in-progress
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 4
+review_rounds: 5
 updated: 2026-12-15
 ---
 
@@ -92,6 +92,7 @@ on the human's behalf.
 - 2026-12-15 — analyze pass 3 I3 HIGH: T020 needs a maintainer decision on the independent source of expected required checks (review thread 4934920869); no implementation approval
 - 2026-12-15 — review round 3: 1 applied, 0 rejected, 7 escalated; decision 4934572021 already carried out by the plan, contract and task updates. Decided fixes 4934572061, 4934572051, 4934572025 and 4934572045 and new findings wait for T018–T020 approval
 - 2026-12-15 — review round 4: 0 applied, 0 rejected, 1 escalated; decision 4936898831 answers analyze I3 (option A, active rulesets, fail closed) and waits for T020 after fresh analysis and approval
+- 2026-12-15 — review round 5: 0 applied, 0 rejected, 3 escalated; decisions 4936937201 (T020: change requests stay active across revisions until the same reviewer approves or dismissal), 4936937215 (T019: every repair round's failed contributors must pass on the final revision, by workflow) and 4936937227 (T018: verification completes passing retries without refunding spend) wait for fresh analysis and approval
 - 2026-12-15 — analyze pass 3 I3: @marvinbuss chose active base rulesets with provider binding and fail-closed classic protection coverage, decision 4936898831. Recheck updated tasks before approval.
 - 2026-12-15 — review decisions 4936937227, 4936937215, 4936937201: settle verified retries, retain every open repair contributor and honor active cross-revision change requests; T018–T020 refined.
 - 2026-12-15 — analyze passed after 4 passes; I3 resolved by maintainer, no outstanding findings or accepted risks; waiting for renewed implementation approval
