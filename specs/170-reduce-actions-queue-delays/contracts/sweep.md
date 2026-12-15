@@ -32,10 +32,17 @@ only there and never cancel active publication. Preserve `fail-fast: false`.
   authorization, lock, review state and head before effects. Preserve
   existing opt-outs, blocked users, marker trust, failed retry limits,
   stale-gates refresh and visibility checks for a newly dispatched run ID.
+- Keep native request waits separate from recovery waits. A recovery wait
+  is scoped by PR and observed request time, never by PR alone. No recovery
+  input may cancel a native wait or a different request's wait. Distinguish
+  recovery runs by request time when checking which missing requests are
+  covered. Preserve recognition of legacy wait names.
 - A recovery timestamp is a hint, not authority. Only an exact match to
-  the latest trusted request and its corresponding review with no newer
-  outstanding request may satisfy the wait early. Retain the run-creation
-  floor otherwise. Keep the existing review-only job read-only. Charge
+  the latest trusted request and its corresponding review, corroborated
+  by the live PR showing no outstanding Copilot request, may satisfy the
+  wait early. Retain the run-creation floor on uncertain evidence and never
+  count a demonstrably superseded recovery as a waiter for a new request.
+  Keep the existing review-only job read-only. Charge
   reads and sleeps to 600 seconds and begin successive checks within 20
   seconds under normal service. Keep the final sweep on timeout.
 - Continuation waits stay off the writer lock, on the default branch,

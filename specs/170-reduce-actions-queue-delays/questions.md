@@ -28,3 +28,11 @@ normal service. Remove redundant waits rather than slowing down review.
 | Short | Provide another time limit in five words or fewer. |
 
 **Answer:** A (live session, 2026-12-15).
+
+## Analyze pass 1: H1 (HIGH)
+
+**Question:** How should we prevent a delayed recovery check for an older review from cancelling the wait for a newer review on the same PR?
+
+**Answer:** A (live session, 2026-12-15). Separate native and recovery
+waits, verify request time against live evidence and test out-of-order
+arrivals. Keep publication serialized across both.
