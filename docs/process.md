@@ -333,10 +333,9 @@ effect. When the feature's approved `plan.md` or `tasks.md` names a shared
 file, though, changing it is the feature, and triage applies fixes there like
 anywhere else. Two limits remain:
 
-- Triage's token can't push `.github/workflows/` files, so it escalates those
-  fixes with the patch. On Copilot's pull request, reply in the thread
-  `@copilot apply the suggestion in this thread`, and `triage: apply` once
-  Copilot's commit lands.
+- Triage's token can't push `.github/workflows/` files. It explains the
+  change and includes a suggestion when the patch is safe to apply at the
+  reviewed lines. Use the original branch for the fix, not a second PR.
 - Generated copies (`.specify/`, `.github/skills/speckit-*`) change only
   through their sources in `tooling/speckit/`.
 
@@ -349,8 +348,8 @@ triage: <instructions>
 triage: explain <question>
 ```
 
-Triage carries out your decision and resolves the thread. You can also
-resolve the thread yourself.
+Triage carries out your decision when it can verify the result. Resolving
+the conversation yourself does not supply a decision or proof of a fix.
 
 `triage: explain <question>` isn't a decision: it asks for more detail first.
 Triage answers in the same thread (`💬 Explained:`): what each option means
@@ -364,6 +363,41 @@ count. Triage doesn't read or act on review comments from people outside the
 repository (anyone who isn't an owner, member, or collaborator): it escalates
 a thread such a person started, so a maintainer can reject it or restate the
 change in their own words with `triage: <instructions>`.
+
+**Deciding several escalations on mobile.** Find the **Review decisions**
+comment on the PR. The sweep refreshes it in place, separately from the
+round reports. The count and head revision come first, with a single-use
+code and example when there are choices. Entries waiting on a person come
+before those waiting on triage. Each links to the original thread and shows
+the recommendation, evidence or limitation, decision and next actor.
+The ID stays with that thread even as other entries disappear.
+
+Post **one new top-level PR comment** with one action, 1–30 distinct
+undecided IDs and the current code. These are alternatives, not three
+lines to submit together. Replace the example IDs and code:
+
+```text
+triage: apply E101 E102 @0123456789ab
+triage: resolve E103 @0123456789ab
+triage: reject E104 E105 @0123456789ab -- the contract excludes this case
+```
+
+`apply` requests a fix. `resolve` asks triage to verify a fix that already
+landed; it never requests a new edit. `reject` dismisses the selected
+findings with one shared reason. For different reasons, instructions or
+questions, reply in the individual threads instead. Triage replies under
+its own name on each selected thread and links to your original comment.
+
+Only an unblocked person with current write access can decide. Don't edit
+a command, quote it, use a range or write `all`. An invalid ID, a new head
+or changed decision context (even on an unselected entry) invalidates the
+whole selection. If people reply before processing, only the newest
+complete eligible response can win. A tie stops processing; commands are
+never combined. If the code expires, a reply fails to publish or the
+index is incomplete, review what remains and use a fresh code or reply
+inline. Don't replay a consumed command. If a reply landed but the thread
+still says **resolution pending**, inspect the linked evidence before
+resolving it; the sweep won't repeat the fix.
 
 **Reading the evidence.** The round summary separates two views:
 
@@ -392,6 +426,17 @@ passing check on that exact head or the identical patch. A local check
 counts only if the restored files couldn't affect it. Otherwise, triage
 needs matching remote head evidence or leaves the thread open with what
 to verify on the original branch. A push doesn't inherit a previous pass.
+
+**Finishing a blocked fix.** Follow the **handoff** link in the index.
+The original thread names the decision, branch, starting revision, blocker,
+proposed action, verification needed and responsible maintainer. Triage
+posts one handoff per thread, decision and revision; it doesn't start a
+runner, delegate the work or grant itself tools. Land the change on that
+branch, then reply `triage: apply` **in that thread** for a fresh check.
+A push or manual resolution alone doesn't request a recheck. If the
+conversation is already resolved, expand it to reply. Triage cites the
+verified fix there without resolving twice, or explains the remaining
+blocker for the new decision.
 
 **After each round.** Triage commits its fixes, and the workflow pushes them
 to the PR branch with `GH_AW_AGENT_TOKEN`, after gh-aw has validated the
@@ -448,14 +493,14 @@ can't carry the decision out (for example a fix in `.github/workflows/`), and
 says why. It also answers `triage: explain` questions. Add `sdd:re-triage` to
 run another round by hand.
 
-Each `triage:` reply starts one triage run. A reply in a thread also submits
+An eligible inline `triage:` reply starts a triage run. A reply in a thread also submits
 a review made of only that reply (or belongs to the review you submit it
 with, also an approval), and that review event starts the run. That run uses
 the triage workflow from the pull request's merge commit, so a pull request
 behind `main` runs an older copy, which can miss the reply. The triage sweep,
 which runs from `main`, then starts triage for the reply once that run ends.
 
-An escalated thread counts as decided only when the newest `triage:` reply
+For inline replies, an escalated thread counts as decided when the newest `triage:` reply
 from a person with write access after the escalation is a decision, not a
 `triage: explain` question. When replies share a timestamp, the later reply
 in the thread wins. A newer question supersedes an earlier decision
@@ -465,7 +510,7 @@ the decision. Anyone else's **Resolve** doesn't decide the escalation:
 Copilot code review, for one, resolves its own threads once a push makes them
 outdated (seen on #88). `SDD gates` keeps counting such a thread as
 escalated, so the check fails and `sdd:needs-input` stays set, until a person
-decides it in the thread (expand the resolved thread to reply). You don't
+decides it inline or through the current index. You don't
 need to unresolve it first: triage carries out a `triage: apply` or
 `triage: <instructions>` in a resolved thread too, and answers a
 `triage: explain`. It replies there without resolving it again, and
@@ -476,7 +521,7 @@ triage carries it out instead of deciding itself.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage acts on unresolved threads, and on resolved ones only to
-carry out a person's `triage:` reply.
+carry out a person's inline or grouped decision or answer a question.
 
 ## 9. Merge
 

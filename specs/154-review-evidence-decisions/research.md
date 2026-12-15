@@ -53,3 +53,31 @@ matches the round by bot, last footer, run and attempt.
 **Rejected**: Opening another PR, expanding tools, dispatching another
 environment, moving work to a different branch, or treating ordinary pushes
 and manual thread resolution as consent.
+
+## Quickstart results - 2026-12-15
+
+On the implementation at `acbb0dd`, including main through `023e26c`:
+
+- `python -m unittest discover -s tooling/tests -p test_triage_decisions.py`:
+  20 passed. A three-item index selected exactly two entries. Changed
+  unselected context, tied or edited commands, blocked authors, replay
+  and incomplete publication failed closed. Rechecking the blocked
+  decision three times did not duplicate it or dispatch work.
+- `python -m unittest discover -s tooling/tests -p test_gates.py`: 126
+  passed, no skips. A temporary checksum-verified jq 1.8.2 enabled both
+  previously skipped Bash finish-job scenarios. A push alone did not
+  resume a handoff; a fresh inline decision required current proof.
+- `python tooling/ci/check_action_pins.py`: passed for all 17 files.
+  `gh aw compile sdd-review-triage --validate --no-check-update` passed
+  without warnings and reproduced the lock byte-for-byte. Jobs, permission
+  grants, actions, containers, secrets and MCP tools matched main. The
+  safe-output guard runs after detection and before the first handler.
+  `git diff --check` passed.
+
+Read-only checkout logs for #144 showed merge `131d081` for Harness
+and Project checks, and head `325b631` for SDD gates. The actual finish
+renderer replayed with those job records kept all three links and the 11
+local failures separate, and labeled the `1ac27ba` push unverified by them.
+The Project job was a placeholder, not evidence of application coverage.
+The individual checks and mobile layout were inspected using fixtures;
+there was no live agent dispatch, GitHub Mobile device test or PR write.

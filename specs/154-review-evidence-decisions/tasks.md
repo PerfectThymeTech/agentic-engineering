@@ -44,7 +44,7 @@ then verify it only after a fresh inline recheck with matching proof.
 
 ## Phase 6: Polish and cross-cutting concerns
 
-- [ ] T010 Document grouped commands, stale or rejected input, the mobile layout and handoff lifecycle in `docs/process.md` and `CHANGELOG.md`. Run `specs/154-review-evidence-decisions/quickstart.md` and record outcomes in `specs/154-review-evidence-decisions/research.md` (SC-001 through SC-004).
+- [X] T010 Document grouped commands, stale or rejected input, the mobile layout and handoff lifecycle in `docs/process.md` and `CHANGELOG.md`. Run `specs/154-review-evidence-decisions/quickstart.md` and record outcomes in `specs/154-review-evidence-decisions/research.md` (SC-001 through SC-004).
 
 ## Dependencies and execution order
 
