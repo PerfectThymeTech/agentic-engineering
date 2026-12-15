@@ -54,3 +54,4 @@ on the human's behalf.
 - 2026-12-15 — paused after T003: Phase 3 done; 118 gate tests passed, two existing jq-dependent tests skipped; gh-aw validation and action pins passed; PR 144 checkout evidence replayed read-only
 - 2026-12-15 — resumed: T004 grouped review decisions
 - 2026-12-15 — implement session: T004–T007 (Phase 4: Decide selected escalations on mobile)
+- 2026-12-15 — paused after T007: Phase 4 done; 145 targeted tests passed, 2 existing jq tests skipped; gh-aw compile and pin checks passed. No live grouped write, merge or release. Main advanced to 023e26c; reconcile Unreleased notes when integrating.
