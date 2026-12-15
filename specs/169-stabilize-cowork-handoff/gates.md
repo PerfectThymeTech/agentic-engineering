@@ -2,8 +2,8 @@
 feature: 169-stabilize-cowork-handoff
 issue: 169
 awaiting: agent
-clarify: pending
-clarify_rounds: 0
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -42,3 +42,6 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-15 — clarify round 1: 1 answered, 0 deferred; decision-first pending summary (A)
+- 2026-12-15 — clarify passed after 1 round(s); fresh scan found no remaining questions

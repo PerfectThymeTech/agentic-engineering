@@ -12,6 +12,12 @@
 [Workbench design](../../cowork/architecture-workbench/docs/implementation-design.md)
 in 1.3.1. This corrects existing behavior, not the scope of the framework.
 
+## Clarifications
+
+### Session 2026-12-15
+
+- Q: What should a new participant see first in a pending handoff and how should it connect to diagrams? → A: Decision-first summary (A), then linked detail views; leave committed entry pages unchanged.
+
 ## User Scenarios & Testing
 
 ### User Story 1 - Trust a pending handoff (Priority: P1)
@@ -141,8 +147,10 @@ final review; follow all affected links and compare every dependent view.
 - **FR-008**: Reconcile live budget, repeats, gates, stops, deferrals and
   meeting backlog separately. Reflect actual final selections, links,
   unresolved conditions, findings and counts across the brief, decision
-  pages, meeting materials and pending-cycle entry point. Preserve manual
-  content and prior packs.
+  pages, meeting materials and pending-cycle entry point. Lead the pending
+  summary with status, blockers and owners, then effective versus proposed
+  choices and links to the separate applicable diagram views. Preserve manual
+  content, prior packs and the committed entry pages until publication.
 - **FR-009**: Recompute weighted totals and identify ties, branch precedence,
   unsupported reversals and uncovered alternatives. Keep claims within
   sourced scope, including affiliation, retention, permissions and ownership;
