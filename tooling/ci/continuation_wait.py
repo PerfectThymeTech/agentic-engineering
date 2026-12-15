@@ -66,8 +66,12 @@ def wait(repo: str, number: int, key: str) -> str:
         if first:
             # Two sweeps can dispatch before Actions lists the first run. The workflow
             # serializes duplicates; only the earliest dispatch gets to poll.
+            # Require positive proof of ownership: missing history doesn't make this run the first.
             ids = waiter_ids(repo, number, key, session["created_at"], deadline)
-            if ids and min(ids) < int(os.environ["GITHUB_RUN_ID"]):
+            run_id = int(os.environ["GITHUB_RUN_ID"])
+            if run_id not in ids:
+                return "couldn't confirm this run owns the handoff; use the next sweep or resume manually"
+            if min(ids) < run_id:
                 return "an earlier run owns this handoff"
             first = False
         pages = continuation.gh_pages(f"repos/{repo}/issues/{number}/comments?per_page=100"

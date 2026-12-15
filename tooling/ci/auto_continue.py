@@ -56,7 +56,8 @@ LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*?)\s*$")
 TASK_RE = re.compile(r"^\s*- \[([ xX])\] T\d+\b", re.M)
 HISTORY_ENTRY_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (.+)$", re.M)
 RELAY_RE = re.compile(r"<!-- sdd-auto-continue:relay((?: [a-z]+=\S*)*) -->")
-MANUAL_RE = re.compile(r"^\s*@copilot\s+continue\b", re.I)
+MANUAL_RE = re.compile(r"^ {0,3}@copilot\s+continue\b", re.I)
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 LEDGER_PATH_RE = re.compile(r"^specs/[^/]+/gates\.md$")
 # gates.py's pause hint, which the status block replaces while continuation is on.
 MANUAL_HINT = ("To continue, comment `@copilot continue` on the pull request "
@@ -191,8 +192,24 @@ def handoff_key(pr: dict, session: dict) -> str:
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
+def manual_command(body: str) -> bool:
+    """Whether any unquoted line outside a code block starts with `@copilot continue`."""
+    fence = ""
+    for line in body.splitlines():
+        if match := FENCE_RE.match(line):
+            marker = match.group(1)
+            if not fence:
+                fence = marker
+            elif marker[0] == fence[0] and len(marker) >= len(fence):
+                fence = ""
+            continue
+        if not fence and MANUAL_RE.match(line):
+            return True
+    return False
+
+
 def manual_resume(comments: list[dict], trusted: Callable[[dict], bool], session: dict) -> bool:
-    return any(MANUAL_RE.match(c.get("body") or "") and not RELAY_RE.search(c["body"])
+    return any(manual_command(c.get("body") or "") and not RELAY_RE.search(c["body"])
                and c["created_at"] > session["created_at"] and trusted(c) for c in comments)
 
 
@@ -383,7 +400,8 @@ def check_pr(repo: str, pr: dict, has_write: Callable[[str], bool], relay_token:
     if sessions and manual_resume(comments, trusted, sessions[-1]):
         return "skip", "a maintainer already requested continuation"
     if (decision.get("running") and start_wait and not handoff and relay_token and paused_work(ledger)
-            and sessions[-1]["status"] == "in_progress"
+            and sessions[-1]["status"] in ("in_progress", "completed")
+            and any(s.get("status") == "in_progress" for s in sessions)
             and after_session(ledger, sessions[-1], earlier, now)["action"] == "relay"):
         return start_wait(pr, sessions[-1])
     if decision["action"] == "relay":

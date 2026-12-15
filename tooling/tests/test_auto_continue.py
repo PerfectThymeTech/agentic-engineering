@@ -266,6 +266,14 @@ class CheckPrTest(unittest.TestCase):
             with self.subTest(comment=ignored):
                 self.assertEqual(self.check(comments=[ignored])[0][0], "relay")
 
+    def test_manual_continue_counts_on_any_unquoted_line_outside_code(self):
+        manual = {"user": {"type": "User", "login": "owner"}, "created_at": "2026-12-10T11:55:00Z"}
+        self.assertEqual(self.check(comments=[dict(manual, body="Thanks, looks good.\n\n@copilot continue")])[1], [])
+        for body in ("Example:\n> @copilot continue", "Example:\n```\n@copilot continue\n```",
+                     "Example:\n    @copilot continue", "Please don't @copilot continue yet"):
+            with self.subTest(body=body):
+                self.assertEqual(self.check(comments=[dict(manual, body=body)])[0][0], "relay")
+
     def test_does_not_post_while_a_review_escalation_waits_for_input(self):
         waiting = dict(self.PR, labels=[{"name": "sdd:needs-input"}])
         for kwargs in ({"pr": waiting}, {"live_pr": waiting}):

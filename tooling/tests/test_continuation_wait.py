@@ -215,6 +215,40 @@ class HandoffTest(unittest.TestCase):
             self.recheck()
         self.assertEqual((self.rechecks, self.posts), ([], []))
 
+    def test_older_running_session_with_a_cancelled_latest_one_arranges_a_follow_up(self):
+        self.other_runs = [dict(self.run_info, id=80, status="in_progress", created_at="2026-12-15T10:00:00Z")]
+        with patch.object(self, "run_info", dict(self.run_info, status="completed", conclusion="cancelled")):
+            original = self.github
+
+            def latest_cancelled(cmd, **kwargs):
+                result = original(cmd, **kwargs)
+                if "&event=dynamic" in next((s for s in cmd if s.startswith("repos/")), ""):
+                    data = json.loads(result.stdout)
+                    data[0]["workflow_runs"][0]["status"] = "completed"
+                    if self.seconds >= 0:
+                        data[0]["workflow_runs"][1]["status"] = "completed"
+                    result = subprocess.CompletedProcess(cmd, 0, json.dumps(data), "")
+                return result
+
+            with patch.object(subprocess, "run", side_effect=latest_cancelled):
+                self.seconds = -60
+                triage_sweep.main()
+                self.assertEqual((len(self.waits), self.posts), (1, []))
+                self.seconds = 1
+                self.assertEqual(self.wait(), 0)
+                self.assertEqual(len(self.rechecks), 1)
+                self.recheck()
+        self.assertEqual(len(self.posts), 1)
+        self.assertIn("after=88 ", self.posts[0][-1])
+
+    def test_waiter_without_confirmed_ownership_does_not_poll(self):
+        triage_sweep.main()
+        self.seconds = 1
+        with patch.object(continuation_wait, "waiter_ids", return_value=[]):
+            self.assertEqual(self.wait(), 0)
+        self.assertIn("couldn't confirm this run owns the handoff", self.output.getvalue())
+        self.assertEqual((self.seconds, self.rechecks, self.posts), (1, [], []))
+
     def test_completion_before_wait_job_starts_and_manual_resume_before_write(self):
         triage_sweep.main()
         self.seconds = 1
