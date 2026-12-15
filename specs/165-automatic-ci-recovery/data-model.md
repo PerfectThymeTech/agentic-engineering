@@ -1,5 +1,29 @@
 # Recovery data model
 
+## Constrained fields
+
+| Field | Rule |
+| --- | --- |
+| `Policy.enabled` | Both switches `on`; unrelated to continuation. Otherwise disabled. |
+| `Policy.retries` | Integer 0 or 1, default 1. Zero prohibits automated retry and repair. |
+| `Policy.repairs` | Integer 0 through 3, default 3. Zero permits retry only. |
+| `Policy.path` | Unique literal project workflow file directly in `.github/workflows`, `.yml` or `.yaml`, no framework workflows. |
+| `Policy.target` | Exactly `head` or `merge`. |
+| `Policy.required` | Nonempty exact required job to contributor to build/test step lists; no ambiguous, duplicate, empty or pattern names. |
+| `Snapshot.owner` | Ready, open, same repository `copilot/*` PR and attributable agent; no competing owner or pending human decision. |
+| `Snapshot.gates` | One approved SDD feature, all design gates complete, nonempty all-done tasks, implemented and converged, no open questions. |
+| `Evidence.identity` | Current PR event, workflow, provider, required check, suite, run and job IDs match. |
+| `Evidence.revision` | Exact current head; for merge, also proven original tested merge with current parents. |
+| `Evidence.attempt` | Positive current attempt; a retry requires proof the mapped job was rerun. |
+| `Evidence.failure` | Same configured failed job and step, assigned runner, no conflicting cause in both attempts before repair. |
+| `Incident.key` | Repository, PR, workflow ID and tested revision, independent of rerun number and summary duplication. |
+| `State.binding` | Verified version, repository, PR, comment ID, signature and independent edit count. |
+| `State.retries` | At most four automatic reservations per PR, one per incident key. |
+| `State.repairs` | At most the configured PR lifetime limit; no automatic resets. |
+| `State.reviews` | At most one request per missing reviewer per repaired head, after fresh passing CI. |
+| `State.deadline` | 20 minutes without a start or evidence, two hours from start without completion; stop at or beyond the limit. |
+| `State.alerts` | One per distinct stop; never drop earlier keys to make room. |
+
 ## Inputs
 
 - **Policy**: default-branch file identity, exact workflow paths, tested

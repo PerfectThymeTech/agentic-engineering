@@ -15,8 +15,10 @@ external actions, settings changes or new issues during validation.
 **Goal**: Make an opt-in policy executable and testable without any I/O.
 
 - [ ] T001 Test opt-in and invalid, missing and zero limits first in `tooling/tests/test_ci_recovery.py`; implement strict independent enablement and bounded settings in `tooling/ci/ci_recovery.py` (FR-001, FR-007, FR-011; [data-model.md](data-model.md) Policy, contract Trusted inputs).
+  Implement [data-model.md](data-model.md#constrained-fields) `Policy.enabled`, `Policy.retries`, `Policy.repairs`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` passes with continuation both on and off, invalid inputs blocked and no network access.
 - [ ] T002 Test the contract example, renamed project workflows, direct jobs, mapped summaries, duplicate and hostile policy cases first in `tooling/tests/test_ci_recovery.py`; implement exact trusted policy parsing in `tooling/ci/ci_recovery.py` (FR-002, FR-003, FR-011; [data-model.md](data-model.md) Policy, `contracts/recovery.md`).
+  Implement [data-model.md](data-model.md#constrained-fields) `Policy.path`, `Policy.target`, `Policy.required`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` accepts the documented example but never treats a wildcard, framework workflow or ambiguous contributor as authority.
 
 ## Phase 2: Foundational (eligibility and durable ownership)
@@ -24,8 +26,10 @@ external actions, settings changes or new issues during validation.
 **Goal**: Ensure all work is attributable, authorized and deduplicated before wiring any action.
 
 - [ ] T003 Test valid and invalid PR snapshots first in `tooling/tests/test_ci_recovery_github.py`; implement bounded paginated reads in `tooling/ci/ci_recovery_github.py` and pure eligibility in `tooling/ci/ci_recovery.py`, reusing `auto_continue.py` and sweep helpers for ledger, completed tasks, questions, branch sessions, manual requests, triage and review precedence (FR-001, FR-005, FR-011; [data-model.md](data-model.md) Snapshot).
+  Implement [data-model.md](data-model.md#constrained-fields) `Snapshot.owner`, `Snapshot.gates`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` rejects forks, drafts, ambiguous ownership, partial evidence, open gates, active sessions, manual work and #164 handoffs.
 - [ ] T004 Test forged, restored, lost, competing and cross-PR state first in `tooling/tests/test_ci_recovery.py` and `tooling/tests/test_ci_recovery_github.py`; implement authenticated bounded state with independent GitHub edit history and signed count verification before and after each write, guarded initialization, reservation and final revalidation in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py`. Register `sdd:ci-tracked` in `tooling/repo/labels.txt` and update the label inventory in `docs/setup.md` together (FR-005, FR-007, FR-011; [data-model.md](data-model.md) Persistent PR state).
+  Implement [data-model.md](data-model.md#constrained-fields) `State.binding`, `State.retries`, `State.repairs`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` shows no duplicate write or reset across pushes, lost receipts, label removal and invalid signatures. Compare label count to setup inventory.
 
 ## Phase 3: User Story 1 - Retry transient failures (Priority: P1, MVP)
@@ -33,6 +37,7 @@ external actions, settings changes or new issues during validation.
 **Independent test**: One platform job and its required summary fail; the retry passes without a second action or agent.
 
 - [ ] T005 [US1] Test mismatched identities, head versus merge, base drift, stale successes, manual partial attempts and duplicate names first in `tooling/tests/test_ci_recovery_github.py`; join workflow, required check, suite, run and attempt-specific jobs and prove the declared revision in `tooling/ci/ci_recovery_github.py` and `tooling/ci/ci_recovery.py` (FR-002–004, FR-011; [data-model.md](data-model.md) Check evidence and Incident).
+  Implement [data-model.md](data-model.md#constrained-fields) `Evidence.identity`, `Evidence.revision`, `Evidence.attempt`, `Incident.key`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` rejects wrong events, untrusted workflow changes and stale merge evidence, retaining only the current attributable failure.
 - [ ] T006 [US1] Test transient and manual retry sequences first in `tooling/tests/test_ci_recovery_github.py`; implement guarded failed-job requests, dependency grouping, prior-attempt reconciliation and confirmed passing outcomes in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py` (FR-003–005, FR-007; [data-model.md](data-model.md) Transitions).
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` records one retry for a custom-named workflow, none for an equivalent manual retry, no independent passing jobs or agent requests.
@@ -42,8 +47,10 @@ external actions, settings changes or new issues during validation.
 **Independent test**: Start at a failed equivalent retry, simulate duplicate observers and a corrective push, and withhold one review.
 
 - [ ] T007 [US2] Test persistent and conflicting step evidence and bounded trusted handoff first in `tooling/tests/test_ci_recovery_github.py`; implement the narrow repair decision and evidence-linked relay in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py`. Add repair-specific follow-up instructions inside `.github/copilot-instructions.md` and test them in `tooling/tests/test_agent_rules.py` (FR-005–009, FR-011).
+  Implement [data-model.md](data-model.md#constrained-fields) `Evidence.failure`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` and `python3 -m unittest discover -s tooling/tests -p 'test_agent_rules.py' -v` pass with one in-scope request, no infrastructure repair, no duplicated rules or approval bypass.
 - [ ] T008 [US2] Test changed revisions, missing, active and stale reviews first in `tooling/tests/test_ci_recovery_github.py`; implement fresh CI and review verification, one-time missing requests and findings precedence in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py` (FR-003, FR-005, FR-008–009; [data-model.md](data-model.md) Transitions).
+  Implement [data-model.md](data-model.md#constrained-fields) `State.reviews`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` proves no review request before passing CI, no repeated requests and no verified status based on older evidence.
 
 ## Phase 5: User Story 3 - Stop and notify (Priority: P1)
@@ -51,8 +58,10 @@ external actions, settings changes or new issues during validation.
 **Independent test**: Advance a fake clock across both deadlines and replay identical blockers across multiple observations.
 
 - [ ] T009 [US3] Test clock boundaries, budget exhaustion, unavailable runners, uncertain writes, no corrective progress and scope changes first in `tooling/tests/test_ci_recovery.py`; implement deterministic terminal reasons, next actions and count preservation in `tooling/ci/ci_recovery.py` (FR-007–009; [data-model.md](data-model.md) Transitions).
+  Implement [data-model.md](data-model.md#constrained-fields) `State.deadline`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` stops at both deadlines and never exceeds lifetime limits, retries an uncertain write or interrupts active work.
 - [ ] T010 [US3] Test status edits, hostile job text, denied writes and repeated alerts first in `tooling/tests/test_ci_recovery_github.py`; implement safe mobile rendering, distinct-stop mentions via notification helpers and sanitized operator fallback in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py` (FR-009–011).
+  Implement [data-model.md](data-model.md#constrained-fields) `State.alerts`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` shows one updated comment, one separate alert per stop and no raw log, secret, unintended mention or PR-body edit.
 
 ## Phase 6: Integration and documentation
