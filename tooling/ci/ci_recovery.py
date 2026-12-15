@@ -4,7 +4,11 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
+
+import auto_continue
+import status_block
 
 
 @dataclass(frozen=True)
@@ -108,3 +112,111 @@ def parse_policy(text: str) -> dict[str, Workflow]:
             raise ValueError("CI workflow target must be head or merge")
         workflows[path] = Workflow(target, _required_jobs(entry["required"]))
     return workflows
+
+
+class Ineligible(ValueError):
+    """No recovery action is authorized by this observation."""
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    repo_id: int
+    number: int
+    branch: str
+    head: str
+    base: str
+    base_ref: str
+    issue: int
+    feature: str
+    agent_id: int
+    approver: str
+
+
+def feature_directory(files: list[dict], expected_count: int) -> str:
+    paths = {item["filename"] for item in files}
+    if len(paths) != expected_count:
+        raise Ineligible("Incomplete PR file list")
+    paths.update(item["previous_filename"] for item in files if "previous_filename" in item)
+    features = {path.split("/")[1] for path in paths if path.startswith("specs/") and path.count("/") >= 2}
+    if len(features) != 1 or any(path.startswith(".specify/assessments/") for path in paths):
+        raise Ineligible("Expected one SDD feature")
+    feature = features.pop()
+    if not re.fullmatch(r"[0-9]{3,}-[a-z0-9][a-z0-9-]*", feature) or f"specs/{feature}/gates.md" not in paths:
+        raise Ineligible("No unique SDD ledger")
+    return feature
+
+
+def _front(text: str) -> dict[str, str]:
+    front = auto_continue.FRONT_RE.match(text)
+    if not front:
+        raise Ineligible("Missing SDD front matter")
+    fields = {}
+    for line in front[1].splitlines():
+        match = auto_continue.LINE_RE.fullmatch(line)
+        if not match or match[1] in fields:
+            raise Ineligible("Ambiguous SDD front matter")
+        fields[match[1]] = match[2]
+    return fields
+
+
+def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str, questions: str | None) -> str:
+    """Validate the pinned feature and return the login whose authority must be checked."""
+    _front(gates)
+    if questions is not None and _front(questions).get("status") not in ("answered", "superseded"):
+        raise Ineligible("Open or unknown question status")
+    ledger = auto_continue.parse_ledger(gates, tasks, questions or "")
+    data = ledger["data"]
+    required = {"feature": feature, "issue": str(issue), "clarify": "passed", "plan": "done", "tasks": "done",
+                "analyze": "passed", "approval": "approved", "implement": "done", "converge": "converged"}
+    if (data.get("kind", "sdd") != "sdd" or data.get("awaiting") not in ("agent", "none")
+            or any(data.get(key) != value for key, value in required.items())
+            or not feature.startswith(f"{issue:03d}-") or not status_block.matches_issue(body, {"kind": "sdd", **data})
+            or not ledger["tasks_total"] or ledger["tasks_done"] != ledger["tasks_total"]
+            or ledger["questions_open"] or not data.get("approved_by")):
+        raise Ineligible("Feature is not approved, complete and converged")
+    return data["approved_by"].removeprefix("@")
+
+
+def check_pr(repo: str, number: int, pr: dict) -> None:
+    head, base = pr.get("head") or {}, pr.get("base") or {}
+    source, target = head.get("repo") or {}, base.get("repo") or {}
+    if (pr.get("number") != number or pr.get("draft") is not False or not isinstance(pr.get("labels"), list)
+            or not isinstance(pr.get("requested_reviewers"), list) or not base.get("ref")
+            or target.get("full_name") != repo or not source.get("id") or source["id"] != target.get("id")
+            or not re.fullmatch(r"copilot/\S+", head.get("ref") or "")
+            or not all(re.fullmatch(r"[a-f0-9]{40}", ref.get("sha") or "") for ref in (head, base))
+            or auto_continue.pr_skip_reason(repo, pr)):
+        raise Ineligible("Not a ready, same-repository Copilot PR free of human and triage gates")
+    if any(label["name"] in ("sdd:re-review", "sdd:spec-changes-requested") for label in pr["labels"]):
+        raise Ineligible("Spec review has priority")
+
+
+def _timestamp(value: str) -> datetime:
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError):
+        raise Ineligible("Missing or invalid GitHub timestamp") from None
+
+
+def implementing_agent(pr: dict, sessions: list[dict], comments: list[dict], unique_branch: bool) -> int:
+    """Session start SHA can precede the final push. Never use its title or SHA as ownership proof."""
+    agents = [run for run in sessions if run.get("path") == auto_continue.AGENT_PATH]
+    if not agents:
+        raise Ineligible("No attributable implementing agent")
+    for run in agents:
+        if (run.get("event") != "dynamic" or run.get("status") != "completed"
+                or run.get("head_branch") != pr["head"]["ref"]
+                or (run.get("head_repository") or {}).get("id") != pr["head"]["repo"]["id"]
+                or type(run.get("id")) is not int or run["id"] <= 0):
+            raise Ineligible("Active or ambiguous agent session")
+    latest = max(agents, key=lambda run: (_timestamp(run["created_at"]), run["id"]))
+    started = _timestamp(latest["created_at"])
+    links = [link["number"] for link in latest["pull_requests"]]
+    if links != [pr["number"]] and (links or not unique_branch or started < _timestamp(pr["created_at"])):
+        raise Ineligible("Session is not uniquely attributable to this PR")
+    for comment in comments:
+        if ((comment.get("user") or {}).get("type") == "User"
+                and re.search(r"(?i)(?<![\w-])@copilot\b", comment["body"])
+                and _timestamp(comment.get("updated_at") or comment["created_at"]) >= started):
+            raise Ineligible("A manual or relayed agent request may still be pending")
+    return latest["id"]

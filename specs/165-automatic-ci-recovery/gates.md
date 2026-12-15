@@ -58,3 +58,5 @@ on the human's behalf.
 - 2026-12-15 — implement session: T001–T002 (Phase 1: Setup (trusted configuration))
 - 2026-12-15 — T001 and T002: 10 offline settings and policy tests passed; verified the documented JSON example independently. No workflow or live setting changed.
 - 2026-12-15 — paused after T002: Phase 1: Setup (trusted configuration) done
+- 2026-12-15 — resumed: T003, offline Phase 2
+- 2026-12-15 — implement session: T003–T004 (Phase 2: Foundational (eligibility and durable ownership))
