@@ -14,6 +14,9 @@ and how to upgrade a repository created from the template.
   changed paths above the full gate table (#155). The [mobile summary](docs/process.md#3-specify)
   links checks for the exact revision instead of copying results, flags
   missing or partial evidence and skips detected concurrent edits.
+- Optional [read-only setup and upgrade preflight](docs/setup.md#read-only-setup-and-upgrade-preflight):
+  check local tools, workflow locks, agent settings, hooks and project
+  checks, with opt-in disposable compilation and GitHub metadata checks.
 
 ### Changed
 
@@ -23,6 +26,14 @@ and how to upgrade a repository created from the template.
   failing step. `/speckit-analyze` checks each planned push for missing
   dependencies and verification gaps without running discovered commands.
   Existing task lists need no migration (#156).
+- Review triage separates local results in the base-restored workspace
+  from linked Harness, Project and SDD gates results for the starting
+  revision (#154). Summaries distinguish a head checkout from a merge or
+  unknown checkout and mark pre-fix results after a push. One refreshed
+  **Review decisions** comment lets maintainers name escalations with a
+  single-use code. Triage links each decision to its original thread.
+  Blocked fixes get a handoff on the same branch; reply `triage: apply`
+  there after the fix lands. See [review triage](docs/process.md#automated-review-triage).
 
 ### Fixed
 
