@@ -9,10 +9,12 @@ import re
 import unittest
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/sdd-triage-sweep.yml"
+QUEUE_BRANCH = "gh-readonly-queue/main/pr-14-abcdef"
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,9 @@ def activity_key(context):
     expression = " ".join(block.split("${{", 1)[1].split("}}", 1)[0].split())
 
     def matches(guard):
+        prefix = re.fullmatch(r"!startsWith\(([\w.]+), '([^']+)'\)", guard)
+        if prefix:
+            return not context.get(prefix[1], "").startswith(prefix[2])
         name, operator, *value = guard.split() if " " in guard else (guard, "")
         actual = context.get(name, "")
         if not operator:
@@ -105,12 +110,24 @@ def activity_key(context):
     raise ValueError("Missing isolated fallback")
 
 
-def grouped(events):
+def subscribed(event):
+    if event.source not in ("ci", "gates", "queue", "triage"):
+        return True
+    source = {"ci": "CI", "gates": "SDD gates", "queue": "CI", "triage": "SDD review triage"}[event.source]
+    triggers = WORKFLOW.read_text(encoding="utf-8").split("\n  workflow_run:\n")[1].split("\n  check_run:")[0]
+    workflows = re.search(r"workflows: \[(.+)\]", triggers)[1].split(", ")
+    ignored = re.findall(r'^      - "(.+)"$', triggers.partition("    branches-ignore:")[2], re.M)
+    branch = QUEUE_BRANCH if event.source == "queue" else "feature/topic"
+    return source in workflows and not any(fnmatchcase(branch, glob) for glob in ignored)
+
+
+def grouped(events, *, filter_jobs=False):
     active, pending = [], {}
     for event in baseline(events):
         ctx = {"vars.AGENTIC_WORKFLOWS": "on", "github.run_id": event.second}
-        if event.source in ("ci", "gates", "queue"):
-            ctx.update({"github.event_name": "workflow_run", "github.event.workflow_run.head_sha": event.head})
+        if event.source in ("ci", "gates", "queue", "triage"):
+            ctx.update({"github.event_name": "workflow_run", "github.event.workflow_run.head_sha": event.head,
+                        "github.event.workflow_run.event": "merge_group" if event.source == "queue" else "pull_request"})
         elif event.source == "check":
             ctx.update({"github.event_name": "check_run", "github.event.check_run.app.slug": "other",
                         "github.event.check_run.head_sha": event.head})
@@ -121,6 +138,8 @@ def grouped(events):
         else:
             ctx["github.event_name"] = "schedule" if event.source == "schedule" else "workflow_dispatch"
         key = activity_key(ctx)
+        if filter_jobs and key == ("run", event.second) and ctx["github.event_name"] != "workflow_dispatch":
+            continue
         if key not in pending:
             active.append(event)
             pending[key] = None
@@ -129,13 +148,14 @@ def grouped(events):
     return active + [event for event in pending.values() if event]
 
 
-def replay(admit=baseline, *, replace_pending=True):
+def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True):
     counts = Counts()
     for burst in BURSTS:
         # Upstream harness workflows exist even if their completion is ignored.
         counts.runs += sum(e.source in ("gates", "ci", "queue") for e in burst)
-        counts.runs += len(burst)
-        admitted = admit(burst)
+        created = [event for event in burst if trigger(event)]
+        counts.runs += len(created)
+        admitted = admit(created)
         counts.resolve += len(admitted)
         writers = defaultdict(list)
         seen = {}
@@ -188,6 +208,45 @@ def replay(admit=baseline, *, replace_pending=True):
 
 
 class SweepReplayTest(unittest.TestCase):
+    def test_trigger_and_job_filters_preserve_the_only_recovery_signal(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        # Admission must match the grouping guards: a skipped job must never
+        # displace a live recovery signal, even when it has the same head.
+        resolve = workflow.split("\n  resolve:\n")[1].split("    runs-on:")[0]
+        admission = " ".join(resolve.split("    if: >-")[1].split())
+        for source, guards in (
+            ("workflow_run", "github.event.workflow_run.event != 'merge_group' && github.event.workflow_run.head_sha"),
+            ("check_run", "github.event.check_run.app.slug != 'github-actions' && "
+                          "!startsWith(github.event.check_run.check_suite.head_branch, 'gh-readonly-queue/') && "
+                          "github.event.check_run.head_sha"),
+            ("issue_comment", "github.event.issue.pull_request && github.event.issue.state == 'open' && "
+                              "github.event.comment.user.type == 'User' && github.event.issue.number"),
+        ):
+            self.assertIn(f"(github.event_name != '{source}' || ({guards}))", admission)
+        self.assertFalse(subscribed(Event(0, "queue")))
+        for source in ("ci", "gates", "triage", "check", "comment", "manual", "schedule", "review"):
+            with self.subTest(source=source):
+                event = Event(0, source, (14,), HEAD)
+                self.assertTrue(subscribed(event))
+                self.assertEqual(grouped([event], filter_jobs=True), [event])
+        self.assertNotIn("conclusion", admission)
+        self.assertNotIn("pull_requests", admission)
+        self.assertEqual(activity_key({"vars.AGENTIC_WORKFLOWS": "on", "github.event_name": "check_run",
+                                       "github.event.check_run.head_sha": HEAD, "github.event.check_run.pull_requests": [],
+                                       "github.event.check_run.conclusion": "failure",
+                                       "github.event.check_run.app.slug": "custom-ci"}), ("head", HEAD))
+        self.assertIn("types: [review_requested]", workflow)
+        self.assertIn('["workflow_run", "check_run", "issue_comment", "schedule"]', workflow)
+
+    def test_prevented_run_and_skipped_closed_pr_have_different_costs(self):
+        counts = replay(lambda events: grouped(events, filter_jobs=True), replace_pending=False, trigger=subscribed)
+        grouped_only = replay(grouped, replace_pending=False)
+        self.assertCountEqual(counts.effects, EXPECTED)
+        self.assertEqual(grouped_only.runs - counts.runs, 1)
+        self.assertEqual(grouped_only.resolve - counts.resolve, 2)
+        self.assertEqual(grouped_only.sweep - counts.sweep, 1)
+        self.assertEqual(grouped_only.waits, counts.waits)
+
     def test_burst_coalesces_before_discovery_without_cancelling_publication(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("\nconcurrency:\n", workflow)
@@ -211,9 +270,15 @@ class SweepReplayTest(unittest.TestCase):
         base = {"vars.AGENTIC_WORKFLOWS": "on", "github.run_id": 100,
                 "github.event.check_run.head_sha": HEAD, "github.event.issue.number": 14}
         for ctx in ({"github.event_name": "issue_comment", "github.event.comment.user.type": "Bot",
-                     "github.event.issue.pull_request": True},
+                     "github.event.issue.pull_request": True, "github.event.issue.state": "open"},
+                    {"github.event_name": "issue_comment", "github.event.comment.user.type": "User",
+                     "github.event.issue.pull_request": True, "github.event.issue.state": "closed"},
                     {"github.event_name": "issue_comment", "github.event.comment.user.type": "User"},
                     {"github.event_name": "workflow_run"},
+                    {"github.event_name": "workflow_run", "github.event.workflow_run.head_sha": HEAD,
+                     "github.event.workflow_run.event": "merge_group"},
+                    {"github.event_name": "check_run", "github.event.check_run.check_suite.head_branch": QUEUE_BRANCH},
+                    {"github.event_name": "check_run", "github.event.check_run.head_sha": ""},
                     {"github.event_name": "check_run", "github.event.check_run.app.slug": "github-actions"},
                     {"github.event_name": "check_run", "vars.AGENTIC_WORKFLOWS": "off"},
                     {"github.event_name": "pull_request", "github.event.pull_request.number": 14},

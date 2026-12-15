@@ -31,7 +31,7 @@ is active. Only one equivalent follow-up starts; distinct work survives.
 **Goal and independent test:** Compare created workflows and admitted jobs
 for synthetic queue, closed, irrelevant and sole recovery events.
 
-- [ ] T004 [US2] Extend `tooling/tests/test_sweep_replay.py` before narrowing `.github/workflows/sdd-triage-sweep.yml` subscriptions and job conditions per [contract](contracts/sweep.md#admission). Keep skipped events out of eligible groups; prove CI-independent, failed, late, missed-request, trusted reply, manual and scheduled recovery (FR-002, FR-003). Check: `python3 -m unittest discover -s tooling/tests -p 'test_sweep_replay.py' -v` (quickstart) distinguishes no run from no allocation and preserves every genuine effect.
+- [X] T004 [US2] Extend `tooling/tests/test_sweep_replay.py` before narrowing `.github/workflows/sdd-triage-sweep.yml` subscriptions and job conditions per [contract](contracts/sweep.md#admission). Keep skipped events out of eligible groups; prove CI-independent, failed, late, missed-request, trusted reply, manual and scheduled recovery (FR-002, FR-003). Check: `python3 -m unittest discover -s tooling/tests -p 'test_sweep_replay.py' -v` (quickstart) distinguishes no run from no allocation and preserves every genuine effect.
 
 ## Phase 5: User Story 3 - Route a known PR directly (P1)
 

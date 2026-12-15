@@ -76,6 +76,9 @@ on:
     # Copilot.
     workflows: [CI, SDD gates, SDD review triage]
     types: [completed]
+    # The merge queue tests a synthetic combined revision, not a PR head.
+    branches-ignore:
+      - "gh-readonly-queue/**"
   check_run:
     types: [completed]
   workflow_dispatch:
@@ -105,13 +108,17 @@ concurrency:
   group: >-
     sdd-triage-activity-${{
       vars.AGENTIC_WORKFLOWS == 'on' && github.event_name == 'workflow_run' &&
-      github.event.workflow_run.head_sha && format('head-{0}', github.event.workflow_run.head_sha) ||
+      github.event.workflow_run.event != 'merge_group' && github.event.workflow_run.head_sha &&
+      format('head-{0}', github.event.workflow_run.head_sha) ||
       vars.AGENTIC_WORKFLOWS == 'on' && github.event_name == 'check_run' &&
-      github.event.check_run.app.slug != 'github-actions' && github.event.check_run.head_sha &&
+      github.event.check_run.app.slug != 'github-actions' &&
+      !startsWith(github.event.check_run.check_suite.head_branch, 'gh-readonly-queue/') &&
+      github.event.check_run.head_sha &&
       format('head-{0}', github.event.check_run.head_sha) ||
       vars.AGENTIC_WORKFLOWS == 'on' && github.event_name == 'issue_comment' &&
-      github.event.issue.pull_request && github.event.comment.user.type == 'User' &&
-      github.event.issue.number && format('comment-{0}', github.event.issue.number) ||
+      github.event.issue.pull_request && github.event.issue.state == 'open' &&
+      github.event.comment.user.type == 'User' && github.event.issue.number &&
+      format('comment-{0}', github.event.issue.number) ||
       vars.AGENTIC_WORKFLOWS == 'on' && github.event_name == 'schedule' && 'schedule' ||
       format('run-{0}', github.run_id) }}
   cancel-in-progress: false
@@ -172,16 +179,21 @@ jobs:
     # started (#59); the sweep skips what's already handled. Not when a newer
     # request cancelled `wait`; the same for a run dispatched with `wait`.
     # (`wait` is skipped for every other trigger, hence !cancelled().)
-    # Comments count only from people on pull requests,
-    # and checks only from other apps than Actions (their runs already
-    # trigger workflow_run).
+    # Match the grouping guards above. Neither a failing conclusion nor an
+    # empty PR association list rules out a match for a completion's head.
     if: >-
       vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() &&
       (!inputs.handoff || !inputs.wait) &&
       ((github.event_name != 'pull_request' && !inputs.wait) || needs.wait.result == 'success') &&
       (github.event_name != 'issue_comment' ||
-        (github.event.issue.pull_request && github.event.comment.user.type == 'User')) &&
-      (github.event_name != 'check_run' || github.event.check_run.app.slug != 'github-actions')
+        (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+         github.event.comment.user.type == 'User' && github.event.issue.number)) &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.event != 'merge_group' && github.event.workflow_run.head_sha)) &&
+      (github.event_name != 'check_run' ||
+        (github.event.check_run.app.slug != 'github-actions' &&
+         !startsWith(github.event.check_run.check_suite.head_branch, 'gh-readonly-queue/') &&
+         github.event.check_run.head_sha))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
