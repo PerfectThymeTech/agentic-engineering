@@ -1089,6 +1089,38 @@ class NotificationTest(unittest.TestCase):
         self.assertIn("do not cancel", self.alerts[0].lower())
         self.assertEqual(self.retry.endpoints, [f"repos/{REPO}/actions/jobs/1/rerun"])
 
+    def test_stopped_incident_accepts_only_a_new_verified_manual_pass(self):
+        self.ci.jobs[1][0]["runner_id"] = 0
+        self.assertEqual(self.watch().outcome, "stopped")
+        writes = len(self.history.writes)
+        self.assertEqual(self.watch().outcome, "stopped")
+        self.assertEqual(len(self.history.writes), writes)
+        self.ci.rerun("success")
+        self.ci.jobs[2][0]["conclusion"] = "skipped"
+        self.assertEqual(self.watch().outcome, "stopped")
+        self.assertEqual(len(self.history.writes), writes)
+        self.ci.jobs[2][0]["conclusion"] = "success"
+        self.assertEqual(self.watch().outcome, "cleared")
+        self.assertIn("retry passed", self.history.comments[0]["body"])
+        self.assertEqual(self.watch().outcome, "cleared")
+        self.assertEqual(len(self.history.writes), writes + 1)
+        self.assertFalse(self.history.store.open().actions)
+        self.assertEqual(len(self.alerts), 1)
+        self.assertFalse(self.retry.endpoints)
+
+    def test_late_pass_preserves_spend_and_stopped_revision_cannot_restart(self):
+        self.watch()
+        self.assertEqual(self.watch("2026-12-10T11:20:00Z").outcome, "stopped")
+        before = self.history.store.open()
+        self.ci.rerun("success")
+        self.assertEqual(self.watch("2026-12-10T11:21:00Z").outcome, "cleared")
+        after = self.history.store.open()
+        self.assertEqual((before.actions, before.alerts), (after.actions, after.alerts))
+        self.ci.rerun("failure")
+        self.assertEqual(self.watch("2026-12-10T11:22:00Z").outcome, "stopped")
+        self.assertEqual(len(self.alerts), 1)
+        self.assertEqual(len(self.retry.endpoints), 1)
+
     def test_unavailable_runner_shows_numeric_evidence_not_hostile_job_or_log_text(self):
         bad = "private @copilot [click](https://example.invalid) <!--sdd-->"
         self.ci.workflow.required["Required summary"][bad] = self.ci.workflow.required["Required summary"].pop(
@@ -1125,6 +1157,9 @@ class NotificationTest(unittest.TestCase):
         self.assertEqual(len(self.alerts), 1)
         self.assertIn("outcome unknown", self.alerts[0])
         self.assertNotIn("private command", self.alerts[0])
+        self.ci.rerun("success")
+        self.assertEqual(self.watch().outcome, "stopped")
+        self.assertNotIn("retry passed", self.history.comments[0]["body"])
 
     def test_no_mutations_when_disabled_or_unrelated(self):
         self.retry.settings = None

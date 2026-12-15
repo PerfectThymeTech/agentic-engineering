@@ -599,7 +599,7 @@ class RecoveryStore:
         return self._persist(pending.confirm(receipt),
                              f"CI recovery: {pending.actions[-1].kind} requested. Wait for fresh evidence.")
 
-    def record_pass(self, expected: recovery.State, evidence: recovery.Evidence) -> None:
+    def record_pass(self, expected: recovery.State, evidence: recovery.Evidence, *, stopped: bool = False) -> None:
         status = (f"CI recovery: retry passed for `{evidence.revision[:12]}`. No repair needed "
                   f"([attempt {evidence.attempt}](https://github.com/{self.api.repo}/actions/runs/"
                   f"{evidence.run_id}/attempts/{evidence.attempt})).")
@@ -608,7 +608,7 @@ class RecoveryStore:
         if not comment or self._read(comment, edits) != expected:
             raise Ineligible("Recovery state changed before recording the retry outcome")
         if comment["body"] != self._body(expected, status):
-            self._persist(replace(expected, edits=expected.edits + 1, deadline=None), status)
+            self._persist(replace(expected, edits=expected.edits + 1, deadline=None, manual_pass=stopped), status)
 
     def wait(self, state: recovery.State, pending: Pending, now: str) -> None:
         waiting = state.wait_for(self.snapshot.head, pending.stage, now, running=pending.running,
@@ -619,7 +619,11 @@ class RecoveryStore:
 
     def alert(self, state: recovery.State, stop: Stop, people: list[str]) -> None:
         """Reserve the alert before mentioning anyone; never replay a lost receipt."""
-        alert = recovery.Alert(self.snapshot.head, stop.name)
+        failure = self.api.failure
+        last = next((a for a in reversed(state.actions) if a.head == self.snapshot.head), None)
+        origin = failure or last
+        alert = recovery.Alert(self.snapshot.head, stop.name, run_id=origin.run_id if origin else 0,
+                               attempt=origin.attempt if origin else 0, revision=origin.revision if origin else "")
         for prior in state.alerts:
             if prior.head == alert.head and prior.reason == alert.reason:
                 if not prior.receipt:
@@ -628,7 +632,8 @@ class RecoveryStore:
         if not self.current():
             return
         status = f"CI recovery stopped: {stop.summary}. {stop.remedy}"
-        reserved = replace(state, edits=state.edits + 1, alerts=(*state.alerts, alert), deadline=None)
+        reserved = replace(state, edits=state.edits + 1, alerts=(*state.alerts, alert),
+                           deadline=None, manual_pass=False)
         self._compare(state)
         self._persist(reserved, status)
         if not self.current():
@@ -749,6 +754,39 @@ def reconcile_repair(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str,
     return RetryResult("repair_requested", evidence)
 
 
+def _stopped_result(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, recovery.Workflow],
+                    default_sha: str, key: bytes, enabled: Callable[[], bool], state: recovery.State,
+                    alert: recovery.Alert) -> RetryResult:
+    """After a stop the only permitted mutation is the signed status."""
+    if not alert.run_id or any(not a.receipt for a in state.actions) or any(not r.confirmed for r in state.reviews):
+        return RetryResult("stopped")
+
+    def observe():
+        return {path: api.evidence(snapshot, path, workflow, default_sha) for path, workflow in policy.items()}
+
+    try:
+        observed = observe()
+        passed = [item for path, item in observed.items()
+                  if item.run_id == alert.run_id and item.revision == alert.revision and item.attempt > alert.attempt
+                  and recovery.retry_disposition(policy[path], item) == "cleared"]
+    except Ineligible as error:
+        if error.stop == Stop.ACCESS:
+            raise
+        # Stale or incomplete CI cannot clear the existing stop.
+    else:
+        if len(passed) == 1 and not any(item.failed for item in observed.values()):
+            store = RecoveryStore(api, snapshot, key, lambda: enabled() and observe() == observed)
+            store.record_pass(state, passed[0], stopped=True)
+            return RetryResult("cleared", passed[0])
+    if state.manual_pass:
+        store = RecoveryStore(api, snapshot, key, enabled)
+        store._recheck()
+        store._compare(state)
+        store._persist(replace(state, edits=state.edits + 1, manual_pass=False),
+                       "CI recovery stopped. Recheck the latest attempt manually.")
+    return RetryResult("stopped")
+
+
 def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, recovery.Workflow],
                  default_sha: str, settings: recovery.Settings | None, key: bytes,
                  enabled: Callable[[], bool], now: str) -> RetryResult:
@@ -761,8 +799,9 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
     if state:
         if any(not alert.receipt for alert in state.alerts):
             raise Ineligible("Unconfirmed maintainer notification", Stop.ACCESS)
-        if any(alert.head == snapshot.head for alert in state.alerts):
-            return RetryResult("stopped")
+        stop = next((alert for alert in reversed(state.alerts) if alert.head == snapshot.head), None)
+        if stop:
+            return _stopped_result(api, snapshot, policy, default_sha, key, enabled, state, stop)
         state.check_repair_progress(snapshot.head, snapshot.agent_id)
     repairs = [a for a in state.actions if a.kind == "repair"] if state else []
     if not state or not repairs or (state.verified_head and state.verified_head != snapshot.head):

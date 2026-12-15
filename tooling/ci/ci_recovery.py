@@ -516,6 +516,9 @@ class Alert:
     head: str
     reason: str
     receipt: int = 0
+    run_id: int = 0
+    attempt: int = 0
+    revision: str = ""
 
 
 @dataclass(frozen=True)
@@ -529,6 +532,7 @@ class State:
     verified_head: str = ""
     deadline: Deadline | None = None
     alerts: tuple[Alert, ...] = ()
+    manual_pass: bool = False
 
     def require_receipts(self) -> None:
         if any(not a.receipt for a in self.actions) or any(not r.confirmed for r in self.reviews):
