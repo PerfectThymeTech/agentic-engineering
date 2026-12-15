@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.2.0
+  version: 1.3.0
 ---
 
 # Clarification
@@ -215,7 +215,7 @@ representative.
 ```json
 {
   "skill": "arch-clarify",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "0 of 8 first-call questions asked live; nothing else blocks the next step. 6 more questions go to the meeting's question sheet.",

@@ -19,6 +19,12 @@ isolation or tenant behavior. Use a unique run/scenario directory for `--to`
 and a separate unique `--work` directory. Preparation refuses existing
 records, including the other Woodgrove scenario with the same slug.
 
+`test_1_3.py` covers choice mapping, follow-up dependencies, answer provenance,
+separate question counts, conditional fallback routes, recovery and rescheduling,
+review receipts, and same-cycle render freshness. CP7b byte changes and
+both package layouts are tested in the contract and tooling suites. All
+simulated approvals, projects and media are disposable synthetic fixtures.
+
 ## Golden projects (design §26.1)
 
 | Name | Setup | Expected |

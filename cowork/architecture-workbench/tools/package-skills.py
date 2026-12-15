@@ -29,6 +29,7 @@ supporting file the SKILL.md names exists; no dependency on Copilot Chat
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import shutil
@@ -37,6 +38,9 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+_spec = importlib.util.spec_from_file_location("workbench", HERE / "workbench.py")
+wb = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(wb)
 WORKBENCH_ROOT = HERE.parent
 SKILLS_DIR = WORKBENCH_ROOT / "skills"
 SCHEMAS_DIR = WORKBENCH_ROOT / "schemas"
@@ -179,8 +183,10 @@ def check_all() -> dict[str, list[str]]:
     return {k: v for k, v in results.items() if v}
 
 
-def schema_bundle() -> str:
+def schema_bundle(target: Path) -> str:
     bundle = {p.name: json.loads(p.read_text(encoding="utf-8")) for p in sorted(SCHEMAS_DIR.glob("*.schema.json"))}
+    bundle["common.schema.json"]["x-workbench-build"] = {
+        **wb.build_info(), "files": wb.package_files(target), "schemaDigest": wb._fingerprint(bundle)}
     return json.dumps(bundle, indent=1, ensure_ascii=False) + "\n"
 
 
@@ -188,9 +194,9 @@ def add_scripts(target: Path) -> None:
     scripts = target / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     shutil.copy2(HERE / "workbench.py", scripts / "workbench.py")
-    (scripts / "schemas.bundle.json").write_text(schema_bundle(), encoding="utf-8", newline="\n")
     for shared in sorted(SHARED_DIR.glob("*.md")):
         (target / shared.name).write_text(shared.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    (scripts / "schemas.bundle.json").write_text(schema_bundle(target), encoding="utf-8", newline="\n")
 
 
 def workbench_version() -> str:
@@ -202,7 +208,8 @@ def zip_folder(folder: Path, target: Path, prefix: str = "") -> None:
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(folder.rglob("*")):
             if path.is_file():
-                archive.write(path, (Path(prefix) / path.relative_to(folder)).as_posix())
+                info = zipfile.ZipInfo((Path(prefix) / path.relative_to(folder)).as_posix())
+                archive.writestr(info, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
 
 
 def build_multi(out: Path) -> list[Path]:
@@ -220,7 +227,8 @@ def build_multi(out: Path) -> list[Path]:
         for folder in sorted(p for p in root.iterdir() if p.is_dir()):
             for path in sorted(folder.rglob("*")):
                 if path.is_file():
-                    archive.write(path, path.relative_to(root).as_posix())
+                    archive.writestr(zipfile.ZipInfo(path.relative_to(root).as_posix()), path.read_bytes(),
+                                     compress_type=zipfile.ZIP_DEFLATED)
     built.append(combined)
     return built
 
@@ -309,6 +317,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args(argv)
     problems = check_all()
+    if not problems and set(wb.skill_versions().values()) != {wb.VERSION}:
+        problems["(catalog)"] = ["align all skill and helper versions before packaging"]
     if problems or args.check_only:
         print(json.dumps({"ok": not problems, "problems": problems}, indent=2))
         return 1 if problems else 0
@@ -336,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
             if "SKILL.md" not in archive.namelist() or len(archive.namelist()) > 100:
                 package_problems.append(f"{rel}: need a root SKILL.md and at most 100 files")
         upload.append(rel)
-    print(json.dumps({"ok": not package_problems, "version": workbench_version(),
+    print(json.dumps({"ok": not package_problems, **wb.build_info(),
                       "built": [p.relative_to(out).as_posix() for p in built], "out": str(out),
                       "coworkUpload": upload, "transportOnly": transport,
                       "problems": package_problems}, indent=2))

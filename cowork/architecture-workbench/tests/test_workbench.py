@@ -595,6 +595,21 @@ class Tools(unittest.TestCase):
             single = Path(tmp) / "single" / "arch-workbench"
             self.assertEqual(packager.check_package(single), [])
             self.assertEqual(len(list((Path(tmp) / "multi").glob("*.zip"))), 12)
+            for layout in (single, Path(tmp) / "multi" / "arch-orchestrator"):
+                helper = layout / "scripts" / "workbench.py"
+                spec = importlib.util.spec_from_file_location("packaged_wb", helper)
+                copy = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(copy)
+                self.assertEqual(copy.skill_versions(), wb.skill_versions())
+                self.assertEqual(copy.build_info()["buildId"], result["buildId"])
+                root = Path(tmp) / ("test-" + layout.name)
+                copy.init_project(root, golden._init_args(golden.read("sparse-first-call", "seed.json")["init"]))
+                state = copy.Project(root).require_manifest()
+                self.assertEqual(state["skillVersions"], {name: wb.VERSION for name in wb.SKILLS})
+                self.assertEqual(state["buildId"], wb.build_info()["buildId"])
+                (layout / "interaction-standard.md").write_text("wrong build", encoding="utf-8")
+                with self.assertRaisesRegex(copy.WorkbenchError, "package"):
+                    copy.build_info()
 
 
 if __name__ == "__main__":

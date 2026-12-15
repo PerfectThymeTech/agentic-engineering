@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.2.0
+  version: 1.3.0
 ---
 
 # Decision and ADR capture
@@ -138,7 +138,7 @@ it never reaches the customer question sheet or the verification backlog.
 ```json
 {
   "skill": "arch-adr",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "cycle": "C004",
   "status": "needs-user-input",
   "summary": "ADR-005 (hosting model, OPT-011) proposed; waiting for a decider (CP5). Supersedes nothing.",

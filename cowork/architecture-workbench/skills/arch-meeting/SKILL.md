@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.2.0
+  version: 1.3.0
 ---
 
 # Meeting and presentation outputs
@@ -151,7 +151,7 @@ agenda's notes.
 ```json
 {
   "skill": "arch-meeting",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "First-call pack for 2027-01-14: 5 agenda items, 8 questions for 3 roles, 0 blocking findings, 1 open conflict.",

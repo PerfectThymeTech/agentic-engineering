@@ -3,7 +3,7 @@
 - **Topics:** `TOP-users` (Users, personas, channels)
 - **Practices:** C4 model (system context: people and external systems), quality attribute scenarios, Azure Well-Architected Framework (Performance Efficiency, Operational Excellence), Microsoft Responsible AI Standard (fairness, inclusiveness), WCAG accessibility guidelines
 - **Typically answered by:** Product owner, Business owner, End-user representative, Service owner
-- **Version:** 1.2.0
+- **Version:** 1.3.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
 the topic's allowed depth (current level + 1; an L3 question only when it blocks a

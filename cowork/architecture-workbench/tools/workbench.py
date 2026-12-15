@@ -60,7 +60,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 SCHEMA_VERSION = "1.0"
 STALE_LOCK_HOURS = 8
 MAX_REVIEW_ITERATIONS = 3
@@ -3529,22 +3529,40 @@ def evaluate_readiness(project: Project, manifest: dict) -> dict:
             "blocking": [c for c in checks if c["id"] in REQUIRED_CHECKS and c["result"] == "fail"]}
 
 
-def skill_versions() -> dict[str, str]:
-    """Versions from the skills' front matter (source repository or installed
-    skills folder)."""
+def package_files(folder: Path) -> dict[str, str]:
+    return {p.relative_to(folder).as_posix(): _digest(p) for p in folder.rglob("*")
+            if p.is_file() and p.name != "schemas.bundle.json" and "__pycache__" not in p.parts}
+
+
+def build_info() -> dict:
+    """One source fingerprint for all layouts; verify the actual payload in each package."""
     here = Path(__file__).resolve().parent
-    roots = [here.parent / "skills", here.parent.parent]
-    versions: dict[str, str] = {}
-    for root in roots:
-        for skill in SKILLS:
-            path = root / skill / "SKILL.md"
-            if skill in versions or not path.exists():
-                continue
-            match = re.search(r"^\s+version:\s*['\"]?([0-9]+\.[0-9]+\.[0-9]+)", path.read_text(encoding="utf-8"),
-                              re.MULTILINE)
-            if match:
-                versions[skill] = match.group(1)
-    return versions
+    bundle = here / "schemas.bundle.json"
+    if bundle.is_file():
+        docs = read_json(bundle)
+        info = docs["common.schema.json"].pop("x-workbench-build", {})
+        if (info.get("files") != package_files(here.parent) or info.get("schemaDigest") != _fingerprint(docs)
+                or set(info.get("skillVersions", {})) != set(SKILLS) or info.get("version") != VERSION
+                or not re.fullmatch("[a-f0-9]{64}", info.get("buildId", ""))):
+            raise WorkbenchError("package content or version mismatch; restore the complete reviewed build")
+        return {key: info[key] for key in ("version", "buildId", "skillVersions")}
+    root = here.parent
+    if not (root / "skills").is_dir():
+        raise WorkbenchError("missing Workbench catalog; restore the matching schema bundle")
+    versions = {}
+    for skill in SKILLS:
+        text = (root / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+        match = re.search(r"^\s+version:\s*['\"]?([0-9]+\.[0-9]+\.[0-9]+)", text, re.MULTILINE)
+        if not match:
+            raise WorkbenchError(f"{skill} is missing a version")
+        versions[skill] = match.group(1)
+    inputs = {"skills": package_files(root / "skills"), "schemas": package_files(root / "schemas"),
+              "tools": {name: _digest(here / name) for name in ("workbench.py", "package-skills.py", "render-diagrams.sh")}}
+    return {"version": VERSION, "buildId": _fingerprint(inputs), "skillVersions": versions}
+
+
+def skill_versions() -> dict[str, str]:
+    return build_info()["skillVersions"]
 
 
 BRIEF_SECTIONS = ("Goals and success criteria", "Constraints", "Context and scope", "Solution strategy",
@@ -3563,6 +3581,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
     if not SLUG_RE.match(slug):
         raise WorkbenchError(f"slug {slug!r} must be lowercase and hyphenated", EXIT_USAGE)
     backend = args.backend or ("sharepoint" if args.sharepoint_url else "local")
+    build = build_info()
     test_record = bool(getattr(args, "test_record", False)) or backend == "local"
     for folder in FOLDERS:
         project.path(folder).mkdir(parents=True, exist_ok=True)
@@ -3591,7 +3610,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                   "lock": {"heldBy": None, "since": None, "cycle": None, "flag": None},
                   "openBlockingFindings": 0,
                   "nextMeeting": {"date": args.next_meeting_date or "TBD", "title": args.next_meeting_title}},
-        "skillVersions": skill_versions(),
+        "skillVersions": build["skillVersions"], "buildId": build["buildId"],
         "onboarding": {"noMaterialYet": bool(args.no_material_yet), "attestations": {}, "readinessChecks": []},
     }
     for rel in REGISTERS:
@@ -3621,6 +3640,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
             "questions": {"asked": 0, "answered": 0, "unknown": 0, "explained": 0}, "artifactsChanged": [],
             "reviewOutcome": None, "reviewIterations": 0, "maturityBefore": None, "maturityAfter": "M0",
             "nextMeetingPack": None, "approvals": [], "skillVersions": manifest["skillVersions"],
+            "buildId": manifest["buildId"],
             "commit": {"status": "committed", "writtenFiles": 0, "errors": [], "attempts": 1}}
     project.save_cycle_record(c000)
     write_text(project.path("11-Cycle-History/C000/cycle-summary.md"),
@@ -4106,6 +4126,7 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
     numbers = [cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(record_manifest["state"]["currentCycle"])]
     cycle = cycle_id(max(numbers) + 1)
     mode = select_mode(record)
+    build = build_info()
     open_ids = [f["id"] for f in open_findings(record)]
     record_entry = {
         "id": cycle, "startedAt": iso(now_utc()), "committedAt": None, "startedBy": user, "lockHolder": user,
@@ -4115,8 +4136,8 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
         "inputs": {"newSources": [], "openFindings": open_ids}, "skillsRun": [],
         "questions": {"asked": 0, "answered": 0, "unknown": 0, "explained": 0}, "artifactsChanged": [],
         "reviewOutcome": None, "reviewIterations": 0, "maturityBefore": record_manifest["state"]["maturity"],
-        "maturityAfter": None, "nextMeetingPack": None, "approvals": [], "skillVersions": skill_versions()
-        or record_manifest.get("skillVersions", {}),
+        "maturityAfter": None, "nextMeetingPack": None, "approvals": [], "skillVersions": build["skillVersions"],
+        "buildId": build["buildId"],
         "commit": {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}}
     with _stage(record, work, user, take_over, cycle) as staged:
         staged.save_cycle_record(record_entry)
@@ -4276,6 +4297,7 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     entry["maturityBefore"] = record_manifest["state"]["maturity"]
     entry["commit"] = {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}
     entry["drafted"] = {"in": "cowork", "from": str(draft.resolve())}
+    entry["checkedByBuild"] = build_info()["buildId"]
     work.save_cycle_record(entry)
     lint = _preflight(record, work, cycle)
     return {"cycle": cycle, "draft": str(draft),
@@ -4428,6 +4450,12 @@ def _preflight(record: Project, work: Project, cycle: str) -> dict:
         raise WorkbenchError("schema validation failed; nothing committed", EXIT_FAIL, check["problems"])
     manifest = _ready(work)
     entry = work.cycle_record(cycle)
+    build = build_info()
+    if (entry.get("buildId") and entry["buildId"] != build["buildId"]) or (
+            entry.get("checkedByBuild") and entry["checkedByBuild"] != build["buildId"]):
+        raise WorkbenchError("the cycle was started or checked by another build; resume with that exact helper")
+    if entry.get("skillVersions") and entry["skillVersions"] != build["skillVersions"]:
+        raise WorkbenchError("cycle skill versions do not match this build")
     if (entry.get("baseCycle") != base["state"]["currentCycle"] or manifest["state"]["currentCycle"] != entry["baseCycle"]
             or work.open_cycle() != cycle or not is_named_person(entry["startedBy"])):
         raise WorkbenchError("cycle base moved, invalid starter, or working cycle not pending", EXIT_LOCKED)
@@ -4737,7 +4765,8 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
             "mode": entry.get("mode") if entry.get("mode") in MODES else manifest["state"]["mode"],
             "maturity": maturity, "openBlockingFindings": len(open_findings(work, ("blocking",))),
             "lock": {"heldBy": None, "since": None, "cycle": None, "flag": None}})
-        manifest["skillVersions"] = {**manifest.get("skillVersions", {}), **entry.get("skillVersions", {})}
+        build = build_info()
+        manifest.update(skillVersions=build["skillVersions"], buildId=build["buildId"])
         work.save_manifest(manifest)
         icon_text = icon_version_text(manifest["capabilities"].get("iconPackageVersion"))
         if not work.exists(ICON_VERSION) or work.path(ICON_VERSION).read_text(encoding="utf-8") != icon_text:
@@ -5352,6 +5381,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.set_defaults(func=func)
         return p
 
+    command("build-info", lambda args: emit(build_info()) or EXIT_OK, root=False,
+            help="verify and print the content ID and twelve role versions")
     p = command("init", cmd_init, help="create the project tree, manifest, registers, and C000")
     p.add_argument("--name", required=True)
     p.add_argument("--customer", required=True)

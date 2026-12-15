@@ -1,10 +1,10 @@
 ---
 title: "Cowork Architecture Design Workbench – Detailed Implementation Design"
-version: "3.1"
-date: "2026-12-14"
+version: "3.2"
+date: "2026-12-15"
 status: "Implementation baseline – detailed"
 owner: "Marvin Buss"
-supersedes: "implementation-design.md v3.0 (see change log); v2 in implementation-design-v2.md"
+supersedes: "implementation-design.md v3.1 (see change log); v2 in implementation-design-v2.md"
 ---
 
 # Cowork Architecture Design Workbench – Detailed Implementation Design
@@ -13,6 +13,23 @@ supersedes: "implementation-design.md v3.0 (see change log); v2 in implementatio
 > This is the implementation-level specification for a Cowork-native architecture design process. It defines the skill hierarchy, file and folder structures, data schemas, process flows, interaction contracts, templates, review logic, optional spike and demo branches, persistence rules, test scenarios, and the delivery backlog. It is written so an engineer can build the skills without needing the original design conversation.
 
 ---
+
+## Workbench 1.3.0 contracts (design v3.2)
+
+These rules take precedence over earlier examples. They apply to both
+package layouts. This is a Workbench candidate, not a framework release.
+
+| Area | Invariant and operator action |
+|---|---|
+| Execution | Explicit **draft-only/output-only** overrides all capability probes. Read only the supplied record, confirm identity and privacy, and work in private task output. No lock, status file generation, import, commit, CP8 or implied permission. Stop at a pending summary or real human gate. |
+| Onboarding and observation | Initialize only a new empty folder. Missing or broken manifest: `diagnose` is read-only; recover the matching backup. A label is intended, not verified. R8 requires a named attestation and evidence bound to both Workspace and record ID. Show exceptions and consult `cycle status` for the live lock; generated pages do not cache lock ownership. |
+| Clarification | One card at a time. No selection is not an answer. Count open information items, meeting items, live blockers and pending gates separately. A partial answer delegates its remaining dependency to the linked same-topic, same-level follow-up. Preserve `answerEvents` across corrections and bind user evidence to the originating event. Reopening supersedes a skipped gate without replacing its history. |
+| Decisions | CP3 cards carry `optionId`, canonical visible label and a digest of all criteria, options and recommendation. Check the exact displayed answer and digest at selection, import and CP5. No selection by ordinal. Conditional `routes` contain a distinct `when` for every option including fallback. Generate the assessment section from these routes with `option recommendation --write`. |
+| Continuity | Retain every prior ID, all append-only histories, trace links, cycle files and meeting notes. Reserve the complete ID set on commit, and consult historical deltas for older records. The `meeting` command binds `meetingInstance`, producing cycle, date and title to `meeting.json` and `nextMeetingPack`. A reschedule or new cycle creates a new outcome page. Never infer recency from filename order. |
+| Review | `reviewedInputs` hashes the brief, design files, evidence, decision records, diagram sources and outputs, material manifest fields and finding content. Generated pages, settlement metadata and subsequent meeting bookkeeping are excluded. Use `review changes` and re-review the affected inputs. Record a matching review report and envelope with `envelope check --record` before settlement. The receipt covers the actual report and outcome. Independence is a runtime fact, never inferred from hashes. A manual draft without verifiable coverage remains pending. Surface carried IDs and consequences, not a readiness label alone. |
+| Rendering and demo | A render is current only with verified source and image hashes from a successful render. Keep historical paths but use only `currentRenders`. CP7b covers the complete staged media set, intended paths, bytes, disclosures and the approved storyboard. Check again after copying and before publishing. No implicit permission to share. |
+| Publication | Before CP8 verify the final meeting pack, content-bound handoff and decision chain. Stage generated output in a private sibling; on prepublication failure the original manifest and working files stay resumable. For partial writes keep the original working copy and publication tree unchanged; retry the same confirmation only. Resume uses the saved mode, phase, pending card and legal next action, not the projected next cycle. |
+| Compatibility | Keep committed history readable. Legacy selections are not evidence for new acceptances; obtain fresh CP3. Do not upgrade or convert a pending cycle by editing its identity, review receipt or version. Finish with the original build or restore the complete idle base first. Use `build-info` to compare the SHA-256 content ID and twelve-role version map on both layouts. |
 
 ## Change log (v3.1)
 
@@ -1218,7 +1235,7 @@ Rules added in v3.1:
 
 | Condition (evaluated in order) | Mode |
 |---|---|
-| No manifest | Onboarding |
+| No manifest | Only onboard a new empty project; otherwise recover |
 | Open blocking findings from last cycle | Review-driven (route first) |
 | Sparse OR < 50% of applicable core topics at ≥ L1 | Discovery |
 | Decision points with all blocking questions answered | Decision review |
@@ -2315,7 +2332,7 @@ Added in v3 (D2, owner decision). The commit protocol needs two capabilities: Co
 1. Copy `project.id`, `project.recordId` and `state.currentCycle` into the draft cycle's `projectId`, `recordId` and `baseCycle`. Never infer them from the path. Missing ID: back up the idle record, run `readiness --write` once and redraft. Never retrofit a legacy draft. Check the lock before starting.
 2. The next cycle is the highest `11-Cycle-History/C###` in the record plus one. Cowork writes into the draft folder `{project}/Architecture-drafts/<cycle>/` if it can create files next to the record; otherwise into its task's output folder as `<project-slug>/Architecture-drafts/<cycle>/` (v3.1, the C001 layout: `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`). It tells the person the exact folder. It writes only the files it creates or changes, each in full, at its record path. It starts with `11-Cycle-History/<cycle>/cycle.json` containing `baseCycle`, and adds each skill run, each checkpoint approval (with its `basis`, §9.4), and the clarification stop (`clarification.stopReason`, §13.2) to it.
 3. It never writes `project-manifest.json`, `START-HERE.md`, `current-status.md`, or `cycle-log.json`: the commit regenerates them.
-4. It applies the rules by hand (the orchestrator's `modes.md`, `routing-table.md`, and `checkpoints.md`; the draft procedure is in `commit-modes.md`) and does all the safe work, including routing and re-review, through the CP8 summary, then stops at CP8. It reports "drafted, pending: not committed" with the exact draft folder and the three commands for the PC.
+4. Apply the orchestrator's `commit-modes.md` before any probe. Do all safe work including routing and re-review. Report "drafted, pending: not committed". For normal verified handoff show only import and summary. An explicit output-only test ends in private task output with neither command nor CP8.
 
 Draft mode is a persistence fallback, not an audit mode (v3.1). It changes only where the cycle is written and who runs the deterministic checks; the cycle runs on its own exactly as in direct mode (§9.1), asks only what blocks, and stops only for a gate, a blocking question, or a failure.
 

@@ -7,6 +7,24 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Workbench 1.3.0 candidate
+
+- Bind CP3 to the visible option and reviewed criteria. Render all conditional
+  branches from one model. Link partial replies to the actual outstanding
+  question and preserve attributed answer events through later corrections.
+- Separate the live queue, pending gates and meeting backlog. Keep skipped
+  gate history, escape Markdown cells, and show consequences on native cards.
+- Protect all register and trace history, prevent reinitialization and
+  reserve distinct cycle-specific meeting packs without overwriting notes.
+  Stage generated commit files separately; resume the saved phase and card.
+- Bind the review handoff to actual report and design inputs, surface
+  carried consequences, and verify current renders and approved demo bytes.
+- Prefer explicit output-only instructions, display unverified Workspace
+  associations and readiness exceptions, and expose the same content-based
+  build ID and complete skill version map in both layouts.
+
+### Post-1.2.0 fixes included in the candidate
+
 - Bind drafts to an immutable record instance and base, and enforce readiness,
   provenance, human checkpoints, decision links, re-review evidence and final
   meeting coverage before commit. See the [upgrade and recovery instructions](../../docs/architecture-workbench.md#which-manual-step-applies).

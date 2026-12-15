@@ -3,7 +3,7 @@
 - **Topics:** `TOP-business` (Business context & goals), `TOP-scope` (Scope boundaries)
 - **Practices:** arc42 (introduction and goals, constraints), C4 model (system context), ATAM-style trade-offs, quality attribute scenarios, Azure Well-Architected Framework, Microsoft Cloud Adoption Framework (strategy and plan)
 - **Typically answered by:** Business owner, Product owner, Finance / procurement, Enterprise architect, Delivery lead
-- **Version:** 1.2.0
+- **Version:** 1.3.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
 the topic's allowed depth (current level + 1; an L3 question only when it blocks a

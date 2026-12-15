@@ -3,7 +3,7 @@
 - **Topics:** `TOP-reliability` (Reliability), `TOP-performance` (Performance & scale)
 - **Practices:** Azure Well-Architected Framework (Reliability, Performance Efficiency), quality attribute scenarios, ATAM-style trade-offs, arc42 (quality requirements), failure mode analysis
 - **Typically answered by:** Service owner, Business owner, Operations lead, Platform / infrastructure owner, Enterprise architect
-- **Version:** 1.2.0
+- **Version:** 1.3.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
 the topic's allowed depth (current level + 1; an L3 question only when it blocks a

@@ -161,7 +161,7 @@ them afterwards); check where they land and whether approvals appear.
   maximum. Asking for free text off still showed the field. No option was
   preselected. The full question in `question` became the dialog's visible
   title.
-- Not yet observed: the 1.2.0 skills running this flow end to end.
+- The 1.3.0 candidate requires its own runtime verification.
 
 **What the workbench does:** every question and approval is one native
 single-select request (`skills/_shared/interaction-standard.md`, packaged
@@ -176,7 +176,7 @@ is assumed." `question answer` without `--choice` applies choice 1. Skip is
 never an approval.
 
 **Tenant check:** run `contract-tests/six-choice-order.test.md` and
-`default-unknown.test.md` with the 1.2.0 skills: one dialog per question,
+`default-unknown.test.md` with the 1.3.0 skills: one dialog per question,
 five options plus the free-text field, the same dialog after "Explain", Skip
 recorded as choice 1 (questions) or pending (gates).
 
@@ -290,6 +290,12 @@ package later (§27 O7).
 
 ## Tenant checklist
 
+Check `build-info` against the independently reviewed build before any
+authorized test. An explicit output-only test overrides every write,
+installation, sharing, capability probe and PC handoff below. Verify actual
+privacy and the intended folder, not just the label. Leave unavailable
+checks unverified and do not infer a separate reviewer from a role name.
+
 Run these before trusting the workbench in a tenant. Record the results in a
 copy of this table.
 
@@ -309,4 +315,4 @@ copy of this table.
 | 12 | The workbench owner decides on an icon package with brand and legal guidance | A10 | |
 | 13 | Copilot CLI: `install-skills.py --target personal`, `/skills reload`, `/skills list` shows twelve `arch-*` skills | CLI | |
 | 14 | Keep Git as the source of truth for the skills and back up the OneDrive skills folder | A1 | |
-| 15 | The commit mode the orchestrator announces matches checks 6 and 10 (both yes: direct; otherwise draft). In draft mode, `cycle import`, `cycle summary`, and `cycle commit` succeed on the PC against the synced record | A4, A8 | |
+| 15 | Output-only: input remains unchanged and the summary stays pending. Otherwise verify the declared mode, actual review report and handoff. For a normal PC handoff check import and summary only; a distinct human decision is required for CP8 | A4, A8 | |

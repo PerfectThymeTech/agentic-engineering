@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.2.0
+  version: 1.3.0
 ---
 
 # Project onboarding
@@ -149,7 +149,7 @@ Free-text identity answers (name, customer) are recorded verbatim.
 ```json
 {
   "skill": "arch-onboarding",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "cycle": "C000",
   "status": "ok",
   "summary": "Onboarded contoso-servicing-agent: ready-with-exceptions (R4 single owner, R8 no Workspace).",

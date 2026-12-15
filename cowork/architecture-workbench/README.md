@@ -1,13 +1,19 @@
 # Cowork Architecture Design Workbench
 
+**1.3.0 candidate.** Workbench versioning is independent of the surrounding
+framework. `python tools/workbench.py build-info` from this directory, or
+`python scripts/workbench.py build-info` inside a package, reports the
+content ID and twelve role versions. Verify these against the reviewed
+build, not against directory names. See the [operating guide](docs/operating-guide.md)
+before resuming legacy work. Never install over an active cycle.
+
 A set of twelve Agent Skills that run a human-gated architecture design
 process in Microsoft 365 Copilot Cowork: discovery, clarification with a
 fixed six-choice contract, options, diagrams, decision records, optional
 spikes and demos, an independent reviewer, and a ready-to-use pack for the
-next customer meeting. SharePoint is the system of record; every cycle is
-committed there, manifest last: by Cowork itself when it can write the
-record and run the helper, otherwise from the person's PC after Cowork
-drafted the cycle (design §21.3).
+next customer meeting. SharePoint is the system of record. A commit requires
+a separate named confirmation, manifest last. Explicit output-only work
+never modifies the record or requests that confirmation.
 
 The workbench is the tooling for the **Design** stage of this repository's
 [vision](../../docs/vision.md). It reuses the SDD harness's ideas (a
@@ -15,7 +21,7 @@ deterministic helper, human gates, an independent reviewer with a round
 limit) one stage earlier. The approach and the local setup are in
 [`docs/architecture-workbench.md`](../../docs/architecture-workbench.md).
 
-- **Spec:** [`docs/implementation-design.md`](docs/implementation-design.md) (v3.1; v2 kept as [`implementation-design-v2.md`](docs/implementation-design-v2.md))
+- **Spec:** [`docs/implementation-design.md`](docs/implementation-design.md) (v3.2; v2 kept as [`implementation-design-v2.md`](docs/implementation-design-v2.md))
 - **Platform:** [`docs/platform-verification.md`](docs/platform-verification.md) (A1–A10 and the tenant checklist)
 - **Using it:** [`docs/operating-guide.md`](docs/operating-guide.md)
 - **Gaps found in v2 and in the first Cowork run, and how v3 and v3.1 resolve them:** [`docs/design-gaps.md`](docs/design-gaps.md)
@@ -43,7 +49,7 @@ limit) one stage earlier. The approach and the local setup are in
 ```text
 cowork/architecture-workbench/
 ├── README.md, CHANGELOG.md
-├── docs/            implementation-design.md (v3.1), implementation-design-v2.md, platform-verification.md,
+├── docs/            implementation-design.md (v3.2), implementation-design-v2.md, platform-verification.md,
 │                    operating-guide.md, vision.md, design-gaps.md
 ├── skills/          the 12 arch-* skills (SKILL.md, supporting files, templates/, question-bank/)
 │                    and _shared/interaction-standard.md (copied into every skill when packaged)

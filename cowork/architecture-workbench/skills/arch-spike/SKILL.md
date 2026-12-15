@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork for planning and recording. Executio
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.2.0
+  version: 1.3.0
 ---
 
 # Technical spikes (optional)
@@ -142,7 +142,7 @@ approval. Reviewing the result with the person is part of step 8.
 ```json
 {
   "skill": "arch-spike",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "cycle": "C005",
   "status": "ok",
   "summary": "SPK-001 closed: partially-confirmed. Delegated auth works for runs under 60 minutes; DP-004 keeps OPT-011 with a condition.",

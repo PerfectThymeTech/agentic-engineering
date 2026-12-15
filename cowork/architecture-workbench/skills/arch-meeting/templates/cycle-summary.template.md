@@ -28,4 +28,4 @@ Carried-forward findings: {F-### … or none}
 | {CP1} | {name} | {asked · explicit request ("<their words>") · earlier decision} | {…} |
 
 ## Skill versions
-- {arch-orchestrator 1.2.0}
+- {arch-orchestrator 1.3.0; build ID from build-info, or unverified}

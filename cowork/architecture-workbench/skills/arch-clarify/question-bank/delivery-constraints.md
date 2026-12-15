@@ -3,7 +3,7 @@
 - **Topics:** `TOP-delivery` (Delivery constraints), `TOP-platform` (Platform & landing zone)
 - **Practices:** Microsoft Cloud Adoption Framework (Azure landing zones, governance), Azure Well-Architected Framework (Operational Excellence, Security), arc42 (constraints, deployment view), C4 model (deployment), Zero Trust (network segmentation), ATAM-style trade-offs
 - **Typically answered by:** Delivery lead, Platform / infrastructure owner, Enterprise architect, Security / compliance officer, Finance / procurement
-- **Version:** 1.2.0
+- **Version:** 1.3.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
 the topic's allowed depth (current level + 1; an L3 question only when it blocks a

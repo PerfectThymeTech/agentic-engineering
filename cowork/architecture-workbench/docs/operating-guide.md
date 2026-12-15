@@ -17,6 +17,12 @@ the approach and local setup, see the repository guide
 
 ## Start a project
 
+Use only an empty new folder. For an existing record use `diagnose --root
+<record>` and `cycle status --record <record>` without writing. If files are
+missing, stop and restore from the correct backup. A Workspace name is an
+intention, not proof: check actual access and private association before
+attesting R8 with the verifier's name and evidence.
+
 1. In Cowork, say: "Run architecture design for {customer} {initiative}."
 2. `arch-onboarding` asks for the project's identity, owners, the
    group-owned SharePoint location, a Workspace, initial sources, the
@@ -25,6 +31,13 @@ the approach and local setup, see the repository guide
    project is ready, or ready with exceptions, when the summary says so.
 
 ## Run a cycle
+
+**Output-only means no probe, lock, import, CP8 or record write.** Say this
+before the task starts. Use only the named inputs, save private output and
+report it as pending. For normal draft handoff display only import and
+summary until the person confirms on the PC. If review independence cannot
+be observed say so; manual output without verifiable review evidence needs
+a fresh independent review before committing.
 
 Say "Continue architecture design for {slug}" (or "Run…" the first time).
 Name or attach the sources you want used: the skills read them, the record,
@@ -61,9 +74,23 @@ Which commit mode applies depends on your tenant: see
 
 ## After the meeting
 
-Fill `09-Meeting-Packs/<date>-<slug>/meeting-outcome.md` (answers by
+Follow the producing cycle's `nextMeetingPack` pointer and fill its
+`meeting-outcome.md` (answers by
 question ID, decisions, new topics, actions), or attach the meeting
-transcript. The next cycle reads it as a source.
+transcript. The next cycle reads it as a source. Never reuse the page for
+a follow-up. `meeting --root <work>` creates a fresh instance for each
+cycle or reschedule. Check the date and title, not directory order.
+
+## Upgrading and resuming
+
+Finish pending work with its original build or recover the complete base,
+then back up the idle record and skills. Compare `build-info` in both
+locations. A historical decision stays on record, but reselect on a fresh
+CP3 card before a new acceptance. Keep retired IDs and use explicit statuses.
+Don't backfill an approval or review fingerprint. For a partial write keep
+both the work folder and its private `wb-publish-*` sibling. Retry with
+the original confirmer only. Before publication a failure leaves the saved
+mode and pending card intact: follow `cycle start --resume`'s `next` field.
 
 ## Cadence
 

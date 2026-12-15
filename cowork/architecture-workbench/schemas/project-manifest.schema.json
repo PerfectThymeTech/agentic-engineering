@@ -8,6 +8,7 @@
   "properties": {
     "$schema": { "type": "string" },
     "schemaVersion": { "type": "string", "const": "1.0" },
+    "buildId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
     "project": {
       "type": "object",
       "required": ["id", "name", "customer", "initiative", "createdAt", "classification", "engagementType"],

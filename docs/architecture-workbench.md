@@ -11,7 +11,7 @@ every cycle.
 It's a set of twelve Agent Skills and a deterministic helper script in
 [`cowork/architecture-workbench/`](../cowork/architecture-workbench/README.md),
 built from the
-[implementation design (v3)](../cowork/architecture-workbench/docs/implementation-design.md).
+[implementation design (v3.2)](../cowork/architecture-workbench/docs/implementation-design.md).
 It reuses the ideas of this repository's Spec-Driven Development harness one
 stage earlier.
 
@@ -21,14 +21,10 @@ stage earlier.
 - [Test in Cowork](#test-in-cowork)
 - [Troubleshooting](#troubleshooting)
 
-> **Status:** version 1.2.0, built from design v3.1. v3 resolved the 33 gaps
-> found in v2; v3.1 fixes what the first Cowork run (C001) showed and makes
-> the workbench execution-first, with native one-at-a-time questions
-> ([design gaps](../cowork/architecture-workbench/docs/design-gaps.md)).
-> Unit, contract, and golden-project tests pass locally. In Cowork, the 1.1.0
-> skills ran one draft-mode cycle to CP8, and a separate tenant check
-> confirmed the native question dialog; the 1.2.0 skills haven't run in
-> Cowork yet. Start with the
+> **Workbench 1.3.0 candidate, design v3.2.** Verify the exact content
+> fingerprint with `workbench.py build-info`; a version label alone
+> doesn't identify the installed bytes. Local checks don't establish
+> Workspace privacy, UI behavior or independent reviewer context. Start with the
 > [tenant checklist](../cowork/architecture-workbench/docs/platform-verification.md#tenant-checklist).
 
 ## The approach
@@ -447,15 +443,22 @@ is valid.
 
 ### Which manual step applies
 
+**First check the instruction.** Explicit draft-only/output-only means no
+probe, direct start, status write, lock, import, commit or CP8. Use only
+the supplied record as read-only input, put the draft in private task
+output and stop there. Skip the PC and committed-cycle steps below. Never
+initialize a missing or broken record; `diagnose --root <record>` gives
+read-only recovery guidance. A Workspace label does not verify linkage.
+
 Two tenant checks decide how each cycle ends (design §21.3). Find them out on
 the first run (step 6 below), then use this table:
 
 | Cowork writes Markdown and JSON into the record (A4) | Cowork runs `scripts/workbench.py` on the record (A8) | Mode | What you do after Cowork stops |
 | --- | --- | --- | --- |
 | Yes | Yes | **Direct** | Nothing: Cowork shows the CP8 summary, you confirm in Cowork, and it commits |
-| Yes | No | **Draft** | On your PC: `cycle import`, `cycle summary`, `cycle commit` |
-| No | Yes | **Draft** | The same three commands on your PC |
-| No | No | **Draft** | The same three commands on your PC |
+| Yes | No | **Draft** | On your PC: `cycle import`, `cycle summary`. Stop for a separate named decision |
+| No | Yes | **Draft** | Same two steps |
+| No | No | **Draft** | Same two steps |
 
 "Runs it on the record" means the script can see the record's files. A Python
 sandbox that can't reach the folder counts as **No**. In draft mode Cowork
@@ -484,8 +487,8 @@ single-choice question produced a real dialog: five named options in order,
 a separate "Describe another option" free-text field, and **Skip**. Free
 text came back correctly; six and twelve options also rendered (so no
 maximum is established); nothing was preselected; and the full question
-became the dialog's title. The 1.2.0 skills are built on that pattern
-(`interaction-standard.md`), but they haven't run in Cowork yet. The C001
+became the dialog's title. The 1.3.0 candidate uses that pattern
+(`interaction-standard.md`); verify the actual runtime separately. The C001
 test run used the 1.1.0 skills in a standalone Cowork task (not a named
 Workspace) and got plain numbered text instead of the dialog.
 
@@ -529,7 +532,8 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    ```powershell
    python cowork\architecture-workbench\tools\install-skills.py --target $SK --force
    Get-ChildItem $SK -Directory -Filter "arch-*" | ForEach-Object {
-     "{0}: {1}" -f $_.Name, ((Select-String "$($_.FullName)\SKILL.md" -Pattern '^  version:').Line.Trim()) }   # all 1.2.0
+     "{0}: {1}" -f $_.Name, ((Select-String "$($_.FullName)\SKILL.md" -Pattern '^  version:').Line.Trim()) }   # all 1.3.0
+   python "$SK\arch-orchestrator\scripts\workbench.py" build-info
    Test-Path "$SK\arch-orchestrator\interaction-standard.md"                                        # True
    ```
 
@@ -595,7 +599,8 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
      The summary has a one-line status, ✅ facts with sources, ➡️ what it
      means, ▶️ next, and ❓ the decision, with the question count from
      `question budget` word for word;
-   - **The commit mode** the orchestrator announces, and why. It first tries
+   - **The commit mode** the orchestrator announces, and why. Only when
+     not instructed to use output-only or draft-only work may it try
      to start the cycle with `scripts\workbench.py` (direct mode) and
      switches to draft mode if Python is missing (A8) or the helper can't
      write the record (A4); record which happened and where the draft went;
@@ -662,9 +667,9 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 
    `cowork/architecture-workbench/dist/` (ignored by Git) then holds one zip
    per skill (`multi/arch-*.zip`, each with `interaction-standard.md`), all twelve in
-   `arch-workbench-skills-1.2.0.zip` (**transport only**, not a Cowork
+   `arch-workbench-skills-1.3.0.zip` (**transport only**, not a Cowork
    upload: no root `SKILL.md`), and the single-skill fallback
-   `arch-workbench-single-1.2.0.zip`.
+   `arch-workbench-single-1.3.0.zip`.
 3. **Upload** in Cowork: **Plugins > Add > Upload**, one zip per skill (each
    has `SKILL.md` at its root, as Cowork requires). Or copy the folders as in
    the OneDrive walkthrough above. Skills load at the start of a session:
@@ -672,7 +677,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 4. **Check composition (A2).** Say "Run architecture design for
    contoso-servicing-assistant" and watch the skill chips. If only
    `arch-orchestrator` appears and the sub-skills never do, remove the twelve
-   skills and upload `arch-workbench-single-1.2.0.zip`: one skill whose
+   skills and upload `arch-workbench-single-1.3.0.zip`: one skill whose
    orchestrator reads the sub-skills as reference files.
 5. **Give Cowork a record.** Put the golden project folder in a test
    SharePoint library (or use your synced test library from step 4 of the
@@ -681,7 +686,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 6. **Run the same script as in step 5 of the local setup**, check the same
    points as in the OneDrive walkthrough, and finish the cycle the way
    [the table](#which-manual-step-applies) says. In draft mode, run the
-   three commands on a PC that syncs the library with the OneDrive client.
+   import and summary on a PC that syncs the library. Stop before CP8.
 7. **Validate the synced library** with the step 6 commands of the local
    setup, and record the results in a copy of the tenant checklist.
 
@@ -690,7 +695,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 | Symptom | Fix |
 | --- | --- |
 | A skill is missing from `/skills list` or "failed to parse YAML frontmatter" | Run `lint-artifacts.py --skills`; reinstall with `--force`; then `/skills reload` |
-| "no project manifest … run onboarding first" (exit 10) | The record path is wrong, or the project isn't onboarded yet |
+| Missing or invalid manifest (exit 10) | Stop and diagnose the folder. Restore the matching backup; initialize only a new, empty project |
 | "… holds the lock" (exit 3) | Another cycle is running. `workbench.py lock status --record <root>`; a lock older than 8 hours can be taken over with `--take-over` after the holder agrees. The holder's working copy can't commit after that |
 | "the record's lock is held by nobody …" (exit 3) at commit | The lock was released or taken over. Resume with `cycle start --resume` to take it again; if the record moved on, discard the working copy and start a new cycle |
 | "isn't a working copy of this record" | Point `--work` at a dedicated folder. The helper only replaces empty folders and working copies it created for this record (they carry `.workbench-work.json`); never the record, a folder inside or around it, or another project |
@@ -705,7 +710,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 | Lint says a text claims "the question limit was reached" | Fewer live questions were asked than the limit. Replace the sentence with the `statement` from `workbench.py question budget`, and record the real reason with `question stop` |
 | Lint or the review flags EV-06 ("says X, which SRC-### doesn't say") | The statement adds a name or term its source never used (C001: "what you need from us" became "what Microsoft needs"). Keep the source's words in the statement and `quote`; record an interpretation as a separate inferred item at low confidence |
 | An envelope "lists errors with status ok" | Non-fatal conditions belong in `warnings`; `errors` are failures. A missing diagram renderer is the `renderer-unavailable` warning |
-| Questions show as a numbered list in Cowork, not a dialog | The skill should say the dialog isn't available. If it doesn't, check that the installed skills are 1.2.0 (step 2 of the OneDrive walkthrough) and record the result as A5 in the tenant checklist |
+| Questions show as a numbered list in Cowork, not a dialog | The skill should say the dialog isn't available. Check `build-info` against the reviewed 1.3.0 build and record the result as A5 |
 | A finding was resolved without you | A re-review no longer detected it and it isn't blocking: the orchestrator settled it as "resolved by re-review" (listed at CP8). If it comes back, it's reopened automatically |
 | A demo or spike is refused | Enable it in the manifest's `capabilities` and answer the demo or spike question yourself; the gates explain what's missing |
 | `render-diagrams.sh` exits 3 | No Mermaid or draw.io renderer was found: a warning, not an error. Run `workbench.py diagrams sync --root <root> --cycle <cycle>`; the diagrams are recorded as source only |
@@ -714,7 +719,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 
 - [Workbench README](../cowork/architecture-workbench/README.md) and
   [operating guide](../cowork/architecture-workbench/docs/operating-guide.md)
-- [Implementation design (v3.1)](../cowork/architecture-workbench/docs/implementation-design.md),
+- [Implementation design (v3.2)](../cowork/architecture-workbench/docs/implementation-design.md),
   its [v2 predecessor](../cowork/architecture-workbench/docs/implementation-design-v2.md),
   and the [design gaps](../cowork/architecture-workbench/docs/design-gaps.md)
   that v3 and v3.1 resolve (including the first Cowork run's findings)
