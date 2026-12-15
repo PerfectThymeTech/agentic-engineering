@@ -359,7 +359,10 @@ class GitHub:
             _check_run(latest, snapshot, path, workflow_id, run_id, attempt, tested)
             if latest["check_suite_id"] != suite_id or latest["conclusion"] != run["conclusion"]:
                 raise Ineligible("CI changed during verification")
-            return recovery.Evidence(workflow_id, run_id, suite_id, tested, tuple(attempts), failed)
+            history = tuple(attempts)
+            previous = recovery.previous_failures(workflow, history)
+            retried = tuple(job for job in history[-1] if job.name in previous and job.result == "success")
+            return recovery.Evidence(workflow_id, run_id, suite_id, tested, history, failed, retried)
         except (KeyError, TypeError, AttributeError, IndexError):
             raise Ineligible("Missing or malformed CI evidence") from None
 
@@ -539,12 +542,12 @@ class RecoveryStore:
         tracked, comment, edits = self._observe()
         return self._read(comment, edits) if tracked else None
 
-    def _body(self, state: recovery.State, status: str) -> str:
+    def _body(self, state: recovery.State, status: str, evidence: recovery.Evidence | None = None) -> str:
         return state.render(recovery.mobile_status(self.api.repo, self.snapshot.head, state, status,
-                                                   self.api.failure), self.key)
+                                                   evidence or self.api.failure), self.key)
 
-    def _persist(self, state: recovery.State, status: str) -> recovery.State:
-        body = self._body(state, status)
+    def _persist(self, state: recovery.State, status: str, evidence: recovery.Evidence | None = None) -> recovery.State:
+        body = self._body(state, status, evidence)
         self._write("PATCH", f"issues/comments/{state.comment_id}", f"body={body}")
         _, comment, edits = self._observe()
         if not comment or self._read(comment, edits) != state or comment["body"] != body:
@@ -604,15 +607,14 @@ class RecoveryStore:
                              f"CI recovery: {pending.actions[-1].kind} requested. Wait for fresh evidence.")
 
     def record_pass(self, expected: recovery.State, evidence: recovery.Evidence, *, stopped: bool = False) -> None:
-        status = (f"CI recovery: retry passed for `{evidence.revision[:12]}`. No repair needed "
-                  f"([attempt {evidence.attempt}](https://github.com/{self.api.repo}/actions/runs/"
-                  f"{evidence.run_id}/attempts/{evidence.attempt})).")
+        status = f"CI recovery: retry passed for `{evidence.revision[:12]}`. No repair needed."
         self._recheck()
         _, comment, edits = self._observe()
         if not comment or self._read(comment, edits) != expected:
             raise Ineligible("Recovery state changed before recording the retry outcome")
-        if comment["body"] != self._body(expected, status):
-            self._persist(replace(expected, edits=expected.edits + 1, deadline=None, manual_pass=stopped), status)
+        if comment["body"] != self._body(expected, status, evidence):
+            updated = replace(expected, edits=expected.edits + 1, deadline=None, manual_pass=stopped)
+            self._persist(updated, status, evidence)
 
     def wait(self, state: recovery.State, pending: Pending, now: str) -> None:
         waiting = state.wait_for(self.snapshot.head, pending.stage, now, running=pending.running,

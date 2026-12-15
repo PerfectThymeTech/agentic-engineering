@@ -299,6 +299,7 @@ class Evidence:
     revision: str
     attempts: tuple[tuple[Job, ...], ...]
     failed: tuple[Job, ...]
+    retried: tuple[Job, ...] = ()
 
     @property
     def attempt(self) -> int:
@@ -334,10 +335,9 @@ def current_failures(workflow: Workflow, suite_id: int, jobs: dict[str, Job],
     return tuple(failed)
 
 
-def retry_disposition(workflow: Workflow, evidence: Evidence) -> Literal["idle", "retry", "cleared", "persistent"]:
-    """Only an actual repeat of the failed work counts, not just a higher attempt number."""
+def previous_failures(workflow: Workflow, attempts: tuple[tuple[Job, ...], ...]) -> set[str]:
     previous = set()
-    for attempt in evidence.attempts[:-1]:
+    for attempt in attempts[:-1]:
         jobs = {job.name: job for job in attempt}
         for check, contributors in workflow.required.items():
             if check not in jobs or jobs[check].result != "failure":
@@ -346,7 +346,12 @@ def retry_disposition(workflow: Workflow, evidence: Evidence) -> Literal["idle",
             if not roots:
                 raise Ineligible("Cannot attribute a previous failed required check")
             previous.update(roots)
+    return previous
 
+
+def retry_disposition(workflow: Workflow, evidence: Evidence) -> Literal["idle", "retry", "cleared", "persistent"]:
+    """Only an actual repeat of the failed work counts, not just a higher attempt number."""
+    previous = previous_failures(workflow, evidence.attempts)
     current = {job.name: job for job in evidence.attempts[-1]}
     failed = {job.name for job in evidence.failed}
     if not failed and not previous:
@@ -640,8 +645,9 @@ def mobile_status(repo: str, head: str, state: State, outcome: str, evidence: Ev
     retries = sum(a.kind == "retry" for a in state.actions)
     repairs = sum(a.kind == "repair" for a in state.actions)
     details = [f"`{head[:12]}`", f"Retries: {retries}/4", f"Repairs: {repairs}/3"]
-    if evidence and evidence.failed:
-        run_id, attempt, jobs = evidence.run_id, evidence.attempt, tuple(job.id for job in evidence.failed)
+    if evidence and (evidence.failed or evidence.retried):
+        run_id, attempt = evidence.run_id, evidence.attempt
+        jobs = tuple(job.id for job in (evidence.failed or evidence.retried))
     elif state.actions:
         action = state.actions[-1]
         if action.head != head:

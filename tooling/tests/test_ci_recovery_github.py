@@ -597,7 +597,14 @@ class RetryTest(unittest.TestCase):
         self.assertEqual(result.outcome, "persistent")
         self.assertEqual(result.evidence.attempt, 2)
         self.ci.rerun("success")
+        self.ci.jobs[1].append(self.ci.job(7, "Private optional job", "failure"))
+        self.ci.jobs[2].append(self.ci.job(8, "Private optional job", "success", 2))
         self.assertEqual(self.reconcile().outcome, "cleared")
+        status = self.history.comments[0]["body"].split("<!--")[0]
+        for expected in ("runs/101/attempts/2", "runs/101/job/5", "Retries: 0/4", "Repairs: 0/3"):
+            self.assertIn(expected, status)
+        for excluded in ("job/1", "job/6", "job/8", "Private optional job", "Test (Windows)"):
+            self.assertNotIn(excluded, status)
         self.assertFalse(self.history.store.open().actions)
         self.assertFalse(self.endpoints)
 
@@ -1134,6 +1141,8 @@ class NotificationTest(unittest.TestCase):
         before = self.history.store.open()
         self.ci.rerun("success")
         self.assertEqual(self.watch("2026-12-10T11:21:00Z").outcome, "cleared")
+        self.assertIn("runs/101/job/5", self.history.comments[0]["body"])
+        self.assertNotIn("runs/101/job/1", self.history.comments[0]["body"])
         after = self.history.store.open()
         self.assertEqual((before.actions, before.alerts), (after.actions, after.alerts))
         self.ci.rerun("failure")
