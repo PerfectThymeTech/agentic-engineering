@@ -80,6 +80,10 @@ def audit_line(url: str, key: str, selected: Response) -> str:
             f"([source]({url}#issuecomment-{selected.id}))")
 
 
+def recheck_line(root: int, source: str) -> str:
+    return f"Decision E{root}: [decision]({source})"
+
+
 def completed(body: str, action: str, head: str = "", pushed: bool = False) -> bool:
     if action == "reject":
         return bool(re.match(r"Not applied: [^\s]", body))
@@ -130,6 +134,8 @@ def check_inline_outputs(guards: list[dict], items: list[dict]) -> None:
             expected = Handoff(key, guard["source"], guard["branch"], guard["head"])
             check_handoff(body, expected, Handoff(*previous.groups()) if previous else None)
         elif previous or guard.get("action") != "instructions":
+            if previous and recheck_line(guard["root"], guard["source"]) not in body.splitlines():
+                raise ValueError(f"{key} must link the exact inline recheck decision.")
             check_completion(key, "apply", guard["head"], answer, pushes, closures, guard["resolved"])
 
 

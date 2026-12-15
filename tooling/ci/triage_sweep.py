@@ -316,6 +316,23 @@ def blocked_fix(thread: dict, escalation: dict, decides: Callable[[str], bool]) 
     return None
 
 
+def verified_recheck(comments: list[dict], decision: dict) -> bool:
+    if not decision.get("url") or _kind(decision) not in ("apply", "instructions"):
+        return False
+    root = comments[0].get("databaseId")
+    line = triage_decisions.recheck_line(root, decision["url"])
+    replies = [c for c in comments[1:] if is_triage_reply(c)]
+    prior = next((c for c in reversed(replies) if ESCALATION.match(c.get("body") or "")), None)
+    receipt = triage_decisions.handoff(prior) if prior else None
+    if not receipt or receipt.entry != f"E{root}":
+        return False
+    reply = replies[-1]
+    body = reply.get("body") or ""
+    return (prior["createdAt"] < decision["createdAt"] < reply["createdAt"]
+            and not reply.get("lastEditedAt") and not reply.get("isMinimized")
+            and line in body.splitlines() and triage_decisions.completed(body, "apply"))
+
+
 def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
     """The person's `triage:` reply in a thread that triage still has to carry out, or None. One rule for
     the triage workflow's pre-check and thread snapshot, this sweep, and SDD gates:
@@ -340,6 +357,8 @@ def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[s
     # max keeps the first match on ties; prefer the later comment, like the workflow does.
     newest = max(reversed(replies), key=lambda c: c.get("createdAt") or "")
     if last != -1 and (receipt := blocked_fix(thread, comments[last], decides)) and receipt.source == newest.get("url"):
+        return None
+    if verified_recheck(comments, newest):
         return None
     if _is_explain(newest) and _answered(comments, newest):
         return None
@@ -543,10 +562,7 @@ def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list
         if newest.get("url") == receipt.source:
             return escalation
         # Manual resolution and an unsupported "Applied" reply cannot retire a blocked fix.
-        if not awaited_decision(thread, decides, locks) and not any(
-                (c.get("createdAt") or "") > newest["createdAt"] and is_triage_reply(c)
-                and not c.get("lastEditedAt") and not c.get("isMinimized")
-                and triage_decisions.completed(c.get("body") or "", "apply") for c in comments[1:]):
+        if not awaited_decision(thread, decides, locks) and not verified_recheck(comments, newest):
             return escalation
     return escalation if newest is None or _is_explain(newest) else None
 

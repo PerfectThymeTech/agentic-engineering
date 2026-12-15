@@ -1094,13 +1094,15 @@ class TriageSweepTest(unittest.TestCase):
             self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True, locks), (1, ["T"]))
             self.assertEqual(self.plan(threads=[thread], timeline=[self.LOCK])[0], "skip")
         again = self.reply("2026-12-05T22:00:00Z", "triage: apply", rid=78)
+        again["url"] = "https://github.com/octo/repo/pull/14#discussion_r78"
         thread["comments"].append(again)
         self.assertEqual(self.plan(threads=[thread], timeline=[self.LOCK])[0], "dispatch")
         self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True, locks), (1, []))
         locks.append("2026-12-05T22:01:00Z")
         thread["comments"].append(self.triaged("2026-12-05T22:02:00Z", "Applied in something, no verification."))
         self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True, locks), (1, ["T"]))
-        thread["comments"].append(self.triaged("2026-12-05T22:03:00Z", "Applied in fix.\nEvidence: passed at `bbbbbbbbbbbb`: regression."))
+        thread["comments"].append(self.triaged("2026-12-05T22:03:00Z", "Applied in fix.\nEvidence: passed at `bbbbbbbbbbbb`: regression."
+                                               f"\nDecision E11: [decision]({again['url']})"))
         self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True, locks), (0, []))
 
     def test_a_pending_triage_reply_waits_for_running_triage_and_dedupes(self):
@@ -1987,6 +1989,7 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertEqual((guard["previous"], guard["source"], guard["resolved"]), (line, url + "5", True))
         self.assertEqual(data["resolved_threads"][0]["handoff_line"],
                          line.replace(url + "3", url + "5").replace(head, "b" * 40))
+        self.assertEqual(data["resolved_threads"][0]["recheck_line"], f"Decision E1: [decision]({url}5)")
         self.assertEqual(self.precheck("pull_request_review", review, [t], ["2026-12-08T01:00:00Z"])["needs_triage"],
                          "true")
 
@@ -2000,6 +2003,27 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertIn("--verify-decisions", guard)
         self.assertNotIn("continue-on-error: true", guard)
         self.assertNotIn("if: always()", writes.split("uses:", 1)[0])
+
+    def test_only_a_verified_receipt_for_this_handoff_recheck_prevents_replay(self):
+        url = "https://github.com/octo/repo/pull/14#discussion_r"
+        msg = dict(self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply"), url=url + "3")
+        handoff = self.comment(4, self.TRIAGE, "2026-12-08T01:15:00Z",
+                               f"🙋 **Escalated:** blocked\nHandoff E1: [decision]({url}3) on `x` at `{'a' * 40}`" + self.FOOTER)
+        again = dict(msg, databaseId=5, url=url + "5", createdAt="2026-12-08T01:21:00Z")
+        proof = f"Applied in fix.\nDecision E1: [decision]({url}5)\nEvidence: passed at `bbbbbbbbbbbb`: regression."
+        done = self.comment(6, self.TRIAGE, "2026-12-08T01:25:00Z", proof + self.FOOTER)
+        locks = ["2026-12-08T01:00:00Z", "2026-12-08T01:20:00Z"]
+        for result, pending in [(done, False), (dict(done, body=done["body"].replace(url + "5", url + "3")), True),
+                                (dict(done, body=done["body"].replace("Evidence:", "Skipped:")), True),
+                                (dict(done, author=self.STRANGER), True), (dict(done, isMinimized=True), True)]:
+            with self.subTest(result=result):
+                t = dict(self.escalated("A", msg, handoff, again, result), isResolved=True)
+                raw = dict(t, comments=t["comments"]["nodes"])
+                self.assertEqual(triage_sweep.review_thread_counts([raw], lambda _: True, locks)[0], int(pending))
+                self.assertEqual(self.precheck("pull_request_review", {"pull_request": {"number": 14}}, [t], locks)
+                                 ["needs_triage"], str(pending).lower())
+                self.snapshot([t], locks=locks, evidence={"head": "b" * 40, "branch": "x"})
+                self.assertEqual(self.outputs["run_agent"], str(pending).lower())
 
     def test_untrusted_or_edited_handoff_never_suppresses_a_decision(self):
         url = "https://github.com/octo/repo/pull/14#discussion_r3"

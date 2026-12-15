@@ -560,6 +560,9 @@ class DecisionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             choices.check_inline_outputs([guard], [dict(answer, body="Applied in old.\nEvidence: passed at `aaaaaaaaaaaa`: CI"), close])
         proof = dict(answer, body="Applied in fix.\nEvidence: passed at `bbbbbbbbbbbb`: focused regression.")
+        with self.assertRaises(ValueError):
+            choices.check_inline_outputs([guard], [proof, close])
+        proof["body"] += f"\nDecision E11: [decision]({guard['source']})"
         choices.check_inline_outputs([guard], [proof, close])
         guard["resolved"] = True
         choices.check_inline_outputs([guard], [proof])

@@ -147,7 +147,14 @@ on:
                 newest.createdAt < reply.createdAt && reply.body.startsWith("🙋 **Escalated:**") &&
                 reply.body.split("\n").some(line => line.startsWith(prefix) &&
                   /^`[a-zA-Z0-9_./%~-]+` at `[0-9a-f]{40}`$/.test(line.slice(prefix.length)));
-              const awaited = !!newest && !handedOff && !(isExplain(newest) && answered(cs, newest)) && !(t.isResolved && kindOf(newest) === "reject");
+              const prior = newest && cs.slice(1).reverse().find(r => isTriageReply(r) && r.body.startsWith("🙋 **Escalated:**"));
+              const rechecked = newest && newest.url && !isExplain(newest) && kindOf(newest) !== "reject" &&
+                prior && !prior.lastEditedAt && !prior.isMinimized && prior.createdAt < newest.createdAt &&
+                prior.body.includes(`\nHandoff E${cs[0].databaseId}: [decision](`) &&
+                reply && !reply.lastEditedAt && !reply.isMinimized && reply.createdAt > newest.createdAt &&
+                reply.body.startsWith("Applied in ") && /^Evidence: passed (?:at `[0-9a-f]{12}`|on matching patch): \S/m.test(reply.body) &&
+                reply.body.split("\n").includes(`Decision E${cs[0].databaseId}: [decision](${newest.url})`);
+              const awaited = !!newest && !handedOff && !rechecked && !(isExplain(newest) && answered(cs, newest)) && !(t.isResolved && kindOf(newest) === "reject");
               if ((!t.isResolved && last === -1 && !decisionsOnly) || awaited) pending++;
             }
             after = p.reviewThreads.pageInfo.hasNextPage ? p.reviewThreads.pageInfo.endCursor : null;
@@ -822,18 +829,27 @@ jobs:
                       newest = -1
                   root = comments[0]["databaseId"]
                   handoff = None
-                  for c in reversed(comments[1:]):
-                      body = c.get("body") or ""
-                      if not by_triage(c) or not body.startswith("🙋 **Escalated:**"):
+                  for prior in reversed(comments[1:]):
+                      body = prior.get("body") or ""
+                      if not by_triage(prior) or not body.startswith("🙋 **Escalated:**"):
                           continue
                       match = re.search(rf"^Handoff E{root}: \[decision\]\((https://[^()\s]+#(?:discussion_r|issuecomment-)[0-9]+)\)"
                                         r" on `[a-zA-Z0-9_./%~-]+` at `[0-9a-f]{40}`$", body, re.M)
-                      if match and not c.get("lastEditedAt") and not c.get("isMinimized"):
-                          handoff = {"line": match[0], "url": c["url"]}
-                          if (newest != -1 and last != -1 and comments[last] == c
-                                  and comments[newest]["createdAt"] < c["createdAt"] and comments[newest]["url"] == match[1]):
+                      if match and not prior.get("lastEditedAt") and not prior.get("isMinimized"):
+                          handoff = {"line": match[0], "url": prior["url"], "created_at": prior["createdAt"]}
+                          if (newest != -1 and last != -1 and comments[last] == prior
+                                  and comments[newest]["createdAt"] < prior["createdAt"] and comments[newest]["url"] == match[1]):
                               newest = -1
                       break
+                  if handoff and newest != -1 and kind(comments[newest]) in ("apply", "instructions"):
+                      verified = comments[last]
+                      body = verified.get("body") or ""
+                      line = f"Decision E{root}: [decision]({comments[newest]['url']})"
+                      if (handoff["created_at"] < comments[newest]["createdAt"] < verified["createdAt"]
+                              and not verified.get("lastEditedAt") and not verified.get("isMinimized")
+                              and body.startswith("Applied in ") and line in body.splitlines()
+                              and re.search(r"^Evidence: passed (?:at `[0-9a-f]{12}`|on matching patch): \S", body, re.M)):
+                          newest = -1
                   # A resolved thread needs triage only for a decision other than a
                   # reject: someone resolved it before triage carried that out (#109).
                   # The same rule as tooling/ci/triage_sweep.py awaited_decision.
@@ -855,6 +871,7 @@ jobs:
                       "thread_id": t["id"],
                       "handoff": handoff,
                       "handoff_line": handoff_line,
+                      "recheck_line": f"Decision E{root}: [decision]({source})" if handoff_line and handoff else "",
                       "path": t["path"],
                       "line": t["line"] or t["originalLine"],
                       "outdated": t["isOutdated"],
@@ -1466,6 +1483,7 @@ How this workflow carries out your decisions:
   fix is blocked, include the supplied `handoff_line` verbatim, unbulleted,
   and `grouped.audit` too if selected as a group. Never emit a duplicate,
   resolve, or launch work elsewhere. For a new inline recheck of a handoff,
+  include `recheck_line` verbatim on its own line in a successful reply,
   cite verified evidence and order the push, reply and resolution exactly
   as for a grouped fix above. Use the new `handoff_line` instead if still
   blocked. A previously resolved item gets a reply only.

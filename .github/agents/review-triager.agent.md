@@ -276,7 +276,9 @@ decision instead of implying authorization. An existing handoff for this
 thread, source decision and revision is already recorded: link it, never
 repeat it. Neither a push nor manual resolution requests verification.
 On a fresh inline `triage: apply`, check the current original-branch head
-against **What verifies a fix**. Cite the landed fix and the passing check;
+against **What verifies a fix**. In the successful `Applied in` reply, put
+the supplied `recheck_line` on a separate line linking the exact request.
+This receipt is for handoff rechecks only. Cite the landed fix and the passing check;
 do not repeat the edit. If still blocked, use the fresh decision's handoff.
 
 ### What verifies a fix
