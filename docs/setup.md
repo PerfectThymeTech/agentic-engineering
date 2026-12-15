@@ -863,7 +863,7 @@ implementation continues by itself, so a large feature runs session after
 session without a person:
 
 - **How.** The triage sweep (`tooling/ci/auto_continue.py`, from the
-  default branch, on pull request activity and every 15 minutes) posts one
+  default branch, on pull request activity and a best-effort schedule) posts one
   `@copilot continue: run /speckit-agentic-start <issue> ...` comment with
   `GH_AW_AGENT_TOKEN`. It comes from the token's owner, so Copilot starts
   the next session as for any maintainer comment. That session keeps the
@@ -877,6 +877,17 @@ session without a person:
   branch has completed. A session cancelled at the time limit counts like a
   clean pause. Each relay names the run it follows, so one session end gets
   one comment.
+- **When the sweep arrives early.** If the last ledger entry records a
+  pause with tasks or convergence left and Copilot is still running, an
+  activity or scheduled sweep can start **SDD continuation wait** for that
+  PR. It checks immediately and then every 30 seconds for up to five
+  minutes, outside the review queue. Ordinary progress pushes don't start
+  waits. When all sessions finish, it requests a fresh **SDD triage sweep**
+  on the default branch. Only that sweep can relay, after checking the
+  current settings, branch, paused revision, session and eligibility again.
+  A visible trusted manual `@copilot continue` takes precedence even before
+  the new session appears. No project CI name, green result or Copilot
+  completion event is required.
 - **Guards.** At most 8 automatic sessions per approval. The ticked tasks
   (or, in converge, the passes) must rise between relays. A relay that
   Copilot doesn't pick up within 20 minutes stops. It never relays while a
@@ -893,7 +904,10 @@ session without a person:
   `GH_AW_GITHUB_BLOCKED_USERS` count), reading Copilot's runs for the
   branch with `actions: read`. When the sweep stops continuation while the
   block still shows 🔁, it reruns `SDD gates` to refresh it.
-- **Cost.** Each session costs its own AI credits on the task's model:
+- **Cost.** The wait uses Actions minutes, not AI credits or one of the
+  eight sessions. Allow for five minutes of polling plus job setup and the
+  return sweep in a private repository. Runner queue time can delay either
+  job. Each Copilot session costs its own AI credits on the task's model:
   about 60–70 AIC for a near-idle GPT-6.3 Astra session (twice what Claude
   Opus 5.5 cost), more for a working one
   ([cost](#cloud-agent-model-and-effort)).
@@ -901,6 +915,24 @@ session without a person:
 It's off by default. `SDD_AUTO_CONTINUE=on tooling/repo/setup-repo.sh owner/repo`
 turns it on, or set the variable in Settings → Secrets and variables →
 Actions → Variables. This repository uses `on`.
+
+**Recovery.** Check the **SDD triage sweep** summary and the **SDD
+continuation wait** log for the PR number. If no sweep saw the pause, the
+wait expired, a dispatch failed or the current state couldn't be verified,
+the waiter never posts a comment or starts another wait. Normal activity
+and scheduled sweeps can still recover the PR. To recheck immediately, run
+**SDD triage sweep** on the default branch with just the PR number; leave
+the internal handoff blank and review wait off. If no session starts after
+about 20 minutes, check for a pending session, relay or human gate before
+commenting `@copilot continue` once. Don't re-run the wait to extend it.
+
+**Upgrading an existing repository.** Bring both `sdd-triage-sweep.yml`
+and `sdd-continuation-wait.yml` under `.github/workflows/` and all three
+helpers (`triage_sweep.py`, `auto_continue.py`, `continuation_wait.py` under
+`tooling/ci/`) onto the default branch together via the
+[template upgrade](versioning.md#upgrade-a-repository-created-from-the-template).
+Keep `AGENTIC_WORKFLOWS=on` and your existing continuation opt-in. No new
+secret, project CI rename or edit to an open feature branch is needed.
 
 ### Intake assignment
 
