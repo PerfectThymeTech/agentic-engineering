@@ -759,8 +759,6 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
         return
 
     items = json.loads(Path(os.environ["GH_AW_AGENT_OUTPUT"]).read_text(encoding="utf-8"))["items"]
-    if locator:
-        triage_decisions.check_outputs(view, view.response, items)
     by_id = {t["id"]: t for t in threads}
     locks = lock_times(timeline)
     for guard in guards:
@@ -768,13 +766,19 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
         current = awaited_decision(thread, decides, locks) if thread else None
         # An edit after this round's lock may postdate the snapshot: the latest wording must govern.
         edited = (current or {}).get("lastEditedAt") or ""
-        if (not current or current["url"] != guard["source"] or _kind(current) not in ("apply", "instructions")
-                or _kind(current) != guard.get("action", "apply")
-                or (edited and edited >= max(locks, default=""))
-                or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
+        if (not thread or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
                 or (pr["head"]["sha"], quote(pr["head"]["ref"])) != (guard["head"], guard["branch"])):
-            raise ValueError("The original branch, review thread or inline decision changed before publication.")
-    triage_decisions.check_inline_outputs(guards, items)
+            raise ValueError("The original branch or review thread changed before publication.")
+        if guard.get("action") == "review":
+            if current or any(is_triage_reply(c) for c in thread["comments"][1:]):
+                raise ValueError("A new decision or triage reply superseded this review.")
+        elif (not current or current["url"] != guard["source"] or _kind(current) != guard.get("action", "apply")
+              or (edited and edited >= max(locks, default=""))):
+            raise ValueError("The inline decision changed before publication.")
+    if locator:
+        triage_decisions.check_outputs(view, view.response, items, guards)
+    else:
+        triage_decisions.check_inline_outputs(guards, items)
 
 
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],

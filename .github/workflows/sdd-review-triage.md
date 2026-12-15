@@ -942,6 +942,18 @@ jobs:
               resolved = [t for t in resolved if t["reply_to_comment_id"] not in omitted]
               inline_guards = [g for g in inline_guards if g["root"] not in omitted]
               acting = acting[:30 - reserved]
+          # In a guarded round, allow only the selected group and independent
+          # work that actually fits the locked batch, never an arbitrary thread.
+          if (grouped or inline_guards) and evidence:
+              guarded = {g["thread"] for g in inline_guards}
+              resolved_ids = {t["thread_id"] for t in resolved}
+              for t in acting:
+                  if t["thread_id"] not in guarded:
+                      source = next((c["url"] for c in reversed(t["comments"]) if c["pending_decision"]), "")
+                      inline_guards.append({"thread": t["thread_id"], "root": t["reply_to_comment_id"],
+                                            "source": source, "action": t["decision"] or "review",
+                                            "resolved": t["thread_id"] in resolved_ids,
+                                            "head": evidence["head"], "branch": quote(evidence["branch"])})
           run_agent = grouped or bool(acting)
           # A run that only answers `triage: explain` requests isn't a round.
           explain_only = not grouped and bool(acting) and all(t["explain_only"] for t in acting)
@@ -1529,10 +1541,13 @@ How this workflow carries out your decisions:
   cite verified evidence and order the push, reply and resolution exactly
   as for a grouped fix above. Use the new `handoff_line` instead if still
   blocked. A previously resolved item gets a reply only.
-- For other non-grouped decisions (not inline applies or handoff rechecks),
-  pass the push call's `output_id` as `depends-on` on every reply and
-  resolve call for an applied thread, so no thread claims a fix that didn't
-  land. Reject and escalate replies don't depend on the push.
+- For every applied fix, including other findings in a mixed round, cite
+  the same evidence format and make the reply depend on the push when
+  there is one. For every resolution, use the corresponding reply's
+  `output_id` as `depends-on`. A rejection starts `Not applied: <reason>`.
+  A free-form instruction without an edit still needs an acknowledgment
+  before resolution. Reply only to the selected group and other threads
+  with `needs_action: true` in this snapshot. Never act on overflow.
 - The round summary and labels may depend on the push call only, never on a
   resolve call. A resolve is skipped when the thread is already resolved
   (Copilot code review resolves its own threads once a commit addresses

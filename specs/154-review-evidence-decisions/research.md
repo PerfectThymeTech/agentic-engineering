@@ -81,3 +81,34 @@ local failures separate, and labeled the `1ac27ba` push unverified by them.
 The Project job was a placeholder, not evidence of application coverage.
 The individual checks and mobile layout were inspected using fixtures;
 there was no live agent dispatch, GitHub Mobile device test or PR write.
+
+## Isolated live exercise and follow-up
+
+The [disposable worksheet](https://github.com/PerfectThymeTech/agentic-engineering/pull/168)
+used the triage files from `fc6e89e` unchanged on a separate branch.
+[One real triage run](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49607906132)
+produced three genuine editorial escalations, a signed worksheet-only fix,
+and a [report](https://github.com/PerfectThymeTech/agentic-engineering/pull/168#issuecomment-7745904926)
+that did not transfer pre-fix success to the push. The ordinary autonomous
+resolution preceded its reply. The test PR was closed unmerged and its
+branch deleted before work resumed on this PR.
+
+The [sweep](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49607643080)
+used main for dispatch. Main did not contain the decision helper; there
+was no real published index. Two read-only checks of the genuine two-ID
+comment confirmed author permissions and the original unedited source
+but correctly found no usable claim. This does **not** establish successful
+grouped dispatch, single-use enforcement after live consumption, or a
+live handoff recheck. Those paths remain fixture-tested.
+
+After integrating main, the isolated helper imports failed without
+`continuation_wait.py`. Both trusted downloads now include that dependency.
+The maintainer chose verification-only `resolve` rounds: no push, even for
+the ledger, and separate processing for unrelated work. The validation
+tests reproduced a push under `resolve`, an escalation replacing a `reject`,
+an acknowledgment with the wrong resolution dependency, and operations
+outside the locked targets. All now fail closed. Conversely, a two-item
+or full 30-item selection survived overflow, and authenticated rejections
+cleared only the audited entries. Tests cover these cases and partial
+publication without replay. The six affected test modules passed 262
+tests locally, including the continuation and metadata integrations.

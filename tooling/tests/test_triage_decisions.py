@@ -547,6 +547,36 @@ class DecisionTest(unittest.TestCase):
                 self.assertIsNone(current.choose(events, self.writer))
                 self.assertNotIn("E11", current.entries)
 
+    def test_no_extra_targets_in_a_guarded_round(self):
+        events = self.claimed()
+        view = self.view(events)
+        selected = view.choose(events, self.writer)
+        items = self.reviewed_outputs()
+        guard = {"root": 11, "thread": "PRRT_11", "action": "apply", "head": HEAD,
+                 "resolved": False, "previous": ""}
+        for outside in (dict(items[0], comment_id=900), dict(items[2], thread_id="PRRT_other")):
+            with self.subTest(outside=outside), self.assertRaises(ValueError):
+                choices.check_outputs(view, selected, [*items, outside])
+            with self.subTest(outside=outside), self.assertRaises(ValueError):
+                choices.check_inline_outputs([guard], [items[0], items[2], outside])
+
+    def test_only_independently_locked_inline_actions_may_share_a_group(self):
+        events = self.claimed()
+        view = self.view(events)
+        selected = view.choose(events, self.writer)
+        thread, escalation, _ = view.entries["E33"]
+        view.entries["E33"] = (thread, escalation, "apply")
+        items = self.reviewed_outputs()
+        reply33 = dict(items[0], comment_id=33, output_id="other", body=f"Applied in fix.\nEvidence: passed at `{HEAD[:12]}`: test.")
+        close33 = dict(items[-1], thread_id="PRRT_33", **{"depends-on": "other"})
+        with self.assertRaises(ValueError):
+            choices.check_outputs(view, selected, [*items, reply33, close33])
+        guard = {"root": 33, "thread": "PRRT_33", "action": "apply", "head": HEAD,
+                 "resolved": False, "previous": ""}
+        choices.check_outputs(view, selected, [*items, reply33, close33], [guard])
+        with self.assertRaises(ValueError):
+            choices.check_outputs(view, selected, [*items, dict(reply33, body="OK"), close33], [guard])
+
     def test_group_handoff_stays_linked_and_is_never_a_second_approval(self):
         events = self.claimed()
         a = self.threads[0]
@@ -605,6 +635,10 @@ class DecisionTest(unittest.TestCase):
         choices.check_inline_outputs([guard], [proof, close])
         choices.check_inline_outputs([guard], [push, dict(patch, **{"depends-on": "push"}), close])
         choices.check_inline_outputs([dict(guard, action="instructions")], [dict(bare, body="Not applied: as requested."), close])
+        for body, closure in (("", close), ("Instructions carried out.", dict(close, **{"depends-on": "other"})),
+                              ("Applied in unverified fix.", close)):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                choices.check_inline_outputs([dict(guard, action="instructions")], [dict(bare, body=body), closure])
 
     def test_pending_handoff_question_is_independent_of_other_grouped_actions(self):
         owner = {"__typename": "User", "login": "owner"}
@@ -621,9 +655,11 @@ class DecisionTest(unittest.TestCase):
                  {"type": "reply_to_pull_request_review_comment", "comment_id": 22, "output_id": "r",
                   "body": "Not applied: Not applicable\n" + choices.audit_line(view.url, "E22", selected)},
                  {"type": "resolve_pull_request_review_thread", "thread_id": "PRRT_22", "depends-on": "r"}]
-        choices.check_outputs(view, selected, items)
+        guard = {"root": 11, "thread": "PRRT_11", "action": "explain", "head": HEAD, "resolved": False,
+                 "source": "https://github.com/octo/repo/pull/14#discussion_r78"}
+        choices.check_outputs(view, selected, items, [guard])
         with self.assertRaises(ValueError):
-            choices.check_outputs(view, selected, [*items, dict(items[-1], thread_id="PRRT_11")])
+            choices.check_outputs(view, selected, [*items, dict(items[-1], thread_id="PRRT_11")], [guard])
         a["comments"].append(reply(303, items[0]["body"] + FOOTER, 10))
         self.assertIn("[handoff]", self.view().render())
 

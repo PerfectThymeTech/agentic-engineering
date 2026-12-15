@@ -2027,6 +2027,8 @@ class TriageWorkflowTest(unittest.TestCase):
         data = self.snapshot(threads[:3], evidence=evidence)
         self.assertFalse(data["overflow"])
         self.assertEqual(len(data["unresolved_threads"]), 3)
+        self.assertEqual({g["root"]: g["action"] for g in json.loads(self.outputs["inline_guards"])},
+                         {99: "review", 31: "apply", 30: "apply"})
 
     def test_handoff_snapshot_reuses_the_receipt_until_a_new_explicit_decision(self):
         url = "https://github.com/octo/repo/pull/14#discussion_r"

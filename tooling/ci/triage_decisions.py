@@ -107,6 +107,10 @@ def check_completion(key: str, action: str, head: str, answer: dict, pushes: lis
     if action == "apply" and pushes and (
             not pushes[0].get("output_id") or answer.get("depends-on") != pushes[0]["output_id"]):
         raise ValueError(f"{key} must wait for the patch to land.")
+    check_resolution(key, answer, closures, resolved)
+
+
+def check_resolution(key: str, answer: dict, closures: list[dict], resolved: bool) -> None:
     if resolved:
         if closures:
             raise ValueError(f"{key} was already resolved.")
@@ -114,8 +118,15 @@ def check_completion(key: str, action: str, head: str, answer: dict, pushes: lis
         raise ValueError(f"{key} must resolve only after its verified reply.")
 
 
-def check_inline_outputs(guards: list[dict], items: list[dict]) -> None:
+def check_inline_outputs(guards: list[dict], items: list[dict], *, grouped: tuple = ()) -> None:
     """Check decided handoffs and explicit rechecks against the lock job's original targets."""
+    roots = {str(g["root"]) for g in guards} | {root for root, _ in grouped}
+    threads = {g["thread"] for g in guards} | {thread for _, thread in grouped}
+    for item in items:
+        if item["type"] == "reply_to_pull_request_review_comment" and str(item.get("comment_id")) not in roots:
+            raise ValueError("Reply is outside the locked review batch.")
+        if item["type"] == "resolve_pull_request_review_thread" and item.get("thread_id") not in threads:
+            raise ValueError("Resolution is outside the locked review batch.")
     pushes = [i for i in items if i["type"] == "push_to_pull_request_branch"]
     for guard in guards:
         key = f"E{guard['root']}"
@@ -127,36 +138,48 @@ def check_inline_outputs(guards: list[dict], items: list[dict]) -> None:
             raise ValueError(f"{key} needs one reply in the original thread; never resolve twice.")
         answer = answers[0]
         body = answer.get("body") or ""
-        previous = HANDOFF.fullmatch(guard["previous"])
-        if body.startswith("🙋 **Escalated:**"):
+        action = guard.get("action", "apply")
+        previous = HANDOFF.fullmatch(guard.get("previous", ""))
+        if not body.strip():
+            raise ValueError(f"{key} needs a nonempty acknowledgment.")
+        if action == "explain":
+            if closures or not body.startswith(f"💬 **Explained** ([question]({guard['source']})):"):
+                raise ValueError(f"{key} needs an answer linked to the question, not a resolution.")
+        elif action == "reject":
+            check_completion(key, action, guard["head"], answer, pushes, closures, guard["resolved"])
+        elif body.startswith("🙋 **Escalated:**"):
             if closures:
                 raise ValueError(f"{key} cannot resolve while blocked.")
+            if action == "review":
+                continue
             expected = Handoff(key, guard["source"], guard["branch"], guard["head"])
             check_handoff(body, expected, Handoff(*previous.groups()) if previous else None)
-        elif previous or guard.get("action") != "instructions":
+        elif previous or action == "apply" or body.startswith("Applied in "):
             if previous and recheck_line(guard["root"], guard["source"]) not in body.splitlines():
                 raise ValueError(f"{key} must link the exact inline recheck decision.")
             check_completion(key, "apply", guard["head"], answer, pushes, closures, guard["resolved"])
+        else:
+            # Instructions may ask for an acknowledgment without a code change.
+            check_resolution(key, answer, closures, guard["resolved"])
 
 
-def check_outputs(view: View, selected: Response, items: list[dict]) -> None:
+def check_outputs(view: View, selected: Response, items: list[dict], guards: list[dict] | None = None) -> None:
     """Require a source-linked safe-output reply before resolving any grouped thread."""
     replies = [i for i in items if i["type"] == "reply_to_pull_request_review_comment"]
     resolves = [i for i in items if i["type"] == "resolve_pull_request_review_thread"]
     pushes = [i for i in items if i["type"] == "push_to_pull_request_branch"]
     if len(replies) > 30 or len(resolves) > 30:
         raise ValueError("Round exceeds the review safe-output limit.")
-    if selected.action == "resolve" and pushes:
-        raise ValueError("Grouped resolve verifies the existing head; it cannot publish a branch change.")
+    if selected.action == "resolve" and (pushes or guards):
+        raise ValueError("Grouped resolve verifies the existing head; it cannot share edits or push.")
+    targets = tuple((key[1:], view.entries[key][0]["id"]) for key in selected.ids)
+    check_inline_outputs(guards or [], items, grouped=targets)
     for key, (thread, _, pending) in view.entries.items():
         answers = [i for i in replies if str(i.get("comment_id")) == key[1:]]
         closures = [i for i in resolves if i.get("thread_id") == thread["id"]]
         if key not in selected.ids:
             if pending in ("", "resolution pending", "handoff") and (answers or closures):
                 raise ValueError(f"{key} was not selected.")
-            if pending == "explain" and (closures or any(
-                    not (a.get("body") or "").startswith("💬 **Explained**") for a in answers)):
-                raise ValueError(f"{key} only requested an explanation.")
             continue
         if len(answers) != 1 or len(closures) > 1:
             raise ValueError(f"{key} needs exactly one audit reply and at most one resolution.")
