@@ -13,6 +13,28 @@ complete and no review thread left to trigger further work. Recover transient
 failures cheaply and route persistent ones to the implementing agent, without
 changing who approves, reviews or merges the work.
 
+## Clarifications
+
+### Session 2026-12-15
+
+- Q: Which PRs qualify? → A: Off by default; require `AGENTIC_WORKFLOWS=on`
+  and `SDD_AUTO_FIX_CI=on` independently of `SDD_AUTO_CONTINUE`. Only ready,
+  same-repository `copilot/*` SDD PRs with a verified implementing agent.
+- Q: Which workflows and jobs qualify? → A: Explicitly list workflow files
+  and exact required job names for `pull_request` runs only. Map summaries
+  to underlying jobs explicitly and confirm required status with GitHub.
+- Q: How much recovery may one PR consume? → A: `SDD_CI_RETRIES` defaults
+  to 1 per workflow and tested revision (0 means manual handling);
+  `SDD_CI_FIX_ROUNDS` defaults to 3 agent requests per PR (0–3, 0 means
+  retry-only). At most four automatic retry actions per PR. No automatic reset.
+- Q: What should maintainers see on mobile? → A: One updated PR comment,
+  outcome and next action first, then job, short revision, counts and evidence.
+  Separate the repair request and one alert per distinct stop.
+- Q: Which tested revision must be proven? → A: Declare head or merge per
+  workflow. Verify the exact head and applicable required check for head-only
+  CI; require independent proof of the current merge for merge CI. Otherwise
+  stop and request fresh CI.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Clear a transient failure without an agent (Priority: P1)
@@ -97,18 +119,25 @@ missing evidence, no progress, exhausted limits and a necessary design change.
 
 ### Functional Requirements
 
-- **FR-001**: Recovery MUST act only on enabled, open, same-repository SDD
-  PRs with a single approved feature, completed implementation and tasks,
-  convergence and no open human gate. [NEEDS CLARIFICATION: Which PRs and
-  repository settings authorize recovery independently of automatic continuation?]
+- **FR-001**: Recovery MUST default to off and require both the repository's
+  agentic workflows and a separate CI recovery opt-in, regardless of automatic
+  continuation. Only open, ready, same-repository `copilot/*` SDD PRs with
+  a verified implementing agent, a single approved feature, completed
+  implementation and tasks, convergence and no open human gate qualify.
 - **FR-002**: Recovery MUST detect a failed required project check without
-  relying on review activity or a fixed workflow display name. It MUST
-  exclude unrelated, optional-only, review, gate and recovery workflows.
-  [NEEDS CLARIFICATION: How do maintainers identify eligible project workflows,
-  required checks and underlying jobs when a summary is required?]
+  relying on review activity or a fixed workflow display name. Require a
+  listed workflow file triggered by `pull_request`, an exact job name
+  confirmed required by GitHub for this PR, and an explicit mapping to any
+  underlying jobs for a required summary. Exclude other events, unlisted or
+  optional-only jobs, review, gate and recovery workflows. Stop on ambiguous
+  matches rather than attributing every failed job to a required summary.
 - **FR-003**: Recovery MUST verify the PR, head, applicable tested revision
   (including the test merge where relevant), workflow, run, latest attempt
-  and failed jobs together. Events are hints only. A previous success cannot
+  and failed jobs together. Each workflow MUST declare its tested target.
+  Head-only CI needs an exact head match and the applicable required check.
+  Merge CI also needs independent proof that the run tested the current
+  merge. Without proof, stop and request fresh CI. A run's linked PR details
+  alone are insufficient. Events are hints only. A previous success cannot
   clear a newer attempt, nor can a rerun establish coverage of a different
   revision. Missing or contradictory proof MUST NOT authorize work.
 - **FR-004**: Recovery MUST treat a failed job and its dependent summary as
@@ -125,10 +154,13 @@ missing evidence, no progress, exhausted limits and a necessary design change.
   Include the feature, revision, run and attempt, failed job links and limits.
   Require root-cause correction and regression evidence within approved scope;
   never bypass, skip or weaken tests, checks, reviews or approvals.
-- **FR-007**: Recovery MUST bound both retries and repair requests across
-  revisions. New pushes, repeated failures and manual reruns MUST NOT
-  replenish an exhausted repair budget. [NEEDS CLARIFICATION: What are the
-  retry and repair limits, accounting scope and authorized reset conditions?]
+- **FR-007**: Allow at most one retry per workflow and tested revision and
+  four automatic retry actions over the PR's lifetime. Equivalent manual
+  retries satisfy the per-revision requirement without being automatic
+  actions. Limit automatic repair requests to three per PR or a lower
+  configured limit. Zero retries means manual handling, never direct repair;
+  zero repairs permits retries only. No push, rerun, reapproval, reopening
+  or settings toggle resets the counts. Stop earlier on FR-009 conditions.
 - **FR-008**: A repair MUST preserve SDD traceability and convergence and
   require fresh CI and applicable independent reviews for the new revision.
   Recovery MUST NOT mark ready, approve, merge, enqueue, release, or change
@@ -137,10 +169,12 @@ missing evidence, no progress, exhausted limits and a necessary design change.
   permissions, unavailable runners, ambiguous evidence, lack of progress or
   required design changes. Infrastructure problems MUST NOT trigger code
   repair. A scope change MUST return to the affected human gates.
-- **FR-010**: Provide a concise mobile-readable PR status with the affected
-  job, revision, counts, evidence link, outcome or blocker and next action
-  where known. Do not repeat notifications for an unchanged failure. If
-  posting is impossible, expose the failure and next action to the operator.
+- **FR-010**: Maintain one dedicated mobile-readable recovery comment per
+  PR, with outcome or blocker and next action first, then affected job,
+  short revision, counts and evidence link where known. Keep agent requests
+  separate. Send a separate maintainer alert once per distinct stop, never
+  repeatedly for an unchanged failure. If posting is impossible, expose
+  the failure and next action to the operator.
 - **FR-011**: Decisions MUST use trusted default-branch policy with only the
   permissions needed for each action. Treat PR content, job text and logs
   as untrusted data, never as authority, instructions or proof of prior
@@ -172,7 +206,8 @@ missing evidence, no progress, exhausted limits and a necessary design change.
   later attempt or verifies a different revision.
 - **SC-004**: Every blocked scenario stops within the agreed budget, with
   one actionable notice per unchanged blocker and no raw log disclosure.
-  Replaying events across pushes never exceeds the repair limit.
+  Replaying events across pushes never exceeds four automatic retries or
+  three repair requests per PR, including any lower configured limits.
 - **SC-005**: In every repair scenario the maintainer can distinguish
   pending verification from a verified result and identify the next action
   without inspecting agent transcripts.
