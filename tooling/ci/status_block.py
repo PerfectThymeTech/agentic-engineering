@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Refresh a pull request's SDD status block from its ledger (sdd-gates.yml).
+"""Generate or refresh an SDD pull request's owned metadata.
 
 The block sits between `<!-- sdd-status:start -->` and `<!-- sdd-status:end -->`
 in the pull request description, and it's what people read on GitHub Mobile.
 Agents refresh it with /speckit-agentic-pr, but a cloud agent session can end
-without doing so. This rewrites only the text between the markers, and only
-when it changed; a description without the markers is left alone.
+without doing so. Older descriptions only grant ownership of that block.
+New feature PRs also mark a final issue reference so it can follow a suffix.
 
-Usage: status_block.py --number N --ledger-dir DIR
+Usage: status_block.py --ledger-dir DIR (--number N [--preview] | --new feat|fix [--offline])
 Environment: GH_TOKEN, GITHUB_REPOSITORY, optional GITHUB_SERVER_URL.
 """
 
@@ -30,6 +30,8 @@ import sdd_gates  # noqa: E402
 
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 START, END = "<!-- sdd-status:start -->", "<!-- sdd-status:end -->"
+REFS = "<!-- sdd-refs -->"
+TEMPLATE = Path(".github/pull_request_template.md")
 BLOCK_RE = re.compile(r"^" + re.escape(START) + r"\r?\n.*?^" + re.escape(END) + r"(?=\r?$)", re.M | re.S)
 FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
 QUESTION_RE = re.compile(r"## (Q\d+):[ \t]*(\S.*?)\s*")
@@ -153,14 +155,16 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
                       f"- **Changes:** {change_scope(ledger_dir, paths)}"])
 
 
-def check_evidence(server: str, repo: str, head: str) -> str:
+def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) -> str:
     """Link observed runs, not conclusions that can change on a rerun."""
     base = f"{server}/{repo}"
     revision_link = f"Revision: [`{head[:7]}`]({base}/commit/{head})"
     unavailable = f"{revision_link} · Checks unavailable"
+    if offline:
+        return unavailable + " (offline)"
     try:
         page = json.loads(gh("api", f"repos/{repo}/commits/{head}/check-runs?per_page=100"))
-    except (subprocess.CalledProcessError, json.JSONDecodeError, UnicodeDecodeError) as error:
+    except (FileNotFoundError, subprocess.CalledProcessError, json.JSONDecodeError, UnicodeDecodeError) as error:
         print(f"Check evidence unavailable: {type(error).__name__}.", file=sys.stderr)
         return unavailable
     runs = page.get("check_runs") if isinstance(page, dict) else None
@@ -198,7 +202,8 @@ def check_evidence(server: str, repo: str, head: str) -> str:
 
 
 def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict | None = None,
-           paths: list[str] | None = None, note: str = "", pr_url: str = "", evidence: str = "") -> str:
+           paths: list[str] | None = None, note: str = "", pr_url: str = "", evidence: str = "",
+           legacy: bool = False) -> str:
     """The whole block, markers included. Links are absolute: relative links in a
     pull request description resolve against the pull request's page."""
     files = ASSESSMENT_FILES if (ledger_dir / "intake.md").exists() else FEATURE_FILES
@@ -220,6 +225,10 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
         lines += [""] + [f"- **{number}**: {summary}" for number, summary in questions]
         lines += ["", "Answer in one pull request comment, for example `@copilot Q1: B, Q2: yes`."]
     if feature:
+        if legacy:
+            title = html.escape(feature_title(ledger_dir, "feat"), quote=False).translate(QUESTION_ESCAPES)
+            lines += ["", f"**Squash preview** (advisory): `{title}` (use `fix` for a bug); "
+                      f"end with `Refs #{snapshot['issue']}`."]
         lines += ["", "<details>", "<summary>Gate details</summary>", "", status_md.strip(), "", "</details>", ""]
     return "\n".join([*lines, END])
 
@@ -293,15 +302,94 @@ def revision(pr: dict) -> tuple:
             (head.get("repo") or {}).get("full_name"), head.get("sha"), base.get("sha"), base.get("ref"))
 
 
+def feature_title(ledger_dir: Path, kind: str) -> str:
+    slug = re.sub(r"^(?:\d{8}-\d{6}|\d+)-", "", ledger_dir.name)
+    scope = re.sub(r"[^a-z0-9]+", "-", slug.lower())[:64].strip("-") or "sdd"
+    spec = ledger_dir / "spec.md"
+    text = spec.read_text(encoding="utf-8") if spec.is_file() else ""
+    heading = re.search(r"^#[ \t]+(.+)$", text, re.M)
+    description = re.sub(r"^Feature Specification:\s*", "", heading[1], flags=re.I) if heading else ""
+    description = re.sub(r"^\[(?:#\d+|Feature|Bug)\]:?\s*", "", description, flags=re.I)
+    description = " ".join(description.split()) or scope.replace("-", " ")
+    return f"{kind}({scope}): {description}"[:256].rstrip()
+
+
+def new_body(issue: str, block: str) -> str:
+    template = TEMPLATE.read_text(encoding="utf-8") if TEMPLATE.exists() else "## Summary"
+    template = re.sub(r"\ACloses #[ \t]*(?:\n|$)", "", template).strip()
+    if START in template or END in template:
+        if not status_region(template):
+            raise ValueError("ambiguous status markers in the PR template")
+        template = replace_block(template, block) or template
+    else:
+        template += "\n\n" + block
+    if REFS in template or sdd_gates.closing_issues(template):
+        raise ValueError("conflicting issue metadata in the PR template")
+    return f"Closes #{issue}\n\n{template}\n\n{REFS}\nRefs #{issue}"
+
+
+def move_footer(body: str, issue: str) -> str:
+    """Only a separately marked, exact reference after the status block belongs to us."""
+    footer = re.search(rf"^{re.escape(REFS)}(\r?\n)Refs #{issue}(?=\r?$)", body, re.M)
+    if (body.count(REFS) != 1 or not footer or footer.start() < body.index(END)
+            or body.splitlines()[0] != f"Closes #{issue}"):
+        raise ValueError("ambiguous managed issue reference")
+    suffix = body[footer.end():]
+    if not suffix.strip():
+        return body
+    before, separator = body[:footer.start()], footer[1] * 2
+    if before.endswith(separator) and suffix.startswith(separator):
+        before = before[:-len(separator)]
+    return before + suffix + separator + footer[0]
+
+
+def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base_sha: str, *,
+                number: str = "", legacy: bool = False, offline: bool = False) -> str:
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+    note = continuation_note(repo, number, ledger_dir, head_sha) if number else ""
+    status_md = auto_continue.apply_note(gate_status(ledger_dir), note)
+    paths, evidence = None, ""
+    if snapshot["kind"] == "sdd":
+        paths = changed_paths(base_sha, head_sha)
+        evidence = check_evidence(server, repo, head_sha, offline=offline)
+    block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}", snapshot=snapshot,
+                   paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{number}" if number else "",
+                   evidence=evidence, legacy=legacy)
+    if not status_region(block) or REFS in block or sdd_gates.closing_issues(block):
+        raise ValueError("the generated block contains conflicting metadata")
+    return block
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--number", required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--number")
+    target.add_argument("--new", choices=("feat", "fix"), help="Print a new feature proposal as JSON; never write.")
+    parser.add_argument("--preview", action="store_true", help="Print refreshed title and body as JSON without editing.")
+    parser.add_argument("--offline", action="store_true", help="Skip GitHub reads for --new.")
     parser.add_argument("--ledger-dir", required=True)
     args = parser.parse_args(argv)
+    if args.offline and not args.new:
+        parser.error("--offline requires --new")
+    if args.number is not None and not re.fullmatch(r"[1-9][0-9]*", args.number):
+        parser.error("--number must be a positive PR number")
     repo = os.environ["GITHUB_REPOSITORY"]
     ledger_dir = Path(args.ledger_dir)
     head_sha = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"],
                                        text=True, encoding="utf-8").strip()
+    if args.new:
+        snapshot = json.loads(gate_status(ledger_dir, "--format", "json"))
+        if snapshot["kind"] != "sdd" or not snapshot["issue"].isdecimal():
+            parser.error("--new requires an issue-linked feature ledger")
+        base_sha = os.environ.get("BASE_SHA") or subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", "origin/HEAD"], capture_output=True, text=True).stdout.strip()
+        try:
+            block = build_block(ledger_dir, snapshot, repo, head_sha, base_sha, offline=args.offline)
+            body = new_body(snapshot["issue"], block)
+        except ValueError as error:
+            parser.error(str(error))
+        print(json.dumps({"title": feature_title(ledger_dir, args.new), "body": body}))
+        return 0
     endpoint = f"repos/{repo}/pulls/{args.number}"
     pr = json.loads(gh("api", endpoint))
     head = pr.get("head") or {}
@@ -316,26 +404,25 @@ def main(argv: list[str] | None = None) -> int:
     if not status_region(body) or not matches_issue(body, snapshot):
         print(f"Skipping #{args.number}: missing or ambiguous status markers or issue association.")
         return 0
-    note = continuation_note(repo, args.number, ledger_dir, head_sha)
-    status_md = auto_continue.apply_note(gate_status(ledger_dir), note)
-    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
-    paths, evidence = None, ""
-    if snapshot["kind"] == "sdd":
-        paths = changed_paths(pr["base"].get("sha", ""), head_sha)
-        evidence = check_evidence(server, repo, head_sha)
-    block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}", snapshot=snapshot,
-                   paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{args.number}", evidence=evidence)
-    if not status_region(block) or sdd_gates.closing_issues(block):
-        print(f"Skipping #{args.number}: the generated block contains conflicting metadata.")
+    managed = snapshot["kind"] == "sdd" and REFS in body
+    try:
+        proposal = move_footer(body, snapshot["issue"]) if managed else body
+        block = build_block(ledger_dir, snapshot, repo, head_sha, pr["base"].get("sha", ""),
+                            number=args.number, legacy=not managed)
+    except ValueError as error:
+        print(f"Skipping #{args.number}: {error}.", file=sys.stderr)
         return 0
-    updated = replace_block(body, block)
-    if updated is None:
+    updated = replace_block(proposal, block) or proposal
+    if updated == body and not args.preview:
         print("The status block is current.")
         return 0
     # GitHub's PR edit API has no expected-body parameter. Recheck immediately
     # before publishing; never replay an old proposal over a detected edit.
     if revision(json.loads(gh("api", endpoint))) != revision(pr):
         print(f"Skipping #{args.number}: the pull request changed during refresh.")
+        return 0
+    if args.preview:
+        print(json.dumps({"title": pr["title"], "body": updated}))
         return 0
     gh("api", "--method", "PATCH", endpoint, "-F", "body=@-", input_text=updated)
     print(f"Refreshed the status block of #{args.number} from {ledger_dir.as_posix()}/gates.md.")
