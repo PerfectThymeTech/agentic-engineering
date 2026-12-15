@@ -946,6 +946,29 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual(self.reconcile().outcome, "verified")
         self.assertEqual(len(self.history.writes), count)
 
+    def test_repaired_revision_must_pass_the_originally_failed_job(self):
+        self.reviews.extend([self.code, self.spec])
+        self.ci.jobs[1] = [job for job in self.ci.jobs[1] if job["name"] != "Test (Windows)"]
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertNotIn("verified", self.history.comments[0]["body"])
+        self.assertFalse(self.requests)
+
+    def test_later_approval_supersedes_the_same_reviewers_change_request(self):
+        changes = dict(self.code, id=33, state="CHANGES_REQUESTED")
+        self.reviews.extend([changes, self.spec])
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.reviews.append(dict(self.code, id=34, state="COMMENTED"))
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.reviews.append(dict(self.code, id=35, state="APPROVED"))
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.reviews.append(dict(changes, id=36, user={"type": "User", "login": "octocat"}))
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.requests)
+
     def test_copilot_bot_login_counts_as_code_review(self):
         self.reviews.extend([dict(self.code, user={"type": "Bot", "login": "Copilot"}), self.spec])
         self.assertEqual(self.reconcile().outcome, "verified")
@@ -1113,6 +1136,18 @@ class NotificationTest(unittest.TestCase):
             self.assertIn(fragment, status)
         self.assertEqual(len(self.history.store.open().actions), 1)
 
+    def test_later_manual_rerun_after_a_passing_retry_gets_a_fresh_clock(self):
+        self.assertEqual(self.watch().outcome, "requested")
+        self.ci.rerun("success")
+        self.assertEqual(self.watch("2026-12-10T11:10:00Z").outcome, "cleared")
+        self.ci.run.update(status="queued", run_attempt=3, conclusion=None)
+        self.assertEqual(self.watch("2026-12-10T12:00:00Z").outcome, "waiting")
+        self.assertFalse(self.alerts)
+        self.assertEqual(self.watch("2026-12-10T12:19:59Z").outcome, "waiting")
+        self.assertEqual(self.watch("2026-12-10T12:20:00Z").outcome, "stopped")
+        self.assertEqual(len(self.retry.endpoints), 1)
+        self.assertEqual(len(self.history.store.open().actions), 1)
+
     def test_running_retry_times_out_without_cancelling_or_reposting(self):
         self.watch()
         self.ci.run.update(status="in_progress", run_started_at="2026-12-10T11:05:00Z", run_attempt=2)
@@ -1149,7 +1184,9 @@ class NotificationTest(unittest.TestCase):
         self.assertIn("runs/101/job/5", self.history.comments[0]["body"])
         self.assertNotIn("runs/101/job/1", self.history.comments[0]["body"])
         after = self.history.store.open()
-        self.assertEqual((before.actions, before.alerts), (after.actions, after.alerts))
+        self.assertEqual(before.alerts, after.alerts)
+        self.assertEqual(before.actions, tuple(replace(a, completed=False) for a in after.actions))
+        self.assertTrue(all(a.completed for a in after.actions))
         self.ci.rerun("failure")
         self.assertEqual(self.watch("2026-12-10T11:22:00Z").outcome, "stopped")
         self.assertEqual(len(self.alerts), 1)

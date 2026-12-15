@@ -613,7 +613,9 @@ class RecoveryStore:
         if not comment or self._read(comment, edits) != expected:
             raise Ineligible("Recovery state changed before recording the retry outcome")
         if comment["body"] != self._body(expected, status, evidence):
-            updated = replace(expected, edits=expected.edits + 1, deadline=None, manual_pass=stopped)
+            actions = tuple(replace(a, completed=True) if (a.kind, a.head, a.workflow_id, a.revision) == (
+                "retry", self.snapshot.head, evidence.workflow_id, evidence.revision) else a for a in expected.actions)
+            updated = replace(expected, edits=expected.edits + 1, deadline=None, manual_pass=stopped, actions=actions)
             self._persist(updated, status, evidence)
 
     def wait(self, state: recovery.State, pending: Pending, now: str) -> None:
@@ -830,6 +832,8 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
     # A passing summary can hide a previously failed contributor skipped by a partial rerun.
     for workflow, evidence in zip(policy.values(), observed, strict=True):
         recovery.retry_disposition(workflow, evidence)
+        if evidence.workflow_id == repair.workflow_id:
+            recovery.require_repaired_jobs(workflow, evidence, repair.failures)
     needed = api.review_needed(snapshot)
     store = RecoveryStore(api, snapshot, key, lambda: enabled() and observe() == observed
                           and api.review_needed(snapshot) == needed)

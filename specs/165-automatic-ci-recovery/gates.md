@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-15
 ---
 
@@ -85,6 +85,7 @@ on the human's behalf.
 - 2026-12-15 — implementation complete: T013–T016 passed 94 offline recovery tests
 - 2026-12-15 — converged after 2 passes; tests green. F1–F4 verified. 333 tests: 329 passed in discovery and all 4 local skips passed separately with prerequisites. Action pins, pinned actionlint, ShellCheck, PSScriptAnalyzer 1.24.0 (one warning, no errors) and gh-aw validation passed. Offline recovery only.
 - 2026-12-15 — review round 1: 2 applied, 0 rejected, 5 escalated
+- 2026-12-15 — review round 2: 3 applied, 0 rejected, 1 escalated
 - 2026-12-15 — PR #167: maintainer decision 4934572021 changes the credential design. Keep clarification, reopen tasks, analysis, approval, implementation and convergence; no configuration or permission grant authorized.
 - 2026-12-15 — plan updated: protected Variables-only reader, statuses read, live opt-out and independent verification; decisions 4934572061, 4934572051, 4934572025, 4934572045 and 4934572021
 - 2026-12-15 — tasks updated: T017–T020 separate settings access and review remediation; implementation remains blocked until fresh analysis and human approval

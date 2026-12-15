@@ -408,6 +408,21 @@ def actionable_failures(workflow: Workflow, evidence: Evidence) -> tuple[str, ..
     return signatures[1]
 
 
+def require_repaired_jobs(workflow: Workflow, evidence: Evidence, failures: tuple[str, ...]) -> None:
+    """Fresh CI on a repaired revision must rerun and pass every job whose step failed before the repair."""
+    names = {}
+    for contributors in workflow.required.values():
+        for name, steps in contributors.items():
+            for step in steps:
+                identity = json.dumps([evidence.workflow_id, name, step]).encode()
+                names[hashlib.sha256(identity).hexdigest()] = name
+    effective = {job.name: job for attempt in evidence.attempts for job in attempt}
+    if not failures or any(item not in names for item in failures):
+        raise Ineligible("Cannot identify the originally failed job on the repaired revision")
+    if any(names[item] not in effective or effective[names[item]].result != "success" for item in failures):
+        raise Ineligible("The repaired revision did not rerun and pass the originally failed job")
+
+
 STATE_MARKER = "<!-- sdd-ci-recovery:v1 "
 TRACKED = "sdd:ci-tracked"
 
@@ -425,12 +440,13 @@ class Action:
     requested_at: str
     receipt: int = 0
     failures: tuple[str, ...] = ()
+    completed: bool = False
 
     def __post_init__(self):
         ids = (self.workflow_id, self.run_id, self.attempt, self.agent_id, *self.jobs)
         if (self.kind not in ("retry", "repair") or not self.jobs or len(set(self.jobs)) != len(self.jobs)
                 or any(type(i) is not int or i <= 0 for i in ids)
-                or type(self.receipt) is not int or self.receipt < 0
+                or type(self.receipt) is not int or self.receipt < 0 or type(self.completed) is not bool
                 or any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in self.failures)
                 or not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (self.revision, self.head))):
             raise Ineligible("Invalid recovery action evidence")
@@ -490,12 +506,17 @@ def require_passing_checks(checks: list[dict]) -> None:
 
 
 def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Reviewer | None:
+    # The reviews list keeps superseded change requests: each reviewer's latest decision on the head counts.
+    requested = {}
+    for review in reviews:
+        if review["commit_id"] == head and review["state"] in ("CHANGES_REQUESTED", "APPROVED"):
+            requested[review["user"]["login"]] = review["state"] == "CHANGES_REQUESTED"
+    if any(requested.values()):
+        raise Ineligible("A review requests changes", Stop.REVIEW)
     code = spec = False
     for review in reviews:
-        if review["commit_id"] != head or review["state"] == "DISMISSED":
+        if review["commit_id"] != head or review["state"] in ("DISMISSED", "CHANGES_REQUESTED"):
             continue
-        if review["state"] == "CHANGES_REQUESTED":
-            raise Ineligible("A review requests changes", Stop.REVIEW)
         if review["state"] not in ("COMMENTED", "APPROVED"):
             raise Pending("Review is not complete", "review", running=True)
         author = review["user"]
@@ -563,7 +584,9 @@ class State:
         elif stage == "review":
             since = next((r.requested_at for r in reversed(self.reviews) if r.head == head), now)
         else:
-            since = next((a.requested_at for a in reversed(self.actions) if a.kind == stage and a.head == head), now)
+            # A completed action still counts against the budget, but a later manual attempt gets a fresh clock.
+            since = next((a.requested_at for a in reversed(self.actions)
+                          if a.kind == stage and a.head == head and not a.completed), now)
         if running and not started_at:
             started_at = now
         stamp = _timestamp(now)
