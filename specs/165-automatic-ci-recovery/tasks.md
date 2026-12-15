@@ -84,3 +84,14 @@ failures. Do not expose a partial recovery path in the sweep.
 First deliver the offline retry MVP, then the repair and stop paths, then
 the default-off integration. Keep each task independently green. Observe
 the repository's one-phase session boundary and converge before completion.
+
+## Phase 7: Convergence
+
+- [ ] T013 Require the repaired-head path in `tooling/ci/ci_recovery_github.py` to apply the same job-level retry proof as `tooling/ci/ci_recovery.py` before requesting reviews or verifying. First replay a failed contributor followed by a skipped contributor and successful summary in `tooling/tests/test_ci_recovery_github.py`. Neither a skipped nor an omitted failed job is a pass (F1, HIGH) per FR-003, FR-008 and SC-003 (partial).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` (quickstart) rejects the false verification and still accepts an actual successful retry.
+- [ ] T014 Reconcile a later verified manual retry on a stopped head in `tooling/ci/ci_recovery_github.py` without authorizing new automated work, resetting counters, clearing uncertain writes or repeating alerts. First replay a runner stop, unchanged duplicate and then a successful manual retry in `tooling/tests/test_ci_recovery_github.py` (F2, HIGH) per FR-004 and FR-009 (partial).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` (quickstart) shows the fresh manual result with no new retry, repair request or duplicate alert.
+- [ ] T015 Refresh the signed status and clear stale waiting deadlines in `tooling/ci/ci_recovery_github.py` when an already verified repaired head goes pending and then passes again. First replay that sequence and a duplicate completion in `tooling/tests/test_ci_recovery_github.py` (F3, MEDIUM) per FR-010 and SC-005 (partial).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` (quickstart) shows verified rather than waiting, with no stale timer or repeated edit.
+- [ ] T016 Include the verified job link for successful manual retries when there is no automatic reservation, using trusted numeric evidence in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py`. First extend the manual retry replay in `tooling/tests/test_ci_recovery_github.py` (F4, MEDIUM) per FR-010 (partial).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` (quickstart) links the actual retried job and attempt without raw job text, stale evidence or phantom spend.
