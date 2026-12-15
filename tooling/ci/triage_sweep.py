@@ -433,12 +433,15 @@ def copilot_plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list
     return "ask", f"{pending} Copilot thread(s) wait for triage; nobody with write access to act for", ""
 
 
-def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str) -> list[str]:
+def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str, decision_id: int | None = None) -> list[str]:
     # gh-aw reads item_number in aw_context as a string.
     context = {"item_type": "pull_request", "item_number": str(number), "repo": repo, "pr_head_sha": head_sha,
                "trigger_label": "sdd:re-triage", "actor": actor}
-    return ["workflow", "run", TRIAGE_WORKFLOW, "--repo", repo, "--ref", ref,
-            "-f", f"item_number={number}", "-f", f"aw_context={json.dumps(context, separators=(',', ':'))}"]
+    command = ["workflow", "run", TRIAGE_WORKFLOW, "--repo", repo, "--ref", ref,
+               "-f", f"item_number={number}", "-f", f"aw_context={json.dumps(context, separators=(',', ':'))}"]
+    if decision_id:
+        command += ["-f", f"decision_id={decision_id}"]
+    return command
 
 
 def ask_comment(pending: int) -> str:
@@ -540,6 +543,36 @@ def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
     else:
         return
     run_gh(["api", f"repos/{view.repo}/{endpoint}", "--method", method, "--silent", "-f", f"body={body}"], dry_run)
+
+
+def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
+                     dry_run: bool) -> triage_decisions.Response | None:
+    """Claim before dispatch under the sweep's per-PR lock. A subsequent sweep never repeats a claim."""
+    selected = view.choose(timeline, decides)
+    if view.claim:
+        claimed_at = view.index["updated_at"]
+        if selected and not round_started_since(timeline, claimed_at):
+            age = datetime.now(timezone.utc) - datetime.fromisoformat(claimed_at.replace("Z", "+00:00"))
+            if age < ACTIVE_RUN_WINDOW:
+                return None
+        # A failed dispatch or partial publication needs a fresh decision, not an automatic retry.
+        view.rotate(True)
+    elif selected:
+        if any(r.get("status") != "completed" for r in _runs_for(
+                fetch_recent_triage_runs(view.repo, selected.created), view.number)):
+            return None
+        view.claim = selected.id
+        view.response = selected
+        refresh_index(view, dry_run)
+        return selected
+    elif view.index:
+        rejected = any(c.get("event") == "commented" and (c.get("created_at") or "") > view.issued
+                       and (c.get("body") or "").startswith("triage:") and _is_person(c.get("user"))
+                       and decides(c["user"]["login"]) for c in timeline)
+        if rejected or view.render() != view.index["body"]:
+            view.rotate(rejected)
+    refresh_index(view, dry_run)
+    return None
 
 
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
@@ -766,6 +799,7 @@ def main() -> int:
             return threads[0]
 
         action, reason, actor = "skip", precheck(pr), ""
+        grouped = None
         waiting_for_input = False
         if not reason:
             timeline = fetch_timeline(repo, number)
@@ -784,7 +818,10 @@ def main() -> int:
             if triage_decisions.index_comments(timeline) or any(
                     is_triage_reply(c) and ESCALATION.match(c.get("body") or "")
                     for t in load_threads() for c in t["comments"][1:]):
-                refresh_index(decision_view(repo, pr, load_threads(), has_write, timeline), dry_run)
+                view = decision_view(repo, pr, load_threads(), has_write, timeline)
+                grouped = grouped_decision(view, timeline, has_write, dry_run)
+                if grouped:
+                    action, reason, actor = "dispatch", f"grouped response {grouped.id}", grouped.login
             if start_waiter:
                 try:
                     requested = needs_waiter(timeline, number, lambda since: fetch_sweep_runs(repo, since),
@@ -816,7 +853,7 @@ def main() -> int:
                 except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
                     print(f"::warning::PR #{number}: couldn't list triage runs before dispatching: "
                           f"{(getattr(err, 'stderr', None) or '').strip() or err}")
-            run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor), dry_run)
+            run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor, grouped.id if grouped else None), dry_run)
             # Hold this pull request's slot until the run is listed: the next queued sweep job for it reads
             # the same list and would otherwise start triage again (#99 got two runs 9 seconds apart).
             if not dry_run and not wait_until_dispatched(lambda: fetch_dispatched_triage_runs(repo, since),

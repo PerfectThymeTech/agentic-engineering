@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import unittest
@@ -131,3 +132,99 @@ class DecisionTest(unittest.TestCase):
         self.threads = [thread(1)]
         self.threads[0]["comments"][0]["databaseId"] = None
         self.assertNotIn("triage: apply", self.view().render())
+
+    def published(self):
+        view = self.view()
+        return comment(view.render()), comment(f"triage: apply E11 E22 @{view.code}", 401, 4, "owner", "User")
+
+    def choose(self, *timeline, pr=PR):
+        return self.view(timeline, pr).choose(list(timeline), self.writer)
+
+    def test_newest_complete_response_wins_without_combining_or_revival(self):
+        index, first = self.published()
+        second = comment(f"triage: reject E33 @{self.view([index]).code} -- documented exception",
+                         402, 5, "writer", "User")
+        chosen = self.choose(second, first, index)
+        self.assertEqual((chosen.action, chosen.ids, chosen.reason, chosen.login, chosen.id),
+                         ("reject", ("E33",), "documented exception", "writer", 402))
+        self.assertIsNone(self.choose(index, first, dict(second, created_at=at(4), updated_at=at(4))))
+        self.assertIsNone(self.choose(index, first, dict(second, updated_at=at(6))))
+        self.assertEqual(self.choose(index, first, dict(second, user={"login": "stranger", "type": "User"})).id, 401)
+        self.assertEqual(self.choose(index, dict(first, body=first["body"].replace("apply", "resolve"))).action,
+                         "resolve")
+
+    def test_rejects_blanket_unknown_or_ambiguous_commands_as_a_unit(self):
+        index, source = self.published()
+        code = self.view([index]).code
+        for command in ["apply all", "apply E11 E999", "apply E11 E11", "apply E11-E22", "apply E11 -- no",
+                        "apply E11\ntriage: apply E22", "resolve E11 reject E22", "reject E11", "explain E11"]:
+            with self.subTest(command=command):
+                self.assertIsNone(self.choose(index, dict(source, body=f"triage: {command} @{code}")))
+        for body in ["> " + source["body"], "`" + source["body"] + "`", "triage: apply E11",
+                     f"triage: reject E11 @{code} --  ", source["body"] + "\nOK", "triage: apply E11 @deadbeef1234"]:
+            self.assertIsNone(self.choose(index, dict(source, body=body)))
+
+    def test_stale_head_unselected_edit_and_untrusted_sources_are_rejected(self):
+        index, source = self.published()
+        self.assertEqual(self.choose(index, source).ids, ("E11", "E22"))
+        for override in [{"updated_at": at(6)}, {"user": {"login": "owner", "type": "Bot"}},
+                         {"user": {"login": "blocked", "type": "User"}}, {"minimized": True},
+                         {"created_at": at(3), "updated_at": at(3)}, {"performed_via_github_app": {"slug": "x"}}]:
+            self.assertIsNone(self.choose(index, dict(source, **override)))
+        self.assertIsNone(self.choose(dict(index, body=index["body"] + "\nforged"), source))
+        self.assertIsNone(self.choose(index, source, pr=dict(PR, head=dict(PR["head"], sha="b" * 40))))
+        self.threads[-1]["comments"][0]["lastEditedAt"] = at(5)
+        self.assertIsNone(self.choose(index, source))
+        self.threads[-1]["comments"][0]["lastEditedAt"] = None
+        self.threads[0]["comments"].append(reply(1111, "triage: explain why", 6,
+                                                 {"__typename": "User", "login": "writer"}))
+        self.assertIsNone(self.choose(index, source))
+
+    def test_claim_is_persisted_before_dispatch_and_never_redispatched(self):
+        index, source = self.published()
+        events = [index, source]
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14"}, clear=True), \
+                patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
+                patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
+                patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                patch.object(sweep, "permission_checker", return_value=self.writer), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(sweep, "fetch_dispatched_triage_runs", return_value=[]), \
+                patch.object(sweep, "wait_until_dispatched", return_value=True), \
+                patch.object(sweep, "gh_text", return_value="main"), patch.object(sweep, "run_gh") as run, \
+                patch.object(sweep, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 12, 15, 1, 1, tzinfo=timezone.utc)
+            self.assertEqual(sweep.main(), 0)
+            write, dispatch = run.call_args_list
+            self.assertIn("PATCH", write.args[0])
+            self.assertIn("decision_id=401", dispatch.args[0])
+            self.assertNotIn("triage: apply", str(dispatch.args[0]))
+            index.update(body=write.args[0][-1].removeprefix("body="), updated_at=at(5))
+            self.assertNotIn("triage: apply", index["body"])
+            self.assertLess(index["body"].index("[E33]"), index["body"].index("[E11]"))
+            run.reset_mock()
+            self.assertEqual(sweep.main(), 0)
+            run.assert_not_called()
+            events.append({"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(6)})
+            self.assertEqual(sweep.main(), 0)
+            run.assert_called_once()
+            fresh = run.call_args.args[0][-1].removeprefix("body=")
+            self.assertNotIn(source["body"].split("@")[-1], fresh)
+            self.assertIsNone(self.choose(comment(fresh, second=8), dict(source, id=999, created_at=at(9),
+                                                                       updated_at=at(9))))
+
+    def test_claim_is_invalidated_by_partial_publication_and_cannot_fall_back(self):
+        index, source = self.published()
+        earlier = comment(source["body"].replace("apply", "resolve"), 402, 4, "writer", "User")
+        source.update(created_at=at(5), updated_at=at(5))
+        events = [index, earlier, source]
+        view = self.view(events)
+        with patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), patch.object(sweep, "run_gh"):
+            sweep.grouped_decision(view, events, self.writer, False)
+        index.update(body=view.render(), updated_at=at(6))
+        self.assertIsNone(self.choose(index, earlier))
+        self.threads[0]["comments"].append(reply(199, "Applied" + FOOTER, 7))
+        self.assertIsNone(self.choose(*events))
+        with patch.object(sweep, "run_gh") as write:
+            self.assertIsNone(sweep.grouped_decision(self.view(events), events, self.writer, False))
+            self.assertNotIn(view.code, write.call_args.args[0][-1])
