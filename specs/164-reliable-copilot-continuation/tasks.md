@@ -26,7 +26,7 @@ stale or competing request, no renewed wait and no blocked review.
 
 ### Cross-cutting recovery guidance
 
-- [ ] T004 [US2] Document FR-007 in `docs/setup.md`, `docs/process.md` and the Unreleased fixes in `CHANGELOG.md`. Manually follow the upgrade and timeout guidance against [the contract](contracts/handoff.md): a maintainer can name the default-branch files to upgrade together, identify the cost bound and reason for deferral, and find the scheduled and manual fallback without reading code.
+- [X] T004 [US2] Document FR-007 in `docs/setup.md`, `docs/process.md` and the Unreleased fixes in `CHANGELOG.md`. Manually follow the upgrade and timeout guidance against [the contract](contracts/handoff.md): a maintainer can name the default-branch files to upgrade together, identify the cost bound and reason for deferral, and find the scheduled and manual fallback without reading code.
 
 ## Dependencies & Execution Order
 
