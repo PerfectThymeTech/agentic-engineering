@@ -34,6 +34,8 @@
 # Copilot's pull requests (tooling/ci/auto_continue.py): when Copilot's session
 # ended with implement or converge work left, it posts one `@copilot continue`
 # with GH_AW_AGENT_TOKEN, up to 8 per approval, and a 🔔 when it stops.
+# An eligible pause while Copilot is finishing starts a separate bounded
+# wait. It returns here by dispatch, with a handoff key and fresh settings.
 #
 # Every trigger is resolved to pull request numbers, then one job per number
 # runs under a shared per-pull-request concurrency key and re-reads the pull
@@ -82,6 +84,10 @@ on:
         description: Pull request number to check (empty checks every open pull request)
         required: false
         type: string
+      handoff:
+        description: Internal continuation recheck for one PR, revision and agent session
+        required: false
+        type: string
       wait:
         description: >-
           First wait up to 10 minutes for the pull request's requested Copilot review (needs a number;
@@ -105,7 +111,7 @@ jobs:
         github.event.requested_reviewer.login) &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft) ||
-      (github.event_name == 'workflow_dispatch' && inputs.wait && inputs.pr != ''))
+      (github.event_name == 'workflow_dispatch' && inputs.wait && !inputs.handoff && inputs.pr != ''))
     runs-on: ubuntu-latest
     # The script waits at most 10 minutes (WAIT_SECONDS). In a private
     # repository this bills up to about 10 Actions minutes per Copilot review.
@@ -153,6 +159,7 @@ jobs:
     # trigger workflow_run).
     if: >-
       vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() &&
+      (!inputs.handoff || !inputs.wait) &&
       ((github.event_name != 'pull_request' && !inputs.wait) || needs.wait.result == 'success') &&
       (github.event_name != 'issue_comment' ||
         (github.event.issue.pull_request && github.event.comment.user.type == 'User')) &&
@@ -177,6 +184,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr || github.event.pull_request.number || github.event.issue.number || '' }}
+          HANDOFF: ${{ inputs.handoff }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}
         run: python3 tooling/ci/triage_sweep.py --resolve
 
@@ -218,6 +226,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ matrix.pr }}
+          HANDOFF: ${{ inputs.handoff }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           # Like the triage's pre-check: a blocked person's `triage:` reply never counts.
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
           # Automatic continuation (tooling/ci/auto_continue.py): when a Copilot

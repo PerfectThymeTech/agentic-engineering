@@ -264,6 +264,14 @@ same-repository `copilot/*` pull requests, up to 8 times per approval, and
 the status block shows 🔁 **Continues automatically**. Other branches keep
 the manual instructions. It stops with a 🔔 at the cap, or when a session
 makes no progress. Large features take several sessions this way.
+
+If the sweep sees a recorded pause before Copilot finishes, **SDD
+continuation wait** can check that PR for up to five minutes without
+blocking review. It asks the sweep to check again after completion, even
+when project CI has another name or fails. If the wait times out or
+verification fails, check the [recovery steps](setup.md#automatic-continuation)
+before requesting a manual resume. Scheduled sweeps are best effort.
+
 Then `/speckit-converge` compares the code with the spec, plan, and tasks. Any
 gap becomes a new task, the agent implements it, and converge runs again,
 until the result is `Converged`. After five nonconverging passes across

@@ -86,6 +86,7 @@ from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
+import continuation_wait  # noqa: E402
 
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
 # GraphQL, and the app's bot login in REST reviews.
@@ -676,6 +677,10 @@ def main() -> int:
         import ci_recovery_github
         return ci_recovery_github.run_from_environment(sys.modules[__name__])
     repo = os.environ["GITHUB_REPOSITORY"]
+    handoff = os.environ.get("HANDOFF", "")
+    if handoff and not continuation_wait.valid_inputs(os.environ.get("PR", ""), handoff):
+        print("::error::A continuation recheck requires a positive PR number and full handoff digest.")
+        return 1
     only = os.environ.get("PR", "").strip().lstrip("#")
     if only and not only.isdigit():
         print(f"::error::PR must be a pull request number, not '{only}'.")
@@ -813,7 +818,10 @@ def main() -> int:
                     if any(run.get("status") != "completed" for run in runs):
                         why = "a review triage run is queued or active"
                     else:
-                        done, why = auto_continue.check_pr(repo, pr, has_write, relay_token, dry_run)
+                        done, why = auto_continue.check_pr(
+                            repo, pr, auto_continue.write_checker(repo, os.environ.get("BLOCKED_USERS", ""), strict=True),
+                            relay_token, dry_run, handoff=handoff,
+                            start_wait=continuation_wait.start if start_waiter and not handoff else None)
                         if done == "stop" and auto_continue.CONTINUES_MARK in (pr.get("body") or ""):
                             # The status block still says the next session starts by itself: rerun SDD
                             # gates, whose status refresh shows the stop.
