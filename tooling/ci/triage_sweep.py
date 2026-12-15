@@ -86,6 +86,7 @@ from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
+import triage_decisions  # noqa: E402
 
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
 # GraphQL, and the app's bot login in REST reviews.
@@ -128,11 +129,11 @@ WAITER_GRACE = timedelta(minutes=1)
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
-      nodes { id isResolved resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
-        nodes { databaseId createdAt body author { login __typename } } } } } } } }"""
+      nodes { id path isResolved isOutdated resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
+        nodes { databaseId createdAt lastEditedAt isMinimized body author { login __typename } } } } } } } }"""
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
-    nodes { databaseId createdAt body author { login __typename } } } } } }"""
+    nodes { databaseId createdAt lastEditedAt isMinimized body author { login __typename } } } } } }"""
 
 
 def _login(user: dict | None) -> str:
@@ -513,6 +514,34 @@ def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list
     return escalation if newest is None or _is_explain(newest) else None
 
 
+def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[str], bool],
+                  timeline: list[dict]) -> triage_decisions.View:
+    locks = lock_times(timeline)
+    entries = []
+    for thread in threads:
+        escalation = next((c for c in reversed(thread["comments"][1:])
+                           if is_triage_reply(c) and ESCALATION.match(c.get("body") or "")), None)
+        if not escalation:
+            continue
+        pending = awaited_decision(thread, decides, locks)
+        if pending or pending_escalation(thread, decides, locks):
+            entries.append((thread, escalation, _kind(pending) if pending else ""))
+    return triage_decisions.View(repo, pr, timeline, entries)
+
+
+def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
+    body = view.render()
+    if view.index:
+        if view.index["body"] == body:
+            return
+        method, endpoint = "PATCH", f"issues/comments/{view.index['id']}"
+    elif view.entries or not view.complete:
+        method, endpoint = "POST", f"issues/{view.number}/comments"
+    else:
+        return
+    run_gh(["api", f"repos/{view.repo}/{endpoint}", "--method", method, "--silent", "-f", f"body={body}"], dry_run)
+
+
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
                           locks: list[str] = ()) -> list[dict]:
     """Resolved threads that still wait on a person (pending_escalation): Copilot code review resolves its
@@ -595,8 +624,7 @@ def fetch_threads(repo: str, number: int) -> list[dict]:
                                            "-f", f"after={page['endCursor']}"]))["data"]["node"]["comments"]
                 comments += more["nodes"]
                 page = more["pageInfo"]
-            threads.append({"id": node["id"], "isResolved": node["isResolved"], "resolvedBy": node.get("resolvedBy"),
-                            "comments": comments})
+            threads.append(dict(node, comments=comments))
         if not conn["pageInfo"]["hasNextPage"]:
             return threads
         after = conn["pageInfo"]["endCursor"]
@@ -753,6 +781,10 @@ def main() -> int:
                       f"{(getattr(err, 'stderr', None) or '').strip() or err}")
             action, reason, actor = plan(pr, timeline, load_threads, load_runs, has_write,
                                          lambda since: fetch_recent_triage_runs(repo, since))
+            if triage_decisions.index_comments(timeline) or any(
+                    is_triage_reply(c) and ESCALATION.match(c.get("body") or "")
+                    for t in load_threads() for c in t["comments"][1:]):
+                refresh_index(decision_view(repo, pr, load_threads(), has_write, timeline), dry_run)
             if start_waiter:
                 try:
                     requested = needs_waiter(timeline, number, lambda since: fetch_sweep_runs(repo, since),
