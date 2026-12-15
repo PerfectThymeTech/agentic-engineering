@@ -372,7 +372,7 @@ class LockAndCycle(ProjectCase):
         wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "keep me", "status": "proposed"})
         review_and_pack(work)
         components = work.path("04-Diagrams/components.json")
-        good = components.read_text(encoding="utf-8")
+        good = components.read_bytes()
         components.write_text("{ broken", encoding="utf-8")
         with self.assertRaises(wb.WorkbenchError):
             wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
@@ -382,7 +382,7 @@ class LockAndCycle(ProjectCase):
         with self.assertRaises(wb.WorkbenchError) as ctx:
             wb.start_cycle(self.project, reopened, "Marvin Buss", None, False, False, False)
         self.assertEqual(ctx.exception.code, wb.EXIT_UNCOMMITTED, "never discarded silently")
-        components.write_text(good, encoding="utf-8")
+        components.write_bytes(good)
         wb.summarize_cycle(self.project, wb.Project(work.root))
         self.assertEqual(wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")["status"], "committed")
         self.assertTrue(any(s.get("title") == "keep me" for s in self.reload().items("SRC")))

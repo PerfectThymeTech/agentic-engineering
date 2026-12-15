@@ -1,5 +1,6 @@
 """Synthetic regression cases for Workbench 1.3."""
 
+import shutil
 from unittest.mock import patch
 
 import golden
@@ -56,6 +57,22 @@ class Decisions(ProjectCase):
         with self.assertRaises(wb.WorkbenchError):
             wb.apply_answer(self.work, qid, 2, None, PERSON)
 
+    def test_import_rejects_changed_criteria_even_after_new_review(self):
+        work = self.work
+        qid = self.gate()
+        wb.mark_asked(work, qid)
+        wb.apply_answer(work, qid, 2, None, PERSON)
+        wb.select_option(work, self.dp, "OPT-001", PERSON)
+        work.item(self.dp)["criteria"] = ["a different constraint"]
+        work.save_register(wb.PREFIX_REGISTER["DP"])
+        review(work)
+        draft = self.tmp / "draft"
+        shutil.copytree(work.root, draft)
+        wb.discard_cycle(self.project, work, PERSON)
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP3 content changed"):
+            wb.import_draft(self.project, draft, work, PERSON)
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+
     def test_partial_chains_are_visible_until_follow_up_is_answered(self):
         work = self.work
         qid = question(work, blocks=[self.dp])
@@ -93,13 +110,16 @@ class Decisions(ProjectCase):
         gate = self.gate()
         wb.mark_asked(work, blocker)
         q = work.item(blocker)
-        self.assertEqual(q["answer"]["pos"], None)
+        self.assertIsNone(q["answer"]["pos"])
+        q["answer"] = None
+        work.save_register(wb.PREFIX_REGISTER["Q"])
+        self.assertTrue(wb.validate_tree(work)["ok"])
         self.assertFalse([p for p in wb.lint_tree(work)["problems"] if blocker in p])
         budget = wb.question_budget(work)
         self.assertEqual((budget["openInformation"], budget["meetingItems"], budget["liveBlockers"],
                           budget["pendingGates"]), (14, 13, [blocker], [gate]))
         self.assertIn(r"First \| second line", wb.render_backlog(work))
-        self.assertIn("13", budget["statement"])
+        self.assertIn("13 for the meeting, 1 live blocker. 1 pending gate.", budget["statement"])
 
     def test_replaces_skipped_gate_without_erasing_it(self):
         first = self.gate()

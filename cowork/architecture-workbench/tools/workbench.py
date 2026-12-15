@@ -1240,8 +1240,11 @@ def budget_statement(budget: dict) -> str:
         "no-blocking-questions": "nothing else blocks the next step"}.get(budget.get("stopReason") or "")
     text = first + (f"; {reason}" if reason else "") + "."
     if budget.get("liveBlockers") or budget.get("pendingGates"):
-        return (f"{text} {budget['openInformation']} open information questions: {budget['meetingItems']} for "
-                f"the meeting, {len(budget['liveBlockers'])} live blockers. {len(budget['pendingGates'])} pending gates.")
+        open_count = budget["openInformation"]
+        blockers, gates = len(budget["liveBlockers"]), len(budget["pendingGates"])
+        return (f"{text} {open_count} open information question{'s' if open_count != 1 else ''}: "
+                f"{budget['meetingItems']} for the meeting, {blockers} live blocker{'s' if blockers != 1 else ''}. "
+                f"{gates} pending gate{'s' if gates != 1 else ''}.")
     if budget["notAskedForMeeting"]:
         count = budget["notAskedForMeeting"]
         text += f" {count} more question{'s go' if count != 1 else ' goes'} to the meeting's question sheet."
