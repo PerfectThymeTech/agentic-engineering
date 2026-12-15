@@ -1,14 +1,15 @@
 ---
 feature: 160-task-evidence
 gate: analyze
-round: 1
-status: answered
+round: 2
+status: open
 ---
 
 # Implementation approval
 
-Analysis pass 1 found no unresolved issues. All 16 checklist items pass.
-The [clarification](spec.md#clarifications) is recorded separately from approval.
+Analysis pass 2 found no unresolved issues. All 16 checklist items pass.
+The [revised spec](spec.md#clarifications) now covers follow-ups appended
+independently by `/speckit-converge`. The profile and approval gates stay unchanged.
 
 ## Q1: Approval
 
@@ -22,5 +23,5 @@ Why it matters: approval starts implementation of the [plan](plan.md) and
 | A | Approve: start implementation |
 | B | Request changes (describe them) |
 
-**Answer:** [B, requested changes](https://github.com/PerfectThymeTech/agentic-engineering/pull/162#issuecomment-7731358923).
-Include independently appended convergence tasks and ask again before implementation.
+Comment `@copilot approve` or `@copilot Q1: B — <requested changes>` on
+[PR #162](https://github.com/PerfectThymeTech/agentic-engineering/pull/162).

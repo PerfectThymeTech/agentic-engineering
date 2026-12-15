@@ -1,13 +1,13 @@
 ---
 feature: 160-task-evidence
 issue: 160
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -53,3 +53,4 @@ on the human's behalf.
 - 2026-12-15 — Clarification rechecked after the convergence request: no further questions, 16/16 checklist items pass. Shared-rule decision retained.
 - 2026-12-15 — Plan updated: test the convergence wrapper independently, valid appends, clean passes and scope changes.
 - 2026-12-15 — Tasks refreshed: independent convergence regression in T001 and guidance in T002; T003 unchanged.
+- 2026-12-15 — Analyze passed after 2 passes; 4 requirements and 4 success criteria mapped to 3 tasks, no unresolved findings. Waiting for explicit implementation approval.
