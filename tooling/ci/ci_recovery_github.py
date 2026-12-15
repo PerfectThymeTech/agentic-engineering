@@ -26,6 +26,50 @@ FEATURE_QUERY = """query($owner:String!, $name:String!, $pr:Int!, $gates:String!
   }
 }"""
 
+WORKFLOW_QUERY = """query($owner:String!, $name:String!, $trusted:String!, $head:String!, $tested:String!) {
+  repository(owner:$owner, name:$name) {
+    defaultBranchRef { target { oid } }
+    trusted:object(expression:$trusted) { ... on Blob { oid text isTruncated } }
+    head:object(expression:$head) { ... on Blob { oid } }
+    tested:object(expression:$tested) { ... on Blob { oid } }
+  }
+}"""
+
+CHECKS_QUERY = """query($owner:String!, $name:String!, $sha:String!, $pr:Int!, $after:String) {
+  repository(owner:$owner, name:$name) { object(expression:$sha) { ... on Commit {
+    oid statusCheckRollup { contexts(first:100, after:$after) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        ... on CheckRun { name databaseId status conclusion isRequired(pullRequestNumber:$pr)
+          checkSuite { databaseId app { slug } } }
+        ... on StatusContext { context }
+      }
+    } }
+  } } }
+}"""
+
+
+def _id(value: object) -> int:
+    if type(value) is not int or value <= 0:
+        raise Ineligible("Invalid GitHub identifier")
+    return value
+
+
+def _check_run(run: dict, snapshot: recovery.Snapshot, path: str, workflow_id: int, run_id: int,
+               attempt: int, revision: str) -> None:
+    if (run["id"] != run_id or run["workflow_id"] != workflow_id or run["path"] != path
+            or run["repository"]["id"] != snapshot.repo_id or run["head_repository"]["id"] != snapshot.repo_id
+            or run["event"] != "pull_request" or run["head_branch"] != snapshot.branch
+            or run["head_sha"] != snapshot.head or [p["number"] for p in run["pull_requests"]] != [snapshot.number]
+            or run["run_attempt"] != attempt):
+        raise Ineligible("Run does not belong to the configured workflow and current PR")
+    if revision != snapshot.head and run["display_title"] != f"sdd-ci-merge-{revision}":
+        raise Ineligible("Run does not prove the current test merge; request fresh CI")
+    if run["status"] != "completed":
+        raise recovery.Pending("Current CI attempt has not completed")
+    if run["conclusion"] not in ("success", "failure"):
+        raise Ineligible("CI attempt has no usable result")
+
 
 def _rows(items: object) -> list[dict]:
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
@@ -170,6 +214,111 @@ class GitHub:
                                      base["ref"], issue, feature, agent, approver)
         except (KeyError, TypeError, AttributeError, IndexError):
             raise Ineligible("Malformed GitHub evidence") from None
+
+    def _revision(self, snapshot: recovery.Snapshot, path: str, workflow: recovery.Workflow,
+                  default_sha: str) -> tuple[str, str | None]:
+        pr = self.request([f"repos/{self.repo}/pulls/{snapshot.number}"])
+        if (pr["number"] != snapshot.number or pr["head"]["sha"] != snapshot.head
+                or pr["base"]["sha"] != snapshot.base):
+            raise Ineligible("PR revision changed while observing CI")
+        merge = pr["merge_commit_sha"]
+        if merge is not None and not re.fullmatch(r"[0-9a-f]{40}", merge):
+            raise Ineligible("Invalid test merge")
+        tested = snapshot.head
+        if workflow.target == "merge":
+            if not merge or merge == snapshot.head:
+                raise Ineligible("Missing test merge; request fresh CI")
+            commit = self.request([f"repos/{self.repo}/git/commits/{merge}"])
+            if commit["sha"] != merge or [p["sha"] for p in commit["parents"]] != [snapshot.base, snapshot.head]:
+                raise Ineligible("Test merge has stale parents; request fresh CI")
+            tested = merge
+        owner, name = self.repo.split("/")
+        files = self.graphql(WORKFLOW_QUERY, owner=owner, name=name, trusted=f"{default_sha}:{path}",
+                             head=f"{snapshot.head}:{path}", tested=f"{tested}:{path}")["repository"]
+        trusted = files["trusted"]
+        if (files["defaultBranchRef"]["target"]["oid"] != default_sha or trusted["isTruncated"] is not False
+                or not re.fullmatch(r"[0-9a-f]{40}", trusted["oid"]) or not trusted["text"]
+                or any(files[key]["oid"] != trusted["oid"] for key in ("head", "tested"))):
+            raise Ineligible("Workflow is not the reviewed default-branch version")
+        if workflow.target == "merge":
+            titles = [line for line in trusted["text"].splitlines() if line.startswith("run-name:")]
+            if titles != ["run-name: sdd-ci-merge-${{ github.sha }}"]:
+                raise Ineligible("No reviewed merge revision binding; request fresh CI")
+        return tested, merge
+
+    def _checks(self, number: int, sha: str) -> list[dict]:
+        owner, name = self.repo.split("/")
+
+        def page(**cursor):
+            data = self.graphql(CHECKS_QUERY, owner=owner, name=name, sha=sha, pr=number, **cursor)
+            commit = data["repository"]["object"]
+            if commit["oid"] != sha:
+                raise Ineligible("Wrong commit for CI checks")
+            rollup = commit["statusCheckRollup"]
+            if rollup is None and not cursor:
+                return {"nodes": [], "pageInfo": {"hasNextPage": False}}
+            return rollup["contexts"]
+
+        return list(self.connection(page))
+
+    def _jobs(self, path: str, run_id: int, attempt: int, head: str) -> tuple[recovery.Job, ...]:
+        jobs = []
+        for raw in self.pages(f"{path}/jobs", "jobs"):
+            check = re.fullmatch(rf"https://api\.github\.com/repos/{re.escape(self.repo)}/check-runs/([1-9]\d*)",
+                                 raw["check_run_url"])
+            if (not check or raw["run_id"] != run_id or raw["run_attempt"] != attempt or raw["head_sha"] != head
+                    or not isinstance(raw["name"], str) or not raw["name"] or raw["status"] != "completed"
+                    or not isinstance(raw["conclusion"], str)):
+                raise Ineligible("Job does not match the completed CI attempt")
+            steps = tuple(s["name"] for s in _rows(raw["steps"]) if s["conclusion"] == "failure")
+            jobs.append(recovery.Job(_id(raw["id"]), int(check[1]), raw["name"], raw["conclusion"],
+                                     raw.get("runner_id") or 0, steps))
+        if not jobs or any(len({getattr(j, attr) for j in jobs}) != len(jobs) for attr in ("id", "check_id", "name")):
+            raise Ineligible("Missing or ambiguous workflow jobs")
+        return tuple(sorted(jobs, key=lambda job: job.id))
+
+    def evidence(self, snapshot: recovery.Snapshot, path: str, workflow: recovery.Workflow,
+                 default_sha: str) -> recovery.Evidence:
+        """Join a reviewed policy entry to live checks, including jobs retained across partial reruns."""
+        try:
+            tested, merge = self._revision(snapshot, path, workflow, default_sha)
+            filename = quote(path.rsplit("/", 1)[-1], safe="")
+            registered = self.request([f"repos/{self.repo}/actions/workflows/{filename}"])
+            if registered["path"] != path or registered["state"] != "active":
+                raise Ineligible("Unregistered or disabled CI workflow")
+            workflow_id = _id(registered["id"])
+            runs = self.pages(f"actions/workflows/{workflow_id}/runs?event=pull_request&head_sha={snapshot.head}",
+                              "workflow_runs")
+            if len(runs) != 1:
+                raise Ineligible("Missing or competing current CI runs")
+            run = runs[0]
+            run_id, attempt, suite_id = _id(run["id"]), _id(run["run_attempt"]), _id(run["check_suite_id"])
+            _check_run(run, snapshot, path, workflow_id, run_id, attempt, tested)
+            if attempt > 51:
+                raise Ineligible("CI attempt history exceeds the platform limit")
+            attempts = []
+            effective = {}
+            for n in range(1, attempt + 1):
+                prefix = f"actions/runs/{run_id}/attempts/{n}"
+                detail = self.request([f"repos/{self.repo}/{prefix}"])
+                _check_run(detail, snapshot, path, workflow_id, run_id, n, tested)
+                if n == attempt and (detail["check_suite_id"] != suite_id or detail["conclusion"] != run["conclusion"]):
+                    raise Ineligible("Inconsistent latest attempt")
+                jobs = self._jobs(prefix, run_id, n, snapshot.head)
+                attempts.append(jobs)
+                effective.update({job.name: job for job in jobs})
+            checks = self._checks(snapshot.number, snapshot.head)
+            merge_checks = self._checks(snapshot.number, merge) if merge else []
+            failed = recovery.current_failures(workflow, suite_id, effective, checks, merge_checks)
+            if failed and run["conclusion"] != "failure":
+                raise Ineligible("CI conclusion contradicts the failed required check")
+            latest = self.request([f"repos/{self.repo}/actions/runs/{run_id}"])
+            _check_run(latest, snapshot, path, workflow_id, run_id, attempt, tested)
+            if latest["check_suite_id"] != suite_id or latest["conclusion"] != run["conclusion"]:
+                raise Ineligible("CI changed during verification")
+            return recovery.Evidence(workflow_id, run_id, suite_id, tested, tuple(attempts), failed)
+        except (KeyError, TypeError, AttributeError, IndexError):
+            raise Ineligible("Missing or malformed CI evidence") from None
 
 
 EDIT_QUERY = """query($id:ID!, $after:String) {

@@ -120,6 +120,10 @@ class Ineligible(ValueError):
     """No recovery action is authorized by this observation."""
 
 
+class Pending(Ineligible):
+    """A current run or check has not finished. Reconcile on a later observation."""
+
+
 @dataclass(frozen=True)
 class Snapshot:
     repo_id: int
@@ -222,6 +226,59 @@ def implementing_agent(pr: dict, sessions: list[dict], comments: list[dict], uni
                 and _timestamp(comment.get("updated_at") or comment["created_at"]) >= started):
             raise Ineligible("A manual or relayed agent request may still be pending")
     return latest["id"]
+
+
+@dataclass(frozen=True)
+class Job:
+    id: int
+    check_id: int
+    name: str
+    result: str
+    runner_id: int
+    failed_steps: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Evidence:
+    workflow_id: int
+    run_id: int
+    suite_id: int
+    revision: str
+    attempts: tuple[tuple[Job, ...], ...]
+    failed: tuple[Job, ...]
+
+    @property
+    def attempt(self) -> int:
+        return len(self.attempts)
+
+
+def current_failures(workflow: Workflow, suite_id: int, jobs: dict[str, Job],
+                     head_checks: list[dict], merge_checks: list[dict]) -> tuple[Job, ...]:
+    """Match the effective required checks, not just a failed workflow conclusion."""
+    failed = []
+    for name, contributors in workflow.required.items():
+        merge = [c for c in merge_checks if name in (c.get("name"), c.get("context"))]
+        if merge and workflow.target == "head":
+            raise Ineligible("A merge check shadows the configured head check")
+        matches = merge or [c for c in head_checks if name in (c.get("name"), c.get("context"))]
+        if len(matches) != 1 or matches[0].get("isRequired") is not True or name not in jobs:
+            raise Ineligible("Missing or ambiguous required CI check")
+        check, job = matches[0], jobs[name]
+        if check.get("status") != "COMPLETED":
+            raise Pending("Required check has not completed")
+        suite = check["checkSuite"]
+        if (suite["app"]["slug"] != "github-actions" or suite["databaseId"] != suite_id
+                or check["databaseId"] != job.check_id or check["conclusion"] != job.result.upper()):
+            raise Ineligible("Required check does not match the current workflow job")
+        roots = [jobs[key] for key in contributors if key in jobs and jobs[key].result == "failure"]
+        if job.result == "failure":
+            if not roots or any(key not in jobs or jobs[key].result not in ("success", "failure", "skipped")
+                                for key in contributors):
+                raise Ineligible("Failed summary has no unambiguous underlying job")
+            failed.extend(roots)
+        elif job.result != "success" or roots:
+            raise Ineligible("Required check and contributing jobs do not prove success")
+    return tuple(failed)
 
 
 STATE_MARKER = "<!-- sdd-ci-recovery:v1 "

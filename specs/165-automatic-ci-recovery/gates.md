@@ -62,3 +62,5 @@ on the human's behalf.
 - 2026-12-15 — implement session: T003–T004 (Phase 2: Foundational (eligibility and durable ownership))
 - 2026-12-15 — T003 and T004: 30 recovery, 27 continuation and 39 triage sweep tests passed offline. Local checkpoints only; no GitHub changes.
 - 2026-12-15 — paused after T004: Phase 2: Foundational (eligibility and durable ownership) done
+- 2026-12-15 — resumed: T005, Phase 2 commits pushed unchanged
+- 2026-12-15 — implement session: T005–T006 (Phase 3: User Story 1 - Retry transient failures)

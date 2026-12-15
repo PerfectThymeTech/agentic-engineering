@@ -369,3 +369,172 @@ class StoreTest(unittest.TestCase):
         with self.assertRaises(recovery.Ineligible):
             self.store.reserve(self.store.open(), self.action, recovery.Settings(1, 3))
         self.assertEqual(len(self.writes), before)
+
+
+BASE = "b" * 40
+MERGE = "c" * 40
+PROJECT = ".github/workflows/custom backend.yml"
+
+
+class EvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.snapshot = recovery.Snapshot(18, 7, BRANCH, HEAD, BASE, "main", 42, "042-example", 55, "owner")
+        self.workflow = recovery.Workflow("merge", {"Required summary": {
+            "Test (Windows)": ("Run tests",), "Test (Linux)": ("Run tests",)}, "Build": {"Build": ("Compile",)}})
+        self.registered = {"id": 42, "path": PROJECT, "state": "active"}
+        self.pr = {"number": 7, "head": {"sha": HEAD}, "base": {"sha": BASE}, "merge_commit_sha": MERGE}
+        self.files = {"defaultBranchRef": {"target": {"oid": BASE}},
+                      "trusted": {"oid": "f" * 40, "text": "name: Custom\nrun-name: sdd-ci-merge-${{ github.sha }}\n",
+                                  "isTruncated": False},
+                      "head": {"oid": "f" * 40}, "tested": {"oid": "f" * 40}}
+        self.parents = {"sha": MERGE, "parents": [{"sha": BASE}, {"sha": HEAD}]}
+        self.run = {"id": 101, "workflow_id": 42, "path": PROJECT, "head_branch": BRANCH, "head_sha": HEAD,
+                    "event": "pull_request", "repository": {"id": 18}, "head_repository": {"id": 18},
+                    "pull_requests": [{"number": 7}], "run_attempt": 1, "check_suite_id": 80,
+                    "display_title": "sdd-ci-merge-" + MERGE, "status": "completed", "conclusion": "failure"}
+        self.runs = [self.run]
+        self.attempts = {1: self.run.copy()}
+        self.jobs = {1: [self.job(1, "Test (Windows)", "failure"), self.job(2, "Test (Linux)", "success"),
+                         self.job(3, "Required summary", "failure"), self.job(4, "Build", "success")]}
+        self.checks = {HEAD: [self.check(j) for j in self.jobs[1][2:]], MERGE: []}
+        self.api = github.GitHub(REPO, self.respond, triage_sweep)
+
+    @staticmethod
+    def job(job_id, name, result, attempt=1):
+        return {"id": job_id, "name": name, "run_id": 101, "run_attempt": attempt, "head_sha": HEAD,
+                "status": "completed", "conclusion": result, "runner_id": 11,
+                "check_run_url": f"https://api.github.com/repos/{REPO}/check-runs/{job_id + 100}",
+                "steps": [{"name": "Run tests", "status": "completed", "conclusion": result}]}
+
+    @staticmethod
+    def check(job):
+        return {"name": job["name"], "databaseId": job["id"] + 100, "status": "COMPLETED",
+                "conclusion": job["conclusion"].upper(), "isRequired": True,
+                "checkSuite": {"databaseId": 80, "app": {"slug": "github-actions"}}}
+
+    def rerun(self, result):
+        self.run.update(run_attempt=2, conclusion=result)
+        self.attempts[2] = self.run.copy()
+        self.jobs[2] = [self.job(5, "Test (Windows)", result, 2), self.job(6, "Required summary", result, 2)]
+        self.checks[HEAD][0] = self.check(self.jobs[2][1])
+
+    def respond(self, args, *, timeout):
+        self.assertNotIn("--method", args)
+        if args[1] == "graphql":
+            query = args[args.index("-f") + 1]
+            if "defaultBranchRef" in query:
+                self.assertIn(f"trusted={BASE}:{PROJECT}", args)
+                self.assertIn(f"head={HEAD}:{PROJECT}", args)
+                self.assertIn(f"tested={MERGE if self.workflow.target == 'merge' else HEAD}:{PROJECT}", args)
+                return json.dumps({"data": {"repository": self.files}})
+            self.assertIn("isRequired(pullRequestNumber:", query)
+            self.assertIn("pr=7", args)
+            sha = next(a[4:] for a in args if a.startswith("sha="))
+            rollup = {"contexts": connection(self.checks[sha])} if self.checks[sha] else None
+            return json.dumps({"data": {"repository": {"object": {"oid": sha, "statusCheckRollup": rollup}}}})
+        path = next(a for a in args if a.startswith("repos/")).removeprefix(f"repos/{REPO}/")
+        if path.startswith("actions/workflows/42/runs?"):
+            self.assertIn("event=pull_request", path)
+            self.assertIn("head_sha=" + HEAD, path)
+            return json.dumps([{"total_count": len(self.runs), "workflow_runs": self.runs}])
+        if path.startswith("actions/runs/101/attempts/"):
+            attempt = int(path.split("/")[4])
+            if "/jobs?" in path:
+                jobs = self.jobs[attempt]
+                return json.dumps([{"total_count": len(jobs), "jobs": jobs}])
+            return json.dumps(self.attempts[attempt])
+        return json.dumps({"actions/workflows/custom%20backend.yml": self.registered, "pulls/7": self.pr,
+                           "git/commits/" + MERGE: self.parents, "actions/runs/101": self.run}[path])
+
+    def evidence(self):
+        return self.api.evidence(self.snapshot, PROJECT, self.workflow, BASE)
+
+    def test_labeled_workflow_is_joined_to_the_exact_job_not_its_summary(self):
+        evidence = self.evidence()
+        self.assertEqual(evidence.revision, MERGE)
+        self.assertEqual((evidence.workflow_id, evidence.run_id, evidence.attempt), (42, 101, 1))
+        self.assertEqual([j.name for j in evidence.failed], ["Test (Windows)"])
+        self.workflow = replace(self.workflow, target="head")
+        self.files["trusted"]["text"] = "name: Any project display name"
+        self.assertEqual(self.evidence().revision, HEAD)
+
+    def test_wrong_event_repo_workflow_suite_or_pr_fails_closed(self):
+        for changes in ({"event": "workflow_dispatch"}, {"event": "push"}, {"head_sha": MERGE},
+                        {"path": ".github/workflows/other.yml"}, {"workflow_id": 999},
+                        {"head_repository": {"id": 19}}, {"pull_requests": [{"number": 8}]},
+                        {"head_branch": "copilot/other"}, {"check_suite_id": 90}, {"run_attempt": 0}):
+            self.runs = [dict(self.run, **changes)]
+            with self.subTest(changes=changes), self.assertRaises(recovery.Ineligible):
+                self.evidence()
+
+    def test_rejects_mismatched_or_ambiguous_required_check_and_job(self):
+        check = self.checks[HEAD][0]
+        for changes in ({"isRequired": False}, {"databaseId": 500}, {"conclusion": "SUCCESS"},
+                        {"checkSuite": {"databaseId": 80, "app": {"slug": "other"}}},
+                        {"checkSuite": {"databaseId": 81, "app": {"slug": "github-actions"}}}):
+            self.checks[HEAD][0] = dict(check, **changes)
+            with self.subTest(changes=changes), self.assertRaises(recovery.Ineligible):
+                self.evidence()
+        self.checks[HEAD][0] = check
+        self.checks[HEAD].append(check)
+        with self.assertRaises(recovery.Ineligible):
+            self.evidence()
+        self.checks[HEAD].pop()
+        job = self.jobs[1][0]
+        for changes in ({"run_id": 11}, {"run_attempt": 3}, {"head_sha": BASE}, {"name": "Test (Linux)"},
+                        {"name": "Unrelated"}, {"conclusion": "success"}):
+            self.jobs[1][0] = dict(job, **changes)
+            with self.subTest(changes=changes), self.assertRaises(recovery.Ineligible):
+                self.evidence()
+
+    def test_stale_merge_parent_or_unreviewed_workflow_cannot_use_a_matching_title(self):
+        for item, key, value in ((self.pr["base"], "sha", "d" * 40), (self.parents["parents"][0], "sha", HEAD),
+                                 (self.pr, "merge_commit_sha", None), (self.files["head"], "oid", "1" * 40),
+                                 (self.files["tested"], "oid", "2" * 40), (self.registered, "state", "disabled_manually"),
+                                 (self.files["defaultBranchRef"]["target"], "oid", HEAD),
+                                 (self.files["trusted"], "text", "  run-name: sdd-ci-merge-${{ github.sha }}"),
+                                 (self.files["trusted"], "isTruncated", True)):
+            original, item[key] = item[key], value
+            with self.subTest(key=key, value=value), self.assertRaises(recovery.Ineligible):
+                self.evidence()
+            item[key] = original
+        self.rerun("success")
+        self.attempts[1]["display_title"] = "sdd-ci-merge-" + BASE
+        with self.assertRaises(recovery.Ineligible):
+            self.evidence()
+
+    def test_new_attempt_beats_prior_success_but_must_match_current_checks(self):
+        self.rerun("failure")
+        self.attempts[1]["conclusion"] = "success"
+        for job in self.jobs[1]:
+            job["conclusion"] = "success"
+        self.assertEqual([j.id for j in self.evidence().failed], [5])
+        self.checks[HEAD][0] = self.check(self.jobs[1][2])
+        with self.assertRaises(recovery.Ineligible):
+            self.evidence()
+        self.run["status"] = "queued"
+        with self.assertRaises(recovery.Pending):
+            self.evidence()
+
+    def test_ambiguous_runs_and_merge_status_shadowing_head_are_not_ignored(self):
+        self.runs.append(dict(self.run, id=99))
+        with self.assertRaises(recovery.Ineligible):
+            self.evidence()
+        self.runs.pop()
+        self.workflow = replace(self.workflow, target="head")
+        self.checks[MERGE] = [dict(self.checks[HEAD][0], databaseId=15, conclusion="SUCCESS")]
+        with self.assertRaises(recovery.Ineligible):
+            self.evidence()
+
+    def test_new_attempt_mid_read_and_partial_manual_attempt_cannot_clear_a_failure(self):
+        self.rerun("success")
+        self.jobs[2].pop(0)
+        with self.assertRaises(recovery.Ineligible):
+            self.evidence()
+        self.rerun("success")
+        self.assertFalse(self.evidence().failed)
+        self.api.gh = lambda args, timeout: (
+            json.dumps(dict(self.run, run_attempt=3, status="queued", conclusion=None))
+            if args[-1].endswith("actions/runs/101") else self.respond(args, timeout=timeout))
+        with self.assertRaises(recovery.Ineligible):
+            self.evidence()
