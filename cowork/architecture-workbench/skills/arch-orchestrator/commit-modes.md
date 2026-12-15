@@ -93,3 +93,7 @@ write the record:
    the lock. A synced manifest is not a distributed lock: use one writer.
    Leave the private `wb-publish-*` sibling intact until success. It holds
    the exact generated snapshot for partial retries; never use it as input.
+   If the authoritative manifest and cycle identify this publication as
+   committed, a local refresh or cleanup warning is **not** a pending cycle.
+   Do not repeat CP8 or publish again. Keep the stale local copy for comparison,
+   check `cycle status` and use a fresh work folder for the next cycle.

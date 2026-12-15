@@ -281,6 +281,7 @@ class DecisionBoundary(ProjectCase):
         with self.assertRaises(wb.WorkbenchError):
             wb.accept_adr(work, adr, PERSON)
         work.item(adr)["chosenOption"] = "OPT-001"
+        wb.write_text(work.path(work.item(adr)["file"]), "# Hosting\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
         wb.accept_adr(work, adr, PERSON)
         self.assertEqual(work.item(dp)["status"], "decided")
 

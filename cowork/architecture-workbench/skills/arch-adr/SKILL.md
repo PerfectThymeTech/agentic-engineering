@@ -98,15 +98,16 @@ traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    | 5 Explain | Explain the decision and its consequences; ask again |
    | 6 Free text | Record it; ask for the decision again if it isn't one |
 
-   `adr accept` sets `acceptedBy`, adds the decider, records CP5 in the
-   cycle, sets the decision point to `decided`, and, when the ADR supersedes
-   another, marks that one `superseded`. Then update the file: `- **Status:**
-   accepted` and `- **Accepted by:** <name>, <date>`. A decider who isn't
+   Show the complete proposed file before confirmation. `adr accept` sets
+   `acceptedBy`, updates the status and acceptance lines, records CP5 over
+   the exact document and register entry, and sets the DP to `decided`.
+   Never edit the accepted text in place, even after another review. Without
+   the helper keep the decision proposed. A decider who isn't
    listed in the manifest gets a warning: tell the orchestrator.
 4. **Supersede.** For a changed decision (or the `STALE_DECISION` route), draft
    a new ADR with `supersedes: ADR-###` and the reason in its context. Don't
-   touch the old ADR's content. On acceptance, the old one becomes
-   `superseded`; add "Superseded by ADR-###" to its status line.
+   touch the old ADR's content. On acceptance, the helper changes only the
+   old document's status line to `superseded by ADR-###`. Preserve both IDs.
 5. **Reject.** The helper has no reject command, on purpose: rejection is
    rare and needs a reason. Set the register entry's `status: rejected` with
    a history entry (`by`, the reason), set the file's status line to

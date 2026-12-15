@@ -91,6 +91,11 @@ Don't backfill an approval or review fingerprint. For a partial write keep
 both the work folder and its private `wb-publish-*` sibling. Retry with
 the original confirmer only. Before publication a failure leaves the saved
 mode and pending card intact: follow `cycle start --resume`'s `next` field.
+After publication, a local refresh failure is reported separately. If the
+manifest and the cycle's `publishedWorkId` confirm this work, the cycle is
+committed: don't repeat CP8. Keep the stale copy and use a fresh folder.
+Accepted ADRs are immutable. Use a new proposal and named acceptance to
+supersede them; even a new review cannot authorize rewriting an old decision.
 
 ## Cadence
 

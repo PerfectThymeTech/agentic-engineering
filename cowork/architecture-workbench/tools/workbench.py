@@ -796,21 +796,27 @@ def open_findings(project: Project, severities: tuple[str, ...] | None = None) -
             and (severities is None or f.get("severity") in severities)]
 
 
-def _leaf(project: Project, question_id: str) -> str:
+def _question_chain(project: Project, question_id: str) -> list[str]:
     seen = set()
+    chain = []
     while True:
         if question_id in seen:
             raise WorkbenchError(f"{question_id}: circular partial-answer dependency")
         seen.add(question_id)
+        chain.append(question_id)
         question = project.item(question_id) or {}
         answer = question.get("answer") or {}
         if answer.get("classification") != "partial" or not answer.get("followUp"):
-            return question_id
+            return chain
         follow = project.item(answer["followUp"])
         if (not follow or checkpoint_card(follow) or follow.get("topic") != question.get("topic")
                 or follow.get("depthLevel") != question.get("depthLevel")):
             raise WorkbenchError(f"{question_id}: use a same-topic, same-level information follow-up")
         question_id = follow["id"]
+
+
+def _leaf(project: Project, question_id: str) -> str:
+    return _question_chain(project, question_id)[-1]
 
 
 def answered(project: Project, question_id: str) -> bool:
@@ -910,11 +916,17 @@ def _recommendation_section(project: Project, dp: dict, write: bool = False) -> 
     return text
 
 
-def prerequisites(project: Project, dp: dict) -> set[str]:
+def prerequisites(project: Project, dp: dict, *, historical: bool = False) -> set[str]:
     ids = set(dp.get("blockedBy", []))
     ids.update(q["id"] for q in project.items("Q") if dp["id"] in q.get("blocks", []))
-    return {_leaf(project, i) for i in ids if not ((project.item(i) or {}).get("purpose") == "CP3"
-                                   and project.item(i).get("ref") == dp["id"])}
+    result = set()
+    for identifier in ids:
+        question = project.item(identifier) or {}
+        if question.get("purpose") == "CP3" and question.get("ref") == dp["id"]:
+            continue
+        chain = _question_chain(project, identifier)
+        result.update(chain if historical else chain[-1:])
+    return result
 
 
 def unresolved(project: Project, dp: dict) -> list[str]:
@@ -2095,6 +2107,13 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
     if checkpoint == "CP3":
         dp = next(project.item(r) for r in refs if prefix_of(r) == "DP")
         entry["subjectDigest"] = _decision_digest(project, dp)
+    if checkpoint == "CP5" and decision.startswith("accepted "):
+        if len(refs) != 1 or decision != f"accepted {refs[0]}":
+            raise WorkbenchError("CP5 accepts exactly one named ADR")
+        adr = project.item(refs[0])
+        if adr.get("status") != "accepted" or (adr.get("acceptedBy") or {}).get("by") != by:
+            raise WorkbenchError("use adr accept to bind CP5 to the named decision")
+        entry["subjectDigest"] = _adr_digest(project, adr)
     if checkpoint in OPTIONAL_DECISIONS and decision.lower() in OPTIONAL_DECISIONS[checkpoint]:
         if checkpoint == "CP7b":
             demo = project.item(refs[0])
@@ -2123,6 +2142,14 @@ def _approved(project: Project, checkpoint: str, ref: str, by: str, decision: st
     if not entries or not is_named_person(by):
         return False
     last = entries[-1]
+    if checkpoint == "CP5" and decision == f"accepted {ref}":
+        digest = last.get("subjectDigest")
+        if digest:
+            adr = project.item(ref)
+            if not adr or not project.path(adr["file"]).is_file() or digest != _adr_digest(project, adr):
+                return False
+        elif last["cycle"] == project.open_cycle():
+            return False
     return (last["by"] == by and last.get("basis", "asked") == "asked" and last["decision"] == decision
             and (cycle is None or last["cycle"] == cycle) and (not other or other in last["refs"]))
 
@@ -2170,6 +2197,18 @@ def select_option(project: Project, dp_id: str, option_id: str, by: str) -> dict
     return {"decisionPoint": dp_id, "selected": option_id, "approval": approval}
 
 
+def _adr_digest(project: Project, adr: dict) -> str:
+    return _fingerprint({"entry": adr, "document": _digest(project.path(adr["file"]))})
+
+
+def _adr_status(document: bytes, before: str, after: str) -> bytes:
+    pattern = rb"(?m)^((?:- )?\*\*Status:\*\*[ \t]*)" + before.encode() + rb"[ \t]*(?=\r?$)"
+    updated, count = re.subn(pattern, lambda match: match[1] + after.encode(), document)
+    if count != 1:
+        raise WorkbenchError(f"CP5 needs exactly one ADR status line marked {before}")
+    return updated
+
+
 def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     """CP5: only a named decider accepts an ADR. Accepting an ADR that supersedes
     another marks the old one `superseded` (status and link only)."""
@@ -2191,6 +2230,20 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     deciders = manifest.get("people", {}).get("deciders", [])
     cycle = project.current_cycle()
     stamp = iso(now_utc())
+    path = project.path(adr["file"])
+    if not path.is_file() or not re.fullmatch(rf"05-Decisions/{adr_id}-[a-z0-9-]+\.md", adr["file"]):
+        raise WorkbenchError("CP5 requires the actual proposed ADR file at its own ID")
+    document = _adr_status(path.read_bytes(), "proposed", "accepted")
+    document = re.sub(rb"(?m)^- \*\*Accepted by:\*\*[^\r\n]*",
+                      lambda _: f"- **Accepted by:** {by}, {stamp[:10]} (CP5)".encode(), document)
+    old = project.item(adr.get("supersedes") or "")
+    if adr.get("supersedes"):
+        if not old or old["status"] != "accepted" or old.get("decisionPoint") != dp["id"]:
+            raise WorkbenchError("supersede only the accepted ADR for this decision point")
+        previous = project.path(old["file"])
+        replacement = _adr_status(previous.read_bytes(), "accepted", f"superseded by {adr_id}")
+        _write_bytes(previous, replacement)
+    _write_bytes(path, document)
     adr["status"] = "accepted"
     adr["acceptedBy"] = {"by": by, "at": stamp, "cycle": cycle}
     adr["deciders"] = sorted(set(adr.get("deciders", [])) | {by})
@@ -3156,12 +3209,11 @@ def live_reason_valid(project: Project, q: dict) -> bool:
         return bool(q.get("answer") and is_named_person(q["answer"].get("by")))
     if reason.startswith("blocks "):
         refs = reason[7:].split(", ")
-        return all(prefix_of(i) == "DP" and project.item(i) and q["id"] in prerequisites(project, project.item(i))
-                   for i in refs)
-    finding = next((project.item(root["raisedBy"]) for root in project.items("Q") if root.get("raisedBy")
-                    and _leaf(project, root["id"]) == q["id"]), None)
-    return bool(finding and finding.get("severity") == "blocking"
-                and reason == f"needed to resolve blocking finding {finding['id']}")
+        return all(prefix_of(i) == "DP" and project.item(i)
+                   and q["id"] in prerequisites(project, project.item(i), historical=True) for i in refs)
+    return any(root.get("raisedBy") and reason == f"needed to resolve blocking finding {root['raisedBy']}"
+               and (project.item(root["raisedBy"]) or {}).get("severity") == "blocking"
+               and q["id"] in _question_chain(project, root["id"]) for root in project.items("Q"))
 
 
 def meeting_gaps(project: Project, pack: Path) -> list[str]:
@@ -4100,12 +4152,36 @@ def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
             "pendingCard": pending[0] if pending else None, "next": action}
 
 
+def _published(record: Project, work: Project, cycle: str | None) -> bool:
+    """A committed record wins over a stale local copy, but not another writer's same-numbered cycle."""
+    if not cycle or not work.exists(WORK_MARKER):
+        return False
+    manifest = record.require_manifest()
+    if cycle_number(manifest["state"]["currentCycle"]) < cycle_number(cycle):
+        return False
+    marker = read_json(work.path(WORK_MARKER))
+    entry = record.cycle_record(cycle) or {}
+    return bool(marker.get("workId") and marker["workId"] == entry.get("publishedWorkId")
+                and marker.get("record") == str(record.root.resolve()) and marker.get("work") == str(work.root.resolve())
+                and marker.get("cycle") == cycle and marker.get("baseCycle") == entry.get("baseCycle")
+                and marker.get("recordId") == entry.get("recordId") == manifest["project"].get("recordId")
+                and entry.get("commit", {}).get("status") == "committed")
+
+
+def _published_result(cycle: str) -> dict:
+    return {"status": "committed", "cycle": cycle, "alreadyCommitted": True, "writtenFiles": 0,
+            "message": f"{cycle} is already committed. No publication or confirmation was repeated.",
+            "next": "Keep the stale working copy for comparison. Use a fresh work folder for the next cycle."}
+
+
 def start_cycle(record: Project, work: Project, user: str, trigger: str | None, take_over: bool,
                 resume: bool, discard: bool) -> dict:
     _check_work_location(record, work)
     record_manifest = _ready(record)
     pending = work.open_cycle() if work.root.is_dir() else None
     if pending:
+        if _published(record, work, pending) and not discard:
+            return _published_result(pending)
         if resume:
             _check_work_belongs(record, work)
             entry = work.cycle_record(pending) or {}
@@ -4594,16 +4670,54 @@ def _preserve_history(record: Project, work: Project) -> None:
             continue
         for original in existing:
             updated = work.item(original["id"])
+            if rel == PREFIX_REGISTER["ADR"] and original["status"] in ("accepted", "superseded", "deprecated"):
+                _preserve_adr(record, work, original, updated)
             for key in ("history", "answerEvents", "selectionHistory"):
                 events = original.get(key, [])
                 if updated.get(key, [])[:len(events)] != events:
                     raise WorkbenchError(f"preserve {original['id']} {key}")
-    for top in ("09-Meeting-Packs", "11-Cycle-History"):
+    for top in (REVIEWS_DIR, "09-Meeting-Packs", "11-Cycle-History"):
         for path in record.path(top).rglob("*"):
             if path.is_file():
                 rel = path.relative_to(record.root).as_posix()
+                if rel == FINDINGS:
+                    continue
                 if not work.path(rel).is_file() or _digest(path) != _digest(work.path(rel)):
-                    raise WorkbenchError(f"preserve prior meeting and cycle files: {rel}")
+                    raise WorkbenchError(f"preserve prior review, meeting and cycle files: {rel}")
+
+
+def _preserve_adr(record: Project, work: Project, original: dict, updated: dict) -> None:
+    identifier = original["id"]
+    path = original["file"]
+    error = f"{identifier}: preserve the accepted ADR; supersede it with a new named CP5 decision"
+    if not record.path(path).is_file() or not work.path(path).is_file():
+        raise WorkbenchError(error)
+    expected = record.path(path).read_bytes()
+    if original != updated:
+        mutable = {"status", "history", "updatedAt", "updatedCycle"}
+        if updated["status"] == "superseded":
+            mutable.add("supersededBy")
+        if original["status"] != "accepted" or {k: v for k, v in original.items() if k not in mutable} != {
+                k: v for k, v in updated.items() if k not in mutable}:
+            raise WorkbenchError(error)
+        if updated["status"] == "superseded":
+            successor = work.item(updated.get("supersededBy") or "")
+            if (not successor or successor.get("status") != "accepted" or successor.get("supersedes") != identifier
+                    or successor.get("decisionPoint") != original.get("decisionPoint")
+                    or not _approved(work, "CP5", successor["id"], (successor.get("acceptedBy") or {}).get("by"),
+                                     f"accepted {successor['id']}", work.current_cycle())):
+                raise WorkbenchError(error)
+            expected = _adr_status(expected, "accepted", f"superseded by {successor['id']}")
+        elif updated["status"] == "deprecated":
+            entries = approvals_for(work, "CP5", identifier)
+            if (not entries or entries[-1]["cycle"] != work.current_cycle()
+                    or not re.fullmatch(r"deprecated:\s*\S.+", entries[-1]["decision"])):
+                raise WorkbenchError(error)
+            expected = _adr_status(expected, "accepted", "deprecated")
+        else:
+            raise WorkbenchError(error)
+    if work.path(path).read_bytes() != expected:
+        raise WorkbenchError(error)
 
 
 def summarize_cycle(record: Project, work: Project) -> dict:
@@ -4674,8 +4788,10 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     writer = writer or _write_bytes
     record, work = Project(record.root), Project(work.root)
     _check_work_location(record, work)
-    _check_work_belongs(record, work)
     cycle = work.open_cycle()
+    if _published(record, work, cycle):
+        return _published_result(cycle)
+    _check_work_belongs(record, work)
     if not cycle:
         raise WorkbenchError("no open cycle in the working copy")
     if not is_named_person(confirmed_by):
@@ -4734,6 +4850,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         if _snapshot(work, cycle) != marker["shownSnapshot"]:
             raise WorkbenchError("the approved work changed while staging; show the summary again")
         entry["reservedIds"] = sorted(work.all_ids() | _reserved_ids(record))
+        entry["publishedWorkId"] = marker["workId"]
         entry.setdefault("approvals", []).append({"checkpoint": "CP8", "by": confirmed_by, "at": stamp,
                                                   "decision": "commit summary confirmed", "refs": [cycle]})
         maturity = compute_maturity(work)["maturity"]
@@ -4819,7 +4936,7 @@ def _write_commit(record: Project, work: Project, cycle: str, entry: dict, write
     committed_entry["commit"]["writtenFiles"] = len(files)
     committed_bytes = dump_json(committed_entry).encode("utf-8")
     groups = commit_groups(files, cycle)
-    written, failed, order = [], [], []
+    written, failed, order, warnings = [], [], [], []
     for group in ("artifacts", "registers", "cycle", "status", "manifest"):
         if group == "manifest" and failed:
             break
@@ -4837,6 +4954,11 @@ def _write_commit(record: Project, work: Project, cycle: str, entry: dict, write
                     order.append(rel)
                     break
                 except Exception as exc:  # any write failure counts; the commit marker isn't written after one
+                    if rel == MANIFEST and _published(record, original, cycle):
+                        written.append(rel)
+                        order.append(rel)
+                        warnings.append(f"Manifest was published despite a writer error: {exc}")
+                        break
                     if attempt == MAX_WRITE_ATTEMPTS:
                         failed.append({"path": rel, "error": str(exc)})
     committed = not failed and MANIFEST in written
@@ -4855,13 +4977,17 @@ def _write_commit(record: Project, work: Project, cycle: str, entry: dict, write
             failed.append({"path": cycle_rel, "error": str(exc)})
         raise WorkbenchError(f"partial commit of {cycle}: {len(failed)} file(s) failed; the lock stays flagged. "
                              "Retry `cycle commit`.", EXIT_PARTIAL, {"written": written, "failed": failed})
-    for rel in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, CYCLE_LOG, ICON_VERSION,
-                f"11-Cycle-History/{cycle}/cycle-summary.md", f"11-Cycle-History/{cycle}/delta.md"):
-        _write_bytes(original.path(rel), work.path(rel).read_bytes())
-    original.save_cycle_record(committed_entry)
-    shutil.rmtree(work.root)
+    try:
+        for rel in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, CYCLE_LOG, ICON_VERSION,
+                    f"11-Cycle-History/{cycle}/cycle-summary.md", f"11-Cycle-History/{cycle}/delta.md"):
+            _write_bytes(original.path(rel), work.path(rel).read_bytes())
+        original.save_cycle_record(committed_entry)
+        shutil.rmtree(work.root)
+    except OSError as exc:
+        warnings.append(f"{cycle} committed; local refresh or cleanup failed: {exc}. Do not republish. "
+                        f"Keep {original.root} and {work.root} for comparison and use a fresh work folder next time.")
     links = [START_HERE, f"11-Cycle-History/{cycle}/cycle-summary.md", BACKLOG]
-    return {"status": "committed", "cycle": cycle, "writtenFiles": len(written), "order": order,
+    return {"status": "committed", "cycle": cycle, "writtenFiles": len(written), "order": order, "warnings": warnings,
             "maturity": maturity, "links": [record.path(rel).as_posix() for rel in links],
             "message": f"Cycle {cycle} committed. The record's manifest was written last."}
 
@@ -5305,7 +5431,10 @@ def cmd_cycle(args: argparse.Namespace) -> int:
         pending = work.open_cycle() if work.root.is_dir() else None
         current = record.require_manifest()["state"]["currentCycle"]
         lock = lock_status(record)
-        if pending:
+        if _published(record, work, pending):
+            state = f"{pending} is committed. Local bookkeeping is stale; use a fresh working folder."
+            pending = None
+        elif pending:
             state = (f"{pending} is open in {work.root.as_posix()}: pending: not committed. The record is at "
                      f"{current}.")
         elif lock["heldBy"]:

@@ -4,6 +4,7 @@ import shutil
 from unittest.mock import patch
 
 import golden
+import test_review_fixes
 from support import ProjectCase, review_and_pack, wb
 from test_review_fixes import PERSON, decision, question, review
 
@@ -35,11 +36,16 @@ class Decisions(ProjectCase):
         wb.select_option(work, self.dp, "OPT-003", PERSON)
         adr = wb.add_item_with_rules(work, "ADR", {"title": "Hosting", "file": "05-Decisions/ADR-001-host.md",
                                                   "decisionPoint": self.dp, "chosenOption": "OPT-003"})["id"]
+        path = work.path(work.item(adr)["file"])
+        wb.write_text(path, "# Hosting\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
         for uid, field, changed in (("OPT-003", "name", "Replacement"), (self.dp, "criteria", ["new criteria"])):
             item = work.item(uid)
             original, item[field] = item[field], changed
             with self.assertRaises(wb.WorkbenchError):
                 wb.accept_adr(work, adr, PERSON)
+                self.assertIn("**Status:** accepted", path.read_text(encoding="utf-8"))
+                wb.write_text(path, path.read_text(encoding="utf-8") + "\nNew decision after CP5")
+                self.assertTrue(any("CP5" in msg for msg in wb.lint_tree(work)["problems"]))
             self.assertTrue(any("CP3" in msg for msg in wb.lint_tree(work)["problems"]))
             item[field] = original
         wb.accept_adr(work, adr, PERSON)
@@ -88,6 +94,11 @@ class Decisions(ProjectCase):
         self.assertTrue(wb.answered(work, qid))
         self.assertEqual(wb.next_batch(work)["blockers"], [])
         self.assertNotIn(qid, wb.render_backlog(work))
+        wb.add_item_with_rules(work, "COMP", {"name": "Service", "kind": "software-system",
+            "status": "proposed", "drivers": [d["id"] for d in work.items("DRV")]})
+        review_and_pack(work)
+        self.assertEqual(wb.commit_cycle(self.project, work, PERSON)["status"], "committed")
+        self.assertTrue(wb.lint_tree(self.reload())["ok"])
 
     def test_answer_provenance_survives_correction(self):
         work = self.work
@@ -154,6 +165,62 @@ class Decisions(ProjectCase):
 
 
 class Continuity(ProjectCase):
+    def test_postpublication_local_failure_never_republishes_or_reports_pending(self):
+        work = self.start_cycle(PERSON)
+        review_and_pack(work)
+        write = wb._write_bytes
+
+        def fail_local(path, data):
+            if path == work.path(wb.MANIFEST):
+                raise OSError("local disk unavailable")
+            write(path, data)
+
+        with patch.object(wb, "_write_bytes", fail_local):
+            result = wb.commit_cycle(self.project, work, PERSON)
+        self.assertEqual(result["status"], "committed")
+        self.assertIn("local disk unavailable", str(result["warnings"]))
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        code, status = self.cli("cycle", "status", "--record", str(self.root), "--work", str(work.root))
+        self.assertEqual((code, status["openCycle"], status["recordCycle"]), (0, None, "C001"))
+        self.assertNotIn("pending", status["state"])
+        self.assertTrue(wb.start_cycle(self.project, work, PERSON, None, False, True, False)["alreadyCommitted"])
+        retry = wb.commit_cycle(self.project, work, PERSON, lambda *_: self.fail("unexpected record write"))
+        self.assertTrue(retry["alreadyCommitted"])
+        self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+        self.assertEqual(sum(a["checkpoint"] == "CP8" for a in self.project.cycle_record("C001")["approvals"]), 1)
+
+    def test_manifest_writer_raising_after_replace_is_still_committed(self):
+        work = self.start_cycle(PERSON)
+        review_and_pack(work)
+        published = []
+
+        def writer(path, data):
+            wb._write_bytes(path, data)
+            if path == self.project.path(wb.MANIFEST):
+                published.append(path)
+                raise OSError("lost completion signal")
+
+        result = wb.commit_cycle(self.project, work, PERSON, writer)
+        self.assertEqual((result["status"], len(published)), ("committed", 1))
+        self.assertEqual(self.project.cycle_record("C001")["commit"]["status"], "committed")
+        self.assertIn("lost completion signal", str(result["warnings"]))
+
+    def test_accepted_adr_text_cannot_be_replaced_by_later_review(self):
+        record = wb.Project(golden.build("review-regression", self.tmp / "decided"))
+        work = wb.Project(self.tmp / "new-work")
+        wb.start_cycle(record, work, PERSON, None, False, False, False)
+        adr = work.item("ADR-001")
+        path = work.path(adr["file"])
+        original = path.read_bytes()
+        path.write_bytes(original.replace(b"Azure Container Apps", b"A different platform"))
+        test_review_fixes.GoldenCycles().regression(work)
+        pack = wb.meeting_pack(work)
+        wb.write_text(pack / "agenda.md", "Follow-up")
+        wb.write_text(pack / "question-sheet.md", "Q-002")
+        wb.write_text(pack / "slide-outline.md", "Scope")
+        with self.assertRaisesRegex(wb.WorkbenchError, "ADR-001"):
+            wb.summarize_cycle(record, work)
+        self.assertEqual(record.path(adr["file"]).read_bytes(), original)
     def test_missing_manifest_in_existing_record_is_recovery_not_creation(self):
         self.project.path(wb.MANIFEST).unlink()
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
@@ -195,6 +262,12 @@ class Continuity(ProjectCase):
         wb.write_text(old / "meeting-outcome.md", "Important unregistered notes")
         second = self.start_cycle(PERSON)
         self.assertIsNone(wb.latest_meeting_pack(second))
+        report = second.path("08-Reviews/C001/review-report.md")
+        report_bytes = report.read_bytes()
+        wb.write_text(report, "All resolved.")
+        with self.assertRaisesRegex(wb.WorkbenchError, "preserve prior review"):
+            wb.summarize_cycle(record, second)
+        report.write_bytes(report_bytes)
         second.register(wb.PREFIX_REGISTER["RSK"])["items"].clear()
         second.save_register(wb.PREFIX_REGISTER["RSK"])
         self.assertNotEqual(wb.next_id(second, "RSK"), risk)

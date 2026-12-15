@@ -9,6 +9,7 @@
     "id": { "$ref": "common.schema.json#/$defs/cycleId" },
     "projectId": { "type": "string", "pattern": "^PRJ-[a-z0-9][a-z0-9-]*$" },
     "recordId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "publishedWorkId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "startMode": { "type": "string" },
     "buildId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
     "checkedByBuild": { "type": "string", "pattern": "^[a-f0-9]{64}$" },

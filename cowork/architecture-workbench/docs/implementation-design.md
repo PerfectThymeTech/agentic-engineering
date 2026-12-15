@@ -19,6 +19,14 @@ supersedes: "implementation-design.md v3.1 (see change log); v2 in implementatio
 These rules take precedence over earlier examples. They apply to both
 package layouts. This is a Workbench candidate, not a framework release.
 
+The live queue uses the outstanding end of a partial-answer chain; the
+historical reason for asking remains valid for each linked question.
+CP5 binds the accepted file and register entry. Previously accepted text
+is immutable, including legacy text without a digest. Only a valid
+supersession or named deprecation may change the prior status line.
+The manifest and committed cycle's matching `publishedWorkId` are the
+publication receipt; failed local bookkeeping never reopens that cycle.
+
 | Area | Invariant and operator action |
 |---|---|
 | Execution | Explicit **draft-only/output-only** overrides all capability probes. Read only the supplied record, confirm identity and privacy, and work in private task output. No lock, status file generation, import, commit, CP8 or implied permission. Stop at a pending summary or real human gate. |
