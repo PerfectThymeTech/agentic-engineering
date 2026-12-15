@@ -281,6 +281,9 @@ class DecisionTest(unittest.TestCase):
             run.assert_not_called()
             events.append({"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(6)})
             self.assertEqual(sweep.main(), 0)
+            run.assert_not_called()
+            events.append({"event": "unlabeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(7)})
+            self.assertEqual(sweep.main(), 0)
             run.assert_called_once()
             fresh = run.call_args.args[0][-1].removeprefix("body=")
             self.assertNotIn(source["body"].split("@")[-1], fresh)
@@ -300,7 +303,7 @@ class DecisionTest(unittest.TestCase):
         self.assertIsNone(self.choose(index, earlier))
         self.threads[0]["comments"].append(reply(199, "Applied" + FOOTER, 7))
         self.assertIsNone(self.choose(*events))
-        with patch.object(sweep, "run_gh") as write:
+        with patch.object(sweep, "run_gh") as write, patch.object(sweep, "fetch_recent_triage_runs", return_value=[]):
             self.assertIsNone(sweep.grouped_decision(self.view(events), events, self.writer, False))
             self.assertNotIn(view.code, write.call_args.args[0][-1])
 
@@ -315,6 +318,37 @@ class DecisionTest(unittest.TestCase):
         index.update(body=view.render(), updated_at=at(5))
         events.append({"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(6)})
         return events
+
+    def test_active_run_prevents_retirement_even_after_a_changed_selection(self):
+        events = self.claimed()
+        events.append(dict(events[-1], event="unlabeled", created_at=at(7)))
+        self.threads[0]["isOutdated"] = True
+        view = self.view(events)
+        run = {"display_title": "SDD review triage: PR #14", "status": "in_progress"}
+        with patch.object(sweep, "run_gh") as write, patch.object(sweep, "fetch_recent_triage_runs", return_value=[run]):
+            self.assertIsNone(sweep.grouped_decision(view, events, self.writer, False))
+            self.assertEqual(view.claim, 401)
+            write.assert_not_called()
+            run["status"] = "completed"
+            self.assertIsNone(sweep.grouped_decision(view, events, self.writer, False))
+            self.assertIsNone(view.claim)
+            write.assert_called_once()
+
+    def test_duplicate_indexes_do_not_block_inline_sweep(self):
+        index, _ = self.published()
+        events = [index, dict(index, id=311)]
+        self.threads[0]["comments"].append(reply(77, "triage: apply", 4, {"__typename": "User", "login": "owner"}))
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true"}, clear=True), \
+                patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
+                patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
+                patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                patch.object(sweep, "permission_checker", return_value=self.writer), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(sweep, "fetch_triage_runs", return_value=[]), \
+                patch.object(sweep, "gh_text", return_value="main"), patch.object(sweep, "run_gh") as run:
+            self.assertEqual(sweep.main(), 0)
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0], sweep.dispatch_command(REPO, "main", 14, HEAD, "owner"))
 
     def test_pre_and_post_validation_bind_actual_user_and_unchanged_threads(self):
         events = self.claimed()
@@ -588,6 +622,9 @@ class DecisionTest(unittest.TestCase):
                 patch.object(sweep, "run_gh", side_effect=AssertionError("validator must never write")):
             self.assertEqual(sweep.main(), 0)
             read.assert_called_once()
+            index, _ = self.published()
+            with patch.object(sweep, "fetch_timeline", return_value=[index, dict(index, id=311)]):
+                self.assertEqual(sweep.main(), 0)
             with patch.dict(os.environ, {"BLOCKED_USERS": "owner"}), self.assertRaises(ValueError):
                 sweep.main()
             with patch.dict(locked["head"], {"ref": "other"}), self.assertRaises(ValueError):

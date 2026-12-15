@@ -83,6 +83,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from functools import cache
 from typing import Callable
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
@@ -661,6 +662,13 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
             age = datetime.now(timezone.utc) - datetime.fromisoformat(claimed_at.replace("Z", "+00:00"))
             if age < ACTIVE_RUN_WINDOW:
                 return None
+        # The round may have acquired its lock after the sweep read the PR labels.
+        latest_lock = next((c["event"] for c in reversed(timeline)
+                            if c.get("event") in ("labeled", "unlabeled")
+                            and (c.get("label") or {}).get("name") == LOCK_LABEL), None)
+        if latest_lock == "labeled" or any(r.get("status") != "completed" for r in _runs_for(
+                fetch_recent_triage_runs(view.repo, claimed_at), view.number)):
+            return None
         # A failed dispatch or partial publication needs a fresh decision, not an automatic retry.
         view.rotate(True)
     elif selected:
@@ -731,10 +739,10 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
         raise ValueError("Decisions require the original locked round on an open same-repository PR.")
     timeline = fetch_timeline(repo, number)
     threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
-    view = decision_view(repo, pr, threads, decides, timeline)
     path = Path(os.environ["THREADS_JSON"]) if "--prepare-group" in sys.argv else None
     snapshot = json.loads(path.read_text(encoding="utf-8")) if path else None
     if locator:
+        view = decision_view(repo, pr, threads, decides, timeline)
         validate_group(view, timeline, decides, int(locator), snapshot)
     if path:
         path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
@@ -754,7 +762,7 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
                 or _kind(current) != guard.get("action", "apply")
                 or (edited and edited >= max(locks, default=""))
                 or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
-                or (view.head, view.branch) != (guard["head"], guard["branch"])):
+                or (pr["head"]["sha"], quote(pr["head"]["ref"])) != (guard["head"], guard["branch"])):
             raise ValueError("The original branch, review thread or inline decision changed before publication.")
     triage_decisions.check_inline_outputs(guards, items)
 
@@ -1014,7 +1022,10 @@ def main() -> int:
                       f"{(getattr(err, 'stderr', None) or '').strip() or err}")
             action, reason, actor = plan(pr, timeline, load_threads, load_runs, has_write,
                                          lambda since: fetch_recent_triage_runs(repo, since))
-            if triage_decisions.index_comments(timeline) or any(
+            indexes = triage_decisions.index_comments(timeline)
+            if len(indexes) > 1:
+                print(f"::warning::PR #{number}: multiple decision indexes; use inline replies until reconciled.")
+            elif indexes or any(
                     is_triage_reply(c) and ESCALATION.match(c.get("body") or "")
                     for t in load_threads() for c in t["comments"][1:]):
                 view = decision_view(repo, pr, load_threads(), has_write, timeline)
