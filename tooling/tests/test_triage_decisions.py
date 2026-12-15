@@ -383,8 +383,8 @@ class DecisionTest(unittest.TestCase):
         locked = dict(PR, state="open", draft=False, labels=[{"name": sweep.LOCK_LABEL}])
         items = self.reviewed_outputs()
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1",
-                                     "DECISION_ID": "401", "BLOCKED_USERS": ""}, clear=True), \
-                patch.object(sys, "argv", ["sweep", "--verify-group"]), \
+                                     "DECISION_ID": "401", "BLOCKED_USERS": "", "GH_AW_AGENT_OUTPUT": "detected.json"}, clear=True), \
+                patch.object(sys, "argv", ["sweep", "--verify-decisions"]), \
                 patch.object(sweep, "select_prs", return_value=[locked]), \
                 patch.object(sweep, "fetch_timeline", return_value=events), \
                 patch.object(sweep, "fetch_threads", return_value=self.threads), \
@@ -479,3 +479,30 @@ class DecisionTest(unittest.TestCase):
         choices.check_inline_outputs([guard], [proof])
         with self.assertRaises(ValueError):
             choices.check_inline_outputs([guard], [proof, close])
+
+    def test_safe_output_guard_rechecks_live_branch_and_inline_source(self):
+        url = "https://github.com/octo/repo/pull/14#discussion_r77"
+        source = dict(reply(77, "triage: apply", 4, {"__typename": "User", "login": "owner"}), url=url)
+        self.threads[0]["comments"].append(source)
+        locked = dict(PR, state="open", draft=False, labels=[{"name": sweep.LOCK_LABEL}])
+        guard = {"thread": "PRRT_11", "root": 11, "source": url, "branch": "feature",
+                 "head": HEAD, "previous": "", "resolved": False}
+        items = [{"type": "reply_to_pull_request_review_comment", "comment_id": 11, "body": blocked()}]
+        env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1",
+               "GH_AW_AGENT_OUTPUT": "detected.json", "INLINE_GUARDS": json.dumps([guard])}
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep", "--verify-decisions"]), \
+                patch.object(sweep, "select_prs", return_value=[locked]), \
+                patch.object(sweep, "fetch_timeline", return_value=[]), \
+                patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                patch.object(sweep, "permission_checker", return_value=self.writer), \
+                patch.object(Path, "read_text", return_value=json.dumps({"items": items})) as read, \
+                patch.object(sweep, "run_gh", side_effect=AssertionError("validator must never write")):
+            self.assertEqual(sweep.main(), 0)
+            read.assert_called_once()
+            with patch.dict(os.environ, {"BLOCKED_USERS": "owner"}), self.assertRaises(ValueError):
+                sweep.main()
+            with patch.dict(locked["head"], {"ref": "other"}), self.assertRaises(ValueError):
+                sweep.main()
+            self.threads[0]["comments"].append(dict(source, databaseId=78, url=url[:-1] + "8", createdAt=at(7)))
+            with self.assertRaises(ValueError):
+                sweep.main()

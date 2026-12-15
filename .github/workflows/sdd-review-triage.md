@@ -93,7 +93,7 @@ on:
           // (submitted with the review), and this event is their only trigger.
           // So for an approval, count only threads with a pending decision.
           const decisionsOnly = context.eventName === "pull_request_review" && context.payload.review?.state === "approved";
-          const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { databaseId body createdAt author { __typename login } }";
+          const COMMENT_FIELDS = "pageInfo { hasNextPage endCursor } nodes { databaseId url body createdAt lastEditedAt isMinimized author { __typename login } }";
           const threadsQuery = `query($owner: String!, $name: String!, $pr: Int!, $after: String) {
             repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
               state isDraft isCrossRepository
@@ -140,7 +140,15 @@ on:
               for (const c of cs) {
                 if (c.createdAt > since && await isDecision(c)) newest = c;
               }
-              const awaited = !!newest && !(isExplain(newest) && answered(cs, newest)) && !(t.isResolved && kindOf(newest) === "reject");
+              // An inline decision can arrive after the lock but before the snapshot.
+              // Don't repeat it when the trusted escalation already links that very decision.
+              const reply = cs[last];
+              const prefix = newest && `Handoff E${cs[0].databaseId}: [decision](${newest.url}) on `;
+              const handedOff = newest && newest.url && reply && !reply.lastEditedAt && !reply.isMinimized &&
+                newest.createdAt < reply.createdAt && reply.body.startsWith("🙋 **Escalated:**") &&
+                reply.body.split("\n").some(line => line.startsWith(prefix) &&
+                  /^`[a-zA-Z0-9_./%~-]+` at `[0-9a-f]{40}`$/.test(line.slice(prefix.length)));
+              const awaited = !!newest && !handedOff && !(isExplain(newest) && answered(cs, newest)) && !(t.isResolved && kindOf(newest) === "reject");
               if ((!t.isResolved && last === -1 && !decisionsOnly) || awaited) pending++;
             }
             after = p.reviewThreads.pageInfo.hasNextPage ? p.reviewThreads.pageInfo.endCursor : null;
@@ -311,23 +319,6 @@ pre-agent-steps:
       done
       python3 -I "$trusted/triage_sweep.py" --prepare-group
 post-steps:
-  - name: Recheck the live decision before releasing grouped safe outputs
-    if: inputs.decision_id != ''
-    env:
-      GH_TOKEN: ${{ github.token }}
-      PR: ${{ inputs.item_number }}
-      DECISION_ID: ${{ inputs.decision_id }}
-      BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
-      TRUSTED_BRANCH: ${{ github.event.repository.default_branch }}
-    run: |
-      set -euo pipefail
-      [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "refs/heads/$TRUSTED_BRANCH" && "$DECISION_ID" =~ ^[1-9][0-9]*$ ]]
-      # Reload from the pinned trusted revision rather than using agent-writable files.
-      trusted="$(mktemp -d)"
-      for file in triage_sweep.py triage_decisions.py auto_continue.py; do
-        gh api "repos/$GITHUB_REPOSITORY/contents/tooling/ci/$file?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > "$trusted/$file"
-      done
-      python3 -I "$trusted/triage_sweep.py" --verify-group
   - name: Find denied commands and URLs
     # Deterministic scan of the agent log for what the Copilot CLI denied
     # because nobody can approve it in an unattended run: a shell command
@@ -442,6 +433,36 @@ post-steps:
       overwrite: true
       retention-days: 1
 safe-outputs:
+  steps:
+    - name: Verify live decisions and handoffs before publication
+      if: inputs.decision_id != '' || needs.lock.outputs.inline_guards != ''
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
+        PR: ${{ github.event.pull_request.number || inputs.item_number }}
+        DECISION_ID: ${{ inputs.decision_id }}
+        INLINE_GUARDS: ${{ needs.lock.outputs.inline_guards }}
+        BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+        TRUSTED_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        set -euo pipefail
+        # Read the detected output in the safe-outputs job, never in agent post-steps.
+        # Inline reviews can run on the merge ref. Never import validation code from it.
+        trusted="$RUNNER_TEMP/triage-guard"
+        mkdir "$trusted"
+        if [ -n "$DECISION_ID" ]; then
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "refs/heads/$TRUSTED_BRANCH" && "$DECISION_ID" =~ ^[1-9][0-9]*$ ]]
+          ref="$GITHUB_SHA"
+        else
+          gh api "repos/$GITHUB_REPOSITORY/commits/$TRUSTED_BRANCH" --jq .sha > "$trusted/revision"
+          read -r ref < "$trusted/revision"
+        fi
+        [[ "$ref" =~ ^[0-9a-f]{40}$ ]]
+        for file in triage_sweep.py triage_decisions.py auto_continue.py; do
+          gh api "repos/$GITHUB_REPOSITORY/contents/tooling/ci/$file?ref=$ref" -H 'Accept: application/vnd.github.raw+json' > "$trusted/$file"
+        done
+        grep -q -- '--verify-decisions' "$trusted/triage_sweep.py"
+        python3 -I "$trusted/triage_sweep.py" --verify-decisions
   # Threat detection keeps the strong model in every tier: the cheap tier
   # saves on the agent, not on the security check of its output.
   threat-detection:
@@ -514,6 +535,7 @@ jobs:
       model: ${{ steps.snapshot.outputs.model }}
       route: ${{ steps.snapshot.outputs.route }}
       evidence: ${{ steps.checks.outputs.evidence }}
+      inline_guards: ${{ steps.snapshot.outputs.inline_guards }}
       attempt: ${{ github.run_attempt }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -616,7 +638,7 @@ jobs:
 
           checks = observe("ci.yml", ["Harness checks", "Project checks"]) + observe("sdd-gates.yml", ["SDD gates"])
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              print("evidence=" + json.dumps({"head": head, "checks": checks}), file=out)
+              print("evidence=" + json.dumps({"head": head, "branch": branch["ref"], "checks": checks}), file=out)
           PY
       - name: Add the triage lock label and fail SDD gates for the round
         run: |
@@ -675,9 +697,12 @@ jobs:
           # working directory) can't shadow the standard library.
           python3 -I - <<'PY'
           import json, os, re, subprocess
+          from urllib.parse import quote
 
           owner, name = os.environ["GITHUB_REPOSITORY"].split("/")
           pr = int(os.environ["PR"])
+          evidence = json.loads(os.environ["EVIDENCE"])
+          inline_guards = []
 
           def logins(var):
               return {u.lower().removesuffix("[bot]") for u in re.split(r"[\s,]+", os.environ.get(var, "")) if u}
@@ -694,7 +719,7 @@ jobs:
           # The first `triage:` line names the kind: `triage: explain <question>`
           # asks for more detail and is no decision.
           KIND = re.compile(r"^\s*triage:\s*(\w*)", re.I | re.M)
-          FIELDS = "databaseId url createdAt body authorAssociation author { __typename login }"
+          FIELDS = "databaseId url createdAt lastEditedAt isMinimized body authorAssociation author { __typename login }"
           PAGE = "pageInfo { hasNextPage endCursor }"
           permissions = {}
 
@@ -797,6 +822,20 @@ jobs:
                   newest = max((i for i, r in enumerate(replies) if r), default=-1)
                   if newest != -1 and is_explain(comments[newest]) and answered(comments, comments[newest]):
                       newest = -1
+                  root = comments[0]["databaseId"]
+                  handoff = None
+                  for c in reversed(comments[1:]):
+                      body = c.get("body") or ""
+                      if not by_triage(c) or not body.startswith("🙋 **Escalated:**"):
+                          continue
+                      match = re.search(rf"^Handoff E{root}: \[decision\]\((https://[^()\s]+#(?:discussion_r|issuecomment-)[0-9]+)\)"
+                                        r" on `[a-zA-Z0-9_./%~-]+` at `[0-9a-f]{40}`$", body, re.M)
+                      if match and not c.get("lastEditedAt") and not c.get("isMinimized"):
+                          handoff = {"line": match[0], "url": c["url"]}
+                          if (newest != -1 and last != -1 and comments[last] == c
+                                  and comments[newest]["createdAt"] < c["createdAt"] and comments[newest]["url"] == match[1]):
+                              newest = -1
+                      break
                   # A resolved thread needs triage only for a decision other than a
                   # reject: someone resolved it before triage carried that out (#109).
                   # The same rule as tooling/ci/triage_sweep.py awaited_decision.
@@ -807,8 +846,17 @@ jobs:
                   pending = [newest != -1 and r and not (is_explain(c) and answered(comments, c))
                              for c, r in zip(comments, replies)]
                   explain = [pending[i] and is_explain(c) for i, c in enumerate(comments)]
+                  handoff_line = ""
+                  if newest != -1 and kind(comments[newest]) in ("apply", "instructions") and evidence:
+                      source, branch, head = comments[newest]["url"], quote(evidence["branch"]), evidence["head"]
+                      handoff_line = f"Handoff E{root}: [decision]({source}) on `{branch}` at `{head}`"
+                      inline_guards.append({"thread": t["id"], "root": root, "source": source, "branch": branch,
+                                            "head": head, "resolved": t["isResolved"],
+                                            "previous": handoff["line"] if handoff else ""})
                   (resolved if t["isResolved"] else threads).append({
                       "thread_id": t["id"],
+                      "handoff": handoff,
+                      "handoff_line": handoff_line,
                       "path": t["path"],
                       "line": t["line"] or t["originalLine"],
                       "outdated": t["isOutdated"],
@@ -916,7 +964,7 @@ jobs:
           line = f"Model tier: **{tier}** (`{TIERS[tier]}`): {reason}."
           with open(os.environ.get("THREADS_JSON", "/tmp/gh-aw/pr/threads.json"), "w", encoding="utf-8") as f:
               json.dump({"pull_request": pr, "completed_rounds": rounds, "round_limit_reached": rounds >= ROUND_LIMIT,
-                         "evidence": json.loads(os.environ["EVIDENCE"]),
+                         "evidence": evidence,
                          "explain_only": explain_only, "unresolved_threads": threads, "resolved_threads": resolved},
                         f, indent=2)
           status = (f"{len(threads)} unresolved thread(s), {len(resolved)} resolved thread(s) with a decision to carry out, "
@@ -925,7 +973,8 @@ jobs:
           print(status)
           print(line if run_agent else "Nothing needs action any more: the agent doesn't run.")
           # Nothing left to do (for example, a thread was resolved after the pre-check): the agent doesn't run.
-          for var, text in (("GITHUB_OUTPUT", f"run_agent={str(run_agent).lower()}\ntier={tier}\nmodel={TIERS[tier]}\nroute={line}\n"),
+          guards = json.dumps(inline_guards, separators=(",", ":")) if inline_guards else ""
+          for var, text in (("GITHUB_OUTPUT", f"run_agent={str(run_agent).lower()}\ntier={tier}\nmodel={TIERS[tier]}\nroute={line}\ninline_guards={guards}\n"),
                             ("GITHUB_STEP_SUMMARY", "### Review triage round\n\n" + status + "\n\n"
                              + (line if run_agent else "Nothing needs action any more: the agent doesn't run.") + "\n")):
               if os.environ.get(var):
@@ -955,7 +1004,7 @@ jobs:
   # safe_outputs) would otherwise publish an earlier attempt's decisions.
   safe_outputs:
     needs: [lock]
-    if: needs.lock.outputs.attempt == github.run_attempt && (!inputs.decision_id || needs.agent.result == 'success')
+    if: needs.lock.outputs.attempt == github.run_attempt && ((!inputs.decision_id && !needs.lock.outputs.inline_guards) || needs.agent.result == 'success')
   conclusion:
     needs: [lock]
   denied:
@@ -1384,7 +1433,7 @@ How this workflow carries out your decisions:
   pull request's version, not the base one. Stage only the
   files you changed (`git add <path>`), never `git add -A` or `git add .`, so
   the restored files are never committed.
-- `threads.json` includes `evidence.head` and `evidence.checks` from before
+- `threads.json` includes `evidence.branch`, `evidence.head` and `evidence.checks` from before
   the lock triggered SDD gates. Each result belongs to that named job's
   checkout, not a later patch. A missing checkout, a merge checkout or a
   pending, unavailable or stale result is not passing head evidence. Follow
@@ -1411,7 +1460,15 @@ How this workflow carries out your decisions:
   the resolution depend on the **reply** `output_id`, so a missing reply
   cannot close the thread. The workflow rechecks the source, the snapshot
   and these links before it allows publication.
-- For non-grouped decisions, pass the push call's `output_id` as `depends-on` on every reply and
+- **Blocked fix:** use the profile's original-branch handoff. The thread's
+  `handoff` is a prior receipt and link, not authorization. When a decided
+  fix is blocked, include the supplied `handoff_line` verbatim, unbulleted,
+  and `grouped.audit` too if selected as a group. Never emit a duplicate,
+  resolve, or launch work elsewhere. For a new inline recheck of a handoff,
+  cite verified evidence and order the push, reply and resolution exactly
+  as for a grouped fix above. Use the new `handoff_line` instead if still
+  blocked. A previously resolved item gets a reply only.
+- For other non-grouped decisions, pass the push call's `output_id` as `depends-on` on every reply and
   resolve call for an applied thread, so no thread claims a fix that didn't
   land. Reject and escalate replies don't depend on the push.
 - The round summary and labels may depend on the push call only, never on a

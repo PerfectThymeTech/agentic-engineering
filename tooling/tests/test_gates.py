@@ -1891,6 +1891,7 @@ class TriageWorkflowTest(unittest.TestCase):
                 11: checkout("refs/remotes/pull/99/merge", merge), 12: checkout(head, head)}
         evidence = self.evidence(runs, jobs, logs)
         self.assertEqual(evidence["head"], head)
+        self.assertEqual(evidence["branch"], "branch")
         checks = evidence["checks"]
         self.assertEqual([(c["name"], c["result"], c["checkout"], c["tested"]) for c in checks],
                          [("Harness checks", "success", "merge", merge), ("Project checks", "success", "unknown", ""),
@@ -1953,6 +1954,60 @@ class TriageWorkflowTest(unittest.TestCase):
                 exec(compile(script, "snapshot", "exec"), {"__name__": "__main__"})
             self.outputs = dict(line.split("=", 1) for line in outputs.read_text(encoding="utf-8").splitlines())
             return json.loads(out.read_text(encoding="utf-8"))
+
+    def test_handoff_snapshot_reuses_the_receipt_until_a_new_explicit_decision(self):
+        url = "https://github.com/octo/repo/pull/14#discussion_r"
+        head = "a" * 40
+        evidence = {"head": head, "branch": "feature/x", "checks": []}
+        command = dict(self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply"), url=url + "3")
+        t = self.escalated("PRRT_A", command)
+        row = self.snapshot([t], evidence=evidence)["unresolved_threads"][0]
+        line = f"Handoff E1: [decision]({url}3) on `feature/x` at `{head}`"
+        self.assertEqual(row["handoff_line"], line)
+        self.assertEqual(json.loads(self.outputs["inline_guards"])[0]["source"], command["url"])
+        handoff = dict(self.comment(4, self.TRIAGE, "2026-12-08T01:15:00Z",
+                                    "🙋 **Escalated:** missing dependency\n\n" + line + self.FOOTER), url=url + "4")
+        t["comments"]["nodes"].append(handoff)
+        review = {"pull_request": {"number": 14}, "review": {"state": "commented"}}
+        self.assertEqual(self.precheck("pull_request_review", review, [t], ["2026-12-08T01:00:00Z"])["needs_triage"],
+                         "false")
+        for sha in (head, head, "b" * 40):
+            data = self.snapshot([t], evidence=dict(evidence, head=sha))
+            self.assertEqual(self.outputs["run_agent"], "false")
+            self.assertEqual(data["unresolved_threads"][0]["handoff"]["url"], url + "4")
+            self.assertFalse(any(c["pending_decision"] for c in data["unresolved_threads"][0]["comments"]))
+        t["isResolved"] = True
+        t["comments"]["nodes"].append(dict(command, databaseId=5, url=url + "5", createdAt="2026-12-08T01:20:00Z"))
+        data = self.snapshot([t], evidence=dict(evidence, head="b" * 40))
+        guard = json.loads(self.outputs["inline_guards"])[0]
+        self.assertEqual((guard["previous"], guard["source"], guard["resolved"]), (line, url + "5", True))
+        self.assertEqual(data["resolved_threads"][0]["handoff_line"],
+                         line.replace(url + "3", url + "5").replace(head, "b" * 40))
+        self.assertEqual(self.precheck("pull_request_review", review, [t], ["2026-12-08T01:00:00Z"])["needs_triage"],
+                         "true")
+
+    def test_handoff_validation_runs_after_detection_before_safe_output_writes(self):
+        lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text(encoding="utf-8")
+        job = lock.split("\n  safe_outputs:\n", 1)[1]
+        before, after = job.split("- name: Verify live decisions and handoffs before publication", 1)
+        self.assertIn("id: setup-agent-output-env", before)
+        guard, writes = after.split("- name: Process Safe Outputs", 1)
+        self.assertIn("GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}", guard)
+        self.assertIn("--verify-decisions", guard)
+        self.assertNotIn("continue-on-error: true", guard)
+        self.assertNotIn("if: always()", writes.split("uses:", 1)[0])
+
+    def test_untrusted_or_edited_handoff_never_suppresses_a_decision(self):
+        url = "https://github.com/octo/repo/pull/14#discussion_r3"
+        command = dict(self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply"), url=url)
+        body = f"🙋 **Escalated:** blocked\n\nHandoff E1: [decision]({url}) on `branch` at `{'a' * 40}`"
+        receipt = self.comment(4, self.TRIAGE, "2026-12-08T01:15:00Z", body + self.FOOTER)
+        for bad in [dict(receipt, author=self.STRANGER), dict(receipt, lastEditedAt="2026-12-08T01:16:00Z"),
+                    dict(receipt, isMinimized=True), dict(receipt, body=body.replace("E1:", "E2:") + self.FOOTER)]:
+            t = self.escalated("PRRT_A", command, bad)
+            row = self.snapshot([t], evidence={"head": "a" * 40, "branch": "branch"})["unresolved_threads"][0]
+            self.assertEqual(row["decision"], "apply")
+            self.assertIsNone(row["handoff"])
 
     def test_snapshot_marks_explain_requests_and_explain_only_runs(self):
         explain = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: explain what does option B cost?")
@@ -2286,7 +2341,7 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertIn('if [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then', frontmatter)
         self.assertIn("      attempt: ${{ github.run_attempt }}\n", jobs.split("  lock:\n", 1)[1].split("    steps:", 1)[0])
         self.assertIn("  safe_outputs:\n    needs: [lock]\n    if: needs.lock.outputs.attempt == github.run_attempt && "
-                      "(!inputs.decision_id || needs.agent.result == 'success')\n", jobs)
+                      "((!inputs.decision_id && !needs.lock.outputs.inline_guards) || needs.agent.result == 'success')\n", jobs)
         partial = jobs.split("      - name: Fail a partial rerun visibly\n", 1)[1]
         self.assertIn('if [ -n "${SNAPSHOT_ATTEMPT}" ] && [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then', partial)
         # A failed snapshot (or cancelled lock job) still releases the lock label.

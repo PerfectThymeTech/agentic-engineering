@@ -702,22 +702,38 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
     snapshot["explain_only"] = False
 
 
-def validate_live_group(repo: str, number: int, decides: Callable[[str], bool]) -> None:
+def validate_live_decisions(repo: str, number: int, decides: Callable[[str], bool]) -> None:
+    locator = os.environ.get("DECISION_ID")
+    guards = json.loads(os.environ.get("INLINE_GUARDS") or "[]")
     pr = select_prs(repo, str(number), "")[0]
     if (pr["state"] != "open" or pr["draft"] or pr["head"]["repo"]["full_name"] != repo
-            or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or os.environ["GITHUB_RUN_ATTEMPT"] != "1"):
-        raise ValueError("Grouped decisions require the original locked round on an open same-repository PR.")
+            or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or not (locator or guards)
+            or (locator and os.environ["GITHUB_RUN_ATTEMPT"] != "1")):
+        raise ValueError("Decisions require the original locked round on an open same-repository PR.")
     timeline = fetch_timeline(repo, number)
     threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
     view = decision_view(repo, pr, threads, decides, timeline)
     path = Path(os.environ["THREADS_JSON"]) if "--prepare-group" in sys.argv else None
     snapshot = json.loads(path.read_text(encoding="utf-8")) if path else None
-    validate_group(view, timeline, decides, int(os.environ["DECISION_ID"]), snapshot)
+    if locator:
+        validate_group(view, timeline, decides, int(locator), snapshot)
     if path:
         path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
-    else:
-        items = json.loads(Path("/tmp/gh-aw/agent_output.json").read_text(encoding="utf-8"))["items"]
+        return
+
+    items = json.loads(Path(os.environ["GH_AW_AGENT_OUTPUT"]).read_text(encoding="utf-8"))["items"]
+    if locator:
         triage_decisions.check_outputs(view, view.response, items)
+    by_id = {t["id"]: t for t in threads}
+    locks = lock_times(timeline)
+    for guard in guards:
+        thread = by_id.get(guard["thread"])
+        current = awaited_decision(thread, decides, locks) if thread else None
+        if (not current or current["url"] != guard["source"] or _kind(current) not in ("apply", "instructions")
+                or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
+                or (view.head, view.branch) != (guard["head"], guard["branch"])):
+            raise ValueError("The original branch, review thread or inline decision changed before publication.")
+    triage_decisions.check_inline_outputs(guards, items)
 
 
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
@@ -911,8 +927,8 @@ def main() -> int:
     def has_write(login: str) -> bool:
         return login.lower().removesuffix("[bot]") not in blocked and writer(login)
 
-    if "--prepare-group" in sys.argv or "--verify-group" in sys.argv:
-        validate_live_group(repo, int(only), has_write)
+    if "--prepare-group" in sys.argv or "--verify-decisions" in sys.argv:
+        validate_live_decisions(repo, int(only), has_write)
         return 0
 
     if "--count-review-threads" in sys.argv[1:]:

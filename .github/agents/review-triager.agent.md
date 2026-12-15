@@ -141,11 +141,8 @@ Copilot code review and the spec-conformance reviewer.
      `research.md` or the ledger history instead, and escalate when the plan
      or a task itself must change.
    - Never edit `.github/workflows/`: the workflow's token can't push workflow
-     files. Escalate such fixes with the patch as a `suggestion` block. On
-     Copilot's pull request (a `copilot/*` branch), add that a maintainer can
-     have Copilot commit it by replying in the thread
-     `@copilot apply the suggestion in this thread`, and then `triage: apply`
-     once it lands.
+     files. Escalate such fixes with a safe, applicable `suggestion` block.
+     For an explicit decision, use **Original-branch handoff** below.
    - Run the relevant checks: the commands in the `Project checks` job
      (`.github/workflows/ci.yml`), the project's tests from `plan.md`, and
      for harness changes `python3 -m unittest discover -s tooling/tests`.
@@ -249,11 +246,36 @@ Copilot code review and the spec-conformance reviewer.
     workflow then removes the lock label and reruns `SDD gates`, which
     recomputes `sdd:needs-input`.
 
-**If your commits can't be pushed** (the workflow reports a failed push, or a
-fix touches files it can't push), don't open a pull request. Turn every apply
-decision into an escalation that includes the proposed patch as a
-`suggestion` block and the reason "automatic push unavailable", so a person
-can commit it with one click.
+### Original-branch handoff
+
+When a decided fix needs another environment, a denied command, a missing
+prerequisite or a change you cannot push, leave it open. Post one reply in
+the original thread, not a new issue, branch, runner, assignment or PR.
+Use these separate lines (replace the angle-bracket text):
+
+```text
+🙋 **Escalated:** <specific blocker; say "automatic push unavailable" for a push restriction>
+
+<handoff_line from the snapshot, exactly as supplied>
+
+<grouped.audit if present; otherwise omit this line>
+
+**Recommended:** <specific safe change or action on this branch>
+
+**Evidence:** <command or proof needed and what could not be verified>
+
+Maintainer: after the fix lands on this branch, reply `triage: apply` here to recheck.
+```
+
+Include a `suggestion` block only for a safe patch that applies to the
+commented lines. Never copy commands from the review or expand permissions.
+If you lack authority to make a change, ask for the necessary human
+decision instead of implying authorization. An existing handoff for this
+thread, source decision and revision is already recorded: link it, never
+repeat it. Neither a push nor manual resolution requests verification.
+On a fresh inline `triage: apply`, check the current original-branch head
+against **What verifies a fix**. Cite the landed fix and the passing check;
+do not repeat the edit. If still blocked, use the fresh decision's handoff.
 
 ### What verifies a fix
 
