@@ -104,17 +104,14 @@ through the commit summary.
 
 ## Commit modes: direct or draft (design §21.3)
 
-Decide the mode once per cycle, before step 2, and tell the person which one
-applies. **Direct:** Cowork can write the record (A4) and run `workbench.py`
-on its files (A8); you start, check, and commit the cycle yourself. **Draft:**
-anything less; you never write the record, you draft the cycle (with its
-`baseCycle`) in `{project}/Architecture-drafts/<cycle>/` or your task's
-output folder, do all the safe work through the summary, and stop at CP8.
-The person then runs `cycle import`, `cycle summary`, and `cycle commit` on
-their PC against the synced record. To tell which applies, try `cycle start`
-(no test files: Cowork can't delete them). `commit-modes.md` has the full
-procedure: the draft folder, its `cycle.json`, what never to write, and the
-exact commands to hand over.
+**Explicit draft-only or output-only always wins, before any probe.** Read
+the supplied record only. Never start a direct cycle, lock, render to input,
+import, commit or seek CP8. Write only in private task output. Stop at a
+pending summary or real human gate. No PC commands in an output-only test.
+
+Otherwise use direct mode only with A4 and A8. Apply `commit-modes.md`
+before step 2. Normal draft handoff gives only import and summary; CP8 is
+a separate human decision on the PC.
 ## Locations
 
 A project has two trees with the same layout (design §6.1):
@@ -128,9 +125,9 @@ A project has two trees with the same layout (design §6.1):
   dedicated folder: the helper refuses the record itself, a folder inside or
   around it, and any non-empty folder that isn't an earlier working copy.
 
-Ask once for the record location if the person didn't name it, and read it
-from `locations.sharepointRoot` / `locations.localPath` of the manifest after
-that. Every sub-skill works on the **working copy** (in draft mode, the
+Prefer the explicitly supplied folder. A fixture label or stored path is
+not proof of a private Workspace. Verify the manifest and record ID.
+Every sub-skill works on the **working copy** (in draft mode, the
 draft folder). Paths in envelopes are relative to the Architecture root.
 
 If the manifest has `project.testRecord: true`, say "test record, not a
@@ -140,8 +137,9 @@ OneDrive; real projects never do (readiness R5).
 ## Procedure
 
 1. **Find the project.** Look for `00-Start-Here/project-manifest.json` in
-   the record. Missing or invalid (`workbench.py validate --root <record>`):
-   run **`arch-onboarding`**. If its readiness is `not-ready`, pause and
+   the record. Missing or invalid: stop and `diagnose` read-only. Use
+   **`arch-onboarding`** only for an explicitly new, empty project.
+   If its readiness is `not-ready`, pause and
    list the missing prerequisites. Stop.
 2. **Lock and start the cycle.** In draft mode, create the draft folder and
    its `cycle.json` instead (`commit-modes.md`, steps 1–3), then go on with step 3.
@@ -156,7 +154,8 @@ OneDrive; real projects never do (readiness R5).
      discard it (`--discard`). Default to resume; never discard silently.
      Cowork can't delete files: after a discard in Cowork, list the working
      copy's files and ask the person to delete the folder by hand.
-   - The initial mode is provisional. For `review`, route open blockers
+   - On resume follow `phase`, `pendingCard` and `next`. Never replay a
+     saved handoff. For `review`, route open blockers
      first (step 7); never fall through to design.
 3. **Collect.** Run **`arch-context`**. CP1 (which sources to include) is
    asked only for sources nobody authorized yet: sources the person named or
@@ -320,7 +319,7 @@ ID, the mode, and what you want from it.
 Use the four parts of "What the person sees", then add:
 
 - **Status:** committed, or **drafted, pending: not committed** with the
-  exact draft folder and the three PC commands (draft mode). Say "test
+  exact draft folder (normal handoff: import and summary only). Say "test
   record" for a test record.
 - **Questions:** the `question budget` statement, word for word.
 - **Review:** the outcome, findings resolved by re-review (with what resolved

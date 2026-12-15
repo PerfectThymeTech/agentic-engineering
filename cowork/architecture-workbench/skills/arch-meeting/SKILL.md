@@ -71,9 +71,13 @@ rendered diagrams), and an empty `meeting-outcome.md`;
 ## Procedure
 
 1. **The meeting.** Take the date and title from the manifest's
-   `state.nextMeeting`. If it's `TBD`, ask; if the person doesn't know, use
-   today's date and the slug `tbd-next-meeting`. Create
-   `09-Meeting-Packs/<yyyy-mm-dd>-<slug>/`.
+   `state.nextMeeting`. Keep an unknown date `TBD`; don't block preparation.
+   Run `meeting --root <work>` for a cycle-specific folder and outcome page.
+   Rescheduling requires a fresh instance. For a manual draft set a fresh
+   32-character lowercase hex `meetingInstance` and `nextMeetingPack` =
+   `09-Meeting-Packs/<date>-<slug>-<cycle>-<first 12 hex>/` (no trailing
+   slash). Include `meeting.json` with `cycle`, `instance`, `date` and `title`
+   matching the manifest. Never select a pack by filename order.
 2. **Agenda** (`templates/agenda.template.md`). Prioritize (§20.2): blocking
    findings → unknown-verify questions → open conflicts → decision points
    ready for decision → major risks. Group by stakeholder and topic, and
@@ -114,7 +118,8 @@ rendered diagrams), and an empty `meeting-outcome.md`;
 5. **Diagrams.** Copy the latest rendered PNGs (`04-Diagrams/rendered/<cycle>/`)
    into `diagrams/`, or link the sources when a diagram is `source-only` (say
    "source only, rendered later" in the outline: a note, not an error).
-6. **Meeting outcome.** Create `meeting-outcome.md` with headings for answers
+6. **Meeting outcome.** Never overwrite any existing outcome, even an
+   unregistered one. Only in a new folder create `meeting-outcome.md` with headings for answers
    (by question ID), decisions, new topics, and actions, to be filled after
    the meeting. In the next cycle `arch-context` reads it as a `meeting`
    source.

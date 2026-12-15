@@ -1,5 +1,11 @@
 # Commit modes: direct or draft (design §21.3)
 
+**Before anything else:** an explicit draft-only or output-only request
+overrides all probing and PC instructions below. No writes, status generation,
+locks, imports or commits on the supplied record. No CP8. Work only in private
+task output. Read the manifest or stop. `cycle start --draft-only` is an
+optional read-only identity check, never required when even a probe is excluded.
+
 You, the orchestrator, decide the commit mode once per cycle, before you
 start the cycle (`SKILL.md`, step 2), and tell the person which one applies.
 
@@ -85,3 +91,5 @@ write the record:
    or start another cycle. If recovery is impossible, the owner restores
    the entire pre-cycle record from backup/version history before clearing
    the lock. A synced manifest is not a distributed lock: use one writer.
+   Leave the private `wb-publish-*` sibling intact until success. It holds
+   the exact generated snapshot for partial retries; never use it as input.

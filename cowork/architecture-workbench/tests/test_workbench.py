@@ -129,7 +129,7 @@ class Onboarding(unittest.TestCase):
         root = self.tmp / "p" / "Architecture"
         with patch("sys.stdout"):
             code = wb.main(["readiness", "--root", str(root), "--attest", "R5=pass", "--attest", "R6=pass",
-                            "--attest", "R7=pass", "--by", "Marvin Buss", "--write"])
+                            "--attest", "R7=pass", "--attest", "R8=pass:verified private folder", "--by", "Marvin Buss", "--write"])
         self.assertEqual(code, 0)
         self.assertEqual(wb.Project(root).require_manifest()["state"]["readiness"], "ready")
 

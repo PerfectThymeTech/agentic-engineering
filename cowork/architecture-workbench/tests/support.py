@@ -28,7 +28,7 @@ def forward(*labels: str) -> list[dict]:
 
 def review_and_pack(work):
     """Supply the normal preconditions for the low-level commit tests."""
-    pack = work.path("09-Meeting-Packs/2026-12-15-design")
+    pack = wb.meeting_pack(work)
     wb.write_text(pack / "agenda.md", "# Agenda\nReview scope\n")
     wb.write_text(pack / "question-sheet.md", "\n".join(q["id"] for q in work.items("Q")))
     wb.write_text(pack / "slide-outline.md", "# Design\n")

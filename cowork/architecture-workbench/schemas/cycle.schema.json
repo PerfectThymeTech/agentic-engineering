@@ -91,6 +91,9 @@
     "maturityBefore": { "type": ["string", "null"], "enum": ["M0", "M1", "M2", "M3", "M4", null] },
     "maturityAfter": { "type": ["string", "null"], "enum": ["M0", "M1", "M2", "M3", "M4", null] },
     "nextMeetingPack": { "type": ["string", "null"] },
+    "meetingInstance": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "reservedIds": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "handoff": { "type": "boolean" },
     "approvals": {
       "type": "array",
       "items": {

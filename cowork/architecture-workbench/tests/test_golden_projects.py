@@ -181,7 +181,7 @@ class SimulatedSparseRun(unittest.TestCase):
             "elements": [{"componentId": c, "status": s} for c, s in (("COMP-001", "confirmed"), ("COMP-002", "assumed"),
                                                                       ("COMP-003", "unresolved"),
                                                                       ("COMP-004", "unresolved"))]})
-        pack = work.path("09-Meeting-Packs/2026-12-15-working-session-1")
+        pack = wb.meeting_pack(work)
         wb.write_text(pack / "agenda.md", FIRST_CALL_AGENDA)
         wb.write_text(pack / "question-sheet.md", "# Question sheet\n\n" + "".join(f"- {q}\n" for q in ids))
         wb.write_text(pack / "slide-outline.md", "# Slide outline\n\n1. Objective of this session\n")
@@ -226,7 +226,7 @@ class SimulatedSparseRun(unittest.TestCase):
         """C001 regression: 6 of 8 asked, the person stopped, but the pack said the limit was reached."""
         self.run_cycle()
         record = wb.Project(self.record.root)
-        pack = record.path("09-Meeting-Packs/2026-12-15-working-session-1/agenda.md")
+        pack = wb.latest_meeting_pack(record) / "agenda.md"
         wb.write_text(pack, pack.read_text(encoding="utf-8") + "\nThese findings stay open; they weren't routed "
                       "further this cycle because the 8-question limit for a first call was reached.\n")
         result = golden.evaluate("sparse-first-call", record.root)

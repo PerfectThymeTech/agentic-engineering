@@ -354,7 +354,7 @@ class ReviewBoundary(ProjectCase):
         work = self.start_cycle(PERSON)
         for _ in range(3):
             snapshot = review(work)
-        pack = work.path("09-Meeting-Packs/2026-12-15-design")
+        pack = wb.meeting_pack(work)
         wb.write_text(pack / "agenda.md", "\n".join(snapshot["carriedForward"]))
         wb.write_text(pack / "question-sheet.md", "Q-002")
         wb.write_text(pack / "slide-outline.md", "# Follow-up")
@@ -480,7 +480,7 @@ class GoldenCycles(unittest.TestCase):
         else:
             self.regression(work)
         wb.stop_clarification(work, "no-blocking-questions", PERSON)
-        pack = work.path("09-Meeting-Packs/2026-12-15-design")
+        pack = wb.meeting_pack(work)
         agenda = FIRST_CALL_AGENDA if name == "sparse-first-call" else "\n".join(
             i["id"] for i in work.items("CFL") + work.items("DP"))
         wb.write_text(pack / "agenda.md", agenda)

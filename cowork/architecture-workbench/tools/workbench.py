@@ -1784,6 +1784,21 @@ def _user_source(project: Project, by: str, cycle: str) -> str:
 # IDs and register items
 # ---------------------------------------------------------------------------
 
+def _reserved_ids(project: Project) -> set[str]:
+    reserved = set()
+    for cycle in project.cycle_dirs():
+        entry = project.cycle_record(cycle) or {}
+        if entry.get("commit", {}).get("status") != "committed":
+            continue
+        reserved.update(entry.get("reservedIds", []))
+        reserved.update(i for i in entry.get("artifactsChanged", []) if FULL_ID_RE.fullmatch(i))
+        delta = project.path(f"11-Cycle-History/{cycle}/delta.md")
+        if delta.is_file():
+            reserved.update(re.findall(r"^- (?:Added|Updated|Removed) ([A-Z]+-\d{3,})\b",
+                                       delta.read_text(encoding="utf-8"), re.M))
+    return reserved
+
+
 def next_id(project: Project, prefix: str) -> str:
     """The next free ID. IDs are never reused: registers never delete items, and
     file and folder names (ADR-005-x.md, SPK-002-x/) count too. IDs merely
@@ -1795,7 +1810,7 @@ def next_id(project: Project, prefix: str) -> str:
         return cycle_id(max(numbers, default=-1) + 1)
     if prefix not in NUMBERED_PREFIXES:
         raise WorkbenchError(f"{prefix} has no numbered IDs (topics use TOP-<slug>)", EXIT_USAGE)
-    highest = 0
+    highest = max((id_number(i) for i in _reserved_ids(project) if prefix_of(i) == prefix), default=0)
     for rel in REGISTERS:
         for item in project.register(rel)["items"]:
             if isinstance(item, dict) and prefix_of(str(item.get("id", ""))) == prefix:
@@ -1816,7 +1831,7 @@ def _add_item(project: Project, prefix: str, item: dict, cycle: str | None = Non
         item["id"] = next_id(project, prefix)
     elif prefix_of(item["id"]) != prefix:
         raise WorkbenchError(f"{item['id']} isn't a {prefix}-### ID", EXIT_USAGE)
-    elif project.item(item["id"]) is not None:
+    elif project.item(item["id"]) is not None or item["id"] in _reserved_ids(project):
         raise WorkbenchError(f"{item['id']} already exists; IDs are never reused", EXIT_USAGE)
     if prefix not in ("TOP", "C"):
         item.setdefault("createdCycle", cycle)
@@ -2471,12 +2486,52 @@ def _unsupported_terms(statement: str, source_text: str) -> list[str]:
     return found
 
 
+def _meeting(project: Project) -> dict:
+    meeting = project.require_manifest()["state"].get("nextMeeting") or {}
+    return {"date": meeting.get("date") or "TBD", "title": meeting.get("title") or "Next meeting"}
+
+
+def meeting_pack(project: Project) -> Path:
+    cycle = project.open_cycle()
+    if not cycle:
+        raise WorkbenchError("prepare a meeting pack only in an open cycle")
+    current = latest_meeting_pack(project)
+    if current:
+        return current
+    meeting = _meeting(project)
+    if meeting["date"] != "TBD" and not _format_ok(meeting["date"], "date"):
+        raise WorkbenchError("meeting date must be yyyy-mm-dd or TBD")
+    instance = uuid.uuid4().hex
+    rel = f"09-Meeting-Packs/{meeting['date']}-{slugify(meeting['title'])[:48] or 'meeting'}-{cycle}-{instance[:12]}"
+    folder = project.path(rel)
+    folder.mkdir(exist_ok=False)
+    write_json(folder / "meeting.json", {**meeting, "instance": instance, "cycle": cycle})
+    write_text(folder / "meeting-outcome.md", "# Answers\n\n# Decisions\n\n# Actions\n")
+    entry = project.cycle_record(cycle)
+    entry.update(nextMeetingPack=rel, meetingInstance=instance, phase="meeting")
+    project.save_cycle_record(entry)
+    return folder
+
+
 def latest_meeting_pack(project: Project) -> Path | None:
-    packs = project.path("09-Meeting-Packs")
-    if not packs.is_dir():
+    """Resolve this cycle's meeting by identity, never newest filename."""
+    cycle = project.current_cycle()
+    entry = project.cycle_record(cycle) or {}
+    rel, instance = entry.get("nextMeetingPack"), entry.get("meetingInstance")
+    if not rel or not instance:
         return None
-    candidates = sorted(d for d in packs.iterdir() if d.is_dir() and re.match(r"^\d{4}-\d{2}-\d{2}-", d.name))
-    return candidates[-1] if candidates else None
+    if not re.fullmatch(rf"09-Meeting-Packs/[\w-]+-{cycle}-{re.escape(instance[:12])}", rel):
+        raise WorkbenchError(f"{cycle}: invalid meeting path")
+    folder = project.path(rel)
+    meta = folder / "meeting.json"
+    if not meta.is_file():
+        raise WorkbenchError(f"{cycle}: missing meeting identity; recover the pack")
+    meeting = read_json(meta)
+    if not isinstance(meeting, dict) or meeting.get("cycle") != cycle or meeting.get("instance") != instance:
+        raise WorkbenchError(f"{cycle}: meeting instance mismatch")
+    if project.open_cycle() and any(meeting.get(k) != v for k, v in _meeting(project).items()):
+        return None
+    return folder
 
 
 def _finding_key(finding: dict) -> tuple:
@@ -3370,8 +3425,9 @@ def evaluate_readiness(project: Project, manifest: dict) -> dict:
         add("R7", attest["R7"]["result"], attest["R7"].get("note", ""))
     else:
         add("R7", "exception", "collaborator access not verified; list who is missing")
-    add("R8", "pass" if locations.get("workspace") else "exception", "" if locations.get("workspace") else
-        "no Workspace linked: START-HERE.md is the entry point")
+    verified = _workspace_verified(manifest)
+    add("R8", "pass" if verified else "exception", "Workspace and project association confirmed" if verified else
+        "intended Workspace unverified; check the actual private Workspace and attached record")
     has_sources = bool(project.items("SRC")) or bool(onboarding.get("noMaterialYet"))
     add("R9", "pass" if has_sources else "fail", "" if has_sources else
         "register at least one source, or record 'no material yet'")
@@ -3422,6 +3478,9 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
     project = Project(root)
     if project.exists(MANIFEST):
         raise WorkbenchError(f"{project.path(MANIFEST).as_posix()} exists; this project is already onboarded")
+    if root.exists() and (not root.is_dir() or any(root.iterdir())):
+        raise WorkbenchError("nonempty destination: do not initialize; recover the missing manifest from backup "
+                             "or verify the correct folder with `diagnose`", EXIT_ONBOARDING)
     slug = args.slug or slugify(args.name)
     if not SLUG_RE.match(slug):
         raise WorkbenchError(f"slug {slug!r} must be lowercase and hyphenated", EXIT_USAGE)
@@ -3552,6 +3611,14 @@ def _banner(manifest: dict) -> list[str]:
     return [TEST_RECORD_BANNER, ""] if manifest.get("project", {}).get("testRecord") else []
 
 
+def _workspace_verified(manifest: dict) -> bool:
+    check = manifest.get("onboarding", {}).get("attestations", {}).get("R8", {})
+    name = manifest["locations"].get("workspace")
+    return bool(name and check.get("result") == "pass" and is_named_person(check.get("by"))
+                and check.get("workspace") == name and check.get("recordId") == manifest["project"].get("recordId")
+                and check.get("recordId") and check.get("note"))
+
+
 def render_start_here(project: Project) -> str:
     manifest = project.require_manifest()
     state, people = manifest["state"], manifest["people"]
@@ -3559,7 +3626,8 @@ def render_start_here(project: Project) -> str:
     meeting = state.get("nextMeeting") or {}
     when = " – ".join(x for x in (meeting.get("date"), meeting.get("title")) if x) or "TBD"
     workspace = manifest["locations"].get("workspace")
-    where = f"In Cowork (in the Workspace \"{workspace}\"), run: " if workspace else "In Cowork, run: "
+    where = (f"Confirmed Workspace: {_cell(workspace)}. " if _workspace_verified(manifest) else
+             f"Intended Workspace: {_cell(workspace or 'not set')} (unverified). Verify the private project folder. ")
     owners = ", ".join(x for x in (people.get("primaryOwner"), people.get("secondaryOwner")) if x)
     return "\n".join([
         f"# {manifest['project']['name']} – Architecture START HERE", "",
@@ -3577,21 +3645,24 @@ def render_start_here(project: Project) -> str:
         "(../06-Questions-Assumptions-Risks/verification-backlog.md) – what we still need to know",
         "5. [../05-Decisions/](../05-Decisions/) – accepted ADRs", "",
         "## How to continue",
-        f"{where}\"Continue architecture design for {manifest['project']['id'].removeprefix('PRJ-')}\".",
+        f"{where}In Cowork, run: \"Continue architecture design for {manifest['project']['id'].removeprefix('PRJ-')}\".",
         "No chat history is needed: everything above is in this library.", ""])
 
 
-def render_current_status(project: Project) -> str:
+def render_current_status(project: Project, *, live: bool = True) -> str:
     manifest = project.require_manifest()
     state = manifest["state"]
     lines = [f"# Current status – {manifest['project']['name']}", "",
              "<!-- Generated by workbench.py render current-status. -->", "", *_banner(manifest),
              f"**Updated:** {today()} · **Cycle:** {state['currentCycle']} · **Mode:** {state['mode']} · "
-             f"**Maturity:** {state['maturity']} · **Readiness:** {state['readiness']}", "", "## Blockers", ""]
+             f"**Maturity:** {state['maturity']} · **Readiness:** {state['readiness']}", "", "## Readiness exceptions", ""]
+    lines += [f"- {c['id']}: {c['note']}" for c in evaluate_readiness(project, manifest)["checks"]
+              if c["result"] in ("fail", "exception")] or ["None."]
+    lines += ["", "## Blockers", ""]
     blocking = open_findings(project, ("blocking",))
     if blocking:
         lines += ["| Finding | Type | Description | Route |", "| --- | --- | --- | --- |"]
-        lines += [f"| {f['id']} | {f['type']} | {f['description']} | {f['suggestedRoute']} |" for f in blocking]
+        lines += [f"| {f['id']} | {f['type']} | {_cell(f['description'])} | {f['suggestedRoute']} |" for f in blocking]
     else:
         lines.append("No open blocking findings.")
     pending = _pending_gates(project)
@@ -3616,10 +3687,14 @@ def render_current_status(project: Project) -> str:
               "", "## Next meeting", ""]
     meeting = state.get("nextMeeting") or {}
     lines.append(" – ".join(x for x in (meeting.get("date"), meeting.get("title")) if x) or "TBD")
-    lock = state.get("lock") or {}
-    lines += ["", "## Lock", "",
-              f"Held by {lock['heldBy']} since {lock['since']}" + (f" ({lock['flag']})" if lock.get("flag") else "")
-              if lock.get("heldBy") else "Free.", ""]
+    lines += ["", "## Lock", ""]
+    if live:
+        lock = lock_status(project)
+        lines.append(f"Held by {lock['heldBy']} since {lock['since']} ({lock['flag'] or 'active'})"
+                     if lock["heldBy"] else "Free.")
+    else:
+        lines.append("Read the live lock with `cycle status --record <record>`.")
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -3660,7 +3735,7 @@ def render_all(project: Project) -> list[str]:
     written = []
     for rel, renderer in ((START_HERE, render_start_here), (CURRENT_STATUS, render_current_status),
                           (BACKLOG, render_backlog)):
-        write_text(project.path(rel), renderer(project))
+        write_text(project.path(rel), render_current_status(project, live=False) if rel == CURRENT_STATUS else renderer(project))
         written.append(rel)
     return written
 
@@ -3897,6 +3972,33 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
                     record.save_manifest(current)
 
 
+def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
+    pending = [q["id"] for q in work.items("Q") if q["status"] in ("asked", "explained")]
+    if len(pending) > 1:
+        raise WorkbenchError("multiple pending cards: reconcile the working copy before resuming")
+    marker = read_json(work.root / WORK_MARKER)
+    if lock.get("flag") == "partial-commit":
+        phase, action = "publishing", "Retry cycle commit with the original confirmer and unchanged snapshot."
+    elif pending:
+        phase, action = "awaiting-answer", "Wait for the pending card; repeat only that card."
+    elif marker.get("shownSnapshot") == _snapshot(work, entry["id"]):
+        phase, action = "confirmation", "Wait for distinct CP8 confirmation."
+    elif entry.get("nextMeetingPack"):
+        phase, action = "meeting", "Verify the bound meeting pack and run cycle summary."
+    elif review_iterations(work):
+        phase, action = "review", "Settle and route the saved review before preparing the meeting."
+    elif any(a.get("createdCycle") == entry["id"] for a in work.items("ADR")):
+        phase, action = "decisions", "Continue the saved proposals; check CP5 before treating any as accepted."
+    elif any(dp.get("createdCycle") == entry["id"] for dp in work.items("DP")):
+        phase, action = "options", "Continue the saved options and CP3 gates without repeating the handoff."
+    elif entry.get("handoff"):
+        phase, action = "handoff", "Continue the saved mode; do not repeat discovery or the handoff."
+    else:
+        phase, action = "intake", "Continue collecting existing sources before the discovery handoff."
+    return {"mode": entry["mode"], "sparse": entry["sparse"], "phase": phase,
+            "pendingCard": pending[0] if pending else None, "next": action}
+
+
 def start_cycle(record: Project, work: Project, user: str, trigger: str | None, take_over: bool,
                 resume: bool, discard: bool) -> dict:
     _check_work_location(record, work)
@@ -3917,7 +4019,7 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
             if entry and entry.get("lockHolder", entry.get("startedBy")) != user:
                 entry["lockHolder"] = user
                 work.save_cycle_record(entry)
-            return {"cycle": pending, "resumed": True, "work": str(work.root), **select_mode(work)}
+            return {"cycle": pending, "resumed": True, "work": str(work.root), **_resume_state(work, entry, status)}
         if not discard:
             raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: resume it "
                                  "(--resume) or discard it (--discard)", EXIT_UNCOMMITTED, {"cycle": pending})
@@ -4211,10 +4313,7 @@ def _preflight(record: Project, work: Project, cycle: str) -> dict:
     for old in record.cycle_dirs():
         if work.cycle_record(old) != record.cycle_record(old):
             raise WorkbenchError(f"cannot rewrite the approval history of {old}")
-    for prefix in ("SRC", "EVD", "DP", "OPT", "ADR", "Q", "SPK", "DEM"):
-        removed = [item["id"] for item in record.items(prefix) if not work.item(item["id"])]
-        if removed:
-            raise WorkbenchError(f"preserve prior register entries; missing {', '.join(removed)}")
+    _preserve_history(record, work)
     for source in work.items("SRC"):
         if source["status"] == "included" and (source != record.item(source["id"]) or any(
                 a["checkpoint"] == "CP1" and source["id"] in a["refs"] for a in entry["approvals"])):
@@ -4299,12 +4398,43 @@ def _preflight(record: Project, work: Project, cycle: str) -> dict:
     review = _review_snapshot(work, cycle)
     pack = latest_meeting_pack(work)
     if pack:
+        if record.path(pack.relative_to(work.root).as_posix()).exists() or not (pack / "meeting-outcome.md").is_file():
+            raise WorkbenchError("use a new meeting instance with its own outcome page")
         agenda = (pack / "agenda.md").read_text(encoding="utf-8")
         if any(fid not in agenda for fid in review["carriedForward"]):
             raise WorkbenchError("put every carried-forward finding on the agenda")
     elif not review["routes"]:
         raise WorkbenchError("prepare the final meeting pack before CP8")
     return {**lint, "review": review}
+
+
+def _preserve_history(record: Project, work: Project) -> None:
+    removed = record.all_ids() - work.all_ids()
+    if removed:
+        raise WorkbenchError(f"preserve prior register entries; missing {', '.join(sorted(removed))}")
+    reused = (work.all_ids() - record.all_ids()) & _reserved_ids(record)
+    if reused:
+        raise WorkbenchError(f"cannot reuse retired IDs: {', '.join(sorted(reused))}")
+    for rel in REGISTERS:
+        if not work.exists(rel):
+            raise WorkbenchError(f"preserve register {rel}")
+        existing = record.register(rel)["items"]
+        if rel in (TRACEABILITY, CYCLE_LOG):
+            if work.register(rel)["items"][:len(existing)] != existing:
+                raise WorkbenchError(f"preserve append-only history in {rel}")
+            continue
+        for original in existing:
+            updated = work.item(original["id"])
+            for key in ("history", "answerEvents", "selectionHistory"):
+                events = original.get(key, [])
+                if updated.get(key, [])[:len(events)] != events:
+                    raise WorkbenchError(f"preserve {original['id']} {key}")
+    for top in ("09-Meeting-Packs", "11-Cycle-History"):
+        for path in record.path(top).rglob("*"):
+            if path.is_file():
+                rel = path.relative_to(record.root).as_posix()
+                if not work.path(rel).is_file() or _digest(path) != _digest(work.path(rel)):
+                    raise WorkbenchError(f"preserve prior meeting and cycle files: {rel}")
 
 
 def summarize_cycle(record: Project, work: Project) -> dict:
@@ -4397,15 +4527,26 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     if bound.get("workId") != read_json(work.root / WORK_MARKER)["workId"]:
         raise WorkbenchError("lock is not bound to this working copy", EXIT_LOCKED)
     if bound.get("flag") == "partial-commit":
-        if (_snapshot(work, cycle) != bound.get("snapshot") or entry["approvals"][-1]["by"] != confirmed_by):
+        folder = bound.get("publication") or ""
+        if not re.fullmatch(r"wb-publish-[a-f0-9]{32}", folder):
+            raise WorkbenchError("legacy partial commit: use the original helper or restore the complete base",
+                                 EXIT_LOCKED)
+        staged = Project(work.root.parent / folder)
+        if (not staged.root.is_dir() or staged.root.resolve().parent != work.root.resolve().parent
+                or _snapshot(work, cycle) != bound.get("snapshot")
+                or _snapshot(staged, cycle) != bound.get("publicationDigest")):
             raise WorkbenchError("retry only the original confirmed snapshot and confirmer; otherwise restore the base",
                                  EXIT_LOCKED)
-        entry["commit"]["attempts"] += 1
-        entry["commit"]["errors"] = []
-        return _write_commit(record, work, cycle, entry, writer)
+        prepared = staged.cycle_record(cycle)
+        if prepared["approvals"][-1]["by"] != confirmed_by:
+            raise WorkbenchError("retry with the original confirmer", EXIT_LOCKED)
+        prepared["commit"]["attempts"] = entry["commit"]["attempts"] + 1
+        return _write_commit(record, staged, cycle, prepared, writer, work)
     marker = read_json(work.root / WORK_MARKER)
     stamp = iso(now_utc())
     attempts = int(entry.get("commit", {}).get("attempts", 0)) + 1
+    original = work
+    publication = work.root.parent / f"wb-publish-{uuid.uuid4().hex}"
     try:
         checked = _preflight(record, work, cycle)
         if not marker.get("shownSnapshot") or marker["shownSnapshot"] != _snapshot(work, cycle):
@@ -4418,6 +4559,12 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         pack = latest_meeting_pack(work)
         if not pack:
             raise WorkbenchError("prepare the final meeting pack before commit")
+        # Render into a private sibling. The resumable copy never advances ahead of the record.
+        shutil.copytree(original.root, publication)
+        work = Project(publication)
+        if _snapshot(work, cycle) != marker["shownSnapshot"]:
+            raise WorkbenchError("the approved work changed while staging; show the summary again")
+        entry["reservedIds"] = sorted(work.all_ids() | _reserved_ids(record))
         if not any(s["skill"] == "arch-review" for s in entry["skillsRun"]):
             entry["skillsRun"].append({**review["reviewer"], "result": "ok"})
         entry.setdefault("approvals", []).append({"checkpoint": "CP8", "by": confirmed_by, "at": stamp,
@@ -4466,23 +4613,27 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
             sorted(work.all_ids() - record.all_ids())) | {Path(f).stem for f in groups["artifacts"]})
         entry["commit"]["writtenFiles"] = len(files)
         work.save_cycle_record(entry)
+        data = record.require_manifest()
+        if (data["state"]["lock"] != bound or data["state"]["currentCycle"] != current
+                or _snapshot(original, cycle) != marker["shownSnapshot"]):
+            raise WorkbenchError("record or work changed before writing; check the original cycle", EXIT_LOCKED)
+        data["state"]["lock"].update(flag="partial-commit", snapshot=marker["shownSnapshot"],
+                                     publication=publication.name, publicationDigest=_snapshot(work, cycle))
+        record.save_manifest(data)
     except (WorkbenchError, OSError) as exc:
+        if work is not original and publication.is_dir():
+            shutil.rmtree(publication)
         problems = getattr(exc, "details", None)
         errors = ([f"{k}: {v[0]}" for k, v in problems.items()] if isinstance(problems, dict) and problems
                   and all(isinstance(v, list) and v for v in problems.values()) else [str(exc)])
-        entry["commit"] = {"status": "failed", "writtenFiles": 0, "attempts": attempts, "errors": errors}
-        entry["approvals"] = [a for a in entry.get("approvals", []) if a.get("checkpoint") != "CP8"]
-        work.save_cycle_record(entry)
+        failed = original.cycle_record(cycle)
+        failed["commit"] = {"status": "failed", "writtenFiles": 0, "attempts": attempts, "errors": errors}
+        original.save_cycle_record(failed)
         raise
-    data = record.require_manifest()
-    if data["state"]["lock"] != bound or data["state"]["currentCycle"] != current:
-        raise WorkbenchError("record changed before writing; restore or resume the original cycle", EXIT_LOCKED)
-    data["state"]["lock"].update(flag="partial-commit", snapshot=_snapshot(work, cycle))
-    record.save_manifest(data)
-    return _write_commit(record, work, cycle, entry, writer)
+    return _write_commit(record, work, cycle, entry, writer, original)
 
 
-def _write_commit(record: Project, work: Project, cycle: str, entry: dict, writer) -> dict:
+def _write_commit(record: Project, work: Project, cycle: str, entry: dict, writer, original: Project) -> dict:
     attempts = entry["commit"]["attempts"]
     maturity = entry["maturityAfter"]
     # The record's copy of cycle.json says committed; the working copy says so only after success.
@@ -4518,14 +4669,20 @@ def _write_commit(record: Project, work: Project, cycle: str, entry: dict, write
     if not committed:
         entry["commit"] = {"status": "partial", "writtenFiles": len(written), "attempts": attempts,
                            "errors": [f"{f['path']}: {f['error']}" for f in failed]}
-        work.save_cycle_record(entry)
+        pending = original.cycle_record(cycle)
+        pending["commit"] = entry["commit"]
+        original.save_cycle_record(pending)
         try:
-            _write_bytes(record.path(cycle_rel), work.path(cycle_rel).read_bytes())
+            write_json(record.path(cycle_rel), entry)
         except OSError as exc:
             failed.append({"path": cycle_rel, "error": str(exc)})
         raise WorkbenchError(f"partial commit of {cycle}: {len(failed)} file(s) failed; the lock stays flagged. "
                              "Retry `cycle commit`.", EXIT_PARTIAL, {"written": written, "failed": failed})
-    work.save_cycle_record(committed_entry)
+    for rel in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, CYCLE_LOG, ICON_VERSION,
+                f"11-Cycle-History/{cycle}/cycle-summary.md", f"11-Cycle-History/{cycle}/delta.md"):
+        _write_bytes(original.path(rel), work.path(rel).read_bytes())
+    original.save_cycle_record(committed_entry)
+    shutil.rmtree(work.root)
     links = [START_HERE, f"11-Cycle-History/{cycle}/cycle-summary.md", BACKLOG]
     return {"status": "committed", "cycle": cycle, "writtenFiles": len(written), "order": order,
             "maturity": maturity, "links": [record.path(rel).as_posix() for rel in links],
@@ -4674,6 +4831,20 @@ def cmd_init(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_diagnose(args: argparse.Namespace) -> int:
+    project = _project(args)
+    files = [rel for rel in (*REGISTERS, START_HERE, BRIEF) if project.exists(rel)]
+    try:
+        manifest = project.require_manifest()
+    except WorkbenchError as exc:
+        emit({"state": "recovery-required", "problem": str(exc), "existing": files,
+              "next": "Verify the project path and restore the matching manifest from backup. Never reinitialize."})
+        return EXIT_ONBOARDING
+    emit({"state": "readable", "project": manifest["project"], "lock": lock_status(project),
+          "workspaceVerified": _workspace_verified(manifest), "readiness": evaluate_readiness(project, manifest)})
+    return EXIT_OK
+
+
 def cmd_readiness(args: argparse.Namespace) -> int:
     project = _project(args)
     manifest = project.require_manifest() if not args.attest else project.manifest()
@@ -4683,9 +4854,14 @@ def cmd_readiness(args: argparse.Namespace) -> int:
     for pair in args.attest or []:
         check, _, value = pair.partition("=")
         result, _, note = value.partition(":")
-        if check not in ("R5", "R6", "R7") or result not in ("pass", "fail", "exception"):
-            raise WorkbenchError("attest R5, R6, or R7 as pass, fail, or exception[:note]", EXIT_USAGE)
+        if check not in ("R5", "R6", "R7", "R8") or result not in ("pass", "fail", "exception"):
+            raise WorkbenchError("attest R5, R6, R7 or R8 as pass, fail, or exception[:note]", EXIT_USAGE)
         attestations[check] = {"result": result, "by": args.by or "unknown", "at": iso(now_utc()), "note": note}
+        if check == "R8" and result == "pass":
+            if not (is_named_person(args.by) and note.strip() and manifest["locations"].get("workspace")):
+                raise WorkbenchError("R8 needs the intended workspace, named verifier and evidence of the association")
+            attestations[check].update(workspace=manifest["locations"]["workspace"],
+                                       recordId=_identity(manifest)["recordId"])
     if args.no_material_yet:
         manifest["onboarding"]["noMaterialYet"] = True
     result = evaluate_readiness(project, manifest)
@@ -4744,9 +4920,9 @@ def cmd_assess(args: argparse.Namespace) -> int:
         if not cycle or not project.exists(WORK_MARKER):
             raise WorkbenchError("record the post-discovery handoff in an open working copy")
         entry = project.cycle_record(cycle)
-        if any(dp.get("createdCycle") == cycle for dp in project.items("DP")):
+        if entry.get("handoff") or any(dp.get("createdCycle") == cycle for dp in project.items("DP")):
             raise WorkbenchError("record the handoff before creating decision points")
-        entry.update(mode=result["mode"], sparse=result["sparse"])
+        entry.update(mode=result["mode"], sparse=result["sparse"], handoff=True)
         project.save_cycle_record(entry)
     if project.manifest() is not None:
         result["maturityDetail"] = compute_maturity(project)
@@ -4929,6 +5105,16 @@ def _work_dir(args: argparse.Namespace) -> Path:
 
 def cmd_cycle(args: argparse.Namespace) -> int:
     record = Project(Path(args.record))
+    if args.draft_only:
+        if args.action != "start" or args.take_over or args.resume or args.discard:
+            raise WorkbenchError("draft-only is a read-only start, not a lock, resume or commit", EXIT_USAGE)
+        manifest = _ready(record)
+        if lock_status(record)["heldBy"] or record.open_cycle():
+            raise WorkbenchError("record is busy; do not start or take over", EXIT_LOCKED)
+        emit({"mode": "draft-only", **_identity(manifest), "baseCycle": manifest["state"]["currentCycle"],
+              "nextCycle": next_id(record, "C"), "assessment": select_mode(record),
+              "next": "Write only to a private task output folder. No probe, lock, import, approval or commit."})
+        return EXIT_OK
     work = Project(_work_dir(args))
     if args.action == "start":
         emit(start_cycle(record, work, args.user, args.trigger, args.take_over, args.resume, args.discard))
@@ -4977,13 +5163,24 @@ def cmd_diagrams(args: argparse.Namespace) -> int:
 
 def cmd_render(args: argparse.Namespace) -> int:
     project = _project(args)
+    if args.what == "current-status":
+        emit(render_current_status(project), "text")
+        return EXIT_OK
+    if not project.exists(WORK_MARKER) and lock_status(project)["heldBy"]:
+        raise WorkbenchError("locked record: use read-only current-status instead", EXIT_LOCKED)
     targets = {"start-here": (START_HERE, render_start_here), "current-status": (CURRENT_STATUS,
                render_current_status), "backlog": (BACKLOG, render_backlog)}
     names = list(targets) if args.what == "all" else [args.what]
     for name in names:
         rel, renderer = targets[name]
-        write_text(project.path(rel), renderer(project))
+        write_text(project.path(rel), render_current_status(project, live=False) if rel == CURRENT_STATUS else renderer(project))
     emit({"written": [targets[n][0] for n in names]})
+    return EXIT_OK
+
+
+def cmd_meeting(args: argparse.Namespace) -> int:
+    project = _project(args)
+    emit({"pack": meeting_pack(project).relative_to(project.root).as_posix()})
     return EXIT_OK
 
 
@@ -5025,8 +5222,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="a test record (for example in personal OneDrive): R5 becomes an exception and every "
                         "status page carries a test banner")
 
+    command("diagnose", cmd_diagnose, help="inspect a record without writing or reinitializing it")
+    command("meeting", cmd_meeting, help="reserve this meeting instance and outcome in the open working copy")
     p = command("readiness", cmd_readiness, help="evaluate readiness checks R1–R12")
-    p.add_argument("--attest", action="append", help="R5|R6|R7=pass|fail|exception[:note]")
+    p.add_argument("--attest", action="append", help="R5|R6|R7|R8=pass|fail|exception[:note]")
     p.add_argument("--by")
     p.add_argument("--no-material-yet", action="store_true")
     p.add_argument("--write", action="store_true")
@@ -5144,6 +5343,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("cycle", help="start, summarize, commit, discard, or import a cycle drafted in Cowork")
     p.add_argument("action", choices=["start", "status", "summary", "delta", "commit", "discard", "import"])
+    p.add_argument("--draft-only", action="store_true", help="start: report draft identity without writes or a lock")
     p.add_argument("--record", required=True)
     p.add_argument("--work", help="working copy (default: <record>-work next to the record)")
     p.add_argument("--draft", help="import: the folder where Cowork drafted the cycle (D2)")

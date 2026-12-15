@@ -65,7 +65,10 @@ every folder, the topic depth map with all 14 topics, and
 
 Follow the onboarding sequence of design §10.1.
 
-1. **Identity (R1, R2).** Ask for the project name, customer, initiative,
+1. **Identity (R1, R2).** Only for an explicitly new, empty destination.
+   Missing, broken or inaccessible manifest on an expected record: stop.
+   `diagnose --root <record>` is read-only. Recover from backup, never
+   initialize over existing files. Use known context before asking for the project name, customer, initiative,
    engagement type (co-innovation, MVP, assessment, other), and the
    sensitivity classification. Propose a slug (lowercase, hyphenated, for
    example `contoso-servicing-agent`) and let the person confirm it.
@@ -82,7 +85,10 @@ Follow the onboarding sequence of design §10.1.
    `workbench.py init --root "<...>/{project}/Architecture" --name "<name>" --customer "<customer>" --initiative "<initiative>" --classification "<label>" --primary-owner "<name>" [--secondary-owner ...] [--decider ...] [--sharepoint-url <url>] [--backend sharepoint|onedrive-sync|local] [--test-record] [--workspace "<name>"] [--next-meeting-date YYYY-MM-DD --next-meeting-title "<title>"]`.
    It refuses to overwrite an existing manifest. The `templates/` files show
    what it writes. A `local` backend is always a test record.
-5. **Workspace (R8).** Offer: use an existing Workspace, create one, or
+5. **Workspace (R8).** A name is intended only. After actual verification
+   record `readiness --attest "R8=pass:<evidence>" --by "<verifier>" --write`
+   against the matching record. Never infer linkage from an example name.
+   Offer: use an existing Workspace, create one, or
    later. Name it `{Customer} – {Initiative} – Architecture`. Pin
    `START-HERE.md`, the manifest, `context-summary.md`, `questions.json`, and
    the latest review report, and add the instruction: "Use the Architecture

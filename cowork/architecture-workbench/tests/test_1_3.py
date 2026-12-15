@@ -1,6 +1,9 @@
 """Synthetic regression cases for Workbench 1.3."""
 
-from support import ProjectCase, wb
+from unittest.mock import patch
+
+import golden
+from support import ProjectCase, review_and_pack, wb
 from test_review_fixes import PERSON, decision, question
 
 
@@ -10,6 +13,7 @@ class Decisions(ProjectCase):
     def setUp(self):
         super().setUp()
         self.work = self.start_cycle(PERSON)
+        self.assertEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)
         self.dp = decision(self.work)
 
     def gate(self):
@@ -119,3 +123,91 @@ class Decisions(ProjectCase):
         dp["file"] = "03-Options/DP-001-hosting.md"
         wb.write_text(self.work.path(dp["file"]), "## Conditional recommendation\nInconsistent\n")
         self.assertTrue(any("recommendation" in s for s in wb.lint_tree(self.work)["problems"]))
+
+    def test_resume_preserves_handoff_and_pending_gate(self):
+        qid = self.gate()
+        wb.mark_asked(self.work, qid)
+        resumed = wb.start_cycle(self.project, self.work, PERSON, None, False, True, False)
+        self.assertEqual(resumed["mode"], "candidate-design")
+        self.assertEqual(resumed["pendingCard"], qid)
+        self.assertEqual(resumed["phase"], "awaiting-answer")
+
+
+class Continuity(ProjectCase):
+    def test_missing_manifest_in_existing_record_is_recovery_not_creation(self):
+        self.project.path(wb.MANIFEST).unlink()
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        args = golden._init_args(golden.read(self.golden_name, "seed.json")["init"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "recover"):
+            wb.init_project(self.root, args)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+
+    def test_observer_and_draft_only_never_mutate_the_record(self):
+        before = {p: p.stat().st_mtime_ns for p in self.root.rglob("*") if p.is_file()}
+        code, info = self.cli("cycle", "start", "--record", str(self.root), "--draft-only")
+        self.assertEqual(code, 0)
+        self.assertEqual(info["mode"], "draft-only")
+        self.assertEqual(self.cli("render", "current-status", "--root", str(self.root))[0], 0)
+        self.assertEqual(before, {p: p.stat().st_mtime_ns for p in self.root.rglob("*") if p.is_file()})
+        self.assertIn("unverified", wb.render_start_here(self.project))
+        self.assertIn("R5", wb.render_current_status(self.project))
+
+    def test_prepublication_failure_preserves_work_and_can_retry(self):
+        work = self.start_cycle(PERSON)
+        review_and_pack(work)
+        with patch.object(wb, "render_all", side_effect=OSError("simulated interruption")), self.assertRaises(OSError):
+            wb.commit_cycle(self.project, work, PERSON)
+        self.assertEqual(work.require_manifest()["state"]["currentCycle"], "C000")
+        self.assertEqual(work.cycle_record("C001")["approvals"], [])
+        self.assertIsNone(wb.lock_status(self.project)["flag"])
+        wb.start_cycle(self.project, work, PERSON, None, False, True, False)
+        wb.summarize_cycle(self.project, work)
+        self.assertEqual(wb.commit_cycle(self.project, work, PERSON)["status"], "committed")
+
+    def test_second_cycle_preserves_ids_notes_and_requires_own_pack(self):
+        work = self.start_cycle(PERSON)
+        risk = wb._add_item(work, "RSK", {"description": "Test", "likelihood": "low", "impact": "medium",
+                                         "mitigation": "Review", "owner": PERSON, "status": "open"})
+        review_and_pack(work)
+        wb.commit_cycle(self.project, work, PERSON)
+        record = self.reload()
+        old = wb.latest_meeting_pack(record)
+        wb.write_text(old / "meeting-outcome.md", "Important unregistered notes")
+        second = self.start_cycle(PERSON)
+        self.assertIsNone(wb.latest_meeting_pack(second))
+        second.register(wb.PREFIX_REGISTER["RSK"])["items"].clear()
+        second.save_register(wb.PREFIX_REGISTER["RSK"])
+        self.assertNotEqual(wb.next_id(second, "RSK"), risk)
+        with self.assertRaisesRegex(wb.WorkbenchError, "RSK-001"):
+            wb.summarize_cycle(record, second)
+        second.register(wb.PREFIX_REGISTER["RSK"])["items"].append(record.item(risk))
+        second.save_register(wb.PREFIX_REGISTER["RSK"])
+        manifest = second.require_manifest()
+        manifest["state"]["nextMeeting"]["date"] = "2026-11-20"
+        second.save_manifest(manifest)
+        review_and_pack(second)
+        pack = wb.latest_meeting_pack(second)
+        self.assertIn("C002", pack.name)
+        self.assertNotEqual(pack.name, old.name)
+        notes = second.path(old.relative_to(record.root)) / "meeting-outcome.md"
+        wb.write_text(notes, "# Empty")
+        with self.assertRaisesRegex(wb.WorkbenchError, "preserve"):
+            wb.summarize_cycle(record, second)
+        wb.write_text(notes, "Important unregistered notes")
+        wb.summarize_cycle(record, second)
+        wb.commit_cycle(record, second, PERSON)
+        self.assertEqual(wb.latest_meeting_pack(record).name, pack.name)
+        self.assertEqual((old / "meeting-outcome.md").read_text("utf-8"), "Important unregistered notes")
+
+    def test_retention_includes_trace_links_and_all_prefixes(self):
+        record = wb.Project(golden.build("rich-context", self.tmp / "rich"))
+        work = wb.Project(self.tmp / "working")
+        wb.start_cycle(record, work, PERSON, None, False, False, False)
+        for rel in (wb.TRACEABILITY, wb.PREFIX_REGISTER["DRV"], wb.PREFIX_REGISTER["QAS"], wb.PREFIX_REGISTER["TOP"]):
+            items = work.register(rel)["items"]
+            removed = items.pop()
+            work.save_register(rel)
+            with self.assertRaisesRegex(wb.WorkbenchError, "preserve"):
+                wb.summarize_cycle(record, work)
+            items.append(removed)
+            work.save_register(rel)
