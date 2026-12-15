@@ -98,6 +98,8 @@ class HandoffTest(unittest.TestCase):
             data = [{"workflow_runs": []}]
         elif "/collaborators/owner/permission" in path:
             data = {"permission": "write"}
+        elif "/collaborators/" in path:
+            raise subprocess.CalledProcessError(1, cmd, stderr="gh: Not Found (HTTP 404)")
         elif cmd[1:] == ["api", "user"]:
             data = {"login": "owner"}
         else:
@@ -228,6 +230,16 @@ class HandoffTest(unittest.TestCase):
         with patch.object(auto_continue, "gh_text", side_effect=manual_during_check):
             self.recheck()
         self.assertEqual(self.posts, [])
+
+    def test_outside_users_manual_request_is_ignored_not_fatal(self):
+        stranger = dict(self.comment("@copilot continue"), user={"type": "User", "login": "stranger"})
+        self.comments = [stranger]
+        triage_sweep.main()
+        self.assertEqual(len(self.waits), 1)
+        self.assertEqual(self.wait(), 0)
+        self.assertEqual(len(self.rechecks), 1)
+        self.recheck()
+        self.assertEqual(len(self.posts), 1)
 
     def test_waiter_has_no_relay_authority_or_sweep_lock(self):
         waiter = (ROOT / ".github/workflows/sdd-continuation-wait.yml").read_text(encoding="utf-8")

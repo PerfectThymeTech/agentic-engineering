@@ -136,7 +136,12 @@ def write_checker(repo: str, blocked_users: str = "", *, strict: bool = False,
                 if strict and not (data.get("role_name") or data.get("permission")):
                     raise ValueError("couldn't verify comment author permissions")
                 cache[login] = data.get("role_name") in WRITE_ROLES or data.get("permission") in WRITE_ROLES
-            except (subprocess.CalledProcessError, json.JSONDecodeError):
+            except subprocess.CalledProcessError as err:
+                # A 404 is GitHub's definitive answer for someone who isn't a collaborator.
+                if strict and "HTTP 404" not in (err.stderr or ""):
+                    raise
+                cache[login] = False
+            except json.JSONDecodeError:
                 if strict:
                     raise
                 cache[login] = False
