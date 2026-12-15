@@ -179,7 +179,23 @@ round, and ends only when a scan finds nothing left to ask.
 
 When clarify passes, the agent runs `/speckit-plan` using the issue's
 *Technical direction*, the constitution, and the conventions already in the
-code. Then it runs `/speckit-tasks`. If the plan or tasks change after you
+code. Then it runs `/speckit-tasks`.
+
+Each task describes one push. The agent reads the project's checks and
+the rules they enforce without running them. If a validator requires every
+diagram to be indexed, the task adds both the diagram and its index entry.
+The same applies to a citation and its registration or a setting and its
+revalidation row. A task names the relevant command, where it's defined
+and what to expect. If none applies, it tells you what to inspect instead.
+Verification is ordinary task text, not a new checkbox or required field.
+
+Write tests first within the task that changes the behavior. A bug's first
+task still reproduces the failure. Otherwise, push a failing test on its
+own only if the project or feature explicitly requires that separate step.
+Name the expected failure and the task that makes the check pass. A test
+that confirms invalid input is rejected should itself pass.
+
+If the plan or tasks change after you
 approved them, the ledger resets the analyze gate and the approval, so you
 always approve what actually gets built. `SDD gates` enforces this: while the
 ledger says `approved`, it fails when `spec.md` or `plan.md` changed (or was
@@ -197,8 +213,17 @@ groups into sub-issues. Each sub-issue can go to a different person or agent.
 ## 6. Analyze loop and approval (human)
 
 `/speckit-analyze` checks the spec, plan, and tasks for consistency, coverage
-gaps, ambiguity, and constitution conflicts. In this repository it's
-interactive: **each finding becomes a question** with a recommended fix:
+gaps, ambiguity, and constitution conflicts. It also checks what would be
+true after each push, without executing the project's commands. If T012
+adds a diagram and T013 indexes it, the agent cites the rule that would
+reject T012 and proposes moving the index entry into T012. An existing
+entry needs no edit. Older tasks can rely on an unambiguous check and
+expected result in their phase or plan.
+
+Analysis flags unsupported commands, missing verification and unsafe
+parallel work, not formatting differences. A required failing step needs
+a specific failure and a follow-up fix. It doesn't excuse other failures.
+In this repository **each finding becomes a question** with a recommended fix:
 
 ```text
 Question: How should we resolve FR-007 having no implementing task? (C1, HIGH)
