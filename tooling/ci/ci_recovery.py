@@ -1,9 +1,11 @@
 """Offline policy for post-convergence SDD CI recovery."""
 
+import base64
+import hmac
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Literal
 
@@ -220,3 +222,87 @@ def implementing_agent(pr: dict, sessions: list[dict], comments: list[dict], uni
                 and _timestamp(comment.get("updated_at") or comment["created_at"]) >= started):
             raise Ineligible("A manual or relayed agent request may still be pending")
     return latest["id"]
+
+
+STATE_MARKER = "<!-- sdd-ci-recovery:v1 "
+TRACKED = "sdd:ci-tracked"
+
+
+@dataclass(frozen=True)
+class Action:
+    kind: Literal["retry", "repair"]
+    workflow_id: int
+    revision: str
+    head: str
+    run_id: int
+    attempt: int
+    jobs: tuple[int, ...]
+    agent_id: int
+    requested_at: str
+    receipt: int = 0
+
+    def __post_init__(self):
+        ids = (self.workflow_id, self.run_id, self.attempt, self.agent_id, *self.jobs)
+        if (self.kind not in ("retry", "repair") or not self.jobs or len(set(self.jobs)) != len(self.jobs)
+                or any(type(i) is not int or i <= 0 for i in ids)
+                or type(self.receipt) is not int or self.receipt < 0
+                or not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (self.revision, self.head))):
+            raise Ineligible("Invalid recovery action evidence")
+        _timestamp(self.requested_at)
+
+
+@dataclass(frozen=True)
+class State:
+    repo_id: int
+    number: int
+    comment_id: int
+    edits: int
+    actions: tuple[Action, ...] = ()
+
+    def reserve(self, action: Action, settings: Settings) -> "State":
+        if action.receipt or (self.actions and not self.actions[-1].receipt):
+            raise Ineligible("Unconfirmed recovery action; reconcile manually")
+        if not settings.retries or (action.kind == "repair" and action.attempt < 2):
+            raise Ineligible("An enabled retry is required before repair")
+        prior = [item for item in self.actions if item.kind == action.kind]
+        limit = 4 if action.kind == "retry" else min(3, settings.repairs)
+        if len(prior) >= limit:
+            raise Ineligible("PR recovery budget exhausted")
+        if any(item.workflow_id == action.workflow_id and item.revision == action.revision for item in prior):
+            raise Ineligible("Already reserved for this workflow and tested revision")
+        return replace(self, edits=self.edits + 1, actions=(*self.actions, action))
+
+    def confirm(self, receipt: int) -> "State":
+        if not self.actions or self.actions[-1].receipt or not receipt:
+            raise Ineligible("No outstanding recovery action or missing receipt")
+        confirmed = replace(self.actions[-1], receipt=receipt)
+        return replace(self, edits=self.edits + 1, actions=(*self.actions[:-1], confirmed))
+
+    def render(self, status: str, key: bytes) -> str:
+        if not key or STATE_MARKER in status:
+            raise Ineligible("Cannot sign recovery status")
+        data = json.dumps(asdict(self), sort_keys=True, separators=(",", ":")).encode()
+        content = f"{status}\n\n{STATE_MARKER}{base64.b64encode(data).decode()}"
+        signature = hmac.digest(key, content.encode(), "sha256").hex()
+        body = f"{content}.{signature} -->"
+        if len(body.encode()) > 65536:
+            raise Ineligible("Recovery state exceeds the comment limit; reconcile manually")
+        return body
+
+
+def read_state(body: str, key: bytes, repo_id: int, number: int, comment_id: int, edits: int) -> State:
+    """Authenticate the complete comment before decoding it; history is independent of the body."""
+    content, _, signature = body.rpartition(".")
+    if (not key or len(body.encode()) > 65536 or content.count(STATE_MARKER) != 1
+            or not re.fullmatch(r"[0-9a-f]{64} -->", signature)
+            or not hmac.compare_digest(hmac.digest(key, content.encode(), "sha256").hex(), signature[:64])):
+        raise Ineligible("Unverified recovery state")
+    try:
+        payload = json.loads(base64.b64decode(content.split(STATE_MARKER)[1], validate=True))
+        actions = tuple(Action(**{**item, "jobs": tuple(item["jobs"])}) for item in payload.pop("actions"))
+        state = State(**payload, actions=actions)
+    except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
+        raise Ineligible("Malformed recovery state") from None
+    if (state.repo_id, state.number, state.comment_id, state.edits) != (repo_id, number, comment_id, edits):
+        raise Ineligible("Recovery identity or edit history changed")
+    return state

@@ -1,6 +1,7 @@
 import json
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -9,6 +10,63 @@ sys.path.insert(0, str(ROOT / "tooling/ci"))
 import ci_recovery  # noqa: E402
 
 ENABLED = {"AGENTIC_WORKFLOWS": "on", "SDD_AUTO_FIX_CI": "on"}
+
+
+class StateTest(unittest.TestCase):
+    def setUp(self):
+        self.state = ci_recovery.State(repo_id=18, number=7, comment_id=90, edits=1)
+        self.settings = ci_recovery.parse_settings(ENABLED)
+        self.action = ci_recovery.Action("retry", 42, "a" * 40, "b" * 40, 101, 1, (19,), 55,
+                                         "2026-12-10T11:00:00Z")
+
+    def test_signature_covers_visible_body_history_and_all_identity_fields(self):
+        state = self.state.reserve(self.action, self.settings)
+        text = state.render("Retry pending", b"test key")
+        read = ci_recovery.read_state
+        self.assertEqual(read(text, b"test key", 18, 7, 90, 2), state)
+        for binding in ((99, 7, 90, 2), (18, 8, 90, 2), (18, 7, 91, 2), (18, 7, 90, 3)):
+            with self.subTest(binding=binding), self.assertRaises(ci_recovery.Ineligible):
+                read(text, b"test key", *binding)
+        for forged in (text.replace("pending", "passed"), text + "\n" + text, text[:-4], ""):
+            with self.assertRaises(ci_recovery.Ineligible):
+                read(forged, b"test key", 18, 7, 90, 2)
+        for wrong in (b"", b"wrong"):
+            with self.assertRaises(ci_recovery.Ineligible):
+                read(text, wrong, 18, 7, 90, 2)
+
+    def test_unconfirmed_action_is_never_replayed_or_displaced(self):
+        reserved = self.state.reserve(self.action, self.settings)
+        with self.assertRaises(ci_recovery.Ineligible):
+            reserved.reserve(replace(self.action, revision="c" * 40), self.settings)
+        confirmed = reserved.confirm(101)
+        with self.assertRaises(ci_recovery.Ineligible):
+            confirmed.reserve(replace(self.action, attempt=2, run_id=102), self.settings)
+        with self.assertRaises(ci_recovery.Ineligible):
+            confirmed.confirm(102)
+
+    def test_lifetime_limits_survive_new_heads_and_changed_settings(self):
+        state = self.state
+        for n in range(4):
+            revision = str(n) * 40
+            action = replace(self.action, head=revision, revision=revision, run_id=100 + n)
+            state = state.reserve(action, self.settings).confirm(100 + n)
+            if n < 3:
+                repair = replace(action, kind="repair", attempt=2)
+                state = state.reserve(repair, self.settings).confirm(200 + n)
+                with self.assertRaises(ci_recovery.Ineligible):
+                    state.reserve(replace(repair, attempt=3), self.settings)
+        for action in (self.action, replace(self.action, kind="repair", attempt=2)):
+            with self.assertRaises(ci_recovery.Ineligible):
+                state.reserve(action, self.settings)
+        manual = replace(self.action, kind="repair", attempt=2)
+        first = self.state.reserve(manual, self.settings).confirm(111)
+        with self.assertRaises(ci_recovery.Ineligible):
+            first.reserve(replace(manual, revision="d" * 40), ci_recovery.Settings(1, 1))
+        for settings, action in ((ci_recovery.Settings(0, 0), self.action),
+                                 (ci_recovery.Settings(1, 0), manual),
+                                 (self.settings, replace(manual, attempt=1))):
+            with self.assertRaises(ci_recovery.Ineligible):
+                self.state.reserve(action, settings)
 
 
 class SettingsTest(unittest.TestCase):

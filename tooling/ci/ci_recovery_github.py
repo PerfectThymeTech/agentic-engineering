@@ -170,3 +170,139 @@ class GitHub:
                                      base["ref"], issue, feature, agent, approver)
         except (KeyError, TypeError, AttributeError, IndexError):
             raise Ineligible("Malformed GitHub evidence") from None
+
+
+EDIT_QUERY = """query($id:ID!, $after:String) {
+  node(id:$id) { ... on IssueComment {
+    fullDatabaseId body author { login __typename } includesCreatedEdit
+    userContentEdits(first:100, after:$after) { totalCount pageInfo { hasNextPage endCursor }
+      nodes { id deletedAt editedAt editor { login __typename } } }
+  } }
+}"""
+
+
+def _actions_bot(actor: dict) -> bool:
+    return (actor.get("login") == "github-actions[bot]" and actor.get("type") == "Bot"
+            or actor.get("login") == "github-actions" and actor.get("__typename") == "Bot")
+
+
+class RecoveryStore:
+    """Use only under the repository's serialized per-PR recovery job."""
+
+    def __init__(self, api: GitHub, snapshot: recovery.Snapshot, key: bytes, current: Callable[[], bool]):
+        if not key:
+            raise Ineligible("Missing recovery signing key")
+        self.api = api
+        self.snapshot = snapshot
+        self.key = key
+        self.current = current
+        self.issue = f"issues/{snapshot.number}"
+
+    def _recheck(self) -> None:
+        if self.api.snapshot(self.snapshot.number) != self.snapshot or not self.current():
+            raise Ineligible("PR ownership, settings or CI evidence changed")
+
+    def _edit_count(self, comment: dict) -> int:
+        metadata = None
+
+        def load(**cursor):
+            nonlocal metadata
+            node = self.api.graphql(EDIT_QUERY, id=comment["node_id"], **cursor)["node"]
+            history = node["userContentEdits"]
+            page = (history["totalCount"], node["includesCreatedEdit"])
+            if (str(node["fullDatabaseId"]) != str(comment["id"]) or node["body"] != comment["body"]
+                    or not _actions_bot(node["author"]) or type(page[1]) is not bool
+                    or metadata is not None and metadata != page):
+                raise Ineligible("Recovery comment changed during inspection")
+            metadata = page
+            return history
+
+        edits = list(self.api.connection(load))
+        if (metadata is None or metadata[0] != len(edits) or len({e["id"] for e in edits}) != len(edits)
+                or any(e["deletedAt"] is not None or not _actions_bot(e["editor"]) for e in edits)):
+            raise Ineligible("Incomplete or untrusted recovery edit history")
+        times = [e["editedAt"] for e in edits]
+        if not all(times) or times != sorted(times, reverse=True):
+            raise Ineligible("Out-of-order recovery edit history")
+        return len(edits) - int(metadata[1])
+
+    def _observe(self) -> tuple[bool, dict | None, int]:
+        try:
+            pr = self.api.request([f"repos/{self.api.repo}/pulls/{self.snapshot.number}"])
+            if (pr["number"] != self.snapshot.number or pr["state"] != "open" or pr["draft"] is not False
+                    or pr["head"]["repo"]["id"] != self.snapshot.repo_id or pr["head"]["ref"] != self.snapshot.branch
+                    or pr["head"]["sha"] != self.snapshot.head):
+                raise Ineligible("Recovery PR identity changed")
+            tracked = any(label["name"] == recovery.TRACKED for label in _rows(pr["labels"]))
+            events = [e for e in self.api.pages(f"{self.issue}/timeline")
+                      if e["event"] in ("labeled", "unlabeled") and e["label"]["name"] == recovery.TRACKED]
+            if (tracked != bool(events) or events and (len(events) != 1 or events[0]["event"] != "labeled"
+                                                       or not _actions_bot(events[0]["actor"]))):
+                raise Ineligible("Recovery tracking label or history changed")
+            comments = [c for c in self.api.pages(f"{self.issue}/comments")
+                        if _actions_bot(c["user"]) and recovery.STATE_MARKER in c["body"]]
+            if len(comments) > 1 or (comments and not tracked):
+                raise Ineligible("Ambiguous recovery comment ownership")
+            if not comments:
+                return tracked, None, 0
+            return tracked, comments[0], self._edit_count(comments[0])
+        except (KeyError, TypeError, AttributeError, IndexError):
+            raise Ineligible("Malformed recovery comment history") from None
+
+    def _read(self, comment: dict | None, edits: int) -> recovery.State:
+        if not comment:
+            raise Ineligible("Recovery status disappeared; do not reset the budget")
+        return recovery.read_state(comment["body"], self.key, self.snapshot.repo_id, self.snapshot.number,
+                                   comment["id"], edits)
+
+    def _write(self, method: str, path: str, field: str):
+        return self.api.request(["--method", method, f"repos/{self.api.repo}/{path}", "-f", field])
+
+    def open(self) -> recovery.State:
+        tracked, comment, edits = self._observe()
+        if tracked:
+            return self._read(comment, edits)
+        self._recheck()
+        self._write("POST", f"{self.issue}/labels", f"labels[]={recovery.TRACKED}")
+        if self._observe() != (True, None, 0):
+            raise Ineligible("Could not confirm exclusive recovery initialization")
+        # The returned comment ID is needed to sign the first record. A crash here must not reset it.
+        placeholder = f"CI recovery: initializing\n\n{recovery.STATE_MARKER}pending -->"
+        self._recheck()
+        created = self._write("POST", f"{self.issue}/comments", f"body={placeholder}")
+        _, comment, edits = self._observe()
+        if (not comment or not isinstance(created, dict) or created.get("id") != comment["id"]
+                or edits != 0 or comment["body"] != placeholder):
+            raise Ineligible("Could not verify new recovery comment")
+        initial = recovery.State(self.snapshot.repo_id, self.snapshot.number, comment["id"], 1)
+        self._recheck()
+        return self._persist(initial, "CI recovery: tracking")
+
+    def _persist(self, state: recovery.State, status: str) -> recovery.State:
+        body = state.render(status, self.key)
+        self._write("PATCH", f"issues/comments/{state.comment_id}", f"body={body}")
+        _, comment, edits = self._observe()
+        if not comment or self._read(comment, edits) != state or comment["body"] != body:
+            raise Ineligible("Could not verify persisted recovery state")
+        return state
+
+    def _compare(self, expected: recovery.State) -> None:
+        _, comment, edits = self._observe()
+        if self._read(comment, edits) != expected:
+            raise Ineligible("Recovery state changed; discard this decision")
+
+    def reserve(self, expected: recovery.State, action: recovery.Action, settings: recovery.Settings) -> recovery.State:
+        if action.head != self.snapshot.head or action.agent_id != self.snapshot.agent_id:
+            raise Ineligible("Reservation no longer matches the observed revision or agent")
+        reservation = expected.reserve(action, settings)
+        self._recheck()
+        self._compare(expected)
+        pending = self._persist(reservation, f"CI recovery: {action.kind} reserved")
+        self._recheck()
+        self._compare(pending)
+        return pending
+
+    def confirm(self, pending: recovery.State, receipt: int) -> recovery.State:
+        # A successful request can itself make the PR busy. Verify identity and history, not idleness.
+        self._compare(pending)
+        return self._persist(pending.confirm(receipt), "CI recovery: request accepted; verification pending")

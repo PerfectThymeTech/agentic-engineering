@@ -2,6 +2,7 @@ import json
 import subprocess
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -225,3 +226,146 @@ class SnapshotTest(unittest.TestCase):
         self.gh.side_effect = subprocess.TimeoutExpired("gh", 20)
         with self.assertRaisesRegex(recovery.Ineligible, "unavailable"):
             self.api.snapshot(7)
+
+
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        self.snapshot = recovery.Snapshot(18, 7, BRANCH, HEAD, "b" * 40, "main", 42, "042-example", 55, "owner")
+        self.agent = {"login": "github-actions[bot]", "type": "Bot"}
+        self.editor = {"login": "github-actions", "__typename": "Bot"}
+        self.comments, self.labels, self.events, self.edits = [], [], [], []
+        self.include_creation = True
+        self.writes = []
+        self.action = recovery.Action("retry", 42, HEAD, HEAD, 101, 1, (201,), 55, LATER)
+        self.api = github.GitHub(REPO, self.respond, triage_sweep)
+        self.api.snapshot = Mock(return_value=self.snapshot)
+        self.current = Mock(return_value=True)
+        self.store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.current)
+
+    def respond(self, args, *, timeout):
+        if args[1] == "graphql":
+            edits = self.edits if self.include_creation else self.edits[:-1]
+            history = connection(edits)
+            history["totalCount"] = len(edits)
+            node = {"fullDatabaseId": "90", "body": self.comments[0]["body"], "author": self.editor,
+                    "includesCreatedEdit": self.include_creation, "userContentEdits": history}
+            return json.dumps({"data": {"node": node}})
+        path = next(a for a in args if a.startswith("repos/")).split("?")[0].removeprefix(f"repos/{REPO}/")
+        if "--method" not in args:
+            if path == "pulls/7":
+                return json.dumps({"labels": self.labels, "number": 7, "state": "open", "draft": False,
+                                   "head": {"sha": HEAD, "repo": {"id": 18}, "ref": BRANCH}})
+            return json.dumps([{"issues/7/comments": self.comments, "issues/7/timeline": self.events}[path]])
+        self.writes.append(path)
+        if path == "issues/7/labels":
+            self.assertIn("labels[]=sdd:ci-tracked", args)
+            self.labels.append({"name": "sdd:ci-tracked"})
+            self.events.append({"event": "labeled", "label": self.labels[0], "actor": self.agent})
+            return json.dumps(self.labels)
+        body = next(a for a in args if a.startswith("body="))[5:]
+        if path == "issues/7/comments":
+            self.comments.append({"id": 90, "node_id": "C_90", "user": self.agent, "body": body})
+        else:
+            self.assertEqual(path, "issues/comments/90")
+            self.comments[0]["body"] = body
+        self.edits.insert(0, {"id": str(len(self.edits)), "editor": self.editor, "deletedAt": None,
+                              "editedAt": LATER})
+        return json.dumps(self.comments[0])
+
+    def test_one_owned_comment_across_competing_observers_and_confirmed_receipt(self):
+        original = self.store.open()
+        other = self.store.open()
+        pending = self.store.reserve(original, self.action, recovery.Settings(1, 3))
+        before = len(self.writes)
+        with self.assertRaises(recovery.Ineligible):
+            self.store.reserve(other, self.action, recovery.Settings(1, 3))
+        self.assertEqual(len(self.writes), before)
+        self.assertEqual(self.store.open(), pending)
+        self.assertEqual(self.store.confirm(pending, 101), self.store.open())
+        self.assertEqual(len(self.comments), 1)
+        self.assertEqual(len(self.labels), 1)
+        self.assertGreaterEqual(self.current.call_count, len(self.writes))
+
+    def test_restoring_a_previously_valid_status_or_hiding_history_cannot_reset_spend(self):
+        original = self.store.open()
+        old = self.comments[0]["body"]
+        self.store.reserve(original, self.action, recovery.Settings(1, 3))
+        self.comments[0]["body"] = old
+        with self.assertRaises(recovery.Ineligible):
+            self.store.open()
+        self.edits.pop(0)
+        self.edits[0]["deletedAt"] = LATER
+        with self.assertRaises(recovery.Ineligible):
+            self.store.open()
+        self.edits[0].update(deletedAt=None, editor={"login": "other", "__typename": "Bot"})
+        with self.assertRaises(recovery.Ineligible):
+            self.store.open()
+
+    def test_receipt_can_be_recorded_when_the_requested_work_has_already_started(self):
+        self.include_creation = False
+        original = self.store.open()
+        pending = self.store.reserve(original, self.action, recovery.Settings(1, 3))
+        self.api.snapshot.side_effect = recovery.Ineligible("already working")
+        self.current.return_value = False
+        confirmed = self.store.confirm(pending, 101)
+        self.assertEqual(confirmed.actions[-1].receipt, 101)
+        self.assertEqual(self.store.open(), confirmed)
+        with self.assertRaises(recovery.Ineligible):
+            self.store.reserve(confirmed, replace(self.action, workflow_id=99), recovery.Settings(1, 3))
+
+    def test_state_change_during_final_eligibility_read_cannot_authorize_work(self):
+        original = self.store.open()
+
+        def tamper():
+            if len(self.edits) == 3:
+                self.comments[0]["body"] += "unexpected"
+            return True
+
+        self.current.side_effect = tamper
+        with self.assertRaises(recovery.Ineligible):
+            self.store.reserve(original, self.action, recovery.Settings(1, 3))
+
+    def test_missing_duplicate_or_removed_state_stops_instead_of_reinitializing(self):
+        self.store.open()
+        before = len(self.writes)
+        self.comments.append(self.comments[0].copy())
+        with self.assertRaises(recovery.Ineligible):
+            self.store.open()
+        self.comments.clear()
+        with self.assertRaises(recovery.Ineligible):
+            self.store.open()
+        self.labels.clear()
+        with self.assertRaises(recovery.Ineligible):
+            self.store.open()
+        self.assertEqual(len(self.writes), before)
+
+    def test_head_change_or_evidence_change_invalidates_reservation(self):
+        original = self.store.open()
+        before = len(self.writes)
+        self.api.snapshot.return_value = replace(self.snapshot, head="b" * 40)
+        with self.assertRaises(recovery.Ineligible):
+            self.store.reserve(original, self.action, recovery.Settings(1, 3))
+        self.assertEqual(len(self.writes), before)
+        self.api.snapshot.return_value = self.snapshot
+        self.current.side_effect = [True, False]
+        with self.assertRaises(recovery.Ineligible):
+            self.store.reserve(original, self.action, recovery.Settings(1, 3))
+        self.assertEqual(len(self.writes), before + 1)
+
+    def test_lost_patch_response_does_not_authorize_a_second_request(self):
+        original = self.store.open()
+
+        def lost(args, *, timeout):
+            result = self.respond(args, timeout=timeout)
+            if "PATCH" in args:
+                raise subprocess.TimeoutExpired("gh", 1)
+            return result
+
+        self.api.gh = lost
+        with self.assertRaises(recovery.Ineligible):
+            self.store.reserve(original, self.action, recovery.Settings(1, 3))
+        before = len(self.writes)
+        self.api.gh = self.respond
+        with self.assertRaises(recovery.Ineligible):
+            self.store.reserve(self.store.open(), self.action, recovery.Settings(1, 3))
+        self.assertEqual(len(self.writes), before)
