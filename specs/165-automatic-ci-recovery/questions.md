@@ -1,14 +1,16 @@
 ---
 feature: 165-automatic-ci-recovery
 gate: clarify
-round: 1
+round: 2
 status: answered
 ---
 
-# Open questions: clarify round 1
+# Clarification decisions
 
 Answer one question at a time in the live session. Choosing a policy does
 not enable recovery or approve implementation.
+
+## Round 1
 
 ## Q1: Enabling recovery
 
@@ -59,3 +61,30 @@ repair requests and alert once per distinct stop.
 **Answer:** A (live, 2026-12-15). Declare head or merge per workflow. Verify
 the exact head and applicable check for head-only CI; require independent
 proof for the current merge, otherwise stop and request fresh CI.
+
+## Round 2
+
+## Q1: Actionable evidence
+
+**Question:** What evidence should justify a repair after the retry? (FR-006)
+
+**Answer:** A (live, 2026-12-15). Require the same configured build or
+test step to fail twice in the same mapped job on an assigned runner.
+Stop on unknown, mixed, changed or conflicting infrastructure evidence.
+
+## Q2: Independent reviews
+
+**Question:** Who should request missing reviews on the repaired revision? (FR-008)
+
+**Answer:** A (live, 2026-12-15). Request missing applicable reviews once
+through the existing process after fresh CI passes. Do not duplicate active
+reviews. Alert if unavailable.
+
+## Q3: Stalled recovery
+
+**Question:** When should recovery stop waiting and alert a maintainer? (FR-009)
+
+**Answer:** A (live, 2026-12-15). Check on the next observation after 20
+minutes to start or supply evidence, or two hours to complete. Stop
+immediately on uncertain writes, no corrective push or an unchanged
+failure after repair and retry. Never interrupt active work.

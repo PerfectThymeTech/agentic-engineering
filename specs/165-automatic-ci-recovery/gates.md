@@ -2,8 +2,8 @@
 feature: 165-automatic-ci-recovery
 issue: 165
 awaiting: agent
-clarify: in-progress
-clarify_rounds: 1
+clarify: passed
+clarify_rounds: 2
 plan: pending
 tasks: pending
 analyze: pending
@@ -45,3 +45,5 @@ on the human's behalf.
 
 - 2026-12-15 — clarify round 1: waiting for live Q1 on enablement and eligible PRs
 - 2026-12-15 — clarify round 1: 5 answered, 0 deferred
+- 2026-12-15 — clarify round 2: 3 answered, 0 deferred
+- 2026-12-15 — clarify passed after 2 rounds; fresh scan found no remaining questions

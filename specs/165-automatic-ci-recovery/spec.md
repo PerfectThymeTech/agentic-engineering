@@ -34,6 +34,15 @@ changing who approves, reviews or merges the work.
   workflow. Verify the exact head and applicable required check for head-only
   CI; require independent proof of the current merge for merge CI. Otherwise
   stop and request fresh CI.
+- Q: What makes a failure actionable? → A: The same configured build or
+  test step in the same mapped job fails on an assigned runner in both
+  attempts, without conflicting infrastructure evidence.
+- Q: Who starts missing reviews? → A: Recovery requests missing applicable
+  reviews once through the existing review process after fresh CI passes.
+  Respect reviews already underway and alert if unavailable.
+- Q: When should recovery stop waiting? → A: At the next observation after
+  20 minutes without a start or missing evidence appearing, or two hours
+  without completion. Never interrupt active work or repeat an uncertain write.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -151,6 +160,9 @@ missing evidence, no progress, exhausted limits and a necessary design change.
   observations MUST NOT multiply actions, including while an outcome is unknown.
 - **FR-006**: Only a verified, persistent, actionable failure after retry
   MAY trigger one bounded request to the implementing agent for that evidence.
+  Require the same explicitly configured build or test step to fail in
+  the same mapped job on an assigned runner in both attempts. Stop on
+  unknown, mixed, changed or conflicting infrastructure evidence.
   Include the feature, revision, run and attempt, failed job links and limits.
   Require root-cause correction and regression evidence within approved scope;
   never bypass, skip or weaken tests, checks, reviews or approvals.
@@ -163,12 +175,22 @@ missing evidence, no progress, exhausted limits and a necessary design change.
   or settings toggle resets the counts. Stop earlier on FR-009 conditions.
 - **FR-008**: A repair MUST preserve SDD traceability and convergence and
   require fresh CI and applicable independent reviews for the new revision.
+  Once fresh CI passes, request missing applicable reviews once per repaired
+  revision through the existing review process, without duplicating active
+  or completed reviews. Alert if unavailable. Only report verified recovery
+  with current passing CI, current independent reviews and addressed findings.
   Recovery MUST NOT mark ready, approve, merge, enqueue, release, or change
   unrelated PR content.
 - **FR-009**: Stop and notify the maintainer on exhausted limits, missing
   permissions, unavailable runners, ambiguous evidence, lack of progress or
   required design changes. Infrastructure problems MUST NOT trigger code
   repair. A scope change MUST return to the affected human gates.
+  Check at the next observation: allow 20 minutes from a request or first
+  observation for a start or missing evidence, and two hours from start for
+  completion. Never cancel active work. Stop immediately on an uncertain
+  write, a completed repair session without a corrective push, or the same
+  failing step persisting after repair and its permitted retry. Do not
+  restart stopped work on another observation of the same evidence.
 - **FR-010**: Maintain one dedicated mobile-readable recovery comment per
   PR, with outcome or blocker and next action first, then affected job,
   short revision, counts and evidence link where known. Keep agent requests
@@ -211,6 +233,9 @@ missing evidence, no progress, exhausted limits and a necessary design change.
 - **SC-005**: In every repair scenario the maintainer can distinguish
   pending verification from a verified result and identify the next action
   without inspecting agent transcripts.
+- **SC-006**: At the first observation at or beyond either waiting limit,
+  a stalled action yields a stop notice, not another automated request.
+  No repair revision gets more than one request for a missing review.
 
 ## Assumptions
 
