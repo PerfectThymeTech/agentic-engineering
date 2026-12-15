@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 2
 accepted_risks: 0
@@ -87,3 +87,4 @@ on the human's behalf.
 - 2026-12-15 — review round 1: 2 applied, 0 rejected, 5 escalated
 - 2026-12-15 — PR #167: maintainer decision 4934572021 changes the credential design. Keep clarification, reopen tasks, analysis, approval, implementation and convergence; no configuration or permission grant authorized.
 - 2026-12-15 — plan updated: protected Variables-only reader, statuses read, live opt-out and independent verification; decisions 4934572061, 4934572051, 4934572025, 4934572045 and 4934572021
+- 2026-12-15 — tasks updated: T017–T020 separate settings access and review remediation; implementation remains blocked until fresh analysis and human approval
