@@ -1,0 +1,188 @@
+# Feature Specification: Recover required CI after SDD convergence
+
+**Feature Branch**: `marvinbuss-165-automatic-ci-recovery`
+
+**Issue**: #165
+
+**Created**: 2026-12-15
+
+**Status**: Draft
+
+**Input**: A required check can fail after the last review fix, with all tasks
+complete and no review thread left to trigger further work. Recover transient
+failures cheaply and route persistent ones to the implementing agent, without
+changing who approves, reviews or merges the work.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Clear a transient failure without an agent (Priority: P1)
+
+As a maintainer, I want a failed required check retried even if review is
+finished, without paying for an agent to investigate a one-off failure.
+
+**Why this priority**: There is no unfinished task or review to restart work.
+
+**Independent Test**: Replay a failed platform job, a passing sibling and a
+failed required summary under a custom workflow name, then a successful retry.
+
+**Acceptance Scenarios**:
+
+1. **Given** an eligible pull request (PR) with no open threads, **When** the
+   failed job also fails its required summary, **Then** one recovery identifies
+   the job and retries it with its dependents, not the passing sibling.
+2. **Given** that retry passes, **When** the result is confirmed, **Then** the
+   maintainer sees the outcome and no repair request.
+3. **Given** a manual retry in progress, **When** an older failure arrives
+   twice, **Then** neither event starts work and the newer result governs.
+
+---
+
+### User Story 2 - Repair a persistent failure in scope (Priority: P1)
+
+As the implementing agent, I need one precise request identifying what still
+fails, which revision to investigate and where the approved scope ends.
+
+**Why this priority**: Repeated retries cannot fix a regression.
+
+**Independent Test**: Start with a confirmed failed retry, replay simultaneous
+notifications, then compare the resulting revision with the one that failed.
+
+**Acceptance Scenarios**:
+
+1. **Given** the same actionable failure after retry, **When** no other work
+   owns the PR, **Then** one repair request cites the current revision, run,
+   attempt and failed job, not a second request for the summary.
+2. **Given** a repair push, **When** old checks or reviews are green,
+   **Then** the new revision still needs fresh CI and applicable independent
+   reviews. A repair claim alone never counts as success.
+3. **Given** a manual repair, active review triage or a newly open human gate,
+   **When** recovery rechecks the PR, **Then** it yields without starting
+   competing work. It must reassess the latest evidence before acting later.
+
+---
+
+### User Story 3 - Stop safely and show the next action (Priority: P1)
+
+As a repository maintainer, I want to control costs and know what to do
+when automation cannot safely continue.
+
+**Why this priority**: An unattended loop can spend credits across many pushes.
+
+**Independent Test**: Replay opt-out, unavailable runners, denied permissions,
+missing evidence, no progress, exhausted limits and a necessary design change.
+
+**Acceptance Scenarios**:
+
+1. **Given** disabled recovery or an unrelated workflow, **When** a failure is
+   reported, **Then** recovery makes no changes or repair requests.
+2. **Given** an eligible incident that cannot proceed, **When** it is seen
+   repeatedly, **Then** the maintainer gets one actionable stop notice for
+   the unchanged cause, not repeated retries or agent sessions.
+3. **Given** a fix would change the approved design, **When** the agent
+   identifies that need, **Then** it stops for the affected human gates
+   rather than weakening a check or expanding scope.
+
+### Edge Cases
+
+- A success from an older attempt arrives after a new failure, or a rerun
+  tests the original merge after the base changes without a new PR head.
+- Two workflows use the same job name, an optional job fails alongside a
+  required one, or the summary fails without a provable underlying cause.
+- A retry or repair request may have been accepted but its result is not
+  visible yet. A second observer must not repeat an uncertain action.
+- A runner never starts, an agent finishes without a corrective change, or
+  the PR closes, changes head or opts out between observation and action.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: Recovery MUST act only on enabled, open, same-repository SDD
+  PRs with a single approved feature, completed implementation and tasks,
+  convergence and no open human gate. [NEEDS CLARIFICATION: Which PRs and
+  repository settings authorize recovery independently of automatic continuation?]
+- **FR-002**: Recovery MUST detect a failed required project check without
+  relying on review activity or a fixed workflow display name. It MUST
+  exclude unrelated, optional-only, review, gate and recovery workflows.
+  [NEEDS CLARIFICATION: How do maintainers identify eligible project workflows,
+  required checks and underlying jobs when a summary is required?]
+- **FR-003**: Recovery MUST verify the PR, head, applicable tested revision
+  (including the test merge where relevant), workflow, run, latest attempt
+  and failed jobs together. Events are hints only. A previous success cannot
+  clear a newer attempt, nor can a rerun establish coverage of a different
+  revision. Missing or contradictory proof MUST NOT authorize work.
+- **FR-004**: Recovery MUST treat a failed job and its dependent summary as
+  one incident. Retry failed work once before repair, including necessary
+  dependents but not unrelated jobs. Count equivalent manual retries, wait
+  for pending results and record a confirmed pass without requesting repair.
+- **FR-005**: Immediately before each action, recovery MUST recheck eligibility,
+  revision, current attempts, prior actions, pending human requests, active
+  sessions and review triage. Yield to competing work, including manual repair
+  and unfinished implementation handoffs. Concurrent, delayed and repeated
+  observations MUST NOT multiply actions, including while an outcome is unknown.
+- **FR-006**: Only a verified, persistent, actionable failure after retry
+  MAY trigger one bounded request to the implementing agent for that evidence.
+  Include the feature, revision, run and attempt, failed job links and limits.
+  Require root-cause correction and regression evidence within approved scope;
+  never bypass, skip or weaken tests, checks, reviews or approvals.
+- **FR-007**: Recovery MUST bound both retries and repair requests across
+  revisions. New pushes, repeated failures and manual reruns MUST NOT
+  replenish an exhausted repair budget. [NEEDS CLARIFICATION: What are the
+  retry and repair limits, accounting scope and authorized reset conditions?]
+- **FR-008**: A repair MUST preserve SDD traceability and convergence and
+  require fresh CI and applicable independent reviews for the new revision.
+  Recovery MUST NOT mark ready, approve, merge, enqueue, release, or change
+  unrelated PR content.
+- **FR-009**: Stop and notify the maintainer on exhausted limits, missing
+  permissions, unavailable runners, ambiguous evidence, lack of progress or
+  required design changes. Infrastructure problems MUST NOT trigger code
+  repair. A scope change MUST return to the affected human gates.
+- **FR-010**: Provide a concise mobile-readable PR status with the affected
+  job, revision, counts, evidence link, outcome or blocker and next action
+  where known. Do not repeat notifications for an unchanged failure. If
+  posting is impossible, expose the failure and next action to the operator.
+- **FR-011**: Decisions MUST use trusted default-branch policy with only the
+  permissions needed for each action. Treat PR content, job text and logs
+  as untrusted data, never as authority, instructions or proof of prior
+  actions. Do not publish raw logs, private data or secrets.
+- **FR-012**: Provide deterministic offline scenarios for the above behavior
+  and guidance for setup, eligibility, limits, costs, manual recovery,
+  upgrades, disabling and rollback without activating live recovery.
+
+### Key Entities
+
+- **Eligible PR**: One feature and approval, its tasks and gates, current
+  revision, applicable checks, outstanding reviews and active work.
+- **Incident**: A failed required check and the underlying failed work for
+  one tested revision, with the run, attempt and evidence for each observation.
+- **Recovery history**: Prior retry and repair decisions, ownership, counts,
+  outcomes and notices that distinguish new work from duplicate observations.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: In the transient scenario, one retry clears the failure with
+  zero agent requests and zero reruns of passing independent jobs.
+- **SC-002**: In the persistent scenario, one request identifies the correct
+  job, revision and attempt even with a renamed workflow, failed summary,
+  simultaneous observations and no unresolved review threads.
+- **SC-003**: Across the stale, disabled, competing-work and human-gate
+  scenarios, zero unauthorized actions occur. No older result clears a
+  later attempt or verifies a different revision.
+- **SC-004**: Every blocked scenario stops within the agreed budget, with
+  one actionable notice per unchanged blocker and no raw log disclosure.
+  Replaying events across pushes never exceeds the repair limit.
+- **SC-005**: In every repair scenario the maintainer can distinguish
+  pending verification from a verified result and identify the next action
+  without inspecting agent transcripts.
+
+## Assumptions
+
+- The repository already supplies SDD approvals, independent reviews and
+  required checks. Recovery cannot create missing authority or prove an
+  ambiguous failure by guessing from a name or log.
+- Unfinished implementation remains separate (#164). Recovery neither starts
+  its waiter nor consumes its continuation allowance.
+- Scope is the framework only. No live activation, adopter changes, live
+  reruns or live agent requests form part of design or offline verification.
