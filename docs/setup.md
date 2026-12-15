@@ -32,6 +32,9 @@ necessarily for using the committed skills.
   It never runs project commands. This is a check of the template's YAML
   layout, not a YAML or shell interpreter. Review custom actions, wrappers,
   dynamic steps, package scripts, private mirrors and runner images manually.
+  `poetry run` uses the existing environment; `uv run` can sync dependencies.
+  For `pip install --no-index`, verify the sources manually: local wheels
+  may need no network, but direct URLs and `--find-links` can still use it.
   If the [local template tag](versioning.md#upgrade-a-repository-created-from-the-template)
   is available, the doctor flags differences in high-conflict files to
   preserve, not changes to overwrite. It doesn't fetch tags or apply updates.

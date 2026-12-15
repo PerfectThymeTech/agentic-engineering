@@ -240,6 +240,19 @@ class DoctorTest(unittest.TestCase):
                 self.assertEqual(failed, needs_registry, output)
                 self.assertEqual("network.allowed: python" in output, needs_registry)
 
+    def test_no_index_needs_manual_source_verification_not_an_offline_assumption(self):
+        for command in ("pip install --no-index --no-deps ./vendor/example-1.0-py3-none-any.whl",
+                        "python3 -m pip install --no-index --find-links=https://example.org/wheels demo"):
+            with self.subTest(command=command):
+                failed, output = self.project_report(command)
+                self.assertFalse(failed, output)
+                self.assertIn("UNKNOWN  network.allowed: python (--no-index)", output)
+                self.assertNotIn("(offline)", output)
+
+        failed, output = self.project_report("pip install --no-index ./local.whl && pip install demo")
+        self.assertTrue(failed)
+        self.assertIn("FAILED   network.allowed: python", output)
+
     def test_github_reads_only_names_and_distinguishes_denied_from_missing(self):
         def get(*args, live):
             self.assertTrue(live)

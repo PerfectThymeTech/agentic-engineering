@@ -291,16 +291,21 @@ class Doctor:
         tools, packages, offline = set(), set(), set()
         unknown = False
         custom_registry = False
+        no_index = False
         for cmd in commands(job):
             if (not cmd or not re.fullmatch(r"[a-zA-Z0-9_.+-]+", cmd[0])
                     or cmd[0] in ("if", "then", "else", "fi", "for", "do", "done", "while", "export")):
                 unknown = True
                 continue
             tools.add(cmd[0])
+            package = ecosystem(cmd)
+            if package == "python" and "--no-index" in cmd[1:]:
+                # Disabling the index still permits direct URLs and remote --find-links.
+                no_index = True
+                continue
             if any(arg.startswith(("--registry", "--index-url", "--extra-index-url", "--source", "https://",
                                    "http://")) for arg in cmd[1:]):
                 custom_registry = True
-            package = ecosystem(cmd)
             if package:
                 (offline if "--offline" in cmd[1:] else packages).add(package)
         if not tools and "No project code yet." in job and not unknown:
@@ -310,6 +315,9 @@ class Doctor:
             self.check(None, "custom or dynamic commands", "review CI steps, wrappers and registries manually")
         if custom_registry:
             self.check(None, "explicit package source or URL", "check the actual hosts against network.allowed")
+        if no_index:
+            self.check(None, "network.allowed: python (--no-index)",
+                       "verify local files, direct URLs and --find-links sources manually")
         for name in sorted(tools):
             self.check(f"{name}:*" in shell if shell is not None else None, f"tools.bash: {name}",
                        "review the command-name rule in sdd-review-triage.md and recompile")
