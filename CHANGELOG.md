@@ -10,6 +10,10 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- SDD pull requests now show the stage, task progress, next action and
+  changed paths above the full gate table (#155). The [mobile summary](docs/process.md#3-specify)
+  links checks for the exact revision instead of copying results, flags
+  missing or partial evidence and skips detected concurrent edits.
 - Optional [read-only setup and upgrade preflight](docs/setup.md#read-only-setup-and-upgrade-preflight):
   check local tools, workflow locks, agent settings, hooks and project
   checks, with opt-in disposable compilation and GitHub metadata checks.
@@ -22,6 +26,15 @@ and how to upgrade a repository created from the template.
   failing step. `/speckit-analyze` checks each planned push for missing
   dependencies and verification gaps without running discovered commands.
   Existing task lists need no migration (#156).
+
+### Fixed
+
+- New SDD PRs use `feat(scope): description` or `fix(scope): description`,
+  start with `Closes #N` and keep a marked `Refs #N` after any Copilot
+  suffix (#142). Refresh preserves custom titles, notes and checklists.
+  Older status-only PRs get a preview, not a migration. GitHub can still
+  append [squash commit trailers](docs/process.md#9-merge); no merge
+  settings or requirements change.
 
 ## [1.5.0] - 2026-12-14
 

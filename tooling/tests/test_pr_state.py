@@ -677,11 +677,278 @@ and record lower-severity findings as risks.
         self.assertIsNone(status_block.replace_block("No markers here", block))
         self.assertIsNone(status_block.replace_block(None, block))
 
+    def test_ambiguous_status_ownership_is_not_rewritten(self):
+        start, end = status_block.START, status_block.END
+        for body in (f"{start}\n{end}\n{start}\n{end}", f"{start}\n{start}\n{end}",
+                     f"{end}\n{start}\n{end}", f"Example: {start}and{end}"):
+            with self.subTest(body=body):
+                self.assertIsNone(status_block.replace_block(body, "replacement"))
+
+    def refresh(self, directory, *, first=None, second=None, paths=(), note="", counts=None, checks=None,
+                preview=False):
+        pr = pull(sha=self.CHECKED_OUT_SHA, body="Closes #3\n\n" + status_block.START +
+                  "\nold\n" + status_block.END + "\n\n- [x] Author checklist")
+        pr["base"]["sha"] = "f" * 40
+        pr.update(title="Custom title")
+        pr.update(first or {})
+        reads = iter([pr, {**pr, **(second or {})}])
+        writes = []
+
+        def gh(*args, input_text=None):
+            if args[:3] == ("api", "--method", "PATCH"):
+                writes.append(input_text)
+                return "{}"
+            if args == ("api", f"repos/o/r/commits/{self.CHECKED_OUT_SHA}/check-runs?per_page=100"):
+                if isinstance(checks, Exception):
+                    raise checks
+                return json.dumps(checks if checks is not None else {"total_count": 0, "check_runs": []})
+            self.assertEqual(args, ("api", "repos/o/r/pulls/7"))
+            return json.dumps(next(reads))
+
+        def git(cmd, **kwargs):
+            if cmd[1] == "rev-parse":
+                return self.CHECKED_OUT_SHA + "\n"
+            self.assertIn("f" * 40 + "..." + self.CHECKED_OUT_SHA, cmd)
+            return "".join(f"{name}\0" for name in paths)
+
+        env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_SERVER_URL": "https://github.com",
+               "UNRESOLVED_THREADS": "", "ESCALATED_THREADS": "", **(counts or {})}
+        with patch.dict(os.environ, env), patch.object(status_block, "GATES", GATES), \
+                patch.object(status_block.subprocess, "check_output", side_effect=git), \
+                patch.object(status_block, "gh", side_effect=gh), \
+                patch.object(status_block, "continuation_note", return_value=note), redirect_stdout(StringIO()) as out:
+            args = ["--number", "7", "--ledger-dir", str(directory)]
+            self.assertEqual(status_block.main(args + (["--preview"] if preview else [])), 0)
+        if preview:
+            self.assertEqual(writes, [])
+            return json.loads(out.getvalue())
+        return writes
+
+    def test_new_feature_and_bug_proposals_use_scoped_titles_and_squash_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            (d / "spec.md").write_text("# Feature Specification: Keep albums private\n\n# Not the title\n",
+                                       encoding="utf-8")
+            env = {"GITHUB_REPOSITORY": "o/r", "BASE_SHA": "f" * 40}
+            for kind in ("feat", "fix"):
+                with self.subTest(kind=kind), patch.dict(os.environ, env), \
+                        patch.object(status_block, "GATES", GATES), \
+                        patch.object(status_block.subprocess, "check_output", return_value=self.CHECKED_OUT_SHA), \
+                        patch.object(status_block, "gh", return_value='{"check_runs":[]}') as gh, \
+                        redirect_stdout(StringIO()) as output:
+                    self.assertEqual(status_block.main(["--new", kind, "--ledger-dir", str(d)]), 0)
+                    proposal = json.loads(output.getvalue())
+                    self.assertEqual(proposal["title"], f"{kind}(x): Keep albums private")
+                    body = proposal["body"]
+                    self.assertTrue(body.startswith("Closes #3\n"))
+                    self.assertTrue(body.endswith("<!-- sdd-refs -->\nRefs #3"))
+                    self.assertEqual(body.count(status_block.START), 1)
+                    self.assertLess(body.index("## Summary"), body.index("**Stage:**"))
+                    self.assertIn("## Checklist", body)
+                    self.assertTrue(all(call.args[:1] == ("api",) and "--method" not in call.args
+                                        for call in gh.call_args_list))
+
+    def test_managed_footer_follows_copilot_suffix_while_author_text_and_custom_title_survive(self):
+        prefix = "Closes #3\r\n\r\n## Summary\r\n\r\nMy notes: Refs #89.\r\n\r\n"
+        checklist = "\r\n\r\n## Checklist\r\n- [x] Done by hand\r\n\r\n"
+        footer = "<!-- sdd-refs -->\r\nRefs #3"
+        suffix = "\r\n\r\n<!-- copilot -->\r\nCopilot attribution"
+        body = prefix + status_block.START + "\r\nold\r\n" + status_block.END + checklist + footer + suffix
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            pr = {"title": "Custom title", "body": body}
+            preview = self.refresh(d, first=pr, preview=True)
+            self.assertEqual(preview["title"], pr["title"])
+            updated, = self.refresh(d, first=pr)
+            self.assertEqual(updated, preview["body"])
+            self.assertTrue(updated.startswith(prefix))
+            self.assertIn(checklist, updated)
+            self.assertIn(suffix, updated)
+            self.assertTrue(updated.endswith(footer))
+            self.assertEqual(updated.count("Refs #3"), 1)
+            self.assertEqual(self.refresh(d, first={"body": updated}), [])
+            # Only a suffix changed: the status block is already current.
+            moved, = self.refresh(d, first={"body": updated + "\r\nNew note"})
+            self.assertTrue(moved.endswith(footer))
+            self.assertIn("New note", moved)
+
+    def test_legacy_title_gets_a_preview_only_and_unsafe_footers_are_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            legacy = {"title": "[#3] Spec", "body": f"Closes #3\n{status_block.START}\nold\n{status_block.END}\nTail"}
+            proposal = self.refresh(d, first=legacy, preview=True)
+            self.assertEqual(proposal["title"], legacy["title"])
+            self.assertIn("Squash preview", proposal["body"])
+            self.assertIn("feat(x): Spec", proposal["body"])
+            self.assertNotIn("`feat(x): Spec`", proposal["body"], "entities don't render in code spans")
+            self.assertTrue(proposal["body"].endswith(status_block.END + "\nTail"))
+            self.assertNotIn("<!-- sdd-refs -->", proposal["body"])
+            footer = "<!-- sdd-refs -->\nRefs #3"
+            for bad in (footer + "\n" + footer, "<!-- sdd-refs -->", footer + "1", "inline " + footer):
+                with self.subTest(bad=bad):
+                    self.assertEqual(self.refresh(d, first={"body": legacy["body"] + "\n" + bad}), [])
+
+    def test_no_patch_on_conflict_or_wrong_pr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            for change in ({"state": "closed"}, {"title": "New title"}, {"body": "Author changed this"},
+                           {"head": {"sha": "b" * 40}}, {"base": {"sha": "c" * 40}}):
+                with self.subTest(change=change):
+                    self.assertEqual(self.refresh(d, second=change), [])
+            for change in ({"state": "closed"}, {"head": pull(repo="other/fork")["head"]},
+                           {"body": f"Closes #42\n{status_block.START}\nold\n{status_block.END}"}):
+                with self.subTest(change=change):
+                    self.assertEqual(self.refresh(d, first=change), [])
+
+    def test_mobile_summary_uses_open_round_task_counts_and_safe_question_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, self.QUESTIONS.replace("analyze", "clarify") +
+                            "\n**Question:** Keep [link](https://bad.invalid) @all Closes #23 <b>?\n")
+            (d / "tasks.md").write_text("- [x] T001 Done\n- [ ] T002 Next\n- [ ] Not a task\n", encoding="utf-8")
+            body, = self.refresh(d, paths=["specs/003-x/spec.md"])
+            self.assertIn("**Stage:** Clarify · round 2", body)
+            self.assertIn("**Tasks:** 1/2", body)
+            self.assertIn("**Next:** Answer 1 open question", body)
+            self.assertIn("**Changes:** Feature artifacts only", body)
+            self.assertLess(body.index("**Q1**"), body.index("<details>"))
+            self.assertLess(body.index("<details>"), body.index("| Gate |"))
+            self.assertIn("</details>", body)
+            for text in ("[link](", "@all", "Closes #23", "<b>"):
+                self.assertNotIn(text, body)
+            self.assertTrue(body.endswith("- [x] Author checklist"))
+
+    def test_progress_and_next_action_follow_ledger_and_continuation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            snapshot = {"phase": "implement", "implement": "in-progress", "paused": "paused after T003",
+                        "tasks_done": 3, "tasks_total": 8}
+            paths = ["specs/003-x/plan.md", "src/api.py", "tests/test_api.py", "README.md"]
+            for changes, note, stage, action in (
+                    ({}, "", "Implement", "@copilot continue"),
+                    ({}, status_block.auto_continue.CONTINUES_MARK, "Implement", "automatic"),
+                    ({"phase": "analyze", "analyze_passes": "2", "paused": ""}, "", "Analyze · pass 2", "Agent"),
+                    ({"implement": "done", "converge_passes": "1", "paused": ""},
+                     "", "Converge · pass 1", "Agent")):
+                with self.subTest(stage=stage, note=note):
+                    lines = status_block.feature_summary(d, {**snapshot, **changes}, paths, note, "").splitlines()
+                    self.assertEqual(len(lines), 4)
+                    self.assertIn(stage, lines[0])
+                    self.assertIn("3/8", lines[1])
+                    self.assertIn(action, lines[2])
+                    self.assertIn("1 test", lines[3])
+                    self.assertIn("2 other", lines[3])
+            self.assertIn("unavailable", status_block.feature_summary(d, snapshot, None, "", ""))
+
+    def test_review_uses_existing_counts_without_deciding_threads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            counts = {"UNRESOLVED_THREADS": "3", "ESCALATED_THREADS": "2"}
+            with patch.dict(os.environ, counts):
+                summary = status_block.feature_summary(d, {"phase": "review"}, [], "", "https://github.com/o/r/pull/7")
+            self.assertIn("2 escalated", summary)
+            self.assertIn("3 unresolved", summary)
+            self.assertIn("https://github.com/o/r/pull/7", summary)
+            self.assertNotIn("merge", summary.lower())
+            with patch.dict(os.environ, {"UNRESOLVED_THREADS": "", "ESCALATED_THREADS": ""}):
+                self.assertIn("counts unavailable", status_block.feature_summary(d, {"phase": "review"}, [], "", ""))
+
+    def test_refresh_replaces_previous_evidence_with_exact_revision_links_only(self):
+        sha = self.CHECKED_OUT_SHA
+        previous = "b" * 40
+        url = "https://github.com/o/r/actions/runs/77/job/"
+        old = f"Closes #3\n{status_block.START}\n[{previous}]({url}1) success\n{status_block.END}"
+        checks = [
+            {"name": "Old", "head_sha": previous, "html_url": url + "1", "conclusion": "success"},
+            {"name": "Build", "head_sha": sha, "html_url": url + "2", "conclusion": "failure"},
+            {"name": "Tests", "head_sha": sha, "html_url": url + "3", "status": "in_progress"},
+            {"name": "Lint", "head_sha": sha, "html_url": url + "4", "conclusion": "success"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp)
+            body, = self.refresh(d, first={"body": old}, checks={"total_count": 4, "check_runs": checks})
+            self.assertIn(f"https://github.com/o/r/commit/{sha}", body)
+            for job in ("2", "3", "4"):
+                self.assertIn(url + job, body)
+            for stale in (previous, url + "1", "success", "failure", "in_progress"):
+                self.assertNotIn(stale, body)
+            self.assertLess(body.index(url + "2"), body.index("**Q1**"))
+            self.assertIn("partial", body.lower())
+            checks[2].update(status="completed", conclusion="success")
+            self.assertEqual(self.refresh(d, first={"body": body},
+                                          checks={"total_count": 4, "check_runs": checks[::-1]}), [])
+
+    def test_missing_or_denied_evidence_keeps_revision_link_and_removes_stale_claim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            for checks in (None, {"check_runs": None}, subprocess.CalledProcessError(1, "gh", stderr="denied")):
+                with self.subTest(checks=checks):
+                    body, = self.refresh(d, checks=checks)
+                    self.assertIn("/commit/" + self.CHECKED_OUT_SHA, body)
+                    self.assertIn("checks unavailable", body.lower())
+                    self.assertNotIn("\nold\n", body)
+                    self.assertIn("**Tasks:**", body)
+
+    def test_partial_evidence_is_bounded_and_never_trusts_external_links_or_markup(self):
+        sha = self.CHECKED_OUT_SHA
+        base = "https://git.example.com/o/r"
+
+        def run(name, url):
+            return {"name": name, "head_sha": sha, "html_url": url}
+
+        unsafe = [run("X](https://bad.invalid) @all", f"{base}/runs/35"),
+                  run("Wrong repo", "https://git.example.com/o/other/runs/37"),
+                  run("Injected", f"{base}/runs/39) [link](https://bad.invalid"),
+                  run("Fake", "https://bad.invalid/o/r/runs/38")]
+        with patch.object(status_block, "gh", return_value=json.dumps({"total_count": 4, "check_runs": unsafe})):
+            line = status_block.check_evidence("https://git.example.com", "o/r", sha)
+        self.assertNotIn("bad.invalid", line)
+        self.assertNotIn("@all", line)
+        self.assertNotIn("other/", line)
+        runs = [run(f"Job {n}", f"{base}/actions/runs/{n}/job/{n}") for n in range(10, 16)]
+        runs.append(run("SDD gates", f"{base}/actions/runs/99/job/42"))
+        with patch.object(status_block, "gh", return_value=json.dumps({"total_count": 200, "check_runs": runs})):
+            line = status_block.check_evidence("https://git.example.com", "o/r", sha)
+        self.assertIn(f"[SDD gates]({base}/actions/runs/99/job/42)", line)
+        self.assertIn("partial", line.lower())
+        self.assertLessEqual(line.count("]("), 5, "revision plus at most four check links")
+
+    def test_evidence_prefers_newer_check_and_marks_a_short_page_partial(self):
+        base = "https://github.com/o/r"
+        run = {"name": "Harness checks", "head_sha": self.CHECKED_OUT_SHA, "id": 11, "html_url": base + "/runs/11"}
+        old = {**run, "id": 9, "html_url": base + "/runs/9"}
+        for runs in ([run], [run, old], [old, run]):
+            with self.subTest(runs=runs), patch.object(status_block, "gh", return_value=json.dumps(
+                    {"total_count": 2, "check_runs": runs})):
+                line = status_block.check_evidence("https://github.com", "o/r", self.CHECKED_OUT_SHA)
+                self.assertIn("partial", line.lower())
+                self.assertIn(run["html_url"], line)
+                self.assertNotIn(old["html_url"], line)
+
+    def test_assessments_keep_their_own_status_and_issue_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / ".specify" / "assessments" / "003-x"
+            subprocess.run([sys.executable, str(GATES), "init", "--feature-dir", str(d),
+                            "--issue", "3", "--kind", "assess"], check=True, capture_output=True)
+            (d / "intake.md").write_text("# Intake\n", encoding="utf-8")
+            body, = self.refresh(d, first={"body": f"Refs #3\n{status_block.START}\nold\n{status_block.END}"})
+            self.assertTrue(body.startswith("Refs #3\n"))
+            self.assertIn("**Assessment**", body)
+            self.assertNotIn("**Tasks:**", body)
+            self.assertNotIn("Closes", body)
+            self.assertNotIn("Squash preview", body)
+            self.assertNotIn("sdd-refs", body)
+
+    def test_assessments_accept_their_own_closing_reference_only(self):
+        snapshot = {"kind": "assess", "issue": "3"}
+        self.assertTrue(status_block.matches_issue("Refs #3\n\nFixes #3", snapshot))
+        self.assertFalse(status_block.matches_issue("Refs #3\n\nFixes #4", snapshot))
+        self.assertFalse(status_block.matches_issue("Fixes #4", snapshot))
+
     def test_main_writes_the_description_only_when_the_block_changed(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")
-            pr = {"head": {"sha": self.CHECKED_OUT_SHA},
-                  "body": "Closes #3\n\n<!-- sdd-status:start -->\nstale\n<!-- sdd-status:end -->\n\nSuffix"}
+            pr = pull(sha=self.CHECKED_OUT_SHA,
+                      body="Closes #3\n\n<!-- sdd-status:start -->\nstale\n<!-- sdd-status:end -->\n\nSuffix")
             patched = []
 
             def gh(*args, input_text=None):
@@ -689,6 +956,8 @@ and record lower-severity findings as risks.
                     patched.append(input_text)
                     pr["body"] = input_text
                     return "{}"
+                if "/check-runs?" in args[1]:
+                    return '{"total_count":0,"check_runs":[]}'
                 return json.dumps(pr)
 
             env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_SERVER_URL": "https://github.com"}

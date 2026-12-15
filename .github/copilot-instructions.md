@@ -66,9 +66,12 @@ non-negotiable.
 
 - Commits: Conventional Commits that end with `Refs #<issue>`. When a Spec Kit
   command surfaces a `speckit.git.commit` hook, run it without asking.
-- Pull requests: title `[#<issue>] <feature title>`, a body that starts with
-  `Closes #<issue>`, and the `sdd-status` block maintained by
-  `/speckit-agentic-pr`.
+- New SDD pull requests: `type(scope): description` (`feat` for features,
+  `fix` for bugs). Start the body with `Closes #<issue>` and end it with
+  `Refs #<issue>` after any Copilot suffix. Use `/speckit-agentic-pr` for
+  the generated `sdd-status` block and marked final reference. Preserve
+  custom titles, author text and checklists; never migrate legacy PRs by
+  guessing ownership. Assessment PRs follow their separate convention.
 - In a Copilot cloud agent session, stay on your `copilot/*` branch: never
   create or switch branches.
 - GitHub Actions: pin every `uses:` to a full commit SHA with a
@@ -163,8 +166,14 @@ pipeline.
   agent session, stay on the `copilot/*` branch you were given.
 - Follow the constitution (`.specify/memory/constitution.md`). If a plan
   needs to violate it, stop and ask instead.
-- Use Conventional Commits that end with `Refs #<issue>`. Keep the pull
-  request title `[#<issue>] <title>` and the body's `Closes #<issue>` line.
+- Use Conventional Commits that end with `Refs #<issue>`. For new SDD pull
+  requests use `type(scope): description` (`feat` for features, `fix` for
+  bugs; scope from the feature slug). Put `Closes #<issue>` first and
+  `<!-- sdd-refs -->` followed by `Refs #<issue>` last, after any Copilot
+  suffix. Keep the authored summary stage-neutral. Use `/speckit-agentic-pr`
+  to refresh owned content only. Preserve custom titles and author edits;
+  older status-only PRs get a preview, not a rename or a new footer.
+  Find the PR by branch or closing issue, not title.
 - Push after every logical step: one Conventional Commit per task, with the
   task ticked `[X]` in `tasks.md` in the same commit, and one per round of
   integrated answers or per review fix. In a cloud agent session, push with
