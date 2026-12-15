@@ -12,9 +12,9 @@ start the cycle (`SKILL.md`, step 2), and tell the person which one applies.
 | Cowork can write the record (A4) | Cowork can run `workbench.py` on it (A8) | Mode | The person's manual step |
 | --- | --- | --- | --- |
 | Yes | Yes | **Direct** | None: you start, check, and commit the cycle yourself |
-| Yes | No | **Draft** | On their PC: `cycle import`, `cycle summary`, `cycle commit` |
-| No | Yes | **Draft** | The same |
-| No | No | **Draft** | The same |
+| Yes | No | **Manual draft** | Private PC staging, fresh independent review, then resume and summary |
+| No | Yes | **Draft** | Import and summary on the PC only if the report and receipt are verified; otherwise stage |
+| No | No | **Manual draft** | Private PC staging and fresh independent review |
 
 "Can run it on the record" means the helper sees the record's files: a
 Python sandbox that can't reach the library doesn't count. When in doubt,
@@ -63,12 +63,23 @@ write the record:
 4. Never write `project-manifest.json`, `START-HERE.md`,
    `current-status.md`, or `cycle-log.json`: the PC commit regenerates them.
    The import skips them if they're in the draft.
-5. Run the whole cycle, including routing and re-review, and **stop at
-   CP8**: show the cycle summary you drafted
-   (`11-Cycle-History/<cycle>/cycle-summary.md`) and only the import and
-   summary commands. Use a unique work folder outside sync. `--draft` takes
+5. Run all safe work and show the pending draft summary. Never invent a
+   review receipt or approval. Use a unique work folder outside sync.
+   `--draft` takes
    the cycle folder, its `Architecture-drafts` folder, or the task's
    `output` folder:
+
+   **No helper receipt:** for a normal handoff (never an output-only test),
+   provide only `cycle stage --record "<record>" --draft "<draft>" --work
+   "<private local work>" --user "<name>"`. This validates the overlay but
+   neither locks nor writes the base. It remains **unverified**. Run fresh
+   independent `arch-review` on that working copy with the PC helper,
+   including the report and recorded envelope. Prior iterations count.
+   After fresh review and the meeting pack, `cycle start --resume` with the
+   same operator and paths rechecks the base before acquiring the lock.
+   Only then show `cycle summary`. Never reuse a manual outcome for CP8.
+
+   **Verified helper draft:** only the import and summary commands:
 
    ```text
    python workbench.py cycle import  --record "<record>" --draft "<draft or task output folder>" --work "<work>" --user "<name>"

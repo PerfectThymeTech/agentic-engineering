@@ -110,8 +110,8 @@ import, commit or seek CP8. Write only in private task output. Stop at a
 pending summary or real human gate. No PC commands in an output-only test.
 
 Otherwise use direct mode only with A4 and A8. Apply `commit-modes.md`
-before step 2. Normal draft handoff gives only import and summary; CP8 is
-a separate human decision on the PC.
+before step 2. Without a receipt, stage privately on the PC and obtain fresh
+review. Verified draft handoff gives import and summary only. CP8 is separate.
 ## Locations
 
 A project has two trees with the same layout (design §6.1):
@@ -319,7 +319,7 @@ ID, the mode, and what you want from it.
 Use the four parts of "What the person sees", then add:
 
 - **Status:** committed, or **drafted, pending: not committed** with the
-  exact draft folder (normal handoff: import and summary only). Say "test
+  exact draft folder (manual: stage; verified: import and summary). Say "test
   record" for a test record.
 - **Questions:** the `question budget` statement, word for word.
 - **Review:** lead with carried IDs and consequences, not the outcome

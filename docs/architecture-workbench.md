@@ -456,14 +456,14 @@ the first run (step 6 below), then use this table:
 | Cowork writes Markdown and JSON into the record (A4) | Cowork runs `scripts/workbench.py` on the record (A8) | Mode | What you do after Cowork stops |
 | --- | --- | --- | --- |
 | Yes | Yes | **Direct** | Nothing: Cowork shows the CP8 summary, you confirm in Cowork, and it commits |
-| Yes | No | **Draft** | On your PC: `cycle import`, `cycle summary`. Stop for a separate named decision |
-| No | Yes | **Draft** | Same two steps |
-| No | No | **Draft** | Same two steps |
+| Yes | No | **Manual draft** | Private `cycle stage` and fresh independent review before lock or CP8 |
+| No | Yes | **Draft** | Verified receipt: import and summary only. Without it: stage as above |
+| No | No | **Manual draft** | Private staging and fresh review |
 
 "Runs it on the record" means the script can see the record's files. A Python
 sandbox that can't reach the folder counts as **No**. In draft mode Cowork
-says "drafted, pending: not committed" and prints the import and summary
-commands with your paths. A successful import takes the lock. Don't reimport
+says "drafted, pending: not committed" and gives the staging or verified
+handoff commands. A successful import takes the lock. Don't reimport
 over open work: use `cycle start --resume` to edit the working copy, or
 explicitly discard the uncommitted work before importing a corrected draft.
 Re-run `cycle summary` after edits. Never discard a partial commit.
@@ -613,11 +613,23 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    C001 run, the task's output folder
    `$OD\Documents\Cowork\Tasks\<task>\output\contoso-servicing-assistant\Architecture-drafts\C001`.
    `--draft` accepts the cycle folder or simply the task's `output` folder.
-   Once OneDrive has synced it, run:
+   Once synced, set the draft path and use the real operator's name:
 
    ```powershell
    $DRAFT = "<the draft folder or the task's output folder>"
    $OPERATOR = Read-Host "Your full name"
+   ```
+
+   **Manual draft without a receipt:** run `python $WB cycle stage --record $REC --draft $DRAFT --work $WORK --user $OPERATOR`.
+   The isolated local work is unverified. Have an independent reviewer run
+   a fresh review there with the helper, report and recorded envelope. This
+   counts toward the three rounds. After review, use `cycle start --resume`
+   with the same record, work path and operator, then `cycle summary`.
+   Do not run import as well. No stage, resume or CP8 for output-only tests.
+
+   **Verified draft only:**
+
+   ```powershell
    python $WB cycle import --record $REC --draft $DRAFT --work $WORK --user $OPERATOR
    if ($LASTEXITCODE) { throw "Import refused; inspect the error before continuing" }
    python $WB cycle summary --record $REC --work $WORK

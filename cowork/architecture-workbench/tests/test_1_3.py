@@ -165,6 +165,75 @@ class Decisions(ProjectCase):
 
 
 class Continuity(ProjectCase):
+    def test_unverified_stage_needs_fresh_review_before_lock_and_summary(self):
+        work = self.start_cycle(PERSON)
+        review_and_pack(work)
+        draft = self.tmp / "manual"
+        shutil.copytree(work.root, draft)
+        wb.discard_cycle(self.project, work, PERSON)
+        handoff = next((draft / "11-Cycle-History/C001/envelopes").glob("*-arch-review.json"))
+        envelope = wb.read_json(handoff)
+        del envelope["reviewReceipt"]
+        wb.write_json(handoff, envelope)
+        before = self.project.path(wb.MANIFEST).read_bytes()
+        args = ("--record", str(self.root), "--work", str(work.root), "--user", PERSON)
+        code, result = self.cli("cycle", "stage", *args, "--draft", str(draft))
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["reviewStatus"], "unverified")
+        self.assertNotIn("reviewReceipt", wb.read_json(work.path(handoff.relative_to(draft).as_posix())))
+        with self.assertRaises(wb.WorkbenchError):
+            wb.summarize_cycle(self.project, work)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, work, PERSON)
+        self.assertNotEqual(self.cli("cycle", "start", *args, "--resume")[0], 0)
+        self.assertEqual(self.project.path(wb.MANIFEST).read_bytes(), before)
+        work = wb.Project(work.root)
+        review(work)
+        self.assertEqual(self.cli("cycle", "start", *args, "--resume")[0], 0)
+        self.assertEqual(wb.summarize_cycle(self.project, work)["reviewIterations"], 2)
+        wb.commit_cycle(self.project, work, PERSON)
+        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C001")
+
+    def test_resume_legacy_work_refuses_before_reacquiring_lock(self):
+        work = self.start_cycle(PERSON)
+        entry = work.cycle_record("C001")
+        del entry["buildId"]
+        entry["skillVersions"] = {name: "1.2.0" for name in wb.SKILLS}
+        work.save_cycle_record(entry)
+        wb.release_lock(self.project, PERSON)
+        before = self.project.path(wb.MANIFEST).read_bytes()
+        with self.assertRaisesRegex(wb.WorkbenchError, "original build"):
+            wb.start_cycle(self.project, work, PERSON, None, False, True, False)
+        self.assertEqual(before, self.project.path(wb.MANIFEST).read_bytes())
+
+    def test_legacy_recommendation_and_proposed_choice_are_history_not_new_approval(self):
+        record = wb.Project(golden.build("rich-context", self.tmp / "history"))
+        dp = record.item(decision(record))
+        dp.update(status="proposed", recommendation={"conditional": True, "option": "OPT-001",
+                  "conditions": ["prior constraint"], "otherwise": "OPT-003"},
+                  selection={"option": "OPT-001", "by": PERSON, "cycle": "C000", "at": wb.iso(wb.now_utc())})
+        record.item("OPT-001")["status"] = "selected"
+        record.save_register(wb.PREFIX_REGISTER["DP"])
+        entry = record.cycle_record("C000")
+        entry["approvals"].append({"checkpoint": "CP3", "refs": [dp["id"], "OPT-001"], "by": PERSON,
+                                   "decision": "selected OPT-001", "at": wb.iso(wb.now_utc())})
+        record.save_cycle_record(entry)
+        manifest = record.require_manifest()
+        manifest.pop("buildId")
+        manifest["skillVersions"] = {name: "1.2.0" for name in wb.SKILLS}
+        record.save_manifest(manifest)
+        for name in ("first", "later"):
+            work = wb.Project(self.tmp / name)
+            wb.start_cycle(record, work, PERSON, None, False, False, False)
+            if name == "first":
+                wb.add_item_with_rules(work, "COMP", {"name": "Service", "kind": "software-system",
+                    "status": "proposed", "drivers": [d["id"] for d in work.items("DRV")]})
+            review_and_pack(work)
+            self.assertTrue(any("legacy" in w for w in wb.lint_tree(work)["warnings"]))
+            wb.commit_cycle(record, work, PERSON)
+            record = wb.Project(record.root)
+            self.assertEqual(record.item(dp["id"])["recommendation"], dp["recommendation"])
+
     def test_postpublication_local_failure_never_republishes_or_reports_pending(self):
         work = self.start_cycle(PERSON)
         review_and_pack(work)

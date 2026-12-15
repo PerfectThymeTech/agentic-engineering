@@ -34,10 +34,19 @@ attesting R8 with the verifier's name and evidence.
 
 **Output-only means no probe, lock, import, CP8 or record write.** Say this
 before the task starts. Use only the named inputs, save private output and
-report it as pending. For normal draft handoff display only import and
-summary until the person confirms on the PC. If review independence cannot
+report it as pending. For verified drafts display only import and summary
+until the person confirms on the PC. If review independence cannot
 be observed say so; manual output without verifiable review evidence needs
 a fresh independent review before committing.
+
+**Normal manual fallback, without a helper receipt:** use `cycle stage`
+with the same draft, record and named operator arguments as import, plus an
+explicit fresh `--work` folder outside sync. This isolates the draft without
+writing the base. Obtain a new independent review on that folder including
+the actual report and `envelope check --record`. Only after that succeeds
+use `cycle start --resume` to acquire the lock and `cycle summary` for CP8.
+Do not reset review history. If the last permitted review was already used,
+keep a separate backup and restart from the original record.
 
 Say "Continue architecture design for {slug}" (or "Run…" the first time).
 Name or attach the sources you want used: the skills read them, the record,
@@ -111,7 +120,7 @@ depending on how many questions you answer live.
 | "Uncommitted cycle" | Resume it, or discard it (nothing was written to the record). In Cowork, delete the working files it lists by hand: Cowork can't delete files |
 | "Partial commit" | Retry only the same snapshot, working folder and confirmer. Otherwise the owner must restore the complete base. Never start another cycle over partial work |
 | A diagram isn't rendered | Fine: the source is the artifact; render it later with `render-diagrams.sh` |
-| The skills can't write SharePoint or run the helper | Draft mode: Cowork stops at CP8; run `cycle import`, `cycle summary`, and `cycle commit` on your PC against the synced record |
+| The skills can't write SharePoint or run the helper | Without a verified handoff, use private PC staging and fresh review; never infer approval from a draft |
 | `cycle import` says the record moved on | Someone committed after the draft started; start a new cycle from the current record |
 | Import refused or work already exists | Correct an invalid draft before importing. Resume accepted work instead of reimporting; discard only by explicit choice. Run `cycle summary` again after changes. CP8 is a separate named human confirmation |
 | Legacy record or draft lacks a record ID | Finish or recover open work first, back up the idle record, run `readiness --write` once, sync and redraft. Never patch an ID into an existing draft |

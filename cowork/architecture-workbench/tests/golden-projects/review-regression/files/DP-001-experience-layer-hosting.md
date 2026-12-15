@@ -43,8 +43,10 @@
 | Operability (2) | ●●● | ●●○ | ●○○ |
 | **Weighted total** | 21 | 21 | 14 |
 
-## Conditional recommendation
 OPT-002: availability and independent scaling of the orchestration weigh more than familiarity. No open question blocks it.
+
+## Conditional recommendation
+Recommended: OPT-002.
 
 ## What would change our mind
 - A landing zone policy that blocks Container Apps.
