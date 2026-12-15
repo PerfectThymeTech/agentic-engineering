@@ -54,3 +54,4 @@ on the human's behalf.
 - 2026-12-15 — resumed: T002 draft preflight and safe staging
 - 2026-12-15 — implement session: T002 (Phase 2: Foundational)
 - 2026-12-15 — T002: 91 focused tests passed; 21 disposable CLI transfers matched preflight to import across one valid and six invalid drafts. Four local synthetic staging rehearsals, schema self-check, skill lint and package checks passed.
+- 2026-12-15 — paused after T002: Phase 2 done; 16 focused preflight, stage and race controls passed after default-branch sync; next T003
