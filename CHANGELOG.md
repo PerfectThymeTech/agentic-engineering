@@ -8,6 +8,13 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- SDD pull requests now show the stage, task progress, next action and
+  changed paths above the full gate table (#155). The [mobile summary](docs/process.md#3-specify)
+  links checks for the exact revision instead of copying results, flags
+  missing or partial evidence and skips detected concurrent edits.
+
 ### Changed
 
 - `/speckit-tasks` uses project checks to group dependent edits in one
@@ -24,6 +31,20 @@ and how to upgrade a repository created from the template.
   single-use code. Triage links each decision to its original thread.
   Blocked fixes get a handoff on the same branch; reply `triage: apply`
   there after the fix lands. See [review triage](docs/process.md#automated-review-triage).
+
+### Fixed
+
+- An early sweep now arranges a [bounded recheck](docs/setup.md#automatic-continuation)
+  for an eligible paused Copilot session instead of relying on the next CI
+  result or scheduled sweep (#164). Upgrade both workflows and the three
+  continuation and sweep helpers together on the default branch.
+
+- New SDD PRs use `feat(scope): description` or `fix(scope): description`,
+  start with `Closes #N` and keep a marked `Refs #N` after any Copilot
+  suffix (#142). Refresh preserves custom titles, notes and checklists.
+  Older status-only PRs get a preview, not a migration. GitHub can still
+  append [squash commit trailers](docs/process.md#9-merge); no merge
+  settings or requirements change.
 
 ## [1.5.0] - 2026-12-14
 

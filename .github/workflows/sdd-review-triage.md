@@ -320,7 +320,7 @@ pre-agent-steps:
       [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "refs/heads/$TRUSTED_BRANCH" && "$DECISION_ID" =~ ^[1-9][0-9]*$ ]]
       # GITHUB_SHA is the default-branch dispatch revision, not the PR checkout.
       trusted="$(mktemp -d)"
-      for file in triage_sweep.py triage_decisions.py auto_continue.py; do
+      for file in triage_sweep.py triage_decisions.py auto_continue.py continuation_wait.py; do
         gh api "repos/$GITHUB_REPOSITORY/contents/tooling/ci/$file?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > "$trusted/$file"
       done
       python3 -I "$trusted/triage_sweep.py" --prepare-group
@@ -464,7 +464,7 @@ safe-outputs:
           read -r ref < "$trusted/revision"
         fi
         [[ "$ref" =~ ^[0-9a-f]{40}$ ]]
-        for file in triage_sweep.py triage_decisions.py auto_continue.py; do
+        for file in triage_sweep.py triage_decisions.py auto_continue.py continuation_wait.py; do
           gh api "repos/$GITHUB_REPOSITORY/contents/tooling/ci/$file?ref=$ref" -H 'Accept: application/vnd.github.raw+json' > "$trusted/$file"
         done
         grep -q -- '--verify-decisions' "$trusted/triage_sweep.py"

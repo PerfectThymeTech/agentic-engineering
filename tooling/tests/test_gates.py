@@ -2046,6 +2046,18 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertEqual(self.precheck("pull_request_review", review, [t], ["2026-12-08T01:00:00Z"])["needs_triage"],
                          "true")
 
+    def test_isolated_decision_scripts_have_all_local_imports(self):
+        bundles = re.findall(r"for file in (triage_sweep\.py [^;]+); do", self.WORKFLOW)
+        self.assertEqual(len(bundles), 2, "preparation and publication both use isolated helpers")
+        for files in bundles:
+            with self.subTest(files=files), tempfile.TemporaryDirectory() as tmp:
+                for filename in files.split():
+                    shutil.copyfile(ROOT / "tooling/ci" / filename, Path(tmp, filename))
+                result = subprocess.run([sys.executable, "-I", "-c",
+                                         "import sys; sys.path.insert(0, sys.argv[1]); import triage_sweep", tmp],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_handoff_validation_runs_after_detection_before_safe_output_writes(self):
         lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text(encoding="utf-8")
         job = lock.split("\n  safe_outputs:\n", 1)[1]
