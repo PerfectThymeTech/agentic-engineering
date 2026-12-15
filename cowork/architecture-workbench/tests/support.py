@@ -26,14 +26,29 @@ def forward(*labels: str) -> list[dict]:
     return [{"label": label, "pros": ["pro"], "cons": ["con"], "consequence": "consequence"} for label in labels]
 
 
+def deliver_review(work, scope="full"):
+    wb.record_checks(work, wb.deterministic_checks(work))
+    result = wb.write_review(work, scope, None, wb.VERSION)
+    cycle = work.current_cycle()
+    root = f"08-Reviews/{cycle}"
+    report = f"# {cycle} review {result['iteration']}/3\n{result['outcome']}\n"
+    report += "\n".join(result["findings"] + result["noLongerDetected"])
+    wb.write_text(work.path(f"{root}/review-report.md"), report)
+    envelope = {"skill": "arch-review", "version": wb.VERSION, "cycle": cycle, "status": "ok",
+                "summary": result["outcome"], "routes": result["routes"], "userPrompts": [], "errors": [],
+                "stateChanges": [], "writes": [{"path": f"{root}/{name}", "op": "update"}
+                                             for name in ("review.json", "review-report.md")]}
+    wb.record_envelope(work, envelope, wb.check_envelope(work, envelope))
+    return result
+
+
 def review_and_pack(work):
     """Supply the normal preconditions for the low-level commit tests."""
     pack = wb.meeting_pack(work)
     wb.write_text(pack / "agenda.md", "# Agenda\nReview scope\n")
     wb.write_text(pack / "question-sheet.md", "\n".join(q["id"] for q in work.items("Q")))
     wb.write_text(pack / "slide-outline.md", "# Design\n")
-    wb.record_checks(work, wb.deterministic_checks(work))
-    wb.write_review(work, "full", None, "1.2.0")
+    deliver_review(work)
     if work.exists(wb.WORK_MARKER):
         wb.summarize_cycle(wb.Project(wb.read_json(work.root / wb.WORK_MARKER)["record"]), work)
 

@@ -3,8 +3,8 @@
 **Outcome:** {outcome} · **Iteration:** {n}/3 · **Scope:** {delta | full | affected | requested}
 **Summary:** {x} blocking · {y} major · {z} minor · {w} observations
 
-> Independent, read-only review by `arch-review` {version}. Findings are
-> suggestions with a route; a person decides every disposition (CP6).
+> Read-only review by `arch-review` {version}. Independent context:
+> {evidence of separation, or unverified}. Blocking dispositions require CP6.
 
 ## Blocking findings
 
@@ -13,6 +13,9 @@
 | {F-###} | {TYPE} | {description; evidence: IDs} | {artifacts} | {route} | {question or –} |
 
 ## Major findings
+
+Lead with any carried IDs, the consequence of each, and the next action.
+An outcome with unresolved conditions is not acceptance.
 
 | ID | Type | Description | Affected | Route | Suggested question |
 | --- | --- | --- | --- | --- | --- |

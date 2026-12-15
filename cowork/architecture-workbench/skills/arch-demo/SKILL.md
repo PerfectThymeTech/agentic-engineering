@@ -111,14 +111,19 @@ The pipeline of §19.1:
    `templates/narration-script.template.md`, with the disclosure lines spoken
    at the start and the end.
 7. **Capture.** Record or render the video with the approved tool. Keep the
-   draft media outside `media/` until CP7b. Set `status: recorded`.
+   draft media in `<work>/.workbench-preview/<demo ID>/` only. List each
+   intended final project-relative `media/<filename>` path in `media`.
+   Use distinct filenames, no subfolders. Set `status: recorded`.
 8. **Disclosures.** Write `disclosures.md` (`disclosure-rules.md`) and show
    them in the media itself.
 9. **CP7b.** Ask the person to approve the final media (approve · revise ·
    stop). On approval: set `finalApproval` and `status: final-approved`,
    record `approve --checkpoint CP7b --by "<name>" --decision "final media approved" --ref DEM-###`,
-   check `gate demo --stage publish`, and only then store the
-   media in `media/`. Revising goes back to step 5.
+   check `gate demo --stage publish`, and only then copy the identical
+   approved media into `media/`. Recheck that gate before any publication.
+   CP7b covers the complete file list, exact bytes, disclosures, storyboard
+   and prototype link. A change invalidates approval. Never include the
+   preview folder in a draft or commit; CP7b does not authorize sharing.
 
 ## User interactions
 

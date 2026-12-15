@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 import golden
-from support import forward, wb
+from support import deliver_review, forward, wb
 
 spec = importlib.util.spec_from_file_location("run_golden", golden.TESTS / "run-golden.py")
 run_golden = importlib.util.module_from_spec(spec)
@@ -186,8 +186,7 @@ class SimulatedSparseRun(unittest.TestCase):
         wb.write_text(pack / "question-sheet.md", "# Question sheet\n\n" + "".join(f"- {q}\n" for q in ids))
         wb.write_text(pack / "slide-outline.md", "# Slide outline\n\n1. Objective of this session\n")
         wb.render_all(work)
-        wb.record_checks(work, wb.deterministic_checks(work))
-        wb.write_review(work, "full", None, "1.2.0")
+        deliver_review(work)
         wb.summarize_cycle(self.record, work)
         wb.commit_cycle(self.record, wb.Project(work.root), "Marvin Buss")
 

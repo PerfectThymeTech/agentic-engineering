@@ -12,6 +12,14 @@
     "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
     "status": { "type": "string", "enum": ["ok", "needs-user-input", "blocked", "failed"] },
     "summary": { "type": "string" },
+    "reviewReceipt": {
+      "type": "object", "required": ["iteration", "report", "review"],
+      "properties": {
+        "iteration": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "report": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "review": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
     "writes": {
       "type": "array",
       "items": {

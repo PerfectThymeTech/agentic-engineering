@@ -112,7 +112,11 @@ The pipeline of §15.6:
    count). `workbench.py lint --root <work>` must pass for your files.
 5. **Render.** `bash tools/render-diagrams.sh <work> <cycle> DIA-###` in the
    source repository (or the installed copy), or the environment's renderer,
-   then `workbench.py diagrams sync --root <work> --cycle <cycle>`: it lists
+   then `workbench.py diagrams sync --root <work> --cycle <cycle>`. The
+   script records the source SHA-256 taken before rendering and the
+   successful output hashes. For another renderer, only on success run
+   `diagrams record --root <work> --cycle <cycle> --id DIA-### --source-digest <pre-render SHA-256> --outputs <image filenames>`
+   before sync. Never infer freshness from timestamps or filenames. Sync lists
    the rendered files, or sets `renderStatus: source-only`. Exit code 3 (or
    no renderer at all) isn't an error: the source is the artifact. Report it
    as a `renderer-unavailable` **warning** in your envelope, with status

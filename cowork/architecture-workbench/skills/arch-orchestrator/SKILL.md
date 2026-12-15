@@ -322,8 +322,9 @@ Use the four parts of "What the person sees", then add:
   exact draft folder (normal handoff: import and summary only). Say "test
   record" for a test record.
 - **Questions:** the `question budget` statement, word for word.
-- **Review:** the outcome, findings resolved by re-review (with what resolved
-  them), and any carried-forward findings.
+- **Review:** lead with carried IDs and consequences, not the outcome
+  label alone. Include resolved findings and their evidence. Never infer
+  acceptance or reviewer independence from a status.
 - **Links:** `00-Start-Here/START-HERE.md`, the cycle summary, the meeting
   pack's agenda, and the verification backlog. IDs and details stay there.
 - **How to continue:** "Continue architecture design for <project>", in

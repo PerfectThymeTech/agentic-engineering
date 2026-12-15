@@ -65,6 +65,14 @@ selected() {
 }
 
 ids=("$@")
+helper="$(dirname "$0")/workbench.py"
+python_cmd=python3
+command -v python3 >/dev/null || python_cmd=python
+record_render() {
+  [[ "${stem}" =~ ^(DIA-[0-9]{3,})(-|$) ]] || { echo "error: invalid diagram ID: ${stem}" >&2; return 2; }
+  "${python_cmd}" "${helper}" diagrams record --root "${root}" --cycle "${cycle}" \
+    --id "${BASH_REMATCH[1]}" --source-digest "${source_digest}" --outputs "${stem}.svg" "${stem}.png"
+}
 mkdir -p "${out}"
 missing=0
 rendered=0
@@ -74,6 +82,7 @@ for file in "${src}"/*.mmd "${src}"/*.drawio; do
   name="$(basename "${file}")"
   stem="${name%.*}"
   selected "${stem}" || continue
+  source_digest="$("${python_cmd}" -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "${file}")"
   case "${name}" in
     *.mmd)
       if ! command -v "${mmdc[0]}" > /dev/null 2>&1; then
@@ -83,6 +92,7 @@ for file in "${src}"/*.mmd "${src}"/*.drawio; do
       fi
       if "${mmdc[@]}" -q -i "${file}" -o "${out}/${stem}.svg" -b white \
         && "${mmdc[@]}" -q -i "${file}" -o "${out}/${stem}.png" -b white --size 1920; then
+        record_render
         echo "rendered ${cycle}/${stem}.svg ${cycle}/${stem}.png"
         rendered=$((rendered + 1))
       else
@@ -98,6 +108,7 @@ for file in "${src}"/*.mmd "${src}"/*.drawio; do
       fi
       if "${drawio}" --export --format svg --output "${out}/${stem}.svg" "${file}" \
         && "${drawio}" --export --format png --width 1920 --output "${out}/${stem}.png" "${file}"; then
+        record_render
         echo "rendered ${cycle}/${stem}.svg ${cycle}/${stem}.png"
         rendered=$((rendered + 1))
       else

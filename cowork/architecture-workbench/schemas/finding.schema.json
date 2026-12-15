@@ -59,6 +59,7 @@
         "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
         "iteration": { "type": "integer", "minimum": 1, "maximum": 3 },
         "priorReviews": { "type": "array", "maxItems": 2, "items": { "$ref": "#/$defs/review" } },
+        "reviewedInputs": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" } },
         "detected": { "type": "object", "additionalProperties": { "type": "string" } },
         "items": { "type": "object", "additionalProperties": { "type": "string" } },
         "exclusions": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },

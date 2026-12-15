@@ -286,8 +286,26 @@ class OptInGates(ProjectCase):
         self.assertTrue(any("disclosures" in r for r in publish["reasons"]))
         wb.write_text(folder / "disclosures.md", "".join(f"## {d}\n" for d in wb.DEMO_DISCLOSURES))
         self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
+        with self.assertRaises(wb.WorkbenchError):
+            wb.record_approval(self.project, "CP7b", "Marvin Buss", "final media approved", [demo])
+        preview = self.project.root / ".workbench-preview" / demo / "illustration.txt"
+        wb.write_text(preview, "only the reviewed bytes")
+        artifact = folder / "media" / preview.name
+        item["media"] = [artifact.relative_to(self.project.root).as_posix()]
         wb.record_approval(self.project, "CP7b", "Marvin Buss", "final media approved", [demo])
         self.assertTrue(wb.demo_gate(self.project, item, "publish")["allowed"])
+        wb.write_text(artifact, "replacement")
+        self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
+        artifact.write_bytes(preview.read_bytes())
+        self.assertTrue(wb.demo_gate(self.project, item, "publish")["allowed"])
+        item["media"].append("10-Demonstrations/DEM-001-journey/media/extra.txt")
+        self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
+        item["media"].pop()
+        disclosures = folder / "disclosures.md"
+        original = disclosures.read_bytes()
+        disclosures.write_bytes(original + b"material edit")
+        self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
+        disclosures.write_bytes(original)
         self.project.item(asked)["askedBecause"] = wb.FROM_REQUEST
         self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
 
@@ -471,12 +489,13 @@ class CommitGate(ProjectCase):
                                               "whyItMatters": "x", "forward": forward("A", "B", "C"),
                                               "verifyWith": {"stakeholderRole": "Product owner",
                                                              "targetMeeting": "TBD"}})
-        manifest = project.require_manifest()
-        manifest["project"]["name"] = "Changed in the draft"
-        project.save_manifest(manifest)
         wb.write_text(draft / ".hidden/notes.md", "x")
         wb.write_text(draft / "Unrelated/notes.md", "x")
         review_and_pack(project)
+        # This extra manifest isn't a review input or an overlay: the base record is authoritative.
+        manifest = project.require_manifest()
+        manifest["project"]["name"] = "Changed in the draft"
+        project.save_manifest(manifest)
         return draft
 
     def test_d2_a_cowork_draft_is_imported_and_committed_on_the_pc(self):
@@ -711,6 +730,9 @@ class RendererAndRouting(ProjectCase):
         self.assertEqual({w["code"] for w in synced["warnings"]}, {"renderer-unavailable"})
         self.assertEqual([f for f in wb.deterministic_checks(self.reload()) if f["checkId"] == "PR-02"], [])
         wb.write_text(self.project.path("04-Diagrams/rendered/C001/DIA-002-c4-container.svg"), "<svg/>")
+        diagram = self.project.item("DIA-002")
+        wb.record_render(self.project, "C001", "DIA-002", ["DIA-002-c4-container.svg"],
+                         wb._digest(self.project.path(diagram["source"])))
         synced = {d["id"]: d for d in wb.sync_rendered(self.reload(), "C001")["diagrams"]}
         self.assertEqual(synced["DIA-002"]["rendered"], ["04-Diagrams/rendered/C001/DIA-002-c4-container.svg"])
         self.assertEqual(synced["DIA-002"]["renderStatus"], "rendered")

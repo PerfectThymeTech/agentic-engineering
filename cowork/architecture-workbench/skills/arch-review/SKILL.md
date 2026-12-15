@@ -80,7 +80,9 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
 
 1. **Load** the artifacts read-only and the previous findings. For a delta
    review, list what changed this cycle (the orchestrator's `delta.md` or the
-   cycle's `artifactsChanged`) plus every open finding.
+   cycle's `artifactsChanged`) plus every open finding. On another iteration
+   run `review changes --root <work>` and independently re-check the affected
+   inputs with `--scope affected`. Don't reuse an outcome for edited content.
 2. **Deterministic checks.** `workbench.py review checks --root <work>`
    returns candidate findings for the checks a script can decide (EV-01,
    EV-03, EV-04, EV-05, EV-06, CV-01, CV-02, CV-03, CS-02, CS-03, DQ-01, DQ-03,
@@ -137,7 +139,14 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    longer detected (the orchestrator resolves the non-blocking ones as
    "resolved by re-review"; a person confirms the blocking ones), and
    carried forward.
-7. **Return** the envelope with one route per blocking or major finding.
+7. **Return** the envelope with the exact `review.json` routes and version,
+   declaring both `review.json` and `review-report.md`. The report names the
+   cycle, outcome, iteration (`n/3`), each finding ID and its consequence.
+   The orchestrator records the envelope with `envelope check --record`
+   immediately. The helper binds it to both files and the reviewed inputs.
+   This proves file consistency, not runtime independence. Without a
+   separate reviewer or fingerprints, label coverage **unverified**; keep
+   the draft pending for a fresh review, never fabricate a handoff.
 
 ## Outcomes (§18.6)
 

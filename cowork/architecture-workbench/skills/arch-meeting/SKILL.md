@@ -115,7 +115,8 @@ rendered diagrams), and an empty `meeting-outcome.md`;
 4. **Slide outline** (`templates/slide-outline.template.md`): the §20.3 slide
    list, each slide linked to its source artifact. Add the demo slide only
    when a demo is `final-approved`.
-5. **Diagrams.** Copy the latest rendered PNGs (`04-Diagrams/rendered/<cycle>/`)
+5. **Diagrams.** Sync after any source edits. Copy only verified PNGs from
+   `currentRenders` (not the `rendered` history)
    into `diagrams/`, or link the sources when a diagram is `source-only` (say
    "source only, rendered later" in the outline: a note, not an error).
 6. **Meeting outcome.** Never overwrite any existing outcome, even an

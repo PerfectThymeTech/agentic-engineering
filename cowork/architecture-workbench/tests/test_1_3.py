@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import golden
 from support import ProjectCase, review_and_pack, wb
-from test_review_fixes import PERSON, decision, question
+from test_review_fixes import PERSON, decision, question, review
 
 
 class Decisions(ProjectCase):
@@ -211,3 +211,52 @@ class Continuity(ProjectCase):
                 wb.summarize_cycle(record, work)
             items.append(removed)
             work.save_register(rel)
+
+
+class ReviewDelivery(ProjectCase):
+    def test_post_review_design_change_requires_affected_review_not_pack_changes(self):
+        work = self.start_cycle(PERSON)
+        review_and_pack(work)
+        wb.write_text(wb.latest_meeting_pack(work) / "slide-outline.md", "Updated meeting order")
+        wb.summarize_cycle(self.project, work)
+        wb.write_text(work.path(wb.BRIEF), "New material design claim")
+        with self.assertRaisesRegex(wb.WorkbenchError, "affected"):
+            wb.summarize_cycle(self.project, work)
+        self.assertEqual(wb.review_changes(work), [wb.BRIEF])
+        review(work, "affected")
+        summary = wb.summarize_cycle(self.project, work)
+        self.assertEqual(summary["reviewIterations"], 2)
+        self.assertEqual(summary["reviewIndependence"], "unverified")
+
+    def test_missing_report_and_mismatched_handoff_are_not_a_review(self):
+        work = self.start_cycle(PERSON)
+        review_and_pack(work)
+        report = work.path("08-Reviews/C001/review-report.md")
+        original = report.read_bytes()
+        report.unlink()
+        with self.assertRaisesRegex(wb.WorkbenchError, "report"):
+            wb.summarize_cycle(self.project, work)
+        report.write_bytes(original)
+        path = next(work.path("11-Cycle-History/C001/envelopes").glob("*-arch-review.json"))
+        envelope = wb.read_json(path)
+        envelope["version"] = "0.0.1"
+        wb.write_json(path, envelope)
+        with self.assertRaisesRegex(wb.WorkbenchError, "handoff"):
+            wb.summarize_cycle(self.project, work)
+
+    def test_current_cycle_render_does_not_survive_a_source_edit(self):
+        record = wb.Project(golden.build("review-regression", self.tmp / "views"))
+        diagram = record.item("DIA-002")
+        image = record.path("04-Diagrams/rendered/C001/DIA-002-c4-container.svg")
+        wb.write_text(image, "<svg/>")
+        wb.sync_rendered(record, "C001")
+        self.assertEqual(diagram["renderStatus"], "source-only")
+        wb.record_render(record, "C001", diagram["id"], [image.name], wb._digest(record.path(diagram["source"])))
+        wb.sync_rendered(record, "C001")
+        self.assertEqual(diagram["renderStatus"], "rendered")
+        source = record.path(diagram["source"])
+        wb.write_text(source, source.read_text(encoding="utf-8") + "\n%% Updated design\n")
+        self.assertFalse(wb.lint_tree(record)["ok"])
+        wb.sync_rendered(record, "C001")
+        self.assertEqual(diagram["renderStatus"], "source-only")
+        self.assertTrue(image.exists())

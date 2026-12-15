@@ -7,16 +7,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import golden
-from support import ProjectCase, forward, review_and_pack, wb
+from support import ProjectCase, deliver_review as review, forward, review_and_pack, wb
 from test_golden_projects import FIRST_CALL_AGENDA
 
 
 PERSON = "Ada Example"
-
-
-def review(work):
-    wb.record_checks(work, wb.deterministic_checks(work))
-    return wb.write_review(work, "full", None, "1.2.0")
 
 
 def question(work, **fields):
@@ -207,6 +202,7 @@ class RecordBoundary(ProjectCase):
         self.assertIn("quote", str(exc.exception.details))
         item.pop("quote")
         draft.save_register(wb.PREFIX_REGISTER["EVD"])
+        review(draft, "affected")
         result = wb.import_draft(self.project, draft.root, work, PERSON)
         for warnings in (result["lintWarnings"], wb.summarize_cycle(self.project, work)["warnings"]):
             self.assertTrue(any("EV-06" in w and "Microsoft" in w for w in warnings))
@@ -358,7 +354,9 @@ class ReviewBoundary(ProjectCase):
         wb.write_text(pack / "agenda.md", "\n".join(snapshot["carriedForward"]))
         wb.write_text(pack / "question-sheet.md", "Q-002")
         wb.write_text(pack / "slide-outline.md", "# Follow-up")
-        wb.summarize_cycle(self.project, work)
+        summary = wb.summarize_cycle(self.project, work)
+        self.assertEqual(len(summary["carriedConsequences"]), 3)
+        self.assertTrue(all(f["consequence"] for f in summary["carriedConsequences"]))
         wb.commit_cycle(self.project, work, PERSON)
         result = golden.evaluate(self.golden_name, self.root)
         self.assertEqual([r["check"] for r in result["results"] if not r["ok"]], ["settled-by-re-review"])

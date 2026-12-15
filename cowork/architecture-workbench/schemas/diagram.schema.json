@@ -15,6 +15,16 @@
     "title": { "type": "string", "minLength": 1 },
     "source": { "$ref": "common.schema.json#/$defs/relativePath" },
     "rendered": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/relativePath" } },
+    "currentRenders": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/relativePath" } },
+    "renderProof": {
+      "type": "object", "additionalProperties": {
+        "type": "object", "required": ["source", "image"],
+        "properties": {
+          "source": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "image": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
     "renderStatus": { "type": "string", "enum": ["rendered", "source-only"] },
     "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
     "provisional": { "type": "boolean" },

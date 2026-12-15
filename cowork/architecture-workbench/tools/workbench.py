@@ -2093,6 +2093,11 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
         dp = next(project.item(r) for r in refs if prefix_of(r) == "DP")
         entry["subjectDigest"] = _decision_digest(project, dp)
     if checkpoint in OPTIONAL_DECISIONS and decision.lower() in OPTIONAL_DECISIONS[checkpoint]:
+        if checkpoint == "CP7b":
+            demo = project.item(refs[0])
+            if not demo_gate(project, demo, "prototype")["allowed"]:
+                raise WorkbenchError("CP7b requires a valid storyboard approval and opt-in")
+            entry["approvedMedia"] = _media_manifest(project, demo, staged=True)
         entry["subjectDigest"] = _subject_digest(project, checkpoint, project.item(refs[0]))
     record.setdefault("approvals", []).append(entry)
     project.save_cycle_record(record)
@@ -2788,7 +2793,45 @@ def _subject_digest(project: Project, checkpoint: str, item: dict) -> str:
     subject["content"] = _digest(path)
     if checkpoint == "CP7b":
         subject["prototypeLink"] = item.get("prototypeLink")
+        subject["assets"] = _media_manifest(project, item)
     return hashlib.sha256(json.dumps(subject, sort_keys=True).encode()).hexdigest()
+
+
+def _media_manifest(project: Project, demo: dict, *, staged: bool = False, published: bool = False) -> dict:
+    folder = _demo_dir(project, demo["id"])
+    if not folder or not (folder / "disclosures.md").is_file():
+        raise WorkbenchError("CP7b requires the reviewed disclosures")
+    text = (folder / "disclosures.md").read_text(encoding="utf-8").casefold()
+    if any(section.casefold() not in text for section in DEMO_DISCLOSURES):
+        raise WorkbenchError("CP7b disclosures are incomplete")
+    assets = demo.get("media") or []
+    media = folder / "media"
+    preview = project.root / ".workbench-preview" / demo["id"]
+    names = {Path(rel).name for rel in assets}
+    if (not names or len(names) != len(assets)
+            or any((media / Path(rel).name).relative_to(project.root).as_posix() != rel for rel in assets)):
+        raise WorkbenchError("CP7b needs distinct file paths under this demo's media/ folder")
+    hashes = {}
+    for directory, required in ((preview, staged), (media, published)):
+        if not directory.is_dir() and not required:
+            continue
+        if not directory.is_dir() or directory.resolve() != project.root.resolve() / directory.relative_to(project.root):
+            raise WorkbenchError("missing or redirected CP7b media folder")
+        files = list(directory.iterdir())
+        if staged and directory == media and files:
+            raise WorkbenchError("keep final media private in staging until CP7b")
+        if not files and not required:
+            continue
+        if (any(not p.is_file() or p.is_symlink() or not p.stat().st_size for p in files)
+                or {p.name for p in files} != names):
+            raise WorkbenchError("CP7b asset list differs from the reviewed file set")
+        actual = {p.name: _digest(p) for p in files}
+        if hashes and actual != hashes:
+            raise WorkbenchError("published bytes differ from the staged media")
+        hashes = actual
+    if not hashes:
+        raise WorkbenchError("CP7b requires actual media, not just a list")
+    return {"files": hashes, "paths": assets, "disclosures": _digest(folder / "disclosures.md")}
 
 
 def _optional_approved(project: Project, item: dict, checkpoint: str, field: str) -> bool:
@@ -2801,6 +2844,8 @@ def _optional_approved(project: Project, item: dict, checkpoint: str, field: str
             or not _approved(project, checkpoint, item["id"], approval.get("by"), last["decision"], approval["cycle"])):
         return False
     try:
+        if checkpoint == "CP7b" and last.get("approvedMedia") != _media_manifest(project, item):
+            return False
         return last.get("subjectDigest") == _subject_digest(project, checkpoint, item)
     except WorkbenchError:
         return False
@@ -2959,6 +3004,38 @@ def check_envelope(project: Project, envelope: object) -> dict:
     return {"ok": not problems, "skill": skill, "problems": problems, "warnings": warnings}
 
 
+def record_render(project: Project, cycle: str, identifier: str, names: list[str],
+                  source_digest: str) -> dict:
+    diagram = project.item(identifier)
+    if not diagram or prefix_of(identifier) != "DIA" or not CYCLE_RE.fullmatch(cycle) or not names:
+        raise WorkbenchError("register the diagram and provide the successful renderer outputs")
+    source = project.path(diagram["source"])
+    if source_digest != _digest(source) or cycle_number(cycle) < cycle_number(diagram["cycle"]):
+        raise WorkbenchError("diagram source changed during rendering or is newer than the output")
+    outputs = {}
+    for name in names:
+        if name not in (source.stem + ".png", source.stem + ".svg"):
+            raise WorkbenchError("output filename must match the registered source")
+        rel = f"04-Diagrams/rendered/{cycle}/{name}"
+        if not project.path(rel).is_file() or not project.path(rel).stat().st_size:
+            raise WorkbenchError(f"missing renderer output: {rel}")
+        outputs[rel] = {"source": source_digest, "image": _digest(project.path(rel))}
+    diagram.setdefault("renderProof", {}).update(outputs)
+    project.save_register(PREFIX_REGISTER["DIA"])
+    return {"id": identifier, "outputs": outputs}
+
+
+def _current_renders(project: Project, diagram: dict) -> list[str]:
+    source = project.path(diagram["source"])
+    if not source.is_file():
+        return []
+    digest = _digest(source)
+    return [r for r in diagram.get("rendered", []) if project.path(r).is_file()
+            and cycle_number(Path(r).parent.name) >= cycle_number(diagram["cycle"])
+            and Path(r).stem == source.stem and diagram.get("renderProof", {}).get(r) == {
+                "source": digest, "image": _digest(project.path(r))}]
+
+
 def sync_rendered(project: Project, cycle: str) -> dict:
     """Record what `render-diagrams.sh` produced (design §15.6, v3.1): a diagram
     with files in 04-Diagrams/rendered/<cycle>/ is `rendered`; one without is
@@ -2979,14 +3056,15 @@ def sync_rendered(project: Project, cycle: str) -> dict:
         existing = [r for r in diagram.get("rendered", []) if project.exists(r)]
         rendered = sorted(set(existing) | set(new))
         diagram["rendered"] = rendered
-        current = [r for r in rendered if Path(r).stem == stem
-                   and cycle_number(Path(r).parent.name) >= cycle_number(diagram["cycle"])]
+        current = _current_renders(project, diagram)
+        diagram["currentRenders"] = current
         diagram["renderStatus"] = "rendered" if current else "source-only"
         if not current:
             warnings.append({"code": "renderer-unavailable",
                              "message": f"{diagram['id']} is stored source only; render it later with "
                                         "render-diagrams.sh"})
-        results.append({"id": diagram["id"], "renderStatus": diagram["renderStatus"], "rendered": rendered})
+        results.append({"id": diagram["id"], "renderStatus": diagram["renderStatus"], "rendered": rendered,
+                        "currentRenders": current})
     project.save_register(PREFIX_REGISTER["DIA"])
     return {"cycle": cycle, "diagrams": results, "warnings": warnings}
 
@@ -3208,10 +3286,10 @@ def lint_tree(project: Project) -> dict:
         for rendered in diagram.get("rendered", []):
             if not project.exists(rendered):
                 warnings.append(f"{diagram['id']}: rendered file {rendered} is missing")
-        if diagram.get("renderStatus") == "rendered" and not any(
-                project.exists(r) and cycle_number(Path(r).parent.name) >= cycle_number(diagram["cycle"])
-                and Path(r).stem == Path(source).stem for r in diagram.get("rendered", [])):
-            problems.append(f"{diagram['id']}: only historical renders; sync or mark source-only")
+        if diagram.get("renderStatus") == "rendered":
+            current = _current_renders(project, diagram)
+            if not current or current != diagram.get("currentRenders"):
+                problems.append(f"{diagram['id']}: stale or unverified renders; sync or mark source-only")
         if diagram.get("renderStatus") == "source-only":
             warnings.append(f"{diagram['id']}: source-only, no current render")
     for spike in project.items("SPK"):
@@ -3842,7 +3920,7 @@ def release_lock(record: Project, user: str, force: bool = False) -> dict:
 
 
 def _ignore_copy(directory: str, names: list[str]) -> set[str]:
-    return {n for n in names if n == "media" or n.endswith(".tmp-workbench") or n == WORK_MARKER}
+    return {n for n in names if n == ".workbench-preview" or n.endswith(".tmp-workbench") or n == WORK_MARKER}
 
 
 def _check_work_location(record: Project, work: Project) -> None:
@@ -4214,6 +4292,8 @@ def changed_files(record: Project, work: Project) -> list[str]:
         if not path.is_file() or path.name.endswith(".tmp-workbench") or path.name == WORK_MARKER:
             continue
         rel = path.relative_to(work.root).as_posix()
+        if rel.startswith(".workbench-preview/"):
+            continue
         target = record.path(rel)
         if not target.exists() or _digest(target) != _digest(path):
             changed.append(rel)
@@ -4245,11 +4325,63 @@ def _question_counts(project: Project, cycle: str) -> dict:
         {"cap": budget["cap"], "remaining": budget["remaining"]}
 
 
+def _review_inputs(work: Project) -> dict[str, str]:
+    """Design inputs only. Settlement, generated status and meeting bookkeeping follow review."""
+    files = {}
+    for path in work.root.rglob("*"):
+        rel = path.relative_to(work.root).as_posix()
+        if (path.is_file() and re.match(r"^0[0-7]-", rel) and not path.name.endswith(".tmp-workbench")
+                and rel not in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, ICON_VERSION)):
+            files[rel] = _digest(path)
+    manifest = work.require_manifest()
+    files[MANIFEST] = _fingerprint({k: manifest[k] for k in ("project", "governance", "capabilities")})
+    files[FINDINGS] = _fingerprint([{k: v for k, v in f.items() if k not in (
+        "updatedAt", "updatedCycle", "history", "disposition", "dispositionNote", "dispositionRef", "dispositionBy")}
+        for f in work.items("F")])
+    return files
+
+
+def review_changes(work: Project) -> list[str]:
+    path = work.path(f"{REVIEWS_DIR}/{work.current_cycle()}/review.json")
+    previous = read_json(path).get("reviewedInputs", {}) if path.is_file() else {}
+    current = _review_inputs(work)
+    return sorted(k for k in previous.keys() | current.keys() if previous.get(k) != current.get(k))
+
+
+def _review_receipt(work: Project, cycle: str, envelope: dict) -> dict:
+    rel = f"{REVIEWS_DIR}/{cycle}"
+    report = work.path(f"{rel}/review-report.md")
+    outcome = work.path(f"{rel}/review.json")
+    if not report.is_file() or not outcome.is_file():
+        raise WorkbenchError(f"{cycle}: missing review report or outcome")
+    review = read_json(outcome)
+    text = report.read_text(encoding="utf-8")
+    if (cycle not in text or review["outcome"] not in text or f"{review['iteration']}/3" not in text
+            or any(fid not in text for fid in review["findings"] + review.get("noLongerDetected", []))):
+        raise WorkbenchError("review report does not describe the current cycle, iteration, outcome and findings")
+    paths = {w["path"] for w in envelope["writes"]}
+    if (envelope["cycle"] != cycle or envelope["skill"] != "arch-review" or envelope["status"] != "ok"
+            or envelope["version"] != review["reviewer"]["version"] or envelope["routes"] != review["routes"]
+            or not {f"{rel}/review.json", f"{rel}/review-report.md"} <= paths):
+        raise WorkbenchError(f"{cycle}: review handoff disagrees with the reviewed outcome or routes")
+    changes = review_changes(work)
+    if changes or not review.get("reviewedInputs"):
+        raise WorkbenchError("review missing input fingerprints or design changed; re-review affected files",
+                             EXIT_FAIL, changes)
+    return {"review": _digest(outcome), "report": _digest(report), "iteration": review["iteration"]}
+
+
 def _review_snapshot(work: Project, cycle: str) -> dict:
     path = work.path(f"{REVIEWS_DIR}/{cycle}/review.json")
     if not path.is_file():
         raise WorkbenchError(f"{cycle}: independent review required before CP8")
     review = read_json(path)
+    envelopes = [read_json(p) for p in sorted(work.path(f"11-Cycle-History/{cycle}/envelopes").glob("*.json"))]
+    handoff = next((e for e in reversed(envelopes) if e.get("skill") == "arch-review"), None)
+    runs = [s for s in work.cycle_record(cycle)["skillsRun"] if s["skill"] == "arch-review"]
+    if (not handoff or not runs or runs[-1]["result"] != "ok" or runs[-1]["version"] != handoff["version"]
+            or handoff.get("reviewReceipt") != _review_receipt(work, cycle, handoff)):
+        raise WorkbenchError(f"{cycle}: missing or mismatched review handoff; never infer a reviewer run")
     history = review.get("priorReviews", []) + [review]
     if any(r["cycle"] != cycle or r["iteration"] != i for i, r in enumerate(history, 1)):
         raise WorkbenchError("missing or mismatched review iterations")
@@ -4280,7 +4412,10 @@ def _review_snapshot(work: Project, cycle: str) -> dict:
             or sorted(review["findings"]) != sorted(f["id"] for f in current)
             or (not plan["limitReached"] and review["routes"] != routes)):
         raise WorkbenchError(f"{cycle}: stale review outcome, findings or routes; re-review the current work")
+    carried = [{"id": f["id"], "severity": f["severity"], "consequence": f["consequence"]}
+               for f in current if f["id"] in plan["carriedForward"]]
     return {"reviewOutcome": outcome, "reviewIterations": review["iteration"], "routes": routes,
+            "reviewIndependence": "unverified", "carriedConsequences": carried,
             "carriedForward": plan["carriedForward"], "reviewer": review["reviewer"],
             "exclusions": review.get("exclusions", {})}
 
@@ -4392,6 +4527,9 @@ def _preflight(record: Project, work: Project, cycle: str) -> dict:
                 gate = demo_gate(work, item, stage)
             if not gate["allowed"]:
                 raise WorkbenchError(f"{path.name}: optional gate closed", EXIT_FAIL, gate["reasons"])
+    for demo in work.items("DEM"):
+        if demo.get("status") == "final-approved":
+            _media_manifest(work, demo, published=True)
     lint = lint_tree(work)
     if not lint["ok"]:
         raise WorkbenchError("cycle lint failed; nothing committed", EXIT_FAIL, lint["problems"])
@@ -4565,8 +4703,6 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         if _snapshot(work, cycle) != marker["shownSnapshot"]:
             raise WorkbenchError("the approved work changed while staging; show the summary again")
         entry["reservedIds"] = sorted(work.all_ids() | _reserved_ids(record))
-        if not any(s["skill"] == "arch-review" for s in entry["skillsRun"]):
-            entry["skillsRun"].append({**review["reviewer"], "result": "ok"})
         entry.setdefault("approvals", []).append({"checkpoint": "CP8", "by": confirmed_by, "at": stamp,
                                                   "decision": "commit summary confirmed", "refs": [cycle]})
         maturity = compute_maturity(work)["maturity"]
@@ -4578,6 +4714,10 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         summary = work.path(f"11-Cycle-History/{cycle}/cycle-summary.md")
         text = summary.read_text(encoding="utf-8") if summary.exists() else _generated_summary(work, entry)
         text = re.sub(r"(?:drafted,\s*)?pending:\s*not committed", "committed", text, flags=re.I)
+        if review["carriedConsequences"]:
+            details = "\n".join(f"- {f['id']} ({f['severity']}): {f['consequence']}"
+                                for f in review["carriedConsequences"])
+            text = f"**Unresolved findings, not acceptance**\n\n{details}\n\n{text}"
         if "committed" not in text.lower():
             text += f"\n**Record status:** {cycle} committed.\n"
         for resolved in auto_resolutions(work, cycle):
@@ -4653,6 +4793,11 @@ def _write_commit(record: Project, work: Project, cycle: str, entry: dict, write
             break
         for rel in groups[group]:
             data = committed_bytes if rel == cycle_rel else work.path(rel).read_bytes()
+            if rel.startswith("10-Demonstrations/") and "/media/" in rel:
+                demo = next((d for d in work.items("DEM") if rel in d.get("media", [])), None)
+                if not demo or not demo_gate(work, demo, "publish")["allowed"]:
+                    failed.append({"path": rel, "error": "CP7b no longer matches the final assets"})
+                    continue
             for attempt in range(1, MAX_WRITE_ATTEMPTS + 1):
                 try:
                     writer(record.path(rel), data)
@@ -4757,6 +4902,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
                for r in f["affectedArtifacts"] + f["evidence"] if project.item(r)}
     tracked.update(r for values in refs.values() for r in values)
     record = {
+        "reviewedInputs": _review_inputs(project),
         "priorReviews": prior, "items": {r: _item_digest(project, r) for r in sorted(tracked)},
         "detected": {f["id"]: _candidate_id(f) for f in findings if f.get("origin") == "deterministic"
                      and _finding_key(f) in hits},
@@ -4796,6 +4942,8 @@ def record_envelope(project: Project, envelope: dict, check: dict) -> dict:
     folder.mkdir(parents=True, exist_ok=True)
     number = len(list(folder.glob("*.json"))) + 1
     skill = envelope.get("skill") if envelope.get("skill") in SKILLS else "unknown"
+    if skill == "arch-review" and envelope["status"] == "ok":
+        envelope = {**envelope, "reviewReceipt": _review_receipt(project, cycle, envelope)}
     target = folder / f"{number:02d}-{skill}.json"
     write_json(target, envelope)
     entry = project.cycle_record(cycle) or {}
@@ -5023,6 +5171,9 @@ def cmd_route(args: argparse.Namespace) -> int:
 def cmd_review(args: argparse.Namespace) -> int:
     project = _project(args)
     project.require_manifest()
+    if args.action == "changes":
+        emit({"affected": review_changes(project)})
+        return EXIT_OK
     if args.action == "checks":
         found = deterministic_checks(project)
         result: dict = {"candidates": [{**f, "candidateId": _candidate_id(f)} for f in found]}
@@ -5157,7 +5308,11 @@ def cmd_cycle(args: argparse.Namespace) -> int:
 
 
 def cmd_diagrams(args: argparse.Namespace) -> int:
-    emit(sync_rendered(_project(args), args.cycle))
+    project = _project(args)
+    if args.action == "record":
+        emit(record_render(project, args.cycle, args.id or "", args.outputs or [], args.source_digest or ""))
+    else:
+        emit(sync_rendered(project, args.cycle))
     return EXIT_OK
 
 
@@ -5293,7 +5448,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_route)
 
     p = command("review", cmd_review, help="deterministic review checks and the review outcome")
-    p.add_argument("action", choices=["checks", "outcome"])
+    p.add_argument("action", choices=["checks", "outcome", "changes"])
     p.add_argument("--exclude", action="append", metavar="CHECK:REF=REASON",
                    help="document a new false-positive candidate on checks --write")
     p.add_argument("--write", action="store_true")
@@ -5357,7 +5512,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("diagrams", cmd_diagrams,
                 help="record rendered files, or renderStatus source-only, after render-diagrams.sh")
-    p.add_argument("action", choices=["sync"])
+    p.add_argument("action", choices=["sync", "record"])
+    p.add_argument("--source-digest")
+    p.add_argument("--id")
+    p.add_argument("--outputs", nargs="+")
     p.add_argument("--cycle", required=True)
 
     p = command("render", cmd_render, help="regenerate START-HERE, current status, or the verification backlog")
