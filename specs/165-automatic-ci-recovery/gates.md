@@ -56,3 +56,5 @@ on the human's behalf.
 - 2026-12-15 — analyze passed after 2 passes; waiting for approval
 - 2026-12-15 — approved for implementation by @marvinbuss
 - 2026-12-15 — implement session: T001–T002 (Phase 1: Setup (trusted configuration))
+- 2026-12-15 — T001 and T002: 10 offline settings and policy tests passed; verified the documented JSON example independently. No workflow or live setting changed.
+- 2026-12-15 — paused after T002: Phase 1: Setup (trusted configuration) done
