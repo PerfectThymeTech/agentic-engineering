@@ -917,7 +917,8 @@ name isn't an authorization rule.
 
 Only `pull_request` runs qualify. GitHub must confirm the check is required
 for this PR. The workflow file must match its reviewed default-branch
-version at the head and tested revision. Pick one target per file:
+version at the head **and the current test merge**, even for head checkout.
+Pick one target per file:
 
 - **`merge`** for the default PR checkout. Include the exact top-level line
   `run-name: sdd-ci-merge-${{ github.sha }}` in that reviewed workflow.
@@ -928,6 +929,16 @@ version at the head and tested revision. Pick one target per file:
 - **`head`** only for a reviewed workflow that explicitly checks out and
   tests `github.event.pull_request.head.sha`. A matching run head alone
   does not establish that checkout. A competing merge check blocks action.
+
+Before requesting reviews or verifying a repaired PR, recovery reads the
+base branch's active rulesets independently of the reported check list.
+Every expected context must report, with its required provider if specified.
+Only a matching current merge result supersedes a head result; a head-only
+check remains required. A check and a commit status are distinct. If the
+branch has only classic protection, uncovered classic requirements or
+uncertain coverage, verify manually. No Administration permission is needed
+or requested. Change requests on older commits still count until dismissed
+or superseded by the same reviewer's approval.
 
 **Opt in on GitHub.com only after reviewing the policy and cost:**
 

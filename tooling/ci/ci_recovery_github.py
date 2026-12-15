@@ -34,12 +34,12 @@ FEATURE_QUERY = """query($owner:String!, $name:String!, $pr:Int!, $gates:String!
   }
 }"""
 
-WORKFLOW_QUERY = """query($owner:String!, $name:String!, $trusted:String!, $head:String!, $tested:String!) {
+WORKFLOW_QUERY = """query($owner:String!, $name:String!, $trusted:String!, $head:String!, $source:String!) {
   repository(owner:$owner, name:$name) {
     defaultBranchRef { target { oid } }
     trusted:object(expression:$trusted) { ... on Blob { oid text isTruncated } }
     head:object(expression:$head) { ... on Blob { oid } }
-    tested:object(expression:$tested) { ... on Blob { oid } }
+    source:object(expression:$source) { ... on Blob { oid } }
   }
 }"""
 
@@ -49,8 +49,8 @@ CHECKS_QUERY = """query($owner:String!, $name:String!, $sha:String!, $pr:Int!, $
       pageInfo { hasNextPage endCursor }
       nodes {
         ... on CheckRun { name databaseId status conclusion isRequired(pullRequestNumber:$pr)
-          checkSuite { databaseId app { slug } } }
-        ... on StatusContext { context state isRequired(pullRequestNumber:$pr) }
+          checkSuite { databaseId app { slug databaseId } } }
+        ... on StatusContext { context state creator { login } isRequired(pullRequestNumber:$pr) }
       }
     } }
   } } }
@@ -273,23 +273,20 @@ class GitHub:
                 or pr["base"]["sha"] != snapshot.base):
             raise Ineligible("PR revision changed while observing CI")
         merge = pr["merge_commit_sha"]
-        if merge is not None and not re.fullmatch(r"[0-9a-f]{40}", merge):
-            raise Ineligible("Invalid test merge")
-        tested = snapshot.head
-        if workflow.target == "merge":
-            if not merge or merge == snapshot.head:
-                raise Ineligible("Missing test merge; request fresh CI")
-            commit = self.request([f"repos/{self.repo}/git/commits/{merge}"])
-            if commit["sha"] != merge or [p["sha"] for p in commit["parents"]] != [snapshot.base, snapshot.head]:
-                raise Ineligible("Test merge has stale parents; request fresh CI")
-            tested = merge
+        if not merge or merge == snapshot.head or not re.fullmatch(r"[0-9a-f]{40}", merge):
+            raise Ineligible("Missing test merge; request fresh CI")
+        commit = self.request([f"repos/{self.repo}/git/commits/{merge}"])
+        if commit["sha"] != merge or [p["sha"] for p in commit["parents"]] != [snapshot.base, snapshot.head]:
+            raise Ineligible("Test merge has stale parents; request fresh CI")
+        # pull_request loads the workflow from the merge even when its checkout tests the head.
+        tested = merge if workflow.target == "merge" else snapshot.head
         owner, name = self.repo.split("/")
         files = self.graphql(WORKFLOW_QUERY, owner=owner, name=name, trusted=f"{default_sha}:{path}",
-                             head=f"{snapshot.head}:{path}", tested=f"{tested}:{path}")["repository"]
+                             head=f"{snapshot.head}:{path}", source=f"{merge}:{path}")["repository"]
         trusted = files["trusted"]
         if (files["defaultBranchRef"]["target"]["oid"] != default_sha or trusted["isTruncated"] is not False
                 or not re.fullmatch(r"[0-9a-f]{40}", trusted["oid"]) or not trusted["text"]
-                or any(files[key]["oid"] != trusted["oid"] for key in ("head", "tested"))):
+                or any(files[key]["oid"] != trusted["oid"] for key in ("head", "source"))):
             raise Ineligible("Workflow is not the reviewed default-branch version")
         if workflow.target == "merge":
             titles = [line for line in trusted["text"].splitlines() if line.startswith("run-name:")]
@@ -429,12 +426,21 @@ class GitHub:
             pr = self.request([f"repos/{self.repo}/pulls/{snapshot.number}"])
             if pr["head"]["sha"] != snapshot.head or pr["base"]["sha"] != snapshot.base:
                 raise Ineligible("Review target changed")
-            recovery.require_passing_checks(self._checks(snapshot.number, snapshot.head))
+            branch = quote(snapshot.base_ref, safe="")
+            base = self.request([f"repos/{self.repo}/branches/{branch}"])
+            if base["commit"]["sha"] != snapshot.base:
+                raise Ineligible("Required checks target a different base")
+            rules = self.pages(f"rules/branches/{branch}")
+            expected = recovery.expected_checks(rules, base["protection"]["required_status_checks"])
             merge = pr["merge_commit_sha"]
-            if merge:
-                if not re.fullmatch(r"[0-9a-f]{40}", merge):
-                    raise Ineligible("Invalid merge revision")
-                recovery.require_passing_checks(self._checks(snapshot.number, merge))
+            if not merge or not re.fullmatch(r"[0-9a-f]{40}", merge):
+                raise Ineligible("Invalid merge revision")
+            commit = self.request([f"repos/{self.repo}/git/commits/{merge}"])
+            if commit["sha"] != merge or [p["sha"] for p in commit["parents"]] != [snapshot.base, snapshot.head]:
+                raise Ineligible("Required checks are not for the current test merge")
+            effective = recovery.effective_checks(expected, self._checks(snapshot.number, snapshot.head),
+                                                  self._checks(snapshot.number, merge))
+            recovery.require_passing_checks(effective)
             runs = self.pages("actions/workflows/sdd-spec-review.lock.yml/runs?exclude_pull_requests=false",
                               "workflow_runs")
             for run in runs:

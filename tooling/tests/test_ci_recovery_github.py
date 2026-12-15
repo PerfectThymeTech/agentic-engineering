@@ -404,7 +404,7 @@ class EvidenceTest(unittest.TestCase):
         self.files = {"defaultBranchRef": {"target": {"oid": BASE}},
                       "trusted": {"oid": "f" * 40, "text": "name: Custom\nrun-name: sdd-ci-merge-${{ github.sha }}\n",
                                   "isTruncated": False},
-                      "head": {"oid": "f" * 40}, "tested": {"oid": "f" * 40}}
+                      "head": {"oid": "f" * 40}, "source": {"oid": "f" * 40}}
         self.parents = {"sha": MERGE, "parents": [{"sha": BASE}, {"sha": HEAD}]}
         self.run = {"id": 101, "workflow_id": 42, "path": PROJECT, "head_branch": BRANCH, "head_sha": HEAD,
                     "event": "pull_request", "repository": {"id": 18}, "head_repository": {"id": 18},
@@ -443,8 +443,7 @@ class EvidenceTest(unittest.TestCase):
             if "defaultBranchRef" in query:
                 self.assertIn(f"trusted={BASE}:{PROJECT}", args)
                 self.assertIn(f"head={self.snapshot.head}:{PROJECT}", args)
-                tested = self.pr["merge_commit_sha"] if self.workflow.target == "merge" else self.snapshot.head
-                self.assertIn(f"tested={tested}:{PROJECT}", args)
+                self.assertIn(f"source={self.pr['merge_commit_sha']}:{PROJECT}", args)
                 return json.dumps({"data": {"repository": self.files}})
             self.assertIn("isRequired(pullRequestNumber:", query)
             self.assertIn("pr=7", args)
@@ -510,7 +509,7 @@ class EvidenceTest(unittest.TestCase):
     def test_stale_merge_parent_or_unreviewed_workflow_cannot_use_a_matching_title(self):
         for item, key, value in ((self.pr["base"], "sha", "d" * 40), (self.parents["parents"][0], "sha", HEAD),
                                  (self.pr, "merge_commit_sha", None), (self.files["head"], "oid", "1" * 40),
-                                 (self.files["tested"], "oid", "2" * 40), (self.registered, "state", "disabled_manually"),
+                                 (self.files["source"], "oid", "2" * 40), (self.registered, "state", "disabled_manually"),
                                  (self.files["defaultBranchRef"]["target"], "oid", HEAD),
                                  (self.files["trusted"], "text", "  run-name: sdd-ci-merge-${{ github.sha }}"),
                                  (self.files["trusted"], "isTruncated", True)):
@@ -521,6 +520,12 @@ class EvidenceTest(unittest.TestCase):
         self.rerun("success")
         self.attempts[1]["display_title"] = "sdd-ci-merge-" + BASE
         with self.assertRaises(recovery.Ineligible):
+            self.evidence()
+
+    def test_head_checkout_does_not_trust_a_different_merge_workflow(self):
+        self.workflow = replace(self.workflow, target="head")
+        self.files["source"]["oid"] = "7" * 40
+        with self.assertRaisesRegex(recovery.Ineligible, "reviewed"):
             self.evidence()
 
     def test_new_attempt_beats_prior_success_but_must_match_current_checks(self):
@@ -783,6 +788,17 @@ class RepairTest(unittest.TestCase):
             self.reconcile()
         self.assertFalse(self.posts)
 
+    def test_two_partial_retries_do_not_hide_a_still_timed_out_job(self):
+        self.ci.jobs[1].append(self.ci.job(99, "Runner setup", "timed_out"))
+        self.ci.run["run_attempt"] = 3
+        self.ci.attempts[3] = self.ci.run.copy()
+        self.ci.jobs[3] = [self.ci.job(11, "Test (Windows)", "failure", 3),
+                           self.ci.job(12, "Required summary", "failure", 3)]
+        self.ci.checks[HEAD][0] = self.ci.check(self.ci.jobs[3][1])
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.posts)
+
     def test_unavailable_untrusted_or_revoked_writer_never_posts(self):
         self.api.relay = None
         with self.assertRaises(recovery.Ineligible):
@@ -850,6 +866,8 @@ class VerificationTest(unittest.TestCase):
         self.requests = []
         self.reviews = []
         self.active = []
+        self.expected = [{"context": "Required summary", "integration_id": 15368}, {"context": "Build"}]
+        self.classic = {"contexts": [], "checks": [], "enforcement_level": "off"}
         self.session = {"id": 56, "event": "dynamic", "path": auto_continue.AGENT_PATH, "head_branch": BRANCH,
                         "head_repository": {"id": 18}, "head_sha": HEAD, "status": "completed", "conclusion": "success",
                         "created_at": "2026-12-10T11:01:00Z", "updated_at": "2026-12-10T11:20:00Z"}
@@ -876,7 +894,8 @@ class VerificationTest(unittest.TestCase):
         self.ci.jobs = {1: [dict(job, head_sha=FIX, run_id=201, conclusion="success", steps=[])
                            for job in self.ci.jobs[1]]}
         self.ci.attempts = {1: self.ci.run.copy()}
-        self.ci.checks = {FIX: [dict(self.ci.check(job), checkSuite={"databaseId": 180, "app": {"slug": "github-actions"}})
+        self.ci.checks = {FIX: [dict(self.ci.check(job), checkSuite={"databaseId": 180, "app": {
+                                    "slug": "github-actions", "databaseId": 15368}})
                                 for job in self.ci.jobs[1][2:]], FIX_MERGE: []}
         del self.api.evidence
         self.enabled = Mock(return_value=True)
@@ -892,6 +911,11 @@ class VerificationTest(unittest.TestCase):
                                    head={"sha": FIX, "repo": {"id": 18}, "ref": BRANCH}))
         if path == "actions/runs/56":
             return json.dumps(self.session)
+        if path == "rules/branches/main":
+            return json.dumps([[{"type": "required_status_checks",
+                                 "parameters": {"required_status_checks": self.expected}}]])
+        if path == "branches/main":
+            return json.dumps({"commit": {"sha": BASE}, "protection": {"required_status_checks": self.classic}})
         if path == f"compare/{HEAD}...{FIX}":
             return json.dumps(self.comparison)
         if path.startswith(f"compare/{BASE}..."):
@@ -935,7 +959,8 @@ class VerificationTest(unittest.TestCase):
         else:
             jobs[0]["conclusion"] = contributor
         self.ci.jobs[2] = jobs
-        self.ci.checks[FIX] = [dict(self.ci.check(job), checkSuite={"databaseId": 180, "app": {"slug": "github-actions"}})
+        self.ci.checks[FIX] = [dict(self.ci.check(job), checkSuite={"databaseId": 180, "app": {
+                                   "slug": "github-actions", "databaseId": 15368}})
                                for job in jobs[-2:]]
 
     def test_green_summary_cannot_substitute_for_a_passing_retried_contributor(self):
@@ -1011,6 +1036,56 @@ class VerificationTest(unittest.TestCase):
             self.reconcile()
         self.assertFalse(self.requests)
 
+    def test_unreported_required_context_and_uncovered_classic_rules_block_verification(self):
+        self.reviews.extend([self.code, self.spec])
+        self.expected.append({"context": "External"})
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.ci.checks[FIX].append({"context": "External", "isRequired": True, "state": "SUCCESS"})
+        self.classic["contexts"] = ["Undeclared classic job"]
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.classic["contexts"] = []
+        self.assertEqual(self.reconcile().outcome, "verified")
+
+    def test_merge_supersedes_only_same_provider_and_preserves_head_only_checks(self):
+        self.reviews.extend([self.code, self.spec])
+        extra = {"name": "External", "isRequired": True, "status": "COMPLETED", "conclusion": "FAILURE",
+                 "checkSuite": {"app": {"databaseId": 81, "slug": "example"}}}
+        self.expected.append({"context": "External", "integration_id": 81})
+        self.ci.checks[FIX].append(extra)
+        self.ci.checks[FIX_MERGE].append(dict(extra, conclusion="SUCCESS"))
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.ci.checks[FIX_MERGE][0]["checkSuite"] = {"app": {"databaseId": 82, "slug": "other"}}
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.ci.checks[FIX_MERGE].clear()
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.ci.checks[FIX_MERGE].extend([dict(extra, conclusion="SUCCESS")] * 2)
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+
+    def test_mapped_merge_result_supersedes_pending_head_not_separate_status(self):
+        self.reviews.extend([self.code, self.spec])
+        self.ci.checks[FIX_MERGE].append(self.ci.checks[FIX][0].copy())
+        self.ci.checks[FIX][0].update(status="QUEUED", conclusion=None)
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.ci.checks[FIX].append({"context": "Required summary", "state": "FAILURE", "isRequired": True})
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+
+    def test_prior_revision_change_request_blocks_until_approval_or_dismissal(self):
+        human = {"login": "reviewer", "type": "User"}
+        prior = dict(self.code, user=human, commit_id=HEAD, state="CHANGES_REQUESTED")
+        self.reviews.extend([prior, self.code, self.spec, dict(self.code, user=human)])
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.reviews.append(dict(self.code, user=human, state="APPROVED"))
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.reviews.pop()
+        prior["state"] = "DISMISSED"
+        self.assertEqual(self.reconcile().outcome, "verified")
     def test_status_failure_and_review_findings_never_verify(self):
         self.reviews.extend([self.code, self.spec])
         self.ci.checks[FIX].append({"context": "External CI", "state": "FAILURE", "isRequired": True})

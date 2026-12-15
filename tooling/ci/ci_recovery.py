@@ -390,6 +390,10 @@ def actionable_failures(workflow: Workflow, evidence: Evidence) -> tuple[str, ..
     names = {job.name for job in evidence.failed}
     allowed = {job: steps for contributors in workflow.required.values() for job, steps in contributors.items()}
     summaries = {name for name, jobs in workflow.required.items() if names.intersection(jobs)}
+    effective = {job.name: job for attempt in evidence.attempts for job in attempt}
+    if any(job.result not in ("success", "skipped") and job.name not in names | summaries
+           for job in effective.values()):
+        raise Ineligible("An earlier infrastructure or unrelated failure remains unresolved", Stop.RUNNER)
     signatures = []
     for attempt in evidence.attempts[-2:]:
         failures = {job.name: job for job in attempt if job.result == "failure"}
@@ -492,6 +496,62 @@ class ReviewRequest:
         _timestamp(self.requested_at)
 
 
+def expected_checks(rules: list[dict], classic: dict) -> dict[str, int | None]:
+    expected = {}
+    for rule in rules:
+        if rule["type"] != "required_status_checks":
+            continue
+        for check in rule["parameters"]["required_status_checks"]:
+            name, app = check["context"], check.get("integration_id")
+            if app == -1:
+                app = None
+            if (not isinstance(name, str) or not name or app is not None and (type(app) is not int or app <= 0)
+                    or name in expected and app != expected[name]):
+                raise Ineligible("Ambiguous required status check definition")
+            expected[name] = app
+    if not expected or not isinstance(classic["contexts"], list) or not isinstance(classic["checks"], list):
+        raise Ineligible("Cannot establish the required check inventory")
+    if any(name not in expected for name in classic["contexts"]):
+        raise Ineligible("Uncovered classic branch protection requirements")
+    for check in classic["checks"]:
+        if (check["context"] not in expected or check.get("app_id") not in
+                (None, -1, expected[check["context"]])):
+            raise Ineligible("Uncovered classic branch protection provider")
+    return expected
+
+
+def effective_checks(expected: dict[str, int | None], head: list[dict], merge: list[dict]) -> list[dict]:
+    """Only an equivalent check on the proven merge can supersede a required head result."""
+    effective = {}
+    for checks in (head, merge):
+        seen = set()
+        for check in checks:
+            if check.get("isRequired") is False:
+                continue
+            if check.get("isRequired") is not True:
+                raise Ineligible("Unknown required check status")
+            status = "context" in check
+            name = check["context"] if status else check["name"]
+            key = (name, status)
+            if key in seen:
+                raise Ineligible("Duplicate required context on the same revision")
+            seen.add(key)
+            if status:
+                provider = (check.get("creator") or {}).get("login")
+                app = None
+            else:
+                app = ((check.get("checkSuite") or {}).get("app") or {}).get("databaseId")
+                provider = app
+            if expected.get(name) is not None and expected[name] != app:
+                raise Ineligible("Required context provider mismatch")
+            if key in effective and (not provider or effective[key][0] != provider):
+                raise Ineligible("Cannot establish matching head and merge providers")
+            effective[key] = (provider, check)
+    if set(expected) - {name for name, _ in effective}:
+        raise Pending("A required check has not reported")
+    return [check for _, check in effective.values()]
+
+
 def require_passing_checks(checks: list[dict]) -> None:
     """A repaired head also needs required checks outside the recovery allowlist."""
     for check in checks:
@@ -511,11 +571,11 @@ def require_passing_checks(checks: list[dict]) -> None:
 
 
 def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Reviewer | None:
-    # The reviews list keeps superseded change requests: each reviewer's latest decision on the head counts.
+    # A push or comment cannot supersede a reviewer's outstanding request for changes.
     requested = {}
     for review in reviews:
-        if review["commit_id"] == head and review["state"] in ("CHANGES_REQUESTED", "APPROVED"):
-            requested[review["user"]["login"]] = review["state"] == "CHANGES_REQUESTED"
+        if review["state"] in ("CHANGES_REQUESTED", "APPROVED"):
+            requested[review["user"]["login"].casefold()] = review["state"] == "CHANGES_REQUESTED"
     if any(requested.values()):
         raise Ineligible("A review requests changes", Stop.REVIEW)
     code = spec = False
