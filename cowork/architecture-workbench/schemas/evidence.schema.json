@@ -9,6 +9,8 @@
   "properties": {
     "id": { "$ref": "common.schema.json#/$defs/evidenceId" },
     "sourceId": { "$ref": "common.schema.json#/$defs/sourceId" },
+    "answerQuestion": { "$ref": "common.schema.json#/$defs/questionId" },
+    "answerEvent": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "sourceType": { "$ref": "#/$defs/sourceType" },
     "sourceTitle": { "type": "string" },
     "sourceDate": { "type": "string", "format": "date" },

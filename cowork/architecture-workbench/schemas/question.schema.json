@@ -10,6 +10,23 @@
     "id": { "$ref": "common.schema.json#/$defs/questionId" },
     "topic": { "$ref": "common.schema.json#/$defs/topicId" },
     "purpose": { "type": "string", "enum": ["information", "CP3"] },
+    "decisionDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "supersedes": { "$ref": "common.schema.json#/$defs/questionId" },
+    "supersededBy": { "$ref": "common.schema.json#/$defs/questionId" },
+    "answerEvents": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["id", "cycle", "pos", "by", "text", "at"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+          "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+          "by": { "type": ["string", "null"] },
+          "text": { "type": ["string", "null"] },
+          "at": { "$ref": "common.schema.json#/$defs/dateTime" },
+          "pos": { "type": "integer", "minimum": 1, "maximum": 6 }
+        }
+      }
+    },
     "depthLevel": { "$ref": "common.schema.json#/$defs/depthLevel" },
     "variant": {
       "description": "Special question variants (§13.6). They keep the six choices; positions 2–4 carry fixed codes.",
@@ -57,9 +74,10 @@
       "enum": ["open", "asked", "explained", "answered", "unknown-verify", "deferred", "obsolete"]
     },
     "answer": {
-      "type": "object",
+      "type": ["object", "null"],
       "required": ["pos", "text", "by", "at"],
       "properties": {
+        "optionId": { "$ref": "common.schema.json#/$defs/optionId" },
         "pos": { "type": ["integer", "null"], "minimum": 1, "maximum": 6 },
         "text": { "type": ["string", "null"] },
         "by": { "type": ["string", "null"] },
@@ -117,6 +135,7 @@
       "properties": {
         "pos": { "type": "integer", "minimum": 2, "maximum": 4 },
         "kind": { "const": "option" },
+        "optionId": { "$ref": "common.schema.json#/$defs/optionId" },
         "label": { "type": "string", "minLength": 1 },
         "code": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
         "pros": { "type": "array", "items": { "type": "string" } },

@@ -73,10 +73,16 @@ answer starts at `medium` until a source confirms it (§11.2).
 | Class | Effect |
 | --- | --- |
 | `direct` (a direct answer) | `answered`, confidence `user-stated`, depth rises |
-| `partial` | `answered`, plus a follow-up question at the same level for the open part; link it in `answer.followUp` |
-| `new-information` | A new evidence item from a `user` source; the question stays `open` with the new evidence in `currentEvidence` |
+| `partial` | Add one same-topic, same-level question for the missing part. `question follow-up --id Q-### --follow-up Q-###` makes that child the remaining dependency. Don't re-ask the parent |
+| `new-information` | A `user` evidence item cites the immutable answer event. The question stays `open`; a later correction does not replace the earlier attribution |
 | `assumption` ("probably…", "I think…") | Ask the assumption follow-up below. Only if the person chooses to record it: `--record-assumption --impact <low|medium|high>` creates `ASM-###` (`origin: user-free-text`) linked to the question. Either way the question stays `unknown-verify` |
 | `out-of-scope` | `obsolete`, with the person's words as the rationale |
+
+Use `question reopen --id Q-###` for a skipped gate that the person wants
+to revisit. Keep its earlier answer; show only the replacement. A queued
+live blocker, a pending checkpoint and a meeting item are different:
+report `openInformation`, `liveBlockers`, `pendingGates` and `meetingItems`
+from `question budget`. A pending null answer isn't consent or an error.
 
 ### The assumption follow-up
 

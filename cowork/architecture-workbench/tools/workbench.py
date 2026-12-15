@@ -223,6 +223,15 @@ VARIANTS: dict[str, tuple[tuple[str, str], ...]] = {
                          ("exclude-all", "Exclude all and continue with what I provide")),
 }
 FREE_TEXT_CLASSES = ("direct", "partial", "new-information", "assumption", "out-of-scope")
+CONSEQUENCES = {
+    "source-inclusion": ("Use every listed source.", "Use only the sources you name.", "Leave all new sources out."),
+    "demo": ("Explain the design without building it.", "Draft a simulated journey for approval.",
+             "Plan a working prototype; recording still needs approval."),
+    "spike": ("Keep feasibility open as a risk.", "Draft a timeboxed plan for approval.", "Record your evidence."),
+    "finding-disposition": ("Route the fix and re-review.", "Record the risk and mitigation under your name.",
+                            "Keep an owner and due date for follow-up."),
+    "conflict": ("Use the first account.", "Use the second account.", "Keep both accounts and clarify the difference."),
+}
 
 # Finding type -> route targets (§18.4). "sequence" runs the targets in order;
 # "either" lets the reviewer's suggestedRoute pick one.
@@ -787,7 +796,25 @@ def open_findings(project: Project, severities: tuple[str, ...] | None = None) -
             and (severities is None or f.get("severity") in severities)]
 
 
+def _leaf(project: Project, question_id: str) -> str:
+    seen = set()
+    while True:
+        if question_id in seen:
+            raise WorkbenchError(f"{question_id}: circular partial-answer dependency")
+        seen.add(question_id)
+        question = project.item(question_id) or {}
+        answer = question.get("answer") or {}
+        if answer.get("classification") != "partial" or not answer.get("followUp"):
+            return question_id
+        follow = project.item(answer["followUp"])
+        if (not follow or checkpoint_card(follow) or follow.get("topic") != question.get("topic")
+                or follow.get("depthLevel") != question.get("depthLevel")):
+            raise WorkbenchError(f"{question_id}: use a same-topic, same-level information follow-up")
+        question_id = follow["id"]
+
+
 def answered(project: Project, question_id: str) -> bool:
+    question_id = _leaf(project, question_id)
     question = project.item(question_id)
     if not question or prefix_of(question_id) != "Q":
         return False
@@ -802,10 +829,91 @@ def checkpoint_card(q: dict) -> bool:
             or q.get("variant") in (*PROCESS_VARIANTS, "spike"))
 
 
+def _open_information(project: Project) -> list[dict]:
+    return [q for q in project.items("Q") if not checkpoint_card(q) and _leaf(project, q["id"]) == q["id"]
+            and not answered(project, q["id"])]
+
+
+def _pending_gates(project: Project) -> list[dict]:
+    return [q for q in project.items("Q") if checkpoint_card(q) and not q.get("supersededBy")
+            and q["status"] in ("open", "asked", "explained", "unknown-verify", "deferred")]
+
+
+def _fingerprint(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _decision_digest(project: Project, dp: dict) -> str:
+    options = []
+    for identifier in dp["options"]:
+        option = project.item(identifier)
+        if not option or option.get("decisionPoint") != dp["id"]:
+            raise WorkbenchError(f"{identifier}: not an option of {dp['id']}")
+        options.append({k: v for k, v in option.items() if k not in ("updatedAt", "updatedCycle", "history", "status")})
+    return _fingerprint([dp["id"], dp["title"], dp["criteria"], dp.get("recommendation"), options])
+
+
+def _choice(project: Project, identifier: str) -> dict:
+    item = project.item(identifier)
+    if not item or prefix_of(identifier) != "OPT":
+        raise WorkbenchError(f"{identifier}: missing CP3 option")
+    return {"optionId": identifier, "label": f"{identifier} – {item['name']}",
+            "pros": item.get("advantages", [])[:1], "cons": item.get("disadvantages", [])[:1],
+            "consequence": item.get("fitsWhen") or item.get("summary") or f"Reversibility: {item['reversibility']}."}
+
+
+def _check_choices(project: Project, card: dict) -> None:
+    if card.get("purpose") != "CP3":
+        return
+    dp = project.item(card.get("ref") or "")
+    rows = card["options"][1:4]
+    if not dp or prefix_of(dp["id"]) != "DP" or {o.get("optionId") for o in rows} != set(dp["options"]):
+        raise WorkbenchError("CP3 needs three distinct registered option IDs")
+    for pos, row in enumerate(rows, 2):
+        expected = _choice(project, row["optionId"])
+        if row["pos"] != pos or any(row.get(k) != v for k, v in expected.items()):
+            raise WorkbenchError(f"{card['id']}: CP3 choice does not match the registered option")
+    if card.get("decisionDigest") != _decision_digest(project, dp):
+        raise WorkbenchError(f"{card['id']}: CP3 content changed; request a fresh decision")
+
+
+def recommendation_text(project: Project, dp: dict) -> str:
+    rec = dp.get("recommendation") or {}
+    if not rec.get("conditional"):
+        return f"Recommended: {rec['option']}." if rec.get("option") else "No recommendation."
+    routes = rec.get("routes", [])
+    if (not routes or not rec.get("conditions") or any(not r["when"].strip() for r in routes)
+            or {r["option"] for r in routes} != set(dp["options"])
+            or len({r["when"].strip().casefold() for r in routes}) != len(routes)
+            or rec.get("option") != routes[0]["option"] or rec.get("otherwise") not in (None, routes[-1]["option"])):
+        raise WorkbenchError(f"{dp['id']}: conditional recommendation needs a distinct route for every option")
+    return "\n".join(["Depends on: " + ", ".join(rec["conditions"])] + [
+        f"- {r['when'].strip()}: {_choice(project, r['option'])['label']}" for r in routes])
+
+
+def _recommendation_section(project: Project, dp: dict, write: bool = False) -> str:
+    text = recommendation_text(project, dp)
+    if not dp.get("file"):
+        return text
+    path = project.path(dp["file"])
+    if not path.is_file():
+        raise WorkbenchError(f"{dp['id']}: missing recommendation file")
+    body = path.read_text(encoding="utf-8")
+    sections = list(re.finditer(r"^## Conditional recommendation[ \t]*\n(.*?)(?=^## |\Z)", body, re.M | re.S))
+    if len(sections) != 1:
+        raise WorkbenchError(f"{dp['id']}: need one conditional recommendation section")
+    section = sections[0]
+    if write:
+        write_text(path, body[:section.start(1)] + text + "\n\n" + body[section.end(1):])
+    elif section[1].strip() != text:
+        raise WorkbenchError(f"{dp['id']}: recommendation differs from structured routes")
+    return text
+
+
 def prerequisites(project: Project, dp: dict) -> set[str]:
     ids = set(dp.get("blockedBy", []))
     ids.update(q["id"] for q in project.items("Q") if dp["id"] in q.get("blocks", []))
-    return {i for i in ids if not ((project.item(i) or {}).get("purpose") == "CP3"
+    return {_leaf(project, i) for i in ids if not ((project.item(i) or {}).get("purpose") == "CP3"
                                    and project.item(i).get("ref") == dp["id"])}
 
 
@@ -818,22 +926,49 @@ def _selection_valid(project: Project, dp: dict, option: str | None, by: str | N
     if (not is_named_person(by) or unresolved(project, dp) or len(set(options)) != 3 or option not in options
             or any((project.item(i) or {}).get("decisionPoint") != dp["id"] for i in options)):
         return False
-    cards = [q for q in project.items("Q") if q.get("purpose") == "CP3" and q.get("ref") == dp["id"]]
+    cards = [q for q in project.items("Q") if q.get("purpose") == "CP3" and q.get("ref") == dp["id"]
+             and not q.get("supersededBy")]
     if not cards:
-        return True  # Direct CP3 recorded by the named selector, without a stored card.
+        return False
     card = cards[-1]
+    try:
+        _check_choices(project, card)
+        if (dp.get("recommendation") or {}).get("conditional"):
+            _recommendation_section(project, dp)
+    except WorkbenchError:
+        return False
     answer = card.get("answer") or {}
+    visible = next((o for o in card["options"][1:4] if o["pos"] == answer.get("pos")), None)
     return (card["status"] == "answered" and answered(project, card["id"]) and answer.get("by") == by
-            and answer.get("pos") == sorted(options, key=id_number).index(option) + 2
+            and visible is not None and visible["optionId"] == answer.get("optionId") == option
+            and answer["text"] == visible["label"] and card.get("pendingCard") == _card_digest(card)
             and card.get("askedBecause") == "checkpoint (CP3)")
+
+
+def _bound_selection(project: Project, dp: dict) -> bool:
+    selection = dp.get("selection") or {}
+    entries = approvals_for(project, "CP3", dp["id"])
+    if not entries:
+        return False
+    approval = entries[-1]
+    if not selection.get("decisionDigest"):
+        # Legacy approvals describe history, never a new choice or new acceptance.
+        return (dp.get("status") == "decided" and not approval.get("subjectDigest")
+                and not unresolved(project, dp) and approval["cycle"] != project.open_cycle()
+                and selection.get("option") in dp["options"] and is_named_person(selection.get("by")))
+    card = project.item(selection.get("question") or "")
+    return bool(card and not card.get("supersededBy") and card.get("ref") == dp["id"]
+                and card.get("askedInCycle") == approval["cycle"] == selection.get("cycle")
+                and card.get("decisionDigest") == selection["decisionDigest"] == approval.get("subjectDigest")
+                and _selection_valid(project, dp, selection["option"], selection["by"]))
 
 
 def _decision_matches(project: Project, dp: dict, adr: dict) -> bool:
     selection = dp.get("selection") or {}
     option = selection.get("option")
     return (adr.get("decisionPoint") == dp["id"] and adr.get("chosenOption") == option
-            and _selection_valid(project, dp, option, selection.get("by"))
-            and [i for i in dp["options"] if project.item(i).get("status") == "selected"] == [option]
+            and _bound_selection(project, dp)
+            and [i for i in dp["options"] if (project.item(i) or {}).get("status") == "selected"] == [option]
             and _approved(project, "CP3", dp["id"], selection.get("by"), f"selected {option}", other=option))
 
 
@@ -993,9 +1128,11 @@ def blocking_reason(project: Project, question: dict, mode: str | None = None) -
            and question.get("id") in prerequisites(project, dp)]
     if dps:
         return f"blocks {', '.join(sorted(dps, key=id_number))}"
-    finding = project.item(question.get("raisedBy") or "")
-    if finding and finding.get("disposition") == "open" and finding.get("severity") == "blocking":
-        return f"needed to resolve blocking finding {finding['id']}"
+    for root in project.items("Q"):
+        if root.get("raisedBy") and _leaf(project, root["id"]) == question["id"]:
+            finding = project.item(root["raisedBy"])
+            if finding and finding.get("disposition") == "open" and finding.get("severity") == "blocking":
+                return f"needed to resolve blocking finding {finding['id']}"
     return None
 
 
@@ -1036,15 +1173,17 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                         "blockingReason": why,
                         "role": (question.get("verifyWith") or {}).get("stakeholderRole")})
     live = [e for e in entries if e["blocking"] or include_non_blocking]
-    blockers = [q["id"] for q in project.items("Q") if q.get("status") in ("open", "asked", "explained")
-                and blocking_reason(project, q)]
+    blockers = budget["liveBlockers"]
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
+    partial = [q["id"] for q in _open_information(project) if (q.get("answer") or {}).get("classification") == "partial"]
     ask = [e for e in entries if e["id"] in pending] if pending else live[:cap]
     return {"cycle": cycle, "sparse": sparse, "askedThisCycle": budget["asked"], "cap": cap,
             "remaining": budget["remaining"], "ask": ask, "blockers": blockers, "pending": pending,
+            "needsFollowUp": partial,
             "forMeeting": [e for e in entries if not e["blocking"]], "batch": entries[:cap],
             "filteredDeeperThanAllowed": filtered,
             "next": ("Wait for the pending card; re-ask only that card." if pending else
+                     "Link a follow-up for the missing part; don't repeat the original question." if partial else
                      "Ask the first question in `ask`, one at a time." if ask else
                      "Live cap reached; carry remaining gaps to the meeting." if budget["remaining"] == 0 else
                      "Prerequisites remain; defer the decision and carry the gaps to the meeting." if blockers else
@@ -1064,14 +1203,20 @@ def question_budget(project: Project, cycle: str | None = None) -> dict:
     customer = [q for q in questions if not checkpoint_card(q)]
     asked = [q for q in customer if q.get("askedInCycle") == cycle and q.get("askedBecause") != FROM_REQUEST]
     from_request = [q for q in customer if q.get("askedInCycle") == cycle and q.get("askedBecause") == FROM_REQUEST]
-    not_asked = [q for q in customer if q.get("status") == "open" and not q.get("askedInCycle")]
+    outstanding = _open_information(project)
+    live = [q["id"] for q in outstanding if q["status"] not in ("unknown-verify", "deferred")
+            and blocking_reason(project, q)]
+    meeting = [q for q in outstanding if q["id"] not in live]
+    not_asked = [q for q in meeting if q.get("status") == "open" and not q.get("askedInCycle")]
     checkpoints = [q for q in questions if checkpoint_card(q) and q.get("askedInCycle") == cycle]
     cap = SPARSE_MAX_QUESTIONS if sparse else None
     remaining = max(0, cap - len(asked)) if cap is not None else None
     stop = entry.get("clarification") or {}
     budget = {
         "cycle": cycle, "sparse": sparse, "cap": cap, "asked": len(asked), "remaining": remaining,
-        "answered": sum(q.get("status") == "answered" for q in asked),
+        "meetingItems": len(meeting), "openInformation": len(outstanding), "liveBlockers": live,
+        "pendingGates": [q["id"] for q in _pending_gates(project)],
+        "answered": sum(q.get("status") == "answered" and answered(project, q["id"]) for q in asked),
         "unknown": sum(q.get("status") in ("unknown-verify", "deferred") for q in asked),
         "stillOpen": sum(q.get("status") in ("asked", "explained") for q in asked),
         "explained": sum(int(q.get("explainCount", 0)) > 0 for q in asked),
@@ -1094,6 +1239,9 @@ def budget_statement(budget: dict) -> str:
                           + (f" with {left} slot{'s' if left != 1 else ''} left" if left else ""),
         "no-blocking-questions": "nothing else blocks the next step"}.get(budget.get("stopReason") or "")
     text = first + (f"; {reason}" if reason else "") + "."
+    if budget.get("liveBlockers") or budget.get("pendingGates"):
+        return (f"{text} {budget['openInformation']} open information questions: {budget['meetingItems']} for "
+                f"the meeting, {len(budget['liveBlockers'])} live blockers. {len(budget['pendingGates'])} pending gates.")
     if budget["notAskedForMeeting"]:
         count = budget["notAskedForMeeting"]
         text += f" {count} more question{'s go' if count != 1 else ' goes'} to the meeting's question sheet."
@@ -1134,6 +1282,9 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
     question = project.item(question_id)
     if question is None or prefix_of(question_id) != "Q":
         raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
+    _check_choices(project, question)
+    if question.get("supersededBy"):
+        raise WorkbenchError("this gate has been superseded")
     if any(q["id"] != question_id and q.get("status") in ("asked", "explained") for q in project.items("Q")):
         raise WorkbenchError("another card is pending: wait for its answer or Skip before asking another")
     if question.get("status") in ("asked", "explained") and question.get("pendingCard") != _card_digest(question):
@@ -1146,7 +1297,7 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
     if checkpoint_card(question):
         if question.get("purpose") == "CP3":
             dp = project.item(question.get("ref") or "")
-            if (not dp or prefix_of(dp["id"]) != "DP" or dp["status"] not in ("open", "proposed")
+            if (not dp or prefix_of(dp["id"]) != "DP"
                     or unresolved(project, dp) or select_mode(project)["sparse"]):
                 raise WorkbenchError("CP3 requires a decision point with resolved prerequisites and current evidence")
         why = f"checkpoint ({question.get('purpose') or question.get('variant', 'process')})"
@@ -1169,7 +1320,8 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
 
 
 def _card_digest(question: dict) -> str:
-    fields = ("id", "purpose", "variant", "topic", "title", "ref", "options", "whatWeKnow", "whyItMatters")
+    fields = ("id", "purpose", "variant", "topic", "title", "ref", "options", "whatWeKnow", "whyItMatters",
+              "decisionDigest")
     return hashlib.sha256(json.dumps([question.get(k) for k in fields], sort_keys=True).encode()).hexdigest()
 
 
@@ -1254,6 +1406,8 @@ def normalize_question(raw: dict) -> dict:
         entry = {k: v for k, v in option.items() if k not in ("pos", "kind", "default")}
         if variant in VARIANTS:
             entry["code"] = VARIANTS[variant][pos - 2][0]
+            if variant != "conflict" and not entry.get("consequence"):
+                entry["consequence"] = CONSEQUENCES[variant][pos - 2]
         built.append({"pos": pos, "kind": "option", **entry})
     built.append({"pos": 5, "kind": "explain", "label": explain_label})
     built.append({"pos": 6, "kind": "freetext", "label": FREETEXT_LABEL})
@@ -1318,6 +1472,7 @@ def card_context(project: Project, question: dict) -> tuple[str, dict[str, str]]
 def render_card(project: Project, question: dict, fmt: str = "markdown") -> str | dict:
     """The question card (§13.3). Positions and default never vary; `text` is the
     numbered fallback when Cowork can't show a choice list (A5)."""
+    _check_choices(project, question)
     topic = TOPIC_NAMES.get(question.get("topic", ""), question.get("topic", ""))
     role = (question.get("verifyWith") or {}).get("stakeholderRole") or "right stakeholder"
     options = question["options"]
@@ -1349,7 +1504,8 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
                     label += " (suggested)"
                 description = option.get("consequence") or " · ".join(
                     part for part in ("; ".join(option.get("pros", [])), "; ".join(option.get("cons", []))) if part) \
-                    or sides.get(option.get("code", ""), "")
+                    or sides.get(option.get("code", ""), "") or CONSEQUENCES.get(
+                        question.get("variant"), ("", "", ""))[option["pos"] - 2]
             named.append({"pos": option["pos"], "label": label, "description": description})
         instruction = ("Choose one option; nothing is approved until you do." if checkpoint else
                        "Choose the option that fits best, or describe another option in your own words.")
@@ -1443,7 +1599,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     question = project.item(question_id)
     if question is None:
         raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
-    if question.get("status") in ("answered", "obsolete"):
+    _check_choices(project, question)
+    if question.get("supersededBy") or question.get("status") in ("answered", "obsolete"):
         raise WorkbenchError(f"{question_id} is already {question['status']}; reopen it before answering again")
     if not is_named_person(by) and choice not in (None, 1, 5):
         raise WorkbenchError("a named person answers the question")
@@ -1459,6 +1616,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     if pos not in range(1, 7):
         raise WorkbenchError("choose a position from 1 to 6", EXIT_USAGE)
     stamp = iso(now_utc())
+    event_id = uuid.uuid4().hex
     option = question["options"][pos - 1]
     verify = question.get("verifyWith") or {}
     if role:
@@ -1491,6 +1649,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         question["status"] = "answered"
         question["answer"] = {"pos": pos, "text": option["label"], "by": by, "at": stamp,
                               "confidence": "user-stated", "classification": None}
+        if question.get("purpose") == "CP3":
+            question["answer"]["optionId"] = option["optionId"]
         if not checkpoint_card(question):
             result["depth"] = _depth_raise(project, question["topic"], question["depthLevel"], question_id, cycle)
         result["message"] = f"Recorded: {option['label']}."
@@ -1529,6 +1689,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             question["status"] = "open"
             source = _user_source(project, by, cycle)
             evidence = _add_item(project, "EVD", {
+                "answerEvent": event_id, "answerQuestion": question_id,
                 "sourceId": source, "sourceType": "user", "sourceTitle": f"Statement by {by} in Cowork",
                 "sourceDate": today(), "speakerOrAuthor": by, "statement": text, "statementType": "fact",
                 "topics": [question["topic"]], "confidence": "medium", "freshness": "current",
@@ -1550,6 +1711,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             question["rationale"] = f"Out of scope: {text}"
         question["answer"] = answer
         change = f"free-text answer ({classification})"
+    if pos != 5:
+        question.setdefault("answerEvents", []).append({"id": event_id, "cycle": cycle, **question["answer"]})
     question.setdefault("history", []).append(history_entry(cycle, change, by))
     touch(question, cycle)
     project.save_register(PREFIX_REGISTER["Q"])
@@ -1560,6 +1723,32 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     result["status"] = question["status"]
     result.setdefault("message", "")
     return result
+
+
+def link_follow_up(project: Project, parent: str, child: str) -> dict:
+    question = project.item(parent) or {}
+    answer = question.get("answer") or {}
+    if (answer.get("classification") != "partial" or answer.get("followUp") or not project.item(child)
+            or prefix_of(child) != "Q"):
+        raise WorkbenchError("link one outstanding partial answer to a follow-up question")
+    answer["followUp"] = child
+    try:
+        _leaf(project, parent)
+    except WorkbenchError:
+        del answer["followUp"]
+        raise
+    question.setdefault("history", []).append(history_entry(project.current_cycle(), f"follow-up {child}"))
+    project.save_register(PREFIX_REGISTER["Q"])
+    return {"question": parent, "followUp": child}
+
+
+def reopen_gate(project: Project, identifier: str) -> dict:
+    q = project.item(identifier)
+    if not q or q not in _pending_gates(project) or q["status"] not in ("unknown-verify", "deferred"):
+        raise WorkbenchError("only a skipped or deferred active gate can be reopened")
+    return add_item_with_rules(project, "Q", {k: q[k] for k in (
+        "title", "topic", "variant", "purpose", "depthLevel", "whyItMatters", "ref", "options", "blocks",
+        "verifyWith", "whatWeKnow") if k in q} | {"supersedes": identifier})
 
 
 def defer_question(project: Project, question_id: str, owner: str, until: str, by: str) -> dict:
@@ -1647,7 +1836,24 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     cycle = project.current_cycle()
     warnings: list[str] = []
     if prefix == "Q":
+        if item.get("purpose") == "CP3":
+            dp = project.item(item.get("ref") or "")
+            if not dp or prefix_of(dp["id"]) != "DP":
+                raise WorkbenchError("CP3 needs the referenced decision point")
+            item = {**item, "forward": [_choice(project, i) for i in dp["options"]],
+                    "decisionDigest": _decision_digest(project, dp)}
         item = normalize_question(item)
+        if item.get("supersedes"):
+            prior = project.item(item["supersedes"])
+            if (not prior or prior not in _pending_gates(project) or prior["status"] not in ("unknown-verify", "deferred")
+                    or any(prior.get(k) != item.get(k) for k in ("purpose", "variant", "ref"))):
+                raise WorkbenchError("reopen only the same skipped gate and subject")
+        elif checkpoint_card(item) and item.get("ref"):
+            for prior in _pending_gates(project):
+                if all(prior.get(k) == item.get(k) for k in ("purpose", "variant", "ref")):
+                    if prior["status"] not in ("unknown-verify", "deferred"):
+                        raise WorkbenchError("reuse the existing gate for this subject")
+                    item["supersedes"] = prior["id"]
         mode = select_mode(project)
         allowed = allowed_level(project, item.get("topic", ""), bool(mode.get("sparse")))
         if allowed is None:
@@ -1732,6 +1938,11 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 warnings.append(f"the statement says {', '.join(added)}, which the source doesn't: keep the source's "
                                 "own words and attribution, or record it as an inferred item (low confidence)")
     identifier = _add_item(project, prefix, item, cycle)
+    if prefix == "Q" and item.get("supersedes"):
+        prior = project.item(item["supersedes"])
+        prior["supersededBy"] = identifier
+        prior.setdefault("history", []).append(history_entry(cycle, f"superseded by {identifier}"))
+        project.save_register(PREFIX_REGISTER["Q"])
     return {"id": identifier, "register": PREFIX_REGISTER[prefix], "warnings": warnings}
 
 
@@ -1831,9 +2042,7 @@ def _source_permission(base: Project, project: Project, source: dict, cycle: str
         return
     if source["type"] == "user" and not source.get("location"):
         statements = [e for e in project.items("EVD") if e["sourceId"] == identifier]
-        if statements and all(any(e["id"] in q.get("currentEvidence", []) and e["statement"] == (q.get("answer") or {}).get("text")
-                   and is_named_person((q.get("answer") or {}).get("by")) for q in project.items("Q"))
-               for e in statements):
+        if statements and all(_attributed_statement(project, e) for e in statements):
             return
     by = (source.get("includedBy") or {}).get("by")
     if entries:
@@ -1844,6 +2053,14 @@ def _source_permission(base: Project, project: Project, source: dict, cycle: str
                                  last["decision"].strip(), re.I)):
             return
     raise WorkbenchError(f"{identifier}: missing matching affirmative CP1 for this source and cycle")
+
+
+def _attributed_statement(project: Project, evidence: dict) -> bool:
+    q = project.item(evidence.get("answerQuestion") or "") or {}
+    return evidence["id"] in q.get("currentEvidence", []) and any(
+        event["id"] == evidence.get("answerEvent") and event["text"] == evidence["statement"]
+        and event.get("classification") == "new-information" and is_named_person(event["by"])
+        and event["by"] == evidence.get("speakerOrAuthor") for event in q.get("answerEvents", []))
 
 
 def record_approval(project: Project, checkpoint: str, by: str, decision: str, refs: list[str],
@@ -1857,6 +2074,9 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
         entry.update(basis=basis, quote=quote)
     base = Project(read_json(project.root / WORK_MARKER)["record"]) if project.exists(WORK_MARKER) else project
     _validate_approval(project, base, entry)
+    if checkpoint == "CP3":
+        dp = next(project.item(r) for r in refs if prefix_of(r) == "DP")
+        entry["subjectDigest"] = _decision_digest(project, dp)
     if checkpoint in OPTIONAL_DECISIONS and decision.lower() in OPTIONAL_DECISIONS[checkpoint]:
         entry["subjectDigest"] = _subject_digest(project, checkpoint, project.item(refs[0]))
     record.setdefault("approvals", []).append(entry)
@@ -1894,12 +2114,27 @@ def select_option(project: Project, dp_id: str, option_id: str, by: str) -> dict
         raise WorkbenchError(f"{option_id} isn't one of {dp_id}'s options")
     if not is_named_person(by):
         raise WorkbenchError("only a named person selects an option (CP3)")
-    if (not project.open_cycle() or dp.get("status") == "decided" or select_mode(project)["sparse"]
+    if (not project.open_cycle() or select_mode(project)["sparse"]
             or not _selection_valid(project, dp, option_id, by)):
         raise WorkbenchError("CP3 needs an open cycle, current evidence, resolved prerequisites and a matching choice")
     cycle = project.current_cycle()
-    dp["selection"] = {"option": option_id, "by": by, "at": iso(now_utc()), "cycle": cycle}
-    dp["status"] = "proposed" if dp.get("status") != "decided" else dp["status"]
+    card = next(q for q in reversed(project.items("Q")) if q.get("purpose") == "CP3"
+                and q.get("ref") == dp_id and not q.get("supersededBy"))
+    if card.get("askedInCycle") != cycle:
+        raise WorkbenchError("get a fresh CP3 answer in this cycle")
+    prior = dp.get("selection") or {}
+    if prior.get("question") == card["id"]:
+        raise WorkbenchError("this CP3 choice was already recorded")
+    if prior:
+        dp.setdefault("selectionHistory", []).append(prior)
+    for former in project.items("Q"):
+        if (former.get("purpose") == "CP3" and former.get("ref") == dp_id and not former.get("supersededBy")
+                and former["id"] != card["id"]):
+            former["supersededBy"] = card["id"]
+    project.save_register(PREFIX_REGISTER["Q"])
+    dp["selection"] = {"option": option_id, "by": by, "at": iso(now_utc()), "cycle": cycle,
+                       "question": card["id"], "decisionDigest": card["decisionDigest"]}
+    dp["status"] = "proposed"
     dp.setdefault("history", []).append(history_entry(cycle, f"{option_id} selected", by))
     touch(dp, cycle)
     for option in project.items("OPT"):
@@ -1923,7 +2158,10 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     if not is_named_person(by):
         raise WorkbenchError("an ADR is accepted only by a named person, never by an agent (CP5)")
     dp = project.item(adr.get("decisionPoint") or "")
+    if dp and dp.get("adr") and adr.get("supersedes") != dp["adr"]:
+        raise WorkbenchError("replace the current ADR explicitly with supersedes")
     if (not project.open_cycle() or not dp or select_mode(project)["sparse"]
+            or not (dp.get("selection") or {}).get("decisionDigest")
             or not _decision_matches(project, dp, adr)):
         raise WorkbenchError("CP5 requires the matching CP3 selection and no unresolved prerequisites")
     manifest = project.manifest() or {}
@@ -2103,7 +2341,7 @@ def deterministic_checks(project: Project) -> list[dict]:
                                   f"{dp['id']} doesn't have three options with criteria stated first.",
                                   [dp["id"]], [dp["id"]], "The decision can't be compared fairly."))
         rec = dp.get("recommendation") or {}
-        unanswered = [q for q in dp.get("blockedBy", []) if not answered(project, q)]
+        unanswered = unresolved(project, dp)
         if rec.get("option") and ((unanswered and not rec.get("conditional"))
                                   or (rec.get("conditional") and not rec.get("conditions"))):
             found.append(_finding("DQ-03", "UNSUPPORTED_RECOMMENDATION", "minor", "decision",
@@ -2784,7 +3022,8 @@ def live_reason_valid(project: Project, q: dict) -> bool:
         refs = reason[7:].split(", ")
         return all(prefix_of(i) == "DP" and project.item(i) and q["id"] in prerequisites(project, project.item(i))
                    for i in refs)
-    finding = project.item(q.get("raisedBy") or "")
+    finding = next((project.item(root["raisedBy"]) for root in project.items("Q") if root.get("raisedBy")
+                    and _leaf(project, root["id"]) == q["id"]), None)
     return bool(finding and finding.get("severity") == "blocking"
                 and reason == f"needed to resolve blocking finding {finding['id']}")
 
@@ -2794,8 +3033,8 @@ def meeting_gaps(project: Project, pack: Path) -> list[str]:
     agenda = pack / "agenda.md"
     questions = sheet.read_text(encoding="utf-8") if sheet.is_file() else ""
     topics = agenda.read_text(encoding="utf-8") if agenda.is_file() else ""
-    missing = [q["id"] for q in project.items("Q") if not checkpoint_card(q)
-               and q["status"] in ("open", "unknown-verify", "deferred") and q["id"] not in questions]
+    live = question_budget(project)["liveBlockers"]
+    missing = [q["id"] for q in _open_information(project) if q["id"] not in live and q["id"] not in questions]
     missing += [c["id"] for c in project.items("CFL") if c["status"] == "open" and c["id"] not in topics]
     missing += [f["id"] for f in open_findings(project, ("blocking",)) if f["id"] not in topics]
     return missing
@@ -2822,6 +3061,13 @@ def lint_tree(project: Project) -> dict:
     # Six-choice contract and variants (CT-01, CT-03, CT-05).
     for question in project.items("Q"):
         kinds = [o.get("kind") for o in question.get("options", [])]
+        if question.get("purpose") == "CP3" and question.get("decisionDigest") and not question.get("supersededBy"):
+            try:
+                _check_choices(project, question)
+            except WorkbenchError as exc:
+                problems.append(str(exc))
+        if question.get("status") == "answered" and not (question.get("answer") or {}).get("pos"):
+            problems.append(f"{question['id']}: answered without an answer")
         if kinds != ["unknown", "option", "option", "option", "explain", "freetext"]:
             problems.append(f"{question['id']}: choices must be unknown, 3 options, explain, free text (got {kinds})")
             continue
@@ -2846,13 +3092,18 @@ def lint_tree(project: Project) -> dict:
         if len(set(options)) != 3:
             problems.append(f"{dp['id']}: needs exactly three options, has {len(options)}")
         selection = dp.get("selection") or {}
-        if selection and (not _selection_valid(project, dp, selection.get("option"), selection.get("by"))
+        if selection and (not _bound_selection(project, dp)
                           or not _approved(project, "CP3", dp["id"], selection.get("by"),
                                            f"selected {selection.get('option')}", selection.get("cycle"),
                                            selection.get("option"))):
             problems.append(f"{dp['id']}: blocked, inconsistent or unapproved selection (CP3)")
         if dp.get("status") == "decided" and (project.item(dp.get("adr") or "") or {}).get("status") != "accepted":
             problems.append(f"{dp['id']}: decided without an accepted ADR")
+        if (dp.get("recommendation") or {}).get("conditional"):
+            try:
+                _recommendation_section(project, dp)
+            except WorkbenchError as exc:
+                problems.append(str(exc))
         for option_id in options:
             option = project.item(option_id)
             if option and option.get("decisionPoint") != dp["id"]:
@@ -2966,8 +3217,8 @@ def lint_tree(project: Project) -> dict:
                 if not checkpoint_card(q) and not live_reason_valid(project, q):
                     problems.append(f"{q['id']}: missing or invalid live reason")
                 if q.get("status") in ("asked", "explained"):
-                    problems.append(f"{q['id']}: a card is pending; wait for the answer or Skip")
-                if q.get("answer") and q["answer"].get("pos") not in (1, 5) and not is_named_person(q["answer"].get("by")):
+                    warnings.append(f"{q['id']}: pending; wait for the answer or Skip")
+                if (q.get("answer") or {}).get("pos") not in (None, 1, 5) and not is_named_person(q["answer"].get("by")):
                     problems.append(f"{q['id']}: answer requires a named person")
             for approval in entry.get("approvals", []):
                 if (not is_named_person(approval.get("by")) or (approval.get("basis", "asked") != "asked"
@@ -3343,12 +3594,11 @@ def render_current_status(project: Project) -> str:
         lines += [f"| {f['id']} | {f['type']} | {f['description']} | {f['suggestedRoute']} |" for f in blocking]
     else:
         lines.append("No open blocking findings.")
-    pending = [q for q in project.items("Q") if checkpoint_card(q)
-               and q.get("status") in ("open", "asked", "explained", "unknown-verify", "deferred")]
+    pending = _pending_gates(project)
     lines += ["", "## Checkpoints waiting for a decision", ""]
     if pending:
         lines += ["| Question | Checkpoint | Status |", "| --- | --- | --- |"]
-        lines += [f"| {q['id']} | {q.get('title')} | {q.get('status')} |" for q in pending]
+        lines += [f"| {q['id']} | {_cell(q.get('title'))} | {q.get('status')} |" for q in pending]
     else:
         lines.append("None.")
     counts: dict[str, int] = {}
@@ -3373,32 +3623,35 @@ def render_current_status(project: Project) -> str:
     return "\n".join(lines)
 
 
+def _cell(value: object) -> str:
+    return " ".join(str(value).splitlines()).replace("\\", "\\\\").replace("|", r"\|")
+
+
 def render_backlog(project: Project) -> str:
     """The verification backlog grouped by stakeholder role (§12.3, §28.7): every
     customer question still open, whether it was marked for verification,
     deferred, or never asked live because it doesn't block the next step."""
     groups: dict[str, list[dict]] = {}
-    for question in project.items("Q"):
-        if question.get("status") not in ("open", "unknown-verify", "deferred") \
-                or checkpoint_card(question):
-            continue
+    for question in _open_information(project):
         role = (question.get("verifyWith") or {}).get("stakeholderRole") or UNASSIGNED_ROLE
         groups.setdefault(role, []).append(question)
     lines = [f"# Verification backlog – updated {today()}", "",
              "<!-- Generated by workbench.py render backlog from questions.json. -->", ""]
     if not groups:
         lines.append("Nothing to verify yet.")
-    labels = {"open": "not asked yet", "unknown-verify": "to verify", "deferred": "deferred"}
+    labels = {"open": "not asked yet", "unknown-verify": "to verify", "deferred": "deferred",
+              "asked": "awaiting reply", "explained": "awaiting reply", "answered": "partial; follow-up needed"}
     for role in sorted(groups, key=lambda r: (r == UNASSIGNED_ROLE, r.lower())):
-        lines += [f"## For: {role}", "", "| Q | Question | Why it matters | Status | Blocks | Target meeting |",
+        lines += [f"## For: {_cell(role)}", "", "| Q | Question | Why it matters | Status | Blocks | Target meeting |",
                   "| --- | --- | --- | --- | --- | --- |"]
         for question in sorted(groups[role], key=lambda q: id_number(q["id"])):
             meeting = (question.get("verifyWith") or {}).get("targetMeeting") or "TBD"
             if question.get("status") == "deferred" and question.get("deferral"):
                 meeting = f"deferred: {question['deferral']['owner']} by {question['deferral']['until']}"
-            lines.append(f"| {question['id']} | {question['title']} | {question.get('whyItMatters', '')} | "
-                         f"{labels[question['status']]} | {', '.join(question.get('blocks', [])) or '–'} | "
-                         f"{meeting} |")
+            blocks = [dp["id"] for dp in project.items("DP") if question["id"] in prerequisites(project, dp)]
+            cells = (question["id"], question["title"], question.get("whyItMatters", ""),
+                     labels[question["status"]], ", ".join(blocks) or "–", meeting)
+            lines.append("| " + " | ".join(map(_cell, cells)) + " |")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -3946,6 +4199,13 @@ def _preflight(record: Project, work: Project, cycle: str) -> dict:
         raise WorkbenchError("change source or optional permissions on the idle record, not inside a cycle")
     for approval in entry["approvals"]:
         _validate_approval(work, record, approval)
+    if any(q["status"] in ("asked", "explained") for q in work.items("Q")):
+        raise WorkbenchError("a card is pending; wait for its answer or Skip before CP8")
+    for q in work.items("Q"):
+        if q.get("purpose") == "CP3" and q.get("askedInCycle") == cycle and not q.get("supersededBy"):
+            _check_choices(work, q)
+        if (q.get("answer") or {}).get("classification") == "partial" and not q["answer"].get("followUp"):
+            raise WorkbenchError(f"{q['id']}: link the outstanding follow-up before CP8")
     if set(work.cycle_dirs()) != set(record.cycle_dirs()) | {cycle}:
         raise WorkbenchError("only the next cycle may be added to the record")
     for old in record.cycle_dirs():
@@ -3989,10 +4249,16 @@ def _preflight(record: Project, work: Project, cycle: str) -> dict:
     for dp in work.items("DP"):
         prior = record.item(dp["id"]) or {}
         selection = dp.get("selection")
+        if selection and not selection.get("decisionDigest") and (
+                not prior or selection != prior.get("selection") or _decision_digest(record, prior) != _decision_digest(work, dp)):
+            raise WorkbenchError(f"{dp['id']}: changed legacy decision requires fresh CP3")
         if selection and prior.get("selection") != selection and not _approved(
                 work, "CP3", dp["id"], selection.get("by"), f"selected {selection['option']}", cycle, selection["option"]):
             raise WorkbenchError(f"{dp['id']}: missing new CP3")
     for adr in work.items("ADR"):
+        if adr["status"] == "accepted" and adr != record.item(adr["id"]) and not (
+                (work.item(adr.get("decisionPoint") or "") or {}).get("selection") or {}).get("decisionDigest"):
+            raise WorkbenchError(f"{adr['id']}: new acceptance requires a content-bound CP3")
         if adr["status"] == "accepted" and adr != record.item(adr["id"]) and not _approved(
                 work, "CP5", adr["id"], adr["acceptedBy"]["by"], f"accepted {adr['id']}", cycle):
             raise WorkbenchError(f"{adr['id']}: missing new CP5")
@@ -4507,6 +4773,12 @@ def cmd_question(args: argparse.Namespace) -> int:
     if args.action == "budget":
         emit(question_budget(project))
         return EXIT_OK
+    if args.action == "reopen":
+        emit(reopen_gate(project, args.id or ""))
+        return EXIT_OK
+    if args.action == "follow-up":
+        emit(link_follow_up(project, args.id or "", args.follow_up or ""))
+        return EXIT_OK
     if args.action == "stop":
         if not args.reason:
             raise WorkbenchError(f"stop needs --reason ({', '.join(STOP_REASONS)})", EXIT_USAGE)
@@ -4545,7 +4817,14 @@ def cmd_question(args: argparse.Namespace) -> int:
 
 
 def cmd_option(args: argparse.Namespace) -> int:
-    emit(select_option(_project(args), args.dp, args.option, args.by))
+    project = _project(args)
+    if args.action == "recommendation":
+        dp = project.item(args.dp)
+        if not dp or prefix_of(args.dp) != "DP":
+            raise WorkbenchError("unknown decision point", EXIT_USAGE)
+        emit(_recommendation_section(project, dp, True) if args.write else recommendation_text(project, dp), "text")
+    else:
+        emit(select_option(project, args.dp, args.option, args.by))
     return EXIT_OK
 
 
@@ -4771,7 +5050,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("question", cmd_question,
                 help="add, select, render, answer, and defer questions; the live-question budget and stop reason")
-    p.add_argument("action", choices=["add", "next", "card", "answer", "defer", "budget", "stop"])
+    p.add_argument("action", choices=["add", "next", "card", "answer", "defer", "budget", "stop", "follow-up", "reopen"])
+    p.add_argument("--follow-up")
     p.add_argument("--id")
     p.add_argument("--file", default="-")
     p.add_argument("--limit", type=int, default=1, help="questions to return in `ask` (one at a time by default)")
@@ -4798,10 +5078,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--render", action="store_true", help="re-render the verification backlog and status")
 
     p = command("option", cmd_option, help="record a person's option selection (CP3)")
-    p.add_argument("action", choices=["select"])
+    p.add_argument("action", choices=["select", "recommendation"])
     p.add_argument("--dp", required=True)
-    p.add_argument("--option", required=True)
-    p.add_argument("--by", required=True)
+    p.add_argument("--option")
+    p.add_argument("--by")
+    p.add_argument("--write", action="store_true")
     p = command("adr", cmd_adr, help="accept a proposed ADR with a named decider (CP5)")
     p.add_argument("action", choices=["accept"])
     p.add_argument("--id", required=True)

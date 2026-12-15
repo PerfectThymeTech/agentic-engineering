@@ -99,20 +99,28 @@ selection question in `questions.json`, and traceability links
 7. **Register the decision point**: `workbench.py add --prefix DP` with
    `title`, `file`, `criteria` (objects `{name, ref, weight}`), `options`
    (the three IDs), `blockedBy`, `drivers`, `recommendation`
-   (`{option, conditional, conditions, otherwise}`), and `status: proposed`.
+   (`{option, conditional, conditions, routes}`), and `status: proposed`.
+   For a conditional recommendation, use ordered `routes` of `{when, option}`
+   covering every option, including the fallback if neither prerequisite
+   holds. The first route names the preferred option. Don't maintain a second
+   prose model. Never recommend anything when the evidence is insufficient.
    The helper refuses a decision point without criteria or with options that
    don't exist.
 8. **Write the assessment** `03-Options/DP-###-<slug>.md` from
    `templates/option-assessment.template.md`.
+   Populate the conditional section with `option recommendation --root
+   <work> --dp DP-### --write`. Reuse its text everywhere.
 9. **CP3: selection.** First check both `Q.blocks` and `DP.blockedBy`.
    A missing, skipped, partial or deferred fact keeps the recommendation
    conditional. Don't ask for a selection until the prerequisites are
    resolved. Create the selection question with `purpose: CP3`
    (`workbench.py question add`): `topic` = the main topic, `depthLevel` =
    the topic's current level, `title` "Which option should we take for
-   DP-### {title}?", `ref` and `blocks` = the decision point, and `forward` =
-   the three options in ID order, each label "OPT-### – {name}" with its
-   main pro and con; mark the recommended one `"suggested": true`. The
+   DP-### {title}?", `ref` and `blocks` = the decision point. The helper
+   generates each visible choice with the registered ID and name. Never
+   derive an option ID from its position. Changed content or criteria
+   require a new card and named decision. Without helper access, leave
+   the selection pending; never invent a digest. The
    orchestrator has `arch-clarify` ask it (or render it here with `question
    card --mark-asked --format native`). Record the named card answer
    before applying it. On choice 2–4 record the matching selection:

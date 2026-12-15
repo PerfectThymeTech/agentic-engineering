@@ -67,6 +67,16 @@
           "properties": {
             "option": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] },
             "conditional": { "type": "boolean" },
+            "routes": {
+              "type": "array", "minItems": 3,
+              "items": {
+                "type": "object", "required": ["when", "option"],
+                "properties": {
+                  "when": { "type": "string", "minLength": 1 },
+                  "option": { "$ref": "common.schema.json#/$defs/optionId" }
+                }
+              }
+            },
             "conditions": { "type": "array", "items": { "type": "string" } },
             "otherwise": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] }
           }
@@ -77,6 +87,7 @@
           "required": ["option", "by", "at"],
           "properties": {
             "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+            "decisionDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
             "option": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] },
             "by": { "type": "string", "minLength": 1 },
             "at": { "type": "string", "format": "date-time" },
