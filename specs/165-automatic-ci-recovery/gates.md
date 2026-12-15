@@ -1,7 +1,7 @@
 ---
 feature: 165-automatic-ci-recovery
 issue: 165
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -54,3 +54,4 @@ on the human's behalf.
 - 2026-12-15 — analyze pass 1 C1 HIGH: @marvinbuss chose A, added canonical fields and regenerated task citations without changing IDs; T011 now covers the isolated job
 - 2026-12-15 — tasks created or updated
 - 2026-12-15 — analyze passed after 2 passes; waiting for approval
+- 2026-12-15 — approved for implementation by @marvinbuss
