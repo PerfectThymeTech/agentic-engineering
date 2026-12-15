@@ -2555,13 +2555,21 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         self.assertEqual(self.precheck("workflow_dispatch", event, [t])["needs_triage"], "false")
 
     def test_pasted_group_is_not_an_inline_instruction(self):
-        reply = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply E11 E22 @0123456789ab")
-        t = self.escalated("A", reply)
-        self.assertEqual(self.precheck("pull_request_review", {"pull_request": {"number": 14}}, [t])["needs_triage"],
-                         "false")
-        self.snapshot([t])
-        self.assertEqual(self.outputs["run_agent"], "false")
-        self.assertIsNone(triage_sweep.awaited_decision(dict(t, comments=t["comments"]["nodes"]), lambda _: True, []))
+        for command, kind in (("apply E11 E22 @0123456789ab", None),
+                              ("reject E11 @0123456789ab -- not applicable", None),
+                              ("reject E2E coverage is out of scope", "reject"),
+                              ("apply E2 variant from the spec", "apply")):
+            with self.subTest(command=command):
+                reply = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: " + command)
+                t = self.escalated("A", reply)
+                expected = str(kind is not None).lower()
+                pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, [t])
+                self.assertEqual(pre["needs_triage"], expected)
+                self.assertEqual(self.snapshot([t])["unresolved_threads"][0]["decision"], kind)
+                self.assertEqual(self.outputs["run_agent"], expected)
+                thread = dict(t, comments=t["comments"]["nodes"])
+                self.assertEqual(triage_sweep.awaited_decision(thread, lambda _: True, []), reply if kind else None)
+                self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True)[1], [] if kind else ["A"])
 
     def test_precheck_counts_decisions_before_triage_replies_and_in_resolved_threads(self):
         review = {"pull_request": {"number": 14}, "review": {"id": 7, "state": "commented", "user": {"type": "User"}}}

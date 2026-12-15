@@ -109,7 +109,9 @@ FAILED_CONCLUSIONS = frozenset({"failure", "cancelled", "timed_out", "startup_fa
 MAX_FAILED_DISPATCHES = 3
 # A person's reply that starts with `triage:`; its first word names the kind
 # (`triage: explain <question>` asks for more detail).
-DECISION = re.compile(r"^\s*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+E[0-9])", re.I | re.M)
+# A pasted group includes a summary code. E2E and E2 can also start ordinary inline prose.
+DECISION = re.compile(r"^\s*triage:(?![ \t]*(?:apply|resolve|reject)(?:[ \t]+E[1-9][0-9]*)+[ \t]+@[0-9a-f]{12}(?:\s|$))",
+                      re.I | re.M)
 KIND = re.compile(r"^\s*triage:\s*(\w*)", re.I | re.M)
 # Triage runs created this long before a pending reply may still be going.
 ACTIVE_RUN_WINDOW = timedelta(hours=3)
