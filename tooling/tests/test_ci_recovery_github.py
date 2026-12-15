@@ -946,6 +946,11 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual(self.reconcile().outcome, "verified")
         self.assertEqual(len(self.history.writes), count)
 
+    def test_copilot_bot_login_counts_as_code_review(self):
+        self.reviews.extend([dict(self.code, user={"type": "Bot", "login": "Copilot"}), self.spec])
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.assertFalse(self.requests)
+
     def test_active_spec_review_or_newer_pending_ci_takes_precedence(self):
         self.reviews.append(self.code)
         self.active.append({"status": "in_progress", "pull_requests": [{"number": 7}]})

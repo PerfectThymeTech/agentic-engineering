@@ -501,7 +501,7 @@ def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Review
         author = review["user"]
         if author["type"] != "Bot":
             continue
-        if author["login"] in ("copilot-pull-request-reviewer[bot]", "copilot-pull-request-reviewer"):
+        if author["login"] in ("Copilot", "copilot-pull-request-reviewer[bot]", "copilot-pull-request-reviewer"):
             code = True
         elif author["login"] == "github-actions[bot]":
             markers = footer.findall(review["body"])
