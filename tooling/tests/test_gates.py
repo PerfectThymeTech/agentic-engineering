@@ -900,7 +900,7 @@ class TriageSweepTest(unittest.TestCase):
         repo = {"full_name": "octo/repo"}
         pr = {"number": 14, "state": "open", "draft": False, "labels": [], "assignees": [],
               "user": {"login": "maintainer", "type": "User"},
-              "head": {"repo": repo, "sha": "abc123"}, "base": {"repo": repo}}
+              "head": {"repo": repo, "sha": "abc123", "ref": "feature/x"}, "base": {"repo": repo}}
         pr.update(extra)
         return pr
 
@@ -1140,7 +1140,7 @@ class TriageSweepTest(unittest.TestCase):
                 if dispatched:
                     dispatch.assert_called_once_with(
                         triage_sweep.dispatch_command("octo/repo", "main", 14, "abc123", "maintainer"), False)
-                    recent.assert_called_once_with("octo/repo", "2026-12-05T22:00:00Z")
+                    recent.assert_any_call("octo/repo", "2026-12-05T22:00:00Z")
 
     def escalation(self, at="2026-12-05T21:50:00Z"):
         return self.triaged(at, "🙋 **Escalated:** needs a person.")
@@ -1203,7 +1203,7 @@ class TriageSweepTest(unittest.TestCase):
 
     def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None,
                    gates_pages=None, live_head="abc123", failed_read=None, sweep_runs=(), dispatched=None,
-                   triage_runs=()):
+                   triage_runs=(), live_changes=None, recent=()):
         calls = []
         runs_api = "repos/octo/repo/actions/workflows/sdd-gates.yml/runs?head_sha=abc123&per_page=100"
         pr_api = "repos/octo/repo/pulls/14"
@@ -1219,7 +1219,14 @@ class TriageSweepTest(unittest.TestCase):
             ("api", "repos/octo/repo/collaborators/maintainer/permission"): '{"permission":"admin"}',
         }
 
+        pr_reads = 0
+
         def gh_text(args, **kwargs):
+            nonlocal pr_reads
+            if args == ["api", pr_api]:
+                pr_reads += 1
+                if pr_reads > 1 and live_changes is not None:
+                    return json.dumps(self.pr(**live_changes))
             if failed_read and args[-1] == {"head": ".head.sha", "runs": runs_api}[failed_read]:
                 raise subprocess.CalledProcessError(1, args, stderr=f"HTTP 502: {failed_read} read failed")
             return responses[tuple(args)]
@@ -1244,7 +1251,7 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_timeline",
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=list(triage_runs)), \
-                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=list(recent)), \
                 patch.object(triage_sweep, "fetch_sweep_runs", return_value=list(sweep_runs)), \
                 patch.object(triage_sweep, "fetch_dispatched_triage_runs",
                              side_effect=AssertionError("unexpected run listing") if dispatched is None
@@ -1255,6 +1262,41 @@ class TriageSweepTest(unittest.TestCase):
             self.assertEqual(triage_sweep.main(), 0)
         self.waited = clock[0]
         return calls, out.getvalue()
+
+    def test_rechecks_live_target_and_active_triage_before_dispatch_or_notice(self):
+        timeline = self.timeline()
+        timeline[0]["actor"]["login"] = "maintainer"
+        head = self.pr()["head"]
+        busy = {"display_title": "SDD review triage: PR #14", "status": "queued"}
+        for blocked, expected in (("", "workflow"), ("maintainer", "pr")):
+            def publish(**kwargs):
+                return self.run_reopen([], [self.thread()], {"BLOCKED_USERS": blocked},
+                                       timeline=timeline, dispatched=[[]], **kwargs)
+
+            calls, _ = publish()
+            self.assertEqual([c[0] for c in calls], [expected])
+            for change in ({"head": dict(head, sha="def456")}, {"head": dict(head, ref="renamed")},
+                           {"head": dict(head, repo={"full_name": "fork/repo"})}, {"state": "closed"},
+                           {"draft": True}, {"labels": [{"name": "sdd:review-triage"}]}):
+                with self.subTest(blocked=blocked, change=change):
+                    calls, out = publish(live_changes=change)
+                    self.assertEqual(calls, [])
+                    self.assertIn("PR #14: skip:", out)
+                    self.assertEqual(self.waited, 0)
+            self.assertEqual(publish(recent=[busy])[0], [])
+            self.assertEqual(len(publish(recent=[dict(busy, display_title="PR #15")])[0]), 1)
+
+    def test_dispatch_appearing_in_the_final_snapshot_prevents_a_second_start(self):
+        requested = dict(self.timeline()[0], actor={"login": "maintainer", "type": "User"})
+        run = {"id": 7, "display_title": "SDD review triage: PR #14", "status": "queued",
+               "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        for listed in (run, dict(run, status="completed", conclusion="success")):
+            with self.subTest(status=listed["status"]):
+                calls, out = self.run_reopen([], [self.thread()], timeline=[requested, self.timeline()[1]],
+                                             dispatched=[[listed]])
+                self.assertEqual(calls, [])
+                self.assertIn("PR #14: skip:", out)
+                self.assertEqual(self.waited, 0)
 
     def test_a_dispatch_holds_the_slot_until_the_triage_run_is_listed(self):
         # Two sweep jobs for #99 started triage 9 seconds apart: the second didn't list the first's run yet.
@@ -1562,13 +1604,14 @@ class TriageSweepTest(unittest.TestCase):
 
     def test_head_completion_routes_only_eligible_prs_and_skips_visible_dispatch(self):
         sha = "a" * 40
-        head = {"repo": {"full_name": "octo/repo"}, "sha": sha}
+        head = {"repo": {"full_name": "octo/repo"}, "sha": sha, "ref": "feature/x"}
         prs = [self.pr(head=head), self.pr(number=15, draft=True, head=head),
                self.pr(number=16, head=dict(head, repo={"full_name": "stranger/repo"})),
                self.pr(number=17, state="closed", head=head), self.pr(number=18)]
         responses = {
             ("api", "--paginate", "--slurp", f"repos/octo/repo/commits/{sha}/pulls?per_page=100"):
                 json.dumps([prs]),
+            ("api", "repos/octo/repo/pulls/14"): json.dumps(prs[0]),
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
             ("api", "repos/octo/repo/collaborators/requester/permission"): '{"permission":"write"}',
         }
@@ -1579,6 +1622,7 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_timeline", return_value=self.timeline()) as timeline, \
                 patch.object(triage_sweep, "fetch_threads", return_value=[self.thread()]) as threads, \
                 patch.object(triage_sweep, "fetch_triage_runs", side_effect=lambda repo: list(runs)), \
+                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
                 patch.object(triage_sweep, "fetch_dispatched_triage_runs", return_value=[]), \
                 patch.object(triage_sweep, "wait_until_dispatched", return_value=True), \
                 patch.object(triage_sweep, "run_gh") as dispatch:

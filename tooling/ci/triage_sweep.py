@@ -479,6 +479,24 @@ def resolve_numbers(repo: str, only: str, head_sha: str) -> list[int]:
             if ((pr.get("head") or {}).get("repo") or {}).get("full_name", repo) == repo]
 
 
+def publication_blocker(repo: str, pr: dict, snapshot: list[dict]) -> str:
+    """The sweep lock excludes other sweeps, not pushes or event-triggered triage."""
+    number = pr["number"]
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if (any(run.get("status") != "completed" for run in snapshot)
+            or any(run.get("status") != "completed" for run in _runs_for(fetch_recent_triage_runs(repo, now), number))):
+        return "a review triage run is queued or active"
+    live, = select_prs(repo, str(number), "")
+    if reason := precheck(live):
+        return reason
+    head = live["head"]
+    if (live.get("number") != number or live.get("state") != "open" or head["repo"]["full_name"] != repo
+            or not head.get("ref") or not head.get("sha")
+            or any(head[key] != pr["head"].get(key) for key in ("ref", "sha"))):
+        return "the pull request changed while checking triage"
+    return ""
+
+
 def fetch_timeline(repo: str, number: int, *, timeout: float | None = None) -> list[dict]:
     pages = gh_pages(f"repos/{repo}/issues/{number}/timeline?per_page=100", timeout=timeout)
     return [event for page in pages for event in page]
@@ -774,21 +792,35 @@ def main() -> int:
                     # The next activity or scheduled sweep tries again.
                     print(f"::warning::PR #{number}: couldn't start a run that waits for Copilot's review: "
                           f"{(getattr(err, 'stderr', None) or '').strip() or err}")
-        print(f"PR #{number}: {action}: {reason}.")
+        snapshot = []
+        known_ids: set[int] = set()
         if action == "dispatch":
             if ref is None:
                 ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
             since = (datetime.now(timezone.utc) - DISPATCH_CLOCK_SKEW).strftime("%Y-%m-%dT%H:%M:%SZ")
             # A failed run inside the clock-skew window can trigger a retry but isn't the new run. A failed
             # snapshot doesn't block the dispatch; the hold then counts any run listed since `since`.
-            known_ids: set[int] = set()
             if not dry_run:
                 try:
-                    known_ids = {run["id"] for run in _runs_for(fetch_dispatched_triage_runs(repo, since), number)
-                                 if "id" in run}
+                    snapshot = _runs_for(fetch_dispatched_triage_runs(repo, since), number)
+                    known_ids = {run["id"] for run in snapshot if "id" in run}
                 except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
                     print(f"::warning::PR #{number}: couldn't list triage runs before dispatching: "
                           f"{(getattr(err, 'stderr', None) or '').strip() or err}")
+        if action in ("dispatch", "ask"):
+            blocker = publication_blocker(repo, pr, snapshot)
+            if not blocker and snapshot:
+                # A newly visible dispatch may already cover this decision, but a
+                # completed run before the decision must not suppress a later one.
+                decided_at, _ = pending_decision(load_threads(), timeline, has_write)
+                blocker = dispatched_since(snapshot, number, max(decided_at, latest_copilot_review(timeline)),
+                                           "the pending work")
+            if blocker:
+                print(f"PR #{number}: skip: {blocker}.")
+                rows.append(f"| #{number} | skip | {blocker} |")
+                continue
+        print(f"PR #{number}: {action}: {reason}.")
+        if action == "dispatch":
             run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor), dry_run)
             # Hold this pull request's slot until the run is listed: the next queued sweep job for it reads
             # the same list and would otherwise start triage again (#99 got two runs 9 seconds apart).
