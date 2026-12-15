@@ -411,8 +411,10 @@ class Doctor:
         for key in ("AGENTIC_WORKFLOWS", "SDD_INTAKE_ASSIGN", "SDD_AUTO_CONTINUE", "SDD_DASHBOARD"):
             allowed = ("auto", "manual") if key == "SDD_INTAKE_ASSIGN" else ("on", "off")
             value = values.get(key)
-            state = value if value in allowed else "unset" if not value and variables is not None else "unknown"
-            self.check(None if variables is None or key not in values else value in allowed,
+            # Actions expressions compare strings case-insensitively, and setup keeps the given case.
+            valid = bool(value) and value.lower() in allowed
+            state = value if valid else "unset" if not value and variables is not None else "unknown"
+            self.check(None if variables is None or key not in values else valid,
                        f"{key}: {state}", f"review repository variables ({'/'.join(allowed)}; may be optional)")
 
 

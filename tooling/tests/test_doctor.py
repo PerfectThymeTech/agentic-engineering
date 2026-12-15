@@ -234,7 +234,8 @@ class DoctorTest(unittest.TestCase):
 
         answers = {"": "Organization", "/actions/secrets": "COPILOT_GITHUB_TOKEN",
                    "/contents/.github/workflows": "\n".join(n + ".lock.yml" for n in doctor.WORKFLOWS),
-                   "/actions/permissions": "true", "/actions/variables": "SDD_INTAKE_ASSIGN\tmanual"}
+                   "/actions/permissions": "true",
+                   "/actions/variables": "SDD_INTAKE_ASSIGN\tMANUAL\nSDD_DASHBOARD\tOff\nAGENTIC_WORKFLOWS\tyes"}
         for shared, expected in ((None, "UNKNOWN "), ("", "FAILED  "), ("GH_AW_AGENT_TOKEN", "VERIFIED")):
             answers["/actions/organization-secrets"] = shared
             output = StringIO()
@@ -243,7 +244,9 @@ class DoctorTest(unittest.TestCase):
                 instance.github(REPO)
             self.assertIn(expected + " GH_AW_AGENT_TOKEN name only", output.getvalue())
             self.assertIn("VERIFIED COPILOT_GITHUB_TOKEN name only", output.getvalue())
-            self.assertIn("VERIFIED SDD_INTAKE_ASSIGN: manual", output.getvalue())
+            self.assertIn("VERIFIED SDD_INTAKE_ASSIGN: MANUAL", output.getvalue())
+            self.assertIn("VERIFIED SDD_DASHBOARD: Off", output.getvalue())
+            self.assertIn("FAILED   AGENTIC_WORKFLOWS: unknown", output.getvalue())
 
 
 if __name__ == "__main__":
