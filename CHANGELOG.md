@@ -21,7 +21,9 @@ and how to upgrade a repository created from the template.
 
 - `/speckit-tasks` and `/speckit-converge` now direct implementation
   evidence outside `tasks.md`. `/speckit-analyze` flags instructions such
-  as “record the result beside this task” before approval (#160).
+  as “record the result beside this task” before approval. For previously
+  approved tasks, `/speckit-implement` and the shared Copilot instructions
+  redirect evidence without changing the approved wording (#160).
 
 ## [1.5.0] - 2026-12-14
 

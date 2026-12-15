@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -59,3 +59,7 @@ on the human's behalf.
 - 2026-12-15 — T001: 18 local checks (validator tasks, shared implementation rules and reapproval); only the three expected prompt failures (tasks, converge, analyze). The indented result caused drift; external evidence and the appended phase passed. T002 restores green.
 - 2026-12-15 — T002: 20 local checks passed; no approval drift from 38ae1bf (only T001 and T002 ticked). Spec Kit 1.4.7 rendered preset 1.4.1 in isolation. Instruction walkthrough: both generators name external destinations; analysis flags beside, below and results-section directions, not the three external destinations or a planned check. Append-only, clean-pass and scope-change rules unchanged. Branch sync: [run 49518733185](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49518733185).
 - 2026-12-15 — paused after T002: Phase 3 done
+- 2026-12-15 — resumed: T003
+- 2026-12-15 — implement session: T003 (Phase 4: User Story 2 - Preserve evidence without reapproval)
+- 2026-12-15 — T003: both new guidance checks failed before the change; 19 targeted local tests passed afterward. In the shared and rendered implementation instructions, the legacy T001 keeps its wording and continuations. Synthetic evidence for both paths: baseline passed, IDs 4–6 allocated; only the checkbox changes.
+- 2026-12-15 — implementation complete

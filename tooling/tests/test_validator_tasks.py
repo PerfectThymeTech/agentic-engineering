@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tooling.tests.test_agent_rules import IMPLEMENTATION_EVIDENCE
 from tooling.tests.test_gates import gates, sdd_gates
 
 
@@ -67,6 +68,15 @@ class TaskGenerationTest(unittest.TestCase):
         self.assertEqual(approved_lines(example), approved_lines(example.replace("[ ]", "[X]")))
         self.assertNotEqual(approved_lines(example), approved_lines(task))
         self.assertNotEqual(approved_lines(example), approved_lines(example.replace("make diagrams", "echo ok")))
+
+
+class TaskImplementationTest(unittest.TestCase):
+    def test_implementation_redirects_evidence_before_core_execution(self):
+        before, _ = wrapper("implement")
+        rules = " ".join(before.split())
+        for rule in IMPLEMENTATION_EVIDENCE:
+            with self.subTest(rule=rule):
+                self.assertIn(rule, rules)
 
 
 class PushAnalysisTest(unittest.TestCase):
