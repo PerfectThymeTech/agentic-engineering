@@ -254,7 +254,7 @@ class StoreTest(unittest.TestCase):
         if "--method" not in args:
             if path == "pulls/7":
                 return json.dumps({"labels": self.labels, "number": 7, "state": "open", "draft": False,
-                                   "head": {"sha": HEAD, "repo": {"id": 18}, "ref": BRANCH}})
+                                   "head": {"sha": self.snapshot.head, "repo": {"id": 18}, "ref": BRANCH}})
             return json.dumps([{"issues/7/comments": self.comments, "issues/7/timeline": self.events}[path]])
         self.writes.append(path)
         if path == "issues/7/labels":
@@ -424,8 +424,9 @@ class EvidenceTest(unittest.TestCase):
             query = args[args.index("-f") + 1]
             if "defaultBranchRef" in query:
                 self.assertIn(f"trusted={BASE}:{PROJECT}", args)
-                self.assertIn(f"head={HEAD}:{PROJECT}", args)
-                self.assertIn(f"tested={MERGE if self.workflow.target == 'merge' else HEAD}:{PROJECT}", args)
+                self.assertIn(f"head={self.snapshot.head}:{PROJECT}", args)
+                tested = self.pr["merge_commit_sha"] if self.workflow.target == "merge" else self.snapshot.head
+                self.assertIn(f"tested={tested}:{PROJECT}", args)
                 return json.dumps({"data": {"repository": self.files}})
             self.assertIn("isRequired(pullRequestNumber:", query)
             self.assertIn("pr=7", args)
@@ -435,16 +436,17 @@ class EvidenceTest(unittest.TestCase):
         path = next(a for a in args if a.startswith("repos/")).removeprefix(f"repos/{REPO}/")
         if path.startswith("actions/workflows/42/runs?"):
             self.assertIn("event=pull_request", path)
-            self.assertIn("head_sha=" + HEAD, path)
+            self.assertIn("head_sha=" + self.snapshot.head, path)
             return json.dumps([{"total_count": len(self.runs), "workflow_runs": self.runs}])
-        if path.startswith("actions/runs/101/attempts/"):
+        if path.startswith(f"actions/runs/{self.run['id']}/attempts/"):
             attempt = int(path.split("/")[4])
             if "/jobs?" in path:
                 jobs = self.jobs[attempt]
                 return json.dumps([{"total_count": len(jobs), "jobs": jobs}])
             return json.dumps(self.attempts[attempt])
         return json.dumps({"actions/workflows/custom%20backend.yml": self.registered, "pulls/7": self.pr,
-                           "git/commits/" + MERGE: self.parents, "actions/runs/101": self.run}[path])
+                           "git/commits/" + self.parents["sha"]: self.parents,
+                           f"actions/runs/{self.run['id']}": self.run}[path])
 
     def evidence(self):
         return self.api.evidence(self.snapshot, PROJECT, self.workflow, BASE)
@@ -801,3 +803,202 @@ class RepairTest(unittest.TestCase):
         with self.assertRaises(recovery.Ineligible):
             self.reconcile()
         self.assertFalse(self.posts)
+
+
+FIX = "d" * 40
+FIX_MERGE = "e" * 40
+
+
+class VerificationTest(unittest.TestCase):
+    def setUp(self):
+        repair = RepairTest()
+        repair.setUp()
+        self.assertEqual(repair.reconcile().outcome, "repair_requested")
+        self.history = repair.retry.history
+        self.snapshot = replace(repair.ci.snapshot, head=FIX, agent_id=56)
+        self.history.snapshot = self.snapshot
+        self.api = repair.api
+        self.api.snapshot.return_value = self.snapshot
+        self.api.gh = self.respond
+        self.api.relay = self.relay
+        self.actor = repair.actor
+        self.requests = []
+        self.reviews = []
+        self.active = []
+        self.session = {"id": 56, "event": "dynamic", "path": auto_continue.AGENT_PATH, "head_branch": BRANCH,
+                        "head_repository": {"id": 18}, "head_sha": HEAD, "status": "completed", "conclusion": "success",
+                        "created_at": "2026-12-10T11:01:00Z", "updated_at": "2026-12-10T11:20:00Z"}
+        self.comparison = {
+            "status": "ahead", "merge_base_commit": {"sha": HEAD}, "total_commits": 1,
+            "commits": [{"sha": FIX, "author": {"type": "Bot", "login": "copilot-swe-agent[bot]"},
+                         "commit": {"committer": {"date": "2026-12-10T11:15:00Z"}, "verification": {"verified": True}}}],
+            "files": [{"filename": "src/example.py"}],
+        }
+        self.code = {"id": 31, "user": {"type": "Bot", "login": "copilot-pull-request-reviewer[bot]"},
+                     "body": "Reviewed", "commit_id": FIX, "state": "COMMENTED"}
+        self.spec = {"id": 32, "user": self.history.agent, "commit_id": FIX, "state": "COMMENTED",
+                     "body": "**Verdict:** ✅ Conforms\n<!-- gh-aw-agentic-workflow: workflow_id: sdd-spec-review, x -->"}
+        self.workflow = repair.ci.workflow
+        self.ci = repair.ci
+        self.ci.snapshot = self.snapshot
+        self.ci.pr.update(head={"sha": FIX}, merge_commit_sha=FIX_MERGE)
+        self.ci.parents.update(sha=FIX_MERGE, parents=[{"sha": BASE}, {"sha": FIX}])
+        self.ci.run.update(id=201, head_sha=FIX, display_title="sdd-ci-merge-" + FIX_MERGE, run_attempt=1,
+                           check_suite_id=180, conclusion="success")
+        self.ci.jobs = {1: [dict(job, head_sha=FIX, run_id=201, conclusion="success", steps=[])
+                           for job in self.ci.jobs[1]]}
+        self.ci.attempts = {1: self.ci.run.copy()}
+        self.ci.checks = {FIX: [dict(self.ci.check(job), checkSuite={"databaseId": 180, "app": {"slug": "github-actions"}})
+                                for job in self.ci.jobs[1][2:]], FIX_MERGE: []}
+        del self.api.evidence
+        self.enabled = Mock(return_value=True)
+
+    def respond(self, args, *, timeout):
+        if args[1] == "graphql":
+            if any("userContentEdits" in a for a in args):
+                return self.history.respond(args, timeout=timeout)
+            return self.ci.respond(args, timeout=timeout)
+        path = next(a for a in args if a.startswith("repos/")).split("?")[0].removeprefix(f"repos/{REPO}/")
+        if path == "pulls/7":
+            return json.dumps(dict(self.ci.pr, labels=self.history.labels, state="open", draft=False,
+                                   head={"sha": FIX, "repo": {"id": 18}, "ref": BRANCH}))
+        if path == "actions/runs/56":
+            return json.dumps(self.session)
+        if path == f"compare/{HEAD}...{FIX}":
+            return json.dumps(self.comparison)
+        if path == "pulls/7/reviews":
+            return json.dumps([self.reviews])
+        if path == "actions/workflows/sdd-spec-review.lock.yml/runs":
+            return json.dumps([{"workflow_runs": self.active, "total_count": len(self.active)}])
+        if path.startswith(("actions/", "git/")):
+            return self.ci.respond(args, timeout=timeout)
+        return self.history.respond(args, timeout=timeout)
+
+    def relay(self, args, *, timeout):
+        if args == ["api", "user"]:
+            return json.dumps(self.actor)
+        if args[:2] == ["pr", "edit"]:
+            self.assertEqual(args, ["pr", "edit", "7", "--repo", REPO, "--add-reviewer", "@copilot"])
+            self.requests.append("code")
+            return f"https://github.com/{REPO}/pull/7\n"
+        self.assertIn(f"repos/{REPO}/issues/7/labels", args)
+        self.assertIn("labels[]=sdd:re-review", args)
+        self.requests.append("spec")
+        return '[{"name":"sdd:re-review"}]'
+
+    def reconcile(self):
+        return github.reconcile_ci(self.api, self.snapshot, {PROJECT: self.workflow}, BASE,
+                                   recovery.Settings(1, 3), b"fixture key", self.enabled, LATER)
+
+    def test_only_current_reviews_clear_repair_and_missing_reviews_requested_once(self):
+        self.reviews.extend([dict(self.code, commit_id=HEAD), dict(self.spec, commit_id=HEAD)])
+        self.assertEqual(self.reconcile().outcome, "review_requested")
+        self.assertEqual(self.reconcile().outcome, "waiting")
+        self.assertEqual(self.requests, ["code"])
+        self.reviews.append(self.code)
+        self.assertEqual(self.reconcile().outcome, "review_requested")
+        self.assertEqual(self.reconcile().outcome, "waiting")
+        self.assertEqual(self.requests, ["code", "spec"])
+        self.reviews.append(self.spec)
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.assertIn(FIX[:12], self.history.comments[0]["body"])
+        count = len(self.history.writes)
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.assertEqual(len(self.history.writes), count)
+
+    def test_active_spec_review_or_newer_pending_ci_takes_precedence(self):
+        self.reviews.append(self.code)
+        self.active.append({"status": "in_progress", "pull_requests": [{"number": 7}]})
+        with self.assertRaises(recovery.Pending):
+            self.reconcile()
+        self.active.clear()
+        self.ci.run["status"] = "queued"
+        with self.assertRaises(recovery.Pending):
+            self.reconcile()
+        self.ci.run["status"] = "completed"
+        self.ci.checks[FIX].append({"name": "Other CI", "isRequired": True, "status": "IN_PROGRESS"})
+        with self.assertRaises(recovery.Pending):
+            self.reconcile()
+        self.assertFalse(self.requests)
+
+    def test_status_failure_and_review_findings_never_verify(self):
+        self.reviews.extend([self.code, self.spec])
+        self.ci.checks[FIX].append({"context": "External CI", "state": "FAILURE", "isRequired": True})
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.ci.checks[FIX].pop()
+        self.reviews.append(dict(self.code, state="CHANGES_REQUESTED"))
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.reviews.pop()
+        self.spec["body"] = self.spec["body"].replace("Conforms", "Changes requested")
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertNotIn("verified", self.history.comments[0]["body"])
+        self.assertFalse(self.requests)
+
+    def test_spoofed_or_dismissed_review_cannot_verify(self):
+        self.reviews.extend([self.code, dict(self.spec, state="DISMISSED"),
+                             dict(self.spec, user={"login": "other", "type": "Bot"}),
+                             dict(self.spec, body=self.spec["body"] +
+                                  "\n<!-- gh-aw-agentic-workflow: workflow_id: sdd-review-triage, x -->")])
+        self.assertEqual(self.reconcile().outcome, "review_requested")
+        self.assertEqual(self.requests, ["spec"])
+
+    def test_no_credit_for_an_unrelated_or_ledger_only_push(self):
+        for item, field, invalid in ((self.session, "id", 55), (self.session, "created_at", START),
+                                     (self.comparison["commits"][0]["author"], "login", "unrelated"),
+                                     (self.comparison, "files", [{"filename": "specs/042-example/gates.md"}]),
+                                     (self.comparison, "status", "diverged")):
+            original, item[field] = item[field], invalid
+            with self.subTest(field=field), self.assertRaises(recovery.Ineligible):
+                self.reconcile()
+            item[field] = original
+        self.assertFalse(self.requests)
+
+    def test_review_arriving_during_reservation_is_not_requested_again(self):
+        def move():
+            if len(self.history.edits) > before:
+                self.reviews.append(self.code)
+            return True
+
+        before = len(self.history.edits)
+        self.enabled.side_effect = move
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.requests)
+
+    def test_lost_review_receipt_cannot_trigger_another_request(self):
+        def lost(args, *, timeout):
+            response = self.relay(args, timeout=timeout)
+            if args[:2] == ["pr", "edit"]:
+                raise subprocess.TimeoutExpired("gh", 1)
+            return response
+
+        self.api.relay = lost
+        for _ in range(2):
+            with self.assertRaises(recovery.Ineligible):
+                self.reconcile()
+        self.assertEqual(self.requests, ["code"])
+
+    def test_verification_rechecks_eligibility_and_a_later_attempt(self):
+        self.reviews.extend([self.code, self.spec])
+        self.api.snapshot.side_effect = recovery.Ineligible("new review thread")
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertNotIn("verified", self.history.comments[0]["body"])
+        self.api.snapshot.side_effect = None
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.ci.run["status"] = "in_progress"
+        with self.assertRaises(recovery.Pending):
+            self.reconcile()
+        self.assertFalse(self.requests)
+
+    def test_repaired_revision_cannot_reuse_the_original_run_identity(self):
+        self.ci.run["id"] = self.ci.attempts[1]["id"] = 101
+        for job in self.ci.jobs[1]:
+            job["run_id"] = 101
+        self.reviews.extend([self.code, self.spec])
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertNotIn("verified", self.history.comments[0]["body"])

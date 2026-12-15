@@ -44,7 +44,7 @@ CHECKS_QUERY = """query($owner:String!, $name:String!, $sha:String!, $pr:Int!, $
       nodes {
         ... on CheckRun { name databaseId status conclusion isRequired(pullRequestNumber:$pr)
           checkSuite { databaseId app { slug } } }
-        ... on StatusContext { context }
+        ... on StatusContext { context state isRequired(pullRequestNumber:$pr) }
       }
     } }
   } } }
@@ -89,7 +89,7 @@ class GitHub:
         self.blocked = {name.lower().removesuffix("[bot]") for name in re.split(r"[\s,]+", blocked_users)}
         self.deadline = time.monotonic() + timeout
 
-    def _raw(self, args: list[str], *, use_relay: bool = False) -> str:
+    def _command(self, args: list[str], *, use_relay: bool = False) -> str:
         transport = self.relay if use_relay else self.gh
         if transport is None:
             raise Ineligible("Recovery relay unavailable; request maintainer assistance")
@@ -97,13 +97,13 @@ class GitHub:
         if remaining <= 0:
             raise Ineligible("Recovery observation deadline reached")
         try:
-            return transport(["api", *args], timeout=min(20, remaining))
+            return transport(args, timeout=min(20, remaining))
         except (subprocess.SubprocessError, OSError):
             raise Ineligible("GitHub evidence unavailable") from None
 
     def request(self, args: list[str], *, use_relay: bool = False):
         try:
-            return json.loads(self._raw(args, use_relay=use_relay))
+            return json.loads(self._command(["api", *args], use_relay=use_relay))
         except (json.JSONDecodeError, RecursionError):
             raise Ineligible("Invalid GitHub response") from None
 
@@ -111,7 +111,7 @@ class GitHub:
         endpoint = (f"jobs/{action.jobs[0]}/rerun" if len(action.jobs) == 1
                     else f"runs/{action.run_id}/rerun-failed-jobs")
         # These endpoints return 201 with no required JSON response body.
-        response = self._raw(["--include", "--method", "POST", f"repos/{self.repo}/actions/{endpoint}"])
+        response = self._command(["api", "--include", "--method", "POST", f"repos/{self.repo}/actions/{endpoint}"])
         if not re.match(r"HTTP/\d+(?:\.\d+)? 201(?:\s|$)", response):
             raise Ineligible("Retry was not confirmed; reconcile manually")
 
@@ -350,6 +350,69 @@ class GitHub:
         except (KeyError, TypeError, AttributeError, IndexError):
             raise Ineligible("Missing or malformed CI evidence") from None
 
+    def prove_repair(self, snapshot: recovery.Snapshot, repair: recovery.Action) -> None:
+        """A later push by itself does not identify a corrective agent session."""
+        if not repair.receipt or repair.agent_id == snapshot.agent_id or snapshot.head == repair.head:
+            raise Ineligible("No new repair session and corrective push")
+        run = self.request([f"repos/{self.repo}/actions/runs/{snapshot.agent_id}"])
+        comparison = self.request([f"repos/{self.repo}/compare/{repair.head}...{snapshot.head}"])
+        try:
+            if (run["id"] != snapshot.agent_id or run["path"] != auto_continue.AGENT_PATH
+                    or run["event"] != "dynamic" or run["head_repository"]["id"] != snapshot.repo_id
+                    or run["head_branch"] != snapshot.branch or run["head_sha"] != repair.head
+                    or run["status"] != "completed" or run["conclusion"] != "success"
+                    or run["created_at"] < repair.requested_at):
+                raise Ineligible("Cannot attribute the new head to a completed repair session")
+            commits, files = _rows(comparison["commits"]), _rows(comparison["files"])
+            if (comparison["status"] != "ahead" or comparison["merge_base_commit"]["sha"] != repair.head
+                    or not commits or len(commits) != comparison["total_commits"] or commits[-1]["sha"] != snapshot.head
+                    or not any(not f["filename"].startswith("specs/") for f in files)):
+                raise Ineligible("No attributable corrective change beyond the feature ledger")
+            for commit in commits:
+                author, details = commit["author"], commit["commit"]
+                if (author["type"] != "Bot" or author["login"] not in ("Copilot", "copilot-swe-agent[bot]")
+                        or details["verification"]["verified"] is not True
+                        or not run["created_at"] <= details["committer"]["date"] <= run["updated_at"]):
+                    raise Ineligible("Unverified or competing commits on the repair branch")
+        except (KeyError, TypeError, AttributeError):
+            raise Ineligible("Missing repair attribution evidence") from None
+
+    def review_needed(self, snapshot: recovery.Snapshot) -> recovery.Reviewer | None:
+        try:
+            pr = self.request([f"repos/{self.repo}/pulls/{snapshot.number}"])
+            if pr["head"]["sha"] != snapshot.head or pr["base"]["sha"] != snapshot.base:
+                raise Ineligible("Review target changed")
+            recovery.require_passing_checks(self._checks(snapshot.number, snapshot.head))
+            merge = pr["merge_commit_sha"]
+            if merge:
+                if not re.fullmatch(r"[0-9a-f]{40}", merge):
+                    raise Ineligible("Invalid merge revision")
+                recovery.require_passing_checks(self._checks(snapshot.number, merge))
+            runs = self.pages("actions/workflows/sdd-spec-review.lock.yml/runs?exclude_pull_requests=false",
+                              "workflow_runs")
+            for run in runs:
+                if run["status"] != "completed" and (not run["pull_requests"] or any(
+                        pr["number"] == snapshot.number for pr in run["pull_requests"])):
+                    raise recovery.Pending("An independent spec review may already be running")
+            reviews = self.pages(f"pulls/{snapshot.number}/reviews")
+            return recovery.missing_review(snapshot.head, reviews, self.sweep.GH_AW_FOOTER)
+        except (KeyError, TypeError, AttributeError):
+            raise Ineligible("Missing independent review evidence") from None
+
+    def request_review(self, number: int, kind: recovery.Reviewer) -> None:
+        if kind == "code":
+            response = self._command(["pr", "edit", str(number), "--repo", self.repo,
+                                      "--add-reviewer", "@copilot"], use_relay=True)
+            if response.strip() != f"https://github.com/{self.repo}/pull/{number}":
+                raise Ineligible("Copilot review request not confirmed")
+        elif kind == "spec":
+            labels = self.request(["--method", "POST", f"repos/{self.repo}/issues/{number}/labels",
+                                   "-f", "labels[]=sdd:re-review"], use_relay=True)
+            if not any(label.get("name") == "sdd:re-review" for label in _rows(labels)):
+                raise Ineligible("Spec review request not confirmed")
+        else:
+            raise Ineligible("Unknown independent reviewer")
+
 
 EDIT_QUERY = """query($id:ID!, $after:String) {
   node(id:$id) { ... on IssueComment {
@@ -457,6 +520,10 @@ class RecoveryStore:
         self._recheck()
         return self._persist(initial, "CI recovery: tracking")
 
+    def existing(self) -> recovery.State | None:
+        tracked, comment, edits = self._observe()
+        return self._read(comment, edits) if tracked else None
+
     def _persist(self, state: recovery.State, status: str) -> recovery.State:
         body = state.render(status, self.key)
         self._write("PATCH", f"issues/comments/{state.comment_id}", f"body={body}")
@@ -470,16 +537,40 @@ class RecoveryStore:
         if self._read(comment, edits) != expected:
             raise Ineligible("Recovery state changed; discard this decision")
 
-    def reserve(self, expected: recovery.State, action: recovery.Action, settings: recovery.Settings) -> recovery.State:
-        if action.head != self.snapshot.head or action.agent_id != self.snapshot.agent_id:
-            raise Ineligible("Reservation no longer matches the observed revision or agent")
-        reservation = expected.reserve(action, settings)
+    def _reserve(self, expected: recovery.State, reservation: recovery.State, status: str) -> recovery.State:
         self._recheck()
         self._compare(expected)
-        pending = self._persist(reservation, f"CI recovery: {action.kind} reserved")
+        pending = self._persist(reservation, status)
         self._recheck()
         self._compare(pending)
         return pending
+
+    def reserve(self, expected: recovery.State, action: recovery.Action, settings: recovery.Settings) -> recovery.State:
+        if action.head != self.snapshot.head or action.agent_id != self.snapshot.agent_id:
+            raise Ineligible("Reservation no longer matches the observed revision or agent")
+        return self._reserve(expected, expected.reserve(action, settings), f"CI recovery: {action.kind} reserved")
+
+    def review(self, state: recovery.State, kind: recovery.Reviewer, now: str) -> None:
+        request = recovery.ReviewRequest(self.snapshot.head, kind, now)
+        if any(r.head == request.head and r.kind == kind for r in state.reviews):
+            raise Ineligible("Review already reserved for this revision")
+        actor = self.api.relay_actor()
+        reserved = replace(state, edits=state.edits + 1, reviews=(*state.reviews, request))
+        self._reserve(state, reserved, f"CI recovery: {kind} review reserved")
+        if self.api.relay_actor() != actor:
+            raise Ineligible("Relay identity changed before review request")
+        self.api.request_review(self.snapshot.number, kind)
+        self._compare(reserved)
+        confirmed = replace(reserved, edits=reserved.edits + 1,
+                            reviews=(*state.reviews, replace(request, confirmed=True)))
+        self._persist(confirmed, f"CI recovery: waiting for {kind} review on `{request.head[:12]}`")
+
+    def verified(self, state: recovery.State) -> None:
+        self._recheck()
+        self._compare(state)
+        if state.verified_head != self.snapshot.head:
+            updated = replace(state, edits=state.edits + 1, verified_head=self.snapshot.head)
+            self._persist(updated, f"CI recovery: verified `{self.snapshot.head[:12]}` by CI and independent reviews")
 
     def confirm(self, pending: recovery.State, receipt: int) -> recovery.State:
         # A successful request can itself make the PR busy. Verify identity and history, not idleness.
@@ -500,7 +591,8 @@ class RecoveryStore:
 
 @dataclass(frozen=True)
 class RetryResult:
-    outcome: Literal["idle", "waiting", "requested", "cleared", "persistent", "repair_requested"]
+    outcome: Literal["idle", "waiting", "requested", "cleared", "persistent", "repair_requested",
+                     "review_requested", "verified"]
     evidence: recovery.Evidence | None = None
 
 
@@ -595,3 +687,44 @@ def reconcile_repair(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str,
         raise Ineligible("Repair request not confirmed; reconcile manually")
     store.confirm(pending, _id(posted.get("id")))
     return RetryResult("repair_requested", evidence)
+
+
+def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, recovery.Workflow],
+                 default_sha: str, settings: recovery.Settings | None, key: bytes,
+                 enabled: Callable[[], bool], now: str) -> RetryResult:
+    """Verify a tracked repair or reconcile eligible CI, never initiate two requests in one sweep."""
+    if settings is None or not enabled():
+        return RetryResult("idle")
+    if not policy:
+        raise Ineligible("Missing recovery workflow policy")
+    state = RecoveryStore(api, snapshot, key, enabled).existing()
+    if state and (any(not a.receipt for a in state.actions) or any(not r.confirmed for r in state.reviews)):
+        raise Ineligible("Unconfirmed recovery request; reconcile manually")
+    repairs = [a for a in state.actions if a.kind == "repair"] if state else []
+    if not state or not repairs or (state.verified_head and state.verified_head != snapshot.head):
+        return reconcile_repair(api, snapshot, policy, default_sha, settings, key, enabled, now)
+    repair = repairs[-1]
+    if snapshot.head == repair.head and snapshot.agent_id == repair.agent_id:
+        return RetryResult("waiting")
+    api.prove_repair(snapshot, repair)
+
+    def observe():
+        return tuple(api.evidence(snapshot, path, workflow, default_sha) for path, workflow in policy.items())
+
+    observed = observe()
+    replacement = [item for item in observed if item.workflow_id == repair.workflow_id]
+    if (len(replacement) != 1 or replacement[0].run_id == repair.run_id
+            or replacement[0].revision == repair.revision):
+        raise Ineligible("The repaired revision needs fresh CI from the original workflow")
+    if any(item.failed for item in observed):
+        return reconcile_repair(api, snapshot, policy, default_sha, settings, key, enabled, now)
+    needed = api.review_needed(snapshot)
+    store = RecoveryStore(api, snapshot, key, lambda: enabled() and observe() == observed
+                          and api.review_needed(snapshot) == needed)
+    if needed is None:
+        store.verified(state)
+        return RetryResult("verified")
+    if any(review.head == snapshot.head and review.kind == needed for review in state.reviews):
+        return RetryResult("waiting")
+    store.review(state, needed, now)
+    return RetryResult("review_requested")

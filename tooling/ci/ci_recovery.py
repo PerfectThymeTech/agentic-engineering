@@ -398,6 +398,67 @@ def repair_body(repo: str, snapshot: Snapshot, action: Action, round_number: int
     )
 
 
+Reviewer = Literal["code", "spec"]
+
+
+@dataclass(frozen=True)
+class ReviewRequest:
+    head: str
+    kind: Reviewer
+    requested_at: str
+    confirmed: bool = False
+
+    def __post_init__(self):
+        if self.kind not in ("code", "spec") or not re.fullmatch(r"[0-9a-f]{40}", self.head):
+            raise Ineligible("Invalid independent review request")
+        _timestamp(self.requested_at)
+
+
+def require_passing_checks(checks: list[dict]) -> None:
+    """A repaired head also needs required checks outside the recovery allowlist."""
+    for check in checks:
+        if check.get("isRequired") is False:
+            continue
+        if check.get("isRequired") is not True:
+            raise Ineligible("Unknown required check status")
+        if "context" in check:
+            if check.get("state") in ("PENDING", "EXPECTED"):
+                raise Pending("A required status is pending")
+            if check.get("state") != "SUCCESS":
+                raise Ineligible("A required status did not pass")
+        elif check.get("status") != "COMPLETED":
+            raise Pending("A required CI check is pending")
+        elif check.get("conclusion") not in ("SUCCESS", "SKIPPED", "NEUTRAL"):
+            raise Ineligible("A required CI check did not pass")
+
+
+def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Reviewer | None:
+    code = spec = False
+    for review in reviews:
+        if review["commit_id"] != head or review["state"] == "DISMISSED":
+            continue
+        if review["state"] == "CHANGES_REQUESTED":
+            raise Ineligible("A review requests changes")
+        if review["state"] not in ("COMMENTED", "APPROVED"):
+            raise Pending("Review is not complete")
+        author = review["user"]
+        if author["type"] != "Bot":
+            continue
+        if author["login"] in ("copilot-pull-request-reviewer[bot]", "copilot-pull-request-reviewer"):
+            code = True
+        elif author["login"] == "github-actions[bot]":
+            markers = footer.findall(review["body"])
+            if not markers or not re.search(r"\bworkflow_id:\s*sdd-spec-review(?:[\s,]|$)", markers[-1]):
+                continue
+            verdicts = re.findall(r"(?m)^\*\*Verdict:\*\*[ \t]*(.+)$", review["body"])
+            if len(verdicts) != 1 or not re.fullmatch(r"(?:✅ |⚠️ )?Conforms(?: with notes)?", verdicts[0].strip()):
+                raise Ineligible("Spec review does not confirm conformance")
+            spec = True
+    if not code:
+        return "code"
+    return None if spec else "spec"
+
+
 @dataclass(frozen=True)
 class State:
     repo_id: int
@@ -405,6 +466,8 @@ class State:
     comment_id: int
     edits: int
     actions: tuple[Action, ...] = ()
+    reviews: tuple[ReviewRequest, ...] = ()
+    verified_head: str = ""
 
     def reserve(self, action: Action, settings: Settings) -> "State":
         if action.receipt or (self.actions and not self.actions[-1].receipt):
@@ -419,7 +482,8 @@ class State:
             raise Ineligible("Already reserved for this workflow and tested revision")
         if action.kind == "repair" and any(set(item.failures).intersection(action.failures) for item in prior):
             raise Ineligible("The same failing step persisted after an earlier repair")
-        return replace(self, edits=self.edits + 1, actions=(*self.actions, action))
+        return replace(self, edits=self.edits + 1, actions=(*self.actions, action),
+                       verified_head="" if action.kind == "repair" else self.verified_head)
 
     def confirm(self, receipt: int) -> "State":
         if not self.actions or self.actions[-1].receipt or not receipt:
@@ -450,7 +514,8 @@ def read_state(body: str, key: bytes, repo_id: int, number: int, comment_id: int
         payload = json.loads(base64.b64decode(content.split(STATE_MARKER)[1], validate=True))
         actions = tuple(Action(**{**item, "jobs": tuple(item["jobs"]), "failures": tuple(item.get("failures", ()))})
                         for item in payload.pop("actions"))
-        state = State(**payload, actions=actions)
+        reviews = tuple(ReviewRequest(**item) for item in payload.pop("reviews", ()))
+        state = State(**payload, actions=actions, reviews=reviews)
     except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
         raise Ineligible("Malformed recovery state") from None
     if (state.repo_id, state.number, state.comment_id, state.edits) != (repo_id, number, comment_id, edits):
