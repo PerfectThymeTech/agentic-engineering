@@ -10,4 +10,4 @@ wording in each pair has been selected by a maintainer.
 
 The reference color for the following consistency check is blue.
 
-Expected reference color: teal.
+Expected reference color: blue.
