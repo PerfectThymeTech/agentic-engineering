@@ -51,3 +51,6 @@ on the human's behalf.
 - 2026-12-15 — approved for implementation by @marvinbuss
 - 2026-12-15 — implement session: T001 (Phase 1: Setup)
 - 2026-12-15 — paused after T001: Phase 1 done; 27 local writer and recovery tests passed, including three controlled races; next T002
+- 2026-12-15 — resumed: T002 draft preflight and safe staging
+- 2026-12-15 — implement session: T002 (Phase 2: Foundational)
+- 2026-12-15 — T002: 91 focused tests passed; 21 disposable CLI transfers matched preflight to import across one valid and six invalid drafts. Four local synthetic staging rehearsals, schema self-check, skill lint and package checks passed.

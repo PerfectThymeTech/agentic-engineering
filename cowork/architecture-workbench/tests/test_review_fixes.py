@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import golden
 from support import ProjectCase, deliver_review as review, forward, review_and_pack, wb
-from test_golden_projects import FIRST_CALL_AGENDA
+from test_golden_projects import FIRST_CALL_AGENDA, run_golden
 
 
 PERSON = "Ada Example"
@@ -36,6 +36,142 @@ class RecordBoundary(ProjectCase):
         shutil.copytree(work.root, draft)
         wb.discard_cycle(self.project, work, PERSON)
         return wb.Project(draft)
+
+    def transfer(self, action, draft, *flags):
+        return self.cli("cycle", action, "--record", str(self.root), "--draft", str(draft.root),
+                        "--user", PERSON, "--work", str(self.tmp / "pc"), *flags)
+
+    def test_preflight_checks_exact_draft_without_publishing_or_locking(self):
+        draft = self.draft()
+        before = {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in self.tmp.rglob("*") if p.is_file()}
+        code, result = self.transfer("preflight", draft)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["reviewStatus"], "verified")
+        self.assertEqual(result["reviewIndependence"], "unverified")
+        self.assertFalse((self.tmp / "pc").exists())
+        self.assertEqual(before, {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in self.tmp.rglob("*") if p.is_file()})
+        code, actual = self.transfer("import", draft)
+        self.assertEqual(code, 0, actual)
+        self.assertEqual(actual["reviewStatus"], result["reviewStatus"])
+        self.assertEqual(actual["draftDigest"], result["draftDigest"])
+        self.assertEqual(wb.lock_status(self.project)["heldBy"], PERSON)
+        self.assertEqual(wb.Project(self.tmp / "pc").open_cycle(), "C001")
+
+    def test_manual_stage_is_not_a_verified_handoff(self):
+        draft = self.draft()
+        entry = draft.cycle_record("C001")
+        entry["checkedByBuild"] = entry.pop("buildId")
+        draft.save_cycle_record(entry)
+        for action in ("preflight", "import"):
+            code, result = self.transfer(action, draft)
+            self.assertNotEqual(code, 0)
+            self.assertIn("buildId", result["error"])
+        self.assertFalse((self.tmp / "pc").exists())
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+        code, result = self.transfer("stage", draft)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["reviewStatus"], "unverified")
+        self.assertNotIn("buildId", wb.Project(self.tmp / "pc").cycle_record("C001"))
+
+    def test_preflight_rejects_overwritten_history_and_stale_base(self):
+        draft = self.draft()
+        old = draft.path("11-Cycle-History/C000/cycle-summary.md")
+        original = old.read_bytes()
+        old.write_text("Rewritten", encoding="utf-8")
+        for action in ("import", "stage", "preflight"):
+            code, result = self.transfer(action, draft)
+            self.assertNotEqual(code, 0, action)
+            self.assertIn("history", result["error"])
+        old.write_bytes(original)
+        manifest = self.project.require_manifest()
+        manifest["people"]["deciders"] = ["Another Person"]
+        self.project.save_manifest(manifest)
+        for action in ("preflight", "import", "stage"):
+            code, result = self.transfer(action, draft)
+            self.assertNotEqual(code, 0, action)
+            self.assertIn("base", result["error"])
+        self.assertFalse((self.tmp / "pc").exists())
+
+    def test_before_review_refuses_backdating_and_cp1_after_evidence(self):
+        record = wb.Project(golden.build(self.golden_name, self.tmp / "new", "onboarded"))
+        work = wb.Project(self.tmp / "source")
+        wb.start_cycle(record, work, PERSON, None, False, False, False)
+        GoldenCycles().collect(self.golden_name, work)
+        draft = wb.Project(self.tmp / "draft")
+        shutil.copytree(work.root, draft.root)
+        wb.discard_cycle(record, work, PERSON)
+        self.root = record.root
+        code, result = self.transfer("preflight", draft, "--before-review")
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["reviewStatus"], "outstanding")
+        self.assertNotEqual(self.transfer("preflight", draft)[0], 0)
+        item = draft.items("EVD")[0]
+        item["createdCycle"] = "C000"
+        draft.save_register(wb.PREFIX_REGISTER["EVD"])
+        self.assertIn("createdCycle", self.transfer("preflight", draft, "--before-review")[1]["error"])
+        item.update(createdCycle="C001", createdAt="2020-01-01T00:00:01Z")
+        draft.save_register(wb.PREFIX_REGISTER["EVD"])
+        entry = draft.cycle_record("C001")
+        entry["startedAt"] = "2020-01-01T00:00:00Z"
+        draft.save_cycle_record(entry)
+        for action in ("preflight", "stage", "import"):
+            code, result = self.transfer(action, draft)
+            self.assertNotEqual(code, 0, action)
+            self.assertIn("CP1", result["error"])
+        self.assertFalse((self.tmp / "pc").exists())
+
+    def test_unsafe_preparation_refused_before_copy(self):
+        draft = self.draft()
+        with patch.object(shutil, "copytree", side_effect=AssertionError("copied before validation")):
+            with patch.dict(wb.os.environ, {"OneDriveCommercial": str(self.tmp / "pc")}):
+                for action in ("stage", "import", "preflight"):
+                    self.assertIn("sync", self.transfer(action, draft)[1]["error"])
+            with patch.object(shutil, "disk_usage", return_value=shutil.disk_usage(self.tmp)._replace(free=0)):
+                for action in ("stage", "import", "preflight"):
+                    self.assertIn("space", self.transfer(action, draft)[1]["error"])
+        self.assertFalse((self.tmp / "pc").exists())
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+
+    def test_sync_preparation_checks_private_staging_before_copy(self):
+        target = self.tmp / "OneDrive" / "synthetic"
+        args = ["prepare", self.golden_name, "--to", str(target), "--stage", "onboarded", "--work"]
+        with patch("sys.stdout"), patch("sys.stderr"), self.assertRaises(SystemExit):
+            run_golden.main(args + [str(target / "work")])
+        self.assertFalse(target.exists())
+        with patch("sys.stdout"):
+            self.assertEqual(run_golden.main(args + [str(self.tmp / "private")]), 0)
+        record = wb.Project(target / self.root.parent.name / "Architecture")
+        self.assertEqual(record.require_manifest()["locations"]["localPath"], str(record.root.resolve()))
+        self.assertIsNone(wb.lock_status(record)["heldBy"])
+        self.assertFalse((self.tmp / "private").exists())
+
+    def test_preflight_and_stage_do_not_reset_review_limit(self):
+        draft = self.draft()
+        entry = draft.cycle_record("C001")
+        entry["reviewIterations"] = 3
+        draft.save_cycle_record(entry)
+        for action in ("preflight", "stage", "import"):
+            code, result = self.transfer(action, draft)
+            self.assertNotEqual(code, 0)
+            self.assertIn("review", result["error"])
+        self.assertFalse((self.tmp / "pc").exists())
+
+    def test_changed_manifest_build_and_future_start_refused(self):
+        draft = self.draft()
+        manifest = draft.require_manifest()
+        original = manifest["buildId"]
+        manifest["buildId"] = "f" * 64
+        draft.save_manifest(manifest)
+        self.assertIn("manifest", self.transfer("preflight", draft)[1]["error"])
+        manifest["buildId"] = original
+        draft.save_manifest(manifest)
+        entry = draft.cycle_record("C001")
+        entry["startedAt"] = "2999-01-01T00:00:00Z"
+        draft.save_cycle_record(entry)
+        for action in ("preflight", "stage", "import"):
+            code, result = self.transfer(action, draft)
+            self.assertNotEqual(code, 0)
+            self.assertIn("timestamp", result["error"])
 
     def test_wrong_slug_even_for_direct_path_and_single_output(self):
         draft = self.draft()
@@ -88,9 +224,13 @@ class RecordBoundary(ProjectCase):
     def test_draft_cannot_self_authorize_a_source(self):
         root = golden.build(self.golden_name, self.tmp / "onboarded", "onboarded")
         record = wb.Project(root)
-        draft = self.draft()
+        work = wb.Project(self.tmp / "source")
+        wb.start_cycle(record, work, PERSON, None, False, False, False)
+        GoldenCycles().collect(self.golden_name, work)
+        draft = wb.Project(self.tmp / "draft")
+        shutil.copytree(work.root, draft.root)
+        wb.discard_cycle(record, work, PERSON)
         entry = draft.cycle_record("C001")
-        entry.update(wb._identity(record.require_manifest()))
         entry["approvals"] = [{"checkpoint": "CP1", "by": PERSON, "at": wb.iso(wb.now_utc()), "decision": "include",
                                "basis": "prior-decision", "refs": ["SRC-001", "SRC-002"]}]
         draft.save_cycle_record(entry)

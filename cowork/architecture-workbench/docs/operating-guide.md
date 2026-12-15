@@ -39,6 +39,16 @@ until the person confirms on the PC. If review independence cannot
 be observed say so; manual output without verifiable review evidence needs
 a fresh independent review before committing.
 
+**Check the exact output first.** When read-only checking is permitted, use
+`cycle preflight --record BASE --draft OUTPUT --user "Operator Name"` with
+the same helper build. Optionally add `--work PRIVATE_PATH` to check a fresh
+local destination. Before the final review add `--before-review` to catch
+existing defects; this cannot verify handoff. Run again without that flag
+after the final review, envelope logging and pack. Only a successful final
+check indicates a verified pending draft. Match its `draftDigest`,
+`baseDigest` and `buildId` at import. Receipt integrity does not establish
+independence. A failed check is not permission to edit history or approvals.
+
 **Normal manual fallback, without a helper receipt:** use `cycle stage`
 with the same draft, record and named operator arguments as import, plus an
 explicit fresh `--work` folder outside sync. This isolates the draft without

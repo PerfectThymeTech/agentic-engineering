@@ -480,7 +480,8 @@ class CommitGate(ProjectCase):
         draft = self.tmp / "cowork-output"
         shutil.copytree(self.root, draft)
         entry = {**wb._identity(self.project.require_manifest()), "sparse": True,
-                 "id": cycle, "baseCycle": base, "startedAt": "2026-12-13T09:00:00Z", "startedBy": "Marvin Buss",
+                 **wb.build_info(), "baseDigest": wb._base_digest(self.project),
+                 "id": cycle, "baseCycle": base, "startedAt": wb.iso(wb.now_utc()), "startedBy": "Marvin Buss",
                  "mode": "discovery", "skillsRun": [], "approvals": [], "reviewIterations": 0,
                  "commit": {"status": "pending", "writtenFiles": 0, "errors": []}, **cycle_fields}
         wb.write_json(draft / f"11-Cycle-History/{cycle}/cycle.json", entry)

@@ -108,6 +108,7 @@ through the commit summary.
 the supplied record only. Never start a direct cycle, lock, render to input,
 import, commit or seek CP8. Write only in private task output. Stop at a
 pending summary or real human gate. No PC commands in an output-only test.
+If permitted, run `cycle preflight` on final output and base; else report unverified.
 
 Otherwise use direct mode only with A4 and A8. Apply `commit-modes.md`
 before step 2. Without a receipt, stage privately on the PC and obtain fresh
@@ -187,7 +188,8 @@ OneDrive; real projects never do (readiness R5).
 6. **Show and record.** Run **`arch-visualize`** (C4 context and container,
    Microsoft solution view, key flows), then **`arch-adr`** (ADRs are
    `proposed`; a named decider accepts at CP5).
-7. **Review.** Run **`arch-review`** (read-only). It writes the iteration's
+7. **Review.** Before the last draft review, run `cycle preflight
+   --before-review` per `commit-modes.md`. Run **`arch-review`** (read-only). It writes the iteration's
    `review.json`, including `noLongerDetected`: open findings the re-review
    no longer raises. Then settle them (D1):
    `workbench.py finding settle --root <work>`.
@@ -245,9 +247,10 @@ OneDrive; real projects never do (readiness R5).
     - Success: report the summary and links (step 11).
 
 After **every** sub-skill, save its result envelope as JSON and run
-`workbench.py envelope check --root <work> <file> --record` (in draft mode,
-save it under `11-Cycle-History/<cycle>/envelopes/`; the PC import checks
-it). Non-fatal conditions, such as no diagram renderer, go in the
+`workbench.py envelope check --root <work> <file> --record` even on private
+copies. Export logged receipts. Without Python save unverified envelopes in
+`11-Cycle-History/<cycle>/envelopes/`.
+Non-fatal conditions, such as no diagram renderer, go in the
 envelope's `warnings` with status `ok`; `errors` are failures only. A
 problem (for example the reviewer writing outside `08-Reviews/`, a route
 that doesn't match the finding type, or an `ok` envelope with errors) means

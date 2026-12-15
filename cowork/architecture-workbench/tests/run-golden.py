@@ -3,7 +3,7 @@
 
 Usage:
   run-golden.py list
-  run-golden.py prepare NAME --to DIR [--stage onboarded|seeded]
+  run-golden.py prepare NAME --to DIR [--stage onboarded|seeded] [--work PRIVATE_DIR]
   run-golden.py expect NAME --root ARCHITECTURE      # beforeCycle: what workbench.py computes
   run-golden.py evaluate NAME --root ARCHITECTURE [--cycle C001]
 
@@ -31,6 +31,36 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import golden  # noqa: E402
+
+
+def prepare(name: str, destination: Path, stage: str, work: str | None) -> Path:
+    """Prove private staging on a local fixture before creating a synced test record."""
+    wb = golden.wb
+    if not work:
+        if wb._in_sync_folder(destination.resolve()):
+            raise wb.WorkbenchError("OneDrive preparation requires --work outside sync")
+        return golden.build(name, destination, stage)
+    target = (destination / golden.read(name, "seed.json")["init"]["slug"] / "Architecture").resolve()
+    local = wb.Project(Path(work))
+    wb._check_work_location(wb.Project(target), local)
+    if target.exists() or local.root.exists():
+        raise FileExistsError(17, "choose fresh record and work folders", str(target if target.exists() else work))
+    parent = wb._check_staging_path(local.root)
+    with tempfile.TemporaryDirectory(dir=parent) as tmp:
+        source = wb.Project(golden.build(name, Path(tmp), stage))
+        manifest = source.require_manifest()
+        manifest["locations"].update(localPath=str(target), sharepointRoot=target.as_uri())
+        readiness = wb.evaluate_readiness(source, manifest)
+        manifest["state"]["readiness"] = readiness["readiness"]
+        manifest["onboarding"]["readinessChecks"] = readiness["checks"]
+        source.save_manifest(manifest)
+        wb.render_all(source)
+        with wb._stage(source, local, "Test Operator", False, wb.next_id(source, "C"), preview=True) as staged:
+            wb._ready(staged)
+            if not wb.validate_tree(staged)["ok"] or not wb.lint_tree(staged)["ok"]:
+                raise wb.WorkbenchError("prepared record failed local schema or lint checks; nothing copied")
+        shutil.copytree(source.root, target)
+    return target
 
 
 def expect(name: str, root: Path) -> dict:
@@ -75,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("prepare")
     p.add_argument("name", choices=golden.NAMES)
     p.add_argument("--to", required=True)
+    p.add_argument("--work", help="fresh, private local work path for a staging rehearsal; required for OneDrive")
     p.add_argument("--stage", choices=["onboarded", "seeded"], default="seeded")
     for command in ("expect", "evaluate"):
         p = sub.add_parser(command)
@@ -91,9 +122,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "prepare":
         try:
-            root = golden.build(args.name, Path(args.to), args.stage)
+            root = prepare(args.name, Path(args.to), args.stage, args.work)
         except FileExistsError as exc:
             parser.error(f"{exc.filename} already exists. Choose a fresh run/scenario directory with --to.")
+        except (golden.wb.WorkbenchError, OSError) as exc:
+            parser.error(f"preparation failed: {exc}; do not use an incomplete destination")
         print(json.dumps({"golden": args.name, "stage": args.stage, "root": str(root),
                           "next": f"Run a cycle on this record, then: run-golden.py evaluate {args.name} --root {root}"},
                          indent=2))

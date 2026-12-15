@@ -87,7 +87,9 @@ readable `02-Requirements/quality-scenarios.md`), traceability links
    scenario from `templates/quality-scenario.template.md`
    (`add --prefix QAS`, `status: draft`, `drivers`, `sourceRefs`), and link it
    in `traceability.json` (`{"from": "DRV-###", "to": "QAS-###", "rel":
-   "refined-by"}`). Regenerate `quality-scenarios.md`.
+   "refined-by"}`). Never replace, remove or reorder a historical link.
+   Append the corrected link with `cycle` and a `note` naming the old
+   endpoints and reason for correction. Regenerate `quality-scenarios.md`.
 5. **Scope.** Record what's in and explicitly out of the MVP in the brief's
    "Context and scope" section, with evidence IDs.
 6. **Gaps.** List, per topic, what the next level needs. These are the

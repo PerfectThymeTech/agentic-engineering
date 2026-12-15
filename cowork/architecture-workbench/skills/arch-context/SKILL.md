@@ -108,10 +108,13 @@ Follow the collection flow of design §11.3.
    all and continue with what I provide), once for all of them. It's a
    checkpoint question: leave out `topic` and the helper files it under
    `TOP-process`, L0, for the project owner, so it never reaches the customer
-   question sheet or the verification backlog. Record each source's `status`
-   (`included` or `excluded`) with `includedBy` (name, time, cycle) and
+   question sheet or the verification backlog. First record
    `workbench.py approve --checkpoint CP1 --by "<name>" --decision "include" --ref SRC-###`
    for each included source, or decision `exclude` for an excluded one.
+   Then set its status and, for inclusion, `includedBy` with `by` (not
+   `name`), `at` (actual timestamp with zone) and `cycle`. Preserve prior
+   inclusions. Only now read newly authorized content, save snapshots and
+   create evidence with current timestamps and the pending cycle ID.
    Choice 1 ("I don't know yet") includes nothing new, continues with the
    evidence already recorded, and leaves the checkpoint pending in
    `current-status.md`.

@@ -139,10 +139,11 @@ class SimulatedSparseRun(unittest.TestCase):
 
     def run_cycle(self) -> None:
         work = self.work
-        for source in work.items("SRC"):
-            source.update(status="included", includedBy={"by": "Marvin Buss", "at": "2026-12-11T09:00:00Z"})
-        work.save_register(wb.PREFIX_REGISTER["SRC"])
         wb.record_approval(work, "CP1", "Marvin Buss", "include all proposed", ["SRC-001", "SRC-002"])
+        for source in work.items("SRC"):
+            source.update(status="included", includedBy={"by": "Marvin Buss", "at": wb.iso(wb.now_utc()),
+                                                        "cycle": work.current_cycle()})
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
         seeded = golden.read("sparse-first-call", "seed.json")["stages"]["seeded"]["items"]["EVD"]
         for item in seeded:
             wb.add_item_with_rules(work, "EVD", item)

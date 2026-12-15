@@ -13,7 +13,7 @@ same worktree session, resuming at phase boundaries.
 
 ## Phase 2: Foundational
 
-- [ ] T002 Add red import/preflight parity and unsafe staging controls in `tests/test_review_fixes.py`; reuse the exact overlay in `tools/workbench.py` for read-only draft checks, before-copy staging checks and truthful status. Test identity, build, cycle shape, authorization order, real chronology and immutable history; align `schemas/cycle.schema.json` and `skills/arch-orchestrator/commit-modes.md` (FR-001/002/003/006; `Cycle.identity`, `Cycle.events` in [data-model.md](data-model.md)).
+- [X] T002 Add red import/preflight parity and unsafe staging controls in `tests/test_review_fixes.py`; reuse the exact overlay in `tools/workbench.py` for read-only draft checks, before-copy staging checks and truthful status. Test identity, build, cycle shape, authorization order, real chronology and immutable history; align `schemas/cycle.schema.json` and `skills/arch-orchestrator/commit-modes.md` (FR-001/002/003/006; `Cycle.identity`, `Cycle.events` in [data-model.md](data-model.md)).
 
 ## Phase 3: US1 - Trust a pending handoff (P1)
 

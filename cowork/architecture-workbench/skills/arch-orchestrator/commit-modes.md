@@ -39,6 +39,12 @@ write the record:
    fresh draft. Never retrofit an old draft or invent its identity. If someone else
    holds the lock, tell the person and stop unless they confirm the lock is
    stale; the PC import checks it again.
+   When allowed, run `cycle start --draft-only --record "<record>"` read-only.
+   For a helper-created draft retain the returned top-level `buildId`,
+   twelve `skillVersions` and `baseDigest` from the actual base, not a
+   version string, summary, nested object or `checkedByBuild`. Work on an
+   exact private copy with the same helper. If you cannot run it, do not
+   guess these values: announce an unverified manual draft instead.
 2. The next cycle is the highest `11-Cycle-History/C###` folder in the record
    plus one. Write the draft to `{project}/Architecture-drafts/<cycle>/` next
    to the record if you can create files there. Otherwise write it to your
@@ -55,16 +61,39 @@ write the record:
    "reviewIterations": 0, "commit": {"status": "pending", "writtenFiles": 0,
    "errors": []}}`. Add each sub-skill run, each checkpoint approval (with its
    `basis`), and the clarification stop (`clarification.stopReason`) as you
-   go. Replace mode and sparse at the post-discovery handoff, before
-   options. Count only information questions asked live (`checkpoints.md`).
+   go. Omit `clarification` until stopped; no null stop reason. Use actual
+   clock times with zone, not planned times or dates from source text.
+   Give every new item the pending `createdCycle` and `createdAt`; retain
+   earlier metadata. Set `handoff: true` and `handoffAt` alongside mode and
+   sparse at the post-discovery handoff, before options. Count only
+   information questions asked live (`checkpoints.md`).
    Keep `08-Reviews/<cycle>/review.json` with its iteration history and
    actual routes. No reviewer or verifiable evidence: report the specific
    missing input, never fabricate a clean review or an approval.
 4. Never write `project-manifest.json`, `START-HERE.md`,
    `current-status.md`, or `cycle-log.json`: the PC commit regenerates them.
    The import skips them if they're in the draft.
-5. Run all safe work and show the pending draft summary. Never invent a
-   review receipt or approval. Use a unique work folder outside sync.
+5. Run all safe work. Never invent a review receipt or approval. Use a
+   unique work folder outside sync. With helper access, **before spending
+   the last review** run the command below with `--before-review` appended.
+   `outstanding` is not transferable. Correct defects in the pending work,
+   preserve old history and re-review affected inputs. Then run the command
+   without that flag against the **actual final output**, after the pack
+   and envelopes. Repeat if anything changes. Never patch the delivered
+   draft or the record on the receiving PC.
+
+   ```text
+   python workbench.py cycle preflight --record "<base>" --draft "<output>" --user "<operator>"
+   ```
+
+   The helper checks a temporary overlay without publishing a work folder,
+   locking the manifest or committing. `--work` optionally checks the intended
+   private work location. `reviewStatus: verified` means receipt integrity,
+   **not** reviewer independence. Compare `draftDigest`, `baseDigest` and
+   `buildId` with import. Failure or no helper means **not verified**;
+   report why, never promise transfer. No remaining review slot: preserve
+   the draft and restart from the original base, never run review four.
+   In output-only tests report the result, not instructions to import.
    `--draft` takes
    the cycle folder, its `Architecture-drafts` folder, or the task's
    `output` folder:
@@ -79,7 +108,7 @@ write the record:
    same operator and paths rechecks the base before acquiring the lock.
    Only then show `cycle summary`. Never reuse a manual outcome for CP8.
 
-   **Verified helper draft:** only the import and summary commands:
+   **Verified helper draft:** show only the import and summary commands:
 
    ```text
    python workbench.py cycle import  --record "<record>" --draft "<draft or task output folder>" --work "<work>" --user "<name>"

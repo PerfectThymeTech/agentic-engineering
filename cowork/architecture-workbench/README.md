@@ -80,6 +80,10 @@ root with `python3` (or `python`).
 
 ## Tests
 
+Check the exact output before PC import with `cycle preflight --record BASE
+--draft OUTPUT --user "Operator Name"`. See the [operating guide](docs/operating-guide.md)
+for private staging, the pre-review check and local writer limits.
+
 ```bash
 python3 -m unittest discover -s cowork/architecture-workbench/tests -v
 ```

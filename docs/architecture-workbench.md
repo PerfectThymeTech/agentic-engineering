@@ -553,14 +553,17 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    $RUN = "$SCENARIO-$([guid]::NewGuid().ToString('N'))"
    $TEST = "$OD\Cowork-Tests\$RUN"
    $WORK = "$env:LOCALAPPDATA\wb-work\$RUN"
-   python cowork\architecture-workbench\tests\run-golden.py prepare $SCENARIO --to $TEST --stage onboarded
+   python cowork\architecture-workbench\tests\run-golden.py prepare $SCENARIO --to $TEST --stage onboarded --work $WORK
    if ($LASTEXITCODE) { throw "Use a fresh run folder" }
    $REC = "$TEST\contoso-servicing-assistant\Architecture"
    python $WB readiness --root $REC --write
    python $WB lint --root $REC
    ```
 
-   Readiness is `ready-with-exceptions` with R5 as an exception, and lint is
+   Preparation first rehearses staging locally on a disposable copy. A
+   synced destination requires a fresh private `--work` outside sync.
+   The rehearsal cannot prove sync propagation. Readiness is
+   `ready-with-exceptions` with R5 as an exception, and lint is
    clean. The two source documents are in `01-Evidence\sources\` inside the
    record: nothing needs to be pasted. For a project of your own, use
    `workbench.py init --root "$TEST\<slug>\Architecture" --backend onedrive-sync --test-record ...`

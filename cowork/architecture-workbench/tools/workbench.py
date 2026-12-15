@@ -2110,6 +2110,11 @@ def _source_permission(base: Project, project: Project, source: dict, cycle: str
         if (last["by"] == by and last.get("basis") != "prior-decision"
                 and re.fullmatch(r"include(?:d(?: as requested)?| all| all proposed| selected(?: only)?)?",
                                  last["decision"].strip(), re.I)):
+            included = source["includedBy"]
+            if (included.get("cycle") != cycle or not isinstance(included.get("at"), str)
+                    or not _format_ok(included["at"], "date-time") or not re.search(r"(Z|[+-]\d\d:\d\d)$", included["at"])
+                    or not parse_ts(last["at"]) <= parse_ts(included["at"]) <= now_utc()):
+                raise WorkbenchError(f"{identifier}: CP1 must precede source inclusion in the current cycle")
             return
     raise WorkbenchError(f"{identifier}: missing matching affirmative CP1 for this source and cycle")
 
@@ -4221,16 +4226,53 @@ def _compatible_build(entry: dict) -> None:
                              "the complete idle base; never edit the pending version or fingerprint", EXIT_LOCKED)
 
 
+def _base_digest(record: Project) -> str:
+    """Bind the idle manifest and registers without opening proposed source documents."""
+    manifest = record.require_manifest()
+    manifest["state"].pop("lock", None)
+    return _fingerprint([manifest, {rel: _digest(record.path(rel)) for rel in REGISTERS if record.exists(rel)}])
+
+
+def _in_sync_folder(target: Path) -> bool:
+    return is_personal_onedrive_path(str(target)) or any(
+        target.is_relative_to(Path(os.environ[k]).resolve())
+        for k in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer") if os.environ.get(k))
+
+
+def _check_staging_path(destination: Path, *inputs: Path) -> Path:
+    target = destination.resolve()
+    if _in_sync_folder(target) or target.drive.startswith("\\\\"):
+        raise WorkbenchError("use a private local work folder outside sync", EXIT_USAGE)
+    parent = next((p for p in target.parents if p.exists()), None)
+    if not parent or not parent.is_dir() or not os.access(parent, os.W_OK):
+        raise WorkbenchError("cannot prepare the private working directory", EXIT_USAGE)
+    size = 0
+    for root in inputs:
+        for path in root.rglob("*"):
+            if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+                raise WorkbenchError("cannot safely stage linked content; use a regular local copy")
+            if path.is_file():
+                size += path.stat().st_size
+    if shutil.disk_usage(parent).free <= size:
+        raise WorkbenchError("not enough space to stage the record and draft; choose another local folder")
+    return parent
+
+
 @contextmanager
-def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str, *, isolated: bool = False):
+def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str, *, isolated: bool = False,
+           preview: bool = False, draft: Path | None = None):
     """Publish a complete working copy only after staging and validation succeed."""
     _require_removable(record, work)
     manifest = record.require_manifest()
     work_id = uuid.uuid4().hex
-    work.root.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=work.root.parent) as temp:
+    inputs = (record.root, draft) if draft else (record.root,)
+    parent = _check_staging_path(work.root, *inputs)
+    if not preview:
+        work.root.parent.mkdir(parents=True, exist_ok=True)
+        parent = work.root.parent
+    with tempfile.TemporaryDirectory(dir=parent) as temp:
         staged = Project(Path(temp) / "tree")
-        if not isolated:
+        if not isolated and not preview:
             _acquire_lock(record, user, take_over, cycle, work_id)
         published = False
         try:
@@ -4239,6 +4281,8 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
                        "cycle": cycle, "baseCycle": manifest["state"]["currentCycle"], "workId": work_id,
                        "work": str(work.root.resolve()), "createdAt": iso(now_utc())})
             yield staged
+            if preview:
+                return
             _remove_work(record, work)
             # Windows can briefly hold a newly copied directory open.
             for attempt in range(MAX_WRITE_ATTEMPTS):
@@ -4251,7 +4295,7 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
                     time.sleep(0.1 * (attempt + 1))
             published = True
         finally:
-            if not published and not isolated:
+            if not published and not isolated and not preview:
                 current = record.require_manifest()
                 if current["state"]["lock"].get("workId") == work_id:
                     current["state"]["lock"] = manifest["state"]["lock"]
@@ -4358,7 +4402,7 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
         "questions": {"asked": 0, "answered": 0, "unknown": 0, "explained": 0}, "artifactsChanged": [],
         "reviewOutcome": None, "reviewIterations": 0, "maturityBefore": record_manifest["state"]["maturity"],
         "maturityAfter": None, "nextMeetingPack": None, "approvals": [], "skillVersions": build["skillVersions"],
-        "buildId": build["buildId"],
+        "buildId": build["buildId"], "baseDigest": _base_digest(record),
         "legacyRecommendations": _legacy_recommendations(record),
         "commit": {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}}
     with _stage(record, work, user, take_over, cycle) as staged:
@@ -4443,12 +4487,14 @@ def resolve_draft(record: Project, path: Path) -> Path:
 
 @_serialized
 def import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False,
-                 *, isolated: bool = False) -> dict:
+                 *, isolated: bool = False, preview: bool = False, before_review: bool = False) -> dict:
     """D2 (design v3, gaps 26 and 31): Cowork couldn't write the record or run
     Python, so it drafted the cycle in its output folder (synced by OneDrive).
     On the PC this turns the draft into a working copy of the record, after the
     optimistic lock checks: the record is still at the draft's base cycle and
     nobody else holds the lock. `cycle summary` (CP8) and `cycle commit` follow."""
+    if (before_review and not preview) or (preview and isolated):
+        raise WorkbenchError("use preflight --before-review only for an outstanding review", EXIT_USAGE)
     draft = resolve_draft(record, Path(draft))
     _check_work_location(record, work)
     rec, drf = record.root.resolve(), draft.resolve()
@@ -4456,9 +4502,9 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
         raise WorkbenchError("the draft must be a separate folder, not the record or a folder inside or around it",
                              EXIT_USAGE)
     wrk = work.root.resolve()
-    if isolated and (take_over or not is_named_person(user) or is_personal_onedrive_path(str(wrk))
-                     or (wrk.exists() and (not wrk.is_dir() or any(wrk.iterdir())))):
-        raise WorkbenchError("stage requires a named operator and a fresh private local folder outside sync; no takeover")
+    if (isolated or preview) and (take_over or not is_named_person(user)
+                                 or (wrk.exists() and (not wrk.is_dir() or any(wrk.iterdir())))):
+        raise WorkbenchError("stage and preflight require a named operator and fresh local folder; no takeover")
     if wrk == drf or wrk in drf.parents or drf in wrk.parents:
         raise WorkbenchError("the draft and the working copy must be separate folders: pass another --work",
                              EXIT_USAGE)
@@ -4481,8 +4527,11 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
             or any(entry.get(key) != value for key, value in _identity(record_manifest).items())):
         raise WorkbenchError("draft cycle, projectId or recordId mismatch: start a fresh draft from this record",
                              EXIT_USAGE)
-    if (draft / MANIFEST).is_file() and _identity(Project(draft).require_manifest()) != _identity(record_manifest):
-        raise WorkbenchError("draft manifest belongs to a different project or record instance", EXIT_USAGE)
+    if (draft / MANIFEST).is_file():
+        supplied = Project(draft).require_manifest()
+        if (_identity(supplied) != _identity(record_manifest)
+                or any(supplied.get(k) != record_manifest.get(k) for k in ("buildId", "skillVersions"))):
+            raise WorkbenchError("draft manifest differs from the base record identity or build", EXIT_USAGE)
     base = entry.get("baseCycle")
     current = record_manifest["state"]["currentCycle"]
     if not base:
@@ -4498,37 +4547,63 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if pending:
         raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: commit or discard it first",
                              EXIT_UNCOMMITTED, {"cycle": pending})
+    errors = schemas().validate(entry, "cycle")
+    if (errors or entry["commit"]["status"] != "pending" or entry["commit"]["writtenFiles"]
+            or entry.get("committedAt") or entry.get("publishedWorkId")):
+        raise WorkbenchError("expected a valid pending draft cycle with zero writes", EXIT_FAIL, errors)
+    if not isolated and (not entry.get("buildId") or not entry.get("skillVersions")):
+        raise WorkbenchError("verified transfer needs the creating helper's buildId and role versions; "
+                             "use private stage for manual drafts, never supply a guessed build")
     if entry.get("buildId") or entry.get("checkedByBuild"):
         _compatible_build(entry)
-    if isolated and (lock_status(record)["heldBy"] or record.open_cycle()):
-        raise WorkbenchError("record is busy; do not stage or take over", EXIT_LOCKED)
-    with _stage(record, work, user, take_over, cycle, isolated=isolated) as staged:
-        result = _overlay(record, staged, draft, entry, user, isolated=isolated)
+    elif entry.get("skillVersions") and entry["skillVersions"] != skill_versions():
+        raise WorkbenchError("incompatible skill versions in manual draft")
+    if (isolated or preview) and (lock_status(record)["heldBy"] or record.open_cycle()):
+        raise WorkbenchError("record is busy; do not stage, preflight or take over", EXIT_LOCKED)
+    if entry.get("baseDigest") and entry["baseDigest"] != _base_digest(record):
+        raise WorkbenchError("draft base manifest or registers changed; start from the current record", EXIT_LOCKED)
+    if not isolated and not entry.get("baseDigest"):
+        raise WorkbenchError("verified transfer needs the original baseDigest; use private stage for manual drafts")
+    with _stage(record, work, user, take_over, cycle, isolated=isolated, preview=preview, draft=draft) as staged:
+        result = _overlay(record, staged, draft, entry, user, isolated=isolated, before_review=before_review)
+    if preview:
+        if "imported" in result:
+            result["checkedFiles"] = result.pop("imported")
+        return {**result, "status": "review outstanding; not transferable" if before_review else
+                "verified pending draft; not imported or committed",
+                "next": "Complete review and repeat final preflight." if before_review else
+                "Import the unchanged draft against the same base. No lock or CP8 was taken."}
     return {**result, "work": str(work.root)}
 
 
-def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str, *, isolated: bool) -> dict:
+def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str, *, isolated: bool,
+             before_review: bool = False) -> dict:
     cycle, base = entry["id"], entry["baseCycle"]
     record_manifest = record.require_manifest()
     tops = {f.split("/")[0] for f in FOLDERS}
-    imported, skipped = [], []
+    imported, skipped, fingerprints = [], [], {}
     for path in sorted(draft.rglob("*")):
-        if not path.is_file() or path.is_symlink():
+        if not path.is_file():
             continue
         rel = path.relative_to(draft).as_posix()
         parts = rel.split("/")
         history = parts[0] == "11-Cycle-History" and (len(parts) < 3 or parts[1] != cycle)
+        if history and (not record.path(rel).is_file() or _digest(path) != _digest(record.path(rel))):
+            raise WorkbenchError(f"preserve original cycle history: {rel}")
         if parts[0] not in tops or any(p.startswith(".") or p == ".." for p in parts) or history \
                 or rel in DRAFT_SKIP or path.name.endswith(".tmp-workbench"):
             skipped.append(rel)
             continue
-        _write_bytes(work.path(rel), path.read_bytes())
+        content = path.read_bytes()
+        fingerprints[rel] = hashlib.sha256(content).hexdigest()
+        _write_bytes(work.path(rel), content)
         imported.append(rel)
     manifest = work.require_manifest()
+    if work.cycle_record(cycle) != entry:
+        raise WorkbenchError("cycle changed during transfer; retry with a stable draft")
     entry = {**entry, "id": cycle, "baseCycle": base, "lockHolder": user}
-    errors = schemas().validate(entry, "cycle")
-    if errors or entry["commit"]["status"] != "pending" or entry.get("committedAt"):
-        raise WorkbenchError("expected a valid pending draft cycle", EXIT_FAIL, errors)
+    if isolated:
+        entry.setdefault("baseDigest", _base_digest(record))
     entry["startMode"] = select_mode(record)["mode"]
     entry["maturityBefore"] = record_manifest["state"]["maturity"]
     entry["commit"] = {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}
@@ -4536,18 +4611,23 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     entry["checkedByBuild"] = build_info()["buildId"]
     entry["legacyRecommendations"] = _legacy_recommendations(record)
     work.save_cycle_record(entry)
-    lint = _preflight(record, work, cycle, stage_only=isolated)
-    if isolated:
+    lint = _preflight(record, work, cycle, stage_only=isolated or before_review)
+    evidence = {"draftDigest": _fingerprint(fingerprints), "baseDigest": entry["baseDigest"],
+                "buildId": entry.get("buildId"), "checkedByBuild": entry["checkedByBuild"],
+                "reviewIndependence": "unverified"}
+    if isolated or before_review:
         marker = read_json(work.root / WORK_MARKER)
         marker["reviewFloor"] = review_iterations(work)
         if marker["reviewFloor"] >= MAX_REVIEW_ITERATIONS:
             raise WorkbenchError("manual review limit reached; preserve the draft and start a fresh cycle")
+        if before_review:
+            return {**evidence, "cycle": cycle, "reviewStatus": "outstanding", "lintWarnings": lint["warnings"]}
         write_json(work.root / WORK_MARKER, marker)
-        return {"cycle": cycle, "draft": str(draft), "status": "staged locally; unverified, no lock or CP8",
+        return {**evidence, "cycle": cycle, "draft": str(draft), "status": "staged locally; unverified, no lock or CP8",
                 "reviewStatus": "unverified", "lintWarnings": lint["warnings"],
                 "next": "Run fresh independent review and record its report and envelope in this local copy. "
                         "Then resume to lock and recheck the base before showing the PC summary."}
-    return {"cycle": cycle, "draft": str(draft),
+    return {**evidence, "cycle": cycle, "draft": str(draft), "reviewStatus": "verified",
             "status": f"{cycle} imported, pending: not committed. The record is still at {base}.",
             "imported": imported, "skipped": skipped,
             "valid": True, "problems": [], "lint": lint["problems"],
@@ -4734,6 +4814,73 @@ def _review_snapshot(work: Project, cycle: str) -> dict:
             "exclusions": review.get("exclusions", {})}
 
 
+def _check_timeline(record: Project, work: Project, entry: dict, *, before_review: bool) -> None:
+    cycle, now = entry["id"], now_utc()
+
+    def timestamp(value, label, earliest):
+        if (not isinstance(value, str) or not _format_ok(value, "date-time")
+                or not re.search(r"(Z|[+-]\d\d:\d\d)$", value)):
+            raise WorkbenchError(f"{label}: record the actual timestamp with its time zone")
+        stamp = parse_ts(value)
+        if stamp < earliest or stamp > now:
+            raise WorkbenchError(f"{label}: timestamp outside the cycle or out of order")
+        return stamp
+
+    started = timestamp(entry["startedAt"], cycle, _dt.datetime.min.replace(tzinfo=_dt.timezone.utc))
+    prior = started
+    for approval in entry["approvals"]:
+        prior = timestamp(approval["at"], approval["checkpoint"], prior)
+    handoff = None
+    if entry.get("handoff") or entry.get("handoffAt"):
+        if entry.get("handoff") is not True:
+            raise WorkbenchError("record a boolean handoff before the first design")
+        handoff = timestamp(entry.get("handoffAt"), "handoff", started)
+    if entry.get("clarification"):
+        timestamp(entry["clarification"].get("at"), "clarification stop", started)
+    last_design_event = started
+    for identifier in sorted(work.all_ids()):
+        if prefix_of(identifier) in ("TOP", "C"):
+            continue
+        item = work.item(identifier)
+        old = record.item(identifier)
+        if old == item:
+            continue
+        changed = started
+        if old:
+            if any(old.get(key) != item.get(key) for key in ("createdAt", "createdCycle")):
+                raise WorkbenchError(f"{identifier}: preserve creation history")
+        else:
+            if item.get("createdCycle") != cycle:
+                raise WorkbenchError(f"{identifier}: createdCycle must be {cycle} for a new item")
+            changed = timestamp(item.get("createdAt"), identifier, started)
+            if prefix_of(identifier) == "DP" and (not handoff or changed < handoff):
+                raise WorkbenchError(f"{identifier}: record the discovery handoff before creating a decision point")
+        if item.get("updatedAt") != (old or {}).get("updatedAt"):
+            changed = timestamp(item.get("updatedAt"), identifier, changed)
+        if (prefix_of(identifier) not in ("F", "RSK") and item.get("variant") != "finding-disposition"):
+            last_design_event = max(last_design_event, changed)
+    for question in work.items("Q"):
+        old = record.item(question["id"]) or {}
+        for key in ("history", "answerEvents"):
+            previous = started
+            for event in question.get(key, [])[len(old.get(key, [])):]:
+                if event.get("cycle") != cycle:
+                    raise WorkbenchError(f"{question['id']}: new {key} must belong to {cycle}")
+                previous = timestamp(event.get("at"), question["id"], previous)
+    review_path = work.path(f"{REVIEWS_DIR}/{cycle}/review.json")
+    rounds = review_iterations(work)
+    if (entry["reviewIterations"] > rounds or sum(s["skill"] == "arch-review" and s["result"] == "ok"
+                                                  for s in entry["skillsRun"]) > rounds):
+        raise WorkbenchError("review required: restore missing review history; never reset the round count")
+    if review_path.is_file():
+        review = read_json(review_path)
+        previous = started
+        for revision in review.get("priorReviews", []) + [review]:
+            previous = timestamp(revision.get("reviewedAt"), "review", previous)
+        if not before_review and previous < last_design_event:
+            raise WorkbenchError("review predates design inputs; restore reviewed content or re-review affected files")
+
+
 def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool = False) -> dict:
     record, work = Project(record.root), Project(work.root)
     base = _ready(record)
@@ -4743,6 +4890,10 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     manifest = _ready(work)
     entry = work.cycle_record(cycle)
     _compatible_build(entry)
+    if (entry.get("baseDigest") != _base_digest(record)
+            or any(entry.get(k) != v for k, v in _identity(base).items())
+            or _identity(manifest) != _identity(base)):
+        raise WorkbenchError("working cycle identity or base changed; check the original record", EXIT_LOCKED)
     if entry.get("legacyRecommendations", {}) != _legacy_recommendations(record):
         raise WorkbenchError("legacy recommendation history must match the original record")
     if (entry.get("baseCycle") != base["state"]["currentCycle"] or manifest["state"]["currentCycle"] != entry["baseCycle"]
@@ -4753,6 +4904,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         raise WorkbenchError("change source or optional permissions on the idle record, not inside a cycle")
     for approval in entry["approvals"]:
         _validate_approval(work, record, approval)
+    _check_timeline(record, work, entry, before_review=stage_only)
     if any(q["status"] in ("asked", "explained") for q in work.items("Q")):
         raise WorkbenchError("a card is pending; wait for its answer or Skip before CP8")
     for q in work.items("Q"):
@@ -4781,6 +4933,11 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
             if not source or item["sourceType"] != source["type"]:
                 raise WorkbenchError(f"{item['id']}: missing or inconsistent source")
             _source_permission(record, work, source, cycle)
+            if not record.item(item["id"]) and not _previously_included(record, work, source):
+                included = source.get("includedBy") or {}
+                if source.get("location") or source["type"] != "user":
+                    if not included.get("at") or parse_ts(included["at"]) > parse_ts(item["createdAt"]):
+                        raise WorkbenchError(f"{item['id']}: evidence predates CP1 source inclusion")
             if item.get("inferred") and item["confidence"] != "confirmed" and (
                     item["statementType"] != "opinion" or item["confidence"] != "low"):
                 raise WorkbenchError(f"{item['id']}: unconfirmed inferences are low-confidence opinions")
@@ -5463,7 +5620,7 @@ def cmd_assess(args: argparse.Namespace) -> int:
         entry = project.cycle_record(cycle)
         if entry.get("handoff") or any(dp.get("createdCycle") == cycle for dp in project.items("DP")):
             raise WorkbenchError("record the handoff before creating decision points")
-        entry.update(mode=result["mode"], sparse=result["sparse"], handoff=True)
+        entry.update(mode=result["mode"], sparse=result["sparse"], handoff=True, handoffAt=iso(now_utc()))
         project.save_cycle_record(entry)
     if project.manifest() is not None:
         result["maturityDetail"] = compute_maturity(project)
@@ -5649,6 +5806,8 @@ def _work_dir(args: argparse.Namespace) -> Path:
 
 def cmd_cycle(args: argparse.Namespace) -> int:
     record = Project(Path(args.record))
+    if args.before_review and args.action != "preflight":
+        raise WorkbenchError("--before-review is only for cycle preflight", EXIT_USAGE)
     if args.draft_only:
         if args.action != "start" or args.take_over or args.resume or args.discard:
             raise WorkbenchError("draft-only is a read-only start, not a lock, resume or commit", EXIT_USAGE)
@@ -5656,8 +5815,16 @@ def cmd_cycle(args: argparse.Namespace) -> int:
         if lock_status(record)["heldBy"] or record.open_cycle():
             raise WorkbenchError("record is busy; do not start or take over", EXIT_LOCKED)
         emit({"mode": "draft-only", **_identity(manifest), "baseCycle": manifest["state"]["currentCycle"],
+              **build_info(), "baseDigest": _base_digest(record),
               "nextCycle": next_id(record, "C"), "assessment": select_mode(record),
               "next": "Write only to a private task output folder. No probe, lock, import, approval or commit."})
+        return EXIT_OK
+    if args.action == "preflight":
+        if not args.draft:
+            raise WorkbenchError("preflight requires the actual --draft folder", EXIT_USAGE)
+        destination = Path(args.work) if args.work else Path(tempfile.gettempdir()) / f"wb-check-{uuid.uuid4().hex}"
+        emit(import_draft(record, Path(args.draft), Project(destination), args.user, args.take_over,
+                          preview=True, before_review=args.before_review))
         return EXIT_OK
     work = Project(_work_dir(args))
     if args.action == "start":
@@ -5897,7 +6064,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_lock)
 
     p = sub.add_parser("cycle", help="start, summarize, commit, discard, or import a cycle drafted in Cowork")
-    p.add_argument("action", choices=["start", "status", "summary", "delta", "commit", "discard", "import", "stage"])
+    p.add_argument("action", choices=["start", "status", "summary", "delta", "commit", "discard", "import", "stage",
+                                      "preflight"])
+    p.add_argument("--before-review", action="store_true",
+                   help="preflight: check the draft before review; not a verified transfer")
     p.add_argument("--draft-only", action="store_true", help="start: report draft identity without writes or a lock")
     p.add_argument("--record", required=True)
     p.add_argument("--work", help="working copy (default: <record>-work next to the record)")

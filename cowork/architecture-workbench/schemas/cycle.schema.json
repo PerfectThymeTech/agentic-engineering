@@ -12,6 +12,7 @@
     "publishedWorkId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "startMode": { "type": "string" },
     "buildId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "baseDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "Starting manifest (except transient lock) and register fingerprint." },
     "checkedByBuild": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
     "startedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
     "committedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
@@ -97,6 +98,7 @@
     "meetingInstance": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "reservedIds": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
     "handoff": { "type": "boolean" },
+    "handoffAt": { "type": "string", "format": "date-time" },
     "approvals": {
       "type": "array",
       "items": {
