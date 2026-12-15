@@ -523,6 +523,23 @@ class DecisionTest(unittest.TestCase):
         self.assertIn("Next: triage", self.view().render())
         self.assertEqual(sweep.awaited_decision(a, self.writer, [])["databaseId"], 78)
 
+    def test_first_inline_apply_needs_proof_and_ordered_writes(self):
+        guard = {"thread": "PRRT_11", "root": 11, "source": "https://github.com/octo/repo/pull/14#discussion_r77",
+                 "branch": "feature", "head": HEAD, "action": "apply", "previous": "", "resolved": False}
+        bare = {"type": "reply_to_pull_request_review_comment", "comment_id": 11, "body": "Applied in fix.",
+                "output_id": "reply"}
+        close = {"type": "resolve_pull_request_review_thread", "thread_id": "PRRT_11", "depends-on": "reply"}
+        proof = dict(bare, body=f"Applied in fix.\nEvidence: passed at `{HEAD[:12]}`: focused regression.")
+        push = {"type": "push_to_pull_request_branch", "output_id": "push"}
+        patch = dict(bare, body="Applied in fix.\nEvidence: passed on matching patch: focused regression.")
+        for items in ([bare, close], [proof, dict(close, **{"depends-on": "other"})], [push, patch, close],
+                      [push, dict(proof, **{"depends-on": "push"}), close]):
+            with self.subTest(items=items), self.assertRaises(ValueError):
+                choices.check_inline_outputs([guard], items)
+        choices.check_inline_outputs([guard], [proof, close])
+        choices.check_inline_outputs([guard], [push, dict(patch, **{"depends-on": "push"}), close])
+        choices.check_inline_outputs([dict(guard, action="instructions")], [dict(bare, body="Not applied: as requested."), close])
+
     def test_inline_publication_requires_one_handoff_and_evidence_on_recheck(self):
         source = "https://github.com/octo/repo/pull/14#discussion_r77"
         guard = {"thread": "PRRT_11", "root": 11, "source": source, "branch": "feature", "head": HEAD,
@@ -555,7 +572,7 @@ class DecisionTest(unittest.TestCase):
         self.threads[0]["comments"].append(source)
         locked = dict(PR, state="open", draft=False, labels=[{"name": sweep.LOCK_LABEL}])
         guard = {"thread": "PRRT_11", "root": 11, "source": url, "branch": "feature",
-                 "head": HEAD, "previous": "", "resolved": False}
+                 "head": HEAD, "previous": "", "resolved": False, "action": "apply"}
         items = [{"type": "reply_to_pull_request_review_comment", "comment_id": 11, "body": blocked()}]
         env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1",
                "GH_AW_AGENT_OUTPUT": "detected.json", "INLINE_GUARDS": json.dumps([guard])}
@@ -571,6 +588,8 @@ class DecisionTest(unittest.TestCase):
             with patch.dict(os.environ, {"BLOCKED_USERS": "owner"}), self.assertRaises(ValueError):
                 sweep.main()
             with patch.dict(locked["head"], {"ref": "other"}), self.assertRaises(ValueError):
+                sweep.main()
+            with patch.dict(source, {"body": "triage: leave this unchanged"}), self.assertRaises(ValueError):
                 sweep.main()
             lock = [{"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(5)}]
             with patch.object(sweep, "fetch_timeline", return_value=lock):

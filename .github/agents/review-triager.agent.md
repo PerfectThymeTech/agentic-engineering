@@ -154,8 +154,10 @@ Copilot code review and the spec-conformance reviewer.
      or references an issue. The workflow pushes your commits to the head
      branch.
    - Reply in the thread with `Applied in <commit subject>: <what changed and
-     why>` and cite the matching check. Make both reply and resolution
-     depend on the push. Never resolve an unverified fix.
+     why>` and cite the matching check. For a pushed fix the reply must
+     depend on the push. For grouped decisions, inline applies and handoff
+     rechecks, the resolution must depend on the verified reply. Never
+     resolve an unverified fix.
 5. **Reject.** Reply in the thread with
    `Not applied: <reason>. Evidence: <quote with file:line>`, then resolve the
    thread.

@@ -1965,6 +1965,10 @@ class TriageWorkflowTest(unittest.TestCase):
         line = f"Handoff E1: [decision]({url}3) on `feature/x` at `{head}`"
         self.assertEqual(row["handoff_line"], line)
         self.assertEqual(json.loads(self.outputs["inline_guards"])[0]["source"], command["url"])
+        self.assertEqual(json.loads(self.outputs["inline_guards"])[0]["action"], "apply")
+        instructions = dict(command, body="triage: resolve without a change")
+        self.snapshot([self.escalated("PRRT_A", instructions)], evidence=evidence)
+        self.assertEqual(json.loads(self.outputs["inline_guards"])[0]["action"], "instructions")
         handoff = dict(self.comment(4, self.TRIAGE, "2026-12-08T01:15:00Z",
                                     "🙋 **Escalated:** missing dependency\n\n" + line + self.FOOTER), url=url + "4")
         t["comments"]["nodes"].append(handoff)

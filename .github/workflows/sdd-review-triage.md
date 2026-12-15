@@ -851,7 +851,7 @@ jobs:
                       source, branch, head = comments[newest]["url"], quote(evidence["branch"]), evidence["head"]
                       handoff_line = f"Handoff E{root}: [decision]({source}) on `{branch}` at `{head}`"
                       inline_guards.append({"thread": t["id"], "root": root, "source": source, "branch": branch,
-                                            "head": head, "resolved": t["isResolved"],
+                                            "head": head, "resolved": t["isResolved"], "action": kind(comments[newest]),
                                             "previous": handoff["line"] if handoff else ""})
                   (resolved if t["isResolved"] else threads).append({
                       "thread_id": t["id"],
@@ -1449,14 +1449,17 @@ How this workflow carries out your decisions:
   `comment_id` (`reply_to_comment_id`). Start with `Applied in <commit>`,
   `Not applied: <reason>` or `🙋 **Escalated:**` as appropriate. Include
   `grouped.audit` verbatim on a line of its own, without a bullet or code
-  fence. For a verified existing fix include a separate line starting
+  fence.
+- **Proof for grouped fixes, every inline `triage: apply` and handoff
+  rechecks:** when verifying an existing fix without a push, include a separate line starting
   ``Evidence: passed at `<first 12 hex digits of evidence.head>`: `` followed
-  by the relevant passing check and link or command. For a newly tested fix
+  by the relevant passing check and link or command. If the round pushes
+  and the decision is `apply`, test the final patch and always
   use `Evidence: passed on matching patch: <check and why unaffected by restoration>`
   instead. Never write either line without that passing evidence.
   For grouped `resolve` verify only an existing fix. Never resolve a blocked
   or already-resolved item. When applying and pushing, make the reply
-  depend on the push. For each completed, still-open grouped item, make
+  depend on the push. For each completed, still-open item above, make
   the resolution depend on the **reply** `output_id`, so a missing reply
   cannot close the thread. The workflow rechecks the source, the snapshot
   and these links before it allows publication.
@@ -1468,7 +1471,8 @@ How this workflow carries out your decisions:
   cite verified evidence and order the push, reply and resolution exactly
   as for a grouped fix above. Use the new `handoff_line` instead if still
   blocked. A previously resolved item gets a reply only.
-- For other non-grouped decisions, pass the push call's `output_id` as `depends-on` on every reply and
+- For other non-grouped decisions (not inline applies or handoff rechecks),
+  pass the push call's `output_id` as `depends-on` on every reply and
   resolve call for an applied thread, so no thread claims a fix that didn't
   land. Reject and escalate replies don't depend on the push.
 - The round summary and labels may depend on the push call only, never on a

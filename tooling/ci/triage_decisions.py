@@ -129,7 +129,7 @@ def check_inline_outputs(guards: list[dict], items: list[dict]) -> None:
                 raise ValueError(f"{key} cannot resolve while blocked.")
             expected = Handoff(key, guard["source"], guard["branch"], guard["head"])
             check_handoff(body, expected, Handoff(*previous.groups()) if previous else None)
-        elif previous:
+        elif previous or guard.get("action") != "instructions":
             check_completion(key, "apply", guard["head"], answer, pushes, closures, guard["resolved"])
 
 
