@@ -14,6 +14,15 @@ and how to upgrade a repository created from the template.
   changed paths above the full gate table (#155). The [mobile summary](docs/process.md#3-specify)
   links checks for the exact revision instead of copying results, flags
   missing or partial evidence and skips detected concurrent edits.
+- Optional automatic CI recovery for converged SDD pull requests (#165),
+  off by default. After the triage sweep, a protected default-branch job
+  retries failed required checks within configured limits, then asks the
+  implementing agent for a bounded repair and verifies fresh CI and
+  independent reviews before reporting recovery. It
+  adds the `sdd:ci-tracked` label, an `sdd-ci-recovery` environment and a
+  Variables read permission for `GH_AW_AGENT_TOKEN`. See
+  [setup](docs/setup.md#automatic-ci-recovery) and the
+  [upgrade notes](docs/versioning.md#automatic-ci-recovery).
 
 ### Changed
 
