@@ -107,10 +107,33 @@ the pickers set it ([setup](setup.md#cloud-agent-model-and-effort)).
 
 `/speckit-specify` creates `specs/<NNN>-<slug>/spec.md` from the issue,
 records `**Issue**: #NNN`, creates the gate ledger `gates.md`, and opens a
-draft pull request titled `[#NNN] <title>` that closes the issue. Locally, the
-branch is `<NNN>-<slug>`. Cloud agent sessions keep their own `copilot/*`
-branch. The agent pushes after every logical step (each task, each round of
-answers), so progress is always on GitHub, even if a session ends early.
+draft pull request. New SDD titles use `type(scope): description`, for
+example `feat(photo-albums): Share an album` or `fix(photo-albums): Keep
+private albums hidden`. The scope is the feature slug without its number.
+Find the PR by branch or closing issue, not its title. Locally the branch
+is `<NNN>-<slug>`; cloud agent sessions keep their `copilot/*` branch.
+
+The author writes a short **Summary** of what the change is for, not a
+snapshot of the stage. `/speckit-agentic-pr` and the `SDD gates` workflow
+maintain the `sdd-status` block. On mobile, read the first four lines for
+the stage and round, task progress, next action and change scope. Follow the
+revision and check links to see actual results; the block never copies a
+pass/fail snapshot. It shows up to four matching check links and calls out
+partial or unavailable evidence. Open questions and artifact links precede
+the expandable gate details. The agent pushes after each task and round of
+answers, so the block can catch up even if a session stops early.
+
+Keep your notes and checklist outside the block. Refresh preserves custom
+titles and only moves an explicitly marked final issue reference past an
+appended suffix. Older PRs with just status markers get an advisory squash
+preview there, not an automatic migration. Unmarked or ambiguous descriptions
+are left alone. Assessment PRs [reference rather than close the idea](assessment.md).
+To preview an existing PR without writing, set `GITHUB_REPOSITORY=owner/repo`
+and run `python3 tooling/ci/status_block.py --ledger-dir specs/042-photo-albums --number 43 --preview`
+from its clean head checkout (use your own directory and PR number).
+Refresh rechecks the live head and metadata before writing and skips detected
+conflicts. GitHub does not offer an atomic compare-and-set for the body:
+an edit after that last read can still race. Re-read before retrying.
 
 ## 4. Clarify loop (human)
 
@@ -469,8 +492,17 @@ merge, enable auto-merge, or add a pull request to the merge queue.
   once the requirements are met. On GitHub Mobile, open the pull request and
   tap **Merge when ready**, or **Enable auto-merge**. Select **Disable
   auto-merge** or **Remove from queue** to take it back.
-- **Squash commit.** The squash commit uses the PR title (`[#42] ...`), and
-  `Closes #42` closes the issue.
+- **Squash commit.** The template configures the PR title and body as the
+  squash defaults. New SDD bodies start with `Closes #42` to close the issue,
+  and end with `<!-- sdd-refs -->` on its own line followed by `Refs #42`
+  after the status block, checklist and any Copilot suffix. These are inputs,
+  not a guarantee about the final commit. GitHub can append `(#43)` to the
+  subject and add `Co-authored-by:` trailers after the body, as happened on
+  [this squash](https://github.com/PerfectThymeTech/agentic-engineering/commit/28267843420a0fa1cc3bcef6879539abef2a68ed).
+  `Refs #42` is a reference line, not a Git `Key: value` trailer. Repository
+  settings and [edits to the default message](https://docs.github.com/en/pull-requests/reference/pull-request-merges#merge-message-for-a-squash-merge)
+  can also change the result. Preview warnings do not block merging, change
+  the queue or rewrite history.
 - **Agent Merge (optional, per person).** Copilot can keep a pull request
   ready to merge: it fixes failed GitHub Actions workflows and resolves merge
   conflicts, which is useful when parallel features touch the same files.
@@ -540,7 +572,7 @@ Idea assessments have their own ledger with `kind: assess`
 | `/speckit-agentic-start <issue>` | Start or resume a feature and advance to the next human gate |
 | `/speckit-agentic-assess <issue>` | Start or resume an idea assessment and advance to the next human gate |
 | `/speckit-agentic-status [issue]` | Show the phase, gates, open questions, and next step of a feature or an assessment (read-only) |
-| `/speckit-agentic-pr` | Open or refresh the PR status block; mark the PR ready when all gates pass |
+| `/speckit-agentic-pr` | Create the PR or refresh its owned status and issue reference; mark it ready when all gates pass |
 | `/speckit-specify`, `/speckit-clarify`, `/speckit-plan`, `/speckit-tasks`, `/speckit-analyze`, `/speckit-implement`, `/speckit-converge` | The individual SDD stages (customized by the `agentic-sdd` preset) |
 | `/speckit-checklist` | Optional requirement-quality checklists that a human signs off |
 | `/speckit-github-taskstoissues` | Split a large feature's tasks into sub-issues |
