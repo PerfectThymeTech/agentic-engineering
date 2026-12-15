@@ -20,7 +20,7 @@ counts. There is no separate shared prerequisite to build.
 **Goal and independent test**: Replay #144 round 9 with mocked jobs and a
 later push. Show separate results without certifying the later patch.
 
-- [ ] T001 [US1] In `tooling/tests/test_gates.py` exercise starting-head job lookup, latest attempts, unavailable data, stale or ambiguous results and merge association. Capture `data-model.md` fields `Check.revision`, `Check.checkout`, `Check.result` and linked workflow/job identity in the lock snapshot in `.github/workflows/sdd-review-triage.md`; compile `.github/workflows/sdd-review-triage.lock.yml` (FR-002, SC-001).
+- [X] T001 [US1] In `tooling/tests/test_gates.py` exercise starting-head job lookup, latest attempts, unavailable data, stale or ambiguous results and merge association. Capture `data-model.md` fields `Check.revision`, `Check.checkout`, `Check.result` and linked workflow/job identity in the lock snapshot in `.github/workflows/sdd-review-triage.md`; compile `.github/workflows/sdd-review-triage.lock.yml` (FR-002, SC-001).
 - [ ] T002 [US1] In `tooling/tests/test_gates.py` exercise mixed results and push/no-push rendering for the matching run and attempt. Update the finish annotation and agent instructions in `.github/workflows/sdd-review-triage.md` and `.github/agents/review-triager.agent.md` to separate local commands, prerequisite gaps and restoration impact from linked named results, require landed matching proof, and label pre-fix evidence. Compile `.github/workflows/sdd-review-triage.lock.yml` (FR-001, FR-002, FR-009, SC-001).
 - [ ] T003 [US1] Document local versus remote evidence, verification limits and the starting-revision example in `docs/process.md` and add an Unreleased note in `CHANGELOG.md` (FR-001, FR-002, FR-009).
 

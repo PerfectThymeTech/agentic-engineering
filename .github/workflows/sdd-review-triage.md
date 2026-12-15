@@ -464,11 +464,111 @@ jobs:
       run_agent: ${{ steps.snapshot.outputs.run_agent }}
       model: ${{ steps.snapshot.outputs.model }}
       route: ${{ steps.snapshot.outputs.route }}
+      evidence: ${{ steps.checks.outputs.evidence }}
       attempt: ${{ github.run_attempt }}
     env:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number || inputs.item_number }}
     steps:
+      - name: Capture checks before the lock changes SDD gates
+        id: checks
+        run: |
+          python3 -I - <<'PY'
+          import json, os, re, subprocess
+
+          repo, pr = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR"])
+          server = os.environ["GITHUB_SERVER_URL"]
+          unavailable = (subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError)
+
+          def gh(*args):
+              return subprocess.run(["gh", *args], capture_output=True, check=True, encoding="utf-8",
+                                    errors="replace", timeout=15).stdout
+
+          def api(path):
+              return json.loads(gh("api", f"repos/{repo}/{path}"))
+
+          branch = api(f"pulls/{pr}")["head"]
+          head = branch["sha"]
+          if not re.fullmatch("[0-9a-f]{40}", head):
+              raise ValueError("Cannot identify the starting revision")
+
+          def checkout(run, job):
+              # Actions associates PR jobs with the head even when checkout used the merge ref.
+              # Extract only the first repository checkout, never later dependency or test output.
+              try:
+                  log = gh("run", "view", str(run["id"]), "--repo", repo, "--job", str(job["id"]), "--log")
+              except unavailable:
+                  return "unknown", ""
+              lines = [line.split("\t", 2)[-1].partition(" ")[2] for line in log.splitlines()]
+              start = next((i for i, line in enumerate(lines) if line.startswith("##[group]Run ")), None)
+              if start is None or not re.fullmatch(r"##\[group\]Run actions/checkout@[0-9a-f]{40}", lines[start]):
+                  return "unknown", ""
+              synced = False
+              ref = ""
+              for i in range(start + 1, len(lines) - 1):
+                  line = lines[i]
+                  if line.startswith("##[group]Run "):
+                      break
+                  if line.startswith("Syncing repository: "):
+                      synced = line == f"Syncing repository: {repo}"
+                  if line.startswith("[command]/usr/bin/git checkout --progress --force "):
+                      ref = line.split()[-1]
+                  if synced and line == "[command]/usr/bin/git log -1 --format=%H":
+                      sha = lines[i + 1].strip()
+                      if ref == head == sha:
+                          return "head", sha
+                      if ref == f"refs/remotes/pull/{pr}/merge" and re.fullmatch("[0-9a-f]{40}", sha):
+                          return "merge", sha
+                      break
+              return "unknown", ""
+
+          def observe(workflow, names):
+              rows = [{"name": name, "result": "unavailable", "checkout": "unknown", "tested": "",
+                       "url": "", "attempt": None} for name in names]
+              try:
+                  runs = api(f"actions/workflows/{workflow}/runs?head_sha={head}&per_page=100")["workflow_runs"]
+                  eligible = [r for r in runs if r["head_sha"] == head and r["head_branch"] == branch["ref"]
+                              and (r.get("head_repository") or {}).get("full_name") == repo
+                              and r["path"] == f".github/workflows/{workflow}"
+                              and r["event"] in ("pull_request", "pull_request_review", "workflow_dispatch")
+                              and (not r.get("pull_requests") or any(p["number"] == pr for p in r["pull_requests"]))]
+                  if not eligible:
+                      return rows
+                  run = max(eligible, key=lambda r: (r["id"], r["run_attempt"]))
+                  rid, attempt = int(run["id"]), int(run["run_attempt"])
+                  for row in rows:
+                      row.update(url=f"{server}/{repo}/actions/runs/{rid}/attempts/{attempt}", attempt=attempt)
+                  page = api(f"actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100")
+                  jobs = page["jobs"]
+                  if page.get("total_count", len(jobs)) != len(jobs):
+                      return rows
+              except unavailable:
+                  print(f"::warning::Cannot read {workflow} evidence for {head[:7]}.")
+                  return rows
+              for row in rows:
+                  matches = [j for j in jobs if j["name"] == row["name"]]
+                  if not matches and run["status"] != "completed":
+                      row["result"] = "pending"
+                  if len(matches) != 1:
+                      continue
+                  job = matches[0]
+                  if (job["head_sha"], job["run_id"], job["run_attempt"]) != (head, rid, attempt):
+                      row["result"] = "stale"
+                      continue
+                  row["url"] = f"{server}/{repo}/actions/runs/{rid}/job/{int(job['id'])}"
+                  if job["status"] != "completed":
+                      row["result"] = "pending"
+                  elif job["conclusion"] in ("success", "failure", "timed_out", "cancelled", "skipped",
+                                             "neutral", "action_required", "stale", "startup_failure"):
+                      row["result"] = job["conclusion"]
+                      if job["conclusion"] in ("success", "failure"):
+                          row["checkout"], row["tested"] = checkout(run, job)
+              return rows
+
+          checks = observe("ci.yml", ["Harness checks", "Project checks"]) + observe("sdd-gates.yml", ["SDD gates"])
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print("evidence=" + json.dumps({"head": head, "checks": checks}), file=out)
+          PY
       - name: Add the triage lock label and fail SDD gates for the round
         run: |
           set -euo pipefail
@@ -517,6 +617,7 @@ jobs:
           TRUSTED_USERS: Copilot copilot-pull-request-reviewer copilot-swe-agent github-actions ${{ vars.GH_AW_GITHUB_TRUSTED_USERS }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
           THREADS_JSON: ${{ runner.temp }}/triage/threads.json
+          EVIDENCE: ${{ steps.checks.outputs.evidence }}
         run: |
           set -euo pipefail
           mkdir -p "$(dirname "${THREADS_JSON}")"
@@ -761,6 +862,7 @@ jobs:
           line = f"Model tier: **{tier}** (`{TIERS[tier]}`): {reason}."
           with open(os.environ.get("THREADS_JSON", "/tmp/gh-aw/pr/threads.json"), "w", encoding="utf-8") as f:
               json.dump({"pull_request": pr, "completed_rounds": rounds, "round_limit_reached": rounds >= ROUND_LIMIT,
+                         "evidence": json.loads(os.environ["EVIDENCE"]),
                          "explain_only": explain_only, "unresolved_threads": threads, "resolved_threads": resolved},
                         f, indent=2)
           status = (f"{len(threads)} unresolved thread(s), {len(resolved)} resolved thread(s) with a decision to carry out, "

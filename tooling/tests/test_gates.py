@@ -1815,7 +1815,88 @@ class TriageWorkflowTest(unittest.TestCase):
                            self.comment(2, self.TRIAGE, "2026-12-08T01:05:00Z", "🙋 **Escalated:** pick one." + self.FOOTER),
                            *replies)
 
-    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0):
+    def evidence(self, runs, jobs, logs):
+        script = self.block("      - name: Capture checks before the lock changes SDD gates\n",
+                            "\n          PY\n", 10).split("python3 -I - <<'PY'\n", 1)[1]
+
+        def gh(args, **kwargs):
+            if args[1:3] == ["run", "view"]:
+                value = logs.get(int(args[args.index("--job") + 1]))
+                if value is None:
+                    raise subprocess.CalledProcessError(1, args)
+                return subprocess.CompletedProcess(args, 0, stdout=value)
+            path = args[2]
+            if path.endswith("/pulls/14"):
+                data = {"head": {"sha": "a" * 40, "ref": "branch"}}
+            elif "/workflows/" in path:
+                self.assertIn("head_sha=" + "a" * 40, path)
+                name = path.split("/workflows/")[1].split("/")[0]
+                if name not in runs:
+                    raise subprocess.CalledProcessError(1, args)
+                data = {"workflow_runs": runs[name]}
+            else:
+                data = {"jobs": jobs[path.split("/runs/")[1].split("/jobs")[0]]}
+            return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, "outputs")
+            env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "GITHUB_OUTPUT": str(out),
+                   "GITHUB_SERVER_URL": "https://github.com"}
+            with patch.dict(os.environ, env), patch("subprocess.run", side_effect=gh), redirect_stdout(StringIO()):
+                exec(compile(script, "evidence", "exec"), {"__name__": "__main__"})
+            return json.loads(out.read_text(encoding="utf-8").strip().removeprefix("evidence="))
+
+    def test_evidence_distinguishes_merge_checkout_from_head_and_later_dependency(self):
+        head, merge = "a" * 40, "b" * 40
+        run = {"head_sha": head, "head_repository": {"full_name": "octo/repo"}, "head_branch": "branch",
+               "event": "pull_request", "id": 71, "run_attempt": 2, "status": "completed",
+               "path": ".github/workflows/ci.yml"}
+        runs = {"ci.yml": [dict(run, id=70), run],
+                "sdd-gates.yml": [dict(run, id=72, path=".github/workflows/sdd-gates.yml")]}
+        harness = {"id": 10, "name": "Harness checks", "status": "completed", "conclusion": "success",
+                   "head_sha": head, "run_attempt": 2, "run_id": 71}
+        jobs = {"71/attempts/2": [harness, dict(harness, id=11, name="Project checks")],
+                "72/attempts/2": [dict(harness, id=12, name="SDD gates", run_id=72, conclusion="failure")]}
+
+        def checkout(ref, sha, repo="octo/repo"):
+            lines = ["##[group]Run actions/checkout@" + "c" * 40, f"Syncing repository: {repo}",
+                     "[command]/usr/bin/git checkout --progress --force " + ref,
+                     "[command]/usr/bin/git log -1 --format=%H", sha]
+            return "".join(f"job\tUNKNOWN STEP\t2026-12-14T19:01:29.1000000Z {line}\n" for line in lines)
+
+        logs = {10: checkout("refs/remotes/pull/14/merge", merge) + checkout(head, head, "other/repo"),
+                11: checkout("refs/remotes/pull/99/merge", merge), 12: checkout(head, head)}
+        evidence = self.evidence(runs, jobs, logs)
+        self.assertEqual(evidence["head"], head)
+        checks = evidence["checks"]
+        self.assertEqual([(c["name"], c["result"], c["checkout"], c["tested"]) for c in checks],
+                         [("Harness checks", "success", "merge", merge), ("Project checks", "success", "unknown", ""),
+                          ("SDD gates", "failure", "head", head)])
+        self.assertEqual(checks[0]["url"], "https://github.com/octo/repo/actions/runs/71/job/10")
+        self.assertEqual(checks[0]["attempt"], 2)
+        self.assertNotIn("Syncing repository", json.dumps(evidence))
+        self.assertEqual(self.snapshot([self.escalated("A")], evidence=evidence)["evidence"], evidence)
+        jobs["71/attempts/2"].append(dict(harness, id=13))
+        ambiguous = self.evidence(runs, jobs, {})["checks"]
+        self.assertEqual(ambiguous[0]["result"], "unavailable")
+        self.assertEqual((ambiguous[2]["result"], ambiguous[2]["checkout"]), ("failure", "unknown"))
+
+    def test_evidence_never_falls_back_to_an_earlier_green_attempt(self):
+        run = {"id": 71, "head_sha": "a" * 40, "head_branch": "branch", "event": "pull_request",
+               "head_repository": {"full_name": "octo/repo"}, "path": ".github/workflows/ci.yml",
+               "run_attempt": 3, "status": "queued"}
+        runs = {"ci.yml": [dict(run, run_attempt=2, status="completed"), run]}
+        checks = self.evidence(runs, {"71/attempts/3": []}, {})["checks"]
+        self.assertEqual([c["result"] for c in checks], ["pending", "pending", "unavailable"])
+        runs["ci.yml"] = [dict(run, status="completed")]
+        job = {"name": "Harness checks", "id": 10, "run_id": 71, "run_attempt": 3,
+               "status": "completed", "conclusion": "success", "head_sha": "b" * 40}
+        checks = self.evidence(runs, {"71/attempts/3": [job]}, {})["checks"]
+        self.assertEqual([c["result"] for c in checks], ["stale", "unavailable", "unavailable"])
+        runs["ci.yml"] = [dict(run, head_branch="another"), dict(run, pull_requests=[{"number": 15}])]
+        self.assertEqual({c["result"] for c in self.evidence(runs, {}, {})["checks"]}, {"unavailable"})
+
+    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None):
         """Runs the thread snapshot step against fake `gh` responses and returns threads.json. The step's
         outputs (GITHUB_OUTPUT) are in self.outputs."""
         def gh(args, **kwargs):
@@ -1836,13 +1917,15 @@ class TriageWorkflowTest(unittest.TestCase):
                     "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [summary] * rounds}}}}}
             return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data), stderr="")
 
-        script = self.block("\n          python3 -I - <<'PY'\n", "\n          PY\n", 10)
+        script = self.block("      - name: Write the review threads for the agent\n",
+                            "\n          PY\n", 10).split("python3 -I - <<'PY'\n", 1)[1]
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp, "threads.json")
             outputs = Path(tmp, "outputs")
             env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "THREADS_JSON": str(out), "GITHUB_OUTPUT": str(outputs),
                    "GITHUB_STEP_SUMMARY": str(Path(tmp, "summary")),
-                   "TRUSTED_USERS": "Copilot copilot-pull-request-reviewer github-actions", "BLOCKED_USERS": ""}
+                   "TRUSTED_USERS": "Copilot copilot-pull-request-reviewer github-actions", "BLOCKED_USERS": "",
+                   "EVIDENCE": json.dumps(evidence)}
             with patch.dict(os.environ, env), patch("subprocess.run", side_effect=gh), redirect_stdout(StringIO()):
                 exec(compile(script, "snapshot", "exec"), {"__name__": "__main__"})
             self.outputs = dict(line.split("=", 1) for line in outputs.read_text(encoding="utf-8").splitlines())
