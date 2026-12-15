@@ -65,3 +65,5 @@ on the human's behalf.
 - 2026-12-15 — paused after T005: Phase 5 (route a known PR directly) done
 - 2026-12-15 — resumed: T006 avoid unnecessary handoff waits
 - 2026-12-15 — implement session: T006–T007 (Phase 6: User Story 4 - Avoid unnecessary waiting)
+- 2026-12-15 — T006–T007 vs T005: identical synthetic trace, 47 framework runs and 36 sweep-family jobs unchanged, held waiting 920s to 320s (review 680s to 80s, shutdown 210s and visibility 30s unchanged); nine modeled outcomes retained. Actual offline waiter replay from first observation issued relays 3 and 8 once, 4s and 24s after completion. 104 focused tests, non-lock actionlint and pins passed. No live timings.
+- 2026-12-15 — paused after T007: Phase 6 (avoid unnecessary waiting) done
