@@ -10,6 +10,12 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
+- `/speckit-tasks` uses project checks to group dependent edits in one
+  push and describe how to verify it. Tests go first within that task
+  unless a bug reproducer or an explicit requirement calls for a separate
+  failing step. `/speckit-analyze` checks each planned push for missing
+  dependencies and verification gaps without running discovered commands.
+  Existing task lists need no migration (#156).
 - Review triage separates local results in the base-restored workspace
   from linked Harness, Project and SDD gates results for the starting
   revision (#154). Summaries distinguish a head checkout from a merge or
