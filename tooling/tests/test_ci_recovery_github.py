@@ -946,6 +946,14 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual(self.reconcile().outcome, "verified")
         self.assertEqual(len(self.history.writes), count)
 
+    def test_repaired_revision_must_pass_the_originally_failed_job(self):
+        self.reviews.extend([self.code, self.spec])
+        self.ci.jobs[1] = [job for job in self.ci.jobs[1] if job["name"] != "Test (Windows)"]
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertNotIn("verified", self.history.comments[0]["body"])
+        self.assertFalse(self.requests)
+
     def test_copilot_bot_login_counts_as_code_review(self):
         self.reviews.extend([dict(self.code, user={"type": "Bot", "login": "Copilot"}), self.spec])
         self.assertEqual(self.reconcile().outcome, "verified")

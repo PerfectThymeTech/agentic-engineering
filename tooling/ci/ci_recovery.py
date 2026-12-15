@@ -408,6 +408,21 @@ def actionable_failures(workflow: Workflow, evidence: Evidence) -> tuple[str, ..
     return signatures[1]
 
 
+def require_repaired_jobs(workflow: Workflow, evidence: Evidence, failures: tuple[str, ...]) -> None:
+    """Fresh CI on a repaired revision must rerun and pass every job whose step failed before the repair."""
+    names = {}
+    for contributors in workflow.required.values():
+        for name, steps in contributors.items():
+            for step in steps:
+                identity = json.dumps([evidence.workflow_id, name, step]).encode()
+                names[hashlib.sha256(identity).hexdigest()] = name
+    effective = {job.name: job for attempt in evidence.attempts for job in attempt}
+    if not failures or any(item not in names for item in failures):
+        raise Ineligible("Cannot identify the originally failed job on the repaired revision")
+    if any(names[item] not in effective or effective[names[item]].result != "success" for item in failures):
+        raise Ineligible("The repaired revision did not rerun and pass the originally failed job")
+
+
 STATE_MARKER = "<!-- sdd-ci-recovery:v1 "
 TRACKED = "sdd:ci-tracked"
 
