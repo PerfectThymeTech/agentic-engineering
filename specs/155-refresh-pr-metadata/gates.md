@@ -56,3 +56,4 @@ on the human's behalf.
 - 2026-12-15 — paused after T006: Phase 2: Revision evidence done
 - 2026-12-15 — resumed: T007 reproduce the squash metadata bug
 - 2026-12-15 — implement session: T007–T010 (Phase 3: Squash inputs and ownership)
+- 2026-12-15 — paused after T010: Phase 3: Squash inputs and ownership done
