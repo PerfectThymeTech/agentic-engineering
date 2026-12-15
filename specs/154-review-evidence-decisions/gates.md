@@ -57,3 +57,4 @@ on the human's behalf.
 - 2026-12-15 — paused after T007: Phase 4 done; 145 targeted tests passed, 2 existing jq tests skipped; gh-aw compile and pin checks passed. No live grouped write, merge or release. Main advanced to 023e26c; reconcile Unreleased notes when integrating.
 - 2026-12-15 — resumed: T008 blocked decisions after merging origin/main at 023e26c
 - 2026-12-15 — implement session: T008–T009 (Phase 5: Finish a blocked decision)
+- 2026-12-15 — paused after T009: Phase 5 done; merged origin/main at 023e26c into this feature, retaining both Unreleased notes. 153 focused tests passed, 2 existing jq-dependent cases skipped. gh-aw regenerated identically, action pins passed. No live publication or release.
