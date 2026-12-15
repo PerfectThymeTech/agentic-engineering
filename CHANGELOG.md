@@ -14,6 +14,9 @@ and how to upgrade a repository created from the template.
   changed paths above the full gate table (#155). The [mobile summary](docs/process.md#3-specify)
   links checks for the exact revision instead of copying results, flags
   missing or partial evidence and skips detected concurrent edits.
+- Optional [read-only setup and upgrade preflight](docs/setup.md#read-only-setup-and-upgrade-preflight):
+  check local tools, workflow locks, agent settings, hooks and project
+  checks, with opt-in disposable compilation and GitHub metadata checks.
 
 ### Changed
 
