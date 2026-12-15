@@ -440,12 +440,13 @@ class Action:
     requested_at: str
     receipt: int = 0
     failures: tuple[str, ...] = ()
+    completed: bool = False
 
     def __post_init__(self):
         ids = (self.workflow_id, self.run_id, self.attempt, self.agent_id, *self.jobs)
         if (self.kind not in ("retry", "repair") or not self.jobs or len(set(self.jobs)) != len(self.jobs)
                 or any(type(i) is not int or i <= 0 for i in ids)
-                or type(self.receipt) is not int or self.receipt < 0
+                or type(self.receipt) is not int or self.receipt < 0 or type(self.completed) is not bool
                 or any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in self.failures)
                 or not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (self.revision, self.head))):
             raise Ineligible("Invalid recovery action evidence")
@@ -583,7 +584,9 @@ class State:
         elif stage == "review":
             since = next((r.requested_at for r in reversed(self.reviews) if r.head == head), now)
         else:
-            since = next((a.requested_at for a in reversed(self.actions) if a.kind == stage and a.head == head), now)
+            # A completed action still counts against the budget, but a later manual attempt gets a fresh clock.
+            since = next((a.requested_at for a in reversed(self.actions)
+                          if a.kind == stage and a.head == head and not a.completed), now)
         if running and not started_at:
             started_at = now
         stamp = _timestamp(now)
