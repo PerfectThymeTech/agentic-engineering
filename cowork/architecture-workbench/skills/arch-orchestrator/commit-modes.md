@@ -76,7 +76,13 @@ write the record:
 5. Run all safe work. Never invent a review receipt or approval. Use a
    unique work folder outside sync. With helper access, **before spending
    the last review** run the command below with `--before-review` appended.
-   `outstanding` is not transferable. Correct defects in the pending work,
+   `outstanding` is not transferable. Pass any `recheckRequired` IDs to
+   the reviewer for a fresh assessment, not automatic clearance.
+   Record each review envelope immediately, before `finding settle`.
+   Include the logged envelope and the complete helper-created
+   `11-Cycle-History/<cycle>/reviews/<iteration>/` for **every** round.
+   Never replace an earlier report or edit `priorReviews` by hand.
+   Correct defects in the pending work,
    preserve old history and re-review affected inputs. Then run the command
    without that flag against the **actual final output**, after the pack
    and envelopes. Repeat if anything changes. Never patch the delivered

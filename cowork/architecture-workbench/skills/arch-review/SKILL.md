@@ -82,7 +82,11 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    review, list what changed this cycle (the orchestrator's `delta.md` or the
    cycle's `artifactsChanged`) plus every open finding. On another iteration
    run `review changes --root <work>` and independently re-check the affected
-   inputs with `--scope affected`. Don't reuse an outcome for edited content.
+   inputs with `--scope affected`. `recheckRequired` lists earlier judgement
+   settlements whose cited inputs changed. Compare the old finding, the
+   resolving revision and the current text or diagram. Confirm the actual
+   correction still holds, not just that the file changed. If it no longer
+   holds, return it for correction; never attest to a failed recheck.
 2. **Deterministic checks.** `workbench.py review checks --root <work>`
    returns candidate findings for the checks a script can decide (EV-01,
    EV-03, EV-04, EV-05, EV-06, CV-01, CV-02, CV-03, CS-02, CS-03, DQ-01, DQ-03,
@@ -112,7 +116,8 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
 4. **Severity and route.** `severity-rubric.md` for the severity,
    `finding-types.md` for the type and its route.
 5. **Outcome.** `workbench.py review outcome --root <work> --write
-   --scope <scope> --trigger "<why>" [--no-longer-detected F-###=Q-###,EVD-### ...]` writes
+   --scope <scope> --trigger "<why>" [--no-longer-detected F-###=Q-###,EVD-### ...]
+   [--rechecked F-### ...]` writes
    `review.json` for the next iteration (at most three per cycle) with the
    outcome (§18.6), the counts, and the routes. It refuses a fourth
    iteration. `noLongerDetected` lists the open findings this re-review no
@@ -121,8 +126,16 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    longer see, each with what resolved it (`F-###=Q-###,EVD-###`: the
    question now tracked, the corrected evidence, the changed artifact). The
    helper requires an earlier review that raised the finding and a changed,
-   related register item or a new question linked by `raisedBy`. It checks
-   this again at settlement and CP8. Never override a live deterministic hit.
+   related register item or a new question linked by `raisedBy`. For a
+   brief-only correction (including glossary wording), cite
+   `00-Start-Here/architecture-brief.md` in the original finding and use
+   `--no-longer-detected F-###=00-Start-Here/architecture-brief.md`.
+   Never invent a register change. For an earlier correction that you
+   verified again, pass its ID under `--rechecked`, not as a new settlement.
+   The last review checks the actual base before advancing (use `--record
+   <base>` on a private copy without a working marker). If that fails,
+   preserve the prior review and report the defect to the orchestrator.
+   Never override a live deterministic hit.
    In manual drafts retain earlier review objects in `priorReviews` in order
    (omit nested history); each `detected` maps deterministic finding IDs to
    `CHECK:REF[,REF]` from their evidence. Use `origin: deterministic` only
@@ -138,12 +151,16 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    blocking and major findings in full, resolved since the last review, no
    longer detected (the orchestrator resolves the non-blocking ones as
    "resolved by re-review"; a person confirms the blocking ones), and
-   carried forward.
+   carried forward. List every rechecked ID, which input changed and why
+   the original correction still holds.
 7. **Return** the envelope with the exact `review.json` routes and version,
    declaring both `review.json` and `review-report.md`. The report names the
    cycle, outcome, iteration (`n/3`), each finding ID and its consequence.
    The orchestrator records the envelope with `envelope check --record`
-   immediately. The helper binds it to both files and the reviewed inputs.
+   immediately, **before** settling or beginning another review. The helper
+   archives both files in `11-Cycle-History/<cycle>/reviews/<iteration>/`
+   and binds them to the reviewed inputs. Only the orchestrator records the
+   envelope; the reviewer never writes the history tree.
    This proves file consistency, not runtime independence. Without a
    separate reviewer or fingerprints, label coverage **unverified**; keep
    the draft pending for a fresh review, never fabricate a handoff.

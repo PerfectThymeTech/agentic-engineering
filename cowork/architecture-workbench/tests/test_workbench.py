@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import golden
-from support import ProjectCase, forward, load_tool, review_and_pack, wb
+from support import ProjectCase, deliver_review, forward, load_tool, review_and_pack, wb
 
 
 class SchemaValidator(unittest.TestCase):
@@ -532,7 +532,7 @@ class ReviewLoop(ProjectCase):
         work = self.start_cycle()
         wb.record_checks(work, wb.deterministic_checks(work))
         for iteration in (1, 2, 3):
-            review = wb.write_review(wb.Project(work.root), "delta", None, "1.0.0")
+            review = deliver_review(wb.Project(work.root), "delta")
             self.assertEqual(review["iteration"], iteration)
         plan = wb.route_plan(wb.Project(work.root))
         self.assertTrue(plan["limitReached"])

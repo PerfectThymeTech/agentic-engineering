@@ -452,6 +452,171 @@ class Continuity(ProjectCase):
             work.save_register(rel)
 
 
+class ReviewRevisions(ProjectCase):
+    def corrections(self, brief=False):
+        work = self.start_cycle(PERSON)
+        qid = question(work)
+        component = wb.add_item_with_rules(work, "COMP", {
+            "name": "Intake", "kind": "software-system", "status": "unresolved"})["id"]
+        path = "04-Diagrams/src/DIA-001-context.mmd"
+        wb.write_text(work.path(path), "%% DIA-001 C001\n%% component map: intake = COMP-001\n"
+                                      "flowchart TD\n  intake[Intake]:::unresolved\n"
+                                      "  key[Legend: unresolved]\n")
+        diagram = wb.add_item_with_rules(work, "DIA", {
+            "id": "DIA-001", "renderStatus": "source-only",
+            "type": "c4-context", "source": path, "title": "Context", "provisional": True, "cycle": "C001",
+            "elements": [{"componentId": component, "status": "unresolved"}]})["id"]
+        refs = [qid, diagram] + ([wb.BRIEF] if brief else [])
+        fixes = {}
+        for ref in refs:
+            fid = wb.add_item_with_rules(work, "F", {
+                "type": "AMBIGUOUS_REQUIREMENT", "severity": "minor", "dimension": "consistency",
+                "description": f"Clarify {ref}", "evidence": [ref], "affectedArtifacts": [ref],
+                "consequence": "Terminology may mislead the reader"})["id"]
+            fixes[fid] = ref
+        pack = wb.meeting_pack(work)
+        wb.write_text(pack / "agenda.md", "Scope")
+        wb.write_text(pack / "question-sheet.md", qid)
+        wb.write_text(pack / "slide-outline.md", "Scope")
+        review(work)
+        work.item(qid)["title"] = "Which requests are in scope?"
+        work.save_register(wb.PREFIX_REGISTER["Q"])
+        source = work.path(path)
+        wb.write_text(source, source.read_text("utf-8").replace("intake[Intake]", "intake[Intake: proposed]"))
+        if brief:
+            page = work.path(wb.BRIEF)
+            wb.write_text(page, page.read_text("utf-8") + "\nIntake: receipt of a request.\n")
+        review(work, "affected", [f"{fid}={ref}" for fid, ref in fixes.items()])
+        self.assertEqual(wb.settle_findings(work)["autoResolved"], list(fixes))
+        return work, fixes, source
+
+    def test_reviewed_date_and_diagram_edits_keep_previous_settlements(self):
+        work, fixes, source = self.corrections()
+        work.item("Q-001")["verifyWith"]["targetMeeting"] = "TBD"
+        work.save_register(wb.PREFIX_REGISTER["Q"])
+        wb.write_text(source, source.read_text("utf-8").replace("Intake: proposed", "Intake: proposed scope"))
+        with self.assertRaisesRegex(wb.WorkbenchError, "recheck"):
+            review(work, "affected")
+        self.assertEqual(wb.review_iterations(work), 2)
+        self.assertEqual(self.cli("review", "changes", "--root", str(work.root))[1]["recheckRequired"], list(fixes))
+        third = review(work, "affected", rechecked=list(fixes))
+        self.assertEqual(third["iteration"], 3)
+        self.assertEqual(self.cli("review", "changes", "--root", str(work.root))[1]["recheckRequired"], [])
+        self.assertEqual(wb.settle_findings(work)["autoResolved"], [])
+        self.assertEqual(len(wb.summarize_cycle(self.project, work)["autoResolved"]), 2)
+        with self.assertRaisesRegex(wb.WorkbenchError, "already used"):
+            review(work)
+        draft = self.tmp / "output"
+        shutil.copytree(work.root, draft)
+        wb.discard_cycle(self.project, work, PERSON)
+        args = ("--record", str(self.root), "--draft", str(draft), "--user", PERSON)
+        for action in ("preflight", "import"):
+            code, result = self.cli("cycle", action, *args, "--work", str(work.root))
+            self.assertEqual(code, 0, result)
+            self.assertEqual(result["reviewStatus"], "verified")
+        wb.write_text(source, source.read_text("utf-8").replace("proposed scope", "unreviewed scope"))
+        with self.assertRaisesRegex(wb.WorkbenchError, "review limit"):
+            wb.summarize_cycle(self.project, wb.Project(work.root))
+
+    def test_glossary_only_fix_survives_a_later_reviewed_brief_edit(self):
+        work, fixes, _ = self.corrections(brief=True)
+        fid = next(key for key, ref in fixes.items() if ref == wb.BRIEF)
+        self.assertIn(wb.BRIEF, work.item(fid)["dispositionNote"])
+        page = work.path(wb.BRIEF)
+        wb.write_text(page, page.read_text("utf-8").replace("## 1.", "Updated scope.\n\n## 1.", 1))
+        review(work, "affected", rechecked=[fid])
+        self.assertEqual(len(wb.summarize_cycle(self.project, work)["autoResolved"]), 3)
+        wb.write_text(page, page.read_text("utf-8") + "Unreviewed change.")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.summarize_cycle(self.project, work)
+
+    def test_reverting_the_wording_cannot_hide_behind_a_changed_date(self):
+        work, fixes, _ = self.corrections()
+        work.item("Q-001")["title"] = "Scope?"
+        work.item("Q-001")["verifyWith"]["targetMeeting"] = "Later"
+        work.save_register(wb.PREFIX_REGISTER["Q"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "revert"):
+            review(work, "affected", rechecked=[next(iter(fixes))])
+        self.assertEqual(wb.review_iterations(work), 2)
+
+    def test_prior_report_and_settlement_cannot_be_substituted(self):
+        work, fixes, _ = self.corrections()
+        report = work.path("11-Cycle-History/C001/reviews/1/review-report.md")
+        original = report.read_bytes()
+        report.write_bytes(original + b"\nChanged report")
+        with self.assertRaisesRegex(wb.WorkbenchError, "receipt"):
+            wb.summarize_cycle(self.project, work)
+        report.write_bytes(original)
+        finding = work.item(next(iter(fixes)))
+        finding["history"][-1]["reviewDigest"] = "0" * 64
+        work.save_register(wb.FINDINGS)
+        with self.assertRaisesRegex(wb.WorkbenchError, "settlement"):
+            review(work, "affected")
+        self.assertEqual(wb.review_iterations(work), 2)
+
+    def test_changed_supporting_evidence_requires_explicit_recheck(self):
+        work = self.start_cycle(PERSON)
+        qid = question(work)
+        fid = wb.add_item_with_rules(work, "F", {
+            "type": "AMBIGUOUS_REQUIREMENT", "severity": "minor", "dimension": "question",
+            "description": "Clarify scope", "evidence": ["EVD-001"], "affectedArtifacts": [qid],
+            "consequence": "Scope is unclear"})["id"]
+        review(work)
+        work.item(qid)["title"] = "Which requests?"
+        work.save_register(wb.PREFIX_REGISTER["Q"])
+        review(work, "affected", [f"{fid}={qid}"])
+        wb.settle_findings(work)
+        work.item("EVD-001")["confidence"] = "low"
+        work.save_register(wb.PREFIX_REGISTER["EVD"])
+        self.assertEqual(self.cli("review", "changes", "--root", str(work.root))[1]["recheckRequired"], [fid])
+        with self.assertRaisesRegex(wb.WorkbenchError, "recheck"):
+            review(work, "affected")
+        self.assertEqual(wb.review_iterations(work), 2)
+
+    def test_failed_base_check_does_not_spend_round_three(self):
+        work, _, _ = self.corrections()
+        original = self.project.path(wb.MANIFEST).read_bytes()
+        data = self.project.require_manifest()
+        data["people"]["deciders"] = ["Different Decider"]
+        self.project.save_manifest(data)
+        with self.assertRaisesRegex(wb.WorkbenchError, "base"):
+            review(work, "affected")
+        self.assertEqual(wb.review_iterations(work), 2)
+        self.project.path(wb.MANIFEST).write_bytes(original)
+        self.assertEqual(review(work, "affected")["iteration"], 3)
+
+    def test_broken_first_receipt_prevents_final_review_and_import(self):
+        work, _, _ = self.corrections()
+        path = next(work.path("11-Cycle-History/C001/envelopes").glob("01-arch-review.json"))
+        envelope = wb.read_json(path)
+        del envelope["reviewReceipt"]
+        wb.write_json(path, envelope)
+        with self.assertRaisesRegex(wb.WorkbenchError, "handoff|receipt"):
+            review(work, "affected")
+        self.assertEqual(wb.review_iterations(work), 2)
+        with self.assertRaisesRegex(wb.WorkbenchError, "handoff|receipt"):
+            wb.summarize_cycle(self.project, work)
+        draft = self.tmp / "draft"
+        shutil.copytree(work.root, draft)
+        wb.discard_cycle(self.project, work, PERSON)
+        for before in ([], ["--before-review"]):
+            code, result = self.cli("cycle", "preflight", "--record", str(self.root), "--draft", str(draft),
+                                    "--user", PERSON, *before)
+            self.assertNotEqual(code, 0)
+            self.assertRegex(result["error"], "handoff|receipt")
+        args = ("--record", str(self.root), "--user", PERSON, "--work", str(work.root))
+        code, result = self.cli("cycle", "stage", *args, "--draft", str(draft))
+        self.assertEqual(code, 0, result)
+        staged = wb.Project(work.root)
+        with self.assertRaisesRegex(wb.WorkbenchError, "recheck"):
+            review(staged, "affected")
+        self.assertEqual(wb.review_iterations(staged), 2)
+        review(staged, "affected", rechecked=["F-001", "F-002"])
+        code, result = self.cli("cycle", "start", *args, "--resume")
+        self.assertEqual(code, 0, result)
+        self.assertEqual(wb.summarize_cycle(self.project, staged)["reviewIterations"], 3)
+
+
 class ReviewDelivery(ProjectCase):
     def test_pending_replacement_can_commit_without_changing_effective_decision(self):
         record = wb.Project(golden.build("review-regression", self.tmp / "accepted"))

@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 import golden
-from support import ProjectCase, forward, load_tool, review_and_pack, wb
+from support import ProjectCase, deliver_review, forward, load_tool, review_and_pack, wb
 
 SIX = ["unknown", "option", "option", "option", "explain", "freetext"]
 
@@ -378,7 +378,7 @@ class ReviewerAndRouting(ProjectCase):
         blocker = wb.add_item_with_rules(work, "F", {
             "type": "STALE_DECISION", "severity": "blocking", "dimension": "decision", "description": "x",
             "evidence": ["ADR-001"], "affectedArtifacts": ["ADR-001"], "consequence": "x"})["id"]
-        wb.write_review(work, "delta", None, "1.0.0")
+        deliver_review(work, "delta")
         work.item("ADR-001")["title"] += " (clarified)"
         work.save_register(wb.PREFIX_REGISTER["ADR"])
         work.item("COMP-003")["drivers"].append("DRV-004")
@@ -386,7 +386,7 @@ class ReviewerAndRouting(ProjectCase):
         question = work.item("Q-002")
         question["verifyWith"] = {"stakeholderRole": "Data owner", "targetMeeting": "Design review"}
         work.save_register(wb.PREFIX_REGISTER["Q"])
-        review = wb.write_review(wb.Project(work.root), "delta", None, "1.0.0", [f"{blocker}=ADR-001"])
+        review = deliver_review(wb.Project(work.root), "delta", [f"{blocker}=ADR-001"])
         self.assertEqual(review["noLongerDetected"], ["F-001", "F-003", blocker])
         self.assertNotIn("F-003", review["findings"])
         self.assertIn(blocker, review["findings"])
@@ -753,10 +753,10 @@ class RendererAndRouting(ProjectCase):
             wb.write_review(wb.Project(work.root), "delta", None, "1.2.0", [judged])
         with self.assertRaisesRegex(wb.WorkbenchError, "unknown resolving"):
             wb.write_review(wb.Project(work.root), "delta", None, "1.2.0", [f"{judged}=Q-999"])
-        wb.write_review(work, "delta", None, "1.2.0")
+        deliver_review(work, "delta")
         work.item("Q-002")["title"] = "Who owns EU residency?"
         work.save_register(wb.PREFIX_REGISTER["Q"])
-        review = wb.write_review(wb.Project(work.root), "delta", None, "1.2.0", [f"{judged}=Q-002"])
+        review = deliver_review(wb.Project(work.root), "delta", [f"{judged}=Q-002"])
         self.assertEqual(review["resolutionRefs"], {judged: ["Q-002"]})
         settled = wb.settle_findings(wb.Project(work.root))
         self.assertIn(judged, settled["autoResolved"])

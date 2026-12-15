@@ -25,6 +25,12 @@ review receipts, and same-cycle render freshness. CP7b byte changes and
 both package layouts are tested in the contract and tooling suites. All
 simulated approvals, projects and media are disposable synthetic fixtures.
 
+`ReviewRevisions` exercises the three-round PC handoff with later edits to
+a question date, diagram and brief, plus changed supporting evidence,
+reversal, absent receipts, replaced reports and stale bases. The synthetic
+reviewer records explicit rechecks; these are not observations of reviewer
+independence or subjective quality.
+
 ## Golden projects (design §26.1)
 
 | Name | Setup | Expected |

@@ -29,6 +29,10 @@ An outcome with unresolved conditions is not acceptance.
 
 - {F-###}: {how it was resolved, by whom}
 
+## Earlier corrections rechecked on changed inputs
+
+- {F-###}: {changed reference, original correction, why it still holds now}
+
 ## No longer detected
 
 This re-review no longer raises these. The orchestrator marks the major,

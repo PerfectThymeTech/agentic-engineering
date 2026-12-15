@@ -49,6 +49,18 @@ check indicates a verified pending draft. Match its `draftDigest`,
 `baseDigest` and `buildId` at import. Receipt integrity does not establish
 independence. A failed check is not permission to edit history or approvals.
 
+**Review corrections across revisions.** The orchestrator records each
+review envelope before settlement. Keep every archived outcome and readable
+report under `11-Cycle-History/<cycle>/reviews/<iteration>/`. Run `review
+changes --root WORK` after edits. For each `recheckRequired` ID, the
+reviewer must check whether the original correction still holds and explain
+why in the next report. Only then use `review outcome --write --scope
+affected --root WORK --rechecked F-001 F-002` with the actual IDs. A changed
+meeting date need not undo a wording fix. Restoring the faulty wording is
+not a fix. For a glossary correction, cite the brief's exact relative path
+in the finding and as the resolving reference. No extra review slot is
+granted by changing the input or staging the draft.
+
 **Normal manual fallback, without a helper receipt:** use `cycle stage`
 with the same draft, record and named operator arguments as import, plus an
 explicit fresh `--work` folder outside sync. This isolates the draft without

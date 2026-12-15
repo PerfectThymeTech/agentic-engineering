@@ -26,13 +26,13 @@ def forward(*labels: str) -> list[dict]:
     return [{"label": label, "pros": ["pro"], "cons": ["con"], "consequence": "consequence"} for label in labels]
 
 
-def deliver_review(work, scope="full"):
+def deliver_review(work, scope="full", resolved=None, rechecked=None):
     wb.record_checks(work, wb.deterministic_checks(work))
-    result = wb.write_review(work, scope, None, wb.VERSION)
+    result = wb.write_review(work, scope, None, wb.VERSION, resolved, rechecked=rechecked)
     cycle = work.current_cycle()
     root = f"08-Reviews/{cycle}"
     report = f"# {cycle} review {result['iteration']}/3\n{result['outcome']}\n"
-    report += "\n".join(result["findings"] + result["noLongerDetected"])
+    report += "\n".join(result["findings"] + result["noLongerDetected"] + result.get("rechecked", []))
     wb.write_text(work.path(f"{root}/review-report.md"), report)
     envelope = {"skill": "arch-review", "version": wb.VERSION, "cycle": cycle, "status": "ok",
                 "summary": result["outcome"], "routes": result["routes"], "userPrompts": [], "errors": [],

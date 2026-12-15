@@ -20,7 +20,7 @@ same worktree session, resuming at phase boundaries.
 **Goal and independent test**: import a legitimate round-three amendment and
 refuse missing receipts, reversal, post-review edits and a fourth review.
 
-- [ ] T003 [US1] Reproduce historical date, diagram and brief-only settlements in `tests/test_1_3.py`; bind complete revision evidence and receipts, enforce pre-last-round checks and preserve stage recovery in `tools/workbench.py`, `schemas/finding.schema.json` and `skills/arch-review/SKILL.md` (FR-001/002/003; `Review.iteration`, `Review.evidence` in [data-model.md](data-model.md)).
+- [X] T003 [US1] Reproduce historical date, diagram and brief-only settlements in `tests/test_1_3.py`; bind complete revision evidence and receipts, enforce pre-last-round checks and preserve stage recovery in `tools/workbench.py`, `schemas/finding.schema.json` and `skills/arch-review/SKILL.md` (FR-001/002/003; `Review.iteration`, `Review.evidence` in [data-model.md](data-model.md)).
 
 ## Phase 4: US2 - Keep decisions with people (P1)
 

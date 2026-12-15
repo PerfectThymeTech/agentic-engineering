@@ -2718,7 +2718,12 @@ def undetected_findings(project: Project) -> list[str]:
             and _finding_key(f) not in current]
 
 
-def _item_digest(project: Project, identifier: str) -> str:
+def _resolution_content(project: Project, identifier: str) -> dict:
+    if identifier == BRIEF:
+        if not project.path(BRIEF).is_file():
+            raise WorkbenchError("missing resolving architecture brief")
+        text = project.path(BRIEF).read_text(encoding="utf-8")
+        return {str(n): section for n, section in enumerate(re.split(r"(?m)(?=^## )", text))}
     item = project.item(identifier)
     if not item:
         raise WorkbenchError(f"unknown resolving ID {identifier}")
@@ -2726,10 +2731,39 @@ def _item_digest(project: Project, identifier: str) -> str:
     path = item.get("file") or item.get("source")
     if is_project_path(path) and project.path(path).is_file():
         content["fileDigest"] = _digest(project.path(path))
-    return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+    return content
 
 
-def _check_resolution(project: Project, review: dict, finding_id: str, hits: set) -> None:
+def _item_digest(project: Project, identifier: str) -> str:
+    return _fingerprint(_resolution_content(project, identifier))
+
+
+def _finding_inputs(project: Project, finding: dict) -> set[str]:
+    return {ref for ref in finding["affectedArtifacts"] + finding["evidence"]
+            if ref == BRIEF or project.item(ref)}
+
+
+def _rechecks(project: Project, history: list[dict]) -> dict[str, list[str]]:
+    required = {}
+    floor = read_json(project.path(WORK_MARKER)).get("reviewFloor", 0) if project.exists(WORK_MARKER) else 0
+    latest = history[-1].get("items", {}) if history else {}
+    for revision in history:
+        for fid, refs in revision.get("resolutionRefs", {}).items():
+            if fid not in revision.get("noLongerDetected", []):
+                continue
+            finding = project.item(fid) or {}
+            if finding.get("dispositionBy") != AUTO_RESOLVER:
+                continue
+            tracked = set(refs) | _finding_inputs(project, finding)
+            staged = revision["iteration"] <= floor and not any(fid in r.get("rechecked", []) for r in history[floor:])
+            changed = sorted(ref for ref in tracked if staged or _item_digest(project, ref) != latest.get(ref))
+            if changed:
+                required[fid] = changed
+    return required
+
+
+def _check_resolution(project: Project, review: dict, finding_id: str, hits: set,
+                      later: tuple[dict, ...] = ()) -> None:
     finding = project.item(finding_id)
     if not finding or _finding_key(finding) in hits:
         raise WorkbenchError(f"{finding_id}: unknown or still detected; fix it before re-review")
@@ -2745,16 +2779,39 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
     refs = review.get("resolutionRefs", {}).get(finding_id) or []
     if not refs:
         raise WorkbenchError(f"{finding_id}: a judgement finding needs resolving IDs")
+    for ref in _finding_inputs(project, finding) - set(refs):
+        digest = review.get("items", {}).get(ref)
+        for revision in later:
+            current = revision.get("items", {}).get(ref)
+            if current != digest and finding_id not in revision.get("rechecked", []):
+                raise WorkbenchError(f"{finding_id}: recheck changed finding input {ref}")
+            digest = current
+        if digest != _item_digest(project, ref):
+            raise WorkbenchError(f"{finding_id}: {ref} changed without a matching review")
     for ref in refs:
-        digest = _item_digest(project, ref)
-        item = project.item(ref)
+        digest = review.get("items", {}).get(ref)
+        item = project.item(ref) or {}
         if (ref not in finding["affectedArtifacts"] + finding["evidence"] and item.get("raisedBy") != finding_id
                 and not set(_refs(item)).intersection(finding["affectedArtifacts"] + finding["evidence"])):
             raise WorkbenchError(f"{finding_id}: unrelated resolving ID {ref}")
         if (ref not in prior.get("items", {}) and item.get("raisedBy") != finding_id
                 or prior.get("items", {}).get(ref) == digest
-                or review.get("items", {}).get(ref) != digest):
+                or not digest):
             raise WorkbenchError(f"{finding_id}: {ref} needs a verified change since the earlier review")
+        for revision in later:
+            current = revision.get("items", {}).get(ref)
+            if current != digest:
+                if not current or finding_id not in revision.get("rechecked", []):
+                    raise WorkbenchError(f"{finding_id}: recheck changed settlement evidence {ref}")
+                old = prior.get("fieldDigests", {}).get(ref, {})
+                fixed = review.get("fieldDigests", {}).get(ref, {})
+                fields = revision.get("fieldDigests", {}).get(ref, {})
+                changed = {key for key in old.keys() | fixed.keys() if old.get(key) != fixed.get(key)}
+                if not changed or all(fields.get(key) == old.get(key) for key in changed):
+                    raise WorkbenchError(f"{finding_id}: {ref} reverted the reviewed correction")
+                digest = current
+        if digest != _item_digest(project, ref):
+            raise WorkbenchError(f"{finding_id}: {ref} changed without a matching review")
 
 
 def settle_findings(project: Project) -> dict:
@@ -2772,6 +2829,9 @@ def settle_findings(project: Project) -> dict:
     hits = {_finding_key(f) for f in deterministic_checks(project)}
     for finding_id in review.get("noLongerDetected", []):
         _check_resolution(project, review, finding_id, hits)
+    history = _verify_rounds(project, review)
+    _check_review_inputs(project, review)
+    _check_settlements(project, history, hits)
     resolved, needs_person = [], []
     for finding_id in (review.get("noLongerDetected", []) if isinstance(review, dict) else []):
         finding = project.item(finding_id)
@@ -2786,9 +2846,10 @@ def settle_findings(project: Project) -> dict:
         finding["disposition"] = "resolved"
         finding["dispositionBy"] = AUTO_RESOLVER
         finding["dispositionNote"] = note
-        if refs:
+        if refs and refs[0] != BRIEF:
             finding["dispositionRef"] = refs[0]
-        finding.setdefault("history", []).append(history_entry(cycle, note, AUTO_RESOLVER))
+        finding.setdefault("history", []).append({**history_entry(cycle, note, AUTO_RESOLVER),
+                                                  "iteration": iteration, "reviewDigest": _digest(path)})
         touch(finding, cycle)
         resolved.append(finding_id)
     if resolved:
@@ -4621,7 +4682,9 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
         if marker["reviewFloor"] >= MAX_REVIEW_ITERATIONS:
             raise WorkbenchError("manual review limit reached; preserve the draft and start a fresh cycle")
         if before_review:
-            return {**evidence, "cycle": cycle, "reviewStatus": "outstanding", "lintWarnings": lint["warnings"]}
+            history = _verify_rounds(work, latest_review(work)) if marker["reviewFloor"] else []
+            return {**evidence, "cycle": cycle, "reviewStatus": "outstanding", "lintWarnings": lint["warnings"],
+                    "recheckRequired": sorted(_rechecks(work, history))}
         write_json(work.root / WORK_MARKER, marker)
         return {**evidence, "cycle": cycle, "draft": str(draft), "status": "staged locally; unverified, no lock or CP8",
                 "reviewStatus": "unverified", "lintWarnings": lint["warnings"],
@@ -4729,6 +4792,19 @@ def review_changes(work: Project) -> list[str]:
     return sorted(k for k in previous.keys() | current.keys() if previous.get(k) != current.get(k))
 
 
+def _check_review_delivery(cycle: str, envelope: dict, review: dict, text: str) -> None:
+    rel = f"{REVIEWS_DIR}/{cycle}"
+    named = review["findings"] + review.get("noLongerDetected", []) + review.get("rechecked", [])
+    if (cycle not in text or review["outcome"] not in text or f"{review['iteration']}/3" not in text
+            or any(fid not in text for fid in named)):
+        raise WorkbenchError("review report does not describe the current cycle, iteration, outcome and findings")
+    paths = {w["path"] for w in envelope["writes"]}
+    if (envelope["cycle"] != cycle or envelope["skill"] != "arch-review" or envelope["status"] != "ok"
+            or envelope["version"] != review["reviewer"]["version"] or envelope["routes"] != review["routes"]
+            or not {f"{rel}/review.json", f"{rel}/review-report.md"} <= paths):
+        raise WorkbenchError(f"{cycle}: review handoff disagrees with the reviewed outcome or routes")
+
+
 def _review_receipt(work: Project, cycle: str, envelope: dict) -> dict:
     rel = f"{REVIEWS_DIR}/{cycle}"
     report = work.path(f"{rel}/review-report.md")
@@ -4736,15 +4812,12 @@ def _review_receipt(work: Project, cycle: str, envelope: dict) -> dict:
     if not report.is_file() or not outcome.is_file():
         raise WorkbenchError(f"{cycle}: missing review report or outcome")
     review = read_json(outcome)
-    text = report.read_text(encoding="utf-8")
-    if (cycle not in text or review["outcome"] not in text or f"{review['iteration']}/3" not in text
-            or any(fid not in text for fid in review["findings"] + review.get("noLongerDetected", []))):
-        raise WorkbenchError("review report does not describe the current cycle, iteration, outcome and findings")
-    paths = {w["path"] for w in envelope["writes"]}
-    if (envelope["cycle"] != cycle or envelope["skill"] != "arch-review" or envelope["status"] != "ok"
-            or envelope["version"] != review["reviewer"]["version"] or envelope["routes"] != review["routes"]
-            or not {f"{rel}/review.json", f"{rel}/review-report.md"} <= paths):
-        raise WorkbenchError(f"{cycle}: review handoff disagrees with the reviewed outcome or routes")
+    _check_review_delivery(cycle, envelope, review, report.read_text(encoding="utf-8"))
+    _check_review_inputs(work, review)
+    return {"review": _digest(outcome), "report": _digest(report), "iteration": review["iteration"]}
+
+
+def _check_review_inputs(work: Project, review: dict) -> None:
     changes = review_changes(work)
     if changes or not review.get("reviewedInputs"):
         if review["iteration"] >= MAX_REVIEW_ITERATIONS:
@@ -4753,7 +4826,85 @@ def _review_receipt(work: Project, cycle: str, envelope: dict) -> dict:
                                  "never reset the review counter", EXIT_FAIL, changes)
         raise WorkbenchError("review missing input fingerprints or design changed; re-review affected files",
                              EXIT_FAIL, changes)
-    return {"review": _digest(outcome), "report": _digest(report), "iteration": review["iteration"]}
+
+
+def _round_folder(work: Project, cycle: str, iteration: int) -> Path:
+    return work.path(f"11-Cycle-History/{cycle}/reviews/{iteration}")
+
+
+def _verify_rounds(work: Project, review: dict, *, preparing: bool = False) -> list[dict]:
+    """Match *each* flat history entry to the exact outcome, report and receipt from that round."""
+    cycle = work.current_cycle()
+    errors = schemas().validate(review, "finding", "review")
+    if errors:
+        raise WorkbenchError("invalid review history", EXIT_FAIL, errors)
+    history = review.get("priorReviews", []) + [review]
+    if any(r["cycle"] != cycle or r["iteration"] != i for i, r in enumerate(history, 1)):
+        raise WorkbenchError("missing or mismatched review iterations")
+    entry = work.cycle_record(cycle)
+    marker = read_json(work.root / WORK_MARKER) if work.exists(WORK_MARKER) else {}
+    floor = marker.get("reviewFloor", 0)
+    if len(history) < floor:
+        raise WorkbenchError("cannot reset staged review history")
+    envelopes = [read_json(p) for p in sorted(work.path(f"11-Cycle-History/{cycle}/envelopes").glob("*.json"))]
+    if any(schemas().validate(e, "result-envelope") for e in envelopes):
+        raise WorkbenchError(f"{cycle}: invalid handoff envelope")
+    delivered = [e for e in envelopes if e.get("skill") == "arch-review"]
+    runs = [s for s in entry["skillsRun"] if s["skill"] == "arch-review"]
+    verified = len(history) - floor
+    if not verified:
+        if preparing:
+            return history
+        raise WorkbenchError("unverified stage: obtain a fresh checked review before settling findings")
+    if not runs or not delivered or runs[-1]["result"] != "ok" or delivered[-1]["status"] != "ok":
+        raise WorkbenchError(f"{cycle}: missing or unsuccessful review handoff")
+    delivered = [e for e in delivered if e["status"] == "ok"]
+    runs = [s for s in runs if s["result"] == "ok"]
+    if (entry["reviewIterations"] != len(history) or not verified <= len(delivered) <= len(history)
+            or not verified <= len(runs) <= len(history)):
+        raise WorkbenchError(f"{cycle}: missing or mismatched review handoff; never infer a reviewer run")
+    version = skill_versions()["arch-review"]
+    for index, (envelope, run) in enumerate(zip(delivered[-verified:], runs[-verified:]), floor):
+        revision = history[index]
+        receipt = envelope.get("reviewReceipt") or {}
+        folder = _round_folder(work, cycle, index + 1)
+        outcome, report = folder / "review.json", folder / "review-report.md"
+        if (receipt.get("iteration") != index + 1 or not revision.get("reviewedInputs")
+                or run["version"] != envelope["version"] or envelope["version"] != version
+                or not outcome.is_file() or not report.is_file() or receipt.get("review") != _digest(outcome)
+                or receipt.get("report") != _digest(report)
+                or read_json(outcome) != {**revision, "priorReviews": history[:index]}):
+            raise WorkbenchError(f"{cycle}: missing or mismatched review handoff receipt for round {index + 1}")
+        _check_review_delivery(cycle, envelope, revision, report.read_text(encoding="utf-8"))
+    receipt = delivered[-1]["reviewReceipt"]
+    current = work.path(f"{REVIEWS_DIR}/{cycle}")
+    if (not (current / "review-report.md").is_file() or _digest(current / "review-report.md") != receipt["report"]
+            or _digest(current / "review.json") != receipt["review"]):
+        raise WorkbenchError(f"{cycle}: current review report or outcome differs from the logged receipt")
+    return history
+
+
+def _check_settlements(work: Project, history: list[dict], hits: set) -> None:
+    cycle = history[-1]["cycle"]
+    floor = read_json(work.path(WORK_MARKER)).get("reviewFloor", 0) if work.exists(WORK_MARKER) else 0
+    for finding in work.items("F"):
+        for event in finding.get("history", []):
+            if (event.get("cycle") != cycle or event.get("by") != AUTO_RESOLVER
+                    or not event.get("change", "").startswith("resolved by re-review")):
+                continue
+            fid, index = finding["id"], event.get("iteration")
+            if (type(index) is not int or not 1 < index <= len(history)
+                    or fid not in history[index - 1].get("noLongerDetected", [])
+                    or finding["severity"] == "blocking"):
+                raise WorkbenchError(f"{fid}: missing settlement revision")
+            outcome = _round_folder(work, cycle, index) / "review.json"
+            if not outcome.is_file() or event.get("reviewDigest") != _digest(outcome):
+                raise WorkbenchError(f"{fid}: settlement does not match the reviewed revision")
+            if (index <= floor and finding.get("origin") != "deterministic"
+                    and not any(fid in r.get("rechecked", []) for r in history[floor:])):
+                raise WorkbenchError(f"{fid}: fresh recheck of staged settlement required")
+            evidence = {**history[index - 1], "priorReviews": history[:index - 1]}
+            _check_resolution(work, evidence, fid, hits, tuple(history[index:]))
 
 
 def _review_snapshot(work: Project, cycle: str) -> dict:
@@ -4765,15 +4916,8 @@ def _review_snapshot(work: Project, cycle: str) -> dict:
     if "reviewFloor" in marker and (review["iteration"] <= marker["reviewFloor"]
                                     or review.get("stagingId") != marker["workId"]):
         raise WorkbenchError("unverified manual stage: fresh independent review and matching handoff required")
-    envelopes = [read_json(p) for p in sorted(work.path(f"11-Cycle-History/{cycle}/envelopes").glob("*.json"))]
-    handoff = next((e for e in reversed(envelopes) if e.get("skill") == "arch-review"), None)
-    runs = [s for s in work.cycle_record(cycle)["skillsRun"] if s["skill"] == "arch-review"]
-    if (not handoff or not runs or runs[-1]["result"] != "ok" or runs[-1]["version"] != handoff["version"]
-            or handoff.get("reviewReceipt") != _review_receipt(work, cycle, handoff)):
-        raise WorkbenchError(f"{cycle}: missing or mismatched review handoff; never infer a reviewer run")
-    history = review.get("priorReviews", []) + [review]
-    if any(r["cycle"] != cycle or r["iteration"] != i for i, r in enumerate(history, 1)):
-        raise WorkbenchError("missing or mismatched review iterations")
+    history = _verify_rounds(work, review)
+    _check_review_inputs(work, review)
     hits = deterministic_checks(work)
     keys = {_finding_key(f) for f in hits}
     recorded = {_finding_key(f): f for f in work.items("F") if f.get("disposition") != "resolved"}
@@ -4785,11 +4929,9 @@ def _review_snapshot(work: Project, cycle: str) -> dict:
                 and not review.get("exclusions", {}).get(_candidate_id(candidate), "").strip()):
             raise WorkbenchError(f"{_candidate_id(candidate)}: current finding missing from review")
     settled = {s["id"] for s in auto_resolutions(work, cycle)}
-    for finding_id in set(review.get("noLongerDetected", [])) | settled:
-        evidence = next((r for r in reversed(history) if finding_id in r.get("noLongerDetected", [])), None)
-        if not evidence:
-            raise WorkbenchError(f"{finding_id}: no re-review evidence")
-        _check_resolution(work, {**evidence, "priorReviews": history[:evidence["iteration"] - 1]}, finding_id, keys)
+    _check_settlements(work, history, keys)
+    for finding_id in review.get("noLongerDetected", []):
+        _check_resolution(work, review, finding_id, keys)
         if (work.item(finding_id) or {}).get("severity") != "blocking" and finding_id not in settled:
             raise WorkbenchError(f"{finding_id}: run finding settle before CP8")
     plan = route_plan(work)
@@ -5389,7 +5531,8 @@ def _generated_summary(work: Project, entry: dict) -> str:
 
 
 def write_review(project: Project, scope: str, trigger: str | None, version: str,
-                 no_longer_detected: list[str] | None = None) -> dict:
+                 no_longer_detected: list[str] | None = None, *, rechecked: list[str] | None = None,
+                 base: Project | None = None) -> dict:
     """Write 08-Reviews/{cycle}/review.json for the next review iteration (at
     most three per cycle, §18.7). `noLongerDetected` lists the open findings the
     re-review no longer raises: the deterministic ones the helper finds, plus the
@@ -5401,6 +5544,8 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     if previous >= MAX_REVIEW_ITERATIONS:
         raise WorkbenchError(f"{cycle} already used {MAX_REVIEW_ITERATIONS} review iterations: carry the remaining "
                              "findings forward and surface them in the meeting pack")
+    if _round_folder(project, cycle, previous + 1).exists():
+        raise WorkbenchError("review archive already exists; restore the recorded review instead of resetting it")
     open_ids = {f["id"] for f in open_findings(project)}
     refs: dict[str, list[str]] = {}
     named: list[str] = []
@@ -5422,12 +5567,30 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
             raise WorkbenchError(f"{finding_id} is a judgement finding: name what resolved it "
                                  f"(--no-longer-detected {finding_id}=Q-###,EVD-###), so nothing is hidden "
                                  "(design v3.1)", EXIT_USAGE)
-        missing = [r for r in given if not project.item(r)]
+        missing = [r for r in given if r != BRIEF and not project.item(r)]
         if missing:
             raise WorkbenchError(f"{finding_id}: unknown resolving IDs {', '.join(missing)}", EXIT_USAGE)
     path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
     old = read_json(path) if path.exists() else {}
+    marker = read_json(project.root / WORK_MARKER) if project.exists(WORK_MARKER) else {}
+    current_entry = project.cycle_record(cycle) or {}
+    if max(current_entry.get("reviewIterations", 0), marker.get("reviewFloor", 0)) > previous:
+        raise WorkbenchError("missing previous review; restore the history, never reset the round count")
+    if previous:
+        _verify_rounds(project, old, preparing=True)
+    if previous == MAX_REVIEW_ITERATIONS - 1:
+        if base is None and marker.get("record"):
+            base = Project(marker["record"])
+        if not base:
+            raise WorkbenchError("provide --record with the actual base before spending the last review")
+        _preflight(base, project, cycle, stage_only=True)
+    if version != skill_versions()["arch-review"]:
+        raise WorkbenchError("reviewer version must match the current build")
     prior = old.get("priorReviews", []) + [{k: v for k, v in old.items() if k != "priorReviews"}] if old else []
+    required = _rechecks(project, prior)
+    if set(rechecked or []) != set(required):
+        raise WorkbenchError("recheck changed settlement evidence and name each verified finding with --rechecked",
+                             EXIT_FAIL, required)
     raised = {fid for r in prior for fid in r["findings"]}
     gone = sorted((set(undetected_findings(project)) & raised) | set(named), key=id_number)
     settling = {i for i in gone if (project.item(i) or {}).get("severity") != "blocking"}
@@ -5439,12 +5602,16 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     routable = [f for f in findings if f.get("severity") in ROUTABLE_SEVERITIES]
     hits = {_finding_key(f) for f in deterministic_checks(project)}
     excluded = path.with_name("exclusions.json")
-    tracked = {r for f in findings if f.get("origin") != "deterministic"
-               for r in f["affectedArtifacts"] + f["evidence"] if project.item(r)}
+    tracked = {r for f in project.items("F") if f.get("origin") != "deterministic"
+               and (f["id"] in open_ids or f["id"] in raised) for r in _finding_inputs(project, f)}
     tracked.update(r for values in refs.values() for r in values)
+    tracked.update(ref for revision in prior for values in revision.get("resolutionRefs", {}).values() for ref in values)
+    contents = {r: _resolution_content(project, r) for r in sorted(tracked)}
     record = {
         "reviewedInputs": _review_inputs(project),
-        "priorReviews": prior, "items": {r: _item_digest(project, r) for r in sorted(tracked)},
+        "priorReviews": prior, "items": {r: _fingerprint(content) for r, content in contents.items()},
+        "fieldDigests": {r: {k: _fingerprint(v) for k, v in content.items()} for r, content in contents.items()},
+        "rechecked": sorted(required),
         "detected": {f["id"]: _candidate_id(f) for f in findings if f.get("origin") == "deterministic"
                      and _finding_key(f) in hits},
         "exclusions": read_json(excluded) if excluded.exists() else {},
@@ -5460,15 +5627,14 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         [{"finding": r["finding"], "to": r["to"][0]} for r in route_plan(project, settling)["routes"]],
         "counts": counts, "reviewer": {"skill": "arch-review", "version": version},
         "previousOutcomes": (old.get("previousOutcomes", []) + [old.get("outcome")]) if old else []}
-    if project.exists(WORK_MARKER):
-        marker = read_json(project.root / WORK_MARKER)
-        if "reviewFloor" in marker:
-            record["stagingId"] = marker["workId"]
+    if "reviewFloor" in marker:
+        record["stagingId"] = marker["workId"]
     errors = schemas().validate(record, "finding", "review")
     if errors:
         raise WorkbenchError("review.json doesn't match its schema", EXIT_USAGE, errors)
     for fid in gone:
         _check_resolution(project, record, fid, hits)
+    _check_settlements(project, prior + [record], hits)
     write_json(path, record)
     return {**record, "reason": outcome["reason"]}
 
@@ -5487,11 +5653,27 @@ def record_envelope(project: Project, envelope: dict, check: dict) -> dict:
     folder.mkdir(parents=True, exist_ok=True)
     number = len(list(folder.glob("*.json"))) + 1
     skill = envelope.get("skill") if envelope.get("skill") in SKILLS else "unknown"
-    if skill == "arch-review" and envelope["status"] == "ok":
-        envelope = {**envelope, "reviewReceipt": _review_receipt(project, cycle, envelope)}
-    target = folder / f"{number:02d}-{skill}.json"
-    write_json(target, envelope)
     entry = project.cycle_record(cycle) or {}
+    if skill == "arch-review" and envelope["status"] == "ok":
+        receipt = _review_receipt(project, cycle, envelope)
+        archive = _round_folder(project, cycle, receipt["iteration"])
+        if entry["reviewIterations"] >= receipt["iteration"]:
+            raise WorkbenchError("already recorded this review; preserve its receipt")
+        for name, key in (("review.json", "review"), ("review-report.md", "report")):
+            source = project.path(f"{REVIEWS_DIR}/{cycle}/{name}")
+            target = archive / name
+            if target.exists() and _digest(target) != receipt[key]:
+                raise WorkbenchError("preserve archived review evidence; never replace a logged round")
+            if not target.exists():
+                _write_bytes(target, source.read_bytes())
+            if _digest(target) != receipt[key]:
+                raise WorkbenchError("review changed while recording; restore the reviewed files")
+        entry["reviewIterations"] = receipt["iteration"]
+        envelope = {**envelope, "reviewReceipt": receipt}
+    target = folder / f"{number:02d}-{skill}.json"
+    if target.exists():
+        raise WorkbenchError("envelope sequence has a gap; restore the original history")
+    write_json(target, envelope)
     result = envelope.get("status") if check["ok"] else "failed"
     entry.setdefault("skillsRun", []).append({"skill": envelope.get("skill"), "version": envelope.get("version"),
                                               "result": result, "summary": envelope.get("summary")})
@@ -5722,7 +5904,10 @@ def cmd_review(args: argparse.Namespace) -> int:
     project = _project(args)
     project.require_manifest()
     if args.action == "changes":
-        emit({"affected": review_changes(project)})
+        path = project.path(f"{REVIEWS_DIR}/{project.current_cycle()}/review.json")
+        review = read_json(path) if path.is_file() else {}
+        emit({"affected": review_changes(project),
+              "recheckRequired": sorted(_rechecks(project, review.get("priorReviews", []) + [review]))})
         return EXIT_OK
     if args.action == "checks":
         found = deterministic_checks(project)
@@ -5732,7 +5917,8 @@ def cmd_review(args: argparse.Namespace) -> int:
         emit(result)
         return EXIT_OK
     if args.write:
-        emit(write_review(project, args.scope, args.trigger, args.version, args.no_longer_detected or None))
+        emit(write_review(project, args.scope, args.trigger, args.version, args.no_longer_detected or None,
+                          rechecked=args.rechecked, base=Project(args.record) if args.record else None))
     else:
         emit(review_outcome(project))
     return EXIT_OK
@@ -6024,6 +6210,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", default=VERSION)
     p.add_argument("--no-longer-detected", nargs="*", metavar="F-ID[=REF,...]",
                    help="open findings the reviewer re-checked and no longer detects (D1)")
+    p.add_argument("--rechecked", nargs="+", metavar="F-ID", help="earlier corrections verified on changed inputs")
+    p.add_argument("--record", help="actual base for final-round checks if there is no working-copy marker")
 
     p = command("finding", cmd_finding,
                 help="a person's disposition of a finding (CP6), or settle findings a re-review no longer detects")

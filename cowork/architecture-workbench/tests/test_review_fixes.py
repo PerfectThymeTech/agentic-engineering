@@ -460,14 +460,14 @@ class ReviewBoundary(ProjectCase):
             "consequence": "Unknown"})["id"]
         self.assertNotIn(fid, review(work)["noLongerDetected"])
         with self.assertRaises(wb.WorkbenchError):
-            wb.write_review(work, "affected", None, "1.2.0", [f"{fid}=Q-002"])
+            wb.write_review(work, "affected", None, wb.VERSION, [f"{fid}=Q-002"])
 
     def test_current_deterministic_hits_cannot_be_overridden(self):
         work = self.start_cycle(PERSON)
         first = review(work)
         self.assertEqual(first["outcome"], "return-to-stage")
         with self.assertRaises(wb.WorkbenchError):
-            wb.write_review(work, "affected", None, "1.2.0", first["findings"])
+            wb.write_review(work, "affected", None, wb.VERSION, first["findings"])
         first["noLongerDetected"] = first["findings"]
         wb.write_json(work.path("08-Reviews/C002/review.json"), first)
         with self.assertRaisesRegex(wb.WorkbenchError, "still detected"):
@@ -482,7 +482,7 @@ class ReviewBoundary(ProjectCase):
             wb.record_checks(work, found, ["QQ-01:Q-002="])
         result = wb.record_checks(work, found, ["QQ-01:Q-002=Test designation in meeting notes"])
         self.assertEqual(len(result["created"]), 2)
-        snapshot = wb.write_review(work, "full", None, "1.2.0")
+        snapshot = wb.write_review(work, "full", None, wb.VERSION)
         self.assertIn("QQ-01:Q-002", snapshot["exclusions"])
         self.assertEqual(snapshot["noLongerDetected"], [])
 
