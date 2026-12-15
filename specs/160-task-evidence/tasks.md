@@ -21,12 +21,16 @@ the first story so a phase boundary does not separate them.
 
 **Independent test:** Generate the baseline and allocation task, then walk
 the seven contract examples. Only the three unsafe destinations merit a
-placement finding (SC-001, SC-002).
+placement finding (SC-001, SC-002). Separately, check the
+[convergence follow-up](contracts/evidence.md#convergence-follow-up)
+without invoking the initial generator or analyzer (SC-004).
 
-- [ ] T001 [US1] Reproduce #160 in `tooling/tests/test_validator_tasks.py` using `wrapper()` to check generation and per-pass analysis instructions against the contract, including the original T001 wording and planned-check control. In `tooling/tests/test_reapproval.py` use the approved fixture to contrast a tick plus an indented result with a tick plus ledger or research evidence (FR-001, FR-002, FR-004).
-  Check: Run the focused check above. Only the new assertions for missing destination guidance and missing analysis findings should fail until T002. The gate control must already pass: the indented note changes the approved task; external evidence does not.
-- [ ] T002 [US1] In `tooling/speckit/presets/agentic-sdd/commands/speckit.tasks.wrap.md` require a named safe destination before generation, preserving planned checks. In `tooling/speckit/presets/agentic-sdd/commands/speckit.analyze.wrap.md` flag explicit and implied task-list destinations during each read-only pass, with impact and remedy in the existing human loop (FR-001–FR-003). Follow the planned task and finding rules in [data-model.md](data-model.md). Set `tooling/speckit/presets/agentic-sdd/preset.yml` to 1.4.1 and align `tooling/speckit/presets/agentic-sdd/README.md`, `docs/process.md` stage 5 and `CHANGELOG.md` (Unreleased).
-  Check: Repeat T001's focused check; all tests must pass. Verify Spec Kit sync and walk quickstart steps 1–2 on the rendered tasks and analyze skills. Expect a named external destination and exactly the three unsafe cases flagged, without rewriting tasks.
+- [ ] T001 [US1] Reproduce #160 in `tooling/tests/test_validator_tasks.py`. Check `wrapper("tasks")` and `wrapper("converge")` independently for the FR-001 rule before generation or append, and per-pass analysis for the original T001 wording and planned-check control (FR-002).
+  In `tooling/tests/test_reapproval.py` compare an indented result on an approved task with a tick plus external evidence and with appending the sample convergence phase (FR-004).
+  Check: Run the focused check above. Only missing guidance in each generator and missing analysis findings should fail until T002. The convergence assertion must fail even if initial generation is fixed. The gate control must already pass: only the indented result changes an approved task.
+- [ ] T002 [US1] Apply FR-001 independently in `tooling/speckit/presets/agentic-sdd/commands/speckit.tasks.wrap.md` and before the loop in `tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md`. Allow verification steps and expected outcomes; require observed results and allocations to go to ledger history (`gates.py log`), `research.md` or the PR, never `tasks.md`.
+  In `tooling/speckit/presets/agentic-sdd/commands/speckit.analyze.wrap.md` flag explicit and implied task-list destinations during each read-only pass, with impact and remedy in the existing human loop (FR-002–FR-004). Preserve [append-only convergence](data-model.md) and approval rules. Set `tooling/speckit/presets/agentic-sdd/preset.yml` to 1.4.1 and align `tooling/speckit/presets/agentic-sdd/README.md`, `docs/process.md` stages 5 and 7 and `CHANGELOG.md` (Unreleased).
+  Check: Repeat T001's focused check; all tests must pass. Verify Spec Kit sync and walk quickstart steps 1–2 on the rendered tasks, analyze and converge skills. Expect exactly three unsafe analysis cases, a safe destination from each generator, unchanged prior tasks and approval on an in-scope append, no edit on a clean pass and reopened gates on a scope change.
 
 ## Phase 4: User Story 2 - Preserve evidence without reapproval (P1)
 

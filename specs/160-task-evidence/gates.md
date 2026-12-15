@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 1
 accepted_risks: 0
@@ -52,3 +52,4 @@ on the human's behalf.
 - 2026-12-15 — Approval Q1: @marvinbuss requested changes (B, PR #162 comment 7731358923). Reopen design gates to cover independently appended convergence tasks; no implementation approval.
 - 2026-12-15 — Clarification rechecked after the convergence request: no further questions, 16/16 checklist items pass. Shared-rule decision retained.
 - 2026-12-15 — Plan updated: test the convergence wrapper independently, valid appends, clean passes and scope changes.
+- 2026-12-15 — Tasks refreshed: independent convergence regression in T001 and guidance in T002; T003 unchanged.
