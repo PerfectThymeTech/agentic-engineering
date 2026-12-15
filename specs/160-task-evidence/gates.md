@@ -1,12 +1,12 @@
 ---
 feature: 160-task-evidence
 issue: 160
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -49,3 +49,5 @@ on the human's behalf.
 - 2026-12-15 — plan created or updated
 - 2026-12-15 — tasks created or updated
 - 2026-12-15 — analyze passed after 1 pass(es); waiting for approval
+- 2026-12-15 — Approval Q1: @marvinbuss requested changes (B, PR #162 comment 7731358923). Reopen design gates to cover independently appended convergence tasks; no implementation approval.
+- 2026-12-15 — Clarification rechecked after the convergence request: no further questions, 16/16 checklist items pass. Shared-rule decision retained.

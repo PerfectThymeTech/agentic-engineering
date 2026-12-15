@@ -2,7 +2,7 @@
 feature: 160-task-evidence
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
 # Implementation approval
@@ -22,5 +22,5 @@ Why it matters: approval starts implementation of the [plan](plan.md) and
 | A | Approve: start implementation |
 | B | Request changes (describe them) |
 
-Comment `@copilot approve` or `@copilot Q1: B — <requested changes>` on
-[PR #162](https://github.com/PerfectThymeTech/agentic-engineering/pull/162).
+**Answer:** [B, requested changes](https://github.com/PerfectThymeTech/agentic-engineering/pull/162#issuecomment-7731358923).
+Include independently appended convergence tasks and ask again before implementation.

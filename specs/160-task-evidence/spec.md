@@ -23,18 +23,20 @@ instructions required by FR-003.
 ### Session 2026-12-15
 
 - Q: Should the profile repeat the evidence rule? → A: [No, option A](https://github.com/PerfectThymeTech/agentic-engineering/pull/162#issuecomment-7731125132). Keep `sdd-developer` unchanged and verify it points to the shared implementation instructions.
+- Q: Does the rule also cover tasks created during convergence? → A: [Yes, approval changes requested](https://github.com/PerfectThymeTech/agentic-engineering/pull/162#issuecomment-7731358923). Apply it independently to every appended follow-up without rewriting earlier tasks or changing approval gates.
 
 ## User Scenarios & Testing
 
 ### User Story 1 - Approve tasks that can be followed (Priority: P1)
 
-As a maintainer, I want to catch instructions that would invalidate my
-approval before I approve the task list.
+As a maintainer, I want both the initial task list and later follow-ups
+to be executable without invalidating my approval.
 
 **Why this priority**: The reported instruction passed both generation and analysis.
 
 **Independent Test**: Generate a task that needs a baseline result and ID
-allocations. Separately, analyze the original T001 and a corrected version.
+allocations. Separately, analyze the original T001 and a corrected version,
+then check a follow-up generated directly from an in-scope gap.
 
 **Acceptance Scenarios**:
 
@@ -45,6 +47,10 @@ allocations. Separately, analyze the original T001 and a corrected version.
    consequence and proposes a safe destination for the human to consider.
 3. **Given** the same task directing both notes to the ledger history,
    **when** analyzed, **then** no evidence-location finding is raised.
+4. **Given** an approved list and an in-scope gap, **when** `/speckit-converge`
+   appends a follow-up without running `/speckit-tasks`, **then** the task
+   may describe the check and expected outcome but must name an external
+   destination for any requested observations or allocations.
 
 ### User Story 2 - Preserve evidence without reapproval (Priority: P1)
 
@@ -74,21 +80,24 @@ and compare the completed task with its approved text.
 
 ### Functional Requirements
 
-- **FR-001**: `/speckit-tasks` must name a safe destination whenever a task
-  requires recording implementation evidence, including results and allocations:
+- **FR-001**: `/speckit-tasks` and `/speckit-converge` must each name a safe
+  destination whenever a new task requires recording observed results,
+  allocations or other implementation evidence:
   ledger history (`gates.py log`), the feature's `research.md` or the pull
   request. Never direct evidence beside, under or anywhere else in `tasks.md`.
 - **FR-002**: `/speckit-analyze` must flag explicit and implied directions to
   write evidence in the task list through the existing human findings loop.
   Distinguish those directions from planned checks and safe destinations.
-- **FR-003**: The shared Copilot implementation instructions and the tasks
-  and implement presets must state the rule and alternatives in FR-001.
+- **FR-003**: The shared Copilot implementation instructions and the tasks,
+  converge and implement presets must state the rule and alternatives in FR-001.
   Apply the rule even when an older approved task says otherwise. Verify
   that the unchanged `sdd-developer` profile points to the shared instructions
   used by follow-up sessions.
 - **FR-004**: Preserve the [stage 5 approval rules](../../docs/process.md).
   Ticks and new tasks remain allowed. Rewording an approved task, including
-  adding an indented note, still requires renewed approval.
+  adding an indented note, still requires renewed approval. Convergence
+  only appends new phases for in-scope gaps. A clean pass leaves the list
+  untouched; a scope change reopens the design gates.
 
 ## Success Criteria
 
@@ -101,6 +110,10 @@ and compare the completed task with its approved text.
   the planned check alone.
 - **SC-003**: In both initial and follow-up sessions, reviewers can find both
   notes, the only change to T001 is its tick and no approval is reopened.
+- **SC-004**: In the independent convergence example, the follow-up names a
+  safe destination for both observations, retains its planned check and
+  expected outcome, and leaves all prior tasks and approval intact. A
+  subsequent clean pass produces no task-list diff.
 
 ## Assumptions
 
