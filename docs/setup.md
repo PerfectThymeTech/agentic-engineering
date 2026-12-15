@@ -844,6 +844,112 @@ It's off by default. `SDD_AUTO_CONTINUE=on tooling/repo/setup-repo.sh owner/repo
 turns it on, or set the variable in Settings → Secrets and variables →
 Actions → Variables. This repository uses `on`.
 
+### Automatic CI recovery
+
+**Off by default.** This is separate from `SDD_AUTO_CONTINUE`. It handles
+failed required project checks **after** implementation and convergence, even
+when there are no review threads. It only considers ready, same-repository
+`copilot/*` PRs with a verified implementing session and one approved, complete
+SDD feature. It yields to human gates, manual work, active sessions and
+review triage. It never makes a PR ready, merges or deploys it.
+
+**Choose the checks first.** Review `.github/sdd-ci-recovery.json` on the
+default branch. This example is a policy, not a workflow to run:
+
+```json
+{
+  "workflows": [
+    {
+      "path": ".github/workflows/project.yml",
+      "target": "merge",
+      "required": {
+        "Required summary": {
+          "Integration (Windows)": ["Run integration tests"],
+          "Integration (Linux)": ["Run integration tests"]
+        },
+        "Build": {"Build": ["Compile"]}
+      }
+    }
+  ]
+}
+```
+
+Use literal workflow paths and exact job names as GitHub displays them,
+including matrix values. A direct required check maps to itself. A required
+summary maps to the jobs that feed it, not itself. Each list names only the
+build or test steps that can justify a repair, never setup or provisioning.
+Don't reuse a contributor in multiple mappings. No wildcards. Choose only
+workflows whose jobs **and their dependents** are safe to rerun, with no
+publishing, deployment or other external side effects. A workflow display
+name isn't an authorization rule.
+
+Only `pull_request` runs qualify. GitHub must confirm the check is required
+for this PR. The workflow file must match its reviewed default-branch
+version at the head and tested revision. Pick one target per file:
+
+- **`merge`** for the default PR checkout. Include the exact top-level line
+  `run-name: sdd-ci-merge-${{ github.sha }}` in that reviewed workflow.
+  Recovery checks the generated title on every attempt and verifies both
+  parents of the current test merge. A PR title or a linked PR entry is
+  not proof. A [rerun reuses the original SHA and ref](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs);
+  after base drift, get fresh PR CI instead of rerunning an old merge.
+- **`head`** only for a reviewed workflow that explicitly checks out and
+  tests `github.event.pull_request.head.sha`. A matching run head alone
+  does not establish that checkout. A competing merge check blocks action.
+
+**Opt in on GitHub.com only after reviewing the policy and cost:**
+
+1. Install the current sweep, helpers, agent rules and the `sdd:ci-tracked`
+   label ([upgrade notes](versioning.md#automatic-ci-recovery)). Run
+   `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v`
+   offline. These fixtures exercise the real command with a fake transport;
+   they don't establish that your repository permissions or live CI work.
+2. Under **Settings → Environments**, create `sdd-ci-recovery`, restrict
+   **deployment branches and tags** to the exact default branch (no tags
+   or PR refs), and add a private, independent signing secret named
+   `SDD_CI_STATE_KEY` there. Use at least 32 random bytes encoded as text
+   (the helper rejects values shorter than 32 bytes). Never put it in the
+   repository, organization secrets or logs, and don't reuse a token. Leave
+   recovery off if you cannot enforce the branch restriction. The job uses
+   `deployment: false`; it doesn't create a deployment.
+3. The sweep job uses `GITHUB_TOKEN` with Actions and Pull requests write,
+   Checks, Contents, Issues and Commit statuses read. For this optional
+   feature, give the existing repository-scoped `GH_AW_AGENT_TOKEN`
+   **Variables: read** in addition to its [usual permissions](#secrets-for-the-agentic-workflows).
+   Its owner must have write access and not be blocked. It rechecks live
+   configuration, posts the repair request and requests missing reviews.
+   The default job identity handles CI retries and status comments. Keep
+   `SDD_MAINTAINERS` current (otherwise individual `CODEOWNERS` are used).
+4. Use **repository** Actions variables, not environment overrides. Keep
+   `AGENTIC_WORKFLOWS=on` and set `SDD_AUTO_FIX_CI=on` **last**. Use literal
+   lowercase `on`. Live values for the switches, limits, maintainers and
+   `GH_AW_GITHUB_BLOCKED_USERS` must match the queued job. Setup scripts
+   do not enable this feature.
+
+| Optional variable | Default | Meaning |
+| --- | --- | --- |
+| `SDD_CI_RETRIES` | `1` | One retry per workflow and tested revision; `0` requires manual handling, never direct repair. |
+| `SDD_CI_FIX_ROUNDS` | `3` | Maximum automatic repair requests per PR, `0` through `3`. `0` permits retry only. |
+
+**Costs and limits.** A separate five-minute maximum job runs per resolved
+PR after the sweep when enabled. Existing activity and the best-effort
+schedule wake it; add a custom CI display name to the sweep's
+`workflow_run.workflows` list for quicker observation. There is no extra
+polling loop or delivery-time guarantee. Each retry consumes runner time for
+the failed jobs and their dependents. The lifetime caps are **four automatic
+retry requests and three repair sessions per PR**, not four jobs. Manual
+equivalent retries count as evidence without consuming an automatic request.
+New pushes, reapproval and toggling settings don't reset the counts.
+Repairs and independent reviews consume their usual credits; review requests
+are limited to one per missing reviewer per repaired head. See
+[the recovery process](process.md#post-convergence-ci-recovery) for stops
+and manual handling.
+
+**Disable** by setting `SDD_AUTO_FIX_CI=off`. This prevents new recovery
+actions, not cancellation of work already accepted. Preserve the signing
+key, status and label while reconciling tracked PRs; see
+[rollback](versioning.md#automatic-ci-recovery).
+
 ### Intake assignment
 
 The repository variable `SDD_INTAKE_ASSIGN` chooses how the SDD intake

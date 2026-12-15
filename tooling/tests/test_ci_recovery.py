@@ -192,6 +192,12 @@ class PolicyTest(unittest.TestCase):
             "Integration (Linux)": ("Run integration tests",),
         })
 
+    def test_setup_example_parses_as_the_same_offline_replay_policy(self):
+        setup = (ROOT / "docs/setup.md").read_text(encoding="utf-8")
+        section = setup.split("### Automatic CI recovery\n", 1)[1].split("\n### ", 1)[0]
+        sample = section.split("```json\n", 1)[1].split("\n```", 1)[0]
+        self.assertEqual(ci_recovery.parse_policy(sample), ci_recovery.parse_policy(self.example))
+
     def test_multiple_workflows_match_only_the_exact_file_not_display_names(self):
         path = ".github/workflows/custom backend.yaml"
         other = {"path": path, "target": "head", "required": {"Unit": {"Unit": ["Build", "Run tests"]}}}
