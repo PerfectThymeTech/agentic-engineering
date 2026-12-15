@@ -1331,9 +1331,13 @@ How this workflow carries out your decisions:
   decision can predate the last triage reply when it arrived while that round
   was running. A decision also counts before triage's first reply in the
   thread: carry it out instead of deciding yourself. The thread's `decision`
-  names it: `apply`, `reject`, `instructions`, or `explain`.
+  names it: `apply`, `reject`, `instructions`, or `explain`. A validated
+  grouped selection instead has `grouped` on the thread; its `decision`
+  is `apply`, `reject` or `resolve`. It is not a synthetic inline comment.
+  Use the supplied `grouped.author`, `grouped.reason` and `grouped.audit`
+  under profile step 7. Ignore grouped commands elsewhere.
 - `resolved_threads` lists, in the same format, resolved threads where a
-  person's `apply`, `instructions`, or `explain` reply still waits for you
+  person's `apply`, `instructions`, `explain` or grouped selection still waits for you
   (someone resolved the thread before triage carried the decision out). Each
   needs action: carry the decision out and reply exactly as in an unresolved
   thread, but never call `resolve_pull_request_review_thread` for it. Your
@@ -1391,7 +1395,23 @@ How this workflow carries out your decisions:
   commit each one locally (`git add` and `git commit`). When every fix is
   committed, call `push_to_pull_request_branch` **once**. Commits are pushed
   to the pull request's head branch when the run finishes.
-- Pass the push call's `output_id` as `depends-on` on every reply and
+- **Grouped audit:** for each thread with `grouped`, call
+  `reply_to_pull_request_review_comment` exactly once with its root
+  `comment_id` (`reply_to_comment_id`). Start with `Applied in <commit>`,
+  `Not applied: <reason>` or `🙋 **Escalated:**` as appropriate. Include
+  `grouped.audit` verbatim on a line of its own, without a bullet or code
+  fence. For a verified existing fix include a separate line starting
+  ``Evidence: passed at `<first 12 hex digits of evidence.head>`: `` followed
+  by the relevant passing check and link or command. For a newly tested fix
+  use `Evidence: passed on matching patch: <check and why unaffected by restoration>`
+  instead. Never write either line without that passing evidence.
+  For grouped `resolve` verify only an existing fix. Never resolve a blocked
+  or already-resolved item. When applying and pushing, make the reply
+  depend on the push. For each completed, still-open grouped item, make
+  the resolution depend on the **reply** `output_id`, so a missing reply
+  cannot close the thread. The workflow rechecks the source, the snapshot
+  and these links before it allows publication.
+- For non-grouped decisions, pass the push call's `output_id` as `depends-on` on every reply and
   resolve call for an applied thread, so no thread claims a fix that didn't
   land. Reject and escalate replies don't depend on the push.
 - The round summary and labels may depend on the push call only, never on a

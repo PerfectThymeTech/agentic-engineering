@@ -39,6 +39,57 @@ def parse(c: dict) -> Response | None:
     return Response(c["id"], c["user"]["login"], c["created_at"], action, ids, code, (reason or "").strip())
 
 
+def audit_line(url: str, key: str, selected: Response) -> str:
+    return (f"Decision {key}: {selected.action} by `{selected.login}` "
+            f"([source]({url}#issuecomment-{selected.id}))")
+
+
+def completed(body: str, action: str, head: str = "", pushed: bool = False) -> bool:
+    if action == "reject":
+        return bool(re.match(r"Not applied: [^\s]", body))
+    if not body.startswith("Applied in "):
+        return False
+    # On historical replies the branch may have moved since publication.
+    if action == "apply" and (pushed or not head) and re.search(r"^Evidence: passed on matching patch: \S", body, re.M):
+        return True
+    proof = re.search(r"^Evidence: passed at `([0-9a-f]{12})`: \S", body, re.M)
+    return bool(proof and (not head or proof[1] == head[:12]))
+
+
+def check_outputs(view: View, selected: Response, items: list[dict]) -> None:
+    """Require a source-linked safe-output reply before resolving any grouped thread."""
+    replies = [i for i in items if i["type"] == "reply_to_pull_request_review_comment"]
+    resolves = [i for i in items if i["type"] == "resolve_pull_request_review_thread"]
+    pushes = [i for i in items if i["type"] == "push_to_pull_request_branch"]
+    if len(replies) > 30 or len(resolves) > 30:
+        raise ValueError("Round exceeds the review safe-output limit.")
+    for key, (thread, _, pending) in view.entries.items():
+        answers = [i for i in replies if str(i.get("comment_id")) == key[1:]]
+        closures = [i for i in resolves if i.get("thread_id") == thread["id"]]
+        if key not in selected.ids:
+            if pending in ("", "resolution pending") and (answers or closures):
+                raise ValueError(f"{key} was not selected.")
+            continue
+        if len(answers) != 1 or len(closures) > 1:
+            raise ValueError(f"{key} needs exactly one audit reply and at most one resolution.")
+        answer = answers[0]
+        body = answer.get("body") or ""
+        if audit_line(view.url, key, selected) not in body.splitlines():
+            raise ValueError(f"{key} is missing its original decision link.")
+        if body.startswith("🙋 **Escalated:**") and not closures:
+            continue
+        if not completed(body, selected.action, view.head, bool(pushes)):
+            raise ValueError(f"{key} lacks a verified fix or reasoned rejection.")
+        if selected.action == "apply" and pushes and (
+                not pushes[0].get("output_id") or answer.get("depends-on") != pushes[0]["output_id"]):
+            raise ValueError(f"{key} must wait for the patch to land.")
+        if thread["isResolved"]:
+            if closures:
+                raise ValueError(f"{key} was already resolved.")
+        elif not closures or not answer.get("output_id") or closures[0].get("depends-on") != answer["output_id"]:
+            raise ValueError(f"{key} must resolve only after its audit reply succeeds.")
+
+
 def excerpt(body: str, label: str) -> str:
     match = re.search(rf"^\s*(?:[-*] )?\**{label}\**\s*:\**\s*([^\n]+)", body, re.I | re.M)
     if not match:
@@ -115,7 +166,8 @@ class View:
         latest = [c for c in candidates if c["created_at"] == newest]
         winner = parse(latest[0]) if len(latest) == 1 else None
         if (not winner or winner.code != self.code or not self.selectable.issuperset(winner.ids)
-                or (self.claim and self.claim != winner.id)):
+                or (self.claim and (self.claim != winner.id or self.issued < self.index["created_at"]
+                                   or winner.created > self.index["updated_at"]))):
             return None
         if self.claim:
             self.response = winner
@@ -144,13 +196,19 @@ class View:
             if self.notice:
                 lines.append("Previous selection no longer applies. Review the current entries and use the new code.")
         claimed = set(self.response.ids) if self.response else set()
-        for key in sorted(self.entries, key=lambda k: (k not in self.selectable or k in claimed, k)):
+        def triage_next(key):
+            return key in claimed or self.entries[key][2] not in ("", "resolution pending")
+
+        for key in sorted(self.entries, key=lambda k: (triage_next(k), k)):
             thread, escalation, decision = self.entries[key]
             link = f"{self.url}#discussion_r{escalation['databaseId']}"
             body = "" if escalation.get("isMinimized") else escalation["body"]
             state = f"{decision} · Next: triage" if decision else "undecided · Next: maintainer"
             if key in claimed:
                 state = f"{self.response.action} requested · Next: triage"
+            elif decision == "resolution pending":
+                receipt = f"{self.url}#discussion_r{thread['grouped_reply']}"
+                state = f"[{thread['grouped_action']} recorded]({receipt}), resolution pending · Next: maintainer"
             lines += ["", f"**[{key}]({self.url}#discussion_r{key[1:]})** · {state}",
                       f"- Recommended: {excerpt(body, 'Recommended')}",
                       f"- Evidence: {excerpt(body, 'Evidence')} ([escalation]({link}))"]

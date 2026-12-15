@@ -286,3 +286,115 @@ class DecisionTest(unittest.TestCase):
         events.append(dict(events[-1], created_at=at(7)))
         with patch.object(sweep, "original_response", return_value=True), self.assertRaises(ValueError):
             sweep.validate_group(self.view(events), events, self.writer, 401)
+
+    def reviewed_outputs(self, action="apply"):
+        items = []
+        for key in ("E11", "E22"):
+            audit = f"Decision {key}: {action} by `owner` ([source](https://github.com/octo/repo/pull/14#issuecomment-401))"
+            status = "Not applied: documented exception." if action == "reject" else "Applied in `fix(example): handle null`."
+            items.append({"type": "reply_to_pull_request_review_comment", "comment_id": int(key[1:]),
+                          "body": f"{status}\n\n{audit}\n\nEvidence: passed at `{HEAD[:12]}`: regression case.",
+                          "output_id": f"reply-{key}"})
+        items.append({"type": "resolve_pull_request_review_thread", "thread_id": "PRRT_11",
+                      "depends-on": "reply-E11"})
+        return items
+
+    def test_draft_requires_an_audit_on_every_original_thread_before_resolution(self):
+        events = self.claimed()
+        view = self.view(events)
+        selected = view.choose(events, self.writer)
+        items = self.reviewed_outputs()
+        choices.check_outputs(view, selected, items)
+        for invalid in [items[1:], items + [items[0]], items + [dict(items[-1], thread_id="PRRT_22")],
+                        items + [dict(items[-1], thread_id="PRRT_33")], items[:2] + [dict(items[2], **{"depends-on": "other"})],
+                        [dict(items[0], body=items[0]["body"].replace("401", "402")), *items[1:]],
+                        [dict(items[0], body=items[0]["body"].replace(HEAD[:12], "b" * 12)), *items[1:]],
+                        [dict(items[0], body=items[0]["body"].replace("passed at", "unavailable at")), *items[1:]],
+                        [dict(items[0], body=items[0]["body"].split("Evidence:")[0]), *items[1:]]]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                choices.check_outputs(view, selected, invalid)
+        blocked = dict(items[0], body=items[0]["body"].replace("Applied in", "🙋 **Escalated:**"))
+        choices.check_outputs(view, selected, [blocked, items[1]])
+        with self.assertRaises(ValueError):
+            choices.check_outputs(view, selected, [blocked, *items[1:]])
+        push = {"type": "push_to_pull_request_branch", "output_id": "push"}
+        with self.assertRaises(ValueError):
+            choices.check_outputs(view, selected, [push, *items])
+        for item in items[:2]:
+            item["depends-on"] = "push"
+            item["body"] = item["body"].replace(f"at `{HEAD[:12]}`", "on matching patch")
+        choices.check_outputs(view, selected, [push, *items])
+        with self.assertRaises(ValueError):
+            choices.check_outputs(view, selected, items)
+
+    def test_only_authenticated_completed_associations_clear_resolved_escalations(self):
+        events = self.claimed()
+        self.threads[0]["isResolved"] = True
+        items = self.reviewed_outputs()
+        a, b, _ = self.threads
+        a["comments"].append(reply(201, items[0]["body"] + FOOTER, 8))
+        b["comments"].append(reply(202, items[1]["body"].replace("Applied in", "🙋 **Escalated:**") + FOOTER, 8))
+
+        def counts():
+            threads = sweep.with_group_history(REPO, 14, self.threads, events, self.writer)
+            return sweep.review_thread_counts(threads, self.writer, sweep.lock_times(events))
+
+        with patch.object(sweep, "original_response", return_value=True):
+            self.assertEqual(counts(), (2, ["PRRT_22", "PRRT_33"]))
+            a["isResolved"] = False
+            partial = sweep.with_group_history(REPO, 14, self.threads, events, self.writer)
+            waiting = sweep.decision_view(REPO, PR, partial, self.writer, events)
+            self.assertIn("resolution pending", waiting.render())
+            self.assertNotIn("E11", waiting.selectable)
+            a["isResolved"] = True
+            for override in [{"author": {"login": "owner", "__typename": "User"}},
+                             {"body": items[1]["body"] + FOOTER}, {"body": items[0]["body"]},
+                             {"body": items[0]["body"] + FOOTER + "\n<!-- gh-aw-agentic-workflow: workflow_id: other -->"},
+                             {"lastEditedAt": at(10)}, {"isMinimized": True}]:
+                original = a["comments"][-1]
+                a["comments"][-1] = dict(original, **override)
+                self.assertEqual(counts()[0], 3)
+                a["comments"][-1] = original
+            self.assertEqual(counts()[0], 2)
+            a["comments"].append(reply(203, "triage: apply", 9, {"__typename": "User", "login": "owner"}))
+            self.assertEqual(counts()[0], 3)
+            a["comments"].pop()
+            a["comments"].append(reply(204, "🙋 **Escalated:** new issue" + FOOTER, 10))
+            self.assertEqual(counts()[0], 3)
+            a["comments"].pop()
+        with patch.object(sweep, "original_response", return_value=False):
+            self.assertEqual(counts()[0], 3)
+
+    def test_live_publication_requires_fresh_permission_and_output_associations(self):
+        events = self.claimed()
+        locked = dict(PR, state="open", draft=False, labels=[{"name": sweep.LOCK_LABEL}])
+        items = self.reviewed_outputs()
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1",
+                                     "DECISION_ID": "401", "BLOCKED_USERS": ""}, clear=True), \
+                patch.object(sys, "argv", ["sweep", "--verify-group"]), \
+                patch.object(sweep, "select_prs", return_value=[locked]), \
+                patch.object(sweep, "fetch_timeline", return_value=events), \
+                patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                patch.object(sweep, "permission_checker", return_value=self.writer), \
+                patch.object(sweep, "original_response", return_value=True), \
+                patch.object(Path, "read_text", side_effect=lambda **kw: json.dumps({"items": items})):
+            self.assertEqual(sweep.main(), 0)
+            with patch.dict(os.environ, {"BLOCKED_USERS": "OWNER"}), self.assertRaises(ValueError):
+                sweep.main()
+            with patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "2"}), self.assertRaises(ValueError):
+                sweep.main()
+            items.pop(0)
+            with self.assertRaises(ValueError):
+                sweep.main()
+
+    def test_resolve_and_reject_are_not_interchangeable(self):
+        events = self.claimed()
+        view = self.view(events)
+        selected = view.choose(events, self.writer)
+        for action in ("resolve", "reject"):
+            requested = selected._replace(action=action, reason="documented exception" if action == "reject" else "")
+            items = self.reviewed_outputs(action)
+            choices.check_outputs(view, requested, items)
+            items[0]["body"] = items[0]["body"].replace("Not applied:", "Applied in").replace("Applied in `", "Not applied: `")
+            with self.assertRaises(ValueError):
+                choices.check_outputs(view, requested, items)

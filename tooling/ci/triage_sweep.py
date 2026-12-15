@@ -514,7 +514,50 @@ def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list
                    if (c.get("createdAt") or "") > since and DECISION.search(c.get("body") or "")
                    and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c.get("author")))),
                   None)
+    if (thread.get("grouped_completed", "") > escalated_at
+            and (not newest or newest["createdAt"] < thread["grouped_completed"])):
+        return None
     return escalation if newest is None or _is_explain(newest) else None
+
+
+def with_group_history(repo: str, number: int, threads: list[dict], timeline: list[dict],
+                       decides: Callable[[str], bool]) -> list[dict]:
+    """A completed grouped decision needs both the live source and triage's own reply after the escalation."""
+    url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/pull/{number}"
+    sources = {c["id"]: c for c in timeline if c.get("event") == "commented" and c.get("id")}
+
+    @cache
+    def verified(source_id: int) -> triage_decisions.Response | None:
+        source = triage_decisions.parse(sources.get(source_id, {}))
+        if source and decides(source.login) and original_response(timeline, source):
+            return source
+        return None
+
+    checked = []
+    for thread in threads:
+        comments = thread["comments"]
+        escalation = None
+        for c in comments[1:]:
+            if not is_triage_reply(c):
+                continue
+            body = c.get("body") or ""
+            if ESCALATION.match(body):
+                escalation = c
+                continue
+            if not escalation or c.get("lastEditedAt") or c.get("isMinimized"):
+                continue
+            key = f"E{comments[0].get('databaseId')}"
+            found = re.search(rf"^Decision {key}: [^\n]+#issuecomment-([0-9]+)\)\)$", body, re.M)
+            if not found:
+                continue
+            source = verified(int(found[1]))
+            if (source and key in source.ids and escalation["createdAt"] < source.created < c["createdAt"]
+                    and triage_decisions.audit_line(url, key, source) == found[0]
+                    and triage_decisions.completed(body, source.action)):
+                thread = dict(thread, grouped_completed=source.created, grouped_action=source.action,
+                              grouped_reply=c["databaseId"])
+        checked.append(thread)
+    return checked
 
 
 def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[str], bool],
@@ -529,6 +572,9 @@ def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[s
         pending = awaited_decision(thread, decides, locks)
         if pending or pending_escalation(thread, decides, locks):
             entries.append((thread, escalation, _kind(pending) if pending else ""))
+        elif not thread["isResolved"] and thread.get("grouped_completed", "") > escalation["createdAt"]:
+            # The reply landed but its dependent resolution didn't. Never repeat the fix.
+            entries.append((thread, escalation, "resolution pending"))
     return triage_decisions.View(repo, pr, timeline, entries)
 
 
@@ -610,6 +656,7 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
             raise ValueError("The grouped decision does not match the locked review threads.")
         row.update(needs_action=True, explain_only=False, decision=selected.action,
                    grouped={"entry": key, "author": selected.login, "reason": selected.reason,
+                            "audit": triage_decisions.audit_line(view.url, key, selected),
                             "url": f"{view.url}#issuecomment-{selected.id}"})
     snapshot["resolved_threads"] = [t for t in snapshot["resolved_threads"] if t["needs_action"]]
     snapshot["explain_only"] = False
@@ -621,12 +668,16 @@ def validate_live_group(repo: str, number: int, decides: Callable[[str], bool]) 
             or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or os.environ["GITHUB_RUN_ATTEMPT"] != "1"):
         raise ValueError("Grouped decisions require the original locked round on an open same-repository PR.")
     timeline = fetch_timeline(repo, number)
-    view = decision_view(repo, pr, fetch_threads(repo, number), decides, timeline)
+    threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
+    view = decision_view(repo, pr, threads, decides, timeline)
     path = Path(os.environ["THREADS_JSON"]) if "--prepare-group" in sys.argv else None
     snapshot = json.loads(path.read_text(encoding="utf-8")) if path else None
     validate_group(view, timeline, decides, int(os.environ["DECISION_ID"]), snapshot)
     if path:
         path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+    else:
+        items = json.loads(Path("/tmp/gh-aw/agent_output.json").read_text(encoding="utf-8"))["items"]
+        triage_decisions.check_outputs(view, view.response, items)
 
 
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
@@ -830,8 +881,9 @@ def main() -> int:
         if not only:
             print("::error::--count-review-threads needs PR.")
             return 1
-        locks = lock_times(fetch_timeline(repo, int(only)))
-        unresolved, escalated = review_thread_counts(fetch_threads(repo, int(only)), has_write, locks)
+        timeline = fetch_timeline(repo, int(only))
+        checked = with_group_history(repo, int(only), fetch_threads(repo, int(only)), timeline, has_write)
+        unresolved, escalated = review_thread_counts(checked, has_write, lock_times(timeline))
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
@@ -853,7 +905,7 @@ def main() -> int:
 
         def load_threads(n: int = number) -> list[dict]:
             if not threads:
-                threads.append(fetch_threads(repo, n))
+                threads.append(with_group_history(repo, n, fetch_threads(repo, n), timeline, has_write))
             return threads[0]
 
         action, reason, actor = "skip", precheck(pr), ""
