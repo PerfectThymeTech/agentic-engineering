@@ -572,6 +572,14 @@ class DecisionTest(unittest.TestCase):
                 sweep.main()
             with patch.dict(locked["head"], {"ref": "other"}), self.assertRaises(ValueError):
                 sweep.main()
+            lock = [{"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(5)}]
+            with patch.object(sweep, "fetch_timeline", return_value=lock):
+                source["lastEditedAt"] = at(4)
+                self.assertEqual(sweep.main(), 0)
+                source["lastEditedAt"] = at(6)
+                with self.assertRaises(ValueError):
+                    sweep.main()
+            source.pop("lastEditedAt")
             self.threads[0]["comments"].append(dict(source, databaseId=78, url=url[:-1] + "8", createdAt=at(7)))
             with self.assertRaises(ValueError):
                 sweep.main()

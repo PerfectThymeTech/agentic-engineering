@@ -730,7 +730,10 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
     for guard in guards:
         thread = by_id.get(guard["thread"])
         current = awaited_decision(thread, decides, locks) if thread else None
+        # An edit after this round's lock may postdate the snapshot: the latest wording must govern.
+        edited = (current or {}).get("lastEditedAt") or ""
         if (not current or current["url"] != guard["source"] or _kind(current) not in ("apply", "instructions")
+                or (edited and edited >= max(locks, default=""))
                 or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
                 or (view.head, view.branch) != (guard["head"], guard["branch"])):
             raise ValueError("The original branch, review thread or inline decision changed before publication.")
