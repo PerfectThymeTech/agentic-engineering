@@ -66,3 +66,7 @@ independently committable parallel tasks share a phase.
 Ship evidence as the first reviewable increment; then add the index and
 decision path, handoff lifecycle and final documentation. Preserve inline
 commands throughout. Run focused regressions after each increment.
+
+## Phase 7: Convergence
+
+- [ ] T011 In `tooling/tests/test_triage_decisions.py`, reproduce an older apply winning when permission lookup for a newer competing resolve returns HTTP 503. In `tooling/ci/triage_sweep.py` and `tooling/ci/triage_decisions.py`, distinguish confirmed denial or blocklisting from missing or failed permission data. Stop authorization with visible uncertainty before dispatch, preparation and publication rather than falling back to an older command. Preserve the authorized winner when a newer author is definitively ineligible. Verify with the decision and sweep suites per FR-006, FR-008 and SC-003 (partial).

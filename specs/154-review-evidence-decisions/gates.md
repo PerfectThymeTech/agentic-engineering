@@ -11,10 +11,10 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: pending
-converge_passes: 0
-converge_gap_passes: 0
+implement: in-progress
+converge: in-progress
+converge_passes: 1
+converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-15
 ---
@@ -61,3 +61,4 @@ on the human's behalf.
 - 2026-12-15 — resumed: T010 final documentation and verification
 - 2026-12-15 — implement session: T010 (Phase 6: Polish and cross-cutting concerns)
 - 2026-12-15 — implementation complete
+- 2026-12-15 — converge pass 1: F1, FR-006 and FR-008 partial; permission lookup HTTP 503 for the newer resolve selected the older apply in a fixture. Appended T011.
