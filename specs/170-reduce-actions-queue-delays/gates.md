@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -70,3 +70,5 @@ on the human's behalf.
 - 2026-12-16 — resumed: T008 net replay and operator guidance
 - 2026-12-16 — implement session: T008 (Phase 7: Cross-cutting evidence and operator guidance)
 - 2026-12-16 — T008: original vs net synthetic replay: 48 to 47 runs (2.1%, short of proposed 50%), 55 to 36 jobs, 9 to 1 redundant executions (88.9%, above proposed 75%), 920s to 320s held (65.2%); all 9 effects including 6 triage dispatches retained. No live latency inference. 104 focused tests passed. Full suite 277 passed, 1 skipped (PSScriptAnalyzer 1.24.0 unavailable); PSScriptAnalyzer 1.25.0 had no errors. ShellCheck, pins, actionlint and five gh-aw locks passed.
+- 2026-12-16 — Synced main 567bcd9 including #161 and #158; preserve single-use grouped decision IDs through the writer and recheck the live target before claiming. Combined 139 sweep, grouped-decision and continuation tests passed with unchanged replay totals.
+- 2026-12-16 — implementation complete
