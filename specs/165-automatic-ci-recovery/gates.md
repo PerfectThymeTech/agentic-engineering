@@ -1,7 +1,7 @@
 ---
 feature: 165-automatic-ci-recovery
 issue: 165
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 4
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 2
@@ -94,3 +94,4 @@ on the human's behalf.
 - 2026-12-15 — analyze pass 3 I3: @marvinbuss chose active base rulesets with provider binding and fail-closed classic protection coverage, decision 4936898831. Recheck updated tasks before approval.
 - 2026-12-15 — review decisions 4936937227, 4936937215, 4936937201: settle verified retries, retain every open repair contributor and honor active cross-revision change requests; T018–T020 refined.
 - 2026-12-15 — analyze passed after 4 passes; I3 resolved by maintainer, no outstanding findings or accepted risks; waiting for renewed implementation approval
+- 2026-12-15 — approved for implementation by @marvinbuss: renewed live approval for revised plan, contract and T017–T020; no access grants or activation
