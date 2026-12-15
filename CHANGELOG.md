@@ -8,6 +8,13 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- SDD pull requests now show the stage, task progress, next action and
+  changed paths above the full gate table (#155). The [mobile summary](docs/process.md#3-specify)
+  links checks for the exact revision instead of copying results, flags
+  missing or partial evidence and skips detected concurrent edits.
+
 ### Changed
 
 - `/speckit-tasks` uses project checks to group dependent edits in one
@@ -19,6 +26,12 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- New SDD PRs use `feat(scope): description` or `fix(scope): description`,
+  start with `Closes #N` and keep a marked `Refs #N` after any Copilot
+  suffix (#142). Refresh preserves custom titles, notes and checklists.
+  Older status-only PRs get a preview, not a migration. GitHub can still
+  append [squash commit trailers](docs/process.md#9-merge); no merge
+  settings or requirements change.
 - `/speckit-tasks` and `/speckit-converge` now direct implementation
   evidence outside `tasks.md`. `/speckit-analyze` flags instructions such
   as “record the result beside this task” before approval. For previously
