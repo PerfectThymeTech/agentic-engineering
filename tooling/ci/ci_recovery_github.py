@@ -397,12 +397,30 @@ class GitHub:
                     or not commits or len(commits) != comparison["total_commits"] or commits[-1]["sha"] != snapshot.head
                     or not any(not f["filename"].startswith("specs/") for f in files)):
                 raise Ineligible("No attributable corrective change beyond the feature ledger", Stop.NO_PROGRESS)
+            corrective = False
             for commit in commits:
+                sha = commit["sha"]
+                if not re.fullmatch(r"[a-f0-9]{40}", sha):
+                    raise Ineligible("Missing commit identity")
+                ancestry = self.request([f"repos/{self.repo}/compare/{snapshot.base}...{sha}"])
+                if ancestry["base_commit"]["sha"] != snapshot.base:
+                    raise Ineligible("Cannot verify current base ancestry")
+                if ancestry["status"] in ("behind", "identical") and sha != snapshot.head:
+                    continue
+                if ancestry["status"] not in ("ahead", "diverged"):
+                    raise Ineligible("Missing or ambiguous repair ancestry")
                 author, details = commit["author"], commit["commit"]
                 if (author["type"] != "Bot" or author["login"] not in ("Copilot", "copilot-swe-agent[bot]")
                         or details["verification"]["verified"] is not True
                         or not run["created_at"] <= details["committer"]["date"] <= run["updated_at"]):
                     raise Ineligible("Unverified or competing commits on the repair branch")
+                # An inherited file or merge alone is not evidence of a corrective change.
+                if not corrective and len(_rows(commit["parents"])) == 1:
+                    change = self.request([f"repos/{self.repo}/commits/{sha}"])
+                    corrective = (change["sha"] == sha and any(
+                        not f["filename"].startswith("specs/") for f in _rows(change["files"])))
+            if not corrective:
+                raise Ineligible("No branch-local corrective commit", Stop.NO_PROGRESS)
         except (KeyError, TypeError, AttributeError):
             raise Ineligible("Missing repair attribution evidence") from None
 
@@ -609,6 +627,8 @@ class RecoveryStore:
         if not comment or self._read(comment, edits) != state:
             raise Ineligible("Recovery state changed before recording verification")
         actions = state.settled_retries(self.snapshot.head, passed)
+        actions = tuple(replace(a, completed=True, verified_on=self.snapshot.head)
+                        if a.kind == "repair" and not a.completed else a for a in actions)
         if (state.verified_head != self.snapshot.head or state.deadline is not None or actions != state.actions
                 or comment["body"] != self._body(state, status)):
             updated = replace(state, edits=state.edits + 1, verified_head=self.snapshot.head,
@@ -825,7 +845,8 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
         if stop:
             return _stopped_result(api, snapshot, policy, default_sha, key, enabled, state, stop)
         state.check_repair_progress(snapshot.head, snapshot.agent_id)
-    repairs = [a for a in state.actions if a.kind == "repair"] if state else []
+    repairs = [a for a in state.actions if a.kind == "repair"
+               and (not a.completed or a.verified_on == snapshot.head)] if state else []
     if not state or not repairs or (state.verified_head and state.verified_head != snapshot.head):
         return reconcile_repair(api, snapshot, policy, default_sha, settings, key, enabled, now)
     repair = repairs[-1]
@@ -837,17 +858,19 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
         return tuple(api.evidence(snapshot, path, workflow, default_sha) for path, workflow in policy.items())
 
     observed = observe()
-    replacement = [item for item in observed if item.workflow_id == repair.workflow_id]
-    if (len(replacement) != 1 or replacement[0].run_id == repair.run_id
-            or replacement[0].revision == repair.revision):
-        raise Ineligible("The repaired revision needs fresh CI from the original workflow")
+    for prior in repairs:
+        replacement = [item for item in observed if item.workflow_id == prior.workflow_id]
+        if (len(replacement) != 1 or replacement[0].run_id == prior.run_id
+                or replacement[0].revision == prior.revision):
+            raise Ineligible("The repaired revision needs fresh CI from the original workflow")
     if any(item.failed for item in observed):
         return reconcile_repair(api, snapshot, policy, default_sha, settings, key, enabled, now)
     # A passing summary can hide a previously failed contributor skipped by a partial rerun.
     for workflow, evidence in zip(policy.values(), observed, strict=True):
         recovery.retry_disposition(workflow, evidence)
-        if evidence.workflow_id == repair.workflow_id:
-            recovery.require_repaired_jobs(workflow, evidence, repair.failures)
+        for prior in repairs:
+            if evidence.workflow_id == prior.workflow_id:
+                recovery.require_repaired_jobs(workflow, evidence, prior.failures)
     needed = api.review_needed(snapshot)
     store = RecoveryStore(api, snapshot, key, lambda: enabled() and observe() == observed
                           and api.review_needed(snapshot) == needed)

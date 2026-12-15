@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -858,6 +859,9 @@ class VerificationTest(unittest.TestCase):
                          "commit": {"committer": {"date": "2026-12-10T11:15:00Z"}, "verification": {"verified": True}}}],
             "files": [{"filename": "src/example.py"}],
         }
+        self.ancestry = {FIX: "ahead"}
+        self.comparison["commits"][0]["parents"] = [{"sha": HEAD}]
+        self.changes = {FIX: self.comparison["files"]}
         self.code = {"id": 31, "user": {"type": "Bot", "login": "copilot-pull-request-reviewer[bot]"},
                      "body": "Reviewed", "commit_id": FIX, "state": "COMMENTED"}
         self.spec = {"id": 32, "user": self.history.agent, "commit_id": FIX, "state": "COMMENTED",
@@ -890,6 +894,12 @@ class VerificationTest(unittest.TestCase):
             return json.dumps(self.session)
         if path == f"compare/{HEAD}...{FIX}":
             return json.dumps(self.comparison)
+        if path.startswith(f"compare/{BASE}..."):
+            sha = path.split("...")[1]
+            return json.dumps({"status": self.ancestry.get(sha), "base_commit": {"sha": BASE}})
+        if path.startswith("commits/"):
+            sha = path.split("/")[1]
+            return json.dumps({"sha": sha, "files": self.changes[sha]})
         if path == "pulls/7/reviews":
             return json.dumps([self.reviews])
         if path == "actions/workflows/sdd-spec-review.lock.yml/runs":
@@ -1035,6 +1045,43 @@ class VerificationTest(unittest.TestCase):
                 self.reconcile()
             item[field] = original
         self.assertFalse(self.requests)
+
+    def test_base_ancestry_does_not_exempt_a_merge_or_replace_a_real_fix(self):
+        self.reviews.extend([self.code, self.spec])
+        inherited, own = "1" * 40, "2" * 40
+        merge = self.comparison["commits"][0]
+        fix = dict(merge, sha=own)
+        merge["parents"] = [{"sha": own}, {"sha": inherited}]
+        self.comparison.update(total_commits=3, commits=[{"sha": inherited, "author": None}, fix, merge])
+        self.ancestry.update({inherited: "behind", own: "diverged"})
+        self.changes[own] = [{"filename": "src/fix.py"}]
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.ancestry[inherited] = "unknown"
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.ancestry[inherited] = "behind"
+        merge["author"] = {"login": "other", "type": "User"}
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        merge["author"] = fix["author"]
+        self.changes[own] = [{"filename": "specs/042-example/gates.md"}]
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+
+    def test_all_repair_rounds_require_their_original_jobs_until_verified(self):
+        store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled)
+        state = store.open()
+        linux = hashlib.sha256(json.dumps([42, "Test (Linux)", "Run tests"]).encode()).hexdigest()
+        earlier = replace(state.actions[-1], failures=(linux,), head="1" * 40, revision="2" * 40, run_id=90)
+        store._persist(replace(state, actions=(earlier, *state.actions), edits=state.edits + 1), "Second round")
+        self.reviews.extend([self.code, self.spec])
+        self.ci.jobs[1][1]["conclusion"] = "skipped"
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.requests)
+        self.ci.jobs[1][1]["conclusion"] = "success"
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.assertTrue(all(a.completed for a in store.open().actions))
 
     def test_review_arriving_during_reservation_is_not_requested_again(self):
         def move():

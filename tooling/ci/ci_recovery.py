@@ -444,12 +444,14 @@ class Action:
     receipt: int = 0
     failures: tuple[str, ...] = ()
     completed: bool = False
+    verified_on: str = ""
 
     def __post_init__(self):
         ids = (self.workflow_id, self.run_id, self.attempt, self.agent_id, *self.jobs)
         if (self.kind not in ("retry", "repair") or not self.jobs or len(set(self.jobs)) != len(self.jobs)
                 or any(type(i) is not int or i <= 0 for i in ids)
                 or type(self.receipt) is not int or self.receipt < 0 or type(self.completed) is not bool
+                or (self.verified_on and not re.fullmatch(r"[0-9a-f]{40}", self.verified_on))
                 or any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in self.failures)
                 or not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (self.revision, self.head))):
             raise Ineligible("Invalid recovery action evidence")
@@ -624,7 +626,8 @@ class State:
             raise Ineligible("PR recovery budget exhausted", Stop.BUDGET)
         if any(item.workflow_id == action.workflow_id and item.revision == action.revision for item in prior):
             raise Ineligible("Already reserved for this workflow and tested revision")
-        if action.kind == "repair" and any(set(item.failures).intersection(action.failures) for item in prior):
+        if action.kind == "repair" and any(not item.completed and set(item.failures).intersection(action.failures)
+                                           for item in prior):
             raise Ineligible("The same failing step persisted after an earlier repair", Stop.NO_PROGRESS)
         return replace(self, edits=self.edits + 1, actions=(*self.actions, action), deadline=None,
                        verified_head="" if action.kind == "repair" else self.verified_head)
