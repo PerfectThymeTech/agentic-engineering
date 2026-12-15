@@ -62,3 +62,4 @@ on the human's behalf.
 - 2026-12-15 — implement session: T010 (Phase 6: Polish and cross-cutting concerns)
 - 2026-12-15 — implementation complete
 - 2026-12-15 — converge pass 1: F1, FR-006 and FR-008 partial; permission lookup HTTP 503 for the newer resolve selected the older apply in a fixture. Appended T011.
+- 2026-12-15 — paused in converge after pass 1: Phase 6 done, T011 requires a fresh implementation session
