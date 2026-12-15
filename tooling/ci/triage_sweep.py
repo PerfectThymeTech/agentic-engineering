@@ -83,10 +83,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from functools import cache
 from typing import Callable
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
 import continuation_wait  # noqa: E402
+import triage_decisions  # noqa: E402
 
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
 # GraphQL, and the app's bot login in REST reviews.
@@ -100,6 +102,7 @@ TRIAGE_AUTHORS = frozenset({"github-actions", "github-actions[bot]"})
 MARKER = "<!-- sdd-triage-sweep -->"
 LOCK_LABEL = auto_continue.TRIAGE_LOCK_LABEL
 WRITE_ROLES = frozenset({"admin", "maintain", "write"})
+NON_WRITE_ROLES = frozenset({"read", "triage", "none"})
 TRIAGE_WORKFLOW = "sdd-review-triage.lock.yml"
 # The triage's run-name ends with "PR #<number>".
 RUN_TITLE = re.compile(r"\bPR #(\d+)\s*$")
@@ -108,8 +111,10 @@ FAILED_CONCLUSIONS = frozenset({"failure", "cancelled", "timed_out", "startup_fa
 MAX_FAILED_DISPATCHES = 3
 # A person's reply that starts with `triage:`; its first word names the kind
 # (`triage: explain <question>` asks for more detail).
-DECISION = re.compile(r"^\s*triage:", re.I | re.M)
-KIND = re.compile(r"^\s*triage:\s*(\w*)", re.I | re.M)
+# Reserve ID lists even with a malformed or missing code. Capture the verb on the same
+# eligible line so a pasted group cannot change a later explanation into an apply.
+DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|all\b|\*)"
+                      r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)", re.I | re.M)
 # Triage runs created this long before a pending reply may still be going.
 ACTIVE_RUN_WINDOW = timedelta(hours=3)
 # --wait-review: how long to wait for a requested Copilot review, and how often to look.
@@ -129,11 +134,11 @@ WAITER_GRACE = timedelta(minutes=1)
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
-      nodes { id isResolved resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
-        nodes { databaseId createdAt body author { login __typename } } } } } } } }"""
+      nodes { id path isResolved isOutdated resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
+        nodes { databaseId url createdAt lastEditedAt isMinimized body author { login __typename } } } } } } } }"""
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
-    nodes { databaseId createdAt body author { login __typename } } } } } }"""
+    nodes { databaseId url createdAt lastEditedAt isMinimized body author { login __typename } } } } } }"""
 
 
 def _login(user: dict | None) -> str:
@@ -281,7 +286,7 @@ def lock_times(timeline: list[dict]) -> list[str]:
 def _kind(comment: dict) -> str:
     """The kind of a `triage:` reply, as the triage workflow's thread snapshot names it: apply, reject,
     explain, or instructions."""
-    found = KIND.search(comment.get("body") or "")
+    found = DECISION.search(comment.get("body") or "")
     word = found.group(1).lower() if found else ""
     return word if word in ("apply", "reject", "explain") else "instructions"
 
@@ -295,6 +300,41 @@ def _answered(comments: list[dict], question: dict) -> bool:
     link = re.compile(rf"discussion_r{question.get('databaseId')}\b")
     return any((c.get("createdAt") or "") > (question.get("createdAt") or "") and is_triage_reply(c)
                and link.search(c.get("body") or "") for c in comments)
+
+
+def blocked_fix(thread: dict, escalation: dict, decides: Callable[[str], bool]) -> triage_decisions.Handoff | None:
+    """Only the linked decision is spent, even when it arrived after the round took its lock."""
+    receipt = triage_decisions.handoff(escalation)
+    comments = thread["comments"]
+    if not receipt or receipt.entry != f"E{comments[0].get('databaseId')}":
+        return None
+    if thread.get("grouped_handoff") and thread["grouped_handoff"] == escalation.get("databaseId"):
+        return receipt
+    for c in comments:
+        if (c.get("url") == receipt.source and c["createdAt"] < escalation["createdAt"]
+                and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c["author"]))
+                and DECISION.search(c.get("body") or "") and _kind(c) in ("apply", "instructions")):
+            return receipt
+    return None
+
+
+def verified_recheck(comments: list[dict], decision: dict) -> dict | None:
+    if not decision.get("url") or _kind(decision) not in ("apply", "instructions"):
+        return None
+    root = comments[0].get("databaseId")
+    line = triage_decisions.recheck_line(root, decision["url"])
+    replies = [c for c in comments[1:] if is_triage_reply(c)]
+    prior = next((c for c in reversed(replies) if ESCALATION.match(c.get("body") or "")), None)
+    receipt = triage_decisions.handoff(prior) if prior else None
+    if not receipt or receipt.entry != f"E{root}":
+        return None
+    reply = replies[-1]
+    body = reply.get("body") or ""
+    if (prior["createdAt"] < decision["createdAt"] < reply["createdAt"]
+            and not reply.get("lastEditedAt") and not reply.get("isMinimized")
+            and line in body.splitlines() and triage_decisions.completed(body, "apply")):
+        return reply
+    return None
 
 
 def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
@@ -320,6 +360,10 @@ def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[s
         return None
     # max keeps the first match on ties; prefer the later comment, like the workflow does.
     newest = max(reversed(replies), key=lambda c: c.get("createdAt") or "")
+    if last != -1 and (receipt := blocked_fix(thread, comments[last], decides)) and receipt.source == newest.get("url"):
+        return None
+    if verified_recheck(comments, newest):
+        return None
     if _is_explain(newest) and _answered(comments, newest):
         return None
     if thread.get("isResolved") and _kind(newest) == "reject":
@@ -433,12 +477,15 @@ def copilot_plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list
     return "ask", f"{pending} Copilot thread(s) wait for triage; nobody with write access to act for", ""
 
 
-def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str) -> list[str]:
+def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str, decision_id: int | None = None) -> list[str]:
     # gh-aw reads item_number in aw_context as a string.
     context = {"item_type": "pull_request", "item_number": str(number), "repo": repo, "pr_head_sha": head_sha,
                "trigger_label": "sdd:re-triage", "actor": actor}
-    return ["workflow", "run", TRIAGE_WORKFLOW, "--repo", repo, "--ref", ref,
-            "-f", f"item_number={number}", "-f", f"aw_context={json.dumps(context, separators=(',', ':'))}"]
+    command = ["workflow", "run", TRIAGE_WORKFLOW, "--repo", repo, "--ref", ref,
+               "-f", f"item_number={number}", "-f", f"aw_context={json.dumps(context, separators=(',', ':'))}"]
+    if decision_id:
+        command += ["-f", f"decision_id={decision_id}"]
+    return command
 
 
 def ask_comment(pending: int) -> str:
@@ -511,7 +558,227 @@ def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list
                    if (c.get("createdAt") or "") > since and DECISION.search(c.get("body") or "")
                    and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c.get("author")))),
                   None)
+    if (thread.get("grouped_completed", "") > escalated_at
+            and (not newest or newest["createdAt"] < thread["grouped_completed"])):
+        return None
+    receipt = blocked_fix(thread, escalation, decides)
+    if receipt and newest and _kind(newest) not in ("reject", "explain"):
+        if newest.get("url") == receipt.source:
+            return escalation
+        # Manual resolution and an unsupported "Applied" reply cannot retire a blocked fix.
+        if not awaited_decision(thread, decides, locks) and not verified_recheck(comments, newest):
+            return escalation
     return escalation if newest is None or _is_explain(newest) else None
+
+
+def with_group_history(repo: str, number: int, threads: list[dict], timeline: list[dict],
+                       decides: Callable[[str], bool]) -> list[dict]:
+    """A completed grouped decision needs both the live source and triage's own reply after the escalation."""
+    url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/pull/{number}"
+    sources = {c["id"]: c for c in timeline if c.get("event") == "commented" and c.get("id")}
+
+    @cache
+    def verified(source_id: int) -> triage_decisions.Response | None:
+        source = triage_decisions.parse(sources.get(source_id, {}))
+        if source and decides(source.login) and original_response(timeline, source):
+            return source
+        return None
+
+    checked = []
+    for thread in threads:
+        comments = thread["comments"]
+        escalation = None
+        for c in comments[1:]:
+            if not is_triage_reply(c):
+                continue
+            body = c.get("body") or ""
+            if ESCALATION.match(body):
+                escalation = c
+                receipt = triage_decisions.handoff(c)
+                if receipt and receipt.entry == f"E{comments[0].get('databaseId')}" and "#issuecomment-" in receipt.source:
+                    source = verified(int(receipt.source.rsplit("-", 1)[1]))
+                    if (source and receipt.source == f"{url}#issuecomment-{source.id}" and receipt.entry in source.ids
+                            and source.action in ("apply", "resolve") and source.created < c["createdAt"]
+                            and triage_decisions.audit_line(url, receipt.entry, source) in body.splitlines()):
+                        thread = dict(thread, grouped_handoff=c["databaseId"])
+                continue
+            if not escalation or c.get("lastEditedAt") or c.get("isMinimized"):
+                continue
+            key = f"E{comments[0].get('databaseId')}"
+            found = re.search(rf"^Decision {key}: [^\n]+#issuecomment-([0-9]+)\)\)$", body, re.M)
+            if not found:
+                continue
+            source = verified(int(found[1]))
+            if (source and key in source.ids and escalation["createdAt"] < source.created < c["createdAt"]
+                    and triage_decisions.audit_line(url, key, source) == found[0]
+                    and triage_decisions.completed(body, source.action)):
+                thread = dict(thread, grouped_completed=source.created, completed_action=source.action,
+                              completed_reply=c["databaseId"])
+        checked.append(thread)
+    return checked
+
+
+def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[str], bool],
+                  timeline: list[dict]) -> triage_decisions.View:
+    locks = lock_times(timeline)
+    entries = []
+    for thread in threads:
+        escalation = next((c for c in reversed(thread["comments"][1:])
+                           if is_triage_reply(c) and ESCALATION.match(c.get("body") or "")), None)
+        if not escalation:
+            continue
+        pending = awaited_decision(thread, decides, locks)
+        waiting = pending_escalation(thread, decides, locks)
+        receipt = blocked_fix(thread, escalation, decides)
+        if waiting and receipt and not pending:
+            entries.append((dict(thread, handoff=receipt), escalation, "handoff"))
+        elif pending or waiting:
+            entries.append((thread, escalation, _kind(pending) if pending else ""))
+        elif not thread["isResolved"] and thread.get("grouped_completed", "") > escalation["createdAt"]:
+            # The reply landed but its dependent resolution didn't. Never repeat the fix.
+            entries.append((thread, escalation, "resolution pending"))
+        elif not thread["isResolved"] and receipt:
+            source = next((c for c in reversed(thread["comments"]) if (c.get("createdAt") or "") > escalation["createdAt"]
+                           and DECISION.search(c.get("body") or "") and (c.get("author") or {}).get("__typename") == "User"
+                           and decides(_login(c["author"]))), None)
+            if source and (reply := verified_recheck(thread["comments"], source)):
+                entries.append((dict(thread, completed_action="apply", completed_reply=reply["databaseId"]),
+                                escalation, "resolution pending"))
+    return triage_decisions.View(repo, pr, timeline, entries)
+
+
+def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
+    body = view.render()
+    if view.index:
+        if view.index["body"] == body:
+            return
+        method, endpoint = "PATCH", f"issues/comments/{view.index['id']}"
+    elif view.entries or not view.complete:
+        method, endpoint = "POST", f"issues/{view.number}/comments"
+    else:
+        return
+    run_gh(["api", f"repos/{view.repo}/{endpoint}", "--method", method, "--silent", "-f", f"body={body}"], dry_run)
+
+
+def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
+                     dry_run: bool) -> triage_decisions.Response | None:
+    """Claim before dispatch under the sweep's per-PR lock. A subsequent sweep never repeats a claim."""
+    selected = view.choose(timeline, decides)
+    if selected and not original_response(timeline, selected):
+        selected = None
+    if view.claim:
+        claimed_at = view.index["updated_at"]
+        if selected and not round_started_since(timeline, claimed_at):
+            age = datetime.now(timezone.utc) - datetime.fromisoformat(claimed_at.replace("Z", "+00:00"))
+            if age < ACTIVE_RUN_WINDOW:
+                return None
+        # The round may have acquired its lock after the sweep read the PR labels.
+        latest_lock = next((c["event"] for c in reversed(timeline)
+                            if c.get("event") in ("labeled", "unlabeled")
+                            and (c.get("label") or {}).get("name") == LOCK_LABEL), None)
+        if latest_lock == "labeled" or any(r.get("status") != "completed" for r in _runs_for(
+                fetch_recent_triage_runs(view.repo, claimed_at), view.number)):
+            return None
+        # A failed dispatch or partial publication needs a fresh decision, not an automatic retry.
+        view.rotate(True)
+    elif selected:
+        if any(r.get("status") != "completed" for r in _runs_for(
+                fetch_recent_triage_runs(view.repo, selected.created), view.number)):
+            return None
+        view.claim = selected.id
+        view.response = selected
+        refresh_index(view, dry_run)
+        return selected
+    elif view.index:
+        rejected = any(c.get("event") == "commented" and (c.get("created_at") or "") > view.issued
+                       and (c.get("body") or "").startswith("triage:") and _is_person(c.get("user"))
+                       and decides(c["user"]["login"]) for c in timeline)
+        if rejected or view.render() != view.index["body"]:
+            view.rotate(rejected)
+    refresh_index(view, dry_run)
+    return None
+
+
+def original_response(timeline: list[dict], selected: triage_decisions.Response) -> bool:
+    """REST timestamps can hide same-second edits. Confirm the original IssueComment, not a quote."""
+    source = next(c for c in timeline if c.get("event") == "commented" and c.get("id") == selected.id)
+    query = """query($id: ID!) { node(id: $id) { ... on IssueComment {
+      databaseId createdAt lastEditedAt isMinimized body author { __typename login } } } }"""
+    node = json.loads(gh_text(["api", "graphql", "-f", f"query={query}", "-f", f"id={source['node_id']}"]))["data"]["node"]
+    return bool(node and node["databaseId"] == selected.id and node["body"] == source["body"]
+                and node["createdAt"] == selected.created and not node["lastEditedAt"] and not node["isMinimized"]
+                and node["author"] == {"__typename": "User", "login": selected.login})
+
+
+def validate_group(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
+                   locator: int, snapshot: dict | None = None) -> None:
+    """Recompute the claim both before the agent and before publishing. Never manufacture a human reply."""
+    selected = view.choose(timeline, decides)
+    if (not selected or view.claim != locator or selected.id != locator
+            or len([t for t in lock_times(timeline) if t >= view.index["updated_at"]]) != 1
+            or not original_response(timeline, selected)):
+        raise ValueError("Grouped decision expired, changed or already consumed. Review the refreshed index.")
+    if snapshot is None:
+        return
+    if snapshot["evidence"]["head"] != view.head:
+        raise ValueError("The grouped decision does not match the checkout.")
+    for key in selected.ids:
+        live = view.entries[key][0]
+        rows = snapshot["resolved_threads" if live["isResolved"] else "unresolved_threads"]
+        row = next((t for t in rows if t["thread_id"] == live["id"]), None)
+        if (not row or row["reply_to_comment_id"] != live["comments"][0]["databaseId"]
+                or [c["comment_id"] for c in row["comments"]] != [c["databaseId"] for c in live["comments"]]
+                or any(a["readable"] and a["body"] != b["body"] for a, b in zip(row["comments"], live["comments"]))):
+            raise ValueError("The grouped decision does not match the locked review threads.")
+        row.update(needs_action=True, explain_only=False, decision=selected.action,
+                   grouped={"entry": key, "author": selected.login, "reason": selected.reason,
+                            "audit": triage_decisions.audit_line(view.url, key, selected),
+                            "url": f"{view.url}#issuecomment-{selected.id}"})
+        row["handoff_line"] = triage_decisions.Handoff(key, row["grouped"]["url"], view.branch, view.head).line()
+    snapshot["resolved_threads"] = [t for t in snapshot["resolved_threads"] if t["needs_action"]]
+    snapshot["explain_only"] = False
+
+
+def validate_live_decisions(repo: str, number: int, decides: Callable[[str], bool]) -> None:
+    locator = os.environ.get("DECISION_ID")
+    guards = json.loads(os.environ.get("INLINE_GUARDS") or "[]")
+    pr = select_prs(repo, str(number), "")[0]
+    if (pr["state"] != "open" or pr["draft"] or pr["head"]["repo"]["full_name"] != repo
+            or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or not (locator or guards)
+            or (locator and os.environ["GITHUB_RUN_ATTEMPT"] != "1")):
+        raise ValueError("Decisions require the original locked round on an open same-repository PR.")
+    timeline = fetch_timeline(repo, number)
+    threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
+    path = Path(os.environ["THREADS_JSON"]) if "--prepare-group" in sys.argv else None
+    snapshot = json.loads(path.read_text(encoding="utf-8")) if path else None
+    if locator:
+        view = decision_view(repo, pr, threads, decides, timeline)
+        validate_group(view, timeline, decides, int(locator), snapshot)
+    if path:
+        path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+        return
+
+    items = json.loads(Path(os.environ["GH_AW_AGENT_OUTPUT"]).read_text(encoding="utf-8"))["items"]
+    by_id = {t["id"]: t for t in threads}
+    locks = lock_times(timeline)
+    for guard in guards:
+        thread = by_id.get(guard["thread"])
+        current = awaited_decision(thread, decides, locks) if thread else None
+        # An edit after this round's lock may postdate the snapshot: the latest wording must govern.
+        edited = (current or {}).get("lastEditedAt") or ""
+        if (not thread or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
+                or (pr["head"]["sha"], quote(pr["head"]["ref"])) != (guard["head"], guard["branch"])):
+            raise ValueError("The original branch or review thread changed before publication.")
+        if guard.get("action") == "review":
+            if current or any(is_triage_reply(c) for c in thread["comments"][1:]):
+                raise ValueError("A new decision or triage reply superseded this review.")
+        elif (not current or current["url"] != guard["source"] or _kind(current) != guard.get("action", "apply")
+              or (edited and edited >= max(locks, default=""))):
+            raise ValueError("The inline decision changed before publication.")
+    if locator:
+        triage_decisions.check_outputs(view, view.response, items, guards)
+    else:
+        triage_decisions.check_inline_outputs(guards, items)
 
 
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
@@ -596,8 +863,7 @@ def fetch_threads(repo: str, number: int) -> list[dict]:
                                            "-f", f"after={page['endCursor']}"]))["data"]["node"]["comments"]
                 comments += more["nodes"]
                 page = more["pageInfo"]
-            threads.append({"id": node["id"], "isResolved": node["isResolved"], "resolvedBy": node.get("resolvedBy"),
-                            "comments": comments})
+            threads.append(dict(node, comments=comments))
         if not conn["pageInfo"]["hasNextPage"]:
             return threads
         after = conn["pageInfo"]["endCursor"]
@@ -631,17 +897,27 @@ def fetch_sweep_runs(repo: str, since: str) -> list[dict]:
     return [run for page in pages for run in page.get("workflow_runs", [])]
 
 
-def permission_checker(repo: str) -> Callable[[str], bool]:
-    cache: dict[str, bool] = {}
+class PermissionUnavailable(RuntimeError):
+    """An indeterminate writer cannot be skipped in favor of an older decision."""
 
+
+def permission_checker(repo: str) -> Callable[[str], bool]:
+    @cache
     def has_write(login: str) -> bool:
-        if login not in cache:
-            try:
-                data = json.loads(gh_text(["api", f"repos/{repo}/collaborators/{login}/permission"]))
-                cache[login] = data.get("role_name") in WRITE_ROLES or data.get("permission") in WRITE_ROLES
-            except subprocess.CalledProcessError:
-                cache[login] = False
-        return cache[login]
+        message = f"Cannot confirm repository permission for @{login}; retry triage when access data is available."
+        try:
+            data = json.loads(gh_text(["api", f"repos/{repo}/collaborators/{login}/permission"]))
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError) as err:
+            raise PermissionUnavailable(message) from err
+        if not isinstance(data, dict):
+            raise PermissionUnavailable(message)
+        # A custom role may only be recognizable by its base permission.
+        roles = [data.get("permission"), data.get("role_name")]
+        grants = {role in WRITE_ROLES for role in roles
+                  if isinstance(role, str) and (role in WRITE_ROLES or role in NON_WRITE_ROLES)}
+        if len(grants) != 1:
+            raise PermissionUnavailable(message)
+        return grants.pop()
 
     return has_write
 
@@ -710,14 +986,19 @@ def main() -> int:
     def has_write(login: str) -> bool:
         return login.lower().removesuffix("[bot]") not in blocked and writer(login)
 
+    if "--prepare-group" in sys.argv or "--verify-decisions" in sys.argv:
+        validate_live_decisions(repo, int(only), has_write)
+        return 0
+
     if "--count-review-threads" in sys.argv[1:]:
         # SDD gates: unresolved threads, and the escalated ones that wait on a person. Reads every page of
         # threads and comments, so a plain reply after an escalation doesn't hide it.
         if not only:
             print("::error::--count-review-threads needs PR.")
             return 1
-        locks = lock_times(fetch_timeline(repo, int(only)))
-        unresolved, escalated = review_thread_counts(fetch_threads(repo, int(only)), has_write, locks)
+        timeline = fetch_timeline(repo, int(only))
+        checked = with_group_history(repo, int(only), fetch_threads(repo, int(only)), timeline, has_write)
+        unresolved, escalated = review_thread_counts(checked, has_write, lock_times(timeline))
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
@@ -739,10 +1020,11 @@ def main() -> int:
 
         def load_threads(n: int = number) -> list[dict]:
             if not threads:
-                threads.append(fetch_threads(repo, n))
+                threads.append(with_group_history(repo, n, fetch_threads(repo, n), timeline, has_write))
             return threads[0]
 
         action, reason, actor = "skip", precheck(pr), ""
+        grouped = None
         waiting_for_input = False
         if not reason:
             timeline = fetch_timeline(repo, number)
@@ -758,6 +1040,16 @@ def main() -> int:
                       f"{(getattr(err, 'stderr', None) or '').strip() or err}")
             action, reason, actor = plan(pr, timeline, load_threads, load_runs, has_write,
                                          lambda since: fetch_recent_triage_runs(repo, since))
+            indexes = triage_decisions.index_comments(timeline)
+            if len(indexes) > 1:
+                print(f"::warning::PR #{number}: multiple decision indexes; use inline replies until reconciled.")
+            elif indexes or any(
+                    is_triage_reply(c) and ESCALATION.match(c.get("body") or "")
+                    for t in load_threads() for c in t["comments"][1:]):
+                view = decision_view(repo, pr, load_threads(), has_write, timeline)
+                grouped = grouped_decision(view, timeline, has_write, dry_run)
+                if grouped:
+                    action, reason, actor = "dispatch", f"grouped response {grouped.id}", grouped.login
             if start_waiter:
                 try:
                     requested = needs_waiter(timeline, number, lambda since: fetch_sweep_runs(repo, since),
@@ -789,7 +1081,7 @@ def main() -> int:
                 except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
                     print(f"::warning::PR #{number}: couldn't list triage runs before dispatching: "
                           f"{(getattr(err, 'stderr', None) or '').strip() or err}")
-            run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor), dry_run)
+            run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor, grouped.id if grouped else None), dry_run)
             # Hold this pull request's slot until the run is listed: the next queued sweep job for it reads
             # the same list and would otherwise start triage again (#99 got two runs 9 seconds apart).
             if not dry_run and not wait_until_dispatched(lambda: fetch_dispatched_triage_runs(repo, since),
@@ -836,4 +1128,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except PermissionUnavailable as err:
+        print(f"::error::{err}")
+        sys.exit(1)

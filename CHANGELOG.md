@@ -26,6 +26,14 @@ and how to upgrade a repository created from the template.
   failing step. `/speckit-analyze` checks each planned push for missing
   dependencies and verification gaps without running discovered commands.
   Existing task lists need no migration (#156).
+- Review triage separates local results in the base-restored workspace
+  from linked Harness, Project and SDD gates results for the starting
+  revision (#154). Summaries distinguish a head checkout from a merge or
+  unknown checkout and mark pre-fix results after a push. One refreshed
+  **Review decisions** comment lets maintainers name escalations with a
+  single-use code. Triage links each decision to its original thread.
+  Blocked fixes get a handoff on the same branch; reply `triage: apply`
+  there after the fix lands. See [review triage](docs/process.md#automated-review-triage).
 
 ### Fixed
 
