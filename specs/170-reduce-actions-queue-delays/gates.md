@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -52,3 +52,4 @@ on the human's behalf.
 - 2026-12-15 — H1 resolved by @marvinbuss (A): isolate recovery request waits and confirm live evidence; T006 reworded, analysis and approval reset
 - 2026-12-15 — analyze passed after 2 pass(es); waiting for approval
 - 2026-12-15 — approved for implementation by @marvinbuss
+- 2026-12-15 — implement session: T001–T003 (Phase 3: User Story 1 - Preserve real work during bursts)
