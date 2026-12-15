@@ -180,6 +180,11 @@ approve, merge or enqueue the PR as part of a repair.
   - After implementation started, also set
     `implement=pending converge=pending`.
   - Ticking off or adding tasks reopens nothing. `SDD gates` fails otherwise.
+- Never put implementation evidence in `tasks.md`, even if an approved task
+  asks for notes beside or under it. Do the work and record observed results,
+  allocations and other evidence in ledger history (`gates.py log`), the
+  feature's `research.md` or the pull request. Tick only the checkbox;
+  leave the approved wording and indented lines unchanged.
 - Work only in your own feature directory and your own branch. In a cloud
   agent session, stay on the `copilot/*` branch you were given.
 - Follow the constitution (`.specify/memory/constitution.md`). If a plan

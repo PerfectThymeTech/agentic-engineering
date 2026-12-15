@@ -47,6 +47,11 @@ and how to upgrade a repository created from the template.
   Older status-only PRs get a preview, not a migration. GitHub can still
   append [squash commit trailers](docs/process.md#9-merge); no merge
   settings or requirements change.
+- `/speckit-tasks` and `/speckit-converge` now direct implementation
+  evidence outside `tasks.md`. `/speckit-analyze` flags instructions such
+  as “record the result beside this task” before approval. For previously
+  approved tasks, `/speckit-implement` and the shared Copilot instructions
+  redirect evidence without changing the approved wording (#160).
 
 ## [1.5.0] - 2026-12-14
 
