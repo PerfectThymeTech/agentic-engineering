@@ -22,7 +22,7 @@ request the next session once within a minute of observable completion.
 **Independent test**: Change one condition during the handoff. Observe no
 stale or competing request, no renewed wait and no blocked review.
 
-- [ ] T003 [US2] Exercise FR-002 through FR-007 in `tooling/tests/test_continuation_wait.py` and `tooling/tests/test_auto_continue.py`: replay duplicates, manual requests before run visibility, ordinary pushes, changed head/branch/session, opt-out, human gates, terminal work, convergence, review priority, cap/stall/no-start, timeouts, invalid input and failed verification. Check: `python3 -m unittest discover -s tooling/tests -p 'test_*continu*.py' -v` and `python3 -m unittest discover -s tooling/tests -p 'test_gates.py' -k Triage` (quickstart) pass with no real writes, zero extra requests and at most 300 seconds waiting.
+- [X] T003 [US2] Exercise FR-002 through FR-007 in `tooling/tests/test_continuation_wait.py` and `tooling/tests/test_auto_continue.py`: replay duplicates, manual requests before run visibility, ordinary pushes, changed head/branch/session, opt-out, human gates, terminal work, convergence, review priority, cap/stall/no-start, timeouts, invalid input and failed verification. Check: `python3 -m unittest discover -s tooling/tests -p 'test_*continu*.py' -v` and `python3 -m unittest discover -s tooling/tests -p 'test_gates.py' -k Triage` (quickstart) pass with no real writes, zero extra requests and at most 300 seconds waiting.
 
 ### Cross-cutting recovery guidance
 
