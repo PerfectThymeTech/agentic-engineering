@@ -50,3 +50,4 @@ on the human's behalf.
 - 2026-12-15 — analyze passed after 1 pass(es); waiting for approval
 - 2026-12-15 — approved for implementation by @marvinbuss
 - 2026-12-15 — implement session: T001 (Phase 1: Setup)
+- 2026-12-15 — paused after T001: Phase 1 done; 27 local writer and recovery tests passed, including three controlled races; next T002
