@@ -9,5 +9,7 @@ No new schema or persistence. These are roles of existing records:
 | Implementation evidence | Observed result or allocation associated with the task | Record outside `tasks.md` in ledger history, feature research or the PR. No new required field. |
 
 Approval fixes the wording of each existing task. Completion changes its
-checkbox only. A new task is still allowed; changing the scope or wording
-of an existing task still requires reapproval. Evidence is not a new task.
+checkbox only. Convergence may append a new phase of in-scope tasks with
+fresh IDs. Each follows the same planned-task rule from creation. No gap
+means no append. Changing the scope or wording of an existing task still
+requires reapproval. Evidence is not a new task.

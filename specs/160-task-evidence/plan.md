@@ -5,9 +5,9 @@
 ## Summary
 
 Keep expected outcomes in the task and observed results outside it. Teach
-generation to name the destination, analysis to flag violations before
+both task generators to name the destination, analysis to flag violations before
 approval and implementation to handle older instructions without rewriting
-them. Use the [same examples](contracts/evidence.md) at all three steps.
+them. Use the [same examples](contracts/evidence.md) for all four commands.
 
 ## Technical Context
 
@@ -40,21 +40,30 @@ define the examples and validation steps for task generation.
 
 1. Extend `tooling/tests/test_validator_tasks.py` to check the source
    instructions before core generation, during each analysis pass and before
-   core implementation. Extend `tooling/tests/test_agent_rules.py` for the
+   core implementation. Check `wrapper("converge")` independently of
+   `wrapper("tasks")`: removing only the pre-append guidance must fail the
+   regression. Extend `tooling/tests/test_agent_rules.py` for the
    shared rule and reuse its pointer test. In `tooling/tests/test_reapproval.py`
    compare the original task plus an indented note against a tick with
-   external evidence using the existing approved fixture.
+   external evidence using the existing approved fixture. Verify that
+   appending the [sample follow-up](contracts/evidence.md#convergence-follow-up)
+   leaves approved blocks unchanged and reports no approval drift.
 2. In `tooling/speckit/presets/agentic-sdd/commands/`, update
    `speckit.tasks.wrap.md` beside verification, `speckit.analyze.wrap.md`
    before reporting findings, and `speckit.implement.wrap.md` beside task
-   completion. Keep the human loop, checkbox and ledger reset logic.
+   completion. In `speckit.converge.wrap.md`, state the rule before the
+   loop so it applies to every new task, including failed checks and
+   in-scope human guidance. Preserve the core append format, clean no-op,
+   pass limits and scope-change resets. Do not add a new analysis gate.
 3. Add the rule beside approval resets in the marked implementation section
    of `.github/copilot-instructions.md`. Update the preset README and
    `preset.yml` (patch 1.4.1 for a behavior correction), `docs/process.md`
-   stage 5 and `CHANGELOG.md` under Unreleased. Leave generated copies to sync.
+   stages 5 and 7 and `CHANGELOG.md` under Unreleased. Leave generated copies to sync.
 
 ## Alternatives rejected
 
 Weakening the gate could hide a changed verification step. An appendix in
 the task list violates FR-001. A new scanner would misread examples as
-instructions. A second profile rule would drift and contradict Q1.
+instructions. A second profile rule would drift and contradict the profile
+clarification. Relying on initial generation or analysis alone misses tasks
+appended after approval.

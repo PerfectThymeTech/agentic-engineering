@@ -18,7 +18,7 @@ comparison but still violates #160's whole-file restriction.
 
 ## Put guidance where agents make decisions
 
-**Decision:** Use the three existing preset wrappers and the shared
+**Decision:** Use the four existing preset wrappers and the shared
 implementation section. Check prompt content and placement using the existing
 `wrapper()` and `part()` helpers. Verify actual approval behavior separately.
 
@@ -26,6 +26,12 @@ implementation section. Check prompt content and placement using the existing
 checks both the reference and the target section. The [CI harness on the
 original PR head](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49496053939/job/152374278281)
 passed its unit-test step. This supports [Q1 option A](https://github.com/PerfectThymeTech/agentic-engineering/pull/162#issuecomment-7731125132).
+
+The [convergence wrapper](../../tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md)
+can send newly appended tasks straight to implementation under existing
+approval. A check in `/speckit-tasks` or `/speckit-analyze` alone would
+therefore miss this path. Apply the rule when composing the follow-up,
+not by editing it after the append.
 
 **Alternatives:** Duplicating the rule in the profile would miss follow-ups
 if the copies drift. A keyword scanner would confuse examples and expected
