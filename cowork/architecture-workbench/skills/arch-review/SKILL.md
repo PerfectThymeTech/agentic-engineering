@@ -148,6 +148,14 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    separate reviewer or fingerprints, label coverage **unverified**; keep
    the draft pending for a fresh review, never fabricate a handoff.
 
+After the last iteration leave the review and its receipt unchanged.
+The orchestrator records a named CP6 disposition separately. CP8 shows
+the original outcome, the person's disposition, remaining routes and
+reconciled outcome. This never approves a material change. At the cap,
+back up any additional edits outside the record, restore reviewed bytes
+or explicitly discard uncommitted work and begin a new cycle. No fourth
+iteration and no resetting the counter.
+
 ## Outcomes (§18.6)
 
 The helper applies them in this order:

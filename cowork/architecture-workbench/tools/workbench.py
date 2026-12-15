@@ -933,16 +933,16 @@ def unresolved(project: Project, dp: dict) -> list[str]:
     return sorted(i for i in prerequisites(project, dp) if not answered(project, i))
 
 
-def _selection_valid(project: Project, dp: dict, option: str | None, by: str | None) -> bool:
+def _selection_valid(project: Project, dp: dict, option: str | None, by: str | None, card: dict | None = None) -> bool:
     options = dp.get("options", [])
     if (not is_named_person(by) or unresolved(project, dp) or len(set(options)) != 3 or option not in options
             or any((project.item(i) or {}).get("decisionPoint") != dp["id"] for i in options)):
         return False
-    cards = [q for q in project.items("Q") if q.get("purpose") == "CP3" and q.get("ref") == dp["id"]
-             and not q.get("supersededBy")]
-    if not cards:
+    if card is None:
+        card = next((q for q in reversed(project.items("Q")) if q.get("purpose") == "CP3"
+                     and q.get("ref") == dp["id"] and not q.get("supersededBy")), None)
+    if not card or card.get("purpose") != "CP3" or card.get("ref") != dp["id"] or card.get("supersededBy"):
         return False
-    card = cards[-1]
     try:
         _check_choices(project, card)
         if (dp.get("recommendation") or {}).get("conditional"):
@@ -957,22 +957,27 @@ def _selection_valid(project: Project, dp: dict, option: str | None, by: str | N
             and card.get("askedBecause") == "checkpoint (CP3)")
 
 
-def _bound_selection(project: Project, dp: dict) -> bool:
-    selection = dp.get("selection") or {}
+def _bound_selection(project: Project, dp: dict, *, pending: bool = False) -> bool:
+    selection = dp.get("pendingSelection" if pending else "selection") or {}
     entries = approvals_for(project, "CP3", dp["id"])
-    if not entries:
+    if not entries or not is_named_person(selection.get("by")):
         return False
-    approval = entries[-1]
+    # A new proposal never replaces the approval backing the currently effective ADR.
+    match = next((a for a in reversed(entries) if a.get("by") == selection["by"]
+                  and a.get("basis", "asked") == "asked" and a["decision"] == f"selected {selection.get('option')}"
+                  and selection.get("option") in a["refs"] and a.get("subjectDigest") == selection.get("decisionDigest")
+                  and (not selection.get("cycle") or a["cycle"] == selection["cycle"])
+                  and (not a.get("selectionQuestion") or a["selectionQuestion"] == selection.get("question"))), None)
+    if not match or ((pending or dp["status"] != "decided") and match != entries[-1]):
+        return False
     if not selection.get("decisionDigest"):
         # Legacy approvals describe history, never a new choice or new acceptance.
-        return (dp.get("status") == "decided" and not approval.get("subjectDigest")
-                and not unresolved(project, dp) and approval["cycle"] != project.open_cycle()
-                and selection.get("option") in dp["options"] and is_named_person(selection.get("by")))
+        return (not pending and not unresolved(project, dp) and match["cycle"] != project.open_cycle()
+                and selection.get("option") in dp["options"])
     card = project.item(selection.get("question") or "")
-    return bool(card and not card.get("supersededBy") and card.get("ref") == dp["id"]
-                and card.get("askedInCycle") == approval["cycle"] == selection.get("cycle")
-                and card.get("decisionDigest") == selection["decisionDigest"] == approval.get("subjectDigest")
-                and _selection_valid(project, dp, selection["option"], selection["by"]))
+    return bool(card and card.get("askedInCycle") == match["cycle"] == selection.get("cycle")
+                and card.get("decisionDigest") == selection["decisionDigest"]
+                and _selection_valid(project, dp, selection["option"], selection["by"], card))
 
 
 def _decision_matches(project: Project, dp: dict, adr: dict) -> bool:
@@ -980,8 +985,7 @@ def _decision_matches(project: Project, dp: dict, adr: dict) -> bool:
     option = selection.get("option")
     return (adr.get("decisionPoint") == dp["id"] and adr.get("chosenOption") == option
             and _bound_selection(project, dp)
-            and [i for i in dp["options"] if (project.item(i) or {}).get("status") == "selected"] == [option]
-            and _approved(project, "CP3", dp["id"], selection.get("by"), f"selected {option}", other=option))
+            and [i for i in dp["options"] if (project.item(i) or {}).get("status") == "selected"] == [option])
 
 
 def latest_review(project: Project) -> dict | None:
@@ -2107,6 +2111,13 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
     if checkpoint == "CP3":
         dp = next(project.item(r) for r in refs if prefix_of(r) == "DP")
         entry["subjectDigest"] = _decision_digest(project, dp)
+        entry["selectionQuestion"] = (dp.get("pendingSelection") or dp.get("selection") or {}).get("question")
+    if checkpoint == "CP6":
+        finding = next(project.item(r) for r in refs if prefix_of(r) == "F")
+        entry["subjectDigest"] = _disposition_digest(project, finding)
+        review = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
+        if review.is_file():
+            entry["reviewDigest"] = _digest(review)
     if checkpoint == "CP5" and decision.startswith("accepted "):
         if len(refs) != 1 or decision != f"accepted {refs[0]}":
             raise WorkbenchError("CP5 accepts exactly one named ADR")
@@ -2154,6 +2165,16 @@ def _approved(project: Project, checkpoint: str, ref: str, by: str, decision: st
             and (cycle is None or last["cycle"] == cycle) and (not other or other in last["refs"]))
 
 
+def _activate_choice(project: Project, dp: dict, selection: dict, cycle: str) -> None:
+    if dp.get("selection"):
+        dp.setdefault("selectionHistory", []).append(dp["selection"])
+    dp["selection"] = selection
+    for option in project.items("OPT"):
+        if option.get("decisionPoint") == dp["id"]:
+            option["status"] = "selected" if option["id"] == selection["option"] else "rejected"
+            touch(option, cycle)
+
+
 def select_option(project: Project, dp_id: str, option_id: str, by: str) -> dict:
     """CP3: a person selects an option. The decision point stays `proposed`
     until an ADR for it is accepted."""
@@ -2172,29 +2193,31 @@ def select_option(project: Project, dp_id: str, option_id: str, by: str) -> dict
                 and q.get("ref") == dp_id and not q.get("supersededBy"))
     if card.get("askedInCycle") != cycle:
         raise WorkbenchError("get a fresh CP3 answer in this cycle")
-    prior = dp.get("selection") or {}
+    prior = dp.get("pendingSelection") or dp.get("selection") or {}
     if prior.get("question") == card["id"]:
         raise WorkbenchError("this CP3 choice was already recorded")
-    if prior:
-        dp.setdefault("selectionHistory", []).append(prior)
+    replacing = dp["status"] == "decided"
+    effective_card = (dp.get("selection") or {}).get("question") if replacing else None
     for former in project.items("Q"):
         if (former.get("purpose") == "CP3" and former.get("ref") == dp_id and not former.get("supersededBy")
-                and former["id"] != card["id"]):
+                and former["id"] not in (card["id"], effective_card)):
             former["supersededBy"] = card["id"]
     project.save_register(PREFIX_REGISTER["Q"])
-    dp["selection"] = {"option": option_id, "by": by, "at": iso(now_utc()), "cycle": cycle,
-                       "question": card["id"], "decisionDigest": card["decisionDigest"]}
-    dp["status"] = "proposed"
+    selection = {"option": option_id, "by": by, "at": iso(now_utc()), "cycle": cycle,
+                 "question": card["id"], "decisionDigest": card["decisionDigest"]}
+    if replacing:
+        if dp.get("pendingSelection"):
+            dp.setdefault("selectionHistory", []).append(dp["pendingSelection"])
+        dp["pendingSelection"] = selection
+    else:
+        _activate_choice(project, dp, selection, cycle)
+        dp["status"] = "proposed"
     dp.setdefault("history", []).append(history_entry(cycle, f"{option_id} selected", by))
     touch(dp, cycle)
-    for option in project.items("OPT"):
-        if option.get("decisionPoint") == dp_id:
-            option["status"] = "selected" if option["id"] == option_id else "rejected"
-            touch(option, cycle)
     project.save_register(PREFIX_REGISTER["DP"])
     approval = record_approval(project, "CP3", by, f"selected {option_id}", [dp_id, option_id]) \
         if project.open_cycle() else None
-    return {"decisionPoint": dp_id, "selected": option_id, "approval": approval}
+    return {"decisionPoint": dp_id, "selected": option_id, "pendingReplacement": replacing, "approval": approval}
 
 
 def _adr_digest(project: Project, adr: dict) -> str:
@@ -2222,9 +2245,12 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     dp = project.item(adr.get("decisionPoint") or "")
     if dp and dp.get("adr") and adr.get("supersedes") != dp["adr"]:
         raise WorkbenchError("replace the current ADR explicitly with supersedes")
+    pending = (dp or {}).get("pendingSelection")
     if (not project.open_cycle() or not dp or select_mode(project)["sparse"]
-            or not (dp.get("selection") or {}).get("decisionDigest")
-            or not _decision_matches(project, dp, adr)):
+            or (dp.get("adr") and not pending)
+            or (pending and (pending["option"] != adr.get("chosenOption") or not _bound_selection(project, dp, pending=True)))
+            or (not pending and (not (dp.get("selection") or {}).get("decisionDigest")
+                                 or not _decision_matches(project, dp, adr)))):
         raise WorkbenchError("CP5 requires the matching CP3 selection and no unresolved prerequisites")
     manifest = project.manifest() or {}
     deciders = manifest.get("people", {}).get("deciders", [])
@@ -2262,6 +2288,8 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     if adr.get("decisionPoint"):
         dp = project.item(adr["decisionPoint"])
         if dp:
+            if pending:
+                _activate_choice(project, dp, dp.pop("pendingSelection"), cycle)
             dp["status"] = "decided"
             dp["adr"] = adr_id
             touch(dp, cycle)
@@ -2786,6 +2814,12 @@ def review_outcome(project: Project, iteration: int | None = None, exclude: set[
                                                 if majors else "")}
 
 
+def _disposition_digest(project: Project, finding: dict) -> str:
+    risk = project.item(finding.get("dispositionRef") or "") if finding["disposition"] == "accepted-risk" else None
+    return _fingerprint([finding["id"], finding["disposition"], finding.get("dispositionBy"),
+                         finding.get("dispositionNote"), finding.get("dispositionRef"), risk])
+
+
 def dispose_finding(project: Project, finding_id: str, disposition: str, by: str, note: str | None,
                     ref: str | None, owner: str | None, until: str | None) -> dict:
     """CP6: a person decides a finding's disposition. The reviewer never does."""
@@ -3280,11 +3314,10 @@ def lint_tree(project: Project) -> dict:
         if len(set(options)) != 3:
             problems.append(f"{dp['id']}: needs exactly three options, has {len(options)}")
         selection = dp.get("selection") or {}
-        if selection and (not _bound_selection(project, dp)
-                          or not _approved(project, "CP3", dp["id"], selection.get("by"),
-                                           f"selected {selection.get('option')}", selection.get("cycle"),
-                                           selection.get("option"))):
+        if selection and not _bound_selection(project, dp):
             problems.append(f"{dp['id']}: blocked, inconsistent or unapproved selection (CP3)")
+        if dp.get("pendingSelection") and (dp["status"] != "decided" or not _bound_selection(project, dp, pending=True)):
+            problems.append(f"{dp['id']}: inconsistent replacement selection (CP3)")
         if dp.get("status") == "decided" and (project.item(dp.get("adr") or "") or {}).get("status") != "accepted":
             problems.append(f"{dp['id']}: decided without an accepted ADR")
         if (dp.get("recommendation") or {}).get("conditional"):
@@ -4426,7 +4459,7 @@ def _question_counts(project: Project, cycle: str) -> dict:
         {"cap": budget["cap"], "remaining": budget["remaining"]}
 
 
-def _review_inputs(work: Project) -> dict[str, str]:
+def _review_inputs(work: Project, disposition_risks: set[str] | frozenset = frozenset()) -> dict[str, str]:
     """Design inputs only. Settlement, generated status and meeting bookkeeping follow review."""
     files = {}
     for path in work.root.rglob("*"):
@@ -4436,16 +4469,48 @@ def _review_inputs(work: Project) -> dict[str, str]:
             files[rel] = _digest(path)
     manifest = work.require_manifest()
     files[MANIFEST] = _fingerprint({k: manifest[k] for k in ("project", "governance", "capabilities")})
+    # CP6 questions and the exact new risk accepted after review are decision bookkeeping, not design edits.
+    for prefix in ("Q", "RSK"):
+        rel = PREFIX_REGISTER[prefix]
+        data = work.register(rel)
+        items = [i for i in data["items"] if not (prefix == "Q" and i.get("variant") == "finding-disposition")
+                 and i["id"] not in disposition_risks]
+        files[rel] = _fingerprint({**data, "items": items})
     files[FINDINGS] = _fingerprint([{k: v for k, v in f.items() if k not in (
         "updatedAt", "updatedCycle", "history", "disposition", "dispositionNote", "dispositionRef", "dispositionBy")}
         for f in work.items("F")])
     return files
 
 
+def _after_review(work: Project, review: dict) -> list[dict]:
+    """Reconcile only human decisions explicitly tied to this immutable reviewer output."""
+    path = work.path(f"{REVIEWS_DIR}/{review['cycle']}/review.json")
+    decisions = []
+    for identifier in review["findings"]:
+        finding = work.item(identifier)
+        if not finding or finding.get("severity") != "blocking" or finding.get("disposition") == "open":
+            continue
+        approvals = approvals_for(work, "CP6", identifier)
+        if not approvals:
+            raise WorkbenchError(f"{identifier}: missing CP6 disposition")
+        approval = approvals[-1]
+        if (not _approved(work, "CP6", identifier, finding.get("dispositionBy"), finding["disposition"], review["cycle"])
+                or approval.get("reviewDigest") != _digest(path)
+                or approval.get("subjectDigest") != _disposition_digest(work, finding)):
+            raise WorkbenchError(f"{identifier}: CP6 does not match this review and disposition")
+        decisions.append({"id": identifier, "by": approval["by"], "disposition": finding["disposition"],
+                          "note": finding.get("dispositionNote"), "ref": finding.get("dispositionRef"),
+                          "consequence": finding["consequence"]})
+    return decisions
+
+
 def review_changes(work: Project) -> list[str]:
     path = work.path(f"{REVIEWS_DIR}/{work.current_cycle()}/review.json")
-    previous = read_json(path).get("reviewedInputs", {}) if path.is_file() else {}
-    current = _review_inputs(work)
+    review = read_json(path) if path.is_file() else {}
+    previous = review.get("reviewedInputs", {})
+    decisions = _after_review(work, review) if review else []
+    risks = {d["ref"] for d in decisions if d["disposition"] == "accepted-risk"}
+    current = _review_inputs(work, risks)
     return sorted(k for k in previous.keys() | current.keys() if previous.get(k) != current.get(k))
 
 
@@ -4467,6 +4532,10 @@ def _review_receipt(work: Project, cycle: str, envelope: dict) -> dict:
         raise WorkbenchError(f"{cycle}: review handoff disagrees with the reviewed outcome or routes")
     changes = review_changes(work)
     if changes or not review.get("reviewedInputs"):
+        if review["iteration"] >= MAX_REVIEW_ITERATIONS:
+            raise WorkbenchError("review limit reached: preserve a separate copy of material edits, restore the "
+                                 "reviewed inputs or explicitly discard uncommitted work and start a fresh cycle; "
+                                 "never reset the review counter", EXIT_FAIL, changes)
         raise WorkbenchError("review missing input fingerprints or design changed; re-review affected files",
                              EXIT_FAIL, changes)
     return {"review": _digest(outcome), "report": _digest(report), "iteration": review["iteration"]}
@@ -4508,14 +4577,19 @@ def _review_snapshot(work: Project, cycle: str) -> dict:
     routes = [{"finding": r["finding"], "to": r["to"][0]} for r in plan["routes"]]
     outcome = review_outcome(work, review["iteration"])["outcome"]
     current = open_findings(work)
+    decisions = _after_review(work, review)
     counts = {s: sum(f["severity"] == s for f in current) for s in ("blocking", "major", "minor", "observation")}
-    if (review["outcome"] != outcome or review["counts"] != counts
-            or sorted(review["findings"]) != sorted(f["id"] for f in current)
-            or (not plan["limitReached"] and review["routes"] != routes)):
+    reviewed_counts = {**counts, "blocking": counts["blocking"] + len(decisions)}
+    disposed = {d["id"] for d in decisions}
+    remaining_routes = [r for r in review["routes"] if r["finding"] not in disposed]
+    if ((not decisions and review["outcome"] != outcome) or review["counts"] != reviewed_counts
+            or sorted(review["findings"]) != sorted([f["id"] for f in current] + list(disposed))
+            or (not plan["limitReached"] and remaining_routes != routes)):
         raise WorkbenchError(f"{cycle}: stale review outcome, findings or routes; re-review the current work")
     carried = [{"id": f["id"], "severity": f["severity"], "consequence": f["consequence"]}
                for f in current if f["id"] in plan["carriedForward"]]
-    return {"reviewOutcome": outcome, "reviewIterations": review["iteration"], "routes": routes,
+    return {"reviewOutcome": review["outcome"], "reviewIterations": review["iteration"], "routes": routes,
+            "postReviewDispositions": decisions, "reconciledOutcome": outcome, "remainingCounts": counts,
             "reviewIndependence": "unverified", "carriedConsequences": carried,
             "carriedForward": plan["carriedForward"], "reviewer": review["reviewer"],
             "exclusions": review.get("exclusions", {})}
@@ -4593,9 +4667,14 @@ def _preflight(record: Project, work: Project, cycle: str) -> dict:
         if selection and not selection.get("decisionDigest") and (
                 not prior or selection != prior.get("selection") or _decision_digest(record, prior) != _decision_digest(work, dp)):
             raise WorkbenchError(f"{dp['id']}: changed legacy decision requires fresh CP3")
-        if selection and prior.get("selection") != selection and not _approved(
+        if selection and selection not in (prior.get("selection"), prior.get("pendingSelection")) and not _approved(
                 work, "CP3", dp["id"], selection.get("by"), f"selected {selection['option']}", cycle, selection["option"]):
             raise WorkbenchError(f"{dp['id']}: missing new CP3")
+        pending = dp.get("pendingSelection")
+        if pending and pending != prior.get("pendingSelection") and pending.get("cycle") != cycle:
+            raise WorkbenchError(f"{dp['id']}: replacement requires a current CP3")
+        if prior.get("status") == "decided" and selection != prior.get("selection") and dp.get("adr") == prior.get("adr"):
+            raise WorkbenchError(f"{dp['id']}: do not replace the active selection without superseding CP5")
     for adr in work.items("ADR"):
         if adr["status"] == "accepted" and adr != record.item(adr["id"]) and not (
                 (work.item(adr.get("decisionPoint") or "") or {}).get("selection") or {}).get("decisionDigest"):
@@ -4866,6 +4945,10 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
             details = "\n".join(f"- {f['id']} ({f['severity']}): {f['consequence']}"
                                 for f in review["carriedConsequences"])
             text = f"**Unresolved findings, not acceptance**\n\n{details}\n\n{text}"
+        if review["postReviewDispositions"]:
+            text += "\n## Human decisions after review\n\n"
+            for d in review["postReviewDispositions"]:
+                text += f"- {d['id']}: {d['disposition']} by {d['by']}. {d['note'] or ''} {d['consequence']}\n"
         if "committed" not in text.lower():
             text += f"\n**Record status:** {cycle} committed.\n"
         for resolved in auto_resolutions(work, cycle):

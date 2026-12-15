@@ -81,6 +81,7 @@
             "otherwise": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] }
           }
         },
+        "pendingSelection": { "$ref": "#/$defs/decisionPoint/properties/selection" },
         "selection": {
           "description": "The person's choice at checkpoint CP3.",
           "type": ["object", "null"],

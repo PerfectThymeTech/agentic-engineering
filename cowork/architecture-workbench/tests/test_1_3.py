@@ -307,6 +307,91 @@ class Continuity(ProjectCase):
 
 
 class ReviewDelivery(ProjectCase):
+    def test_pending_replacement_can_commit_without_changing_effective_decision(self):
+        record = wb.Project(golden.build("review-regression", self.tmp / "accepted"))
+        work = wb.Project(self.tmp / "work")
+        wb.start_cycle(record, work, PERSON, None, False, False, False)
+        qid = question(work, purpose="CP3", ref="DP-001", blocks=["DP-001"])
+        wb.mark_asked(work, qid)
+        wb.apply_answer(work, qid, 2, None, PERSON)
+        wb.select_option(work, "DP-001", "OPT-001", PERSON)
+        path = "05-Decisions/ADR-002-replacement.md"
+        new = wb.add_item_with_rules(work, "ADR", {"title": "Replacement", "file": path,
+            "decisionPoint": "DP-001", "chosenOption": "OPT-001", "supersedes": "ADR-001"})["id"]
+        wb.write_text(work.path(path), "# Replacement\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
+        dp = work.item("DP-001")
+        self.assertEqual((dp["status"], dp["selection"]["option"], dp["adr"]), ("decided", "OPT-002", "ADR-001"))
+        self.assertEqual(dp["pendingSelection"]["option"], "OPT-001")
+        self.assertEqual(work.item("OPT-002")["status"], "selected")
+        test_review_fixes.GoldenCycles().regression(work)
+        pack = wb.meeting_pack(work)
+        wb.write_text(pack / "agenda.md", "Follow-up")
+        wb.write_text(pack / "question-sheet.md", "Q-002")
+        wb.write_text(pack / "slide-outline.md", "Scope")
+        wb.summarize_cycle(record, work)
+        wb.commit_cycle(record, work, PERSON)
+        record = wb.Project(record.root)
+        self.assertEqual(record.item(new)["status"], "proposed")
+        self.assertEqual(record.item("ADR-001")["status"], "accepted")
+        later = wb.Project(self.tmp / "later")
+        wb.start_cycle(record, later, PERSON, None, False, False, False)
+        wb.accept_adr(later, new, PERSON)
+        self.assertEqual(later.item("DP-001")["selection"]["option"], "OPT-001")
+        self.assertEqual(later.item("OPT-001")["status"], "selected")
+        self.assertEqual(later.item("ADR-001")["status"], "superseded")
+        self.assertNotIn("pendingSelection", later.item("DP-001"))
+        diagram = later.item("DIA-002")
+        diagram.update(adrs=[new], cycle="C003")
+        source = later.path(diagram["source"])
+        text = source.read_text("utf-8").replace("C002", "C003").replace("Azure Container Apps", "Azure App Service")
+        wb.write_text(source, text)
+        later.save_register(wb.PREFIX_REGISTER["DIA"])
+        review_and_pack(later)
+        wb.commit_cycle(record, later, PERSON)
+
+    def test_last_round_cp6_deferral_is_not_another_review(self):
+        work = self.start_cycle(PERSON)
+        fid = wb.add_item_with_rules(work, "F", {"type": "MISSING_EVIDENCE", "severity": "blocking",
+            "dimension": "evidence", "description": "Missing detail", "evidence": ["EVD-001"],
+            "affectedArtifacts": ["EVD-001"], "consequence": "Delay"})["id"]
+        for _ in range(3):
+            review(work)
+        path = work.path("08-Reviews/C001/review.json")
+        before = path.read_bytes()
+        wb.dispose_finding(work, fid, "deferred", PERSON, "Next session", None, "Service owner", "C002")
+        pack = wb.meeting_pack(work)
+        wb.write_text(pack / "agenda.md", fid)
+        wb.write_text(pack / "question-sheet.md", "No open questions")
+        wb.write_text(pack / "slide-outline.md", "Scope")
+        summary = wb.summarize_cycle(self.project, work)
+        self.assertEqual(summary["reviewIterations"], 3)
+        self.assertEqual(summary["postReviewDispositions"][0]["id"], fid)
+        self.assertEqual(summary["openBlockingFindings"], [])
+        self.assertEqual(before, path.read_bytes())
+        with self.assertRaises(wb.WorkbenchError):
+            review(work)
+        original = work.path(wb.BRIEF).read_bytes()
+        wb.write_text(work.path(wb.BRIEF), "A material change")
+        with self.assertRaisesRegex(wb.WorkbenchError, "restore"):
+            wb.summarize_cycle(self.project, work)
+        work.path(wb.BRIEF).write_bytes(original)
+        wb.summarize_cycle(self.project, work)
+        wb.commit_cycle(self.project, work, PERSON)
+        self.assertEqual(self.reload().item(fid)["disposition"], "deferred")
+
+    def test_post_review_risk_is_bound_to_named_cp6(self):
+        work = self.start_cycle(PERSON)
+        fid = wb.add_item_with_rules(work, "F", {"type": "MISSING_EVIDENCE", "severity": "blocking",
+            "dimension": "evidence", "description": "Missing detail", "evidence": ["EVD-001"],
+            "affectedArtifacts": ["EVD-001"], "consequence": "Delay"})["id"]
+        review(work)
+        result = wb.dispose_finding(work, fid, "accepted-risk", PERSON, "Mitigation", None, None, None)
+        self.assertEqual(wb.review_changes(work), [])
+        work.item(result["risk"])["mitigation"] = "Unapproved change"
+        work.save_register(wb.PREFIX_REGISTER["RSK"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            wb.review_changes(work)
+
     def test_post_review_design_change_requires_affected_review_not_pack_changes(self):
         work = self.start_cycle(PERSON)
         review_and_pack(work)

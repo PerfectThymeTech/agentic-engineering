@@ -125,8 +125,11 @@ selection question in `questions.json`, and traceability links
    card --mark-asked --format native`). Record the named card answer
    before applying it. On choice 2–4 record the matching selection:
    `workbench.py option select --root <work> --dp DP-### --option OPT-### --by "<name>"`.
-   The decision point stays `proposed` until `arch-adr` records an accepted
-   ADR. Choice 1 keeps the gate pending in current status, not on the customer sheet.
+   For a first selection the decision stays `proposed`. On an already
+   decided DP, `pendingSelection` holds the replacement: the accepted ADR,
+   effective selection and option statuses remain unchanged until named
+   CP5 on its successor. Choice 1 keeps the gate pending in current status,
+   not on the customer sheet.
 10. **Routed findings.** `WEAK_OPTIONS`: replace the weakest option with one
     that has a different trade-off profile (keep the IDs of the options you
     keep; new options get new IDs; mark the replaced one `rejected` with a

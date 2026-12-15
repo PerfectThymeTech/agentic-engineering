@@ -105,7 +105,9 @@ traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    the helper keep the decision proposed. A decider who isn't
    listed in the manifest gets a warning: tell the orchestrator.
 4. **Supersede.** For a changed decision (or the `STALE_DECISION` route), draft
-   a new ADR with `supersedes: ADR-###` and the reason in its context. Don't
+   a new ADR matching `pendingSelection`, with `supersedes: ADR-###` and the
+   reason in its context. A proposed successor may stay pending across
+   cycles. CP5 alone switches the effective selection and option statuses. Don't
    touch the old ADR's content. On acceptance, the helper changes only the
    old document's status line to `superseded by ADR-###`. Preserve both IDs.
 5. **Reject.** The helper has no reject command, on purpose: rejection is
