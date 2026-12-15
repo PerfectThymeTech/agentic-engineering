@@ -1,13 +1,13 @@
 ---
 feature: 165-automatic-ci-recovery
 issue: 165
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -53,3 +53,4 @@ on the human's behalf.
 - 2026-12-15 — analyze pass 1 I2 HIGH: @marvinbuss chose A, isolate recovery in a default-branch environment after triage; plan changed and downstream gates reopened
 - 2026-12-15 — analyze pass 1 C1 HIGH: @marvinbuss chose A, added canonical fields and regenerated task citations without changing IDs; T011 now covers the isolated job
 - 2026-12-15 — tasks created or updated
+- 2026-12-15 — analyze passed after 2 passes; waiting for approval
