@@ -1304,6 +1304,7 @@ class SweepIntegrationTest(unittest.TestCase):
             "DEFAULT_BRANCH": "main", "GITHUB_REF": "refs/heads/main", "GITHUB_SERVER_URL": "https://github.com",
             "AGENTIC_WORKFLOWS": "on", "SDD_AUTO_FIX_CI": "on", "SDD_CI_STATE_KEY": "fixture-key-" * 4,
             "GH_TOKEN": "actions-fixture", "RELAY_TOKEN": "relay-fixture", "SDD_MAINTAINERS": "owner",
+            "SDD_CI_VARIABLES_TOKEN": "reader-fixture",
         }
         self.variables = {k: self.env[k] for k in ("AGENTIC_WORKFLOWS", "SDD_AUTO_FIX_CI", "SDD_MAINTAINERS")}
         self.history.store.key = self.env["SDD_CI_STATE_KEY"].encode()
@@ -1322,6 +1323,8 @@ class SweepIntegrationTest(unittest.TestCase):
         self.assertEqual(command[0], "gh")
         self.assertNotIn("SDD_CI_STATE_KEY", env)
         self.assertNotIn("RELAY_TOKEN", env)
+        self.assertNotIn("SDD_CI_VARIABLES_TOKEN", env)
+        self.assertNotIn("reader-fixture", str(command))
         self.assertNotIn(self.env["SDD_CI_STATE_KEY"], str(command))
         self.assertNotIn(self.env["RELAY_TOKEN"], str(command))
         args = command[1:]
@@ -1329,7 +1332,8 @@ class SweepIntegrationTest(unittest.TestCase):
         token = env["GH_TOKEN"]
         route = next((a for a in args if a.startswith("repos/")), "").split("?")[0].removeprefix(f"repos/{REPO}/")
         if route == "actions/variables":
-            self.assertEqual(token, "relay-fixture")
+            self.assertEqual(token, "reader-fixture")
+            self.assertNotIn("--method", args)
             values = [{"name": k, "value": v} for k, v in self.variables.items()]
             text = json.dumps([{"total_count": len(values), "variables": values}])
         elif args == ["api", "user"]:
@@ -1386,7 +1390,8 @@ class SweepIntegrationTest(unittest.TestCase):
         for changes in ({"SDD_AUTO_FIX_CI": ""}, {"AGENTIC_WORKFLOWS": "off"},
                         {"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_EVENT_NAME": "pull_request_target"},
                         {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/other"},
-                        {"GITHUB_EVENT_NAME": "workflow_dispatch", "RECOVERY_WAITER": "true"}):
+                        {"GITHUB_EVENT_NAME": "workflow_dispatch", "RECOVERY_WAITER": "true"},
+                        {"GITHUB_EVENT_NAME": "workflow_dispatch", "HANDOFF": "a" * 64}):
             with self.subTest(changes=changes), patch.dict(self.env, changes):
                 self.assertEqual(self.sweep()[0], 0)
         self.assertFalse(self.calls)
@@ -1435,7 +1440,28 @@ class SweepIntegrationTest(unittest.TestCase):
         self.assertEqual(self.history.store.open().actions[-1].receipt, 0)
 
     def test_missing_key_or_relay_is_an_operator_error_without_network_access(self):
-        for key in ("SDD_CI_STATE_KEY", "RELAY_TOKEN"):
+        for key in ("SDD_CI_STATE_KEY", "RELAY_TOKEN", "SDD_CI_VARIABLES_TOKEN"):
             with self.subTest(key=key), patch.dict(self.env, {key: ""}):
                 self.assertNotEqual(self.sweep()[0], 0)
         self.assertFalse(self.calls)
+
+    def test_variables_reader_must_be_distinct_and_denial_never_falls_back(self):
+        for alias in ("SDD_CI_STATE_KEY", "RELAY_TOKEN", "GH_TOKEN"):
+            with self.subTest(alias=alias), patch.dict(self.env, {"SDD_CI_VARIABLES_TOKEN": self.env[alias]}):
+                self.assertEqual(self.sweep()[0], 1)
+        self.assertFalse(self.calls)
+        transport = self.transport
+        reads = []
+
+        def denied(command, **kwargs):
+            if any("actions/variables?" in arg for arg in command):
+                reads.append(kwargs["env"]["GH_TOKEN"])
+                raise subprocess.CalledProcessError(1, command, stderr="PRIVATE")
+            return transport(command, **kwargs)
+
+        self.transport = denied
+        code, output = self.sweep()
+        self.assertEqual(code, 1)
+        self.assertEqual(reads, ["reader-fixture"])
+        self.assertNotIn("PRIVATE", output)
+        self.assertFalse(self.history.writes or self.retry.endpoints or self.relay_comments)

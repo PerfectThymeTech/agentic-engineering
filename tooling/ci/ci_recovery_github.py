@@ -89,19 +89,23 @@ def _rows(items: object) -> list[dict]:
 
 class GitHub:
     def __init__(self, repo: str, gh: Callable[..., str], sweep: ModuleType, *,
-                 blocked_users: str = "", timeout: float = 120, relay: Callable[..., str] | None = None):
+                 blocked_users: str = "", timeout: float = 120, relay: Callable[..., str] | None = None,
+                 variables: Callable[..., str] | None = None):
         self.repo = repo
         self.gh = gh
         self.relay = relay
+        self.variables = variables
         self.failure: recovery.Evidence | None = None
         self.sweep = sweep
         self.blocked = {name.lower().removesuffix("[bot]") for name in re.split(r"[\s,]+", blocked_users)}
         self.deadline = time.monotonic() + timeout
 
     def _command(self, args: list[str], *, use_relay: bool = False) -> str:
-        transport = self.relay if use_relay else self.gh
+        return self._execute(self.relay if use_relay else self.gh, args)
+
+    def _execute(self, transport: Callable[..., str] | None, args: list[str]) -> str:
         if transport is None:
-            raise Ineligible("Recovery relay unavailable; request maintainer assistance", Stop.ACCESS)
+            raise Ineligible("Recovery credential unavailable; request maintainer assistance", Stop.ACCESS)
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise Ineligible("Recovery observation deadline reached")
@@ -115,6 +119,13 @@ class GitHub:
             return json.loads(self._command(["api", *args], use_relay=use_relay))
         except (json.JSONDecodeError, RecursionError):
             raise Ineligible("Invalid GitHub response") from None
+
+    def variable_pages(self) -> list[dict]:
+        args = ["api", "--paginate", "--slurp", f"repos/{self.repo}/actions/variables?per_page=30"]
+        try:
+            return _rows(json.loads(self._execute(self.variables, args)))
+        except (json.JSONDecodeError, RecursionError):
+            raise Ineligible("Invalid recovery settings response", Stop.ACCESS) from None
 
     def _submit_retry(self, action: recovery.Action) -> None:
         endpoint = (f"jobs/{action.jobs[0]}/rerun" if len(action.jobs) == 1
@@ -929,7 +940,7 @@ def monitor(api: GitHub, number: int, policy: dict[str, recovery.Workflow], defa
 def _transport(token: str) -> Callable[..., str]:
     # Do not pass the signing key or the other identity to gh.
     environment = {k: v for k, v in os.environ.items()
-                   if k not in ("SDD_CI_STATE_KEY", "RELAY_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")}
+                   if k not in ("SDD_CI_STATE_KEY", "SDD_CI_VARIABLES_TOKEN", "RELAY_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")}
     environment.update(GH_TOKEN=token, GH_PROMPT_DISABLED="1")
 
     def run(args: list[str], *, timeout: float) -> str:
@@ -946,9 +957,7 @@ def _still_enabled(api: GitHub, branch: str, sha: str, settings: recovery.Settin
         raise Ineligible("Default branch unavailable", Stop.ACCESS)
     if tip["commit"]["sha"] != sha:
         return False
-    # Repository Variables: read is available to the scoped relay, not a GITHUB_TOKEN workflow permission.
-    pages = _rows(api.request(["--paginate", "--slurp", f"repos/{api.repo}/actions/variables?per_page=30"],
-                              use_relay=True))
+    pages = api.variable_pages()
     rows = [v for page in pages for v in _rows(page.get("variables"))]
     if not pages or any(page.get("total_count") != len(rows) for page in pages):
         raise Ineligible("Incomplete recovery settings", Stop.ACCESS)
@@ -966,7 +975,8 @@ def run_from_environment(sweep: ModuleType) -> int:
     if (env.get("AGENTIC_WORKFLOWS") != "on" or env.get("SDD_AUTO_FIX_CI") != "on"
             or env.get("GITHUB_EVENT_NAME") not in TRUSTED_EVENTS or not branch
             or env.get("GITHUB_REF") != f"refs/heads/{branch}" or env.get("GITHUB_HEAD_REF")
-            or env.get("RECOVERY_WAITER", "") not in ("", "false") or env.get("DRY_RUN") in ("1", "true")):
+            or env.get("HANDOFF") or env.get("RECOVERY_WAITER", "") not in ("", "false")
+            or env.get("DRY_RUN") in ("1", "true")):
         return 0
 
     def summary(text: str) -> None:
@@ -981,8 +991,9 @@ def run_from_environment(sweep: ModuleType) -> int:
         summary("CI recovery blocked. Verify the GitHub.com repository, PR number and default branch revision.")
         return 1
     key = env.get("SDD_CI_STATE_KEY", "").encode()
-    if not env.get("GH_TOKEN") or not env.get("RELAY_TOKEN") or len(key) < 32:
-        summary(f"PR #{number}: CI recovery blocked. Check the protected signing key and relay credentials.")
+    identities = {env.get(name, "") for name in ("GH_TOKEN", "RELAY_TOKEN", "SDD_CI_VARIABLES_TOKEN", "SDD_CI_STATE_KEY")}
+    if len(identities) != 4 or not all(value.strip() for value in identities) or len(key) < 32:
+        summary(f"PR #{number}: CI recovery blocked. Check the distinct signing key, relay and Variables reader.")
         return 1
     try:
         settings = recovery.parse_settings(env)
@@ -997,7 +1008,7 @@ def run_from_environment(sweep: ModuleType) -> int:
         summary(f"PR #{number}: CI recovery blocked. Check the default-branch policy, limits and CODEOWNERS.")
         return 1
     api = GitHub(repo, _transport(env["GH_TOKEN"]), sweep, blocked_users=env.get("BLOCKED_USERS", ""),
-                 relay=_transport(env["RELAY_TOKEN"]), timeout=240)
+                 relay=_transport(env["RELAY_TOKEN"]), variables=_transport(env["SDD_CI_VARIABLES_TOKEN"]), timeout=240)
     try:
         result = monitor(api, int(number), policy, sha, settings, key,
                          lambda: _still_enabled(api, branch, sha, settings),

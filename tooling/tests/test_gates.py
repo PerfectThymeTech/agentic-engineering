@@ -1331,6 +1331,10 @@ class TriageSweepTest(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/sdd-triage-sweep.yml").read_text(encoding="utf-8")
         before, job = workflow.split("\n  recover:\n", 1)
         self.assertNotIn("SDD_CI_STATE_KEY", before)
+        self.assertNotIn("SDD_CI_VARIABLES_TOKEN", before)
+        self.assertIn("SDD_CI_VARIABLES_TOKEN: ${{ secrets.SDD_CI_VARIABLES_TOKEN }}", job)
+        self.assertIn("!inputs.handoff", job)
+        self.assertIn("statuses: read", job)
         self.assertNotIn("--recover-ci", before)
         for guard in ("needs: [resolve, sweep]", "needs.sweep.result == 'success'",
                       "vars.AGENTIC_WORKFLOWS == 'on'", "vars.SDD_AUTO_FIX_CI == 'on'",

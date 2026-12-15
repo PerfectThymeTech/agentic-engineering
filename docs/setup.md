@@ -944,13 +944,16 @@ version at the head and tested revision. Pick one target per file:
    repository, organization secrets or logs, and don't reuse a token. Leave
    recovery off if you cannot enforce the branch restriction. The job uses
    `deployment: false`; it doesn't create a deployment.
-3. The sweep job uses `GITHUB_TOKEN` with Actions and Pull requests write,
-   Checks, Contents, Issues and Commit statuses read. For this optional
-   feature, give the existing repository-scoped `GH_AW_AGENT_TOKEN`
-   **Variables: read** in addition to its [usual permissions](#secrets-for-the-agentic-workflows).
-   Its owner must have write access and not be blocked. It rechecks live
-   configuration, posts the repair request and requests missing reviews.
-   The default job identity handles CI retries and status comments. Keep
+3. The recovery job uses `GITHUB_TOKEN` with Actions and Pull requests write,
+   Checks, Contents, Issues and Commit statuses read (`statuses: read` is
+   needed for status contexts). For live settings checks only, store a
+   **separate** `SDD_CI_VARIABLES_TOKEN` in the same restricted environment:
+   one repository, **Variables: read** and implicit Metadata read, no writes.
+   Do not grant the shared `GH_AW_AGENT_TOKEN` extra permissions. The relay
+   uses its [usual permissions](#secrets-for-the-agentic-workflows) for
+   identity, repair comments and review requests. Its owner must have
+   write access and not be blocked. Missing, reused or denied credentials
+   block recovery rather than falling back to stale settings. Keep
    `SDD_MAINTAINERS` current (otherwise individual `CODEOWNERS` are used).
 4. Use **repository** Actions variables, not environment overrides. Keep
    `AGENTIC_WORKFLOWS=on` and set `SDD_AUTO_FIX_CI=on` **last**. Use literal

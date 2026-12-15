@@ -11,7 +11,7 @@ analyze_passes: 4
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
@@ -96,3 +96,4 @@ on the human's behalf.
 - 2026-12-15 — review decisions 4936937227, 4936937215, 4936937201: settle verified retries, retain every open repair contributor and honor active cross-revision change requests; T018–T020 refined.
 - 2026-12-15 — analyze passed after 4 passes; I3 resolved by maintainer, no outstanding findings or accepted risks; waiting for renewed implementation approval
 - 2026-12-15 — approved for implementation by @marvinbuss: renewed live approval for revised plan, contract and T017–T020; no access grants or activation
+- 2026-12-15 — implement session: T017–T020 (Phase 8: Review remediation)

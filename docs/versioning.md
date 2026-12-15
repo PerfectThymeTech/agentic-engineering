@@ -86,7 +86,8 @@ migration, release, new required check or automatic opt-in is needed.
 
 Before [opting in](setup.md#automatic-ci-recovery), review the workflow
 and policy on the default branch, the branch-restricted environment and
-the additional Variables read permission. Update older PR branches so the
+its separate `SDD_CI_VARIABLES_TOKEN` (Variables read only). The shared
+relay needs no new scope. Update older PR branches so the
 implementing agent receives the repair instructions and merge CI has the
 reviewed revision binding. Test the fixtures without enabling a live run.
 

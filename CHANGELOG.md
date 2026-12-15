@@ -20,7 +20,8 @@ and how to upgrade a repository created from the template.
   implementing agent for a bounded repair and verifies fresh CI and
   independent reviews before reporting recovery. It
   adds the `sdd:ci-tracked` label, an `sdd-ci-recovery` environment and a
-  Variables read permission for `GH_AW_AGENT_TOKEN`. See
+  separate Variables-read-only `SDD_CI_VARIABLES_TOKEN` for that environment.
+  The shared relay needs no new permissions. See
   [setup](docs/setup.md#automatic-ci-recovery) and the
   [upgrade notes](docs/versioning.md#automatic-ci-recovery).
 
