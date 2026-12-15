@@ -262,18 +262,19 @@ class DoctorTest(unittest.TestCase):
                 self.assertEqual(args[-1], ".secrets[].name")
             return answers[endpoint]
 
-        answers = {"": "Organization", "/actions/secrets": "COPILOT_GITHUB_TOKEN",
+        answers = {"": "Organization", "/actions/secrets": "UNRELATED_REPO_NAME\nCOPILOT_GITHUB_TOKEN",
                    "/contents/.github/workflows": "\n".join(n + ".lock.yml" for n in doctor.WORKFLOWS),
                    "/actions/permissions": "true",
                    "/actions/variables": "SDD_INTAKE_ASSIGN\tMANUAL\nSDD_DASHBOARD\tOff\nAGENTIC_WORKFLOWS\tyes"}
         for shared, expected in ((None, "UNKNOWN "), ("", "FAILED  "), ("GH_AW_AGENT_TOKEN", "VERIFIED")):
-            answers["/actions/organization-secrets"] = shared
+            answers["/actions/organization-secrets"] = None if shared is None else "UNRELATED_ORG_NAME\n" + shared
             output = StringIO()
             instance = doctor.Doctor(self.root, self.root)
             with patch.object(instance, "run", side_effect=get), redirect_stdout(output):
                 instance.github(REPO)
             self.assertIn(expected + " GH_AW_AGENT_TOKEN name only", output.getvalue())
             self.assertIn("VERIFIED COPILOT_GITHUB_TOKEN name only", output.getvalue())
+            self.assertNotIn("UNRELATED_", output.getvalue())
             self.assertIn("VERIFIED SDD_INTAKE_ASSIGN: MANUAL", output.getvalue())
             self.assertIn("VERIFIED SDD_DASHBOARD: Off", output.getvalue())
             self.assertIn("FAILED   AGENTIC_WORKFLOWS: unknown", output.getvalue())

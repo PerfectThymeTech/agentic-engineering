@@ -13,7 +13,6 @@ import tempfile
 
 WORKFLOWS = ("sdd-intake", "assess-intake", "sdd-spec-review", "sdd-review-triage", "sdd-dashboard")
 AGENTS = ("sdd-developer", "idea-assessor", "spec-reviewer", "review-triager")
-SECRETS = ("COPILOT_GITHUB_TOKEN", "GH_AW_AGENT_TOKEN")
 WF = ".github/workflows/"
 ACTION_LOCK = ".github/aw/actions-lock.json"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
@@ -401,14 +400,20 @@ class Doctor:
             return self.run("gh", "api", "--method", "GET", "--hostname", "github.com", "--paginate",
                             "repos/" + repo + endpoint, "--jq", query, live=True)
 
-        secrets = get("/actions/secrets", ".secrets[].name")
+        local = get("/actions/secrets", ".secrets[].name")
         owner = get("", ".owner.type")
         shared = get("/actions/organization-secrets", ".secrets[].name") if owner == "Organization" else (
             "" if owner == "User" else None)
-        for name in SECRETS:
-            present = name in (secrets or "").splitlines() or name in (shared or "").splitlines()
-            self.check(True if present else None if None in (secrets, shared) else False,
-                       f"{name} name only", "check Actions repository and shared organization secrets as an admin")
+
+        def listed(required):
+            # Only a presence verdict crosses into the report, never a listing or lookup key.
+            if required in (local or "").splitlines() or required in (shared or "").splitlines():
+                return True
+            return None if local is None or shared is None else False
+
+        fix = "check Actions repository and shared organization secrets as an admin"
+        self.check(listed("COPILOT_GITHUB_TOKEN"), "COPILOT_GITHUB_TOKEN name only", fix)
+        self.check(listed("GH_AW_AGENT_TOKEN"), "GH_AW_AGENT_TOKEN name only", fix)
         locks = get("/contents/.github/workflows", ".[].name")
         missing = [name for name in WORKFLOWS if name + ".lock.yml" not in (locks or "").splitlines()]
         self.check(not missing if locks is not None else None, "default branch lock names",
