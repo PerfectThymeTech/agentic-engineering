@@ -1,5 +1,10 @@
 # Record invariants
 
+Field references below are logical contracts across the existing registers:
+`Cycle.identity`, `Cycle.events`, `Review.iteration`, `Review.evidence`,
+`Decision.blockers`, `Decision.selection`, `Event.binding`, `Question.state`,
+`View.content` and `Writer.ownership`. They do not rename historical fields.
+
 - **Cycle**: project and record identity, base and next cycle, build and role
   versions, start, source inclusion, evidence, review and handoff events.
   Actual timestamps are ordered, never backfilled. Pending work belongs to
