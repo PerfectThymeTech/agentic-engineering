@@ -2,12 +2,12 @@
 feature: 164-reliable-copilot-continuation
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Answer in the live session. `yes` or `recommended` accepts option A.
+**Answer (live, 2026-12-15)**: A - Five minutes per handoff.
 
 ## Q1: Wait limit
 

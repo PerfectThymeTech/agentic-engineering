@@ -12,6 +12,12 @@
 when the last activity checks precede the end of a paused session. Today the
 checks correctly defer, but the next opportunity can be hours away.
 
+## Clarifications
+
+### Session 2026-12-15
+
+- Q: How long should automatic continuation keep checking a recorded pause for the current Copilot session to finish? → A: Five minutes per handoff, stopping early on completion or loss of eligibility.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Resume a paused session without a reminder (Priority: P1)
@@ -101,9 +107,9 @@ pause and observe requests, notices and review availability.
   tasks or convergence passes between relays, the 20-minute no-start stop,
   existing stop notices and manual recovery. Waiting MUST NOT count as a
   relay, reset the allowance or change review, readiness or merge policies.
-- **FR-006**: Waiting MUST leave review triage free to proceed, defer to
-  queued or active triage and avoid self-renewing waits. [NEEDS CLARIFICATION:
-  What maximum wait per handoff balances prompt recovery against runner cost?]
+- **FR-006**: Wait at most five minutes per handoff, stopping early on
+  completion or loss of eligibility. Waiting MUST leave review triage free
+  to proceed, defer to queued or active triage and never renew itself.
 - **FR-007**: Maintainers MUST be able to identify a timeout or failed
   verification, understand how to upgrade and recover manually, and retain
   the existing activity and scheduled recovery paths.
@@ -125,7 +131,8 @@ pause and observe requests, notices and review availability.
 - **SC-002**: Duplicate observations, manual resumes, stale decisions,
   ineligible states and unavailable verification produce zero extra requests.
 - **SC-003**: Ordinary pushes start zero waits. Repeated observations of a
-  handoff share a bounded wait; a review can start during that wait.
+  handoff share one wait of at most five minutes; a review can start during
+  that wait.
 - **SC-004**: In a timeout exercise, a maintainer can determine why no
   request was sent and find the manual recovery step without inspecting code.
 
