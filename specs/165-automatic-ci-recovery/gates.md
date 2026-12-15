@@ -1,13 +1,13 @@
 ---
 feature: 165-automatic-ci-recovery
 issue: 165
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: in-progress
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -88,3 +88,4 @@ on the human's behalf.
 - 2026-12-15 — PR #167: maintainer decision 4934572021 changes the credential design. Keep clarification, reopen tasks, analysis, approval, implementation and convergence; no configuration or permission grant authorized.
 - 2026-12-15 — plan updated: protected Variables-only reader, statuses read, live opt-out and independent verification; decisions 4934572061, 4934572051, 4934572025, 4934572045 and 4934572021
 - 2026-12-15 — tasks updated: T017–T020 separate settings access and review remediation; implementation remains blocked until fresh analysis and human approval
+- 2026-12-15 — analyze pass 3 I3 HIGH: T020 needs a maintainer decision on the independent source of expected required checks (review thread 4934920869); no implementation approval
