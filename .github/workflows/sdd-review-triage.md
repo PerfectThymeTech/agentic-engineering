@@ -59,7 +59,7 @@ on:
             const footers = [...(c.body || "").matchAll(GH_AW_FOOTER)];
             return footers.length > 0 && TRIAGE_FOOTER.test(footers[footers.length - 1][1] + " ");
           };
-          const DECISION = /^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)(?:[ \t]+E[0-9]+)+[ \t]*(?:@|--|\r?$))[ \t]*(\w*)/im;
+          const DECISION = /^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|all\b|\*)(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)/im;
           // `triage: explain <question>` (the first eligible inline command) asks for
           // more detail. Its answer, a triage reply, links the question
           // (`discussion_r<id>`), so an answered question never counts again,
@@ -718,7 +718,8 @@ jobs:
           WRITE_ROLES = {"admin", "maintain", "write"}
           FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
           TRIAGE = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
-          DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)(?:[ \t]+E[0-9]+)+[ \t]*(?:@|--|\r?$))[ \t]*(\w*)", re.I | re.M)
+          DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|all\b|\*)"
+                                r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)", re.I | re.M)
           grouped = bool(re.fullmatch("[1-9][0-9]*", os.environ.get("DECISION_ID", "")))
           # Guard 4 in .github/agents/review-triager.agent.md.
           ROUND_LIMIT = 3

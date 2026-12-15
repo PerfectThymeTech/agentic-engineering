@@ -112,8 +112,8 @@ MAX_FAILED_DISPATCHES = 3
 # (`triage: explain <question>` asks for more detail).
 # Reserve ID lists even with a malformed or missing code. Capture the verb on the same
 # eligible line so a pasted group cannot change a later explanation into an apply.
-DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)(?:[ \t]+E[0-9]+)+[ \t]*(?:@|--|\r?$))[ \t]*(\w*)",
-                      re.I | re.M)
+DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|all\b|\*)"
+                      r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)", re.I | re.M)
 # Triage runs created this long before a pending reply may still be going.
 ACTIVE_RUN_WINDOW = timedelta(hours=3)
 # --wait-review: how long to wait for a requested Copilot review, and how often to look.
@@ -627,7 +627,7 @@ def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[s
         pending = awaited_decision(thread, decides, locks)
         waiting = pending_escalation(thread, decides, locks)
         receipt = blocked_fix(thread, escalation, decides)
-        if waiting and receipt and (not pending or _is_explain(pending)):
+        if waiting and receipt and not pending:
             entries.append((dict(thread, handoff=receipt), escalation, "handoff"))
         elif pending or waiting:
             entries.append((thread, escalation, _kind(pending) if pending else ""))

@@ -574,6 +574,27 @@ class DecisionTest(unittest.TestCase):
         choices.check_inline_outputs([guard], [push, dict(patch, **{"depends-on": "push"}), close])
         choices.check_inline_outputs([dict(guard, action="instructions")], [dict(bare, body="Not applied: as requested."), close])
 
+    def test_pending_handoff_question_is_independent_of_other_grouped_actions(self):
+        owner = {"__typename": "User", "login": "owner"}
+        a = self.threads[0]
+        a["comments"] += [dict(reply(77, "triage: apply", 4, owner),
+                               url="https://github.com/octo/repo/pull/14#discussion_r77"),
+                          reply(302, blocked() + FOOTER, 6), reply(78, "triage: explain limits?", 7, owner)]
+        view = self.view()
+        self.assertIn("explain · Next: triage", view.render())
+        self.assertEqual(view.selectable, {"E22", "E33"})
+        selected = choices.Response(402, "owner", at(9), "reject", ("E22",), view.code, "Not applicable")
+        items = [{"type": "reply_to_pull_request_review_comment", "comment_id": 11,
+                  "body": "💬 **Explained** ([question](https://github.com/octo/repo/pull/14#discussion_r78)): limits"},
+                 {"type": "reply_to_pull_request_review_comment", "comment_id": 22, "output_id": "r",
+                  "body": "Not applied: Not applicable\n" + choices.audit_line(view.url, "E22", selected)},
+                 {"type": "resolve_pull_request_review_thread", "thread_id": "PRRT_22", "depends-on": "r"}]
+        choices.check_outputs(view, selected, items)
+        with self.assertRaises(ValueError):
+            choices.check_outputs(view, selected, [*items, dict(items[-1], thread_id="PRRT_11")])
+        a["comments"].append(reply(303, items[0]["body"] + FOOTER, 10))
+        self.assertIn("[handoff]", self.view().render())
+
     def test_inline_publication_requires_one_handoff_and_evidence_on_recheck(self):
         source = "https://github.com/octo/repo/pull/14#discussion_r77"
         guard = {"thread": "PRRT_11", "root": 11, "source": source, "branch": "feature", "head": HEAD,

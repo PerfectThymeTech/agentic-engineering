@@ -152,6 +152,9 @@ def check_outputs(view: View, selected: Response, items: list[dict]) -> None:
         if key not in selected.ids:
             if pending in ("", "resolution pending", "handoff") and (answers or closures):
                 raise ValueError(f"{key} was not selected.")
+            if pending == "explain" and (closures or any(
+                    not (a.get("body") or "").startswith("💬 **Explained**") for a in answers)):
+                raise ValueError(f"{key} only requested an explanation.")
             continue
         if len(answers) != 1 or len(closures) > 1:
             raise ValueError(f"{key} needs exactly one audit reply and at most one resolution.")
