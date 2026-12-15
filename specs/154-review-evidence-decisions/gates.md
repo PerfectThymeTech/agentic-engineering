@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 6
 converge_gap_passes: 1
-review_rounds: 8
+review_rounds: 9
 updated: 2026-12-15
 ---
 
@@ -79,3 +79,4 @@ on the human's behalf.
 - 2026-12-15 — review round 7: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-15 — review round 8: 0 applied, 0 rejected, 1 escalated
 - 2026-12-15 — converged after 6 pass(es); tests green: 156 focused cases and full CI at a32beac. Maintainer chose complete grouped selection, then oldest human requests, then other findings within 30 replies, with visible overflow and a manual next batch. Cross-run evidence uses attempt start time and fails closed on ties.
+- 2026-12-15 — review round 9: 10 applied, 0 rejected, 0 escalated
