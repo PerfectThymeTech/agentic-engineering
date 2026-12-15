@@ -5,8 +5,8 @@ awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: done
-analyze: in-progress
+tasks: pending
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -50,3 +50,4 @@ on the human's behalf.
 - 2026-12-15 — plan created or updated
 - 2026-12-15 — tasks created or updated
 - 2026-12-15 — analyze pass 1 I1 HIGH: @marvinbuss chose A, bind signed state to verified GitHub edit history and restrict the signing key to default-branch recovery
+- 2026-12-15 — analyze pass 1 I2 HIGH: @marvinbuss chose A, isolate recovery in a default-branch environment after triage; plan changed and downstream gates reopened

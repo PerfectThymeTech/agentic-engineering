@@ -6,7 +6,10 @@
 and schedule, with configured CI display names optionally added to its static
 completion list for prompt observation. Reconcile all listed files even when
 the wake-up came from another workflow. The per-PR job already serializes
-triage decisions; recovery runs last and never waits in the slot.
+triage decisions; recovery runs in a separate job after the sweep, never
+waiting in its slot. Use a distinct key because [concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+can replace a pending triage job. A [branch-restricted environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+keeps the signing secret out of PR-context jobs.
 
 **Evidence.** [.github/workflows/sdd-triage-sweep.yml](../../.github/workflows/sdd-triage-sweep.yml)
 filters completions by name, skips Actions check events and also sweeps on a
@@ -70,10 +73,11 @@ can contain private data and do not authorize a repair.
 
 ## Durable decisions and verification
 
-**Decision.** Serialize within the existing per-PR slot. Reserve budget
+**Decision.** Serialize within a recovery-only per-PR slot. Reserve budget
 before external writes using an authenticated recovery record, then re-read
 it and live evidence. Store it in the dedicated bot status comment, signed
-with a recovery-only key and bound to repository, PR and comment ID. A
+with a recovery-only key and bound to repository, PR, comment ID and
+independent edit count. A
 separate permanent initialization label guards against losing that comment.
 Fail closed on missing or inconsistent state. Keep maintainer relay identity
 and blocking checks from `auto_continue.py`. Review evidence must come from

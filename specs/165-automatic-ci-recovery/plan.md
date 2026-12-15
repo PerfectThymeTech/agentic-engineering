@@ -31,20 +31,22 @@ only. [Quickstart](quickstart.md) defines focused commands. Harness CI runs
 the pinned actionlint command in `.github/workflows/ci.yml`, and
 `gh aw compile --validate --no-check-update`. Project checks are a placeholder.
 
-**Target Platform**: Existing GitHub Actions sweep on the default branch;
+**Target Platform**: Separate `recover` job after the existing GitHub Actions
+sweep, only with both opt-ins and the `sdd-ci-recovery` environment restricted
+to the default branch. Keep its signing key exclusively in that environment;
 only `schedule`, `workflow_run`, `issue_comment`, `check_run` or a dispatch
 on that branch may enter recovery. Never the PR-context review waiter.
 
 **Project Type**: Opt-in framework tooling; dedicated shared-asset change.
 
 **Performance Goals**: No recovery calls when off. No sleeps or polling in
-the shared slot. Process one PR at a time per key, one external work request
+the recovery slot. Process one PR at a time per key, one external work request
 per observation. Use a bounded subprocess timeout and remaining job deadline;
 fail closed on incomplete pagination, permissions, rate limits or timeout.
 
 **Constraints**: Never run PR code or evaluate policy from a PR. Use the
 existing `contents: read`, `actions: write`, `pull-requests: write` and
-`issues: read` on the sweep, plus `checks: read` for current checks.
+`issues: read` on the isolated job, plus `checks: read` for current checks.
 Keep relay credentials out of ordinary reads, status writes and retries.
 No active configuration or live requests during development.
 
@@ -80,7 +82,10 @@ observation, not a guaranteed notification latency.
   status rendering and action selection. `tooling/ci/ci_recovery_github.py`:
   bounded GitHub reads and writes, compare-before-act and reconciliation.
 - `tooling/ci/triage_sweep.py`, `.github/workflows/sdd-triage-sweep.yml`:
-  add the opt-in call after triage/continuation under the same PR lock.
+  add a short opt-in recovery job after successful resolution and sweep,
+  serialized by `sdd-ci-recovery-pr-{number}` with no running cancellation.
+  Do not occupy or replace a pending triage job. Recheck review activity,
+  triage dispatches and session ownership on entry and before each action.
   Preserve `auto_continue.py` semantics and #164's waiter. No privileged
   recovery job on PR-controlled triggers. No new wildcard workflow.
 - `.github/copilot-instructions.md`: a narrow repair path inside `sdd-agents`

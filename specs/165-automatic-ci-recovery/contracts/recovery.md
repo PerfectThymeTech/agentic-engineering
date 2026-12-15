@@ -5,8 +5,9 @@
 Both `AGENTIC_WORKFLOWS` and `SDD_AUTO_FIX_CI` must be `on`. No dependency
 on `SDD_AUTO_CONTINUE`. `SDD_CI_RETRIES` is 0 or 1 (default 1);
 `SDD_CI_FIX_ROUNDS` is 0–3 (default 3). Invalid nonempty values block action.
-`SDD_CI_STATE_KEY` is a dedicated signing secret restricted to default-branch
-recovery; do not repurpose a token. Require the signed edit count and
+`SDD_CI_STATE_KEY` is a dedicated signing secret stored only in the
+`sdd-ci-recovery` environment restricted to the default branch. Never make
+it a repository-wide secret or repurpose a token. Require the signed edit count and
 GitHub's independent complete comment history to agree before and after
 every mutation. A restored old signature is not valid current state.
 No opt-in, key, or active policy is provisioned by this change.
@@ -53,7 +54,8 @@ Without the reviewed binding, a matching title is not evidence.
    a single unambiguous current failure; defer pending results and stop on
    competing incompatible candidates. Check the rerun actually included
    the affected job. A newer failed or pending attempt overrides old green.
-3. Under the shared PR slot, authenticate state, reserve, refetch and compare.
+3. Under the recovery-only PR slot after triage, authenticate state, reserve,
+   refetch and compare. Yield to any new triage or manual work.
    Retry by job ID (`POST actions/jobs/{id}/rerun`) or use the run's
    `rerun-failed-jobs` only for an entirely verified failed set. No full
    rerun or dispatch substitute. No automatic HTTP write retries.
