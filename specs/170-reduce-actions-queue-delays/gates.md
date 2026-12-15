@@ -1,7 +1,7 @@
 ---
 feature: 170-reduce-actions-queue-delays
 issue: 170
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -51,3 +51,4 @@ on the human's behalf.
 - 2026-12-15 — analyze pass 1: H1 recovery waiter supersession and timing evidence require a human decision
 - 2026-12-15 — H1 resolved by @marvinbuss (A): isolate recovery request waits and confirm live evidence; T006 reworded, analysis and approval reset
 - 2026-12-15 — analyze passed after 2 pass(es); waiting for approval
+- 2026-12-15 — approved for implementation by @marvinbuss

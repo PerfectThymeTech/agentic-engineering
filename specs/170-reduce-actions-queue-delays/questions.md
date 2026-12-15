@@ -1,7 +1,7 @@
 ---
 feature: 170-reduce-actions-queue-delays
-gate: clarify
-round: 1
+gate: analyze
+round: 2
 status: answered
 ---
 
@@ -36,3 +36,10 @@ normal service. Remove redundant waits rather than slowing down review.
 **Answer:** A (live session, 2026-12-15). Separate native and recovery
 waits, verify request time against live evidence and test out-of-order
 arrivals. Keep publication serialized across both.
+
+## Analyze pass 2: implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+**Answer:** A, approve and start implementation in bounded phases
+(@marvinbuss, live session, 2026-12-15).
