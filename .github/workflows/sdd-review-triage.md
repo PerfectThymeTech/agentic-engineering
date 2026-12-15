@@ -59,13 +59,12 @@ on:
             const footers = [...(c.body || "").matchAll(GH_AW_FOOTER)];
             return footers.length > 0 && TRIAGE_FOOTER.test(footers[footers.length - 1][1] + " ");
           };
-          const DECISION = /^\s*triage:(?![ \t]*(?:apply|resolve|reject)(?:[ \t]+E[1-9][0-9]*)+[ \t]+@[0-9a-f]{12}(?:\s|$))/im;
-          // `triage: explain <question>` (the first `triage:` line) asks for
+          const DECISION = /^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)(?:[ \t]+E[0-9]+)+[ \t]*(?:@|--|\r?$))[ \t]*(\w*)/im;
+          // `triage: explain <question>` (the first eligible inline command) asks for
           // more detail. Its answer, a triage reply, links the question
           // (`discussion_r<id>`), so an answered question never counts again,
           // also when it arrived after the answering round took the lock.
-          const KIND = /^\s*triage:\s*(\w*)/im;
-          const kindOf = c => (KIND.exec(c.body || "")?.[1] || "").toLowerCase();
+          const kindOf = c => (DECISION.exec(c.body || "")?.[1] || "").toLowerCase();
           const isExplain = c => kindOf(c) === "explain";
           const answered = (cs, c) => cs.some(r => r.createdAt > c.createdAt && isTriageReply(r) && new RegExp(`discussion_r${c.databaseId}\\b`).test(r.body || ""));
           // gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
@@ -712,13 +711,12 @@ jobs:
           WRITE_ROLES = {"admin", "maintain", "write"}
           FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
           TRIAGE = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
-          DECISION = re.compile(r"^\s*triage:(?![ \t]*(?:apply|resolve|reject)(?:[ \t]+E[1-9][0-9]*)+[ \t]+@[0-9a-f]{12}(?:\s|$))", re.I | re.M)
+          DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)(?:[ \t]+E[0-9]+)+[ \t]*(?:@|--|\r?$))[ \t]*(\w*)", re.I | re.M)
           grouped = bool(re.fullmatch("[1-9][0-9]*", os.environ.get("DECISION_ID", "")))
           # Guard 4 in .github/agents/review-triager.agent.md.
           ROUND_LIMIT = 3
-          # The first `triage:` line names the kind: `triage: explain <question>`
+          # The first eligible inline line names the kind: `triage: explain <question>`
           # asks for more detail and is no decision.
-          KIND = re.compile(r"^\s*triage:\s*(\w*)", re.I | re.M)
           FIELDS = "databaseId url createdAt lastEditedAt isMinimized body authorAssociation author { __typename login }"
           PAGE = "pageInfo { hasNextPage endCursor }"
           permissions = {}
@@ -759,7 +757,7 @@ jobs:
 
           def kind(c):
               """The kind of a `triage:` reply: apply, reject, explain, or instructions."""
-              found = KIND.search(c.get("body") or "")
+              found = DECISION.search(c.get("body") or "")
               word = found.group(1).lower() if found else ""
               return word if word in ("apply", "reject", "explain") else "instructions"
 

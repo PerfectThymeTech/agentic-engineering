@@ -109,10 +109,10 @@ FAILED_CONCLUSIONS = frozenset({"failure", "cancelled", "timed_out", "startup_fa
 MAX_FAILED_DISPATCHES = 3
 # A person's reply that starts with `triage:`; its first word names the kind
 # (`triage: explain <question>` asks for more detail).
-# A pasted group includes a summary code. E2E and E2 can also start ordinary inline prose.
-DECISION = re.compile(r"^\s*triage:(?![ \t]*(?:apply|resolve|reject)(?:[ \t]+E[1-9][0-9]*)+[ \t]+@[0-9a-f]{12}(?:\s|$))",
+# Reserve ID lists even with a malformed or missing code. Capture the verb on the same
+# eligible line so a pasted group cannot change a later explanation into an apply.
+DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)(?:[ \t]+E[0-9]+)+[ \t]*(?:@|--|\r?$))[ \t]*(\w*)",
                       re.I | re.M)
-KIND = re.compile(r"^\s*triage:\s*(\w*)", re.I | re.M)
 # Triage runs created this long before a pending reply may still be going.
 ACTIVE_RUN_WINDOW = timedelta(hours=3)
 # --wait-review: how long to wait for a requested Copilot review, and how often to look.
@@ -284,7 +284,7 @@ def lock_times(timeline: list[dict]) -> list[str]:
 def _kind(comment: dict) -> str:
     """The kind of a `triage:` reply, as the triage workflow's thread snapshot names it: apply, reject,
     explain, or instructions."""
-    found = KIND.search(comment.get("body") or "")
+    found = DECISION.search(comment.get("body") or "")
     word = found.group(1).lower() if found else ""
     return word if word in ("apply", "reject", "explain") else "instructions"
 

@@ -2561,6 +2561,10 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
     def test_pasted_group_is_not_an_inline_instruction(self):
         for command, kind in (("apply E11 E22 @0123456789ab", None),
                               ("reject E11 @0123456789ab -- not applicable", None),
+                              ("apply E11 E22 @0123456789a", None),
+                              ("apply E11 @not-a-code", None),
+                              ("apply E11 E22", None),
+                              ("apply E11 @0123456789ab\ntriage: explain why?", "explain"),
                               ("reject E2E coverage is out of scope", "reject"),
                               ("apply E2 variant from the spec", "apply")):
             with self.subTest(command=command):
@@ -2573,7 +2577,16 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                 self.assertEqual(self.outputs["run_agent"], expected)
                 thread = dict(t, comments=t["comments"]["nodes"])
                 self.assertEqual(triage_sweep.awaited_decision(thread, lambda _: True, []), reply if kind else None)
-                self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True)[1], [] if kind else ["A"])
+                self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True)[1],
+                                 ["A"] if kind in (None, "explain") else [])
+                if kind == "explain":
+                    self.assertTrue(self.snapshot([t])["explain_only"])
+                    answer = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z",
+                                          "💬 **Explained** ([question](u#discussion_r3)): why" + self.FOOTER)
+                    answered = self.escalated("A", reply, answer)
+                    pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}},
+                                        [answered], ["2026-12-08T01:00:00Z"])
+                    self.assertEqual(pre["needs_triage"], "false")
 
     def test_precheck_counts_decisions_before_triage_replies_and_in_resolved_threads(self):
         review = {"pull_request": {"number": 14}, "review": {"id": 7, "state": "commented", "user": {"type": "User"}}}
