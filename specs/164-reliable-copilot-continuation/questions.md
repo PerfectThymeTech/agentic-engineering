@@ -1,11 +1,21 @@
 ---
 feature: 164-reliable-copilot-continuation
-gate: clarify
+gate: analyze
 round: 1
 status: answered
 ---
 
-# Answered questions: clarify round 1
+# Answered questions
+
+## Analysis pass 1: C1 (HIGH)
+
+**Question:** How should the task specify which pull request and paused revision a delayed check may act on?
+
+**Answer (live, 2026-12-15)**: A - Keep the compact identity. Explicitly
+reference the PR number and digest fields in T002 and test malformed and
+mismatched values.
+
+## Clarify round 1
 
 **Answer (live, 2026-12-15)**: A - Five minutes per handoff.
 

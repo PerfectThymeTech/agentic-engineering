@@ -1,7 +1,8 @@
 # Continuation state
 
-- **Handoff**: positive PR number and a deterministic digest of repository,
-  PR, exact head branch, full paused commit SHA and latest agent run ID.
+- **Handoff.pr**: positive decimal pull request number.
+- **Handoff.handoff**: lowercase SHA-256 hex digest of repository,
+  PR number, exact head branch, full paused commit SHA and latest agent run ID.
   The immutable commit binds the ledger, approval and tasks. The run's
   starting SHA is not the paused SHA. Branch run history is filtered by
   the existing Copilot path, not display name; retain creation time for
