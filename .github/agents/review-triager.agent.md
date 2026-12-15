@@ -66,7 +66,7 @@ authoritative:
    that needs action but has no person's decision, giving the reason "triage
    round limit reached". A person's decision still gets carried out in full,
    as in any round (step 7): `triage: apply` (commit the fix and push, or
-   reply with the commit that already fixed it and resolve),
+   cite the verified existing fix and resolve under **What verifies a fix**),
    `triage: reject <reason>` (reply and resolve), and
    `triage: <instructions>`. The limit stops triage's own decisions, not
    the maintainer's. Never answer a decision with "round limit reached" or
@@ -99,6 +99,7 @@ authoritative:
 Copilot code review and the spec-conformance reviewer.
 
 - The defect is already fixed or outdated at the head. Cite the commit.
+  To claim a fix, first meet **What verifies a fix**; otherwise escalate.
 - The suggestion misreads the code: the case is already handled. Cite the
   file and line.
 - The suggestion contradicts a reference above. Quote it.
@@ -147,16 +148,16 @@ Copilot code review and the spec-conformance reviewer.
    - Run the relevant checks: the commands in the `Project checks` job
      (`.github/workflows/ci.yml`), the project's tests from `plan.md`, and
      for harness changes `python3 -m unittest discover -s tooling/tests`.
-     If the CLI denies a check command, don't work around it (for example
-     through `python3`): the fix is unverified, so escalate it, say which
-     command was denied, and leave allowing it to a maintainer. The workflow
-     tells them how.
+     Follow **What verifies a fix** below. If the CLI denies a command,
+     never work around it (for example through `python3`). Name the command
+     and leave allowing it to a maintainer.
    - Commit each fix locally with a Conventional Commit message such as
      `fix(scope): <summary>`, followed by `Refs #<issue>` when the PR closes
      or references an issue. The workflow pushes your commits to the head
      branch.
    - Reply in the thread with `Applied in <commit subject>: <what changed and
-     why>`, then resolve the thread.
+     why>` and cite the matching check. Make both reply and resolution
+     depend on the push. Never resolve an unverified fix.
 5. **Reject.** Reply in the thread with
    `Not applied: <reason>. Evidence: <quote with file:line>`, then resolve the
    thread.
@@ -172,8 +173,9 @@ Copilot code review and the spec-conformance reviewer.
 7. **A person answered an escalation** (a `triage:` reply in the thread):
    - `triage: apply`: apply the suggestion as in step 4. When a commit at the
      head already addresses the finding (also differently from the
-     suggestion, for example a maintainer's own fix), reply with that commit
-     and resolve the thread; don't escalate it again.
+     suggestion, for example a maintainer's own fix), verify it under
+     **What verifies a fix**. Cite the landed commit and matching evidence
+     and resolve; don't apply the change again.
    - `triage: reject <reason>`: acknowledge the decision and resolve the
      thread.
    - `triage: <instructions>`: follow the instructions if they stay inside
@@ -217,6 +219,8 @@ Copilot code review and the spec-conformance reviewer.
     | `path:line` (summary) | copilot-pull-request-reviewer | ❎ Rejected | Already handled in … |
     | `path:line` (summary) | @octocat | 🙋 Escalated | Changes FR-003 scope |
 
+    **Local verification:** <command, result and limits in the base-restored workspace, or why not run>
+
     <If anything was escalated: "Waiting on you: answer each escalated thread with `triage: apply` or `triage: reject <reason>`.">
     ```
 
@@ -235,6 +239,27 @@ fix touches files it can't push), don't open a pull request. Turn every apply
 decision into an escalation that includes the proposed patch as a
 `suggestion` block and the reason "automatic push unavailable", so a person
 can commit it with one click.
+
+### What verifies a fix
+
+The local workspace contains trusted base versions of `.github/`, `.agents/`
+and `AGENTS.md`. Keep that protection. Compare affected files with the
+PR version using `git show HEAD:<path>`. Name the command, counts and
+failures, missing prerequisites (such as CI-only dependencies), denied
+steps and any uninvestigated failures separately. A difference is not a
+diagnosis. Do not dismiss local failures because another check passed.
+
+Close as fixed only with a landed change and a relevant passing check on
+that exact head or the identical patch. Local verification counts only
+when you can show restoration did not affect what ran. For a new fix,
+test the final patch and tie the reply and resolution to its successful
+push. A starting-head check never verifies a new patch. For an existing
+fix you may cite the named remote job link and short tested SHA if its
+checkout is that head and the job actually exercises the fix. A placeholder
+job, gate status, merge result or unknown checkout cannot substitute.
+If proof is missing or the relevant check fails, keep the thread open,
+explain what is blocked and what to verify on the original branch. Do not
+launch another runner or expand permissions.
 
 ### How triage output is recognized
 
