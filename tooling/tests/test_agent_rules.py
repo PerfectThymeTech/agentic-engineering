@@ -17,6 +17,13 @@ RULES = ".github/copilot-instructions.md"
 SECTION = "SDD agents' rules"
 START, END = "<!-- sdd-agents:start -->", "<!-- sdd-agents:end -->"
 PARTS = {"sdd-developer": "Implementing an SDD feature", "idea-assessor": "Assessing an idea"}
+IMPLEMENTATION_EVIDENCE = (
+    "Never put implementation evidence in `tasks.md`, even if an approved task",
+    "record observed results, allocations",
+    "ledger history (`gates.py log`), the feature's `research.md` or the pull request",
+    "Tick only the checkbox",
+    "wording and indented lines unchanged",
+)
 # A thin profile is a role statement plus the pointer; the rules themselves would be far longer.
 PROFILE_BODY_LIMIT = 1_000
 # Rules that only the single source may state; a second copy elsewhere would drift.
@@ -104,6 +111,7 @@ class AgentRulesTest(unittest.TestCase):
             "Converge until the result is `Converged`",
             "gates.py set --feature-dir <dir>",
             "`implement=pending converge=pending`",
+            *IMPLEMENTATION_EVIDENCE,
             "Push after every logical step",
             "push with `report_progress` (you can't run `git push`)",
             "gates.py budget --feature-dir <dir>",

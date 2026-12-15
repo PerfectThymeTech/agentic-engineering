@@ -89,6 +89,15 @@ take precedence:
      prose, indented details and unambiguous shared checks in the plan or
      phase for older tasks. Don't require a verification label, a new field
      or an optional validator.
+   - **Check where evidence goes.** Flag instructions to record observed
+     results, allocations or other evidence anywhere in `tasks.md`, including
+     a separate results section or implied locations like “below this checkbox”.
+     Check continuations too. Quote the direction and explain that adding a
+     note to an approved task changes its wording and reopens approval.
+     Propose a specific destination instead:
+     ledger history (`gates.py log`), the feature's `research.md` or the pull
+     request. Accept these destinations and planned checks with expected
+     outcomes, even when indented.
    - **Distinguish expected failures.** Expect tests first within the change
      task unless this is a bug's mandatory first reproducer or the project
      or feature explicitly requires a separate failing step. For either
@@ -100,6 +109,7 @@ take precedence:
      | Diagram | Required index entry already exists or ships with the diagram | Required index entry deferred to polish |
      | Test-first | A required bug reproducer names the failing assertion and linked fix | An optional red push or no restoring task |
      | Negative test | The test asserts rejection and passes | An unrelated failure dismissed as expected |
+     | Evidence | State the expected outcome and log the result with `gates.py log` | Record the starting result and allocations beside this task. |
 
    Include genuine gaps in the existing report with task IDs, the applicable
    rule and source location, the consequence at that push and a specific fix.

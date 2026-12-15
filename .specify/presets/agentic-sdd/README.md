@@ -16,6 +16,14 @@ them, so Spec Kit upgrades keep flowing through.
 | `speckit.converge` | wrap | Converge and implement repeat until `Converged`, with a five-pass safety valve. A scope change in a converge answer reopens clarify, plan, tasks, analyze, approval, implement, and converge. |
 | `speckit.git.feature` | replace-section (`execution`) | Issue-linked or timestamp numbering. Never sequential, which collides in parallel work. |
 
+Both `speckit.tasks` and `speckit.converge` keep checks and expected outcomes
+in the task. When a task requires recording results or allocations, it names
+ledger history (`gates.py log`), the feature's `research.md` or the pull request.
+`speckit.analyze` flags directions to put evidence anywhere in `tasks.md`,
+even if the instruction just says “beside this task”. If an approved task
+already says that, `speckit.implement` records the evidence in one of the
+three places above and changes only the checkbox, not the approved text.
+
 The preset requires the bundled `git` extension and this repository's
 [`agentic` extension](../../extensions/agentic/README.md).
 
@@ -30,3 +38,9 @@ specify preset add --dev tooling/speckit/presets/agentic-sdd --priority 5
 
 After editing files here, reinstall: `specify preset remove agentic-sdd`, then
 run the add command again. Alternatively, run the sync workflow.
+
+After sync, compare the SHA-256 of each changed skill with its entry in
+`.specify/integrations/copilot.manifest.json`. Use the committed bytes, for
+example `git show HEAD:.github/skills/speckit-implement/SKILL.md | sha256sum`
+in Bash. Spec Kit 1.4.7 can record the previous composition's digest before
+the preset update, making the new skill look locally modified.
