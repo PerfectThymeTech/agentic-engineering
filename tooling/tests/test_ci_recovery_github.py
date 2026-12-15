@@ -1625,6 +1625,19 @@ class SweepIntegrationTest(unittest.TestCase):
         self.assertEqual(len(self.relay_comments), 1)
         self.assertFalse(self.retry.endpoints)
 
+    def test_first_observation_of_running_repair_uses_run_start_despite_pending_convergence(self):
+        self.ci.rerun("failure")
+        with patch.object(github, "datetime") as clock:
+            clock.now.return_value.strftime.return_value = START
+            self.assertIn("repair_requested", self.sweep()[1])
+            self.pr.blobs["gates"]["text"] = GATES.replace("converge: converged", "converge: in-progress")
+            self.pr.agents.append(dict(self.pr.agent, id=56, status="in_progress",
+                                       created_at="2026-12-10T10:10:00Z", run_started_at="2026-12-10T10:11:00Z"))
+            clock.now.return_value.strftime.return_value = LATER
+            self.assertIn("waiting", self.sweep()[1])
+            self.assertEqual(self.history.store.open().deadline.started_at, "2026-12-10T10:11:00Z")
+            self.assertEqual(len(self.relay_comments), 1)
+
     def test_variables_reader_must_be_distinct_and_denial_never_falls_back(self):
         for alias in ("SDD_CI_STATE_KEY", "RELAY_TOKEN", "GH_TOKEN"):
             with self.subTest(alias=alias), patch.dict(self.env, {"SDD_CI_VARIABLES_TOKEN": self.env[alias]}):

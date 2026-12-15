@@ -188,7 +188,7 @@ class GitHub:
             threads.append(dict(thread, comments=list(self.connection(replies))))
         return threads
 
-    def feature(self, pr: dict) -> tuple[str, int, str]:
+    def feature(self, pr: dict) -> tuple[str, int, str, bool]:
         number, head = pr["number"], pr["head"]["sha"]
         feature = recovery.feature_directory(self.pages(f"pulls/{number}/files"), pr["changed_files"])
         refs = {key: f"{head}:specs/{feature}/{key}.md" for key in ("gates", "tasks", "questions")}
@@ -206,9 +206,9 @@ class GitHub:
                 continue
             if blob["isTruncated"] is not False or not isinstance(blob["text"], str):
                 raise Ineligible("Incomplete feature artifacts")
-        approver = recovery.approved_feature(feature, issue, pr["body"], data["gates"]["text"],
-                                             data["tasks"]["text"], (data["questions"] or {}).get("text"))
-        return feature, issue, approver
+        approver, paused = recovery.approved_feature(feature, issue, pr["body"], data["gates"]["text"],
+                                                     data["tasks"]["text"], (data["questions"] or {}).get("text"))
+        return feature, issue, approver, paused
 
     def can_write(self, login: str) -> bool:
         if not re.fullmatch(r"[a-zA-Z0-9-]+", login) or login.lower() in self.blocked:
@@ -229,11 +229,13 @@ class GitHub:
         try:
             pr = self.request([f"repos/{self.repo}/pulls/{number}"])
             recovery.check_pr(self.repo, number, pr)
-            feature, issue, approver = self.feature(pr)
-            if not can_write(approver):
-                raise Ineligible("Cannot verify implementation approver", Stop.ACCESS)
             head, base = pr["head"], pr["base"]
             branch = quote(head["ref"], safe="")
+            feature, issue, approver, paused = self.feature(pr)
+            if paused and not any(label["name"] == recovery.TRACKED for label in pr["labels"]):
+                raise Ineligible("Untracked implementation has not converged")
+            if not can_write(approver):
+                raise Ineligible("Cannot verify implementation approver", Stop.ACCESS)
             runs = self.pages(f"actions/runs?event=dynamic&branch={branch}", "workflow_runs")
             unique = False
             if any(not run.get("pull_requests") and run.get("path") == auto_continue.AGENT_PATH for run in runs):
@@ -246,6 +248,8 @@ class GitHub:
             timeline = self.pages(f"issues/{number}/timeline")
             if notify.copilot_working(timeline):
                 raise Pending("Pending Copilot work", "repair", running=True)
+            if paused:
+                raise Pending("Repair has not re-converged", "repair")
             if (self.sweep.review_pending(timeline)
                     or any(r["login"] in self.sweep.COPILOT_REVIEWERS for r in pr["requested_reviewers"])):
                 raise Pending("Pending Copilot review", "review")

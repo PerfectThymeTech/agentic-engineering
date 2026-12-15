@@ -207,8 +207,9 @@ def _front(text: str) -> dict[str, str]:
     return fields
 
 
-def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str, questions: str | None) -> str:
-    """Validate the pinned feature and return the login whose authority must be checked."""
+def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str,
+                     questions: str | None) -> tuple[str, bool]:
+    """Return the approver and whether this feature still needs to converge."""
     _front(gates)
     if questions is not None and _front(questions).get("status") not in ("answered", "superseded"):
         raise Ineligible("Open or unknown question status", Stop.DESIGN)
@@ -223,12 +224,11 @@ def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str
             or not feature.startswith(f"{issue:03d}-") or not status_block.matches_issue(body, {"kind": "sdd", **data})
             or not ledger["tasks_total"] or not data.get("approved_by")):
         raise Ineligible("Invalid SDD feature or approver")
-    if data.get("implement") in ("done", "in-progress") and data.get("converge") in ("pending", "in-progress"):
-        raise Pending("Repair has not re-converged", "repair")
-    if (data.get("implement") != "done" or data.get("converge") != "converged"
-            or ledger["tasks_done"] != ledger["tasks_total"]):
+    paused = data.get("implement") in ("done", "in-progress") and data.get("converge") in ("pending", "in-progress")
+    if not paused and (data.get("implement") != "done" or data.get("converge") != "converged"
+                       or ledger["tasks_done"] != ledger["tasks_total"]):
         raise Ineligible("Feature is not complete and converged")
-    return data["approved_by"].removeprefix("@")
+    return data["approved_by"].removeprefix("@"), paused
 
 
 def check_pr(repo: str, number: int, pr: dict) -> None:
