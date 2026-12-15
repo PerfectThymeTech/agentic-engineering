@@ -68,3 +68,5 @@ on the human's behalf.
 - 2026-12-15 — paused after T006: Phase 3: User Story 1 - Retry transient failures done
 - 2026-12-15 — resumed: T007, repair and verification
 - 2026-12-15 — implement session: T007–T008 (Phase 4: User Story 2 - Repair and verify)
+- 2026-12-15 — T007 and T008: 65 recovery, 9 agent rules, 27 continuation and 39 triage sweep tests passed offline. No live repair or review requests.
+- 2026-12-15 — paused after T008: Phase 4: User Story 2 - Repair and verify done
