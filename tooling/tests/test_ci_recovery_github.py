@@ -690,3 +690,114 @@ class RetryTest(unittest.TestCase):
         with self.assertRaises(recovery.Ineligible):
             self.reconcile()
         self.assertFalse(self.endpoints)
+
+
+class RepairTest(unittest.TestCase):
+    def setUp(self):
+        self.retry = RetryTest()
+        self.retry.setUp()
+        self.ci = self.retry.ci
+        self.ci.rerun("failure")
+        self.api = self.retry.api
+        self.actor = {"login": "maintainer", "id": 71, "type": "User"}
+        self.api.relay = self.relay
+        self.api.can_write = Mock(return_value=True)
+        self.posts = []
+        self.result = None
+
+    def relay(self, args, *, timeout):
+        self.assertGreater(timeout, 0)
+        if args == ["api", "user"]:
+            return json.dumps(self.actor)
+        self.assertIn(f"repos/{REPO}/issues/7/comments", args)
+        self.assertIn("POST", args)
+        body = next(a for a in args if a.startswith("body="))[5:]
+        self.posts.append(body)
+        if isinstance(self.result, Exception):
+            raise self.result
+        return json.dumps(self.result or {"id": 901, "user": self.actor, "body": body,
+                                          "issue_url": f"https://api.github.com/repos/{REPO}/issues/7"})
+
+    def reconcile(self):
+        return github.reconcile_repair(self.api, self.ci.snapshot, {PROJECT: self.ci.workflow}, BASE,
+                                       self.retry.settings, b"fixture key", self.retry.enabled, LATER)
+
+    def test_repair_names_only_verified_evidence_and_is_not_a_continuation(self):
+        self.ci.jobs[2][0]["steps"][0]["log"] = "private text @someone"
+        self.assertEqual(self.reconcile().outcome, "repair_requested")
+        self.assertEqual(self.reconcile().outcome, "waiting")
+        self.assertEqual(len(self.posts), 1)
+        body = self.posts[0]
+        for required in ("@copilot repair CI", "#42", HEAD, MERGE, "workflow 42", "runs/101/attempts/2",
+                         "runs/101/job/5", "1 of 3", "root cause", "approved scope", "regression",
+                         "never weaken", "human gates", "independent"):
+            self.assertIn(required, body)
+        for excluded in ("private text", "@someone", "runs/101/job/6", "@copilot continue", "sdd-auto-continue"):
+            self.assertNotIn(excluded, body)
+        self.assertFalse(self.retry.endpoints)
+        self.assertEqual(self.retry.history.store.open().actions[-1].receipt, 901)
+
+    def test_changed_unknown_or_mixed_step_and_runner_problems_never_use_credits(self):
+        for attempt, changes in (
+                (1, {"runner_id": None}), (2, {"runner_id": 0}), (2, {"steps": []}),
+                (1, {"steps": [{"name": "Compile", "status": "completed", "conclusion": "failure"}]}),
+                (2, {"steps": [{"name": "Set up runner", "status": "completed", "conclusion": "failure"}]}),
+                (2, {"steps": [{"name": "Run tests", "status": "completed", "conclusion": "failure"},
+                               {"name": "Cleanup", "status": "completed", "conclusion": "failure"}]}),
+                (1, {"steps": [{"name": "Run tests", "status": "completed", "conclusion": "failure"},
+                               {"name": "Run tests", "status": "completed", "conclusion": "success"}]})):
+            job = self.ci.jobs[attempt][0]
+            self.ci.jobs[attempt][0] = dict(job, **changes)
+            with self.subTest(changes=changes), self.assertRaises(recovery.Ineligible):
+                self.reconcile()
+            self.ci.jobs[attempt][0] = job
+        self.ci.jobs[1].append(self.ci.job(23, "Setup", "cancelled"))
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.posts)
+
+    def test_unavailable_untrusted_or_revoked_writer_never_posts(self):
+        self.api.relay = None
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.api.relay = self.relay
+        self.actor["type"] = "Bot"
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.actor["type"] = "User"
+        self.api.can_write.side_effect = [True, False]
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.posts)
+
+    def test_two_different_configured_steps_are_not_a_persistent_cause(self):
+        self.ci.workflow.required["Required summary"]["Test (Windows)"] = ("Compile", "Run tests")
+        self.ci.jobs[1][0]["steps"][0]["name"] = "Compile"
+        with self.assertRaisesRegex(recovery.Ineligible, "step changed"):
+            self.reconcile()
+        self.assertFalse(self.posts)
+
+    def test_blocked_writer_is_rejected_before_using_relay_for_a_comment(self):
+        self.api.blocked = {"maintainer"}
+        del self.api.can_write
+        with self.assertRaisesRegex(recovery.Ineligible, "trusted writer"):
+            self.reconcile()
+        self.assertFalse(self.posts)
+
+    def test_lost_repair_response_is_not_replayed(self):
+        self.result = subprocess.TimeoutExpired("gh", 3)
+        for _ in range(2):
+            with self.assertRaises(recovery.Ineligible):
+                self.reconcile()
+        self.assertEqual(len(self.posts), 1)
+        self.assertEqual(self.retry.history.store.open().actions[-1].receipt, 0)
+
+    def test_retry_only_policy_and_intervening_manual_work(self):
+        self.retry.settings = recovery.Settings(1, 0)
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.retry.settings = recovery.Settings(1, 3)
+        self.api.snapshot.side_effect = recovery.Ineligible("manual work")
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.posts)

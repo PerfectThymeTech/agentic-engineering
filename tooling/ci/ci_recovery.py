@@ -1,6 +1,7 @@
 """Offline policy for post-convergence SDD CI recovery."""
 
 import base64
+import hashlib
 import hmac
 import json
 import re
@@ -236,6 +237,7 @@ class Job:
     result: str
     runner_id: int
     failed_steps: tuple[str, ...]
+    uncertain_steps: bool
 
 
 @dataclass(frozen=True)
@@ -322,6 +324,33 @@ def retry_disposition(workflow: Workflow, evidence: Evidence) -> Literal["idle",
     return "retry"
 
 
+def actionable_failures(workflow: Workflow, evidence: Evidence) -> tuple[str, ...]:
+    """Match exact failed steps across the two attempts, without persisting any job or step text."""
+    if retry_disposition(workflow, evidence) != "persistent":
+        raise Ineligible("Repair needs a confirmed failed retry")
+    names = {job.name for job in evidence.failed}
+    allowed = {job: steps for contributors in workflow.required.values() for job, steps in contributors.items()}
+    summaries = {name for name, jobs in workflow.required.items() if names.intersection(jobs)}
+    signatures = []
+    for attempt in evidence.attempts[-2:]:
+        failures = {job.name: job for job in attempt if job.result == "failure"}
+        if (set(failures) != names | summaries
+                or any(job.result not in ("success", "failure", "skipped") for job in attempt)):
+            raise Ineligible("Conflicting CI failures; inspect the runner and jobs")
+        current = []
+        for name in sorted(names):
+            job = failures[name]
+            if (type(job.runner_id) is not int or job.runner_id <= 0 or job.uncertain_steps
+                    or len(job.failed_steps) != 1 or job.failed_steps[0] not in allowed[name]):
+                raise Ineligible("No unambiguous configured build or test failure")
+            identity = json.dumps([evidence.workflow_id, name, job.failed_steps[0]]).encode()
+            current.append(hashlib.sha256(identity).hexdigest())
+        signatures.append(tuple(current))
+    if signatures[0] != signatures[1]:
+        raise Ineligible("The failed step changed on retry")
+    return signatures[1]
+
+
 STATE_MARKER = "<!-- sdd-ci-recovery:v1 "
 TRACKED = "sdd:ci-tracked"
 
@@ -338,15 +367,35 @@ class Action:
     agent_id: int
     requested_at: str
     receipt: int = 0
+    failures: tuple[str, ...] = ()
 
     def __post_init__(self):
         ids = (self.workflow_id, self.run_id, self.attempt, self.agent_id, *self.jobs)
         if (self.kind not in ("retry", "repair") or not self.jobs or len(set(self.jobs)) != len(self.jobs)
                 or any(type(i) is not int or i <= 0 for i in ids)
                 or type(self.receipt) is not int or self.receipt < 0
+                or any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in self.failures)
                 or not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (self.revision, self.head))):
             raise Ineligible("Invalid recovery action evidence")
         _timestamp(self.requested_at)
+
+
+def repair_body(repo: str, snapshot: Snapshot, action: Action, round_number: int, limit: int) -> str:
+    if (not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo)
+            or type(snapshot.issue) is not int or snapshot.issue <= 0 or action.head != snapshot.head
+            or action.kind != "repair" or not action.failures or not 1 <= round_number <= limit <= 3):
+        raise Ineligible("Invalid repair request identity or budget")
+    run = f"https://github.com/{repo}/actions/runs/{action.run_id}"
+    jobs = ", ".join(f"[job {job}]({run}/job/{job})" for job in action.jobs)
+    return (
+        f"@copilot repair CI for #{snapshot.issue}: one in-scope repair ({round_number} of {limit}).\n\n"
+        f"Head `{action.head}`, tested `{action.revision}`; workflow {action.workflow_id}, "
+        f"[run {action.run_id}, attempt {action.attempt}]({run}/attempts/{action.attempt}): {jobs}.\n\n"
+        "Follow Post-convergence CI repair in `.github/copilot-instructions.md`. Recheck this head, latest "
+        "attempt and approval. Diagnose the root cause within approved scope, add a regression test, and "
+        "never weaken checks or tests. Stop for human gates on design changes or uncertainty. Push the fix, "
+        "converge and leave verification to fresh CI and independent reviews. Do not mark ready or merge."
+    )
 
 
 @dataclass(frozen=True)
@@ -368,6 +417,8 @@ class State:
             raise Ineligible("PR recovery budget exhausted")
         if any(item.workflow_id == action.workflow_id and item.revision == action.revision for item in prior):
             raise Ineligible("Already reserved for this workflow and tested revision")
+        if action.kind == "repair" and any(set(item.failures).intersection(action.failures) for item in prior):
+            raise Ineligible("The same failing step persisted after an earlier repair")
         return replace(self, edits=self.edits + 1, actions=(*self.actions, action))
 
     def confirm(self, receipt: int) -> "State":
@@ -397,7 +448,8 @@ def read_state(body: str, key: bytes, repo_id: int, number: int, comment_id: int
         raise Ineligible("Unverified recovery state")
     try:
         payload = json.loads(base64.b64decode(content.split(STATE_MARKER)[1], validate=True))
-        actions = tuple(Action(**{**item, "jobs": tuple(item["jobs"])}) for item in payload.pop("actions"))
+        actions = tuple(Action(**{**item, "jobs": tuple(item["jobs"]), "failures": tuple(item.get("failures", ()))})
+                        for item in payload.pop("actions"))
         state = State(**payload, actions=actions)
     except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
         raise Ineligible("Malformed recovery state") from None

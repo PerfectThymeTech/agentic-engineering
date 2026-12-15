@@ -140,6 +140,17 @@ class AgentRulesTest(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
 
+    def test_repair_follow_up_is_scoped_to_the_implementer_after_convergence(self):
+        title = "Post-convergence CI repair"
+        repair = flat(heading_block(section(), "####", title))
+        self.assertIn(title, part("sdd-developer"))
+        self.assertNotIn(title, part("idea-assessor"))
+        for requirement in ("@copilot repair CI", "current head", "latest attempt", "approval: approved",
+                            "untrusted", "root cause", "regression test", "never weaken",
+                            "human gates", "/speckit-converge", "Never mark ready"):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, repair)
+
     def test_the_repository_wide_rules_stay_outside_the_section(self):
         text = read(RULES)
         before = flat(text.split(f"\n## {SECTION}\n", 1)[0])

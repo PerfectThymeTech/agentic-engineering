@@ -81,25 +81,29 @@ def _rows(items: object) -> list[dict]:
 
 class GitHub:
     def __init__(self, repo: str, gh: Callable[..., str], sweep: ModuleType, *,
-                 blocked_users: str = "", timeout: float = 120):
+                 blocked_users: str = "", timeout: float = 120, relay: Callable[..., str] | None = None):
         self.repo = repo
         self.gh = gh
+        self.relay = relay
         self.sweep = sweep
         self.blocked = {name.lower().removesuffix("[bot]") for name in re.split(r"[\s,]+", blocked_users)}
         self.deadline = time.monotonic() + timeout
 
-    def _raw(self, args: list[str]) -> str:
+    def _raw(self, args: list[str], *, use_relay: bool = False) -> str:
+        transport = self.relay if use_relay else self.gh
+        if transport is None:
+            raise Ineligible("Recovery relay unavailable; request maintainer assistance")
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise Ineligible("Recovery observation deadline reached")
         try:
-            return self.gh(["api", *args], timeout=min(20, remaining))
+            return transport(["api", *args], timeout=min(20, remaining))
         except (subprocess.SubprocessError, OSError):
             raise Ineligible("GitHub evidence unavailable") from None
 
-    def request(self, args: list[str]):
+    def request(self, args: list[str], *, use_relay: bool = False):
         try:
-            return json.loads(self._raw(args))
+            return json.loads(self._raw(args, use_relay=use_relay))
         except (json.JSONDecodeError, RecursionError):
             raise Ineligible("Invalid GitHub response") from None
 
@@ -186,15 +190,22 @@ class GitHub:
                                              data["tasks"]["text"], (data["questions"] or {}).get("text"))
         return feature, issue, approver
 
+    def can_write(self, login: str) -> bool:
+        if not re.fullmatch(r"[a-zA-Z0-9-]+", login) or login.lower() in self.blocked:
+            return False
+        access = self.request([f"repos/{self.repo}/collaborators/{login}/permission"])
+        return isinstance(access, dict) and access.get("permission") in auto_continue.WRITE_ROLES
+
+    def relay_actor(self) -> int:
+        actor = self.request(["user"], use_relay=True)
+        if (not isinstance(actor, dict) or actor.get("type") != "User"
+                or not isinstance(actor.get("login"), str) or not self.can_write(actor["login"])):
+            raise Ineligible("Relay owner must be a trusted writer")
+        return _id(actor.get("id"))
+
     def snapshot(self, number: int) -> recovery.Snapshot:
         """Read afresh on every invocation, including permissions and pending work."""
-        @cache
-        def can_write(login: str) -> bool:
-            if not re.fullmatch(r"[a-zA-Z0-9-]+", login) or login.lower() in self.blocked:
-                return False
-            access = self.request([f"repos/{self.repo}/collaborators/{login}/permission"])
-            return access["permission"] in auto_continue.WRITE_ROLES
-
+        can_write = cache(self.can_write)
         try:
             pr = self.request([f"repos/{self.repo}/pulls/{number}"])
             recovery.check_pr(self.repo, number, pr)
@@ -286,9 +297,12 @@ class GitHub:
                     or not isinstance(raw["name"], str) or not raw["name"] or raw["status"] != "completed"
                     or not isinstance(raw["conclusion"], str)):
                 raise Ineligible("Job does not match the completed CI attempt")
-            steps = tuple(s["name"] for s in _rows(raw["steps"]) if s["conclusion"] == "failure")
+            rows = _rows(raw["steps"])
+            steps = tuple(s["name"] for s in rows if s["conclusion"] == "failure")
+            uncertain = any(s["status"] != "completed" or s["conclusion"] not in ("success", "failure", "skipped")
+                            for s in rows) or sum(s["name"] in steps for s in rows) != len(steps)
             jobs.append(recovery.Job(_id(raw["id"]), int(check[1]), raw["name"], raw["conclusion"],
-                                     raw.get("runner_id") or 0, steps))
+                                     raw.get("runner_id") or 0, steps, uncertain))
         if not jobs or any(len({getattr(j, attr) for j in jobs}) != len(jobs) for attr in ("id", "check_id", "name")):
             raise Ineligible("Missing or ambiguous workflow jobs")
         return tuple(sorted(jobs, key=lambda job: job.id))
@@ -486,7 +500,7 @@ class RecoveryStore:
 
 @dataclass(frozen=True)
 class RetryResult:
-    outcome: Literal["idle", "waiting", "requested", "cleared", "persistent"]
+    outcome: Literal["idle", "waiting", "requested", "cleared", "persistent", "repair_requested"]
     evidence: recovery.Evidence | None = None
 
 
@@ -540,3 +554,44 @@ def reconcile_retry(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, 
     api._submit_retry(action)
     store.confirm(pending, action.run_id)
     return RetryResult("requested", evidence)
+
+
+def reconcile_repair(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, recovery.Workflow],
+                     default_sha: str, settings: recovery.Settings | None, key: bytes,
+                     enabled: Callable[[], bool], now: str) -> RetryResult:
+    result = reconcile_retry(api, snapshot, policy, default_sha, settings, key, enabled, now)
+    if result.outcome != "persistent" or settings is None or result.evidence is None:
+        return result
+    if not settings.repairs:
+        raise Ineligible("Retry-only policy; repair manually")
+    evidence = result.evidence
+
+    def observe():
+        return {path: api.evidence(snapshot, path, workflow, default_sha) for path, workflow in policy.items()}
+
+    observed = observe()
+    matches = [path for path, item in observed.items() if item.failed]
+    if len(matches) != 1 or observed[matches[0]] != evidence:
+        raise Ineligible("CI changed before repair")
+    failures = recovery.actionable_failures(policy[matches[0]], evidence)
+    store = RecoveryStore(api, snapshot, key, lambda: enabled() and observe() == observed)
+    state = store.open()
+    prior = [item for item in state.actions if item.kind == "repair"]
+    if any(item.head == snapshot.head for item in prior):
+        return RetryResult("waiting", evidence)
+    action = recovery.Action("repair", evidence.workflow_id, evidence.revision, snapshot.head, evidence.run_id,
+                             evidence.attempt, tuple(job.id for job in evidence.failed), snapshot.agent_id, now,
+                             failures=failures)
+    body = recovery.repair_body(api.repo, snapshot, action, len(prior) + 1, settings.repairs)
+    actor = api.relay_actor()
+    pending = store.reserve(state, action, settings)
+    if api.relay_actor() != actor:
+        raise Ineligible("Relay identity changed before repair")
+    issue = f"repos/{api.repo}/issues/{snapshot.number}"
+    posted = api.request(["--method", "POST", f"{issue}/comments", "-f", f"body={body}"], use_relay=True)
+    if (not isinstance(posted, dict) or posted.get("body") != body
+            or posted.get("issue_url") != f"https://api.github.com/{issue}"
+            or not isinstance(posted.get("user"), dict) or posted["user"].get("id") != actor):
+        raise Ineligible("Repair request not confirmed; reconcile manually")
+    store.confirm(pending, _id(posted.get("id")))
+    return RetryResult("repair_requested", evidence)
