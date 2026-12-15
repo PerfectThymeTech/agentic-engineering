@@ -98,6 +98,24 @@ on:
 
 permissions: {}
 
+# Only interchangeable wake-ups may replace each other before runner allocation.
+# A completion covers ALL matching PRs; a comment prompts a fresh read of all
+# decisions. Skipped events, waits and targeted dispatches cannot evict either.
+concurrency:
+  group: >-
+    sdd-triage-activity-${{
+      vars.AGENTIC_WORKFLOWS == 'on' && github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_sha && format('head-{0}', github.event.workflow_run.head_sha) ||
+      vars.AGENTIC_WORKFLOWS == 'on' && github.event_name == 'check_run' &&
+      github.event.check_run.app.slug != 'github-actions' && github.event.check_run.head_sha &&
+      format('head-{0}', github.event.check_run.head_sha) ||
+      vars.AGENTIC_WORKFLOWS == 'on' && github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request && github.event.comment.user.type == 'User' &&
+      github.event.issue.number && format('comment-{0}', github.event.issue.number) ||
+      vars.AGENTIC_WORKFLOWS == 'on' && github.event_name == 'schedule' && 'schedule' ||
+      format('run-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 jobs:
   wait:
     name: Wait for Copilot's review
@@ -195,11 +213,12 @@ jobs:
     if: needs.resolve.result == 'success' && needs.resolve.outputs.prs != '[]' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # One key per pull request, shared by every trigger: a burst queues one
-    # pending job behind the running one, and a running job is never cancelled.
+    # Unlike equivalent activity above, a handoff, completed review wait and
+    # ordinary sweep have different recovery rights. Serialize without replacing.
     concurrency:
       group: sdd-triage-sweep-pr-${{ matrix.pr }}
       cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
