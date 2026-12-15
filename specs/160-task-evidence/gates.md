@@ -1,7 +1,7 @@
 ---
 feature: 160-task-evidence
 issue: 160
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -54,3 +54,4 @@ on the human's behalf.
 - 2026-12-15 — Plan updated: test the convergence wrapper independently, valid appends, clean passes and scope changes.
 - 2026-12-15 — Tasks refreshed: independent convergence regression in T001 and guidance in T002; T003 unchanged.
 - 2026-12-15 — Analyze passed after 2 passes; 4 requirements and 4 success criteria mapped to 3 tasks, no unresolved findings. Waiting for explicit implementation approval.
+- 2026-12-15 — approved for implementation by @marvinbuss (PR #162 comment 7731561976, analysis pass 2; 16/16 checklist items checked)
