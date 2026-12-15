@@ -595,6 +595,24 @@ class DecisionTest(unittest.TestCase):
         a["comments"].append(reply(303, items[0]["body"] + FOOTER, 10))
         self.assertIn("[handoff]", self.view().render())
 
+    def test_successful_inline_recheck_stays_visible_until_resolution_lands(self):
+        url = "https://github.com/octo/repo/pull/14#discussion_r"
+        owner = {"__typename": "User", "login": "owner"}
+        a = self.threads[0]
+        self.threads = [a]
+        a["comments"] += [dict(reply(77, "triage: apply", 4, owner), url=url + "77"),
+                          reply(302, blocked() + FOOTER, 6),
+                          dict(reply(78, "triage: apply", 7, owner), url=url + "78"),
+                          reply(303, f"Applied in fix.\nDecision E11: [decision]({url}78)\n"
+                                     "Evidence: passed at `bbbbbbbbbbbb`: regression." + FOOTER, 9)]
+        pending = self.view()
+        self.assertIn("1 outstanding", pending.render())
+        self.assertIn(f"[apply recorded]({url}303), resolution pending · Next: maintainer", pending.render())
+        self.assertFalse(pending.selectable)
+        self.assertIsNone(sweep.awaited_decision(a, self.writer, []))
+        a["isResolved"] = True
+        self.assertIn("0 outstanding", self.view().render())
+
     def test_inline_publication_requires_one_handoff_and_evidence_on_recheck(self):
         source = "https://github.com/octo/repo/pull/14#discussion_r77"
         guard = {"thread": "PRRT_11", "root": 11, "source": source, "branch": "feature", "head": HEAD,

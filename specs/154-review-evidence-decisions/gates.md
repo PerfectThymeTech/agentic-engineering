@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 4
+converge_passes: 5
 converge_gap_passes: 1
 review_rounds: 6
 updated: 2026-12-15
@@ -75,3 +75,4 @@ on the human's behalf.
 - 2026-12-15 — review round 6: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-15 — converged after 3 pass(es); tests green: 225 targeted tests. Review fixes preserve ordinary E2 prose, classify a single accepted command, verify first inline applies, bind successful handoff rechecks to their source (maintainer choice A), and protect active claims and the inline fallback. Human triage decisions remain on the PR.
 - 2026-12-15 — converged after 4 pass(es); tests green: 226 targeted cases, full CI passed for 647004f. Range and comma selections are never inline decisions; a handoff question waits on triage, not the maintainer. Review escalations still require human replies.
+- 2026-12-15 — converged after 5 pass(es); tests green: 133 focused cases including recovery after an inline recheck reply lands but its dependent resolution does not. The index links the verified reply without reauthorizing the fix.

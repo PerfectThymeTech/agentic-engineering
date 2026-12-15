@@ -299,8 +299,8 @@ class View:
                          f"`{blocked.branch}` at `{blocked.revision[:7]}` · Next: maintainer")
                 extra = "- After the fix lands, reply `triage: apply` in the original thread."
             elif decision == "resolution pending":
-                receipt = f"{self.url}#discussion_r{thread['grouped_reply']}"
-                state = f"[{thread['grouped_action']} recorded]({receipt}), resolution pending · Next: maintainer"
+                receipt = f"{self.url}#discussion_r{thread['completed_reply']}"
+                state = f"[{thread['completed_action']} recorded]({receipt}), resolution pending · Next: maintainer"
             lines += ["", f"**[{key}]({self.url}#discussion_r{key[1:]})** · {state}",
                       f"- Recommended: {excerpt(body, 'Recommended')}",
                       f"- Evidence: {excerpt(body, 'Evidence')} ([escalation]({link}))"]

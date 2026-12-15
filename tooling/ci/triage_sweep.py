@@ -317,21 +317,23 @@ def blocked_fix(thread: dict, escalation: dict, decides: Callable[[str], bool]) 
     return None
 
 
-def verified_recheck(comments: list[dict], decision: dict) -> bool:
+def verified_recheck(comments: list[dict], decision: dict) -> dict | None:
     if not decision.get("url") or _kind(decision) not in ("apply", "instructions"):
-        return False
+        return None
     root = comments[0].get("databaseId")
     line = triage_decisions.recheck_line(root, decision["url"])
     replies = [c for c in comments[1:] if is_triage_reply(c)]
     prior = next((c for c in reversed(replies) if ESCALATION.match(c.get("body") or "")), None)
     receipt = triage_decisions.handoff(prior) if prior else None
     if not receipt or receipt.entry != f"E{root}":
-        return False
+        return None
     reply = replies[-1]
     body = reply.get("body") or ""
-    return (prior["createdAt"] < decision["createdAt"] < reply["createdAt"]
+    if (prior["createdAt"] < decision["createdAt"] < reply["createdAt"]
             and not reply.get("lastEditedAt") and not reply.get("isMinimized")
-            and line in body.splitlines() and triage_decisions.completed(body, "apply"))
+            and line in body.splitlines() and triage_decisions.completed(body, "apply")):
+        return reply
+    return None
 
 
 def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
@@ -609,8 +611,8 @@ def with_group_history(repo: str, number: int, threads: list[dict], timeline: li
             if (source and key in source.ids and escalation["createdAt"] < source.created < c["createdAt"]
                     and triage_decisions.audit_line(url, key, source) == found[0]
                     and triage_decisions.completed(body, source.action)):
-                thread = dict(thread, grouped_completed=source.created, grouped_action=source.action,
-                              grouped_reply=c["databaseId"])
+                thread = dict(thread, grouped_completed=source.created, completed_action=source.action,
+                              completed_reply=c["databaseId"])
         checked.append(thread)
     return checked
 
@@ -634,6 +636,13 @@ def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[s
         elif not thread["isResolved"] and thread.get("grouped_completed", "") > escalation["createdAt"]:
             # The reply landed but its dependent resolution didn't. Never repeat the fix.
             entries.append((thread, escalation, "resolution pending"))
+        elif not thread["isResolved"] and receipt:
+            source = next((c for c in reversed(thread["comments"]) if (c.get("createdAt") or "") > escalation["createdAt"]
+                           and DECISION.search(c.get("body") or "") and (c.get("author") or {}).get("__typename") == "User"
+                           and decides(_login(c["author"]))), None)
+            if source and (reply := verified_recheck(thread["comments"], source)):
+                entries.append((dict(thread, completed_action="apply", completed_reply=reply["databaseId"]),
+                                escalation, "resolution pending"))
     return triage_decisions.View(repo, pr, timeline, entries)
 
 
