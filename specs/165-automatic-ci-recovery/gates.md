@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 1
 converge_gap_passes: 1
@@ -82,3 +82,4 @@ on the human's behalf.
 - 2026-12-15 — paused in converge after pass 1: T013–T016 require a fresh implementation session after Phase 6
 - 2026-12-15 — resumed: T013, first convergence corrections
 - 2026-12-15 — implement session: T013–T016 (Phase 7: Convergence)
+- 2026-12-15 — implementation complete: T013–T016 passed 94 offline recovery tests
