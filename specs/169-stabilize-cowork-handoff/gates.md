@@ -58,3 +58,4 @@ on the human's behalf.
 - 2026-12-15 — resumed: T003 historical review evidence
 - 2026-12-15 — implement session: T003 (Phase 3: US1 - Trust a pending handoff)
 - 2026-12-16 — T003: 33 targeted tests passed, plus schema self-check, skill lint and package checks. Packaged helper rechecked all three earlier corrections in round three and imported pending; skipped rechecks, fourth review, later edits and changed archived report refused. Independence unverified.
+- 2026-12-16 — paused after T003: Phase 3 done; next T004 and T005, decision dependencies and CP6 attribution
