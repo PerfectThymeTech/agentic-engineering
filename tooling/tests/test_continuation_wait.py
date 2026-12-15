@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -146,6 +147,61 @@ class HandoffTest(unittest.TestCase):
         triage_sweep.main()
         self.assertEqual(self.seconds, -300)
         self.assertEqual((len(self.waits), self.rechecks, self.posts), (1, [], []))
+
+    def test_completion_during_comment_read_needs_no_extra_poll(self):
+        triage_sweep.main()
+        self.seconds = -1
+
+        def slow_read(cmd, **kwargs):
+            if any(arg.startswith("repos/o/r/issues/14/comments") for arg in cmd):
+                self.advance(2)
+            return self.github(cmd, **kwargs)
+
+        with patch.object(subprocess, "run", side_effect=slow_read), \
+                patch.object(continuation_wait.time, "sleep", side_effect=AssertionError("stale final sleep")):
+            self.assertEqual(self.wait(), 0)
+        self.assertEqual((self.seconds, len(self.rechecks), self.posts), (1, 1, []))
+        self.recheck()
+        self.assertEqual(len(self.posts), 1)
+
+    def test_session_replaced_during_verification_cannot_request_a_recheck(self):
+        triage_sweep.main()
+        self.seconds = 0
+
+        def replace_session(cmd, **kwargs):
+            if any(arg.startswith("repos/o/r/issues/14/comments") for arg in cmd):
+                self.run_info["id"] = 89
+            return self.github(cmd, **kwargs)
+
+        with patch.object(subprocess, "run", side_effect=replace_session):
+            self.assertEqual(self.wait(), 0)
+        self.assertEqual((self.rechecks, self.posts), ([], []))
+        self.assertIn("session changed", self.output.getvalue())
+
+    def test_slow_verification_is_charged_to_the_poll_interval(self):
+        triage_sweep.main()
+        self.seconds = -34
+        reads = []
+
+        def slow_read(cmd, **kwargs):
+            if any(arg.startswith("repos/o/r/issues/14/comments") for arg in cmd):
+                reads.append(self.seconds)
+                self.advance(5)
+            return self.github(cmd, **kwargs)
+
+        with patch.object(subprocess, "run", side_effect=slow_read):
+            self.assertEqual(self.wait(), 0)
+        self.assertEqual(reads, [-34, -4])
+        self.assertEqual((self.seconds, len(self.rechecks)), (1, 1))
+
+    def test_wait_job_admits_only_first_attempt_with_continuation_enabled(self):
+        workflow = (ROOT / ".github/workflows/sdd-continuation-wait.yml").read_text(encoding="utf-8")
+        guard = " ".join(workflow.split("    if:", 1)[1].split("    runs-on:", 1)[0].split())
+        self.assertIn("vars.AGENTIC_WORKFLOWS == 'on' && github.run_attempt == '1' &&", guard)
+        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", guard)
+        values = re.search(r"contains\(fromJSON\('(\[[^']+\])'\), vars.SDD_AUTO_CONTINUE\)", guard)
+        self.assertIsNotNone(values)
+        self.assertEqual(set(json.loads(values[1])), auto_continue.ENABLED_VALUES)
 
     def test_no_wait_on_progress_terminal_work_or_human_gates(self):
         for before, after in (("paused", "resumed"), ("awaiting: agent", "awaiting: human"),
