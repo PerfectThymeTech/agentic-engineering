@@ -406,6 +406,9 @@ class EvidenceTest(unittest.TestCase):
                                   "isTruncated": False},
                       "head": {"oid": "f" * 40}, "source": {"oid": "f" * 40}}
         self.parents = {"sha": MERGE, "parents": [{"sha": BASE}, {"sha": HEAD}]}
+        self.original_merge = "6" * 40
+        self.original_parents = {"sha": self.original_merge, "parents": [{"sha": "5" * 40}, {"sha": HEAD}]}
+        self.original_file = {"type": "file", "path": PROJECT, "sha": "f" * 40}
         self.run = {"id": 101, "workflow_id": 42, "path": PROJECT, "head_branch": BRANCH, "head_sha": HEAD,
                     "event": "pull_request", "repository": {"id": 18}, "head_repository": {"id": 18},
                     "pull_requests": [{"number": 7}], "run_attempt": 1, "check_suite_id": 80,
@@ -461,6 +464,10 @@ class EvidenceTest(unittest.TestCase):
                 jobs = self.jobs[attempt]
                 return json.dumps([{"total_count": len(jobs), "jobs": jobs}])
             return json.dumps(self.attempts[attempt])
+        if path == f"git/commits/{self.original_merge}":
+            return json.dumps(self.original_parents)
+        if path == f"contents/.github/workflows/custom%20backend.yml?ref={self.original_merge}":
+            return json.dumps(self.original_file)
         return json.dumps({"actions/workflows/custom%20backend.yml": self.registered, "pulls/7": self.pr,
                            "git/commits/" + self.parents["sha"]: self.parents,
                            f"actions/runs/{self.run['id']}": self.run}[path])
@@ -475,6 +482,7 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual([j.name for j in evidence.failed], ["Test (Windows)"])
         self.workflow = replace(self.workflow, target="head")
         self.files["trusted"]["text"] = "name: Any project display name"
+        self.attempts[1]["head_commit"] = {"id": MERGE}
         self.assertEqual(self.evidence().revision, HEAD)
 
     def test_wrong_event_repo_workflow_suite_or_pr_fails_closed(self):
@@ -526,6 +534,31 @@ class EvidenceTest(unittest.TestCase):
         self.workflow = replace(self.workflow, target="head")
         self.files["source"]["oid"] = "7" * 40
         with self.assertRaisesRegex(recovery.Ineligible, "reviewed"):
+            self.evidence()
+
+    def test_head_checkout_requires_the_original_merge_workflow_after_base_drift(self):
+        self.workflow = replace(self.workflow, target="head")
+        self.run["display_title"] = "sdd-ci-merge-" + self.original_merge
+        self.attempts[1] = dict(self.run, head_commit={"id": HEAD})
+        self.rerun("failure")
+        self.original_file["sha"] = "9" * 40
+        with self.assertRaisesRegex(recovery.Ineligible, "original"):
+            self.evidence()
+        self.original_file["sha"] = self.files["trusted"]["oid"]
+        self.assertEqual(self.evidence().revision, HEAD)
+        self.original_parents["parents"][1]["sha"] = "8" * 40
+        with self.assertRaises(recovery.Ineligible):
+            self.evidence()
+
+    def test_head_commit_equal_to_pr_head_is_not_source_proof(self):
+        self.workflow = replace(self.workflow, target="head")
+        self.attempts[1]["head_commit"] = {"id": HEAD}
+        self.files["trusted"]["text"] = "name: Ordinary CI"
+        with self.assertRaises(recovery.Ineligible):
+            self.evidence()
+        self.files["trusted"]["text"] = "run-name: sdd-ci-merge-${{ github.sha }}"
+        self.attempts[1]["display_title"] = "unbound"
+        with self.assertRaises(recovery.Ineligible):
             self.evidence()
 
     def test_new_attempt_beats_prior_success_but_must_match_current_checks(self):

@@ -271,7 +271,7 @@ class GitHub:
             raise Ineligible("Malformed GitHub evidence") from None
 
     def _revision(self, snapshot: recovery.Snapshot, path: str, workflow: recovery.Workflow,
-                  default_sha: str) -> tuple[str, str | None]:
+                  default_sha: str) -> tuple[str, str, str, bool]:
         pr = self.request([f"repos/{self.repo}/pulls/{snapshot.number}"])
         if (pr["number"] != snapshot.number or pr["head"]["sha"] != snapshot.head
                 or pr["base"]["sha"] != snapshot.base):
@@ -292,11 +292,32 @@ class GitHub:
                 or not re.fullmatch(r"[0-9a-f]{40}", trusted["oid"]) or not trusted["text"]
                 or any(files[key]["oid"] != trusted["oid"] for key in ("head", "source"))):
             raise Ineligible("Workflow is not the reviewed default-branch version")
-        if workflow.target == "merge":
-            titles = [line for line in trusted["text"].splitlines() if line.startswith("run-name:")]
-            if titles != ["run-name: sdd-ci-merge-${{ github.sha }}"]:
-                raise Ineligible("No reviewed merge revision binding; request fresh CI")
-        return tested, merge
+        titles = [line for line in trusted["text"].splitlines() if line.startswith("run-name:")]
+        bound = titles == ["run-name: sdd-ci-merge-${{ github.sha }}"]
+        if workflow.target == "merge" and not bound:
+            raise Ineligible("No reviewed merge revision binding; request fresh CI")
+        return tested, merge, trusted["oid"], bound
+
+    def _original_source(self, original: dict, snapshot: recovery.Snapshot, path: str,
+                         merge: str, trusted_oid: str, bound: bool) -> None:
+        # GitHub commonly reports the PR head as head_commit. It is not the workflow source.
+        source = (original.get("head_commit") or {}).get("id")
+        if bound:
+            title = re.fullmatch(r"sdd-ci-merge-([0-9a-f]{40})", original.get("display_title") or "")
+            if not title or source not in (None, snapshot.head, title[1]):
+                raise Ineligible("Conflicting original workflow revision; request fresh CI")
+            source = title[1]
+        if not source or source == snapshot.head or not re.fullmatch(r"[0-9a-f]{40}", source):
+            raise Ineligible("Missing original workflow source; request fresh CI")
+        if source == merge:
+            return  # Already verified the current merge's parents and workflow blob.
+        commit = self.request([f"repos/{self.repo}/git/commits/{source}"])
+        parents = _rows(commit["parents"])
+        if commit["sha"] != source or len(parents) != 2 or parents[1]["sha"] != snapshot.head:
+            raise Ineligible("Cannot attribute the original workflow source to this head")
+        blob = self.request([f"repos/{self.repo}/contents/{quote(path, safe='/')}?ref={source}"])
+        if blob["type"] != "file" or blob["path"] != path or blob["sha"] != trusted_oid:
+            raise Ineligible("The original workflow differs from the reviewed definition; request fresh CI")
 
     def _checks(self, number: int, sha: str) -> list[dict]:
         owner, name = self.repo.split("/")
@@ -336,7 +357,7 @@ class GitHub:
                  default_sha: str) -> recovery.Evidence:
         """Join a reviewed policy entry to live checks, including jobs retained across partial reruns."""
         try:
-            tested, merge = self._revision(snapshot, path, workflow, default_sha)
+            tested, merge, trusted_oid, bound = self._revision(snapshot, path, workflow, default_sha)
             filename = quote(path.rsplit("/", 1)[-1], safe="")
             registered = self.request([f"repos/{self.repo}/actions/workflows/{filename}"])
             if registered["path"] != path or registered["state"] != "active":
@@ -359,6 +380,11 @@ class GitHub:
                 prefix = f"actions/runs/{run_id}/attempts/{n}"
                 detail = self.request([f"repos/{self.repo}/{prefix}"])
                 _check_run(detail, snapshot, path, workflow_id, run_id, n, tested)
+                if workflow.target == "head":
+                    if n == 1:
+                        self._original_source(detail, snapshot, path, merge, trusted_oid, bound)
+                    if bound and detail["display_title"] != run["display_title"]:
+                        raise Ineligible("The retry does not match the original workflow source")
                 if n == attempt and (detail["check_suite_id"] != suite_id or detail["conclusion"] != run["conclusion"]):
                     raise Ineligible("Inconsistent latest attempt")
                 jobs = self._jobs(prefix, run_id, n, snapshot.head)
