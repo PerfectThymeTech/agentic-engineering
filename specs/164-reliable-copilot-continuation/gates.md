@@ -1,13 +1,13 @@
 ---
 feature: 164-reliable-copilot-continuation
 issue: 164
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -49,3 +49,4 @@ on the human's behalf.
 - 2026-12-15 — plan created or updated
 - 2026-12-15 — tasks created or updated
 - 2026-12-15 — analyze pass 1: C1 resolved by human choice A; T002 cites and validates both handoff fields; analysis reopened
+- 2026-12-15 — analyze passed after 2 pass(es); waiting for approval
