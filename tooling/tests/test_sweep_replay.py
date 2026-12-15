@@ -5,6 +5,7 @@ running check. The other events arrive while it is publishing, and all their
 lookups finish before its lock is released. Separate bursts do not overlap.
 """
 
+import os
 import re
 import sys
 import unittest
@@ -14,10 +15,13 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from unittest.mock import patch
 
+from tooling.tests import test_continuation_wait as handoff_tests
 
-WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/sdd-triage-sweep.yml"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import triage_sweep  # noqa: E402
+
+
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/sdd-triage-sweep.yml"
 QUEUE_BRANCH = "gh-readonly-queue/main/pr-14-abcdef"
 
 
@@ -34,9 +38,11 @@ class Event:
 @dataclass
 class Counts:
     runs: int = 0
+    sweep_runs: int = 0
     resolve: int = 0
     sweep: int = 0
     redundant: int = 0
+    triages: int = 0
     waits: Counter = field(default_factory=Counter)
     effects: list = field(default_factory=list)
 
@@ -44,6 +50,10 @@ class Counts:
     def jobs(self):
         """Runner allocations for the sweep family, excluding upstream and downstream workflows."""
         return self.resolve + self.sweep + self.waits["review_jobs"] + self.waits["shutdown_jobs"]
+
+    @property
+    def held(self):
+        return sum(value for key, value in self.waits.items() if key.endswith("_seconds"))
 
 
 HEAD = "a" * 40
@@ -174,21 +184,94 @@ def review_wait(event):
     return clock[0]
 
 
-def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, direct=False, review_clock=None):
+def publication(change, already_visible):
+    """Re-read synthetic evidence through the real decision and dispatch visibility checks."""
+    number, name = change
+    at = "2026-12-05T10:03:20Z"
+    repo = {"full_name": "example/repo"}
+    owner = {"login": "owner", "type": "User"}
+    pr = {"number": number, "head": {"repo": repo}, "base": {"repo": repo}, "user": owner}
+    thread = {"comments": [{"author": {"login": "Copilot", "__typename": "Bot"}}]}
+    timeline = []
+    runs = []
+    if name.startswith("decision"):
+        thread["comments"].append({"author": {"login": "owner", "__typename": "User"},
+                                   "body": "triage: apply", "createdAt": at})
+    else:
+        timeline.append({"event": "reviewed", "submitted_at": at, "user": {"login": "Copilot"}})
+    listed = {"id": number, "created_at": at, "display_title": f"SDD review triage: PR #{number}", "status": "queued"}
+    if already_visible:
+        if name == "notice":
+            timeline.append({"event": "commented", "created_at": at, "body": triage_sweep.ask_comment(1)})
+        else:
+            runs.append(listed)
+    action, _, _ = triage_sweep.plan(pr, timeline, lambda: [thread], lambda: runs,
+                                     lambda login: name != "notice" and login == "owner")
+    if action != "dispatch":
+        return action, 0
+    clock = [0]
+    with patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
+        visible = triage_sweep.wait_until_dispatched(
+            lambda: [listed] if clock[0] >= 5 else [], number, at, set(), lambda s: clock.__setitem__(0, clock[0] + s))
+    if not visible:
+        raise AssertionError(f"Dispatch did not become visible for PR #{number}")
+    return action, clock[0]
+
+
+def shutdown(first, last, used):
+    """Start the actual waiter at the first observation; the second arrives during its first sleep."""
+    case = handoff_tests.HandoffTest()
+    case.setUp()
+    try:
+        case.comments = [
+            dict(case.comment(f"<!-- sdd-auto-continue:relay after={i} approval=1 session={i} tasks=0 passes=0 -->"),
+                 created_at="2026-12-15T10:50:00Z") for i in range(1, used + 1)]
+        case.seconds = first
+        case.assertEqual(triage_sweep.main(), 0)
+
+        def advance(seconds):
+            end = case.seconds + seconds
+            if case.seconds < last <= end:
+                case.seconds = last
+                with patch.dict(os.environ, {"HANDOFF": "", "GITHUB_RUN_ID": "91"}):
+                    case.assertEqual(triage_sweep.main(), 0)
+            case.seconds = end
+
+        with patch.object(triage_sweep.time, "sleep", side_effect=advance):
+            case.assertEqual(case.wait(), 0)
+        case.assertEqual((len(case.waits), len(case.rechecks), len(case.posts)), (1, 1, 0))
+        case.assertTrue(0 <= case.seconds <= 60)
+        case.recheck()
+        case.assertEqual(len(case.posts), 1)
+        marker = re.search(r"after=88 approval=1 session=(\d+) ", case.posts[0][-1])
+        case.assertIsNotNone(marker)
+        return case.seconds, int(marker[1])
+    finally:
+        case.doCleanups()
+
+
+def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, direct=False, helpers=False):
     counts = Counts()
+    direct_events = set()
+    if direct:
+        routes = WORKFLOW.read_text(encoding="utf-8").split("needs.resolve.result == 'skipped' && (")[1]
+        direct_events = set(re.findall(r"github.event_name == '(\w+)'", routes.split("    runs-on:")[0]))
+    event_names = {"comment": "issue_comment", "manual": "workflow_dispatch", "review": "pull_request"}
+    latest = {}
     for burst in BURSTS:
         # Upstream harness workflows exist even if their completion is ignored.
         counts.runs += sum(e.source in ("gates", "ci", "queue") for e in burst)
         created = [event for event in burst if trigger(event)]
         counts.runs += len(created)
+        counts.sweep_runs += len(created)
         admitted = admit(created)
-        counts.resolve += sum(not direct or e.source not in ("comment", "manual", "review") for e in admitted)
+        counts.resolve += sum(event_names.get(e.source) not in direct_events for e in admitted)
         writers = defaultdict(list)
         seen = {}
         for event in admitted:
             if event.source == "review":
                 counts.waits["review_jobs"] += 1
-                counts.waits["review_seconds"] += review_clock(event) if review_clock else event.wait
+                counts.waits["review_seconds"] += review_wait(event) if helpers else event.wait
             # A repeated observation of unchanged state is redundant; the
             # first negative probe and activity carrying new work are not.
             key = event.head or event.targets
@@ -208,11 +291,26 @@ def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, 
                     if not i and event.second > job.second:
                         continue
                     for change in event.changes:
-                        if change[0] == pr and change not in counts.effects:
-                            counts.effects.append(change)
-                            if change[1] != "notice":
-                                counts.runs += 1  # one downstream triage run, listed on the first retry
-                                counts.waits["visibility_seconds"] += 5
+                        if change[0] == pr:
+                            latest[pr] = change
+                if pr not in latest:
+                    continue
+                change = latest[pr]
+                if helpers:
+                    action, held = publication(change, change in counts.effects)
+                    if action == "skip":
+                        continue
+                    if action != ("ask" if change[1] == "notice" else "dispatch"):
+                        raise AssertionError(f"Unexpected action for {change}: {action}")
+                elif change in counts.effects:
+                    continue
+                else:
+                    held = 5
+                counts.effects.append(change)
+                if change[1] != "notice":
+                    counts.triages += 1
+                    counts.runs += 1
+                    counts.waits["visibility_seconds"] += held
 
     # The two shutdown timelines exercised end-to-end in test_continuation_wait.
     # The first observation schedules a waiter; the second finds it listed.
@@ -220,17 +318,21 @@ def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, 
         counts.runs += 2  # upstream harness checks
         counts.waits["shutdown_jobs"] += 1
         counts.runs += 1  # separate waiter
-        now = first
-        while now < 0:
-            now += 30
+        if helpers:
+            now, relay = shutdown(first, last, used)
+        else:
+            now, relay = first, used + 1
+            while now < 0:
+                now += 30
         counts.waits["shutdown_seconds"] += now - first
         for second in (first, last, now):
             counts.runs += 1
-            if not direct or second < 0:  # only the final recheck carries a PR and handoff
+            counts.sweep_runs += 1
+            if "workflow_dispatch" not in direct_events or second < 0:  # only the final recheck carries a PR
                 counts.resolve += 1
             counts.sweep += 1
             if second >= 0:
-                counts.effects.append((pr, f"relay {used + 1}"))
+                counts.effects.append((pr, f"relay {relay}"))
     return counts
 
 
@@ -249,15 +351,26 @@ class SweepReplayTest(unittest.TestCase):
             run = {"display_title": title.format(14, at), "created_at": "2026-12-05T10:09:00Z"}
             self.assertEqual(triage_sweep.waiter_since([run], 14, "2026-12-05T10:08:00Z"), at.endswith("08:00Z"))
 
-    def test_live_review_evidence_removes_only_the_unnecessary_wait(self):
+    def test_net_sweep_work_and_handoffs(self):
         def filtered(events):
             return grouped(events, filter_jobs=True)
 
-        before = replay(filtered, replace_pending=False, trigger=subscribed, direct=True)
-        after = replay(filtered, replace_pending=False, trigger=subscribed, direct=True, review_clock=review_wait)
+        before = replay()
+        after = replay(filtered, replace_pending=False, trigger=subscribed, direct=True, helpers=True)
         self.assertCountEqual(after.effects, EXPECTED)
-        self.assertEqual((before.runs, before.jobs), (after.runs, after.jobs))
+        self.assertEqual((before.triages, after.triages), (6, 6))
+        self.assertEqual((after.runs, after.resolve, after.sweep, after.jobs, after.redundant), (47, 11, 21, 36, 1))
         self.assertEqual((before.waits["review_seconds"], after.waits["review_seconds"]), (680, 80))
+        self.assertEqual((before.held, after.held), (920, 320))
+        for label, counts in (("baseline", before), ("current", after)):
+            print(f"{label}: {counts.runs} harness runs ({counts.sweep_runs} sweeps, "
+                  f"{counts.waits['shutdown_jobs']} continuation waits); {counts.jobs} sweep-family jobs "
+                  f"({counts.resolve} lookups, {counts.sweep} PR checks, "
+                  f"{counts.waits['review_jobs'] + counts.waits['shutdown_jobs']} waits); "
+                  f"redundant executions: {counts.redundant}; {counts.held}s held "
+                  f"(review {counts.waits['review_seconds']}, shutdown {counts.waits['shutdown_seconds']}, "
+                  f"visibility {counts.waits['visibility_seconds']}); {counts.triages} triage dispatches; "
+                  f"{len(counts.effects)} effects: {counts.effects}")
 
     def test_trigger_and_job_filters_preserve_the_only_recovery_signal(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

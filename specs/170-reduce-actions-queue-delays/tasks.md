@@ -50,7 +50,7 @@ paginated fallback for ambiguous and shared heads.
 
 ## Phase 7: Cross-cutting evidence and operator guidance
 
-- [ ] T008 Compare actual routing and helper decisions against the fixed baseline in `tooling/tests/test_sweep_replay.py`. Document raw totals, proposed 75% and 50% evaluations, exclusions, visibility and capacity limits, upgrade and recovery in `docs/setup.md`, `docs/process.md` and `CHANGELOG.md` (FR-008, SC-001 through SC-005). Check: `python3 -m unittest discover -s tooling/tests -p 'test_sweep_replay.py' -v` and `python3 tooling/ci/check_action_pins.py` (quickstart) pass; reconcile printed totals and every required effect with the documentation. Run the quickstart workflow and broader harness checks and report any unavailable prerequisites.
+- [X] T008 Compare actual routing and helper decisions against the fixed baseline in `tooling/tests/test_sweep_replay.py`. Document raw totals, proposed 75% and 50% evaluations, exclusions, visibility and capacity limits, upgrade and recovery in `docs/setup.md`, `docs/process.md` and `CHANGELOG.md` (FR-008, SC-001 through SC-005). Check: `python3 -m unittest discover -s tooling/tests -p 'test_sweep_replay.py' -v` and `python3 tooling/ci/check_action_pins.py` (quickstart) pass; reconcile printed totals and every required effect with the documentation. Run the quickstart workflow and broader harness checks and report any unavailable prerequisites.
 
 ## Dependencies and execution order
 

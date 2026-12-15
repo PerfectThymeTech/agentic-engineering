@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Gate ledger: 170-reduce-actions-queue-delays
@@ -67,3 +67,6 @@ on the human's behalf.
 - 2026-12-15 — implement session: T006–T007 (Phase 6: User Story 4 - Avoid unnecessary waiting)
 - 2026-12-15 — T006–T007 vs T005: identical synthetic trace, 47 framework runs and 36 sweep-family jobs unchanged, held waiting 920s to 320s (review 680s to 80s, shutdown 210s and visibility 30s unchanged); nine modeled outcomes retained. Actual offline waiter replay from first observation issued relays 3 and 8 once, 4s and 24s after completion. 104 focused tests, non-lock actionlint and pins passed. No live timings.
 - 2026-12-15 — paused after T007: Phase 6 (avoid unnecessary waiting) done
+- 2026-12-16 — resumed: T008 net replay and operator guidance
+- 2026-12-16 — implement session: T008 (Phase 7: Cross-cutting evidence and operator guidance)
+- 2026-12-16 — T008: original vs net synthetic replay: 48 to 47 runs (2.1%, short of proposed 50%), 55 to 36 jobs, 9 to 1 redundant executions (88.9%, above proposed 75%), 920s to 320s held (65.2%); all 9 effects including 6 triage dispatches retained. No live latency inference. 104 focused tests passed. Full suite 277 passed, 1 skipped (PSScriptAnalyzer 1.24.0 unavailable); PSScriptAnalyzer 1.25.0 had no errors. ShellCheck, pins, actionlint and five gh-aw locks passed.
