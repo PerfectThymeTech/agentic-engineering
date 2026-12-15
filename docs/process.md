@@ -481,6 +481,12 @@ Rounds that the triage sweep starts act for the person who requested the
 Copilot review, so they can. The same applies to starting triage after
 a spec-conformance review that nobody started by hand: add `sdd:re-triage`.
 
+**Reply limit.** One round can publish at most 30 thread replies. Triage
+reserves the complete grouped selection first, then takes the oldest human
+requests and fills any remaining slots with other findings. The run summary
+names pending overflow. Add `sdd:re-triage` to process the next batch; the
+limit never splits a grouped decision or starts another round by itself.
+
 **Loop guards.** Triage never submits reviews. While a round runs, the
 workflow holds the `sdd:review-triage` label as a lock and reruns `SDD gates`
 before the agent starts, so the gate fails for the whole round. It removes the

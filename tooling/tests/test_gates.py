@@ -1875,8 +1875,8 @@ class TriageWorkflowTest(unittest.TestCase):
         head, merge = "a" * 40, "b" * 40
         run = {"head_sha": head, "head_repository": {"full_name": "octo/repo"}, "head_branch": "branch",
                "event": "pull_request", "id": 71, "run_attempt": 2, "status": "completed",
-               "path": ".github/workflows/ci.yml"}
-        runs = {"ci.yml": [dict(run, id=70), run],
+               "path": ".github/workflows/ci.yml", "run_started_at": "2026-12-14T19:01:01Z"}
+        runs = {"ci.yml": [dict(run, id=70, run_started_at="2026-12-14T19:00:00Z"), run],
                 "sdd-gates.yml": [dict(run, id=72, path=".github/workflows/sdd-gates.yml")]}
         harness = {"id": 10, "name": "Harness checks", "status": "completed", "conclusion": "success",
                    "head_sha": head, "run_attempt": 2, "run_id": 71}
@@ -1922,7 +1922,25 @@ class TriageWorkflowTest(unittest.TestCase):
         runs["ci.yml"] = [dict(run, head_branch="another"), dict(run, pull_requests=[{"number": 15}])]
         self.assertEqual({c["result"] for c in self.evidence(runs, {}, {})["checks"]}, {"unavailable"})
 
-    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None, decision_id=""):
+    def test_newer_execution_of_an_older_run_takes_precedence_over_green(self):
+        passed = {"id": 71, "head_sha": "a" * 40, "head_branch": "branch", "event": "pull_request",
+                  "head_repository": {"full_name": "octo/repo"}, "path": ".github/workflows/ci.yml",
+                  "run_attempt": 1, "status": "completed", "run_started_at": "2026-12-14T19:01:00Z"}
+        retry = dict(passed, id=70, run_attempt=2, run_started_at="2026-12-14T19:02:00Z")
+        job = {"name": "Harness checks", "id": 10, "run_id": 71, "run_attempt": 1, "status": "completed",
+               "conclusion": "success", "head_sha": "a" * 40}
+        jobs = {"71/attempts/1": [job], "70/attempts/2": []}
+        for started in (None, passed["run_started_at"]):
+            rows = self.evidence({"ci.yml": [passed, dict(retry, run_started_at=started)]}, jobs, {})
+            self.assertEqual(rows["checks"][0]["result"], "unavailable")
+        rows = self.evidence({"ci.yml": [passed, dict(retry, status="queued")]}, jobs, {})
+        self.assertEqual(rows["checks"][0]["result"], "pending")
+        jobs["70/attempts/2"] = [dict(job, id=11, run_id=70, run_attempt=2, conclusion="failure")]
+        row = self.evidence({"ci.yml": [retry, passed]}, jobs, {})["checks"][0]
+        self.assertEqual((row["result"], row["attempt"]), ("failure", 2))
+        self.assertTrue(row["url"].endswith("/runs/70/job/11"))
+
+    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None, decision_id="", group=None):
         """Runs the thread snapshot step against fake `gh` responses and returns threads.json. The step's
         outputs (GITHUB_OUTPUT) are in self.outputs."""
         def gh(args, **kwargs):
@@ -1940,7 +1958,8 @@ class TriageWorkflowTest(unittest.TestCase):
             else:
                 summary = {"body": "### Review triage: round 1" + self.FOOTER, "author": self.TRIAGE}
                 data = {"data": {"repository": {"pullRequest": {"comments": {
-                    "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [summary] * rounds}}}}}
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                    "nodes": [summary] * rounds + ([group] if group else [])}}}}}
             return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data), stderr="")
 
         script = self.block("      - name: Write the review threads for the agent\n",
@@ -1956,6 +1975,40 @@ class TriageWorkflowTest(unittest.TestCase):
                 exec(compile(script, "snapshot", "exec"), {"__name__": "__main__"})
             self.outputs = dict(line.split("=", 1) for line in outputs.read_text(encoding="utf-8").splitlines())
             return json.loads(out.read_text(encoding="utf-8"))
+
+    def test_reply_budget_reserves_groups_then_oldest_human_requests_before_other_findings(self):
+        evidence = {"head": "a" * 40, "branch": "feature"}
+        finding = self.thread("new", self.comment(99, self.COPILOT, "2026-12-08T00:01:00Z", "Finding"))
+        threads = [finding]
+        for i in reversed(range(1, 32)):
+            cmd = self.comment(100 + i, self.OWNER, f"2026-12-08T01:10:{i:02d}Z", "triage: apply")
+            t = self.escalated(f"T{i}", cmd)
+            t["comments"]["nodes"][0]["databaseId"] = i
+            t["isResolved"] = i == 1
+            threads.append(t)
+        data = self.snapshot(threads, evidence=evidence)
+        guards = json.loads(self.outputs["inline_guards"])
+        self.assertEqual({g["root"] for g in guards}, set(range(1, 31)))
+        self.assertEqual(data["overflow"], [31, 99])
+        self.assertEqual(len(data["unresolved_threads"]) + len(data["resolved_threads"]), 30)
+        items = []
+        for guard in guards:
+            output = f"reply-{guard['root']}"
+            items.append({"type": "reply_to_pull_request_review_comment", "comment_id": guard["root"],
+                          "body": "Applied in fix.\nEvidence: passed at `aaaaaaaaaaaa`: regression.", "output_id": output})
+            if not guard["resolved"]:
+                items.append({"type": "resolve_pull_request_review_thread", "thread_id": guard["thread"],
+                              "depends-on": output})
+        triage_sweep.triage_decisions.check_inline_outputs(guards, items)
+        group = self.comment(401, self.OWNER, "2026-12-08T01:11:00Z", "triage: apply E41 E42 @0123456789ab")
+        data = self.snapshot(threads, evidence=evidence, decision_id="401", group=group)
+        self.assertEqual({g["root"] for g in json.loads(self.outputs["inline_guards"])}, set(range(1, 29)))
+        self.assertEqual(data["overflow"], [29, 30, 31, 99])
+        self.assertIn("sdd:re-triage", self.outputs["route"])
+        self.assertIn("E29", self.outputs["route"])
+        data = self.snapshot(threads[:3], evidence=evidence)
+        self.assertFalse(data["overflow"])
+        self.assertEqual(len(data["unresolved_threads"]), 3)
 
     def test_handoff_snapshot_reuses_the_receipt_until_a_new_explicit_decision(self):
         url = "https://github.com/octo/repo/pull/14#discussion_r"

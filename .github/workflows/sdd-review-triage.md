@@ -603,7 +603,10 @@ jobs:
               rows = [{"name": name, "result": "unavailable", "checkout": "unknown", "tested": "",
                        "url": "", "attempt": None} for name in names]
               try:
-                  runs = api(f"actions/workflows/{workflow}/runs?head_sha={head}&per_page=100")["workflow_runs"]
+                  listing = api(f"actions/workflows/{workflow}/runs?head_sha={head}&per_page=100")
+                  runs = listing["workflow_runs"]
+                  if listing.get("total_count", len(runs)) != len(runs):
+                      return rows
                   eligible = [r for r in runs if r["head_sha"] == head and r["head_branch"] == branch["ref"]
                               and (r.get("head_repository") or {}).get("full_name") == repo
                               and r["path"] == f".github/workflows/{workflow}"
@@ -611,7 +614,14 @@ jobs:
                               and (not r.get("pull_requests") or any(p["number"] == pr for p in r["pull_requests"]))]
                   if not eligible:
                       return rows
-                  run = max(eligible, key=lambda r: (r["id"], r["run_attempt"]))
+                  # A rerun keeps its ID. Compare attempts within one run, execution times across runs.
+                  latest = {r["id"]: r for r in sorted(eligible, key=lambda r: r["run_attempt"])}
+                  if len(latest) > 1:
+                      starts = [r.get("run_started_at") for r in latest.values()]
+                      if (not all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", t or "") for t in starts)
+                              or starts.count(max(starts)) != 1):
+                          return rows
+                  run = max(latest.values(), key=lambda r: r.get("run_started_at") or "")
                   rid, attempt = int(run["id"]), int(run["run_attempt"])
                   for row in rows:
                       row.update(url=f"{server}/{repo}/actions/runs/{rid}/attempts/{attempt}", attempt=attempt)
@@ -791,7 +801,7 @@ jobs:
             ... on PullRequestReviewThread {{ comments(first: 100, after: $after) {{ {PAGE} nodes {{ {FIELDS} }} }} }} }} }}"""
           issue_q = f"""query($owner: String!, $name: String!, $pr: Int!, $after: String) {{
             repository(owner: $owner, name: $name) {{ pullRequest(number: $pr) {{
-              comments(first: 100, after: $after) {{ {PAGE} nodes {{ body author {{ __typename login }} }} }} }} }} }}"""
+              comments(first: 100, after: $after) {{ {PAGE} nodes {{ databaseId body author {{ __typename login }} }} }} }} }} }}"""
           locks_q = """query($owner: String!, $name: String!, $pr: Int!) {
             repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
               timelineItems(itemTypes: [LABELED_EVENT], last: 100) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } }"""
@@ -904,14 +914,33 @@ jobs:
               after = page["pageInfo"]["endCursor"]
 
           rounds, after = 0, None
+          # Reserve capacity only. The pre-agent guard still authenticates the complete selection.
+          reserved = 30 if grouped else 0
           while True:
               page = gql(issue_q, owner=owner, name=name, pr=pr, after=after)["repository"]["pullRequest"]["comments"]
               rounds += sum(1 for c in page["nodes"] if by_triage(c) and "### Review triage: round" in (c.get("body") or ""))
+              if grouped:
+                  for c in page["nodes"]:
+                      if str(c.get("databaseId")) == os.environ["DECISION_ID"]:
+                          match = re.match(r"^triage: (?:apply|reject|resolve)((?: E[1-9][0-9]*){1,30}) @", c.get("body") or "")
+                          if match:
+                              reserved = len(match[1].split())
               if not page["pageInfo"]["hasNextPage"]:
                   break
               after = page["pageInfo"]["endCursor"]
 
-          acting = [t for t in threads + resolved if t["needs_action"]]
+          def priority(t):
+              requested = next((c["created_at"] for c in reversed(t["comments"]) if c["pending_decision"]), None)
+              return (requested is None, requested or t["comments"][0]["created_at"], t["reply_to_comment_id"])
+
+          acting = sorted((t for t in threads + resolved if t["needs_action"]), key=priority)
+          overflow = [t["reply_to_comment_id"] for t in acting[30 - reserved:]]
+          if overflow:
+              omitted = set(overflow)
+              threads = [t for t in threads if t["reply_to_comment_id"] not in omitted]
+              resolved = [t for t in resolved if t["reply_to_comment_id"] not in omitted]
+              inline_guards = [g for g in inline_guards if g["root"] not in omitted]
+              acting = acting[:30 - reserved]
           run_agent = grouped or bool(acting)
           # A run that only answers `triage: explain` requests isn't a round.
           explain_only = not grouped and bool(acting) and all(t["explain_only"] for t in acting)
@@ -978,9 +1007,12 @@ jobs:
 
           tier, reason = ("strong", "grouped response requires validation") if grouped else route(acting, rounds)
           line = f"Model tier: **{tier}** (`{TIERS[tier]}`): {reason}."
+          if overflow:
+              ids = ", ".join(f"E{root}" for root in overflow[:30])
+              line += f" Still pending ({len(overflow)}): {ids}. Maintainer: add `sdd:re-triage` for the next batch."
           with open(os.environ.get("THREADS_JSON", "/tmp/gh-aw/pr/threads.json"), "w", encoding="utf-8") as f:
               json.dump({"pull_request": pr, "completed_rounds": rounds, "round_limit_reached": rounds >= ROUND_LIMIT,
-                         "evidence": evidence,
+                         "evidence": evidence, "overflow": overflow,
                          "explain_only": explain_only, "unresolved_threads": threads, "resolved_threads": resolved},
                         f, indent=2)
           status = (f"{len(threads)} unresolved thread(s), {len(resolved)} resolved thread(s) with a decision to carry out, "
@@ -1389,6 +1421,10 @@ How this workflow carries out your decisions:
   `thread_id`, `path`, `line`, `reply_to_comment_id`, `needs_action` (the
   guard 3 result), and each comment's `author`, `readable`, `writer`,
   `triage_reply`, `pending_decision`, and `explain_request` flags.
+  The lock reserves the complete grouped selection, then takes the oldest
+  human requests before other findings within the 30-reply limit. `overflow`
+  contains root IDs still pending outside this round. Do not act on them
+  or start another run; the maintainer can add `sdd:re-triage`.
   `completed_rounds` is the guard 4 round count, and `round_limit_reached`
   says whether it's 3 or more. Handle only threads with
   `needs_action: true`. In a thread with a triage reply, carry out the
