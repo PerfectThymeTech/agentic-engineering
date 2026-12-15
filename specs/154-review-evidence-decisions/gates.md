@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 1
+converge: converged
+converge_passes: 2
 converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-15
@@ -66,3 +66,4 @@ on the human's behalf.
 - 2026-12-15 — resumed: T011 permission lookup regression
 - 2026-12-15 — implement session: T011 (Phase 7: Convergence)
 - 2026-12-15 — implementation complete: T011 stops on unconfirmed permissions before dispatch, preparation and publication; the HTTP 503 reproduction now returns no winner
+- 2026-12-15 — converged after 2 pass(es); tests green: 221 gate, triage, continuation, PR-state and agent-rule tests with no skips; permission outage surfaced without dispatch; gh-aw validation reproduced the lock and all action pins passed
