@@ -15,8 +15,8 @@ implement: done
 converge: converged
 converge_passes: 4
 converge_gap_passes: 1
-review_rounds: 8
-updated: 2026-12-16
+review_rounds: 9
+updated: 2026-12-15
 ---
 
 # Gate ledger: 165-automatic-ci-recovery
@@ -104,3 +104,4 @@ on the human's behalf.
 - 2026-12-15 — converged after 3 passes; review corrections covered. Full suite on T020: 364 tests, four local skips passed separately. Rechecked merged task evidence rules and the final timing correction: 124 recovery/continuation-wait, 29 continuation, 50 sweep/notification/model tests passed. Workflow validation and linters passed with one existing PowerShell warning.
 - 2026-12-15 — review round 8: 11 applied, 0 rejected, 0 escalated (maintainer decisions carried out; fixes already in 8355c1e, dd4f6f2, e7ad34d, d5eb7e0)
 - 2026-12-16 — converged after 4 passes; 114 recovery tests passed including empty classic summaries (6eaf2a2) and multiple settled workflows (43205e6). No approval drift or live recovery.
+- 2026-12-15 — review round 9: 2 applied, 0 rejected, 1 escalated
