@@ -307,9 +307,12 @@ class DecisionTest(unittest.TestCase):
             self.assertIsNone(sweep.grouped_decision(self.view(events), events, self.writer, False))
             self.assertNotIn(view.code, write.call_args.args[0][-1])
 
-    def claimed(self):
+    def claimed(self, action="apply"):
         self.threads[1]["isResolved"] = True
         index, source = self.published()
+        source["body"] = source["body"].replace("apply", action)
+        if action == "reject":
+            source["body"] += " -- documented exception"
         events = [index, source]
         view = self.view(events)
         with patch.object(sweep, "original_response", return_value=True), \
@@ -514,6 +517,35 @@ class DecisionTest(unittest.TestCase):
             items[0]["body"] = items[0]["body"].replace("Not applied:", "Applied in").replace("Applied in `", "Not applied: `")
             with self.assertRaises(ValueError):
                 choices.check_outputs(view, requested, items)
+
+    def test_grouped_resolve_permits_no_branch_push_even_with_a_verified_reply(self):
+        events = self.claimed("resolve")
+        view = self.view(events)
+        selected = view.choose(events, self.writer)
+        items = self.reviewed_outputs("resolve")
+        choices.check_outputs(view, selected, items)
+        with self.assertRaises(ValueError):
+            choices.check_outputs(view, selected, [*items, {"type": "push_to_pull_request_branch", "output_id": "p"}])
+
+    def test_grouped_rejection_requires_dismissal_and_clears_only_audited_threads(self):
+        events = self.claimed("reject")
+        view = self.view(events)
+        selected = view.choose(events, self.writer)
+        items = self.reviewed_outputs("reject")
+        choices.check_outputs(view, selected, items)
+        blocked_reply = dict(items[0], body="🙋 **Escalated:** retry\n" + choices.audit_line(view.url, "E11", selected))
+        with self.assertRaises(ValueError):
+            choices.check_outputs(view, selected, [blocked_reply, items[1]])
+        self.threads[0]["isResolved"] = True
+        with patch.object(sweep, "original_response", return_value=True):
+            for i, item in enumerate(items[:2]):
+                self.threads[i]["comments"].append(reply(601 + i, item["body"] + FOOTER, 10))
+                checked = sweep.with_group_history(REPO, 14, self.threads, events, self.writer)
+                self.assertEqual(sweep.review_thread_counts(checked, self.writer, sweep.lock_times(events)),
+                                 (2 - i, ["PRRT_22", "PRRT_33"] if not i else ["PRRT_33"]))
+                current = sweep.decision_view(REPO, PR, checked, self.writer, events)
+                self.assertIsNone(current.choose(events, self.writer))
+                self.assertNotIn("E11", current.entries)
 
     def test_group_handoff_stays_linked_and_is_never_a_second_approval(self):
         events = self.claimed()

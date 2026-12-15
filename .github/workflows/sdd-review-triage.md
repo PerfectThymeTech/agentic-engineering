@@ -922,9 +922,10 @@ jobs:
               if grouped:
                   for c in page["nodes"]:
                       if str(c.get("databaseId")) == os.environ["DECISION_ID"]:
-                          match = re.match(r"^triage: (?:apply|reject|resolve)((?: E[1-9][0-9]*){1,30}) @", c.get("body") or "")
-                          if match:
-                              reserved = len(match[1].split())
+                          match = re.match(r"^triage: (apply|reject|resolve)((?: E[1-9][0-9]*){1,30}) @", c.get("body") or "")
+                          # A resolve-only round cannot share a push with unrelated work.
+                          if match and match[1] != "resolve":
+                              reserved = len(match[2].split())
               if not page["pageInfo"]["hasNextPage"]:
                   break
               after = page["pageInfo"]["endCursor"]
@@ -1509,7 +1510,11 @@ How this workflow carries out your decisions:
   and the decision is `apply`, test the final patch and always
   use `Evidence: passed on matching patch: <check and why unaffected by restoration>`
   instead. Never write either line without that passing evidence.
-  For grouped `resolve` verify only an existing fix. Never resolve a blocked
+  A grouped `resolve` is a verification-only round. Verify the existing
+  head, do not edit files, update the ledger, commit or push, and record
+  the round in the PR summary instead. For grouped `reject`, acknowledge
+  the person's reason with `Not applied: <reason>` and the audit link;
+  do not substitute an escalation. Never resolve a blocked
   or already-resolved item. When applying and pushing, make the reply
   depend on the push. For each completed, still-open item above, make
   the resolution depend on the **reply** `output_id`, so a missing reply

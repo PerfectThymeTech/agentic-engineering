@@ -414,7 +414,9 @@ triage: reject E104 E105 @0123456789ab -- the contract excludes this case
 ```
 
 `apply` requests a fix. `resolve` asks triage to verify a fix that already
-landed; it never requests a new edit. `reject` dismisses the selected
+landed. That round never pushes, not even a ledger edit. Its record is in
+the thread replies and round summary; other work waits for the next batch.
+`reject` dismisses the selected
 findings with one shared reason. For different reasons, instructions or
 questions, reply in the individual threads instead. Triage replies under
 its own name on each selected thread and links to your original comment.

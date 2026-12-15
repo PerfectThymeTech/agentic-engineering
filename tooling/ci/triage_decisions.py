@@ -146,6 +146,8 @@ def check_outputs(view: View, selected: Response, items: list[dict]) -> None:
     pushes = [i for i in items if i["type"] == "push_to_pull_request_branch"]
     if len(replies) > 30 or len(resolves) > 30:
         raise ValueError("Round exceeds the review safe-output limit.")
+    if selected.action == "resolve" and pushes:
+        raise ValueError("Grouped resolve verifies the existing head; it cannot publish a branch change.")
     for key, (thread, _, pending) in view.entries.items():
         answers = [i for i in replies if str(i.get("comment_id")) == key[1:]]
         closures = [i for i in resolves if i.get("thread_id") == thread["id"]]
@@ -162,9 +164,8 @@ def check_outputs(view: View, selected: Response, items: list[dict]) -> None:
         body = answer.get("body") or ""
         if audit_line(view.url, key, selected) not in body.splitlines():
             raise ValueError(f"{key} is missing its original decision link.")
-        if body.startswith("🙋 **Escalated:**") and not closures:
-            if selected.action != "reject":
-                check_handoff(body, Handoff(key, f"{view.url}#issuecomment-{selected.id}", view.branch, view.head))
+        if selected.action != "reject" and body.startswith("🙋 **Escalated:**") and not closures:
+            check_handoff(body, Handoff(key, f"{view.url}#issuecomment-{selected.id}", view.branch, view.head))
             continue
         check_completion(key, selected.action, view.head, answer, pushes, closures, thread["isResolved"])
 

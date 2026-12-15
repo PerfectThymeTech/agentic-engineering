@@ -2006,6 +2006,24 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertEqual(data["overflow"], [29, 30, 31, 99])
         self.assertIn("sdd:re-triage", self.outputs["route"])
         self.assertIn("E29", self.outputs["route"])
+        # Selected escalations have no pending inline action until the trusted
+        # validator binds the group. They must survive even a full reservation.
+        selected = []
+        for i in range(41, 71):
+            t = self.escalated(f"T{i}")
+            t["comments"]["nodes"][0]["databaseId"] = i
+            t["isResolved"] = i == 41
+            selected.append(t)
+        for verb, count, inline in (("apply", 2, 28), ("apply", 30, 0), ("resolve", 2, 0)):
+            ids = set(range(41, 41 + count))
+            body = f"triage: {verb} " + " ".join(f"E{i}" for i in sorted(ids)) + " @0123456789ab"
+            data = self.snapshot(threads + selected[:count], evidence=evidence, decision_id="401",
+                                 group=dict(group, body=body))
+            rows = data["unresolved_threads"] + data["resolved_threads"]
+            self.assertEqual({r["reply_to_comment_id"] for r in rows if not r["needs_action"]}, ids)
+            self.assertEqual(len(json.loads(self.outputs["inline_guards"] or "[]")), inline)
+            self.assertEqual(len(data["overflow"]), len(threads) - inline)
+            self.assertEqual(len(rows), inline + count)
         data = self.snapshot(threads[:3], evidence=evidence)
         self.assertFalse(data["overflow"])
         self.assertEqual(len(data["unresolved_threads"]), 3)
