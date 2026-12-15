@@ -895,6 +895,34 @@ class VerificationTest(unittest.TestCase):
         return github.reconcile_ci(self.api, self.snapshot, {PROJECT: self.workflow}, BASE,
                                    recovery.Settings(1, 3), b"fixture key", self.enabled, LATER)
 
+    def rerun_repaired_head(self, contributor):
+        self.ci.run.update(run_attempt=2, status="completed", conclusion="success")
+        self.ci.attempts[2] = self.ci.run.copy()
+        jobs = [dict(job, id=job["id"] + 10, run_attempt=2, conclusion="success",
+                     check_run_url=f"https://api.github.com/repos/{REPO}/check-runs/{job['id'] + 110}")
+                for job in self.ci.jobs[1]]
+        if contributor is None:
+            jobs.pop(0)
+        else:
+            jobs[0]["conclusion"] = contributor
+        self.ci.jobs[2] = jobs
+        self.ci.checks[FIX] = [dict(self.ci.check(job), checkSuite={"databaseId": 180, "app": {"slug": "github-actions"}})
+                               for job in jobs[-2:]]
+
+    def test_green_summary_cannot_substitute_for_a_passing_retried_contributor(self):
+        self.ci.attempts[1]["conclusion"] = "failure"
+        self.ci.jobs[1][0]["conclusion"] = self.ci.jobs[1][2]["conclusion"] = "failure"
+        for contributor in ("skipped", None):
+            self.rerun_repaired_head(contributor)
+            for reviews in ([], [self.code, self.spec]):
+                self.reviews = reviews
+                with self.subTest(contributor=contributor, reviewed=bool(reviews)), self.assertRaises(recovery.Ineligible):
+                    self.reconcile()
+        self.assertNotIn("verified", self.history.comments[0]["body"])
+        self.assertFalse(self.requests)
+        self.rerun_repaired_head("success")
+        self.assertEqual(self.reconcile().outcome, "verified")
+
     def test_only_current_reviews_clear_repair_and_missing_reviews_requested_once(self):
         self.reviews.extend([dict(self.code, commit_id=HEAD), dict(self.spec, commit_id=HEAD)])
         self.assertEqual(self.reconcile().outcome, "review_requested")

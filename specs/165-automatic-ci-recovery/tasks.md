@@ -87,7 +87,7 @@ the repository's one-phase session boundary and converge before completion.
 
 ## Phase 7: Convergence
 
-- [ ] T013 Require the repaired-head path in `tooling/ci/ci_recovery_github.py` to apply the same job-level retry proof as `tooling/ci/ci_recovery.py` before requesting reviews or verifying. First replay a failed contributor followed by a skipped contributor and successful summary in `tooling/tests/test_ci_recovery_github.py`. Neither a skipped nor an omitted failed job is a pass (F1, HIGH) per FR-003, FR-008 and SC-003 (partial).
+- [X] T013 Require the repaired-head path in `tooling/ci/ci_recovery_github.py` to apply the same job-level retry proof as `tooling/ci/ci_recovery.py` before requesting reviews or verifying. First replay a failed contributor followed by a skipped contributor and successful summary in `tooling/tests/test_ci_recovery_github.py`. Neither a skipped nor an omitted failed job is a pass (F1, HIGH) per FR-003, FR-008 and SC-003 (partial).
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` (quickstart) rejects the false verification and still accepts an actual successful retry.
 - [ ] T014 Reconcile a later verified manual retry on a stopped head in `tooling/ci/ci_recovery_github.py` without authorizing new automated work, resetting counters, clearing uncertain writes or repeating alerts. First replay a runner stop, unchanged duplicate and then a successful manual retry in `tooling/tests/test_ci_recovery_github.py` (F2, HIGH) per FR-004 and FR-009 (partial).
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` (quickstart) shows the fresh manual result with no new retry, repair request or duplicate alert.

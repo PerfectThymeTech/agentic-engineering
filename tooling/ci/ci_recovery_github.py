@@ -782,6 +782,9 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
         raise Ineligible("The repaired revision needs fresh CI from the original workflow")
     if any(item.failed for item in observed):
         return reconcile_repair(api, snapshot, policy, default_sha, settings, key, enabled, now)
+    # A passing summary can hide a previously failed contributor skipped by a partial rerun.
+    for workflow, evidence in zip(policy.values(), observed, strict=True):
+        recovery.retry_disposition(workflow, evidence)
     needed = api.review_needed(snapshot)
     store = RecoveryStore(api, snapshot, key, lambda: enabled() and observe() == observed
                           and api.review_needed(snapshot) == needed)
