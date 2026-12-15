@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -76,3 +76,5 @@ on the human's behalf.
 - 2026-12-15 — paused after T010: Phase 5: User Story 3 - Stop and notify done
 - 2026-12-15 — resumed: T011, default-off integration and documentation
 - 2026-12-15 — implement session: T011–T012 (Phase 6: Integration and documentation)
+- 2026-12-15 — T011 and T012: 90 recovery, 50 sweep/notification/model documentation, 9 agent rules and 27 continuation tests passed offline. Action pins and pinned actionlint passed. No live activation.
+- 2026-12-15 — implementation complete
