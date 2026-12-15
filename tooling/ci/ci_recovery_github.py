@@ -651,14 +651,16 @@ class RecoveryStore:
         return self._persist(pending.confirm(receipt),
                              f"CI recovery: {pending.actions[-1].kind} requested. Wait for fresh evidence.")
 
-    def record_pass(self, expected: recovery.State, evidence: recovery.Evidence, *, stopped: bool = False) -> None:
+    def record_pass(self, expected: recovery.State, passed: tuple[recovery.Evidence, ...], *,
+                    stopped: bool = False) -> None:
+        evidence = passed[0]
         status = f"CI recovery: retry passed for `{evidence.revision[:12]}`. No repair needed."
         self._recheck()
         _, comment, edits = self._observe()
         if not comment or self._read(comment, edits) != expected:
             raise Ineligible("Recovery state changed before recording the retry outcome")
-        if comment["body"] != self._body(expected, status, evidence):
-            actions = expected.settled_retries(self.snapshot.head, (evidence,))
+        actions = expected.settled_retries(self.snapshot.head, passed)
+        if actions != expected.actions or comment["body"] != self._body(expected, status, evidence):
             updated = replace(expected, edits=expected.edits + 1, deadline=None, manual_pass=stopped, actions=actions)
             self._persist(updated, status, evidence)
 
@@ -737,21 +739,24 @@ def reconcile_retry(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, 
     state = store.open()
     state.require_receipts()
     for prior in state.actions:
-        if (prior.kind != "retry" or prior.workflow_id != evidence.workflow_id
-                or prior.revision != evidence.revision):
+        if prior.kind != "retry":
             continue
-        if prior.head != snapshot.head or prior.run_id != evidence.run_id or prior.attempt > evidence.attempt:
+        matched = next((item for _, item in affected if item.workflow_id == prior.workflow_id
+                        and item.revision == prior.revision), None)
+        if matched is None:
+            continue
+        if prior.head != snapshot.head or prior.run_id != matched.run_id or prior.attempt > matched.attempt:
             raise Ineligible("Current run conflicts with the reserved retry")
-        original = {job.id: job.name for job in evidence.attempts[prior.attempt - 1] if job.result == "failure"}
-        repeated = {job.name for job in evidence.attempts[-1]}
+        original = {job.id: job.name for job in matched.attempts[prior.attempt - 1] if job.result == "failure"}
+        repeated = {job.name for job in matched.attempts[-1]}
         if not all(original.get(job_id) in repeated for job_id in prior.jobs):
             raise Ineligible("No equivalent attempt for the originally reserved jobs")
-        if prior.attempt == evidence.attempt:
-            return RetryResult("waiting", evidence, "retry")
+        if prior.attempt == matched.attempt:
+            return RetryResult("waiting", matched, "retry")
         if outcome == "retry":
             raise Ineligible("The earlier retry cannot be verified")
     if outcome == "cleared":
-        store.record_pass(state, evidence)
+        store.record_pass(state, tuple(item for _, item in affected))
         return RetryResult("cleared", evidence)
     if outcome == "persistent":
         return RetryResult("persistent", evidence)
@@ -828,7 +833,7 @@ def _stopped_result(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, 
     else:
         if len(passed) == 1 and not any(item.failed for item in observed.values()):
             store = RecoveryStore(api, snapshot, key, lambda: enabled() and observe() == observed)
-            store.record_pass(state, passed[0], stopped=True)
+            store.record_pass(state, tuple(passed), stopped=True)
             return RetryResult("cleared", passed[0])
     if state.manual_pass:
         store = RecoveryStore(api, snapshot, key, enabled)

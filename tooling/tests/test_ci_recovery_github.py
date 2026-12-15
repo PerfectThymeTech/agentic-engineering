@@ -635,6 +635,31 @@ class RetryTest(unittest.TestCase):
         self.assertEqual(self.reconcile().outcome, "requested")
         self.assertEqual(self.endpoints, [f"repos/{REPO}/actions/jobs/4/rerun"])
 
+    def test_all_passing_workflows_settle_in_one_observation(self):
+        self.ci.rerun("success")
+        first = self.ci.evidence()
+        second = replace(first, workflow_id=43, run_id=102)
+        store = self.history.store
+        for item in (first, second):
+            action = replace(self.history.action, workflow_id=item.workflow_id, run_id=item.run_id,
+                             revision=item.revision, jobs=(1,))
+            store.confirm(store.reserve(store.open(), action, self.settings), item.run_id)
+        policy = {PROJECT: self.ci.workflow, "second.yml": self.ci.workflow}
+        self.api.evidence = lambda snapshot, path, workflow, default: first if path == PROJECT else second
+
+        def reconcile():
+            return github.reconcile_retry(self.api, self.ci.snapshot, policy, BASE, self.settings,
+                                          b"fixture key", self.enabled, LATER)
+
+        self.assertEqual(reconcile().outcome, "cleared")
+        state = store.open()
+        self.assertEqual([a.completed for a in state.actions], [True, True])
+        now = "2026-12-10T11:45:00Z"
+        self.assertEqual(state.wait_for(HEAD, "retry", now).deadline.since, now)
+        self.assertEqual(reconcile().outcome, "cleared")
+        self.assertEqual(store.open(), state)
+        self.assertFalse(self.endpoints)
+
     def test_multiple_mapped_roots_require_a_fully_covered_failed_set(self):
         self.ci.jobs[1][1]["conclusion"] = "failure"
         self.ci.jobs[1].append(self.ci.job(15, "Optional", "failure"))
