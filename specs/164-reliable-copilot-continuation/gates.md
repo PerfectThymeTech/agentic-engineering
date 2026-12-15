@@ -1,8 +1,8 @@
 ---
 feature: 164-reliable-copilot-continuation
 issue: 164
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -42,3 +42,5 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-15 — clarify round 1: maximum wait per recorded handoff requested in live session
