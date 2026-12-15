@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -57,3 +57,6 @@ on the human's behalf.
 - 2026-12-15 — resumed: T007 reproduce the squash metadata bug
 - 2026-12-15 — implement session: T007–T010 (Phase 3: Squash inputs and ownership)
 - 2026-12-15 — paused after T010: Phase 3: Squash inputs and ownership done
+- 2026-12-15 — resumed: T011 Unreleased notes and cross-cutting verification
+- 2026-12-15 — implement session: T011 (Phase 4: Cross-cutting verification)
+- 2026-12-15 — implementation complete

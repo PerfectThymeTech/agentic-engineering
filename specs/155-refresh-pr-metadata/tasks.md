@@ -49,7 +49,7 @@ titles, a later Copilot suffix, custom edits, legacy preview and assessment.
 
 **Goal**: Confirm the three stories work together without adopter changes.
 
-- [ ] T011 Add focused Unreleased notes in `CHANGELOG.md`, follow `specs/155-refresh-pr-metadata/quickstart.md` including both local creation previews, run the harness suite and pin check, and inspect the generated diff and issue lookup paths (FR-001 to FR-010, SC-001 to SC-004).
+- [X] T011 Add focused Unreleased notes in `CHANGELOG.md`, follow `specs/155-refresh-pr-metadata/quickstart.md` including both local creation previews, run the harness suite and pin check, and inspect the generated diff and issue lookup paths (FR-001 to FR-010, SC-001 to SC-004).
 
 ## Dependencies and implementation strategy
 
