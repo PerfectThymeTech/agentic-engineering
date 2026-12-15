@@ -1,0 +1,77 @@
+# Tasks: Recover required CI after SDD convergence
+
+**Input**: [Plan](plan.md), [spec](spec.md), [research](research.md),
+[data model](data-model.md), [contract](contracts/recovery.md) and
+[offline acceptance guide](quickstart.md).
+
+**Tests**: Write the failing deterministic case first within each behavior
+task. Push it green with the implementation and task tick. Paths are from
+the repository root. The focused commands below are from `quickstart.md`;
+Harness checks in `.github/workflows/ci.yml` discover these tests. No
+external actions, settings changes or new issues during validation.
+
+## Phase 1: Setup (trusted configuration)
+
+**Goal**: Make an opt-in policy executable and testable without any I/O.
+
+- [ ] T001 Test opt-in and invalid, missing and zero limits first in `tooling/tests/test_ci_recovery.py`; implement strict independent enablement and bounded settings in `tooling/ci/ci_recovery.py` (FR-001, FR-007, FR-011; [data-model.md](data-model.md) Policy, contract Trusted inputs).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` passes with continuation both on and off, invalid inputs blocked and no network access.
+- [ ] T002 Test the contract example, renamed project workflows, direct jobs, mapped summaries, duplicate and hostile policy cases first in `tooling/tests/test_ci_recovery.py`; implement exact trusted policy parsing in `tooling/ci/ci_recovery.py` (FR-002, FR-003, FR-011; [data-model.md](data-model.md) Policy, `contracts/recovery.md`).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` accepts the documented example but never treats a wildcard, framework workflow or ambiguous contributor as authority.
+
+## Phase 2: Foundational (eligibility and durable ownership)
+
+**Goal**: Ensure all work is attributable, authorized and deduplicated before wiring any action.
+
+- [ ] T003 Test valid and invalid PR snapshots first in `tooling/tests/test_ci_recovery_github.py`; implement bounded paginated reads in `tooling/ci/ci_recovery_github.py` and pure eligibility in `tooling/ci/ci_recovery.py`, reusing `auto_continue.py` and sweep helpers for ledger, completed tasks, questions, branch sessions, manual requests, triage and review precedence (FR-001, FR-005, FR-011; [data-model.md](data-model.md) Snapshot).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` rejects forks, drafts, ambiguous ownership, partial evidence, open gates, active sessions, manual work and #164 handoffs.
+- [ ] T004 Test forged, lost, competing and cross-PR state first in `tooling/tests/test_ci_recovery.py` and `tooling/tests/test_ci_recovery_github.py`; implement authenticated bounded state, guarded initialization, reservation and final revalidation in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py`. Register `sdd:ci-tracked` in `tooling/repo/labels.txt` and update the label inventory in `docs/setup.md` together (FR-005, FR-007, FR-011; [data-model.md](data-model.md) Persistent PR state).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` shows no duplicate write or reset across pushes, lost receipts, label removal and invalid signatures. Compare label count to setup inventory.
+
+## Phase 3: User Story 1 - Retry transient failures (Priority: P1, MVP)
+
+**Independent test**: One platform job and its required summary fail; the retry passes without a second action or agent.
+
+- [ ] T005 [US1] Test mismatched identities, head versus merge, base drift, stale successes, manual partial attempts and duplicate names first in `tooling/tests/test_ci_recovery_github.py`; join workflow, required check, suite, run and attempt-specific jobs and prove the declared revision in `tooling/ci/ci_recovery_github.py` and `tooling/ci/ci_recovery.py` (FR-002–004, FR-011; [data-model.md](data-model.md) Check evidence and Incident).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` rejects wrong events, untrusted workflow changes and stale merge evidence, retaining only the current attributable failure.
+- [ ] T006 [US1] Test transient and manual retry sequences first in `tooling/tests/test_ci_recovery_github.py`; implement guarded failed-job requests, dependency grouping, prior-attempt reconciliation and confirmed passing outcomes in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py` (FR-003–005, FR-007; [data-model.md](data-model.md) Transitions).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` records one retry for a custom-named workflow, none for an equivalent manual retry, no independent passing jobs or agent requests.
+
+## Phase 4: User Story 2 - Repair and verify (Priority: P1)
+
+**Independent test**: Start at a failed equivalent retry, simulate duplicate observers and a corrective push, and withhold one review.
+
+- [ ] T007 [US2] Test persistent and conflicting step evidence and bounded trusted handoff first in `tooling/tests/test_ci_recovery_github.py`; implement the narrow repair decision and evidence-linked relay in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py`. Add repair-specific follow-up instructions inside `.github/copilot-instructions.md` and test them in `tooling/tests/test_agent_rules.py` (FR-005–009, FR-011).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` and `python3 -m unittest discover -s tooling/tests -p 'test_agent_rules.py' -v` pass with one in-scope request, no infrastructure repair, no duplicated rules or approval bypass.
+- [ ] T008 [US2] Test changed revisions, missing, active and stale reviews first in `tooling/tests/test_ci_recovery_github.py`; implement fresh CI and review verification, one-time missing requests and findings precedence in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py` (FR-003, FR-005, FR-008–009; [data-model.md](data-model.md) Transitions).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` proves no review request before passing CI, no repeated requests and no verified status based on older evidence.
+
+## Phase 5: User Story 3 - Stop and notify (Priority: P1)
+
+**Independent test**: Advance a fake clock across both deadlines and replay identical blockers across multiple observations.
+
+- [ ] T009 [US3] Test clock boundaries, budget exhaustion, unavailable runners, uncertain writes, no corrective progress and scope changes first in `tooling/tests/test_ci_recovery.py`; implement deterministic terminal reasons, next actions and count preservation in `tooling/ci/ci_recovery.py` (FR-007–009; [data-model.md](data-model.md) Transitions).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` stops at both deadlines and never exceeds lifetime limits, retries an uncertain write or interrupts active work.
+- [ ] T010 [US3] Test status edits, hostile job text, denied writes and repeated alerts first in `tooling/tests/test_ci_recovery_github.py`; implement safe mobile rendering, distinct-stop mentions via notification helpers and sanitized operator fallback in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py` (FR-009–011).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` shows one updated comment, one separate alert per stop and no raw log, secret, unintended mention or PR-body edit.
+
+## Phase 6: Integration and documentation
+
+- [ ] T011 Add full fake transport replay first in `tooling/tests/test_ci_recovery_github.py` and sweep regressions in `tooling/tests/test_gates.py`; wire trusted default-branch recovery last in `tooling/ci/triage_sweep.py` and `.github/workflows/sdd-triage-sweep.yml` under the existing lock, respecting triage and #164 and excluding PR-context waiters. Cover disabled and enabled behavior without setting any live option (FR-001–012).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v`, `python3 -m unittest discover -s tooling/tests -p 'test_auto_continue.py' -v`, `python3 tooling/ci/check_action_pins.py` (quickstart), sweep cases from `tooling/tests/test_gates.py` and pinned actionlint from `.github/workflows/ci.yml` pass with unchanged continuation and triage behavior.
+- [ ] T012 Document setup, workflow and evidence contract, costs, limits, manual recovery, upgrades and rollback in `docs/setup.md`, `docs/process.md` and `docs/versioning.md`; validate the sample against `tooling/tests/test_ci_recovery.py` and the offline scenarios in `specs/165-automatic-ci-recovery/quickstart.md` (FR-012).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` passes and the sample works offline; manually confirm no setup step enables recovery by default and every blocker has a remedy.
+
+## Dependencies & Execution Order
+
+T001 → T002 → T003 → T004 → US1 (T005 → T006) → US2 (T007 → T008)
+→ US3 (T009 → T010) → T011 → T012. Tests share fixtures and production
+modules, so no `[P]` commit is safe. Independent replay cases can run in
+parallel: US1 head/merge, US2 current/stale reviews, US3 runner/permission
+failures. Do not expose a partial recovery path in the sweep.
+
+## Implementation Strategy
+
+First deliver the offline retry MVP, then the repair and stop paths, then
+the default-off integration. Keep each task independently green. Observe
+the repository's one-phase session boundary and converge before completion.
