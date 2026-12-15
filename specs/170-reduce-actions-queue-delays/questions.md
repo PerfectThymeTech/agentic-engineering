@@ -2,10 +2,10 @@
 feature: 170-reduce-actions-queue-delays
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
 Answer in the live SDD session. `yes` or `recommended` accepts the
 recommendation.
@@ -26,3 +26,5 @@ normal service. Remove redundant waits rather than slowing down review.
 | B | Within one minute, allowing more time between checks. |
 | C | Within two minutes, favoring fewer checks over fast feedback. |
 | Short | Provide another time limit in five words or fewer. |
+
+**Answer:** A (live session, 2026-12-15).

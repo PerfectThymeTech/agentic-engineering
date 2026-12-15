@@ -16,6 +16,12 @@ queued for 11m25s for six seconds of work and
 queued for 22m18s across two jobs for eleven seconds of work. Neither example
 establishes how often a sweep is redundant.
 
+## Clarifications
+
+### Session 2026-12-15
+
+- Q: During the ten-minute review wait, how soon after a requested Copilot review becomes visible should the sweep start checking it, excluding external queue delays? → A: Within 20 seconds, preserving current responsiveness.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Keep bursts from crowding out real work (Priority: P1)
@@ -167,8 +173,8 @@ notices for early, late, missing and superseded results.
 - **FR-006**: Avoid idle review waits when completion or loss of eligibility
   is established. Preserve missing-request recovery, a maximum ten-minute
   review wait and a final check on timeout. A waiting check cannot perpetually
-  start new waits. [NEEDS CLARIFICATION: How soon after a requested review
-  becomes observable must the sweep respond under normal service?]
+  start new waits. During the wait, start checking a newly visible requested
+  review within 20 seconds under normal service, excluding external queues.
 - **FR-007**: Preserve the [paused-session contract](../164-reliable-copilot-continuation/spec.md):
   at most one non-renewing five-minute wait per eligible pause, off the review
   path, ending early on completion or lost eligibility. Revalidate the actual
@@ -203,12 +209,15 @@ notices for early, late, missing and superseded results.
 - **SC-003**: Compared with the same baseline workload, strictly reduce
   workflow creations, allocated jobs and runner-held wait time. Show raw
   counts and denominators for the proposed 75% reduction in redundant sweeps
-  and 50% reduction in harness runs. Explain any shortfall rather than
-  dropping meaningful work to hit either proposal.
+  and 50% reduction in harness runs. Count all framework runs in the workload,
+  including unchanged ones, and show sweep and handoff runs separately.
+  Explain any shortfall rather than dropping work to hit either proposal.
 - **SC-004**: Both shutdown races yield exactly one eligible relay within
   one simulated minute of observable completion and none beforehand. No
   ordinary progress starts a wait, no pause exceeds five minutes and no
-  review wait exceeds ten minutes.
+  review wait exceeds ten minutes. During that window, begin checking a
+  visible requested review within 20 simulated seconds, including when
+  direct review notifications are held.
 - **SC-005**: A maintainer can distinguish a filtered event, a skipped job,
   a suppressed dispatch and a timed-out handoff, and find the applicable
   recovery action without inspecting code.
