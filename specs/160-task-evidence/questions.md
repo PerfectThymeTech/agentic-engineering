@@ -1,29 +1,26 @@
 ---
 feature: 160-task-evidence
-gate: clarify
+gate: analyze
 round: 1
-status: answered
+status: open
 ---
 
-# Answered questions: clarify round 1
+# Implementation approval
 
-[Answered by @marvinbuss on 2026-12-15](https://github.com/PerfectThymeTech/agentic-engineering/pull/162#issuecomment-7731125132):
-**Q1: A**. Keep the profile unchanged and verify its pointer to the shared rule.
+Analysis pass 1 found no unresolved issues. All 16 checklist items pass.
+The [clarification](spec.md#clarifications) is recorded separately from approval.
 
-## Q1: Guidance for the implementing agent
+## Q1: Approval
 
-**Question:** Should the `sdd-developer` profile inherit the evidence rule from the shared instructions or repeat it in the profile itself? (FR-003)
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: Issue #160 names the profile, but the [single-source rule](../../docs/setup.md#one-source-for-the-agents-rules)
-keeps instructions in one place so follow-up sessions without the profile get the same guidance.
-
-**Recommended:** Option A - The profile already directs the agent to the shared
-implementation rules. One copy avoids conflicting guidance as the rules evolve.
+Why it matters: approval starts implementation of the [plan](plan.md) and
+[three tasks](tasks.md), beginning with the failing regression test.
 
 | Option | Description |
 | --- | --- |
-| A | Keep the profile unchanged. Put the rule in the shared implementation instructions and verify that the profile points there. |
-| B | Require the rule in the profile itself as well, making a documented exception to the single-source rule. |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
 
-Both options keep the tasks, analyze and implement preset changes in scope
-and leave SDD gates unchanged.
+Comment `@copilot approve` or `@copilot Q1: B — <requested changes>` on
+[PR #162](https://github.com/PerfectThymeTech/agentic-engineering/pull/162).
