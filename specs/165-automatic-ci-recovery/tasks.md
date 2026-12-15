@@ -57,7 +57,7 @@ external actions, settings changes or new issues during validation.
 
 **Independent test**: Advance a fake clock across both deadlines and replay identical blockers across multiple observations.
 
-- [ ] T009 [US3] Test clock boundaries, budget exhaustion, unavailable runners, uncertain writes, no corrective progress and scope changes first in `tooling/tests/test_ci_recovery.py`; implement deterministic terminal reasons, next actions and count preservation in `tooling/ci/ci_recovery.py` (FR-007–009; [data-model.md](data-model.md) Transitions).
+- [X] T009 [US3] Test clock boundaries, budget exhaustion, unavailable runners, uncertain writes, no corrective progress and scope changes first in `tooling/tests/test_ci_recovery.py`; implement deterministic terminal reasons, next actions and count preservation in `tooling/ci/ci_recovery.py` (FR-007–009; [data-model.md](data-model.md) Transitions).
   Implement [data-model.md](data-model.md#constrained-fields) `State.deadline`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` stops at both deadlines and never exceeds lifetime limits, retries an uncertain write or interrupts active work.
 - [ ] T010 [US3] Test status edits, hostile job text, denied writes and repeated alerts first in `tooling/tests/test_ci_recovery_github.py`; implement safe mobile rendering, distinct-stop mentions via notification helpers and sanitized operator fallback in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py` (FR-009–011).

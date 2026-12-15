@@ -7,7 +7,8 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
+from enum import Enum
 from typing import Literal
 
 import auto_continue
@@ -117,12 +118,48 @@ def parse_policy(text: str) -> dict[str, Workflow]:
     return workflows
 
 
+class Stop(Enum):
+    EVIDENCE = "CI evidence is ambiguous", "Check the workflow mapping and request fresh CI for this revision."
+    BUDGET = "Automatic recovery limit reached", "Inspect the last attempt and continue manually."
+    RUNNER = "Runner or infrastructure problem", "Restore the runner or service and check CI manually."
+    ACCESS = "Recovery access unavailable", "Check workflow permissions, the protected environment and relay access."
+    UNCERTAIN = "Request outcome unknown", "Inspect Actions and PR activity before taking any manual action."
+    NO_PROGRESS = "Repair made no progress", "Inspect the failing job and corrective changes before retrying manually."
+    DESIGN = "Human decision required", "Resolve the open human gates and reapprove any design change."
+    NO_START = "No start or evidence within 20 minutes", "Check queued work and missing evidence before resuming."
+    TIMEOUT = "Still running after two hours", "Inspect the active work; do not cancel it or start a duplicate."
+    REVIEW = "Independent review needs attention", "Resolve findings or request the missing review on the current head."
+    MANUAL = "Automatic action disabled", "Check the configured limits and handle this failure manually."
+
+    def __init__(self, summary: str, remedy: str):
+        self.summary = summary
+        self.remedy = remedy
+
+
 class Ineligible(ValueError):
     """No recovery action is authorized by this observation."""
+
+    def __init__(self, message: str, stop: Stop = Stop.EVIDENCE):
+        super().__init__(message)
+        self.stop = stop
+
+
+@dataclass(frozen=True)
+class Deadline:
+    head: str
+    stage: str
+    since: str
+    started_at: str = ""
 
 
 class Pending(Ineligible):
     """A current run or check has not finished. Reconcile on a later observation."""
+
+    def __init__(self, message: str, stage: str = "evidence", *, started_at: str = "", running: bool = False):
+        super().__init__(message)
+        self.stage = stage
+        self.started_at = started_at
+        self.running = running
 
 
 @dataclass(frozen=True)
@@ -170,7 +207,7 @@ def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str
     """Validate the pinned feature and return the login whose authority must be checked."""
     _front(gates)
     if questions is not None and _front(questions).get("status") not in ("answered", "superseded"):
-        raise Ineligible("Open or unknown question status")
+        raise Ineligible("Open or unknown question status", Stop.DESIGN)
     ledger = auto_continue.parse_ledger(gates, tasks, questions or "")
     data = ledger["data"]
     required = {"feature": feature, "issue": str(issue), "clarify": "passed", "plan": "done", "tasks": "done",
@@ -180,7 +217,7 @@ def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str
             or not feature.startswith(f"{issue:03d}-") or not status_block.matches_issue(body, {"kind": "sdd", **data})
             or not ledger["tasks_total"] or ledger["tasks_done"] != ledger["tasks_total"]
             or ledger["questions_open"] or not data.get("approved_by")):
-        raise Ineligible("Feature is not approved, complete and converged")
+        raise Ineligible("Feature is not approved, complete and converged", Stop.DESIGN)
     return data["approved_by"].removeprefix("@")
 
 
@@ -309,7 +346,7 @@ def retry_disposition(workflow: Workflow, evidence: Evidence) -> Literal["idle",
             raise Ineligible("Prior failed jobs have not passed")
         return "cleared"
     if any(type(job.runner_id) is not int or job.runner_id <= 0 for job in evidence.failed):
-        raise Ineligible("No assigned runner for a failed job")
+        raise Ineligible("No assigned runner for a failed job", Stop.RUNNER)
     if previous:
         last_failed = {job.name for job in evidence.attempts[-2] if job.result == "failure"}
         if previous != failed or not failed.issubset(last_failed):
@@ -336,12 +373,13 @@ def actionable_failures(workflow: Workflow, evidence: Evidence) -> tuple[str, ..
         failures = {job.name: job for job in attempt if job.result == "failure"}
         if (set(failures) != names | summaries
                 or any(job.result not in ("success", "failure", "skipped") for job in attempt)):
-            raise Ineligible("Conflicting CI failures; inspect the runner and jobs")
+            raise Ineligible("Conflicting CI failures; inspect the runner and jobs", Stop.RUNNER)
         current = []
         for name in sorted(names):
             job = failures[name]
-            if (type(job.runner_id) is not int or job.runner_id <= 0 or job.uncertain_steps
-                    or len(job.failed_steps) != 1 or job.failed_steps[0] not in allowed[name]):
+            if type(job.runner_id) is not int or job.runner_id <= 0:
+                raise Ineligible("No assigned runner for a failed job", Stop.RUNNER)
+            if job.uncertain_steps or len(job.failed_steps) != 1 or job.failed_steps[0] not in allowed[name]:
                 raise Ineligible("No unambiguous configured build or test failure")
             identity = json.dumps([evidence.workflow_id, name, job.failed_steps[0]]).encode()
             current.append(hashlib.sha256(identity).hexdigest())
@@ -438,9 +476,9 @@ def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Review
         if review["commit_id"] != head or review["state"] == "DISMISSED":
             continue
         if review["state"] == "CHANGES_REQUESTED":
-            raise Ineligible("A review requests changes")
+            raise Ineligible("A review requests changes", Stop.REVIEW)
         if review["state"] not in ("COMMENTED", "APPROVED"):
-            raise Pending("Review is not complete")
+            raise Pending("Review is not complete", "review", running=True)
         author = review["user"]
         if author["type"] != "Bot":
             continue
@@ -452,7 +490,7 @@ def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Review
                 continue
             verdicts = re.findall(r"(?m)^\*\*Verdict:\*\*[ \t]*(.+)$", review["body"])
             if len(verdicts) != 1 or not re.fullmatch(r"(?:✅ |⚠️ )?Conforms(?: with notes)?", verdicts[0].strip()):
-                raise Ineligible("Spec review does not confirm conformance")
+                raise Ineligible("Spec review does not confirm conformance", Stop.REVIEW)
             spec = True
     if not code:
         return "code"
@@ -468,21 +506,59 @@ class State:
     actions: tuple[Action, ...] = ()
     reviews: tuple[ReviewRequest, ...] = ()
     verified_head: str = ""
+    deadline: Deadline | None = None
+
+    def require_receipts(self) -> None:
+        if any(not a.receipt for a in self.actions) or any(not r.confirmed for r in self.reviews):
+            raise Ineligible("Unconfirmed recovery action; reconcile manually", Stop.UNCERTAIN)
+
+    def check_repair_progress(self, head: str, agent_id: int) -> None:
+        self.require_receipts()
+        repair = next((item for item in reversed(self.actions) if item.kind == "repair"), None)
+        if repair and repair.head == head and repair.agent_id != agent_id:
+            raise Ineligible("Repair completed without a corrective push", Stop.NO_PROGRESS)
+
+    def wait_for(self, head: str, stage: str, now: str, *, started_at: str = "", running: bool = False) -> "State":
+        """Keep the first observed clock across sweeps; never extend a wait on duplicate activity."""
+        self.require_receipts()
+        if not re.fullmatch(r"[0-9a-f]{40}", head) or stage not in ("retry", "repair", "review", "evidence"):
+            raise Ineligible("Invalid recovery waiting phase")
+        old = self.deadline
+        if old and old.head == head and old.stage == stage:
+            since = old.since
+            started_at = old.started_at or started_at
+        elif stage == "review":
+            since = next((r.requested_at for r in reversed(self.reviews) if r.head == head), now)
+        else:
+            since = next((a.requested_at for a in reversed(self.actions) if a.kind == stage and a.head == head), now)
+        if running and not started_at:
+            started_at = now
+        stamp = _timestamp(now)
+        if stamp < _timestamp(since) or (started_at and stamp < _timestamp(started_at)):
+            raise Ineligible("Recovery clock precedes the observed work")
+        if started_at:
+            if stamp - _timestamp(started_at) >= timedelta(hours=2):
+                raise Ineligible("Recovery work has not completed", Stop.TIMEOUT)
+        elif stamp - _timestamp(since) >= timedelta(minutes=20):
+            raise Ineligible("Recovery work has not started", Stop.NO_START)
+        deadline = Deadline(head, stage, since, started_at)
+        return self if deadline == old else replace(self, deadline=deadline, edits=self.edits + 1)
 
     def reserve(self, action: Action, settings: Settings) -> "State":
-        if action.receipt or (self.actions and not self.actions[-1].receipt):
-            raise Ineligible("Unconfirmed recovery action; reconcile manually")
+        self.require_receipts()
+        if action.receipt:
+            raise Ineligible("Cannot reserve an already confirmed request", Stop.UNCERTAIN)
         if not settings.retries or (action.kind == "repair" and action.attempt < 2):
-            raise Ineligible("An enabled retry is required before repair")
+            raise Ineligible("An enabled retry is required before repair", Stop.MANUAL)
         prior = [item for item in self.actions if item.kind == action.kind]
         limit = 4 if action.kind == "retry" else min(3, settings.repairs)
         if len(prior) >= limit:
-            raise Ineligible("PR recovery budget exhausted")
+            raise Ineligible("PR recovery budget exhausted", Stop.BUDGET)
         if any(item.workflow_id == action.workflow_id and item.revision == action.revision for item in prior):
             raise Ineligible("Already reserved for this workflow and tested revision")
         if action.kind == "repair" and any(set(item.failures).intersection(action.failures) for item in prior):
-            raise Ineligible("The same failing step persisted after an earlier repair")
-        return replace(self, edits=self.edits + 1, actions=(*self.actions, action),
+            raise Ineligible("The same failing step persisted after an earlier repair", Stop.NO_PROGRESS)
+        return replace(self, edits=self.edits + 1, actions=(*self.actions, action), deadline=None,
                        verified_head="" if action.kind == "repair" else self.verified_head)
 
     def confirm(self, receipt: int) -> "State":
@@ -515,7 +591,8 @@ def read_state(body: str, key: bytes, repo_id: int, number: int, comment_id: int
         actions = tuple(Action(**{**item, "jobs": tuple(item["jobs"]), "failures": tuple(item.get("failures", ()))})
                         for item in payload.pop("actions"))
         reviews = tuple(ReviewRequest(**item) for item in payload.pop("reviews", ()))
-        state = State(**payload, actions=actions, reviews=reviews)
+        deadline = payload.pop("deadline", None)
+        state = State(**payload, actions=actions, reviews=reviews, deadline=Deadline(**deadline) if deadline else None)
     except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
         raise Ineligible("Malformed recovery state") from None
     if (state.repo_id, state.number, state.comment_id, state.edits) != (repo_id, number, comment_id, edits):

@@ -69,6 +69,76 @@ class StateTest(unittest.TestCase):
                 self.state.reserve(action, settings)
 
 
+class StopTest(unittest.TestCase):
+    def setUp(self):
+        self.head = "a" * 40
+        self.start = "2026-12-10T11:00:00Z"
+        self.settings = ci_recovery.Settings(1, 1)
+        self.state = ci_recovery.State(18, 7, 90, 1)
+        self.action = ci_recovery.Action("retry", 42, self.head, self.head, 101, 1, (19,), 55, self.start)
+
+    def test_request_age_and_missing_evidence_are_bounded_at_twenty_minutes(self):
+        pending = self.state.reserve(self.action, self.settings).confirm(101)
+        waiting = pending.wait_for(self.head, "retry", "2026-12-10T11:19:59Z")
+        self.assertEqual(waiting.deadline.since, self.start)
+        self.assertEqual(waiting.actions, pending.actions)
+        for state, stage in ((waiting, "retry"), (self.state.wait_for(self.head, "evidence", self.start), "evidence")):
+            restored = ci_recovery.read_state(state.render("waiting", b"test"), b"test", 18, 7, 90, state.edits)
+            self.assertEqual(restored.wait_for(self.head, stage, "2026-12-10T11:19:59Z"), restored)
+            with self.assertRaises(ci_recovery.Ineligible) as error:
+                restored.wait_for(self.head, stage, "2026-12-10T11:20:00Z")
+            self.assertEqual(error.exception.stop, ci_recovery.Stop.NO_START)
+
+    def test_running_work_keeps_original_start_and_stops_without_cancellation_at_two_hours(self):
+        pending = self.state.reserve(self.action, self.settings).confirm(101)
+        running = pending.wait_for(self.head, "retry", "2026-12-10T11:21:00Z", started_at="2026-12-10T11:10:00Z")
+        self.assertEqual(running.wait_for(self.head, "retry", "2026-12-10T13:09:59Z", running=True), running)
+        with self.assertRaises(ci_recovery.Ineligible) as error:
+            running.wait_for(self.head, "retry", "2026-12-10T13:10:00Z", running=True)
+        self.assertEqual(error.exception.stop, ci_recovery.Stop.TIMEOUT)
+        self.assertIn("do not cancel", error.exception.stop.remedy.lower())
+        self.assertEqual(running.actions, pending.actions)
+
+    def test_earlier_revision_and_completed_stage_do_not_age_a_new_wait(self):
+        pending = self.state.wait_for(self.head, "evidence", self.start)
+        later = "2026-12-11T11:00:00Z"
+        self.assertEqual(pending.wait_for("b" * 40, "evidence", later).deadline.since, later)
+        self.assertEqual(pending.wait_for(self.head, "review", later).deadline.since, later)
+        with self.assertRaises(ci_recovery.Ineligible):
+            pending.wait_for(self.head, "evidence", self.start, started_at=later)
+
+    def test_uncertain_receipt_no_progress_and_exhausted_budget_are_immediate(self):
+        repair = replace(self.action, kind="repair", attempt=2, failures=("f" * 64,))
+        pending = self.state.reserve(repair, self.settings)
+        with self.assertRaises(ci_recovery.Ineligible) as error:
+            pending.wait_for(self.head, "repair", self.start)
+        self.assertEqual(error.exception.stop, ci_recovery.Stop.UNCERTAIN)
+        confirmed = pending.confirm(202)
+        with self.assertRaises(ci_recovery.Ineligible) as error:
+            confirmed.check_repair_progress(self.head, 56)
+        self.assertEqual(error.exception.stop, ci_recovery.Stop.NO_PROGRESS)
+        changed = replace(repair, revision="b" * 40, head="b" * 40)
+        for settings, reason in ((self.settings, ci_recovery.Stop.BUDGET),
+                                 (ci_recovery.Settings(1, 3), ci_recovery.Stop.NO_PROGRESS)):
+            with self.assertRaises(ci_recovery.Ineligible) as error:
+                confirmed.reserve(changed, settings)
+            self.assertEqual(error.exception.stop, reason)
+        self.assertEqual(len(confirmed.actions), 1)
+
+    def test_open_design_gate_and_missing_runner_have_specific_manual_remedies(self):
+        with self.assertRaises(ci_recovery.Ineligible) as error:
+            ci_recovery.approved_feature("042-x", 42, "Closes #42", "---\nawaiting: human\n---\n",
+                                         "- [X] T001 done", "---\nstatus: open\n---\n")
+        self.assertEqual(error.exception.stop, ci_recovery.Stop.DESIGN)
+        self.assertIn("human", error.exception.stop.remedy.lower())
+        job = ci_recovery.Job(1, 2, "Build", "failure", 0, ("Compile",), False)
+        evidence = ci_recovery.Evidence(42, 101, 11, self.head, ((job,),), (job,))
+        with self.assertRaises(ci_recovery.Ineligible) as error:
+            ci_recovery.retry_disposition(ci_recovery.Workflow("head", {"Build": {"Build": ("Compile",)}}), evidence)
+        self.assertEqual(error.exception.stop, ci_recovery.Stop.RUNNER)
+        self.assertIn("runner", error.exception.stop.remedy.lower())
+
+
 class SettingsTest(unittest.TestCase):
     def test_only_explicit_dual_opt_in_enables_recovery(self):
         self.assertIsNone(ci_recovery.parse_settings({}))
