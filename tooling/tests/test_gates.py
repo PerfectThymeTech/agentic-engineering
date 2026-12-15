@@ -1327,6 +1327,31 @@ class TriageSweepTest(unittest.TestCase):
         self.assertNotIn("workflow_dispatch", starters)
         self.assertNotIn("pull_request", starters)
 
+    def test_recovery_is_a_separate_default_branch_job_after_triage(self):
+        workflow = (ROOT / ".github/workflows/sdd-triage-sweep.yml").read_text(encoding="utf-8")
+        before, job = workflow.split("\n  recover:\n", 1)
+        self.assertNotIn("SDD_CI_STATE_KEY", before)
+        self.assertNotIn("--recover-ci", before)
+        for guard in ("needs: [resolve, sweep]", "needs.sweep.result == 'success'",
+                      "vars.AGENTIC_WORKFLOWS == 'on'", "vars.SDD_AUTO_FIX_CI == 'on'",
+                      "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
+                      "github.event_name != 'pull_request'", "!inputs.wait",
+                      "group: sdd-ci-recovery-pr-${{ matrix.pr }}", "cancel-in-progress: false",
+                      "name: sdd-ci-recovery", "deployment: false", "persist-credentials: false",
+                      "ref: ${{ github.sha }}", "SDD_CI_STATE_KEY: ${{ secrets.SDD_CI_STATE_KEY }}",
+                      "python3 tooling/ci/triage_sweep.py --recover-ci"):
+            self.assertIn(guard, job)
+        self.assertNotIn("contents: write", job)
+        self.assertNotIn("SDD_AUTO_CONTINUE", job)
+
+    def test_recovery_default_off_never_enters_the_ordinary_sweep(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "octo/repo", "PR": "14"}, clear=True), \
+                patch.object(sys, "argv", ["triage_sweep.py", "--recover-ci"]), \
+                patch.dict(sys.modules, {"triage_sweep": triage_sweep}), \
+                patch.object(subprocess, "run", side_effect=AssertionError("unexpected live command")), \
+                redirect_stdout(StringIO()):
+            self.assertEqual(triage_sweep.main(), 0)
+
     def test_a_review_request_without_a_waiting_run_needs_one(self):
         now = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc)
         timeline = self.timeline(self.copilot_request(now - timedelta(minutes=5)))

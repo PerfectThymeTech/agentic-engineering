@@ -1,10 +1,14 @@
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tooling/ci"))
@@ -1145,3 +1149,159 @@ class NotificationTest(unittest.TestCase):
         self.assertEqual(len(self.summaries), 1)
         self.assertNotIn("private error", self.summaries[0])
         self.assertFalse(self.retry.endpoints)
+
+
+class SweepIntegrationTest(unittest.TestCase):
+    """Invoke the real sweep command. Only the gh subprocess boundary is simulated."""
+
+    def setUp(self):
+        self.pr = SnapshotTest()
+        self.pr.setUp()
+        self.retry = RetryTest()
+        self.retry.setUp()
+        self.ci = self.retry.ci
+        self.history = self.retry.history
+        self.pr.pr["merge_commit_sha"] = MERGE
+        self.pr.pr["labels"] = self.history.labels
+        self.pr.timeline = self.history.events
+        self.pr.comments = self.history.comments
+        self.env = {
+            "GITHUB_REPOSITORY": REPO, "PR": "7", "GITHUB_SHA": BASE, "GITHUB_EVENT_NAME": "workflow_run",
+            "DEFAULT_BRANCH": "main", "GITHUB_REF": "refs/heads/main", "GITHUB_SERVER_URL": "https://github.com",
+            "AGENTIC_WORKFLOWS": "on", "SDD_AUTO_FIX_CI": "on", "SDD_CI_STATE_KEY": "fixture-key-" * 4,
+            "GH_TOKEN": "actions-fixture", "RELAY_TOKEN": "relay-fixture", "SDD_MAINTAINERS": "owner",
+        }
+        self.variables = {k: self.env[k] for k in ("AGENTIC_WORKFLOWS", "SDD_AUTO_FIX_CI", "SDD_MAINTAINERS")}
+        self.history.store.key = self.env["SDD_CI_STATE_KEY"].encode()
+        self.calls = []
+        self.relay_comments = []
+        self.tip = BASE
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.policy = Path(directory.name) / "policy.json"
+        self.policy.write_text(json.dumps({"workflows": [{"path": PROJECT, "target": "merge",
+                                                          "required": self.ci.workflow.required}]}), encoding="utf-8")
+        self.summary = Path(directory.name) / "summary"
+        self.env["GITHUB_STEP_SUMMARY"] = str(self.summary)
+
+    def transport(self, command, *, env, timeout, **kwargs):
+        self.assertEqual(command[0], "gh")
+        self.assertNotIn("SDD_CI_STATE_KEY", env)
+        self.assertNotIn("RELAY_TOKEN", env)
+        self.assertNotIn(self.env["SDD_CI_STATE_KEY"], str(command))
+        self.assertNotIn(self.env["RELAY_TOKEN"], str(command))
+        args = command[1:]
+        self.calls.append(args)
+        token = env["GH_TOKEN"]
+        route = next((a for a in args if a.startswith("repos/")), "").split("?")[0].removeprefix(f"repos/{REPO}/")
+        if route == "actions/variables":
+            self.assertEqual(token, "relay-fixture")
+            values = [{"name": k, "value": v} for k, v in self.variables.items()]
+            text = json.dumps([{"total_count": len(values), "variables": values}])
+        elif args == ["api", "user"]:
+            self.assertEqual(token, "relay-fixture")
+            text = json.dumps({"id": 11, "login": "owner", "type": "User"})
+        elif token == "relay-fixture":
+            self.assertEqual(route, "issues/7/comments")
+            self.assertIn("POST", args)
+            body = next(arg[5:] for arg in args if arg.startswith("body="))
+            self.relay_comments.append(body)
+            text = json.dumps({"id": 799, "user": {"id": 11, "login": "owner", "type": "User"},
+                               "body": body, "issue_url": f"https://api.github.com/repos/{REPO}/issues/7"})
+        else:
+            self.assertEqual(token, "actions-fixture")
+            if route == "branches/main":
+                text = json.dumps({"commit": {"sha": self.tip}})
+            elif "--method" in args or any("userContentEdits" in arg for arg in args):
+                text = self.retry.respond(args, timeout=timeout)
+            elif (route.startswith(("actions/workflows/custom", "actions/workflows/42/", "actions/runs/101",
+                                    "git/commits/")) or any("statusCheckRollup" in arg or "trusted:object" in arg
+                                                          for arg in args)):
+                text = self.ci.respond(args, timeout=timeout)
+            else:
+                text = self.pr.respond(args, timeout=timeout)
+        return subprocess.CompletedProcess(command, 0, stdout=text)
+
+    def sweep(self):
+        with patch.dict(os.environ, self.env, clear=True), patch.object(github, "POLICY_PATH", self.policy), \
+                patch.object(sys, "argv", ["triage_sweep.py", "--recover-ci"]), \
+                patch.object(subprocess, "run", side_effect=self.transport), redirect_stdout(StringIO()) as output:
+            code = triage_sweep.main()
+        return code, output.getvalue()
+
+    def test_custom_project_retry_and_success_are_reconciled_without_an_agent(self):
+        self.assertEqual(self.sweep()[0], 0)
+        self.assertEqual(self.retry.endpoints, [f"repos/{REPO}/actions/jobs/1/rerun"])
+        self.ci.rerun("success")
+        self.assertEqual(self.sweep()[0], 0)
+        self.assertIn("passed", self.history.comments[0]["body"])
+        self.assertIn("cleared", self.summary.read_text(encoding="utf-8"))
+        self.assertEqual(len(self.history.comments), 1)
+        self.assertFalse(self.relay_comments)
+
+    def test_persistent_failure_uses_relay_only_once_and_does_not_dispatch_continuation(self):
+        self.ci.rerun("failure")
+        self.assertEqual(self.sweep()[0], 0)
+        self.assertEqual(self.sweep()[0], 0)
+        self.assertEqual(len(self.relay_comments), 1)
+        self.assertTrue(self.relay_comments[0].startswith("@copilot repair CI"))
+        self.assertFalse(self.retry.endpoints)
+
+    def test_disabled_pr_context_waiters_and_nondefault_dispatches_do_not_read_policy_or_call_gh(self):
+        self.policy.unlink()
+        for changes in ({"SDD_AUTO_FIX_CI": ""}, {"AGENTIC_WORKFLOWS": "off"},
+                        {"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_EVENT_NAME": "pull_request_target"},
+                        {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/other"},
+                        {"GITHUB_EVENT_NAME": "workflow_dispatch", "RECOVERY_WAITER": "true"}):
+            with self.subTest(changes=changes), patch.dict(self.env, changes):
+                self.assertEqual(self.sweep()[0], 0)
+        self.assertFalse(self.calls)
+
+    def test_live_opt_out_and_handoff_ownership_prevent_any_recovery_write(self):
+        self.variables["SDD_AUTO_FIX_CI"] = "off"
+        self.assertEqual(self.sweep()[0], 0)
+        self.variables["SDD_AUTO_FIX_CI"] = "on"
+        self.pr.pr["labels"].append({"name": "sdd:review-triage"})
+        self.assertEqual(self.sweep()[0], 0)
+        self.pr.pr["labels"].clear()
+        self.pr.blobs["gates"]["text"] = GATES.replace("implement: done", "implement: in-progress")
+        self.assertEqual(self.sweep()[0], 0)
+        self.assertFalse(self.history.writes or self.retry.endpoints or self.relay_comments)
+
+    def test_misconfiguration_fails_in_the_operator_summary_without_printing_input(self):
+        self.policy.write_text("private input @copilot", encoding="utf-8")
+        code, text = self.sweep()
+        self.assertNotEqual(code, 0)
+        summary = self.summary.read_text(encoding="utf-8")
+        self.assertIn("policy", summary)
+        self.assertNotIn("private input", text + summary)
+        self.assertFalse(self.history.writes or self.retry.endpoints or self.relay_comments)
+
+    def test_policy_or_limit_changes_while_queued_suppress_requests(self):
+        self.tip = "1" * 40
+        self.assertEqual(self.sweep()[0], 0)
+        self.tip = BASE
+        self.variables["SDD_CI_FIX_ROUNDS"] = "0"
+        self.assertEqual(self.sweep()[0], 0)
+        self.assertFalse(self.history.writes or self.retry.endpoints or self.relay_comments)
+
+    def test_opt_out_after_reservation_wins_before_retry(self):
+        transport = self.transport
+
+        def disable(command, **kwargs):
+            response = transport(command, **kwargs)
+            if any("retry reserved" in arg for arg in command):
+                self.variables["SDD_AUTO_FIX_CI"] = "off"
+            return response
+
+        self.transport = disable
+        self.assertEqual(self.sweep()[0], 0)
+        self.assertEqual(self.variables["SDD_AUTO_FIX_CI"], "off")
+        self.assertFalse(self.retry.endpoints or self.relay_comments)
+        self.assertEqual(self.history.store.open().actions[-1].receipt, 0)
+
+    def test_missing_key_or_relay_is_an_operator_error_without_network_access(self):
+        for key in ("SDD_CI_STATE_KEY", "RELAY_TOKEN"):
+            with self.subTest(key=key), patch.dict(self.env, {key: ""}):
+                self.assertNotEqual(self.sweep()[0], 0)
+        self.assertFalse(self.calls)

@@ -671,6 +671,10 @@ def write_output(line: str) -> None:
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    if "--recover-ci" in sys.argv[1:]:
+        # This is a standalone protected job, never part of the PR-context waiter.
+        import ci_recovery_github
+        return ci_recovery_github.run_from_environment(sys.modules[__name__])
     repo = os.environ["GITHUB_REPOSITORY"]
     only = os.environ.get("PR", "").strip().lstrip("#")
     if only and not only.isdigit():

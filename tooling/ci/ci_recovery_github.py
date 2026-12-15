@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from functools import cache
+from pathlib import Path
 from types import ModuleType
 from typing import Literal
 from urllib.parse import quote
@@ -17,6 +20,9 @@ import auto_continue
 import ci_recovery as recovery
 import notify
 from ci_recovery import Ineligible, Pending, Stop
+
+POLICY_PATH = Path(".github/sdd-ci-recovery.json")
+TRUSTED_EVENTS = {"workflow_run", "check_run", "issue_comment", "schedule", "workflow_dispatch"}
 
 FEATURE_QUERY = """query($owner:String!, $name:String!, $pr:Int!, $gates:String!, $tasks:String!, $questions:String!) {
   repository(owner:$owner, name:$name) {
@@ -866,3 +872,89 @@ def monitor(api: GitHub, number: int, policy: dict[str, recovery.Workflow], defa
         report_error(f"PR #{number}: CI recovery blocked. {error.stop.summary}. "
                      "Check permissions and the signed status history before intervening manually.")
         return RetryResult("blocked")
+
+
+def _transport(token: str) -> Callable[..., str]:
+    # Do not pass the signing key or the other identity to gh.
+    environment = {k: v for k, v in os.environ.items()
+                   if k not in ("SDD_CI_STATE_KEY", "RELAY_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")}
+    environment.update(GH_TOKEN=token, GH_PROMPT_DISABLED="1")
+
+    def run(args: list[str], *, timeout: float) -> str:
+        return subprocess.run(["gh", *args], check=True, capture_output=True, text=True,
+                              encoding="utf-8", env=environment, timeout=timeout).stdout
+
+    return run
+
+
+def _still_enabled(api: GitHub, branch: str, sha: str, settings: recovery.Settings) -> bool:
+    """A queued workflow's vars context can predate opt-out or lower limits."""
+    tip = api.request([f"repos/{api.repo}/branches/{quote(branch, safe='')}"])
+    if not isinstance(tip, dict) or not isinstance(tip.get("commit"), dict) or not tip["commit"].get("sha"):
+        raise Ineligible("Default branch unavailable", Stop.ACCESS)
+    if tip["commit"]["sha"] != sha:
+        return False
+    # Repository Variables: read is available to the scoped relay, not a GITHUB_TOKEN workflow permission.
+    pages = _rows(api.request(["--paginate", "--slurp", f"repos/{api.repo}/actions/variables?per_page=30"],
+                              use_relay=True))
+    rows = [v for page in pages for v in _rows(page.get("variables"))]
+    if not pages or any(page.get("total_count") != len(rows) for page in pages):
+        raise Ineligible("Incomplete recovery settings", Stop.ACCESS)
+    values = {v["name"]: v["value"] for v in rows if isinstance(v.get("name"), str) and isinstance(v.get("value"), str)}
+    if len(values) != len(rows):
+        raise Ineligible("Ambiguous recovery settings", Stop.ACCESS)
+    return (recovery.parse_settings(values) == settings
+            and values.get("GH_AW_GITHUB_BLOCKED_USERS", "") == os.environ.get("BLOCKED_USERS", "")
+            and values.get("SDD_MAINTAINERS", "") == os.environ.get("SDD_MAINTAINERS", ""))
+
+
+def run_from_environment(sweep: ModuleType) -> int:
+    env = os.environ
+    branch = env.get("DEFAULT_BRANCH", "")
+    if (env.get("AGENTIC_WORKFLOWS") != "on" or env.get("SDD_AUTO_FIX_CI") != "on"
+            or env.get("GITHUB_EVENT_NAME") not in TRUSTED_EVENTS or not branch
+            or env.get("GITHUB_REF") != f"refs/heads/{branch}" or env.get("GITHUB_HEAD_REF")
+            or env.get("RECOVERY_WAITER", "") not in ("", "false") or env.get("DRY_RUN") in ("1", "true")):
+        return 0
+
+    def summary(text: str) -> None:
+        print(text)
+        if path := env.get("GITHUB_STEP_SUMMARY"):
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(f"### CI recovery\n\n{text}\n")
+
+    repo, number, sha = env.get("GITHUB_REPOSITORY", ""), env.get("PR", ""), env.get("GITHUB_SHA", "")
+    if (not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not re.fullmatch(r"[1-9][0-9]{0,9}", number)
+            or not re.fullmatch(r"[a-f0-9]{40}", sha) or env.get("GITHUB_SERVER_URL") != "https://github.com"):
+        summary("CI recovery blocked. Verify the GitHub.com repository, PR number and default branch revision.")
+        return 1
+    key = env.get("SDD_CI_STATE_KEY", "").encode()
+    if not env.get("GH_TOKEN") or not env.get("RELAY_TOKEN") or len(key) < 32:
+        summary(f"PR #{number}: CI recovery blocked. Check the protected signing key and relay credentials.")
+        return 1
+    try:
+        settings = recovery.parse_settings(env)
+        if settings is None:
+            return 0
+        if POLICY_PATH.is_symlink():
+            raise ValueError("Expected a regular policy file")
+        policy = recovery.parse_policy(POLICY_PATH.read_text(encoding="utf-8"))
+        owners = Path(".github/CODEOWNERS")
+        codeowners = owners.read_text(encoding="utf-8") if owners.is_file() else ""
+    except (OSError, ValueError):
+        summary(f"PR #{number}: CI recovery blocked. Check the default-branch policy, limits and CODEOWNERS.")
+        return 1
+    api = GitHub(repo, _transport(env["GH_TOKEN"]), sweep, blocked_users=env.get("BLOCKED_USERS", ""),
+                 relay=_transport(env["RELAY_TOKEN"]), timeout=240)
+    try:
+        result = monitor(api, int(number), policy, sha, settings, key,
+                         lambda: _still_enabled(api, branch, sha, settings),
+                         datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                         env.get("SDD_MAINTAINERS", ""), codeowners, summary)
+    except ValueError:
+        summary(f"PR #{number}: CI recovery blocked. Recheck live settings and GitHub response formats.")
+        return 1
+    if result.outcome == "blocked":
+        return 1
+    summary(f"PR #{number}: {result.outcome}.")
+    return 0
