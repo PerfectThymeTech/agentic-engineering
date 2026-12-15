@@ -1602,6 +1602,44 @@ class TriageSweepTest(unittest.TestCase):
                "conclusion": None}
         self.assertEqual(self.plan(runs=[run])[0], "skip")
 
+    def test_writer_requires_a_single_canonical_pr_before_any_lookup(self):
+        for value in ("", "#", " ", "0", "00", "-1", "1e2", "012", "#14", "14 ", "14,15", "14\n15", "１４"):
+            with self.subTest(value=value), patch.dict(os.environ, {"GITHUB_REPOSITORY": "octo/repo", "PR": value},
+                                                       clear=True), redirect_stdout(StringIO()) as out, \
+                    patch.object(sys, "argv", ["triage_sweep.py", "--sweep-one"]), \
+                    patch.object(triage_sweep, "gh_text", side_effect=AssertionError("unexpected discovery")):
+                self.assertEqual(triage_sweep.main(), 1)
+                self.assertIn("::error::", out.getvalue())
+
+    def test_resolver_normalizes_legacy_numbers_and_rejects_unscoped_targets(self):
+        for value, event, expected in ((" #014 ", "workflow_dispatch", "prs=[14]"),
+                                       ("0014", "workflow_dispatch", "prs=[14]"),
+                                       ("#", "workflow_dispatch", ""), (" ", "workflow_dispatch", ""),
+                                       ("0", "workflow_dispatch", ""), ("", "workflow_run", ""),
+                                       ("", "check_run", ""), ("", "issue_comment", "")):
+            env = {"GITHUB_REPOSITORY": "octo/repo", "PR": value, "GITHUB_EVENT_NAME": event}
+            with self.subTest(value=value, event=event), patch.dict(os.environ, env, clear=True), \
+                    patch.object(sys, "argv", ["triage_sweep.py", "--resolve"]), redirect_stdout(StringIO()) as out, \
+                    patch.object(triage_sweep, "gh_text", side_effect=AssertionError("unexpected broad lookup")):
+                self.assertEqual(triage_sweep.main(), 0 if expected else 1)
+                self.assertTrue(out.getvalue().startswith(expected or "::error::"))
+
+    def test_shared_revision_discovers_all_pages_including_drafts_but_no_forks_or_old_heads(self):
+        sha = "b" * 40
+        head = dict(self.pr()["head"], sha=sha)
+        first = self.pr(head=head)
+        pages = [[first, self.pr(number=15, head=dict(head, repo={"full_name": "fork/repo"}))],
+                 [self.pr(number=16), first, self.pr(number=17, head=head, draft=True),
+                  self.pr(number=18, head=head, state="closed")]]
+        env = {"GITHUB_REPOSITORY": "octo/repo", "HEAD_SHA": sha, "GITHUB_EVENT_NAME": "check_run"}
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["triage_sweep.py", "--resolve"]), \
+                patch.object(triage_sweep, "gh_text", return_value=json.dumps(pages)) as gh, \
+                redirect_stdout(StringIO()) as out:
+            self.assertEqual(triage_sweep.main(), 0)
+            gh.assert_called_once_with(["api", "--paginate", "--slurp", f"repos/octo/repo/commits/{sha}/pulls?per_page=100"],
+                                       timeout=None)
+            self.assertEqual(out.getvalue().strip(), "prs=[14, 17]")
+
     def test_head_completion_routes_only_eligible_prs_and_skips_visible_dispatch(self):
         sha = "a" * 40
         head = {"repo": {"full_name": "octo/repo"}, "sha": sha, "ref": "feature/x"}

@@ -62,7 +62,8 @@ optional BLOCKED_USERS (gh-aw's GH_AW_GITHUB_BLOCKED_USERS: never acted for),
 optional DRY_RUN=1, GITHUB_STEP_SUMMARY, GITHUB_OUTPUT.
 
 With `--resolve` it only prints `prs=[...]` (the pull request numbers the
-trigger concerns) to GITHUB_OUTPUT. The workflow then runs one job per number
+trigger concerns) to GITHUB_OUTPUT. Known PRs bypass that job. In either
+case the workflow runs `--sweep-one` with a canonical number in each job
 under a per-pull-request concurrency key; each job re-reads the pull request,
 its timeline, threads, and triage runs after the queue. After dispatching
 triage, a job keeps its slot until the new run shows in the runs list (up to
@@ -695,9 +696,13 @@ def main() -> int:
     if handoff and not continuation_wait.valid_inputs(os.environ.get("PR", ""), handoff):
         print("::error::A continuation recheck requires a positive PR number and full handoff digest.")
         return 1
-    only = os.environ.get("PR", "").strip().lstrip("#")
-    if only and not only.isdigit():
-        print(f"::error::PR must be a pull request number, not '{only}'.")
+    raw_pr = os.environ.get("PR", "")
+    only = raw_pr.strip().removeprefix("#").lstrip("0")
+    if raw_pr and not re.fullmatch(r"[1-9][0-9]*", only):
+        print("::error::PR must be a positive pull request number.")
+        return 1
+    if "--sweep-one" in sys.argv[1:] and (not only or raw_pr != only):
+        print("::error::A sweep writer requires exactly one canonical pull request number.")
         return 1
     head_sha = os.environ.get("HEAD_SHA", "").strip()
     if head_sha and not re.fullmatch(r"[0-9a-f]{40}", head_sha):
@@ -717,6 +722,9 @@ def main() -> int:
         write_output(f"landed={str(landed).lower()}")
         return 0
     if "--resolve" in sys.argv[1:]:
+        if not only and not head_sha and os.environ.get("GITHUB_EVENT_NAME") not in (None, "schedule", "workflow_dispatch"):
+            print("::error::A targeted event cannot resolve all open pull requests.")
+            return 1
         numbers = resolve_numbers(repo, only, head_sha)
         write_output(f"prs={json.dumps(sorted(set(numbers)))}")
         return 0

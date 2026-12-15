@@ -59,3 +59,5 @@ on the human's behalf.
 - 2026-12-15 — implement session: T004 (Phase 4: User Story 2 - Remove redundant triggers)
 - 2026-12-15 — T004: synthetic replay vs T003: 48 to 47 framework runs (one synthetic merge-queue completion avoided), 46 to 43 sweep-family allocations (closed comment skipped and queue resolver avoided), 920s held wait unchanged, all nine effects retained. 88 focused tests, action pins and pinned workflow lint passed. Main 1c12885 includes #162.
 - 2026-12-15 — paused after T004: Phase 4 (remove redundant triggers) done
+- 2026-12-15 — resumed: T005 direct routing for known PRs
+- 2026-12-15 — implement session: T005 (Phase 5: User Story 3 - Route a known PR directly)

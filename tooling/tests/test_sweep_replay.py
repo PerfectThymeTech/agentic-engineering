@@ -148,7 +148,7 @@ def grouped(events, *, filter_jobs=False):
     return active + [event for event in pending.values() if event]
 
 
-def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True):
+def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, direct=False):
     counts = Counts()
     for burst in BURSTS:
         # Upstream harness workflows exist even if their completion is ignored.
@@ -156,7 +156,7 @@ def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True):
         created = [event for event in burst if trigger(event)]
         counts.runs += len(created)
         admitted = admit(created)
-        counts.resolve += len(admitted)
+        counts.resolve += sum(not direct or e.source not in ("comment", "manual", "review") for e in admitted)
         writers = defaultdict(list)
         seen = {}
         for event in admitted:
@@ -200,7 +200,8 @@ def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True):
         counts.waits["shutdown_seconds"] += now - first
         for second in (first, last, now):
             counts.runs += 1
-            counts.resolve += 1
+            if not direct or second < 0:  # only the final recheck carries a PR and handoff
+                counts.resolve += 1
             counts.sweep += 1
             if second >= 0:
                 counts.effects.append((pr, f"relay {used + 1}"))
@@ -213,7 +214,8 @@ class SweepReplayTest(unittest.TestCase):
         # Admission must match the grouping guards: a skipped job must never
         # displace a live recovery signal, even when it has the same head.
         resolve = workflow.split("\n  resolve:\n")[1].split("    runs-on:")[0]
-        admission = " ".join(resolve.split("    if: >-")[1].split())
+        sweep = workflow.split("\n  sweep:\n")[1].split("    runs-on:")[0]
+        admission = " ".join((resolve.split("    if: >-")[1] + sweep.split("    if: >-")[1]).split())
         for source, guards in (
             ("workflow_run", "github.event.workflow_run.event != 'merge_group' && github.event.workflow_run.head_sha"),
             ("check_run", "github.event.check_run.app.slug != 'github-actions' && "
@@ -222,7 +224,7 @@ class SweepReplayTest(unittest.TestCase):
             ("issue_comment", "github.event.issue.pull_request && github.event.issue.state == 'open' && "
                               "github.event.comment.user.type == 'User' && github.event.issue.number"),
         ):
-            self.assertIn(f"(github.event_name != '{source}' || ({guards}))", admission)
+            self.assertIn(f"(github.event_name == '{source}' && {guards})", admission)
         self.assertFalse(subscribed(Event(0, "queue")))
         for source in ("ci", "gates", "triage", "check", "comment", "manual", "schedule", "review"):
             with self.subTest(source=source):
@@ -246,6 +248,46 @@ class SweepReplayTest(unittest.TestCase):
         self.assertEqual(grouped_only.resolve - counts.resolve, 2)
         self.assertEqual(grouped_only.sweep - counts.sweep, 1)
         self.assertEqual(grouped_only.waits, counts.waits)
+
+    def test_only_explicit_direct_routes_can_bypass_discovery(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        resolver, writer = workflow.split("\n  resolve:\n")[1].split("\n  sweep:\n")
+        lookup = " ".join(resolver.split("    if: >-")[1].split("    runs-on:")[0].split())
+        publish = " ".join(writer.split("    if: >-")[1].split("    runs-on:")[0].split())
+        for guard in (lookup, publish):
+            self.assertTrue(guard.startswith("vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() && ("))
+            self.assertIn("!inputs.wait || (!inputs.handoff && needs.wait.result == 'success')", guard)
+        self.assertIn("github.event_name == 'schedule'", lookup)
+        self.assertNotIn("issue_comment", lookup)
+        self.assertNotIn("github.event_name == 'pull_request'", lookup)
+        self.assertIn("needs: [wait, resolve]", writer)
+        self.assertIn("needs.resolve.result == 'success' && needs.resolve.outputs.prs && "
+                      "needs.resolve.outputs.prs != '[]'", publish)
+        direct = publish.split("needs.resolve.result == 'skipped' && (")[1]
+        self.assertIn("github.event_name == 'pull_request' && needs.wait.result == 'success' && "
+                      "github.event.pull_request.number", direct)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.pr > 0", direct)
+        self.assertIn("github.event_name == 'issue_comment'", direct)
+        self.assertNotIn("workflow_run", direct)
+        self.assertNotIn("check_run", direct)
+        matrix = " ".join(writer.split("      matrix:")[1].split("    permissions:")[0].split())
+        self.assertIn("fromJSON(needs.resolve.outputs.prs || format('[{0}]', "
+                      "toJSON(inputs.pr || github.event.pull_request.number || github.event.issue.number)))", matrix)
+        self.assertIn("PR: ${{ matrix.pr }}", writer)
+        self.assertIn("run: python3 tooling/ci/triage_sweep.py --sweep-one", writer)
+        self.assertIn("ref: ${{ github.event.repository.default_branch }}", writer)
+        self.assertIn("fail-fast: false", writer)
+
+    def test_direct_routing_saves_only_the_known_pr_lookups(self):
+        def filtered(events):
+            return grouped(events, filter_jobs=True)
+
+        before = replay(filtered, replace_pending=False, trigger=subscribed)
+        after = replay(filtered, replace_pending=False, trigger=subscribed, direct=True)
+        # Two admitted comments, one manual, two completed review waits and two handoffs.
+        self.assertEqual(before.resolve - after.resolve, 7)
+        self.assertEqual((after.runs, after.sweep, after.waits), (before.runs, before.sweep, before.waits))
+        self.assertCountEqual(after.effects, EXPECTED)
 
     def test_burst_coalesces_before_discovery_without_cancelling_publication(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

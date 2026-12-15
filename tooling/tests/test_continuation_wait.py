@@ -289,11 +289,24 @@ class HandoffTest(unittest.TestCase):
 
     def test_bad_or_unscoped_dispatch_cannot_expand_to_all_prs(self):
         for pr, key in (("", "a" * 64), ("0", "a" * 64), ("14", "bad")):
-            with self.subTest(pr=pr), patch.dict(os.environ, {"PR": pr, "HANDOFF": key}), \
-                    patch.object(sys, "argv", ["triage_sweep.py", "--resolve"]):
-                self.assertNotEqual(triage_sweep.main(), 0)
-                self.assertNotEqual(continuation_wait.main(), 0)
+            for mode in ("--resolve", "--sweep-one"):
+                with self.subTest(pr=pr, mode=mode), patch.dict(os.environ, {"PR": pr, "HANDOFF": key}), \
+                        patch.object(sys, "argv", ["triage_sweep.py", mode]):
+                    self.assertNotEqual(triage_sweep.main(), 0)
+                    self.assertNotEqual(continuation_wait.main(), 0)
         self.seconds = 1
         with patch.dict(os.environ, {"HANDOFF": "c" * 64}):
             self.assertEqual(triage_sweep.main(), 0)
         self.assertEqual(self.posts, [])
+
+    def test_direct_handoff_keeps_its_identity_and_cannot_start_a_second_wait(self):
+        triage_sweep.main()
+        self.seconds = 1
+        with patch.object(sys, "argv", ["triage_sweep.py", "--sweep-one"]), \
+                patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch", "START_WAITER": "false"}):
+            with patch.dict(os.environ, {"HANDOFF": "c" * 64}):
+                self.assertEqual(triage_sweep.main(), 0)
+                self.assertEqual(self.posts, [])
+            self.recheck()
+            self.recheck()
+        self.assertEqual((len(self.waits), len(self.posts)), (1, 1))

@@ -37,8 +37,8 @@
 # An eligible pause while Copilot is finishing starts a separate bounded
 # wait. It returns here by dispatch, with a handoff key and fresh settings.
 #
-# Every trigger is resolved to pull request numbers, then one job per number
-# runs under a shared per-pull-request concurrency key and re-reads the pull
+# Known PRs skip discovery. Completions and scans resolve all matching PRs.
+# One job per number runs under a shared concurrency key and re-reads the pull
 # request and dispatch state. A job that dispatched triage holds its slot
 # until the new run is listed (up to 30 seconds), so the next job sees it;
 # dedupe stays best-effort if GitHub lists the run later than that. The script skips a pull request that has no untriaged Copilot
@@ -173,27 +173,21 @@ jobs:
   resolve:
     name: Resolve the pull requests to check
     needs: wait
-    # Kill switch and cutover gate, like the agentic workflows. A review request
-    # goes on once `wait` finished: when the review landed, and also after the
-    # 10-minute wait, which catches a review that finished before this run
-    # started (#59); the sweep skips what's already handled. Not when a newer
-    # request cancelled `wait`; the same for a run dispatched with `wait`.
-    # (`wait` is skipped for every other trigger, hence !cancelled().)
-    # Match the grouping guards above. Neither a failing conclusion nor an
-    # empty PR association list rules out a match for a completion's head.
+    # A completion can match multiple heads even when it names just one PR.
+    # Manual scans and legacy number spellings (#14, leading zeroes or
+    # whitespace) also use discovery so all writers take the canonical lock.
     if: >-
-      vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() &&
-      (!inputs.handoff || !inputs.wait) &&
-      ((github.event_name != 'pull_request' && !inputs.wait) || needs.wait.result == 'success') &&
-      (github.event_name != 'issue_comment' ||
-        (github.event.issue.pull_request && github.event.issue.state == 'open' &&
-         github.event.comment.user.type == 'User' && github.event.issue.number)) &&
-      (github.event_name != 'workflow_run' ||
-        (github.event.workflow_run.event != 'merge_group' && github.event.workflow_run.head_sha)) &&
-      (github.event_name != 'check_run' ||
-        (github.event.check_run.app.slug != 'github-actions' &&
+      vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() && (
+        github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_run' && github.event.workflow_run.event != 'merge_group' &&
+         github.event.workflow_run.head_sha) ||
+        (github.event_name == 'check_run' && github.event.check_run.app.slug != 'github-actions' &&
          !startsWith(github.event.check_run.check_suite.head_branch, 'gh-readonly-queue/') &&
-         github.event.check_run.head_sha))
+         github.event.check_run.head_sha) ||
+        (github.event_name == 'workflow_dispatch' &&
+         (!inputs.wait || (!inputs.handoff && needs.wait.result == 'success')) &&
+         (!(inputs.pr > 0) || startsWith(inputs.pr, '0') || contains(inputs.pr, ' ') ||
+          contains(toJSON(inputs.pr), '\'))))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -213,16 +207,25 @@ jobs:
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ inputs.pr || github.event.pull_request.number || github.event.issue.number || '' }}
+          PR: ${{ inputs.pr }}
           HANDOFF: ${{ inputs.handoff }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}
         run: python3 tooling/ci/triage_sweep.py --resolve
 
   sweep:
     name: Start review triage for PR #${{ matrix.pr }}
-    needs: resolve
-    # A skipped `wait` would skip this job too without !cancelled().
-    if: needs.resolve.result == 'success' && needs.resolve.outputs.prs != '[]' && !cancelled()
+    needs: [wait, resolve]
+    # A skipped lookup alone never authorizes a sweep. A successful waiter
+    # includes the final timeout check, but not a failed or superseded wait.
+    if: >-
+      vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() && (
+        (needs.resolve.result == 'success' && needs.resolve.outputs.prs && needs.resolve.outputs.prs != '[]') ||
+        (needs.resolve.result == 'skipped' && (
+          (github.event_name == 'pull_request' && needs.wait.result == 'success' && github.event.pull_request.number) ||
+          (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open' &&
+           github.event.comment.user.type == 'User' && github.event.issue.number) ||
+          (github.event_name == 'workflow_dispatch' && inputs.pr > 0 &&
+           (!inputs.wait || (!inputs.handoff && needs.wait.result == 'success'))))))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Unlike equivalent activity above, a handoff, completed review wait and
@@ -234,7 +237,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pr: ${{ fromJSON(needs.resolve.outputs.prs) }}
+        # Encode the direct input as one scalar, never as raw matrix JSON.
+        pr: >-
+          ${{ fromJSON(needs.resolve.outputs.prs || format('[{0}]', toJSON(inputs.pr || github.event.pull_request.number || github.event.issue.number))) }}
     permissions:
       actions: write
       contents: read
@@ -272,4 +277,4 @@ jobs:
           # request that started none. Waiting and other dispatched runs never
           # do, so a review that never lands can't start them in a loop.
           START_WAITER: ${{ contains(fromJSON('["workflow_run", "check_run", "issue_comment", "schedule"]'), github.event_name) }}
-        run: python3 tooling/ci/triage_sweep.py
+        run: python3 tooling/ci/triage_sweep.py --sweep-one
