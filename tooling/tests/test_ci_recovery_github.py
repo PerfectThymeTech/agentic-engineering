@@ -538,3 +538,155 @@ class EvidenceTest(unittest.TestCase):
             if args[-1].endswith("actions/runs/101") else self.respond(args, timeout=timeout))
         with self.assertRaises(recovery.Ineligible):
             self.evidence()
+
+
+class RetryTest(unittest.TestCase):
+    """Use the actual evidence reader and authenticated store against two independent fake services."""
+
+    def setUp(self):
+        self.ci = EvidenceTest()
+        self.ci.setUp()
+        self.history = StoreTest()
+        self.history.setUp()
+        self.api = self.history.api
+        self.api.evidence = self.ci.api.evidence
+        self.api.gh = self.respond
+        self.endpoints = []
+        self.response = "HTTP/2.0 201 Created\r\n\r\n"
+        self.settings = recovery.Settings(1, 3)
+        self.enabled = Mock(return_value=True)
+
+    def respond(self, args, *, timeout):
+        if "--method" in args and any(arg.startswith(f"repos/{REPO}/actions/") for arg in args):
+            self.assertEqual(args[args.index("--method") + 1], "POST")
+            self.assertIn("--include", args)
+            self.endpoints.append(next(arg for arg in args if arg.startswith("repos/")))
+            if isinstance(self.response, Exception):
+                raise self.response
+            return self.response
+        return self.history.respond(args, timeout=timeout)
+
+    def reconcile(self):
+        return github.reconcile_retry(self.api, self.ci.snapshot, {PROJECT: self.ci.workflow}, BASE,
+                                      self.settings, b"fixture key", self.enabled, LATER)
+
+    def test_duplicate_observations_wait_then_record_a_confirmed_pass_once(self):
+        self.assertEqual(self.reconcile().outcome, "requested")
+        before = len(self.history.writes)
+        self.assertEqual(self.reconcile().outcome, "waiting")
+        self.assertEqual(len(self.history.writes), before)
+        self.ci.rerun("success")
+        self.assertEqual(self.reconcile().outcome, "cleared")
+        self.assertIn("passed", self.history.comments[0]["body"])
+        self.assertEqual(self.reconcile().outcome, "cleared")
+        self.assertEqual(len(self.history.writes), before + 1)
+        self.assertEqual(self.endpoints, [f"repos/{REPO}/actions/jobs/1/rerun"])
+        self.assertEqual(len(self.history.comments), 1)
+        self.assertNotIn("@copilot", self.history.comments[0]["body"])
+
+    def test_manual_retry_needs_no_automatic_spend(self):
+        self.ci.rerun("failure")
+        result = self.reconcile()
+        self.assertEqual(result.outcome, "persistent")
+        self.assertEqual(result.evidence.attempt, 2)
+        self.ci.rerun("success")
+        self.assertEqual(self.reconcile().outcome, "cleared")
+        self.assertFalse(self.history.store.open().actions)
+        self.assertFalse(self.endpoints)
+
+    def test_single_direct_job_does_not_rerun_a_failed_optional_sibling(self):
+        self.ci.jobs[1][0]["conclusion"] = "success"
+        self.ci.jobs[1][2]["conclusion"] = "success"
+        self.ci.jobs[1][3]["conclusion"] = "failure"
+        self.ci.checks[HEAD] = [self.ci.check(j) for j in self.ci.jobs[1][2:]]
+        self.ci.jobs[1].append(self.ci.job(15, "Optional", "failure"))
+        self.assertEqual(self.reconcile().outcome, "requested")
+        self.assertEqual(self.endpoints, [f"repos/{REPO}/actions/jobs/4/rerun"])
+
+    def test_multiple_mapped_roots_require_a_fully_covered_failed_set(self):
+        self.ci.jobs[1][1]["conclusion"] = "failure"
+        self.ci.jobs[1].append(self.ci.job(15, "Optional", "failure"))
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.endpoints)
+        self.ci.jobs[1].pop()
+        self.assertEqual(self.reconcile().outcome, "requested")
+        self.assertEqual(self.endpoints, [f"repos/{REPO}/actions/runs/101/rerun-failed-jobs"])
+        self.assertEqual(self.history.store.open().actions[0].jobs, (1, 2))
+
+    def test_newer_unrelated_attempt_is_not_an_equivalent_retry(self):
+        self.ci.rerun("failure")
+        self.ci.jobs[2] = [self.ci.job(10, "Build", "success", 2)]
+        self.ci.checks[HEAD] = [self.ci.check(self.ci.jobs[1][2]), self.ci.check(self.ci.jobs[2][0])]
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.endpoints)
+
+    def test_no_writes_when_disabled_or_only_optional_jobs_fail(self):
+        self.settings = None
+        self.assertEqual(self.reconcile().outcome, "idle")
+        self.settings = recovery.Settings(0, 0)
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.settings = recovery.Settings(1, 3)
+        self.ci.jobs[1][0]["conclusion"] = self.ci.jobs[1][2]["conclusion"] = "success"
+        self.ci.checks[HEAD][0] = self.ci.check(self.ci.jobs[1][2])
+        self.ci.jobs[1].append(self.ci.job(15, "Optional", "failure"))
+        self.assertEqual(self.reconcile().outcome, "idle")
+        self.assertFalse(self.history.writes)
+        self.assertFalse(self.endpoints)
+
+    def test_lost_receipt_is_not_replayed_on_the_next_sweep(self):
+        self.response = subprocess.TimeoutExpired("gh", 20)
+        for _ in range(2):
+            with self.assertRaises(recovery.Ineligible):
+                self.reconcile()
+        self.assertEqual(len(self.endpoints), 1)
+        self.assertEqual(self.history.store.open().actions[0].receipt, 0)
+
+    def test_non_created_response_is_not_a_receipt(self):
+        self.response = "HTTP/2 403 Forbidden\r\n\r\n"
+        with self.assertRaisesRegex(recovery.Ineligible, "not confirmed"):
+            self.reconcile()
+        self.assertEqual(self.history.store.open().actions[0].receipt, 0)
+
+    def test_unrelated_historical_job_cannot_confirm_an_automatic_retry(self):
+        self.reconcile()
+        self.ci.rerun("success")
+        self.ci.jobs[1][0] = self.ci.job(26, "Test (Windows)", "failure")
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertNotIn("passed", self.history.comments[0]["body"])
+
+    def test_later_failure_after_a_passing_retry_is_not_persistent(self):
+        self.ci.rerun("success")
+        self.ci.run.update(run_attempt=3, conclusion="failure")
+        self.ci.attempts[3] = self.ci.run.copy()
+        self.ci.jobs[3] = [self.ci.job(7, "Test (Windows)", "failure", 3),
+                           self.ci.job(8, "Required summary", "failure", 3)]
+        self.ci.checks[HEAD][0] = self.ci.check(self.ci.jobs[3][1])
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.endpoints)
+
+    def test_recheck_compares_attempt_before_submitting_a_reserved_job(self):
+        def moved():
+            if len(self.history.edits) == 3:
+                self.ci.rerun("success")
+            return True
+
+        self.enabled.side_effect = moved
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.endpoints)
+        self.assertEqual(self.history.store.open().actions[0].receipt, 0)
+
+    def test_pending_attempt_or_unavailable_runner_never_spends_a_retry(self):
+        self.ci.run["status"] = "in_progress"
+        with self.assertRaises(recovery.Pending):
+            self.reconcile()
+        self.ci.run["status"] = "completed"
+        self.ci.jobs[1][0]["runner_id"] = None
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.endpoints)

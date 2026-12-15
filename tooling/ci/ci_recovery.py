@@ -281,6 +281,47 @@ def current_failures(workflow: Workflow, suite_id: int, jobs: dict[str, Job],
     return tuple(failed)
 
 
+def retry_disposition(workflow: Workflow, evidence: Evidence) -> Literal["idle", "retry", "cleared", "persistent"]:
+    """Only an actual repeat of the failed work counts, not just a higher attempt number."""
+    previous = set()
+    for attempt in evidence.attempts[:-1]:
+        jobs = {job.name: job for job in attempt}
+        for check, contributors in workflow.required.items():
+            if check not in jobs or jobs[check].result != "failure":
+                continue
+            roots = {name for name in contributors if name in jobs and jobs[name].result == "failure"}
+            if not roots:
+                raise Ineligible("Cannot attribute a previous failed required check")
+            previous.update(roots)
+
+    current = {job.name: job for job in evidence.attempts[-1]}
+    failed = {job.name for job in evidence.failed}
+    if not failed and not previous:
+        return "idle"
+    for check, contributors in workflow.required.items():
+        affected = (failed | previous).intersection(contributors)
+        if affected and (check not in current or not affected.issubset(current)):
+            raise Ineligible("Latest attempt did not include the affected job and its required check")
+    if not failed:
+        if any(current[name].result != "success" for name in previous):
+            raise Ineligible("Prior failed jobs have not passed")
+        return "cleared"
+    if any(type(job.runner_id) is not int or job.runner_id <= 0 for job in evidence.failed):
+        raise Ineligible("No assigned runner for a failed job")
+    if previous:
+        last_failed = {job.name for job in evidence.attempts[-2] if job.result == "failure"}
+        if previous != failed or not failed.issubset(last_failed):
+            raise Ineligible("Failure changed across CI attempts")
+        return "persistent"
+    if len(failed) > 1:
+        covered = failed | {name for name, jobs in workflow.required.items() if failed.intersection(jobs)}
+        effective = {job.name: job for attempt in evidence.attempts for job in attempt}
+        if any(job.result not in ("success", "skipped") and (job.name not in covered or job.result != "failure")
+               for job in effective.values()):
+            raise Ineligible("A failed-jobs retry would include unrelated or uncertain work")
+    return "retry"
+
+
 STATE_MARKER = "<!-- sdd-ci-recovery:v1 "
 TRACKED = "sdd:ci-tracked"
 

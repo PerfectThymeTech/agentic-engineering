@@ -7,8 +7,10 @@ import re
 import subprocess
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, replace
 from functools import cache
 from types import ModuleType
+from typing import Literal
 from urllib.parse import quote
 
 import auto_continue
@@ -86,14 +88,28 @@ class GitHub:
         self.blocked = {name.lower().removesuffix("[bot]") for name in re.split(r"[\s,]+", blocked_users)}
         self.deadline = time.monotonic() + timeout
 
-    def request(self, args: list[str]):
+    def _raw(self, args: list[str]) -> str:
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise Ineligible("Recovery observation deadline reached")
         try:
-            return json.loads(self.gh(["api", *args], timeout=min(20, remaining)))
-        except (subprocess.SubprocessError, OSError, ValueError, RecursionError):
+            return self.gh(["api", *args], timeout=min(20, remaining))
+        except (subprocess.SubprocessError, OSError):
             raise Ineligible("GitHub evidence unavailable") from None
+
+    def request(self, args: list[str]):
+        try:
+            return json.loads(self._raw(args))
+        except (json.JSONDecodeError, RecursionError):
+            raise Ineligible("Invalid GitHub response") from None
+
+    def _submit_retry(self, action: recovery.Action) -> None:
+        endpoint = (f"jobs/{action.jobs[0]}/rerun" if len(action.jobs) == 1
+                    else f"runs/{action.run_id}/rerun-failed-jobs")
+        # These endpoints return 201 with no required JSON response body.
+        response = self._raw(["--include", "--method", "POST", f"repos/{self.repo}/actions/{endpoint}"])
+        if not re.match(r"HTTP/\d+(?:\.\d+)? 201(?:\s|$)", response):
+            raise Ineligible("Retry was not confirmed; reconcile manually")
 
     def pages(self, path: str, key: str = "") -> list[dict]:
         separator = "&" if "?" in path else "?"
@@ -455,3 +471,72 @@ class RecoveryStore:
         # A successful request can itself make the PR busy. Verify identity and history, not idleness.
         self._compare(pending)
         return self._persist(pending.confirm(receipt), "CI recovery: request accepted; verification pending")
+
+    def record_pass(self, expected: recovery.State, evidence: recovery.Evidence) -> None:
+        status = (f"CI recovery: retry passed for `{evidence.revision[:12]}` "
+                  f"([attempt {evidence.attempt}](https://github.com/{self.api.repo}/actions/runs/"
+                  f"{evidence.run_id}/attempts/{evidence.attempt})).")
+        self._recheck()
+        _, comment, edits = self._observe()
+        if not comment or self._read(comment, edits) != expected:
+            raise Ineligible("Recovery state changed before recording the retry outcome")
+        if comment["body"] != expected.render(status, self.key):
+            self._persist(replace(expected, edits=expected.edits + 1), status)
+
+
+@dataclass(frozen=True)
+class RetryResult:
+    outcome: Literal["idle", "waiting", "requested", "cleared", "persistent"]
+    evidence: recovery.Evidence | None = None
+
+
+def reconcile_retry(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, recovery.Workflow],
+                    default_sha: str, settings: recovery.Settings | None, key: bytes,
+                    enabled: Callable[[], bool], now: str) -> RetryResult:
+    """Take at most one guarded retry action. A later observation verifies its result."""
+    if settings is None or not enabled():
+        return RetryResult("idle")
+
+    def observe():
+        return {path: api.evidence(snapshot, path, workflow, default_sha) for path, workflow in policy.items()}
+
+    observed = observe()
+    candidates = [(recovery.retry_disposition(policy[path], result), result) for path, result in observed.items()]
+    failures = [candidate for candidate in candidates if candidate[1].failed]
+    if len(failures) > 1:
+        raise Ineligible("Multiple failing workflows need manual attribution")
+    affected = failures or [candidate for candidate in candidates if candidate[0] == "cleared"]
+    if not affected:
+        return RetryResult("idle")
+    outcome, evidence = affected[0]
+    if not settings.retries:
+        raise Ineligible("Automatic retry disabled; handle CI manually")
+    store = RecoveryStore(api, snapshot, key, lambda: enabled() and observe() == observed)
+    state = store.open()
+    if state.actions and not state.actions[-1].receipt:
+        raise Ineligible("Unconfirmed recovery action; reconcile manually")
+    for prior in state.actions:
+        if (prior.kind != "retry" or prior.workflow_id != evidence.workflow_id
+                or prior.revision != evidence.revision):
+            continue
+        if prior.head != snapshot.head or prior.run_id != evidence.run_id or prior.attempt > evidence.attempt:
+            raise Ineligible("Current run conflicts with the reserved retry")
+        original = {job.id: job.name for job in evidence.attempts[prior.attempt - 1] if job.result == "failure"}
+        repeated = {job.name for job in evidence.attempts[-1]}
+        if not all(original.get(job_id) in repeated for job_id in prior.jobs):
+            raise Ineligible("No equivalent attempt for the originally reserved jobs")
+        if prior.attempt == evidence.attempt:
+            return RetryResult("waiting", evidence)
+        if outcome == "retry":
+            raise Ineligible("The earlier retry cannot be verified")
+    if outcome == "cleared":
+        store.record_pass(state, evidence)
+        return RetryResult("cleared", evidence)
+    if outcome == "persistent":
+        return RetryResult("persistent", evidence)
+    action = recovery.Action("retry", evidence.workflow_id, evidence.revision, snapshot.head, evidence.run_id,
+                             evidence.attempt, tuple(job.id for job in evidence.failed), snapshot.agent_id, now)
+    pending = store.reserve(state, action, settings)
+    api._submit_retry(action)
+    store.confirm(pending, action.run_id)
+    return RetryResult("requested", evidence)
