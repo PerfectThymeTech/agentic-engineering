@@ -26,7 +26,10 @@
     "drivers": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/driverId" } },
     "qas": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/qasId" } },
     "components": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/componentId" } },
-    "conditions": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" } },
+    "conditions": {
+      "description": "Question IDs are CP5 prerequisites, as are questions pointing back to this ADR via blocks.",
+      "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" }
+    },
     "risks": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/riskId" } },
     "supersedes": { "anyOf": [{ "$ref": "common.schema.json#/$defs/adrId" }, { "type": "null" }] },
     "supersededBy": { "anyOf": [{ "$ref": "common.schema.json#/$defs/adrId" }, { "type": "null" }] }

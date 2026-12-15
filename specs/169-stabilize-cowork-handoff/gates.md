@@ -59,3 +59,6 @@ on the human's behalf.
 - 2026-12-15 — implement session: T003 (Phase 3: US1 - Trust a pending handoff)
 - 2026-12-16 — T003: 33 targeted tests passed, plus schema self-check, skill lint and package checks. Packaged helper rechecked all three earlier corrections in round three and imported pending; skipped rechecks, fourth review, later edits and changed archived report refused. Independence unverified.
 - 2026-12-16 — paused after T003: Phase 3 done; next T004 and T005, decision dependencies and CP6 attribution
+- 2026-12-16 — resumed: T004 decision and acceptance prerequisites
+- 2026-12-16 — implement session: T004–T005 (Phase 4: US2 - Keep decisions with people)
+- 2026-12-16 — T004: six regressions reproduced before implementation. 39 tests passed, including C001 accepted history, C002 replacement held after Skip and C003 activation only after the prerequisite answer. Schema, skill and package checks passed.

@@ -89,6 +89,7 @@
           "properties": {
             "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
             "decisionDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "recommendationAtSelection": { "$ref": "#/$defs/decisionPoint/properties/recommendation" },
             "option": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] },
             "by": { "type": "string", "minLength": 1 },
             "at": { "type": "string", "format": "date-time" },

@@ -122,7 +122,12 @@ selection question in `questions.json`, and traceability links
    DP-### {title}?", `ref` and `blocks` = the decision point. The helper
    generates each visible choice with the registered ID and name. Never
    derive an option ID from its position. Changed content or criteria
-   require a new card and named decision. Without helper access, leave
+   require a new card and named decision. Keep advice separate from the
+   effective selection: correcting a recommendation alone is not a new
+   vote. Preserve historical choices, the original card, answer events,
+   criteria, options and accepted ADR. List the revised advice separately
+   and seek fresh CP3 for a replacement. Put acceptance-only blockers on
+   the proposed ADR, not the earlier selection. Without helper access, leave
    the selection pending; never invent a digest. The
    orchestrator has `arch-clarify` ask it (or render it here with `question
    card --mark-asked --format native`). Record the named card answer

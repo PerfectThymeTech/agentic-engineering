@@ -27,7 +27,7 @@ refuse missing receipts, reversal, post-review edits and a fourth review.
 **Goal and independent test**: refuse a blocked acceptance or wrong disposition;
 retain the effective option through revised advice, deferral and supersession.
 
-- [ ] T004 [US2] Exercise CP3 and CP5 refusals and three-cycle replay in `tests/test_1_3.py`; enforce linked prerequisites and separate revised advice from accepted and legacy choices in `tools/workbench.py`, `schemas/`, `skills/arch-options/SKILL.md` and `skills/arch-adr/SKILL.md` (FR-004; `Decision.blockers`, `Decision.selection` in [data-model.md](data-model.md)).
+- [X] T004 [US2] Exercise CP3 and CP5 refusals and three-cycle replay in `tests/test_1_3.py`; enforce linked prerequisites and separate revised advice from accepted and legacy choices in `tools/workbench.py`, `schemas/`, `skills/arch-options/SKILL.md` and `skills/arch-adr/SKILL.md` (FR-004; `Decision.blockers`, `Decision.selection` in [data-model.md](data-model.md)).
 - [ ] T005 [US2] Add CP6 mismatch and script controls in `tests/test_contracts.py`; validate actor, card, subject, review and answer at recording and transfer in `tools/workbench.py`, `schemas/` and `skills/arch-orchestrator/SKILL.md` without owner fallback (FR-005; `Event.binding` in [data-model.md](data-model.md)).
 
 ## Phase 5: US3 - Resume an accurate conversation (P1)

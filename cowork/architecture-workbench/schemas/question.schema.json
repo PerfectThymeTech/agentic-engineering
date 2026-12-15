@@ -41,7 +41,12 @@
     "whyItMatters": { "type": "string", "minLength": 1 },
     "whatWeKnow": { "type": ["string", "null"] },
     "currentEvidence": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/evidenceId" } },
-    "blocks": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/decisionPointId" } },
+    "blocks": {
+      "description": "Decision points awaiting this fact at CP3, or specific proposed ADRs awaiting it at CP5.",
+      "type": "array", "uniqueItems": true,
+      "items": { "anyOf": [{ "$ref": "common.schema.json#/$defs/decisionPointId" },
+                            { "$ref": "common.schema.json#/$defs/adrId" }] }
+    },
     "dependentTopics": {
       "description": "Topics that can't deepen until this question is answered (priority factor, §13.4).",
       "type": "array",

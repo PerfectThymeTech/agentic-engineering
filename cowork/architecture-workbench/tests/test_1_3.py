@@ -81,6 +81,75 @@ class Decisions(ProjectCase):
     def gate(self):
         return question(self.work, purpose="CP3", ref=self.dp, blocks=[self.dp])
 
+    def proposal(self):
+        gate = self.gate()
+        wb.mark_asked(self.work, gate)
+        wb.apply_answer(self.work, gate, 2, None, PERSON)
+        wb.select_option(self.work, self.dp, "OPT-001", PERSON)
+        fid = "05-Decisions/ADR-001-host.md"
+        adr = wb.add_item_with_rules(self.work, "ADR", {"title": "Host", "file": fid,
+                                     "decisionPoint": self.dp, "chosenOption": "OPT-001"})["id"]
+        wb.write_text(self.work.path(fid), "# Host\n**Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
+        return self.work.item(adr)
+
+    def test_acceptance_conditions_follow_the_current_leaf_not_the_selection(self):
+        work = self.work
+        adr = self.proposal()
+        qid = question(work, title="Relay compliance?")
+        adr["conditions"] = [qid]
+        work.save_register(wb.PREFIX_REGISTER["ADR"])
+        self.assertEqual(wb.unresolved(work, adr), [qid])
+        self.assertEqual(wb.unresolved(work, work.item(self.dp)), [])
+        self.assertFalse(wb._decision_matches(work, work.item(self.dp), adr))
+        self.assertEqual(wb.next_batch(work)["blockers"], [qid])
+        wb.mark_asked(work, qid)
+        wb.apply_answer(work, qid, 6, "Only storage confirmed", PERSON, "partial")
+        child = question(work, title="Relay processing permitted?")
+        wb.link_follow_up(work, qid, child)
+        with self.assertRaisesRegex(wb.WorkbenchError, child):
+            wb.accept_adr(work, adr["id"], PERSON)
+        self.assertEqual(adr["status"], "proposed")
+        self.assertEqual(wb.approvals_for(work, "CP5", adr["id"]), [])
+        wb.mark_asked(work, child)
+        self.assertEqual(wb.apply_answer(work, child, 2, None, PERSON)["unblocked"], [adr["id"]])
+        wb.accept_adr(work, adr["id"], PERSON)
+        self.assertTrue(wb.lint_tree(work)["ok"], wb.lint_tree(work)["problems"])
+
+    def test_reverse_adr_link_blocks_acceptance_even_after_skip(self):
+        adr = self.proposal()
+        qid = question(self.work, blocks=[adr["id"]])
+        wb.mark_asked(self.work, qid)
+        wb.apply_answer(self.work, qid, None, None, PERSON)
+        with self.assertRaisesRegex(wb.WorkbenchError, qid):
+            wb.accept_adr(self.work, adr["id"], PERSON)
+        self.assertTrue(wb._bound_selection(self.work, self.work.item(self.dp)))
+        self.assertNotEqual(wb.select_mode(self.work)["mode"], "decision-review")
+
+    def test_bound_choice_requires_its_actual_answer_event(self):
+        gate = self.gate()
+        wb.mark_asked(self.work, gate)
+        wb.apply_answer(self.work, gate, 2, None, PERSON)
+        self.work.item(gate)["answerEvents"][-1]["by"] = "Another Person"
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP3"):
+            wb.select_option(self.work, self.dp, "OPT-001", PERSON)
+
+    def test_advice_can_change_after_choice_but_not_while_card_is_pending(self):
+        dp = self.work.item(self.dp)
+        gate = self.gate()
+        wb.mark_asked(self.work, gate)
+        advice = {"conditional": False, "option": "OPT-002", "conditions": []}
+        dp["recommendation"] = advice
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP3"):
+            wb.apply_answer(self.work, gate, 2, None, PERSON)
+        dp.pop("recommendation")
+        wb.apply_answer(self.work, gate, 2, None, PERSON)
+        wb.select_option(self.work, self.dp, "OPT-001", PERSON)
+        dp["recommendation"] = advice
+        self.assertTrue(wb._bound_selection(self.work, dp))
+        self.assertEqual(dp["selection"]["option"], "OPT-001")
+        dp["criteria"] = ["changed"]
+        self.assertFalse(wb._bound_selection(self.work, dp))
+
     def test_cp3_uses_the_displayed_option_and_freezes_the_decision(self):
         work = self.work
         qid = self.gate()
@@ -618,6 +687,29 @@ class ReviewRevisions(ProjectCase):
 
 
 class ReviewDelivery(ProjectCase):
+    def test_legacy_advice_revision_preserves_effective_selection_and_approval(self):
+        record = wb.Project(golden.build("review-regression", self.tmp / "advice"))
+        work = wb.Project(self.tmp / "work")
+        wb.start_cycle(record, work, PERSON, None, False, False, False)
+        dp = work.item("DP-001")
+        dp["recommendation"]["option"] = "OPT-001"
+        work.save_register(wb.PREFIX_REGISTER["DP"])
+        if dp.get("file"):
+            wb._recommendation_section(work, dp, write=True)
+        test_review_fixes.GoldenCycles().regression(work)
+        pack = wb.meeting_pack(work)
+        wb.write_text(pack / "agenda.md", "Reconsider recommendation")
+        wb.write_text(pack / "question-sheet.md", "Q-002")
+        wb.write_text(pack / "slide-outline.md", "Scope")
+        wb.summarize_cycle(record, work)
+        self.assertEqual(dp["selection"], record.item("DP-001")["selection"])
+        self.assertEqual(work.cycle_record("C002")["approvals"], [])
+        self.assertEqual(work.item("ADR-001"), record.item("ADR-001"))
+        dp["criteria"][0]["weight"] = 1
+        work.save_register(wb.PREFIX_REGISTER["DP"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "fresh CP3"):
+            wb.summarize_cycle(record, work)
+
     def test_pending_replacement_can_commit_without_changing_effective_decision(self):
         record = wb.Project(golden.build("review-regression", self.tmp / "accepted"))
         work = wb.Project(self.tmp / "work")
@@ -634,10 +726,13 @@ class ReviewDelivery(ProjectCase):
         self.assertEqual((dp["status"], dp["selection"]["option"], dp["adr"]), ("decided", "OPT-002", "ADR-001"))
         self.assertEqual(dp["pendingSelection"]["option"], "OPT-001")
         self.assertEqual(work.item("OPT-002")["status"], "selected")
+        blocker = question(work, title="Replacement permitted?", blocks=[new])
+        wb.mark_asked(work, blocker)
+        wb.apply_answer(work, blocker, None, None, PERSON)
         test_review_fixes.GoldenCycles().regression(work)
         pack = wb.meeting_pack(work)
         wb.write_text(pack / "agenda.md", "Follow-up")
-        wb.write_text(pack / "question-sheet.md", "Q-002")
+        wb.write_text(pack / "question-sheet.md", f"Q-002\n{blocker}")
         wb.write_text(pack / "slide-outline.md", "Scope")
         wb.summarize_cycle(record, work)
         wb.commit_cycle(record, work, PERSON)
@@ -646,6 +741,13 @@ class ReviewDelivery(ProjectCase):
         self.assertEqual(record.item("ADR-001")["status"], "accepted")
         later = wb.Project(self.tmp / "later")
         wb.start_cycle(record, later, PERSON, None, False, False, False)
+        with self.assertRaisesRegex(wb.WorkbenchError, blocker):
+            wb.accept_adr(later, new, PERSON)
+        later.item(blocker)["blocks"] = []
+        with self.assertRaisesRegex(wb.WorkbenchError, "preserve linked prerequisites"):
+            wb.accept_adr(later, new, PERSON)
+        later.item(blocker)["blocks"] = [new]
+        wb.apply_answer(later, blocker, 2, None, PERSON, from_request=True)
         wb.accept_adr(later, new, PERSON)
         self.assertEqual(later.item("DP-001")["selection"]["option"], "OPT-001")
         self.assertEqual(later.item("OPT-001")["status"], "selected")

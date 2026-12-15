@@ -47,6 +47,7 @@ else; 4 an uncommitted cycle is in the working copy; 5 partial commit;
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as _dt
 import hashlib
 import json
@@ -880,7 +881,11 @@ def _check_choices(project: Project, card: dict) -> None:
         expected = _choice(project, row["optionId"])
         if row["pos"] != pos or any(row.get(k) != v for k, v in expected.items()):
             raise WorkbenchError(f"{card['id']}: CP3 choice does not match the registered option")
-    if card.get("decisionDigest") != _decision_digest(project, dp):
+    presented = dp
+    for selection in (dp.get("selection"), dp.get("pendingSelection")):
+        if selection and selection.get("question") == card["id"] and "recommendationAtSelection" in selection:
+            presented = {**dp, "recommendation": selection["recommendationAtSelection"]}
+    if card.get("decisionDigest") != _decision_digest(project, presented):
         raise WorkbenchError(f"{card['id']}: CP3 content changed; request a fresh decision")
     if dp.get("recommendation") or dp.get("file"):
         _recommendation_section(project, dp)
@@ -937,21 +942,61 @@ def _recommendation_section(project: Project, dp: dict, write: bool = False) -> 
     return text
 
 
-def prerequisites(project: Project, dp: dict, *, historical: bool = False) -> set[str]:
-    ids = set(dp.get("blockedBy", []))
-    ids.update(q["id"] for q in project.items("Q") if dp["id"] in q.get("blocks", []))
+def prerequisites(project: Project, subject: dict, *, historical: bool = False) -> set[str]:
+    ids = set(subject.get("blockedBy", []))
+    if prefix_of(subject["id"]) == "ADR":
+        ids.update(ref for ref in subject.get("conditions", []) if prefix_of(ref) == "Q")
+    ids.update(q["id"] for q in project.items("Q") if subject["id"] in q.get("blocks", []))
     result = set()
     for identifier in ids:
         question = project.item(identifier) or {}
-        if question.get("purpose") == "CP3" and question.get("ref") == dp["id"]:
+        if question.get("purpose") == "CP3" and question.get("ref") == subject["id"]:
             continue
         chain = _question_chain(project, identifier)
         result.update(chain if historical else chain[-1:])
     return result
 
 
-def unresolved(project: Project, dp: dict) -> list[str]:
-    return sorted(i for i in prerequisites(project, dp) if not answered(project, i))
+def unresolved(project: Project, subject: dict) -> list[str]:
+    missing = []
+    cycle = project.open_cycle()
+    for identifier in prerequisites(project, subject):
+        question = project.item(identifier) or {}
+        new_answer = cycle and cycle in (question.get("askedInCycle"), question.get("createdCycle"))
+        if (not answered(project, identifier) or checkpoint_card(question)
+                or not is_named_person((question.get("answer") or {}).get("by"))
+                or ((question.get("answerEvents") or new_answer) and not _matching_answer(question))):
+            missing.append(identifier)
+    return sorted(missing)
+
+
+def _ready_for_decision(project: Project, dp: dict) -> bool:
+    if dp.get("status") not in ("open", "proposed") or unresolved(project, dp):
+        return False
+    return not any(adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
+                   and adr.get("chosenOption") == (dp.get("selection") or {}).get("option")
+                   and unresolved(project, adr) for adr in project.items("ADR"))
+
+
+def _matching_answer(card: dict) -> dict | None:
+    events = card.get("answerEvents") or []
+    answer = card.get("answer") or {}
+    if not events or not answer:
+        return None
+    event = events[-1]
+    if not event.get("id") or any(event.get(k) != answer.get(k) for k in
+                                  ("by", "at", "pos", "text", "optionId", "classification")):
+        return None
+    return event
+
+
+def _preserve_dependencies(record: Project, work: Project, subject: dict) -> None:
+    previous = record.item(subject["id"])
+    if not previous:
+        return
+    missing = prerequisites(record, previous) - prerequisites(work, subject, historical=True)
+    if missing:
+        raise WorkbenchError(f"{subject['id']}: preserve linked prerequisites {', '.join(sorted(missing))}")
 
 
 def _selection_valid(project: Project, dp: dict, option: str | None, by: str | None, card: dict | None = None) -> bool:
@@ -971,6 +1016,7 @@ def _selection_valid(project: Project, dp: dict, option: str | None, by: str | N
     answer = card.get("answer") or {}
     visible = next((o for o in card["options"][1:4] if o["pos"] == answer.get("pos")), None)
     return (card["status"] == "answered" and answered(project, card["id"]) and answer.get("by") == by
+            and bool(card.get("askedInCycle")) and (_matching_answer(card) or {}).get("cycle") == card["askedInCycle"]
             and visible is not None and visible["optionId"] == answer.get("optionId") == option
             and answer["text"] == visible["label"] and card.get("pendingCard") == _card_digest(card)
             and card.get("askedBecause") == "checkpoint (CP3)")
@@ -1003,7 +1049,7 @@ def _decision_matches(project: Project, dp: dict, adr: dict) -> bool:
     selection = dp.get("selection") or {}
     option = selection.get("option")
     return (adr.get("decisionPoint") == dp["id"] and adr.get("chosenOption") == option
-            and _bound_selection(project, dp)
+            and _bound_selection(project, dp) and not unresolved(project, adr)
             and [i for i in dp["options"] if (project.item(i) or {}).get("status") == "selected"] == [option])
 
 
@@ -1098,8 +1144,7 @@ def select_mode(project: Project) -> dict:
     if sparse or coverage < 0.5:
         return {**base, "mode": "discovery", "rule": 2,
                 "reason": "sparse current evidence or maturity M0" if sparse else "fewer than 50% of core topics at L1"}
-    ready = [dp["id"] for dp in project.items("DP") if dp.get("status") in ("open", "proposed")
-             and not unresolved(project, dp)]
+    ready = [dp["id"] for dp in project.items("DP") if _ready_for_decision(project, dp)]
     if ready:
         return {**base, "mode": "decision-review", "rule": 4,
                 "reason": f"decision points with all blocking questions answered: {', '.join(ready)}"}
@@ -1143,8 +1188,9 @@ def depth_check(project: Project, question: dict, sparse: bool, maturity: str | 
     if level > allowed:
         return f"{question.get('depthLevel')} is deeper than the allowed {level_str(allowed)} for {question.get('topic')}"
     if level == 3:
-        blocked = [dp["id"] for dp in project.items("DP") if question.get("id") in dp.get("blockedBy", [])]
-        if not [d for d in question.get("blocks", []) if prefix_of(d) == "DP" and project.item(d)] and not blocked:
+        blocked = [subject["id"] for subject in project.items("DP") + project.items("ADR")
+                   if question.get("id") in prerequisites(project, subject)]
+        if not [d for d in question.get("blocks", []) if prefix_of(d) in ("DP", "ADR") and project.item(d)] and not blocked:
             return "an L3 question must block a decision point (§12.2): add it to `blocks`"
     if level == 4:
         maturity = maturity or compute_maturity(project)["maturity"]
@@ -1159,8 +1205,8 @@ def blocking_reason(project: Project, question: dict, mode: str | None = None) -
     the others go to the meeting's question sheet and the backlog."""
     if checkpoint_card(question):
         return None
-    dps = [dp["id"] for dp in project.items("DP") if dp.get("status") in ("open", "proposed")
-           and question.get("id") in prerequisites(project, dp)]
+    dps = [subject["id"] for subject in project.items("DP") + project.items("ADR")
+           if subject.get("status") in ("open", "proposed") and question.get("id") in prerequisites(project, subject)]
     if dps:
         return f"blocks {', '.join(sorted(dps, key=id_number))}"
     for root in project.items("Q"):
@@ -1761,9 +1807,9 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     touch(question, cycle)
     project.save_register(PREFIX_REGISTER["Q"])
     if question["status"] == "answered":
-        for dp in project.items("DP"):
-            if question_id in prerequisites(project, dp) and not unresolved(project, dp):
-                result["unblocked"].append(dp["id"])
+        for subject in project.items("DP") + project.items("ADR"):
+            if question_id in prerequisites(project, subject) and not unresolved(project, subject):
+                result["unblocked"].append(subject["id"])
     result["status"] = question["status"]
     result.setdefault("message", "")
     return result
@@ -2215,6 +2261,11 @@ def select_option(project: Project, dp_id: str, option_id: str, by: str) -> dict
         raise WorkbenchError(f"{option_id} isn't one of {dp_id}'s options")
     if not is_named_person(by):
         raise WorkbenchError("only a named person selects an option (CP3)")
+    if project.exists(WORK_MARKER):
+        _preserve_dependencies(Project(read_json(project.path(WORK_MARKER))["record"]), project, dp)
+    blockers = unresolved(project, dp)
+    if blockers:
+        raise WorkbenchError(f"CP3 for {dp_id} waits for {', '.join(blockers)}")
     if (not project.open_cycle() or select_mode(project)["sparse"]
             or not _selection_valid(project, dp, option_id, by)):
         raise WorkbenchError("CP3 needs an open cycle, current evidence, resolved prerequisites and a matching choice")
@@ -2234,6 +2285,7 @@ def select_option(project: Project, dp_id: str, option_id: str, by: str) -> dict
             former["supersededBy"] = card["id"]
     project.save_register(PREFIX_REGISTER["Q"])
     selection = {"option": option_id, "by": by, "at": iso(now_utc()), "cycle": cycle,
+                 "recommendationAtSelection": copy.deepcopy(dp.get("recommendation")),
                  "question": card["id"], "decisionDigest": card["decisionDigest"]}
     if replacing:
         if dp.get("pendingSelection"):
@@ -2276,6 +2328,15 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     if dp and dp.get("adr") and adr.get("supersedes") != dp["adr"]:
         raise WorkbenchError("replace the current ADR explicitly with supersedes")
     pending = (dp or {}).get("pendingSelection")
+    if dp and project.exists(WORK_MARKER):
+        record = Project(read_json(project.path(WORK_MARKER))["record"])
+        _preserve_dependencies(record, project, dp)
+        _preserve_dependencies(record, project, adr)
+    blockers = set(unresolved(project, adr))
+    if dp:
+        blockers.update(unresolved(project, dp))
+    if blockers:
+        raise WorkbenchError(f"CP5 for {adr_id} waits for {', '.join(sorted(blockers))}")
     if (not project.open_cycle() or not dp or select_mode(project)["sparse"]
             or (dp.get("adr") and not pending)
             or (pending and (pending["option"] != adr.get("chosenOption") or not _bound_selection(project, dp, pending=True)))
@@ -2895,8 +2956,8 @@ def review_outcome(project: Project, iteration: int | None = None, exclude: set[
         return {"outcome": "return-to-stage", "reason": "routable blocking or major findings", "routes": routes}
     if MATURITY.index(compute_maturity(project)["maturity"]) >= 3:
         return {"outcome": "ready-to-proceed-with-conditions", "reason": "M3 criteria met"}
-    complete = [dp["id"] for dp in project.items("DP") if dp.get("status") in ("open", "proposed")
-                and len(dp.get("options", [])) == 3 and dp.get("criteria") and not unresolved(project, dp)]
+    complete = [dp["id"] for dp in project.items("DP") if _ready_for_decision(project, dp)
+                and len(dp.get("options", [])) == 3 and dp.get("criteria")]
     if complete:
         return {"outcome": "ready-for-decision-review",
                 "reason": f"decision points with complete options and criteria: {', '.join(complete)}"}
@@ -3334,7 +3395,7 @@ def live_reason_valid(project: Project, q: dict) -> bool:
         return bool(q.get("answer") and is_named_person(q["answer"].get("by")))
     if reason.startswith("blocks "):
         refs = reason[7:].split(", ")
-        return all(prefix_of(i) == "DP" and project.item(i)
+        return all(prefix_of(i) in ("DP", "ADR") and project.item(i)
                    and q["id"] in prerequisites(project, project.item(i), historical=True) for i in refs)
     return any(root.get("raisedBy") and reason == f"needed to resolve blocking finding {root['raisedBy']}"
                and (project.item(root["raisedBy"]) or {}).get("severity") == "blocking"
@@ -4006,7 +4067,8 @@ def render_backlog(project: Project) -> str:
             meeting = (question.get("verifyWith") or {}).get("targetMeeting") or "TBD"
             if question.get("status") == "deferred" and question.get("deferral"):
                 meeting = f"deferred: {question['deferral']['owner']} by {question['deferral']['until']}"
-            blocks = [dp["id"] for dp in project.items("DP") if question["id"] in prerequisites(project, dp)]
+            blocks = [subject["id"] for subject in project.items("DP") + project.items("ADR")
+                      if question["id"] in prerequisites(project, subject)]
             cells = (question["id"], question["title"], question.get("whyItMatters", ""),
                      labels[question["status"]], ", ".join(blocks) or "–", meeting)
             lines.append("| " + " | ".join(map(_cell, cells)) + " |")
@@ -5098,10 +5160,12 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
                 work, "CP6", finding["id"], finding.get("dispositionBy"), finding["disposition"], cycle):
             raise WorkbenchError(f"{finding['id']}: missing CP6 for this disposition")
     for dp in work.items("DP"):
+        _preserve_dependencies(record, work, dp)
         prior = record.item(dp["id"]) or {}
         selection = dp.get("selection")
         if selection and not selection.get("decisionDigest") and (
-                not prior or selection != prior.get("selection") or _decision_digest(record, prior) != _decision_digest(work, dp)):
+                not prior or selection != prior.get("selection") or _decision_digest(record, prior) !=
+                _decision_digest(work, {**dp, "recommendation": prior.get("recommendation")})):
             raise WorkbenchError(f"{dp['id']}: changed legacy decision requires fresh CP3")
         if selection and selection not in (prior.get("selection"), prior.get("pendingSelection")) and not _approved(
                 work, "CP3", dp["id"], selection.get("by"), f"selected {selection['option']}", cycle, selection["option"]):
@@ -5112,6 +5176,9 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         if prior.get("status") == "decided" and selection != prior.get("selection") and dp.get("adr") == prior.get("adr"):
             raise WorkbenchError(f"{dp['id']}: do not replace the active selection without superseding CP5")
     for adr in work.items("ADR"):
+        _preserve_dependencies(record, work, adr)
+        if adr["status"] == "accepted" and unresolved(work, adr):
+            raise WorkbenchError(f"{adr['id']}: unresolved CP5 prerequisites {', '.join(unresolved(work, adr))}")
         if adr["status"] == "accepted" and adr != record.item(adr["id"]) and not (
                 (work.item(adr.get("decisionPoint") or "") or {}).get("selection") or {}).get("decisionDigest"):
             raise WorkbenchError(f"{adr['id']}: new acceptance requires a content-bound CP3")

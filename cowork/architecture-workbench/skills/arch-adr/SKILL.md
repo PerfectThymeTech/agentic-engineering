@@ -82,10 +82,16 @@ traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    `sourceRefs`, and `supersedes` when it replaces another ADR. The helper
    sets `status: proposed`, `aiGenerated: true`, and the cycle. Write the
    file with `- **Status:** proposed`; the word after `**Status:**` must
-   equal the register status (`lint` checks it).
+   equal the register status (`lint` checks it). Put every fact that must
+   be confirmed before acceptance in `ADR.conditions` as a Q-### and add
+   the ADR-### to that question's `blocks`. Do this even for conditions
+   discovered during review. A warning in an agenda is not a dependency.
 3. **CP5: acceptance.** First verify the ADR's `decisionPoint` and
    `chosenOption` match a named CP3 selection, with no missing, skipped or
-   deferred prerequisite on either side of the link. Meeting notes alone
+   deferred prerequisite on either side of the link. Check both DP and
+   ADR links and follow partial answers to the outstanding question.
+   Never remove a dependency to bypass it. An acceptance-only condition
+   keeps the ADR proposed, without undoing the CP3 choice. Meeting notes alone
    are not CP3 or CP5. Otherwise keep it proposed. Ask a decider
    (the manifest's `people.deciders`):
 
