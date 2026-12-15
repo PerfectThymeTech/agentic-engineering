@@ -55,3 +55,5 @@ on the human's behalf.
 - 2026-12-15 — resumed: T004 grouped review decisions
 - 2026-12-15 — implement session: T004–T007 (Phase 4: Decide selected escalations on mobile)
 - 2026-12-15 — paused after T007: Phase 4 done; 145 targeted tests passed, 2 existing jq tests skipped; gh-aw compile and pin checks passed. No live grouped write, merge or release. Main advanced to 023e26c; reconcile Unreleased notes when integrating.
+- 2026-12-15 — resumed: T008 blocked decisions after merging origin/main at 023e26c
+- 2026-12-15 — implement session: T008–T009 (Phase 5: Finish a blocked decision)

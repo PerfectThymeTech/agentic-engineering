@@ -8,12 +8,48 @@ import os
 import re
 import secrets
 from typing import Callable, NamedTuple
+from urllib.parse import quote
 
 
 MARK = "<!-- sdd-review-decisions:v1 "
 HEADER = re.compile(re.escape(MARK) + r"([0-9a-f]{16})(?: ([1-9]\d*) ([0-9T:Z-]+))?( refresh)? -->\n")
 LIMIT = 60000  # Leave room under GitHub's limit, even with non-ASCII excerpts.
 COMMAND = re.compile(r"triage: (apply|resolve|reject)((?: E[1-9][0-9]*){1,30}) @([0-9a-f]{12})(?: -- ([^\r\n]+))?")
+HANDOFF = re.compile(r"^Handoff (E[1-9][0-9]*): \[decision\]\((https://[^()\s]+#(?:discussion_r|issuecomment-)[0-9]+)\)"
+                     r" on `([a-zA-Z0-9_./%~-]+)` at `([0-9a-f]{40})`$", re.M)
+
+
+class Handoff(NamedTuple):
+    entry: str
+    source: str
+    branch: str
+    revision: str
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        return self.entry, self.source, self.revision
+
+    def line(self) -> str:
+        return f"Handoff {self.entry}: [decision]({self.source}) on `{self.branch}` at `{self.revision}`"
+
+
+def handoff(reply: dict) -> Handoff | None:
+    """Parse only a trusted escalation's visible receipt; callers verify author and source."""
+    body = reply.get("body") or ""
+    if reply.get("lastEditedAt") or reply.get("isMinimized") or not body.startswith("🙋 **Escalated:**"):
+        return None
+    matches = HANDOFF.findall(body)
+    return Handoff(*matches[0]) if len(matches) == 1 else None
+
+
+def check_handoff(body: str, expected: Handoff, previous: Handoff | None = None) -> None:
+    if (not expected.branch or handoff({"body": body}) != expected
+            or (previous and previous.key == expected.key)
+            or not re.search(r"^🙋 \*\*Escalated:\*\* \S", body)
+            or not re.search(r"^\*\*Recommended:\*\* \S", body, re.M)
+            or not re.search(r"^\*\*Evidence:\*\* \S", body, re.M)
+            or not re.search(r"^Maintainer: [^\n]*`triage: apply`", body, re.M)):
+        raise ValueError(f"{expected.entry} needs one actionable handoff for the original branch and decision.")
 
 
 class Response(NamedTuple):
@@ -56,6 +92,43 @@ def completed(body: str, action: str, head: str = "", pushed: bool = False) -> b
     return bool(proof and (not head or proof[1] == head[:12]))
 
 
+def check_completion(key: str, action: str, head: str, answer: dict, pushes: list[dict],
+                     closures: list[dict], resolved: bool) -> None:
+    if not completed(answer.get("body") or "", action, head, bool(pushes)):
+        raise ValueError(f"{key} lacks a verified fix or reasoned rejection.")
+    if action == "apply" and pushes and (
+            not pushes[0].get("output_id") or answer.get("depends-on") != pushes[0]["output_id"]):
+        raise ValueError(f"{key} must wait for the patch to land.")
+    if resolved:
+        if closures:
+            raise ValueError(f"{key} was already resolved.")
+    elif not closures or not answer.get("output_id") or closures[0].get("depends-on") != answer["output_id"]:
+        raise ValueError(f"{key} must resolve only after its verified reply.")
+
+
+def check_inline_outputs(guards: list[dict], items: list[dict]) -> None:
+    """Check decided handoffs and explicit rechecks against the lock job's original targets."""
+    pushes = [i for i in items if i["type"] == "push_to_pull_request_branch"]
+    for guard in guards:
+        key = f"E{guard['root']}"
+        answers = [i for i in items if i["type"] == "reply_to_pull_request_review_comment"
+                   and str(i.get("comment_id")) == str(guard["root"])]
+        closures = [i for i in items if i["type"] == "resolve_pull_request_review_thread"
+                    and i.get("thread_id") == guard["thread"]]
+        if len(answers) != 1 or len(closures) > 1 or (guard["resolved"] and closures):
+            raise ValueError(f"{key} needs one reply in the original thread; never resolve twice.")
+        answer = answers[0]
+        body = answer.get("body") or ""
+        previous = HANDOFF.fullmatch(guard["previous"])
+        if body.startswith("🙋 **Escalated:**"):
+            if closures:
+                raise ValueError(f"{key} cannot resolve while blocked.")
+            expected = Handoff(key, guard["source"], guard["branch"], guard["head"])
+            check_handoff(body, expected, Handoff(*previous.groups()) if previous else None)
+        elif previous:
+            check_completion(key, "apply", guard["head"], answer, pushes, closures, guard["resolved"])
+
+
 def check_outputs(view: View, selected: Response, items: list[dict]) -> None:
     """Require a source-linked safe-output reply before resolving any grouped thread."""
     replies = [i for i in items if i["type"] == "reply_to_pull_request_review_comment"]
@@ -67,7 +140,7 @@ def check_outputs(view: View, selected: Response, items: list[dict]) -> None:
         answers = [i for i in replies if str(i.get("comment_id")) == key[1:]]
         closures = [i for i in resolves if i.get("thread_id") == thread["id"]]
         if key not in selected.ids:
-            if pending in ("", "resolution pending") and (answers or closures):
+            if pending in ("", "resolution pending", "handoff") and (answers or closures):
                 raise ValueError(f"{key} was not selected.")
             continue
         if len(answers) != 1 or len(closures) > 1:
@@ -77,17 +150,10 @@ def check_outputs(view: View, selected: Response, items: list[dict]) -> None:
         if audit_line(view.url, key, selected) not in body.splitlines():
             raise ValueError(f"{key} is missing its original decision link.")
         if body.startswith("🙋 **Escalated:**") and not closures:
+            if selected.action != "reject":
+                check_handoff(body, Handoff(key, f"{view.url}#issuecomment-{selected.id}", view.branch, view.head))
             continue
-        if not completed(body, selected.action, view.head, bool(pushes)):
-            raise ValueError(f"{key} lacks a verified fix or reasoned rejection.")
-        if selected.action == "apply" and pushes and (
-                not pushes[0].get("output_id") or answer.get("depends-on") != pushes[0]["output_id"]):
-            raise ValueError(f"{key} must wait for the patch to land.")
-        if thread["isResolved"]:
-            if closures:
-                raise ValueError(f"{key} was already resolved.")
-        elif not closures or not answer.get("output_id") or closures[0].get("depends-on") != answer["output_id"]:
-            raise ValueError(f"{key} must resolve only after its audit reply succeeds.")
+        check_completion(key, selected.action, view.head, answer, pushes, closures, thread["isResolved"])
 
 
 def excerpt(body: str, label: str) -> str:
@@ -110,6 +176,7 @@ def index_comments(timeline: list[dict]) -> list[dict]:
 class View:
     def __init__(self, repo: str, pr: dict, timeline: list[dict], entries: list[tuple]):
         self.repo, self.number, self.head = repo, pr["number"], pr["head"]["sha"]
+        self.branch = quote(pr["head"].get("ref") or "")
         self.url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/pull/{self.number}"
         indexes = index_comments(timeline)
         if len(indexes) > 1:
@@ -196,20 +263,29 @@ class View:
             if self.notice:
                 lines.append("Previous selection no longer applies. Review the current entries and use the new code.")
         claimed = set(self.response.ids) if self.response else set()
+
         def triage_next(key):
-            return key in claimed or self.entries[key][2] not in ("", "resolution pending")
+            return key in claimed or self.entries[key][2] not in ("", "resolution pending", "handoff")
 
         for key in sorted(self.entries, key=lambda k: (triage_next(k), k)):
             thread, escalation, decision = self.entries[key]
             link = f"{self.url}#discussion_r{escalation['databaseId']}"
             body = "" if escalation.get("isMinimized") else escalation["body"]
             state = f"{decision} · Next: triage" if decision else "undecided · Next: maintainer"
+            extra = ""
             if key in claimed:
                 state = f"{self.response.action} requested · Next: triage"
+            elif decision == "handoff":
+                blocked = thread["handoff"]
+                state = (f"[handoff]({link}) · [decision]({blocked.source}) blocked on "
+                         f"`{blocked.branch}` at `{blocked.revision[:7]}` · Next: maintainer")
+                extra = "- After the fix lands, reply `triage: apply` in the original thread."
             elif decision == "resolution pending":
                 receipt = f"{self.url}#discussion_r{thread['grouped_reply']}"
                 state = f"[{thread['grouped_action']} recorded]({receipt}), resolution pending · Next: maintainer"
             lines += ["", f"**[{key}]({self.url}#discussion_r{key[1:]})** · {state}",
                       f"- Recommended: {excerpt(body, 'Recommended')}",
                       f"- Evidence: {excerpt(body, 'Evidence')} ([escalation]({link}))"]
+            if extra:
+                lines.append(extra)
         return "\n".join(lines)

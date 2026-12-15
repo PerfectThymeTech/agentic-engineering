@@ -39,7 +39,7 @@ select two once, inspect both acknowledgments and leave the third undecided.
 **Goal and independent test**: Replay one blocked decision three times,
 then verify it only after a fresh inline recheck with matching proof.
 
-- [ ] T008 [US3] Test in `tooling/tests/test_triage_decisions.py` and `tooling/tests/test_gates.py` and implement `Handoff.key` and `Handoff.branch` from `data-model.md` in `tooling/ci/triage_decisions.py` and `tooling/ci/triage_sweep.py`. Keep blocked handoffs visible and deduplicated across manual resolution, a push alone and explicit recheck (FR-006, FR-007, FR-009, SC-004).
+- [X] T008 [US3] Test in `tooling/tests/test_triage_decisions.py` and `tooling/tests/test_gates.py` and implement `Handoff.key` and `Handoff.branch` from `data-model.md` in `tooling/ci/triage_decisions.py` and `tooling/ci/triage_sweep.py`. Keep blocked handoffs visible and deduplicated across manual resolution, a push alone and explicit recheck (FR-006, FR-007, FR-009, SC-004).
 - [ ] T009 [US3] Carry the existing handoff and original branch into the snapshot, and specify one actionable escalation, safe suggestion, linked source and inline recheck in `.github/agents/review-triager.agent.md` and `.github/workflows/sdd-review-triage.md`. Exercise the snapshot in `tooling/tests/test_gates.py` and compile `.github/workflows/sdd-review-triage.lock.yml` (FR-007, FR-009, SC-004).
 
 ## Phase 6: Polish and cross-cutting concerns

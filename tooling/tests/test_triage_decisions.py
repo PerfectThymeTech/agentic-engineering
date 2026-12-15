@@ -41,6 +41,14 @@ def comment(body, number=301, second=3, login="github-actions[bot]", kind="Bot")
             "created_at": at(second), "updated_at": at(second), "node_id": f"IC_{number}"}
 
 
+def blocked(root=11, decision="discussion_r77", branch="feature", sha=HEAD):
+    return ("🙋 **Escalated:** CI-only dependency missing.\n\n"
+            f"Handoff E{root}: [decision](https://github.com/octo/repo/pull/14#{decision}) on `{branch}` at `{sha}`\n\n"
+            "**Recommended:** Land the proposed change on this branch.\n\n"
+            "**Evidence:** Run the project checks on the new head.\n\n"
+            "Maintainer: reply `triage: apply` here after it lands.")
+
+
 class DecisionTest(unittest.TestCase):
     def setUp(self):
         self.threads = [thread(11), thread(22), thread(33)]
@@ -313,10 +321,15 @@ class DecisionTest(unittest.TestCase):
                         [dict(items[0], body=items[0]["body"].split("Evidence:")[0]), *items[1:]]]:
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 choices.check_outputs(view, selected, invalid)
-        blocked = dict(items[0], body=items[0]["body"].replace("Applied in", "🙋 **Escalated:**"))
-        choices.check_outputs(view, selected, [blocked, items[1]])
+        handoff = dict(items[0], body=blocked(decision="issuecomment-401") + "\n\n" + items[0]["body"].splitlines()[2])
+        choices.check_outputs(view, selected, [handoff, items[1]])
         with self.assertRaises(ValueError):
-            choices.check_outputs(view, selected, [blocked, *items[1:]])
+            choices.check_outputs(view, selected, [handoff, *items[1:]])
+        for old, new in [("feature", "wrong"), (HEAD, "b" * 40), ("E11:", "E33:"),
+                         ("issuecomment-401", "discussion_r401"), ("triage: apply", "looks fine"),
+                         ("**Evidence:**", "missing"), ("**Recommended:**", "missing")]:
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                choices.check_outputs(view, selected, [dict(handoff, body=handoff["body"].replace(old, new, 1)), items[1]])
         push = {"type": "push_to_pull_request_branch", "output_id": "push"}
         with self.assertRaises(ValueError):
             choices.check_outputs(view, selected, [push, *items])
@@ -398,3 +411,71 @@ class DecisionTest(unittest.TestCase):
             items[0]["body"] = items[0]["body"].replace("Not applied:", "Applied in").replace("Applied in `", "Not applied: `")
             with self.assertRaises(ValueError):
                 choices.check_outputs(view, requested, items)
+
+    def test_group_handoff_stays_linked_and_is_never_a_second_approval(self):
+        events = self.claimed()
+        a = self.threads[0]
+        audit = self.reviewed_outputs()[0]["body"].splitlines()[2]
+        a["comments"].append(reply(302, blocked(decision="issuecomment-401") + "\n\n" + audit + FOOTER, 8))
+        with patch.object(sweep, "original_response", return_value=True):
+            threads = sweep.with_group_history(REPO, 14, [a], events, self.writer)
+        for sha in (HEAD, "b" * 40):
+            for resolved in (False, True):
+                threads[0]["isResolved"] = resolved
+                view = sweep.decision_view(REPO, dict(PR, head=dict(PR["head"], sha=sha)), threads, self.writer, events)
+                self.assertEqual(view.selectable, set())
+                self.assertIn("[handoff](https://github.com/octo/repo/pull/14#discussion_r302)", view.render())
+                self.assertIn("`feature`", view.render())
+                self.assertIn("`aaaaaaa`", view.render())
+                self.assertIn("Next: maintainer", view.render())
+                self.assertEqual(sweep.review_thread_counts(threads, self.writer, sweep.lock_times(events)), (1, ["PRRT_11"]))
+        with patch.object(sweep, "original_response", return_value=False):
+            threads = sweep.with_group_history(REPO, 14, [a], events, self.writer)
+            self.assertNotIn("[handoff]", sweep.decision_view(REPO, PR, threads, self.writer, events).render())
+
+    def test_inline_handoff_is_keyed_to_real_thread_decision_and_revision(self):
+        owner = {"__typename": "User", "login": "owner"}
+        a = self.threads[0]
+        a["comments"].append(dict(reply(77, "triage: apply", 4, owner),
+                                  url="https://github.com/octo/repo/pull/14#discussion_r77"))
+        a["comments"].append(reply(302, blocked() + FOOTER, 6))
+        for _ in range(3):
+            view = self.view()
+            self.assertNotIn("E11", view.selectable)
+            self.assertEqual(view.render().count("[handoff]"), 1)
+        for override in [{"body": blocked(root=22) + FOOTER}, {"body": blocked(decision="discussion_r78") + FOOTER},
+                         {"body": blocked() + FOOTER + "\n<!-- gh-aw-agentic-workflow: workflow_id: other -->"},
+                         {"author": owner}, {"lastEditedAt": at(9)}]:
+            old = a["comments"][-1]
+            a["comments"][-1] = dict(old, **override)
+            self.assertNotIn("[handoff]", self.view().render())
+            a["comments"][-1] = old
+        a["comments"].append(reply(78, "triage: apply", 10, owner))
+        self.assertIn("Next: triage", self.view().render())
+        self.assertEqual(sweep.awaited_decision(a, self.writer, [])["databaseId"], 78)
+
+    def test_inline_publication_requires_one_handoff_and_evidence_on_recheck(self):
+        source = "https://github.com/octo/repo/pull/14#discussion_r77"
+        guard = {"thread": "PRRT_11", "root": 11, "source": source, "branch": "feature", "head": HEAD,
+                 "previous": "", "resolved": False}
+        answer = {"type": "reply_to_pull_request_review_comment", "comment_id": 11, "body": blocked(),
+                  "output_id": "reply"}
+        close = {"type": "resolve_pull_request_review_thread", "thread_id": "PRRT_11", "depends-on": "reply"}
+        choices.check_inline_outputs([guard], [answer])
+        for items in [[answer, answer], [answer, close], [close], [dict(answer, body=blocked(branch="wrong"))]]:
+            with self.assertRaises(ValueError):
+                choices.check_inline_outputs([guard], items)
+        guard["previous"] = choices.handoff(answer).line()
+        with self.assertRaises(ValueError):
+            choices.check_inline_outputs([guard], [answer])
+        guard.update(head="b" * 40, source=source.replace("77", "78"))
+        fresh = dict(answer, body=blocked(decision="discussion_r78", sha=guard["head"]))
+        choices.check_inline_outputs([guard], [fresh])
+        with self.assertRaises(ValueError):
+            choices.check_inline_outputs([guard], [dict(answer, body="Applied in old.\nEvidence: passed at `aaaaaaaaaaaa`: CI"), close])
+        proof = dict(answer, body="Applied in fix.\nEvidence: passed at `bbbbbbbbbbbb`: focused regression.")
+        choices.check_inline_outputs([guard], [proof, close])
+        guard["resolved"] = True
+        choices.check_inline_outputs([guard], [proof])
+        with self.assertRaises(ValueError):
+            choices.check_inline_outputs([guard], [proof, close])

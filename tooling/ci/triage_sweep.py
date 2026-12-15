@@ -130,10 +130,10 @@ THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: Str
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
       nodes { id path isResolved isOutdated resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
-        nodes { databaseId createdAt lastEditedAt isMinimized body author { login __typename } } } } } } } }"""
+        nodes { databaseId url createdAt lastEditedAt isMinimized body author { login __typename } } } } } } } }"""
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
-    nodes { databaseId createdAt lastEditedAt isMinimized body author { login __typename } } } } } }"""
+    nodes { databaseId url createdAt lastEditedAt isMinimized body author { login __typename } } } } } }"""
 
 
 def _login(user: dict | None) -> str:
@@ -297,6 +297,22 @@ def _answered(comments: list[dict], question: dict) -> bool:
                and link.search(c.get("body") or "") for c in comments)
 
 
+def blocked_fix(thread: dict, escalation: dict, decides: Callable[[str], bool]) -> triage_decisions.Handoff | None:
+    """Only the linked decision is spent, even when it arrived after the round took its lock."""
+    receipt = triage_decisions.handoff(escalation)
+    comments = thread["comments"]
+    if not receipt or receipt.entry != f"E{comments[0].get('databaseId')}":
+        return None
+    if thread.get("grouped_handoff") and thread["grouped_handoff"] == escalation.get("databaseId"):
+        return receipt
+    for c in comments:
+        if (c.get("url") == receipt.source and c["createdAt"] < escalation["createdAt"]
+                and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c["author"]))
+                and DECISION.search(c.get("body") or "") and _kind(c) in ("apply", "instructions")):
+            return receipt
+    return None
+
+
 def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
     """The person's `triage:` reply in a thread that triage still has to carry out, or None. One rule for
     the triage workflow's pre-check and thread snapshot, this sweep, and SDD gates:
@@ -320,6 +336,8 @@ def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[s
         return None
     # max keeps the first match on ties; prefer the later comment, like the workflow does.
     newest = max(reversed(replies), key=lambda c: c.get("createdAt") or "")
+    if last != -1 and (receipt := blocked_fix(thread, comments[last], decides)) and receipt.source == newest.get("url"):
+        return None
     if _is_explain(newest) and _answered(comments, newest):
         return None
     if thread.get("isResolved") and _kind(newest) == "reject":
@@ -517,6 +535,16 @@ def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list
     if (thread.get("grouped_completed", "") > escalated_at
             and (not newest or newest["createdAt"] < thread["grouped_completed"])):
         return None
+    receipt = blocked_fix(thread, escalation, decides)
+    if receipt and newest and _kind(newest) not in ("reject", "explain"):
+        if newest.get("url") == receipt.source:
+            return escalation
+        # Manual resolution and an unsupported "Applied" reply cannot retire a blocked fix.
+        if not awaited_decision(thread, decides, locks) and not any(
+                (c.get("createdAt") or "") > newest["createdAt"] and is_triage_reply(c)
+                and not c.get("lastEditedAt") and not c.get("isMinimized")
+                and triage_decisions.completed(c.get("body") or "", "apply") for c in comments[1:]):
+            return escalation
     return escalation if newest is None or _is_explain(newest) else None
 
 
@@ -543,6 +571,13 @@ def with_group_history(repo: str, number: int, threads: list[dict], timeline: li
             body = c.get("body") or ""
             if ESCALATION.match(body):
                 escalation = c
+                receipt = triage_decisions.handoff(c)
+                if receipt and receipt.entry == f"E{comments[0].get('databaseId')}" and "#issuecomment-" in receipt.source:
+                    source = verified(int(receipt.source.rsplit("-", 1)[1]))
+                    if (source and receipt.source == f"{url}#issuecomment-{source.id}" and receipt.entry in source.ids
+                            and source.action in ("apply", "resolve") and source.created < c["createdAt"]
+                            and triage_decisions.audit_line(url, receipt.entry, source) in body.splitlines()):
+                        thread = dict(thread, grouped_handoff=c["databaseId"])
                 continue
             if not escalation or c.get("lastEditedAt") or c.get("isMinimized"):
                 continue
@@ -570,7 +605,11 @@ def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[s
         if not escalation:
             continue
         pending = awaited_decision(thread, decides, locks)
-        if pending or pending_escalation(thread, decides, locks):
+        waiting = pending_escalation(thread, decides, locks)
+        receipt = blocked_fix(thread, escalation, decides)
+        if waiting and receipt and (not pending or _is_explain(pending)):
+            entries.append((dict(thread, handoff=receipt), escalation, "handoff"))
+        elif pending or waiting:
             entries.append((thread, escalation, _kind(pending) if pending else ""))
         elif not thread["isResolved"] and thread.get("grouped_completed", "") > escalation["createdAt"]:
             # The reply landed but its dependent resolution didn't. Never repeat the fix.
@@ -658,6 +697,7 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
                    grouped={"entry": key, "author": selected.login, "reason": selected.reason,
                             "audit": triage_decisions.audit_line(view.url, key, selected),
                             "url": f"{view.url}#issuecomment-{selected.id}"})
+        row["handoff_line"] = triage_decisions.Handoff(key, row["grouped"]["url"], view.branch, view.head).line()
     snapshot["resolved_threads"] = [t for t in snapshot["resolved_threads"] if t["needs_action"]]
     snapshot["explain_only"] = False
 

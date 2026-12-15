@@ -1081,6 +1081,28 @@ class TriageSweepTest(unittest.TestCase):
         self.assertEqual(self.plan(timeline=timeline, threads=[self.thread(
             "copilot-pull-request-reviewer", False, question, answer, decision)])[0], "dispatch")
 
+    def test_handoff_covers_the_linked_decision_even_when_it_arrived_during_the_lock(self):
+        source = self.reply("2026-12-05T21:46:00Z", "triage: apply", rid=77)
+        source["url"] = "https://github.com/octo/repo/pull/14#discussion_r77"
+        body = f"🙋 **Escalated:** blocked\n\nHandoff E11: [decision]({source['url']}) on `feature` at `{'a' * 40}`"
+        handoff = dict(self.triaged("2026-12-05T21:50:00Z", body), databaseId=101)
+        thread = dict(self.thread("copilot-pull-request-reviewer", True, source, handoff), id="T")
+        thread["comments"][0]["databaseId"] = 11
+        locks = [self.LOCK["created_at"]]
+        for _ in range(3):
+            self.assertIsNone(triage_sweep.awaited_decision(thread, lambda _: True, locks))
+            self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True, locks), (1, ["T"]))
+            self.assertEqual(self.plan(threads=[thread], timeline=[self.LOCK])[0], "skip")
+        again = self.reply("2026-12-05T22:00:00Z", "triage: apply", rid=78)
+        thread["comments"].append(again)
+        self.assertEqual(self.plan(threads=[thread], timeline=[self.LOCK])[0], "dispatch")
+        self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True, locks), (1, []))
+        locks.append("2026-12-05T22:01:00Z")
+        thread["comments"].append(self.triaged("2026-12-05T22:02:00Z", "Applied in something, no verification."))
+        self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True, locks), (1, ["T"]))
+        thread["comments"].append(self.triaged("2026-12-05T22:03:00Z", "Applied in fix.\nEvidence: passed at `bbbbbbbbbbbb`: regression."))
+        self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True, locks), (0, []))
+
     def test_a_pending_triage_reply_waits_for_running_triage_and_dedupes(self):
         timeline = self.timeline(self.LOCK)
         threads = [self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply"))]
