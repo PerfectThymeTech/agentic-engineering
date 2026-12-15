@@ -72,3 +72,5 @@ on the human's behalf.
 - 2026-12-15 — paused after T008: Phase 4: User Story 2 - Repair and verify done
 - 2026-12-15 — resumed: T009, bounded stops and notifications
 - 2026-12-15 — implement session: T009–T010 (Phase 5: User Story 3 - Stop and notify)
+- 2026-12-15 — T009 and T010: 81 recovery, 27 continuation, 39 triage sweep and 7 notification tests passed offline. No live recovery or notification requests.
+- 2026-12-15 — paused after T010: Phase 5: User Story 3 - Stop and notify done
