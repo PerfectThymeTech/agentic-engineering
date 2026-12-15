@@ -284,7 +284,7 @@ class Doctor:
         if not job:
             self.check(None, "project checks", "inspect the customized CI job and triage allowlists manually")
             return
-        tools, packages = set(), set()
+        tools, packages, offline = set(), set(), set()
         unknown = False
         custom_registry = False
         for cmd in commands(job):
@@ -298,7 +298,7 @@ class Doctor:
                 custom_registry = True
             package = ecosystem(cmd)
             if package:
-                packages.add(package)
+                (offline if "--offline" in cmd[1:] else packages).add(package)
         if not tools and "No project code yet." in job and not unknown:
             self.check(None, "project checks", "replace the template placeholder when a stack is chosen")
             return
@@ -319,6 +319,8 @@ class Doctor:
                     covered = False
             self.check(covered, f"network.allowed: {package}",
                        "review package hosts, mirrors and ecosystem rules in sdd-review-triage.md")
+        for package in sorted(offline - packages):
+            self.check(None, f"network.allowed: {package} (offline)", "verify the dependency cache on the runner")
 
     def customizations(self):
         version = self.read("tooling/TEMPLATE_VERSION").strip()

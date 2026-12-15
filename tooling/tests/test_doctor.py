@@ -207,16 +207,17 @@ class DoctorTest(unittest.TestCase):
 
     def test_project_commands_and_network_are_independent_and_never_executed(self):
         job = "  project:\n    steps:\n      - run: |\n          npm ci && npm test\n          ${{ inputs.check }}\n"
-        for tools, network, failures in (
-            ('["git:*"]', "network: defaults", ("tools.bash: npm", "network.allowed: node")),
-            ('["npm:*"]', "network: defaults", ("network.allowed: node",)),
-            ('["npm:*"]', "network:\n  allowed: [defaults, node]", ()),
+        for tools, network, failures, install in (
+            ('["git:*"]', "network: defaults", ("tools.bash: npm", "network.allowed: node"), "npm ci"),
+            ('["npm:*"]', "network: defaults", ("network.allowed: node",), "npm ci"),
+            ('["npm:*"]', "network:\n  allowed: [defaults, node]", (), "npm ci"),
+            ('["npm:*"]', "network: defaults", (), "npm ci --offline"),
         ):
             with self.subTest(tools=tools, network=network):
                 output = StringIO()
                 with redirect_stdout(output):
                     instance = doctor.Doctor(self.root, self.root)
-                    instance.project(job, f"tools:\n  bash: {tools}\n{network}\n")
+                    instance.project(job.replace("npm ci", install), f"tools:\n  bash: {tools}\n{network}\n")
                 self.assertIn("UNKNOWN  custom or dynamic commands", output.getvalue())
                 self.assertEqual(output.getvalue().count("FAILED"), len(failures))
                 for failure in failures:
