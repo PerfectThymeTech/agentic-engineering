@@ -1036,6 +1036,26 @@ class VerificationTest(unittest.TestCase):
             self.reconcile()
         self.assertNotIn("verified", self.history.comments[0]["body"])
 
+    def test_reverified_same_head_clears_waiting_status_and_deadline_once(self):
+        self.reviews.extend([self.code, self.spec])
+
+        def watch():
+            return github.monitor(self.api, 7, {PROJECT: self.workflow}, BASE, recovery.Settings(1, 3),
+                                  b"fixture key", self.enabled, "2026-12-10T12:00:00Z", "owner", "", self.fail)
+
+        self.assertEqual(watch().outcome, "verified")
+        self.ci.run.update(status="queued", run_attempt=2, conclusion=None)
+        self.assertEqual(watch().outcome, "waiting")
+        self.assertIn("waiting", self.history.comments[0]["body"])
+        self.rerun_repaired_head("success")
+        self.assertEqual(watch().outcome, "verified")
+        self.assertIn("verified", self.history.comments[0]["body"])
+        self.assertIsNone(github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled).open().deadline)
+        writes = len(self.history.writes)
+        self.assertEqual(watch().outcome, "verified")
+        self.assertEqual(len(self.history.writes), writes)
+        self.assertFalse(self.requests)
+
 
 class NotificationTest(unittest.TestCase):
     def setUp(self):

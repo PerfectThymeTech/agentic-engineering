@@ -587,11 +587,15 @@ class RecoveryStore:
         self._persist(confirmed, f"CI recovery: waiting for {kind} review on `{request.head[:12]}`")
 
     def verified(self, state: recovery.State) -> None:
+        status = "CI recovery: verified by CI and independent reviews. Maintainer decides on merge."
         self._recheck()
-        self._compare(state)
-        if state.verified_head != self.snapshot.head:
+        _, comment, edits = self._observe()
+        if not comment or self._read(comment, edits) != state:
+            raise Ineligible("Recovery state changed before recording verification")
+        if (state.verified_head != self.snapshot.head or state.deadline is not None
+                or comment["body"] != self._body(state, status)):
             updated = replace(state, edits=state.edits + 1, verified_head=self.snapshot.head, deadline=None)
-            self._persist(updated, "CI recovery: verified by CI and independent reviews. Maintainer decides on merge.")
+            self._persist(updated, status)
 
     def confirm(self, pending: recovery.State, receipt: int) -> recovery.State:
         # A successful request can itself make the PR busy. Verify identity and history, not idleness.
