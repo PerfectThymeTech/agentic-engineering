@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-15
 ---
 
@@ -85,3 +85,4 @@ on the human's behalf.
 - 2026-12-15 — implementation complete: T013–T016 passed 94 offline recovery tests
 - 2026-12-15 — converged after 2 passes; tests green. F1–F4 verified. 333 tests: 329 passed in discovery and all 4 local skips passed separately with prerequisites. Action pins, pinned actionlint, ShellCheck, PSScriptAnalyzer 1.24.0 (one warning, no errors) and gh-aw validation passed. Offline recovery only.
 - 2026-12-15 — review round 1: 2 applied, 0 rejected, 5 escalated
+- 2026-12-15 — review round 2: 3 applied, 0 rejected, 1 escalated
