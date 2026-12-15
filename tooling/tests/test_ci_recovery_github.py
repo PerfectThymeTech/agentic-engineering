@@ -254,7 +254,8 @@ class StoreTest(unittest.TestCase):
         if "--method" not in args:
             if path == "pulls/7":
                 return json.dumps({"labels": self.labels, "number": 7, "state": "open", "draft": False,
-                                   "head": {"sha": self.snapshot.head, "repo": {"id": 18}, "ref": BRANCH}})
+                                   "head": {"sha": self.snapshot.head, "repo": {"id": 18, "full_name": REPO},
+                                            "ref": BRANCH}})
             return json.dumps([{"issues/7/comments": self.comments, "issues/7/timeline": self.events}[path]])
         self.writes.append(path)
         if path == "issues/7/labels":
@@ -1002,3 +1003,145 @@ class VerificationTest(unittest.TestCase):
         with self.assertRaises(recovery.Ineligible):
             self.reconcile()
         self.assertNotIn("verified", self.history.comments[0]["body"])
+
+
+class NotificationTest(unittest.TestCase):
+    def setUp(self):
+        self.retry = RetryTest()
+        self.retry.setUp()
+        self.api = self.retry.api
+        self.ci = self.retry.ci
+        self.history = self.retry.history
+        self.alerts = []
+        self.summaries = []
+        self.api.gh = self.respond
+        self.deny_alert = False
+
+    def respond(self, args, *, timeout):
+        if ("POST" in args and f"repos/{REPO}/issues/7/comments" in args
+                and not any(recovery.STATE_MARKER in arg for arg in args)):
+            body = next(arg[5:] for arg in args if arg.startswith("body="))
+            self.alerts.append(body)
+            if self.deny_alert:
+                raise subprocess.CalledProcessError(403, "gh", stderr="PRIVATE @copilot raw error")
+            return json.dumps({"id": 300 + len(self.alerts), "user": self.history.agent, "body": body})
+        return self.retry.respond(args, timeout=timeout)
+
+    def watch(self, now=LATER):
+        return github.monitor(self.api, 7, {PROJECT: self.ci.workflow}, BASE, self.retry.settings, b"fixture key",
+                              self.retry.enabled, now, "owner, @owner, @copilot, ops", "", self.summaries.append)
+
+    def test_delayed_retry_stops_once_without_resetting_a_spent_action(self):
+        self.assertEqual(self.watch().outcome, "requested")
+        self.assertEqual(self.watch("2026-12-10T11:19:59Z").outcome, "waiting")
+        self.assertFalse(self.alerts)
+        self.assertEqual(self.watch("2026-12-10T11:20:00Z").outcome, "stopped")
+        writes = len(self.history.writes)
+        self.assertEqual(self.watch("2026-12-10T12:20:00Z").outcome, "stopped")
+        self.assertEqual(len(self.history.writes), writes)
+        self.assertEqual(len(self.retry.endpoints), 1)
+        self.assertEqual(len(self.alerts), 1)
+        self.assertIn("@owner @ops", self.alerts[0])
+        self.assertNotIn("@copilot", self.alerts[0])
+        status = self.history.comments[0]["body"]
+        for fragment in ("20 minutes", "manually", HEAD[:12], "job 1", "runs/101/job/1", "Retries: 1/4",
+                         "Repairs: 0/3"):
+            self.assertIn(fragment, status)
+        self.assertEqual(len(self.history.store.open().actions), 1)
+
+    def test_running_retry_times_out_without_cancelling_or_reposting(self):
+        self.watch()
+        self.ci.run.update(status="in_progress", run_started_at="2026-12-10T11:05:00Z", run_attempt=2)
+        self.assertEqual(self.watch("2026-12-10T13:04:59Z").outcome, "waiting")
+        self.assertEqual(self.watch("2026-12-10T13:05:00Z").outcome, "stopped")
+        self.assertIn("do not cancel", self.alerts[0].lower())
+        self.assertEqual(self.retry.endpoints, [f"repos/{REPO}/actions/jobs/1/rerun"])
+
+    def test_unavailable_runner_shows_numeric_evidence_not_hostile_job_or_log_text(self):
+        bad = "private @copilot [click](https://example.invalid) <!--sdd-->"
+        self.ci.workflow.required["Required summary"][bad] = self.ci.workflow.required["Required summary"].pop(
+            "Test (Windows)")
+        self.ci.jobs[1][0].update(name=bad, runner_id=None, log="PRIVATE")
+        self.assertEqual(self.watch().outcome, "stopped")
+        self.assertEqual(self.watch().outcome, "stopped")
+        self.assertEqual(len(self.alerts), 1)
+        for body in (self.alerts[0], self.history.comments[0]["body"]):
+            self.assertIn("runner", body.lower())
+            self.assertIn("runs/101/job/1", body)
+            for fragment in ("PRIVATE", "private", "@copilot", "example.invalid", "<!--sdd-->"):
+                self.assertNotIn(fragment, body)
+        self.assertFalse(self.retry.endpoints)
+
+    def test_denied_alert_writes_only_sanitized_operator_fallback_and_does_not_retry(self):
+        self.deny_alert = True
+        self.ci.jobs[1][0]["runner_id"] = None
+        self.assertEqual(self.watch().outcome, "blocked")
+        self.assertEqual(self.watch().outcome, "blocked")
+        self.assertEqual(len(self.alerts), 1)
+        self.assertTrue(self.summaries)
+        for summary in self.summaries:
+            self.assertIn("PR #7", summary)
+            self.assertIn("permissions", summary)
+            self.assertNotIn("PRIVATE", summary)
+            self.assertNotIn("@copilot", summary)
+
+    def test_uncertain_request_alerts_without_replaying_or_leaking_exception(self):
+        self.retry.response = subprocess.TimeoutExpired("private command", 20)
+        self.assertEqual(self.watch().outcome, "stopped")
+        self.assertEqual(self.watch().outcome, "stopped")
+        self.assertEqual(len(self.retry.endpoints), 1)
+        self.assertEqual(len(self.alerts), 1)
+        self.assertIn("outcome unknown", self.alerts[0])
+        self.assertNotIn("private command", self.alerts[0])
+
+    def test_no_mutations_when_disabled_or_unrelated(self):
+        self.retry.settings = None
+        self.assertEqual(self.watch().outcome, "idle")
+        self.api.snapshot.assert_not_called()
+        self.retry.settings = recovery.Settings(1, 3)
+        self.api.snapshot.side_effect = recovery.Ineligible("unrelated PR")
+        self.assertEqual(self.watch().outcome, "idle")
+        self.assertFalse(self.alerts or self.history.writes or self.retry.endpoints)
+
+    def test_tracked_human_gate_alerts_but_never_resumes_the_agent(self):
+        self.watch()
+        self.api.snapshot.side_effect = recovery.Ineligible("private design detail", recovery.Stop.DESIGN)
+        self.assertEqual(self.watch().outcome, "stopped")
+        self.assertIn("human gates", self.alerts[0])
+        self.assertNotIn("private design detail", self.alerts[0])
+        self.assertEqual(len(self.retry.endpoints), 1)
+
+    def test_initial_running_ci_is_not_yet_a_recovery_incident(self):
+        self.ci.run.update(status="in_progress", run_started_at=START)
+        self.assertEqual(self.watch().outcome, "waiting")
+        self.assertFalse(self.history.writes or self.alerts or self.retry.endpoints)
+
+    def test_missing_retry_evidence_keeps_the_original_request_clock(self):
+        self.watch()
+        self.ci.runs.clear()
+        self.assertEqual(self.watch("2026-12-10T11:20:00Z").outcome, "stopped")
+        self.assertEqual(len(self.retry.endpoints), 1)
+        self.assertIn("20 minutes", self.alerts[0])
+
+    def test_distinct_stop_causes_alert_once_each_on_the_same_revision(self):
+        self.ci.jobs[1][0]["runner_id"] = 0
+        self.watch()
+        self.api.snapshot.side_effect = recovery.Ineligible("design changed", recovery.Stop.DESIGN)
+        self.watch()
+        self.watch()
+        self.assertEqual(len(self.alerts), 2)
+        self.assertIn("runner", self.alerts[0].lower())
+        self.assertIn("human gates", self.alerts[1])
+        self.assertEqual(len(self.history.comments), 1)
+
+    def test_failed_status_initialization_produces_sanitized_operator_notice(self):
+        def denied(args, *, timeout):
+            if "--method" in args:
+                raise subprocess.CalledProcessError(403, "gh", stderr="private error @copilot")
+            return self.respond(args, timeout=timeout)
+
+        self.api.gh = denied
+        self.assertEqual(self.watch().outcome, "blocked")
+        self.assertEqual(len(self.summaries), 1)
+        self.assertNotIn("private error", self.summaries[0])
+        self.assertFalse(self.retry.endpoints)

@@ -126,7 +126,7 @@ class Stop(Enum):
     UNCERTAIN = "Request outcome unknown", "Inspect Actions and PR activity before taking any manual action."
     NO_PROGRESS = "Repair made no progress", "Inspect the failing job and corrective changes before retrying manually."
     DESIGN = "Human decision required", "Resolve the open human gates and reapprove any design change."
-    NO_START = "No start or evidence within 20 minutes", "Check queued work and missing evidence before resuming."
+    NO_START = "No start or evidence within 20 minutes", "Check queued work and missing evidence manually."
     TIMEOUT = "Still running after two hours", "Inspect the active work; do not cancel it or start a duplicate."
     REVIEW = "Independent review needs attention", "Resolve findings or request the missing review on the current head."
     MANUAL = "Automatic action disabled", "Check the configured limits and handle this failure manually."
@@ -163,11 +163,15 @@ class Pending(Ineligible):
 
 
 @dataclass(frozen=True)
-class Snapshot:
+class Target:
     repo_id: int
     number: int
     branch: str
     head: str
+
+
+@dataclass(frozen=True)
+class Snapshot(Target):
     base: str
     base_ref: str
     issue: int
@@ -210,14 +214,17 @@ def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str
         raise Ineligible("Open or unknown question status", Stop.DESIGN)
     ledger = auto_continue.parse_ledger(gates, tasks, questions or "")
     data = ledger["data"]
-    required = {"feature": feature, "issue": str(issue), "clarify": "passed", "plan": "done", "tasks": "done",
-                "analyze": "passed", "approval": "approved", "implement": "done", "converge": "converged"}
+    design = {"clarify": "passed", "plan": "done", "tasks": "done", "analyze": "passed", "approval": "approved"}
+    required = {"feature": feature, "issue": str(issue), "implement": "done", "converge": "converged"}
+    if (data.get("awaiting") == "human" or ledger["questions_open"]
+            or any(data.get(key) != value for key, value in design.items())):
+        raise Ineligible("Feature needs human approval", Stop.DESIGN)
     if (data.get("kind", "sdd") != "sdd" or data.get("awaiting") not in ("agent", "none")
             or any(data.get(key) != value for key, value in required.items())
             or not feature.startswith(f"{issue:03d}-") or not status_block.matches_issue(body, {"kind": "sdd", **data})
             or not ledger["tasks_total"] or ledger["tasks_done"] != ledger["tasks_total"]
-            or ledger["questions_open"] or not data.get("approved_by")):
-        raise Ineligible("Feature is not approved, complete and converged", Stop.DESIGN)
+            or not data.get("approved_by")):
+        raise Ineligible("Feature is not complete and converged")
     return data["approved_by"].removeprefix("@")
 
 
@@ -226,13 +233,16 @@ def check_pr(repo: str, number: int, pr: dict) -> None:
     source, target = head.get("repo") or {}, base.get("repo") or {}
     if (pr.get("number") != number or pr.get("draft") is not False or not isinstance(pr.get("labels"), list)
             or not isinstance(pr.get("requested_reviewers"), list) or not base.get("ref")
-            or target.get("full_name") != repo or not source.get("id") or source["id"] != target.get("id")
+            or target.get("full_name") != repo or source.get("full_name") != repo
+            or not source.get("id") or source["id"] != target.get("id")
             or not re.fullmatch(r"copilot/\S+", head.get("ref") or "")
             or not all(re.fullmatch(r"[a-f0-9]{40}", ref.get("sha") or "") for ref in (head, base))
-            or auto_continue.pr_skip_reason(repo, pr)):
+            or pr.get("state") != "open" or auto_continue.triage_busy_reason(pr)):
         raise Ineligible("Not a ready, same-repository Copilot PR free of human and triage gates")
+    if any(label["name"] == auto_continue.NEEDS_INPUT_LABEL for label in pr["labels"]):
+        raise Ineligible("Human gate has priority", Stop.DESIGN)
     if any(label["name"] in ("sdd:re-review", "sdd:spec-changes-requested") for label in pr["labels"]):
-        raise Ineligible("Spec review has priority")
+        raise Pending("Spec review has priority", "review")
 
 
 def _timestamp(value: str) -> datetime:
@@ -248,11 +258,15 @@ def implementing_agent(pr: dict, sessions: list[dict], comments: list[dict], uni
     if not agents:
         raise Ineligible("No attributable implementing agent")
     for run in agents:
-        if (run.get("event") != "dynamic" or run.get("status") != "completed"
+        if (run.get("event") != "dynamic"
                 or run.get("head_branch") != pr["head"]["ref"]
                 or (run.get("head_repository") or {}).get("id") != pr["head"]["repo"]["id"]
                 or type(run.get("id")) is not int or run["id"] <= 0):
             raise Ineligible("Active or ambiguous agent session")
+        if run.get("status") != "completed":
+            active = run.get("status") == "in_progress"
+            raise Pending("An implementing agent is active", "repair", running=active,
+                          started_at=(run.get("run_started_at") or "") if active else "")
     latest = max(agents, key=lambda run: (_timestamp(run["created_at"]), run["id"]))
     started = _timestamp(latest["created_at"])
     links = [link["number"] for link in latest["pull_requests"]]
@@ -262,7 +276,7 @@ def implementing_agent(pr: dict, sessions: list[dict], comments: list[dict], uni
         if ((comment.get("user") or {}).get("type") == "User"
                 and re.search(r"(?i)(?<![\w-])@copilot\b", comment["body"])
                 and _timestamp(comment.get("updated_at") or comment["created_at"]) >= started):
-            raise Ineligible("A manual or relayed agent request may still be pending")
+            raise Pending("A manual or relayed agent request may still be pending", "repair")
     return latest["id"]
 
 
@@ -498,6 +512,13 @@ def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Review
 
 
 @dataclass(frozen=True)
+class Alert:
+    head: str
+    reason: str
+    receipt: int = 0
+
+
+@dataclass(frozen=True)
 class State:
     repo_id: int
     number: int
@@ -507,6 +528,7 @@ class State:
     reviews: tuple[ReviewRequest, ...] = ()
     verified_head: str = ""
     deadline: Deadline | None = None
+    alerts: tuple[Alert, ...] = ()
 
     def require_receipts(self) -> None:
         if any(not a.receipt for a in self.actions) or any(not r.confirmed for r in self.reviews):
@@ -524,6 +546,8 @@ class State:
         if not re.fullmatch(r"[0-9a-f]{40}", head) or stage not in ("retry", "repair", "review", "evidence"):
             raise Ineligible("Invalid recovery waiting phase")
         old = self.deadline
+        if stage == "evidence" and old and old.head == head and old.stage == "retry":
+            stage = old.stage
         if old and old.head == head and old.stage == stage:
             since = old.since
             started_at = old.started_at or started_at
@@ -546,6 +570,8 @@ class State:
 
     def reserve(self, action: Action, settings: Settings) -> "State":
         self.require_receipts()
+        if any(alert.head == action.head for alert in self.alerts):
+            raise Ineligible("Recovery already stopped for this revision", Stop.MANUAL)
         if action.receipt:
             raise Ineligible("Cannot reserve an already confirmed request", Stop.UNCERTAIN)
         if not settings.retries or (action.kind == "repair" and action.attempt < 2):
@@ -565,7 +591,8 @@ class State:
         if not self.actions or self.actions[-1].receipt or not receipt:
             raise Ineligible("No outstanding recovery action or missing receipt")
         confirmed = replace(self.actions[-1], receipt=receipt)
-        return replace(self, edits=self.edits + 1, actions=(*self.actions[:-1], confirmed))
+        return replace(self, edits=self.edits + 1, actions=(*self.actions[:-1], confirmed),
+                       deadline=Deadline(confirmed.head, confirmed.kind, confirmed.requested_at))
 
     def render(self, status: str, key: bytes) -> str:
         if not key or STATE_MARKER in status:
@@ -591,10 +618,39 @@ def read_state(body: str, key: bytes, repo_id: int, number: int, comment_id: int
         actions = tuple(Action(**{**item, "jobs": tuple(item["jobs"]), "failures": tuple(item.get("failures", ()))})
                         for item in payload.pop("actions"))
         reviews = tuple(ReviewRequest(**item) for item in payload.pop("reviews", ()))
+        alerts = tuple(Alert(**item) for item in payload.pop("alerts", ()))
         deadline = payload.pop("deadline", None)
-        state = State(**payload, actions=actions, reviews=reviews, deadline=Deadline(**deadline) if deadline else None)
+        state = State(**payload, actions=actions, reviews=reviews, alerts=alerts,
+                      deadline=Deadline(**deadline) if deadline else None)
     except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
         raise Ineligible("Malformed recovery state") from None
     if (state.repo_id, state.number, state.comment_id, state.edits) != (repo_id, number, comment_id, edits):
         raise Ineligible("Recovery identity or edit history changed")
     return state
+
+
+def mobile_status(repo: str, head: str, state: State, outcome: str, evidence: Evidence | None = None) -> str:
+    """Only trusted copy and identifiers enter Markdown. Never interpolate job names or diagnostics."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not re.fullmatch(r"[a-f0-9]{40}", head):
+        raise Ineligible("Invalid status identity")
+    retries = sum(a.kind == "retry" for a in state.actions)
+    repairs = sum(a.kind == "repair" for a in state.actions)
+    details = [f"`{head[:12]}`", f"Retries: {retries}/4", f"Repairs: {repairs}/3"]
+    if evidence and evidence.failed:
+        run_id, attempt, jobs = evidence.run_id, evidence.attempt, tuple(job.id for job in evidence.failed)
+    elif state.actions:
+        action = state.actions[-1]
+        if action.head != head:
+            details.append(f"Prior failure `{action.head[:12]}`")
+        run_id, attempt, jobs = action.run_id, action.attempt, action.jobs
+    else:
+        run_id, attempt, jobs = 0, 0, ()
+    if jobs:
+        if any(type(i) is not int or i <= 0 for i in (run_id, attempt, *jobs)):
+            raise Ineligible("Invalid status evidence")
+        run = f"https://github.com/{repo}/actions/runs/{run_id}"
+        details.append(f"[attempt {attempt}]({run}/attempts/{attempt})")
+        details.extend(f"[job {job}]({run}/job/{job})" for job in jobs[:3])
+        if len(jobs) > 3:
+            details.append(f"+{len(jobs) - 3} more")
+    return f"**{outcome}**\n\n" + " · ".join(details)

@@ -60,7 +60,7 @@ external actions, settings changes or new issues during validation.
 - [X] T009 [US3] Test clock boundaries, budget exhaustion, unavailable runners, uncertain writes, no corrective progress and scope changes first in `tooling/tests/test_ci_recovery.py`; implement deterministic terminal reasons, next actions and count preservation in `tooling/ci/ci_recovery.py` (FR-007–009; [data-model.md](data-model.md) Transitions).
   Implement [data-model.md](data-model.md#constrained-fields) `State.deadline`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` stops at both deadlines and never exceeds lifetime limits, retries an uncertain write or interrupts active work.
-- [ ] T010 [US3] Test status edits, hostile job text, denied writes and repeated alerts first in `tooling/tests/test_ci_recovery_github.py`; implement safe mobile rendering, distinct-stop mentions via notification helpers and sanitized operator fallback in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py` (FR-009–011).
+- [X] T010 [US3] Test status edits, hostile job text, denied writes and repeated alerts first in `tooling/tests/test_ci_recovery_github.py`; implement safe mobile rendering, distinct-stop mentions via notification helpers and sanitized operator fallback in `tooling/ci/ci_recovery.py` and `tooling/ci/ci_recovery_github.py` (FR-009–011).
   Implement [data-model.md](data-model.md#constrained-fields) `State.alerts`.
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v` shows one updated comment, one separate alert per stop and no raw log, secret, unintended mention or PR-body edit.
 

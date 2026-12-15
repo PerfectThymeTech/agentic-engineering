@@ -16,7 +16,7 @@ from urllib.parse import quote
 import auto_continue
 import ci_recovery as recovery
 import notify
-from ci_recovery import Ineligible
+from ci_recovery import Ineligible, Pending, Stop
 
 FEATURE_QUERY = """query($owner:String!, $name:String!, $pr:Int!, $gates:String!, $tasks:String!, $questions:String!) {
   repository(owner:$owner, name:$name) {
@@ -68,9 +68,11 @@ def _check_run(run: dict, snapshot: recovery.Snapshot, path: str, workflow_id: i
     if revision != snapshot.head and run["display_title"] != f"sdd-ci-merge-{revision}":
         raise Ineligible("Run does not prove the current test merge; request fresh CI")
     if run["status"] != "completed":
-        raise recovery.Pending("Current CI attempt has not completed")
+        active = run["status"] == "in_progress"
+        raise Pending("Current CI attempt has not completed", "retry" if attempt > 1 else "evidence",
+                      started_at=(run.get("run_started_at") or "") if active else "", running=active)
     if run["conclusion"] not in ("success", "failure"):
-        raise Ineligible("CI attempt has no usable result")
+        raise Ineligible("CI attempt has no usable result", Stop.RUNNER)
 
 
 def _rows(items: object) -> list[dict]:
@@ -85,6 +87,7 @@ class GitHub:
         self.repo = repo
         self.gh = gh
         self.relay = relay
+        self.failure: recovery.Evidence | None = None
         self.sweep = sweep
         self.blocked = {name.lower().removesuffix("[bot]") for name in re.split(r"[\s,]+", blocked_users)}
         self.deadline = time.monotonic() + timeout
@@ -92,14 +95,14 @@ class GitHub:
     def _command(self, args: list[str], *, use_relay: bool = False) -> str:
         transport = self.relay if use_relay else self.gh
         if transport is None:
-            raise Ineligible("Recovery relay unavailable; request maintainer assistance")
+            raise Ineligible("Recovery relay unavailable; request maintainer assistance", Stop.ACCESS)
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise Ineligible("Recovery observation deadline reached")
         try:
             return transport(args, timeout=min(20, remaining))
         except (subprocess.SubprocessError, OSError):
-            raise Ineligible("GitHub evidence unavailable") from None
+            raise Ineligible("GitHub evidence unavailable", Stop.ACCESS) from None
 
     def request(self, args: list[str], *, use_relay: bool = False):
         try:
@@ -113,7 +116,7 @@ class GitHub:
         # These endpoints return 201 with no required JSON response body.
         response = self._command(["api", "--include", "--method", "POST", f"repos/{self.repo}/actions/{endpoint}"])
         if not re.match(r"HTTP/\d+(?:\.\d+)? 201(?:\s|$)", response):
-            raise Ineligible("Retry was not confirmed; reconcile manually")
+            raise Ineligible("Retry was not confirmed; reconcile manually", Stop.UNCERTAIN)
 
     def pages(self, path: str, key: str = "") -> list[dict]:
         separator = "&" if "?" in path else "?"
@@ -200,7 +203,7 @@ class GitHub:
         actor = self.request(["user"], use_relay=True)
         if (not isinstance(actor, dict) or actor.get("type") != "User"
                 or not isinstance(actor.get("login"), str) or not self.can_write(actor["login"])):
-            raise Ineligible("Relay owner must be a trusted writer")
+            raise Ineligible("Relay owner must be a trusted writer", Stop.ACCESS)
         return _id(actor.get("id"))
 
     def snapshot(self, number: int) -> recovery.Snapshot:
@@ -222,9 +225,11 @@ class GitHub:
             comments = self.pages(f"issues/{number}/comments")
             agent = recovery.implementing_agent(pr, runs, comments, unique)
             timeline = self.pages(f"issues/{number}/timeline")
-            if (notify.copilot_working(timeline) or self.sweep.review_pending(timeline)
+            if notify.copilot_working(timeline):
+                raise Pending("Pending Copilot work", "repair", running=True)
+            if (self.sweep.review_pending(timeline)
                     or any(r["login"] in self.sweep.COPILOT_REVIEWERS for r in pr["requested_reviewers"])):
-                raise Ineligible("Pending Copilot work or review")
+                raise Pending("Pending Copilot review", "review")
             threads = self.threads(number)
             if self.sweep.review_thread_counts(threads, can_write, self.sweep.lock_times(timeline))[0]:
                 raise Ineligible("Unresolved review or pending triage decision")
@@ -319,8 +324,10 @@ class GitHub:
             workflow_id = _id(registered["id"])
             runs = self.pages(f"actions/workflows/{workflow_id}/runs?event=pull_request&head_sha={snapshot.head}",
                               "workflow_runs")
+            if not runs:
+                raise Pending("Missing current CI run")
             if len(runs) != 1:
-                raise Ineligible("Missing or competing current CI runs")
+                raise Ineligible("Competing current CI runs")
             run = runs[0]
             run_id, attempt, suite_id = _id(run["id"]), _id(run["run_attempt"]), _id(run["check_suite_id"])
             _check_run(run, snapshot, path, workflow_id, run_id, attempt, tested)
@@ -353,7 +360,7 @@ class GitHub:
     def prove_repair(self, snapshot: recovery.Snapshot, repair: recovery.Action) -> None:
         """A later push by itself does not identify a corrective agent session."""
         if not repair.receipt or repair.agent_id == snapshot.agent_id or snapshot.head == repair.head:
-            raise Ineligible("No new repair session and corrective push")
+            raise Ineligible("No new repair session and corrective push", Stop.NO_PROGRESS)
         run = self.request([f"repos/{self.repo}/actions/runs/{snapshot.agent_id}"])
         comparison = self.request([f"repos/{self.repo}/compare/{repair.head}...{snapshot.head}"])
         try:
@@ -367,7 +374,7 @@ class GitHub:
             if (comparison["status"] != "ahead" or comparison["merge_base_commit"]["sha"] != repair.head
                     or not commits or len(commits) != comparison["total_commits"] or commits[-1]["sha"] != snapshot.head
                     or not any(not f["filename"].startswith("specs/") for f in files)):
-                raise Ineligible("No attributable corrective change beyond the feature ledger")
+                raise Ineligible("No attributable corrective change beyond the feature ledger", Stop.NO_PROGRESS)
             for commit in commits:
                 author, details = commit["author"], commit["commit"]
                 if (author["type"] != "Bot" or author["login"] not in ("Copilot", "copilot-swe-agent[bot]")
@@ -393,7 +400,9 @@ class GitHub:
             for run in runs:
                 if run["status"] != "completed" and (not run["pull_requests"] or any(
                         pr["number"] == snapshot.number for pr in run["pull_requests"])):
-                    raise recovery.Pending("An independent spec review may already be running")
+                    active = run["status"] == "in_progress"
+                    raise Pending("An independent spec review may already be running", "review", running=active,
+                                  started_at=(run.get("run_started_at") or "") if active else "")
             reviews = self.pages(f"pulls/{snapshot.number}/reviews")
             return recovery.missing_review(snapshot.head, reviews, self.sweep.GH_AW_FOOTER)
         except (KeyError, TypeError, AttributeError):
@@ -431,9 +440,9 @@ def _actions_bot(actor: dict) -> bool:
 class RecoveryStore:
     """Use only under the repository's serialized per-PR recovery job."""
 
-    def __init__(self, api: GitHub, snapshot: recovery.Snapshot, key: bytes, current: Callable[[], bool]):
+    def __init__(self, api: GitHub, snapshot: recovery.Target, key: bytes, current: Callable[[], bool]):
         if not key:
-            raise Ineligible("Missing recovery signing key")
+            raise Ineligible("Missing recovery signing key", Stop.ACCESS)
         self.api = api
         self.snapshot = snapshot
         self.key = key
@@ -524,8 +533,12 @@ class RecoveryStore:
         tracked, comment, edits = self._observe()
         return self._read(comment, edits) if tracked else None
 
+    def _body(self, state: recovery.State, status: str) -> str:
+        return state.render(recovery.mobile_status(self.api.repo, self.snapshot.head, state, status,
+                                                   self.api.failure), self.key)
+
     def _persist(self, state: recovery.State, status: str) -> recovery.State:
-        body = state.render(status, self.key)
+        body = self._body(state, status)
         self._write("PATCH", f"issues/comments/{state.comment_id}", f"body={body}")
         _, comment, edits = self._observe()
         if not comment or self._read(comment, edits) != state or comment["body"] != body:
@@ -546,7 +559,8 @@ class RecoveryStore:
         return pending
 
     def reserve(self, expected: recovery.State, action: recovery.Action, settings: recovery.Settings) -> recovery.State:
-        if action.head != self.snapshot.head or action.agent_id != self.snapshot.agent_id:
+        if (not isinstance(self.snapshot, recovery.Snapshot) or action.head != self.snapshot.head
+                or action.agent_id != self.snapshot.agent_id):
             raise Ineligible("Reservation no longer matches the observed revision or agent")
         return self._reserve(expected, expected.reserve(action, settings), f"CI recovery: {action.kind} reserved")
 
@@ -555,45 +569,83 @@ class RecoveryStore:
         if any(r.head == request.head and r.kind == kind for r in state.reviews):
             raise Ineligible("Review already reserved for this revision")
         actor = self.api.relay_actor()
-        reserved = replace(state, edits=state.edits + 1, reviews=(*state.reviews, request))
+        reserved = replace(state, edits=state.edits + 1, reviews=(*state.reviews, request), deadline=None)
         self._reserve(state, reserved, f"CI recovery: {kind} review reserved")
         if self.api.relay_actor() != actor:
             raise Ineligible("Relay identity changed before review request")
         self.api.request_review(self.snapshot.number, kind)
         self._compare(reserved)
         confirmed = replace(reserved, edits=reserved.edits + 1,
-                            reviews=(*state.reviews, replace(request, confirmed=True)))
+                            reviews=(*state.reviews, replace(request, confirmed=True)),
+                            deadline=recovery.Deadline(request.head, "review", now))
         self._persist(confirmed, f"CI recovery: waiting for {kind} review on `{request.head[:12]}`")
 
     def verified(self, state: recovery.State) -> None:
         self._recheck()
         self._compare(state)
         if state.verified_head != self.snapshot.head:
-            updated = replace(state, edits=state.edits + 1, verified_head=self.snapshot.head)
-            self._persist(updated, f"CI recovery: verified `{self.snapshot.head[:12]}` by CI and independent reviews")
+            updated = replace(state, edits=state.edits + 1, verified_head=self.snapshot.head, deadline=None)
+            self._persist(updated, "CI recovery: verified by CI and independent reviews. Maintainer decides on merge.")
 
     def confirm(self, pending: recovery.State, receipt: int) -> recovery.State:
         # A successful request can itself make the PR busy. Verify identity and history, not idleness.
         self._compare(pending)
-        return self._persist(pending.confirm(receipt), "CI recovery: request accepted; verification pending")
+        return self._persist(pending.confirm(receipt),
+                             f"CI recovery: {pending.actions[-1].kind} requested. Wait for fresh evidence.")
 
     def record_pass(self, expected: recovery.State, evidence: recovery.Evidence) -> None:
-        status = (f"CI recovery: retry passed for `{evidence.revision[:12]}` "
+        status = (f"CI recovery: retry passed for `{evidence.revision[:12]}`. No repair needed "
                   f"([attempt {evidence.attempt}](https://github.com/{self.api.repo}/actions/runs/"
                   f"{evidence.run_id}/attempts/{evidence.attempt})).")
         self._recheck()
         _, comment, edits = self._observe()
         if not comment or self._read(comment, edits) != expected:
             raise Ineligible("Recovery state changed before recording the retry outcome")
-        if comment["body"] != expected.render(status, self.key):
-            self._persist(replace(expected, edits=expected.edits + 1), status)
+        if comment["body"] != self._body(expected, status):
+            self._persist(replace(expected, edits=expected.edits + 1, deadline=None), status)
+
+    def wait(self, state: recovery.State, pending: Pending, now: str) -> None:
+        waiting = state.wait_for(self.snapshot.head, pending.stage, now, running=pending.running,
+                                 started_at=pending.started_at)
+        if waiting != state and self.current():
+            self._compare(state)
+            self._persist(waiting, f"CI recovery: waiting for {pending.stage}. No action needed yet.")
+
+    def alert(self, state: recovery.State, stop: Stop, people: list[str]) -> None:
+        """Reserve the alert before mentioning anyone; never replay a lost receipt."""
+        alert = recovery.Alert(self.snapshot.head, stop.name)
+        for prior in state.alerts:
+            if prior.head == alert.head and prior.reason == alert.reason:
+                if not prior.receipt:
+                    raise Ineligible("Unconfirmed maintainer notification", Stop.ACCESS)
+                return
+        if not self.current():
+            return
+        status = f"CI recovery stopped: {stop.summary}. {stop.remedy}"
+        reserved = replace(state, edits=state.edits + 1, alerts=(*state.alerts, alert), deadline=None)
+        self._compare(state)
+        self._persist(reserved, status)
+        if not self.current():
+            raise Ineligible("Recovery disabled before notification")
+        self._compare(reserved)
+        mentions = notify.mention_line([p for p in people if notify.LOGIN_RE.fullmatch(p)])
+        message = recovery.mobile_status(self.api.repo, self.snapshot.head, reserved, status, self.api.failure)
+        body = f"{mentions or 'Maintainer action needed'}\n\n{message}"
+        response = self._write("POST", f"{self.issue}/comments", f"body={body}")
+        if (not isinstance(response, dict) or response.get("body") != body
+                or not isinstance(response.get("user"), dict) or not _actions_bot(response["user"])):
+            raise Ineligible("Notification not confirmed", Stop.ACCESS)
+        confirmed = replace(alert, receipt=_id(response.get("id")))
+        self._compare(reserved)
+        self._persist(replace(reserved, edits=reserved.edits + 1, alerts=(*state.alerts, confirmed)), status)
 
 
 @dataclass(frozen=True)
 class RetryResult:
     outcome: Literal["idle", "waiting", "requested", "cleared", "persistent", "repair_requested",
-                     "review_requested", "verified"]
+                     "review_requested", "verified", "stopped", "blocked"]
     evidence: recovery.Evidence | None = None
+    waiting_for: str = ""
 
 
 def reconcile_retry(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, recovery.Workflow],
@@ -607,6 +659,7 @@ def reconcile_retry(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, 
         return {path: api.evidence(snapshot, path, workflow, default_sha) for path, workflow in policy.items()}
 
     observed = observe()
+    api.failure = next((item for item in observed.values() if item.failed), None)
     candidates = [(recovery.retry_disposition(policy[path], result), result) for path, result in observed.items()]
     failures = [candidate for candidate in candidates if candidate[1].failed]
     if len(failures) > 1:
@@ -616,11 +669,10 @@ def reconcile_retry(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, 
         return RetryResult("idle")
     outcome, evidence = affected[0]
     if not settings.retries:
-        raise Ineligible("Automatic retry disabled; handle CI manually")
+        raise Ineligible("Automatic retry disabled; handle CI manually", Stop.MANUAL)
     store = RecoveryStore(api, snapshot, key, lambda: enabled() and observe() == observed)
     state = store.open()
-    if state.actions and not state.actions[-1].receipt:
-        raise Ineligible("Unconfirmed recovery action; reconcile manually")
+    state.require_receipts()
     for prior in state.actions:
         if (prior.kind != "retry" or prior.workflow_id != evidence.workflow_id
                 or prior.revision != evidence.revision):
@@ -632,7 +684,7 @@ def reconcile_retry(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, 
         if not all(original.get(job_id) in repeated for job_id in prior.jobs):
             raise Ineligible("No equivalent attempt for the originally reserved jobs")
         if prior.attempt == evidence.attempt:
-            return RetryResult("waiting", evidence)
+            return RetryResult("waiting", evidence, "retry")
         if outcome == "retry":
             raise Ineligible("The earlier retry cannot be verified")
     if outcome == "cleared":
@@ -655,7 +707,7 @@ def reconcile_repair(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str,
     if result.outcome != "persistent" or settings is None or result.evidence is None:
         return result
     if not settings.repairs:
-        raise Ineligible("Retry-only policy; repair manually")
+        raise Ineligible("Retry-only policy; repair manually", Stop.MANUAL)
     evidence = result.evidence
 
     def observe():
@@ -670,7 +722,9 @@ def reconcile_repair(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str,
     state = store.open()
     prior = [item for item in state.actions if item.kind == "repair"]
     if any(item.head == snapshot.head for item in prior):
-        return RetryResult("waiting", evidence)
+        return RetryResult("waiting", evidence, "repair")
+    if len(prior) >= settings.repairs:
+        raise Ineligible("PR repair budget exhausted", Stop.BUDGET)
     action = recovery.Action("repair", evidence.workflow_id, evidence.revision, snapshot.head, evidence.run_id,
                              evidence.attempt, tuple(job.id for job in evidence.failed), snapshot.agent_id, now,
                              failures=failures)
@@ -698,14 +752,18 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
     if not policy:
         raise Ineligible("Missing recovery workflow policy")
     state = RecoveryStore(api, snapshot, key, enabled).existing()
-    if state and (any(not a.receipt for a in state.actions) or any(not r.confirmed for r in state.reviews)):
-        raise Ineligible("Unconfirmed recovery request; reconcile manually")
+    if state:
+        if any(not alert.receipt for alert in state.alerts):
+            raise Ineligible("Unconfirmed maintainer notification", Stop.ACCESS)
+        if any(alert.head == snapshot.head for alert in state.alerts):
+            return RetryResult("stopped")
+        state.check_repair_progress(snapshot.head, snapshot.agent_id)
     repairs = [a for a in state.actions if a.kind == "repair"] if state else []
     if not state or not repairs or (state.verified_head and state.verified_head != snapshot.head):
         return reconcile_repair(api, snapshot, policy, default_sha, settings, key, enabled, now)
     repair = repairs[-1]
     if snapshot.head == repair.head and snapshot.agent_id == repair.agent_id:
-        return RetryResult("waiting")
+        return RetryResult("waiting", waiting_for="repair")
     api.prove_repair(snapshot, repair)
 
     def observe():
@@ -725,6 +783,86 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
         store.verified(state)
         return RetryResult("verified")
     if any(review.head == snapshot.head and review.kind == needed for review in state.reviews):
-        return RetryResult("waiting")
+        return RetryResult("waiting", waiting_for="review")
     store.review(state, needed, now)
     return RetryResult("review_requested")
+
+
+def _tracked_target(api: GitHub, number: int) -> recovery.Target | None:
+    """Allow reporting on an existing incident during a human gate or an active session, never new work."""
+    pr = api.request([f"repos/{api.repo}/pulls/{number}"])
+    try:
+        head = pr["head"]
+        if (pr["number"] != number or pr["state"] != "open" or pr["draft"] is not False
+                or head["repo"]["full_name"] != api.repo or not head["ref"].startswith("copilot/")
+                or not any(label["name"] == recovery.TRACKED for label in _rows(pr["labels"]))):
+            return None
+        return recovery.Target(_id(head["repo"]["id"]), number, head["ref"], head["sha"])
+    except (KeyError, TypeError, AttributeError):
+        raise Ineligible("Missing tracked PR identity") from None
+
+
+def _report(store: RecoveryStore, problem: Ineligible, now: str, people: list[str]) -> RetryResult:
+    if not store.current():
+        return RetryResult("idle")
+    state = store.existing()
+    if state is None:
+        if isinstance(problem, Pending):
+            return RetryResult("waiting", waiting_for=problem.stage)
+        if problem.stop == Stop.ACCESS:
+            raise problem
+        if not isinstance(store.snapshot, recovery.Snapshot):
+            raise Ineligible("Cannot initialize a report before verifying eligibility")
+        state = store.open()
+    if any(not alert.receipt for alert in state.alerts):
+        raise Ineligible("Unconfirmed maintainer notification", Stop.ACCESS)
+    stop = problem.stop
+    try:
+        state.require_receipts()
+        if isinstance(problem, Pending):
+            if any(a.head == store.snapshot.head for a in state.alerts):
+                return RetryResult("stopped")
+            store.wait(state, problem, now)
+            return RetryResult("waiting", waiting_for=problem.stage)
+    except Ineligible as error:
+        if error.stop not in (Stop.NO_START, Stop.TIMEOUT, Stop.UNCERTAIN):
+            raise
+        stop = error.stop
+    store.alert(state, stop, people)
+    return RetryResult("stopped")
+
+
+def monitor(api: GitHub, number: int, policy: dict[str, recovery.Workflow], default_sha: str,
+            settings: recovery.Settings | None, key: bytes, enabled: Callable[[], bool], now: str,
+            maintainers: str, codeowners: str, report_error: Callable[[str], None]) -> RetryResult:
+    """One observation. The caller must fail the job on `blocked` and expose the safe operator summary."""
+    api.failure = None
+    if settings is None:
+        return RetryResult("idle")
+    try:
+        if not enabled():
+            return RetryResult("idle")
+        people = notify.maintainers(maintainers, codeowners)
+        try:
+            snapshot = api.snapshot(number)
+        except Ineligible as problem:
+            if problem.stop == Stop.ACCESS:
+                raise
+            if not isinstance(problem, Pending) and problem.stop != Stop.DESIGN:
+                return RetryResult("idle")
+            target = _tracked_target(api, number)
+            if not target:
+                return RetryResult("idle")
+            return _report(RecoveryStore(api, target, key, enabled), problem, now, people)
+        store = RecoveryStore(api, snapshot, key, enabled)
+        try:
+            result = reconcile_ci(api, snapshot, policy, default_sha, settings, key, enabled, now)
+        except Ineligible as problem:
+            return _report(store, problem, now, people)
+        if result.outcome == "waiting":
+            return _report(store, Pending("Awaiting requested work", result.waiting_for), now, people)
+        return result
+    except Ineligible as error:
+        report_error(f"PR #{number}: CI recovery blocked. {error.stop.summary}. "
+                     "Check permissions and the signed status history before intervening manually.")
+        return RetryResult("blocked")
