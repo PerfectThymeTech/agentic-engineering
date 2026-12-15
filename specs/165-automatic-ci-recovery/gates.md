@@ -1,13 +1,13 @@
 ---
 feature: 165-automatic-ci-recovery
 issue: 165
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -49,3 +49,4 @@ on the human's behalf.
 - 2026-12-15 — clarify passed after 2 rounds; fresh scan found no remaining questions
 - 2026-12-15 — plan created or updated
 - 2026-12-15 — tasks created or updated
+- 2026-12-15 — analyze pass 1 I1 HIGH: @marvinbuss chose A, bind signed state to verified GitHub edit history and restrict the signing key to default-branch recovery

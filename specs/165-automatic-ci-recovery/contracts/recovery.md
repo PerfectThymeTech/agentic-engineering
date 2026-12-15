@@ -5,7 +5,10 @@
 Both `AGENTIC_WORKFLOWS` and `SDD_AUTO_FIX_CI` must be `on`. No dependency
 on `SDD_AUTO_CONTINUE`. `SDD_CI_RETRIES` is 0 or 1 (default 1);
 `SDD_CI_FIX_ROUNDS` is 0–3 (default 3). Invalid nonempty values block action.
-`SDD_CI_STATE_KEY` is a dedicated signing secret; do not repurpose a token.
+`SDD_CI_STATE_KEY` is a dedicated signing secret restricted to default-branch
+recovery; do not repurpose a token. Require the signed edit count and
+GitHub's independent complete comment history to agree before and after
+every mutation. A restored old signature is not valid current state.
 No opt-in, key, or active policy is provisioned by this change.
 
 Example `.github/sdd-ci-recovery.json` on the trusted default branch:

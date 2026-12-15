@@ -27,11 +27,17 @@
 ## Persistent PR state
 
 One versioned, authenticated record bound to repository ID, PR and comment
-ID: retry keys (at most four), repair reservations (at most three, including
+ID and expected edit count: retry keys (at most four), repair reservations (at most three, including
 origin head, failed evidence and prior agent run), current incident,
 outstanding request kind/time/receipt, first-seen time, repaired head,
 per-head review requests, last stop keys, and current phase. Use canonical
-JSON and a dedicated HMAC-SHA256 key, verify before parsing as authority.
+JSON and a dedicated HMAC-SHA256 key restricted to trusted default-branch
+recovery. Verify before parsing as authority. Read GitHub's independent
+`userContentEdits` history (account for `includesCreatedEdit`). Require the
+signed count to equal the observed edit count and all edits to be attributable
+to the owner. Sign the next count on each change, then verify the persisted
+body and count before acting. Stop on restored, missing, redacted, incomplete
+or out-of-order history; never infer a reset from a valid signature alone.
 Never store logs, tokens, PR prose or arbitrary API errors. Limit size and
 stop before truncating history. Replaying a different PR's record is invalid.
 
