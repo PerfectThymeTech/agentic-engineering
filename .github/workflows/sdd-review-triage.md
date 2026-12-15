@@ -19,6 +19,10 @@ on:
         description: Pull request number to triage (the spec-conformance review dispatches this after it posts a review)
         required: true
         type: string
+      decision_id:
+        description: Original PR comment located by the decision sweep (not an authorization)
+        required: false
+        type: string
   roles: [admin, maintainer, write]
   # Copilot code review submits its reviews as `Copilot`. Runs dispatched by
   # the spec-conformance review carry gh-aw's `aw_context` with the person who
@@ -55,7 +59,7 @@ on:
             const footers = [...(c.body || "").matchAll(GH_AW_FOOTER)];
             return footers.length > 0 && TRIAGE_FOOTER.test(footers[footers.length - 1][1] + " ");
           };
-          const DECISION = /^\s*triage:/im;
+          const DECISION = /^\s*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+E[0-9])/im;
           // `triage: explain <question>` (the first `triage:` line) asks for
           // more detail. Its answer, a triage reply, links the question
           // (`discussion_r<id>`), so an answered question never counts again,
@@ -107,6 +111,9 @@ on:
             if (p.state !== "OPEN" || p.isDraft) return done(false, `PR #${pr} is ${p.isDraft ? "a draft" : p.state.toLowerCase()}.`);
             // Fork pull requests get no secrets, and triage can't push to them.
             if (p.isCrossRepository) return done(false, `PR #${pr} comes from a fork; agents don't run on fork pull requests.`);
+            if (context.eventName === "workflow_dispatch" && /^[1-9][0-9]*$/.test(context.payload.inputs?.decision_id || "")) {
+              return done(true, "A grouped comment needs validation against the locked snapshot.");
+            }
             // A round reads its threads after it adds the sdd:review-triage
             // lock, so a decision posted after the round that wrote the last
             // triage reply started may not have been seen yet.
@@ -285,7 +292,42 @@ pre-agent-steps:
         echo "::error::The PR head changed after the checks were captured. Start a fresh triage round."
         exit 1
       fi
+  - name: Bind the original grouped response to the locked threads
+    if: inputs.decision_id != ''
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ inputs.item_number }}
+      DECISION_ID: ${{ inputs.decision_id }}
+      BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+      THREADS_JSON: /tmp/gh-aw/pr/threads.json
+      TRUSTED_BRANCH: ${{ github.event.repository.default_branch }}
+    run: |
+      set -euo pipefail
+      [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "refs/heads/$TRUSTED_BRANCH" && "$DECISION_ID" =~ ^[1-9][0-9]*$ ]]
+      # GITHUB_SHA is the default-branch dispatch revision, not the PR checkout.
+      trusted="$(mktemp -d)"
+      for file in triage_sweep.py triage_decisions.py auto_continue.py; do
+        gh api "repos/$GITHUB_REPOSITORY/contents/tooling/ci/$file?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > "$trusted/$file"
+      done
+      python3 -I "$trusted/triage_sweep.py" --prepare-group
 post-steps:
+  - name: Recheck the live decision before releasing grouped safe outputs
+    if: inputs.decision_id != ''
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ inputs.item_number }}
+      DECISION_ID: ${{ inputs.decision_id }}
+      BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+      TRUSTED_BRANCH: ${{ github.event.repository.default_branch }}
+    run: |
+      set -euo pipefail
+      [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "refs/heads/$TRUSTED_BRANCH" && "$DECISION_ID" =~ ^[1-9][0-9]*$ ]]
+      # Reload from the pinned trusted revision rather than using agent-writable files.
+      trusted="$(mktemp -d)"
+      for file in triage_sweep.py triage_decisions.py auto_continue.py; do
+        gh api "repos/$GITHUB_REPOSITORY/contents/tooling/ci/$file?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > "$trusted/$file"
+      done
+      python3 -I "$trusted/triage_sweep.py" --verify-group
   - name: Find denied commands and URLs
     # Deterministic scan of the agent log for what the Copilot CLI denied
     # because nobody can approve it in an unattended run: a shell command
@@ -625,6 +667,7 @@ jobs:
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
           THREADS_JSON: ${{ runner.temp }}/triage/threads.json
           EVIDENCE: ${{ steps.checks.outputs.evidence }}
+          DECISION_ID: ${{ inputs.decision_id }}
         run: |
           set -euo pipefail
           mkdir -p "$(dirname "${THREADS_JSON}")"
@@ -644,7 +687,8 @@ jobs:
           WRITE_ROLES = {"admin", "maintain", "write"}
           FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
           TRIAGE = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
-          DECISION = re.compile(r"^\s*triage:", re.I | re.M)
+          DECISION = re.compile(r"^\s*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+E[0-9])", re.I | re.M)
+          grouped = bool(re.fullmatch("[1-9][0-9]*", os.environ.get("DECISION_ID", "")))
           # Guard 4 in .github/agents/review-triager.agent.md.
           ROUND_LIMIT = 3
           # The first `triage:` line names the kind: `triage: explain <question>`
@@ -757,7 +801,9 @@ jobs:
                   # reject: someone resolved it before triage carried that out (#109).
                   # The same rule as tooling/ci/triage_sweep.py awaited_decision.
                   if t["isResolved"] and (newest == -1 or kind(comments[newest]) == "reject"):
-                      continue
+                      # Include resolved escalation candidates for validation, never as instructions.
+                      if not grouped or last == -1 or newest != -1:
+                          continue
                   pending = [newest != -1 and r and not (is_explain(c) and answered(comments, c))
                              for c, r in zip(comments, replies)]
                   explain = [pending[i] and is_explain(c) for i, c in enumerate(comments)]
@@ -801,9 +847,10 @@ jobs:
                   break
               after = page["pageInfo"]["endCursor"]
 
-          acting = [t for t in threads if t["needs_action"]] + resolved
+          acting = [t for t in threads + resolved if t["needs_action"]]
+          run_agent = grouped or bool(acting)
           # A run that only answers `triage: explain` requests isn't a round.
-          explain_only = bool(acting) and all(t["explain_only"] for t in acting)
+          explain_only = not grouped and bool(acting) and all(t["explain_only"] for t in acting)
 
           # Route the round to a model tier (docs/setup.md#models-per-agent). Cheap: a few short Copilot code
           # review threads without replies, on nothing security-relevant, before the last round. Everything else
@@ -865,7 +912,7 @@ jobs:
               return "cheap", (f"{count(len(acting), 'short Copilot code review thread')} without replies, "
                                f"nothing security-relevant, round {rounds + 1} of {ROUND_LIMIT}")
 
-          tier, reason = route(acting, rounds)
+          tier, reason = ("strong", "grouped response requires validation") if grouped else route(acting, rounds)
           line = f"Model tier: **{tier}** (`{TIERS[tier]}`): {reason}."
           with open(os.environ.get("THREADS_JSON", "/tmp/gh-aw/pr/threads.json"), "w", encoding="utf-8") as f:
               json.dump({"pull_request": pr, "completed_rounds": rounds, "round_limit_reached": rounds >= ROUND_LIMIT,
@@ -876,11 +923,11 @@ jobs:
                     f"{len(acting)} need action, {rounds} completed round(s)"
                     + (", only explain requests." if explain_only else "."))
           print(status)
-          print(line if acting else "Nothing needs action any more: the agent doesn't run.")
+          print(line if run_agent else "Nothing needs action any more: the agent doesn't run.")
           # Nothing left to do (for example, a thread was resolved after the pre-check): the agent doesn't run.
-          for var, text in (("GITHUB_OUTPUT", f"run_agent={str(bool(acting)).lower()}\ntier={tier}\nmodel={TIERS[tier]}\nroute={line}\n"),
+          for var, text in (("GITHUB_OUTPUT", f"run_agent={str(run_agent).lower()}\ntier={tier}\nmodel={TIERS[tier]}\nroute={line}\n"),
                             ("GITHUB_STEP_SUMMARY", "### Review triage round\n\n" + status + "\n\n"
-                             + (line if acting else "Nothing needs action any more: the agent doesn't run.") + "\n")):
+                             + (line if run_agent else "Nothing needs action any more: the agent doesn't run.") + "\n")):
               if os.environ.get(var):
                   with open(os.environ[var], "a", encoding="utf-8") as f:
                       f.write(text)
@@ -908,7 +955,7 @@ jobs:
   # safe_outputs) would otherwise publish an earlier attempt's decisions.
   safe_outputs:
     needs: [lock]
-    if: needs.lock.outputs.attempt == github.run_attempt
+    if: needs.lock.outputs.attempt == github.run_attempt && (!inputs.decision_id || needs.agent.result == 'success')
   conclusion:
     needs: [lock]
   denied:

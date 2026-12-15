@@ -1897,7 +1897,7 @@ class TriageWorkflowTest(unittest.TestCase):
         runs["ci.yml"] = [dict(run, head_branch="another"), dict(run, pull_requests=[{"number": 15}])]
         self.assertEqual({c["result"] for c in self.evidence(runs, {}, {})["checks"]}, {"unavailable"})
 
-    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None):
+    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None, decision_id=""):
         """Runs the thread snapshot step against fake `gh` responses and returns threads.json. The step's
         outputs (GITHUB_OUTPUT) are in self.outputs."""
         def gh(args, **kwargs):
@@ -1926,7 +1926,7 @@ class TriageWorkflowTest(unittest.TestCase):
             env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "THREADS_JSON": str(out), "GITHUB_OUTPUT": str(outputs),
                    "GITHUB_STEP_SUMMARY": str(Path(tmp, "summary")),
                    "TRUSTED_USERS": "Copilot copilot-pull-request-reviewer github-actions", "BLOCKED_USERS": "",
-                   "EVIDENCE": json.dumps(evidence)}
+                   "EVIDENCE": json.dumps(evidence), "DECISION_ID": decision_id}
             with patch.dict(os.environ, env), patch("subprocess.run", side_effect=gh), redirect_stdout(StringIO()):
                 exec(compile(script, "snapshot", "exec"), {"__name__": "__main__"})
             self.outputs = dict(line.split("=", 1) for line in outputs.read_text(encoding="utf-8").splitlines())
@@ -2263,7 +2263,8 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertIn("      SNAPSHOT_ATTEMPT: ${{ needs.lock.outputs.attempt }}\n", frontmatter)
         self.assertIn('if [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then', frontmatter)
         self.assertIn("      attempt: ${{ github.run_attempt }}\n", jobs.split("  lock:\n", 1)[1].split("    steps:", 1)[0])
-        self.assertIn("  safe_outputs:\n    needs: [lock]\n    if: needs.lock.outputs.attempt == github.run_attempt\n", jobs)
+        self.assertIn("  safe_outputs:\n    needs: [lock]\n    if: needs.lock.outputs.attempt == github.run_attempt && "
+                      "(!inputs.decision_id || needs.agent.result == 'success')\n", jobs)
         partial = jobs.split("      - name: Fail a partial rerun visibly\n", 1)[1]
         self.assertIn('if [ -n "${SNAPSHOT_ATTEMPT}" ] && [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then', partial)
         # A failed snapshot (or cancelled lock job) still releases the lock label.
@@ -2463,6 +2464,27 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         thread["comments"]["nodes"] = [*thread["comments"]["nodes"][:2], apply, dict(explain, databaseId=9), answer]
         out = self.precheck("pull_request_review", review, threads=[thread], locks=["2026-12-08T01:05:00Z"])
         self.assertEqual(out["needs_triage"], "false")
+
+    def test_group_locator_routes_strong_but_does_not_authorize_a_thread(self):
+        t = dict(self.escalated("A"), isResolved=True)
+        event = {"inputs": {"item_number": "14", "decision_id": "401"}}
+        self.assertEqual(self.precheck("workflow_dispatch", event, [t])["needs_triage"], "true")
+        data = self.snapshot([t], rounds=4, decision_id="401")
+        self.assertEqual((self.outputs["run_agent"], self.outputs["tier"]), ("true", "strong"))
+        self.assertTrue(data["round_limit_reached"])
+        self.assertIsNone(data["resolved_threads"][0]["decision"])
+        self.assertFalse(data["resolved_threads"][0]["needs_action"])
+        event["inputs"]["decision_id"] = "401 junk"
+        self.assertEqual(self.precheck("workflow_dispatch", event, [t])["needs_triage"], "false")
+
+    def test_pasted_group_is_not_an_inline_instruction(self):
+        reply = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply E11 E22 @0123456789ab")
+        t = self.escalated("A", reply)
+        self.assertEqual(self.precheck("pull_request_review", {"pull_request": {"number": 14}}, [t])["needs_triage"],
+                         "false")
+        self.snapshot([t])
+        self.assertEqual(self.outputs["run_agent"], "false")
+        self.assertIsNone(triage_sweep.awaited_decision(dict(t, comments=t["comments"]["nodes"]), lambda _: True, []))
 
     def test_precheck_counts_decisions_before_triage_replies_and_in_resolved_threads(self):
         review = {"pull_request": {"number": 14}, "review": {"id": 7, "state": "commented", "user": {"type": "User"}}}

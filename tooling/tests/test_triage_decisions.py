@@ -191,6 +191,7 @@ class DecisionTest(unittest.TestCase):
                 patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
                 patch.object(sweep, "fetch_dispatched_triage_runs", return_value=[]), \
                 patch.object(sweep, "wait_until_dispatched", return_value=True), \
+                patch.object(sweep, "original_response", return_value=True), \
                 patch.object(sweep, "gh_text", return_value="main"), patch.object(sweep, "run_gh") as run, \
                 patch.object(sweep, "datetime", wraps=datetime) as clock:
             clock.now.return_value = datetime(2026, 12, 15, 1, 1, tzinfo=timezone.utc)
@@ -219,7 +220,8 @@ class DecisionTest(unittest.TestCase):
         source.update(created_at=at(5), updated_at=at(5))
         events = [index, earlier, source]
         view = self.view(events)
-        with patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), patch.object(sweep, "run_gh"):
+        with patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), patch.object(sweep, "run_gh"):
             sweep.grouped_decision(view, events, self.writer, False)
         index.update(body=view.render(), updated_at=at(6))
         self.assertIsNone(self.choose(index, earlier))
@@ -228,3 +230,59 @@ class DecisionTest(unittest.TestCase):
         with patch.object(sweep, "run_gh") as write:
             self.assertIsNone(sweep.grouped_decision(self.view(events), events, self.writer, False))
             self.assertNotIn(view.code, write.call_args.args[0][-1])
+
+    def claimed(self):
+        self.threads[1]["isResolved"] = True
+        index, source = self.published()
+        events = [index, source]
+        view = self.view(events)
+        with patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), patch.object(sweep, "run_gh"):
+            sweep.grouped_decision(view, events, self.writer, False)
+        index.update(body=view.render(), updated_at=at(5))
+        events.append({"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(6)})
+        return events
+
+    def test_pre_and_post_validation_bind_actual_user_and_unchanged_threads(self):
+        events = self.claimed()
+        snapshot = {"evidence": {"head": HEAD}, "unresolved_threads": [], "resolved_threads": []}
+        for t in self.threads:
+            snapshot["resolved_threads" if t["isResolved"] else "unresolved_threads"].append({
+                "thread_id": t["id"], "reply_to_comment_id": t["comments"][0]["databaseId"],
+                "comments": [{"comment_id": c["databaseId"], "body": c["body"], "readable": True}
+                             for c in t["comments"]], "needs_action": False})
+        with patch.object(sweep, "original_response", return_value=True):
+            sweep.validate_group(self.view(events), events, self.writer, 401, snapshot)
+            a, untouched = snapshot["unresolved_threads"]
+            b = snapshot["resolved_threads"][0]
+            self.assertTrue(a["needs_action"] and b["needs_action"])
+            self.assertFalse(untouched["needs_action"])
+            self.assertEqual(a["grouped"]["author"], "owner")
+            self.assertTrue(b["grouped"]["url"].endswith("#issuecomment-401"))
+            self.assertEqual(len(a["comments"]), 2, "no synthetic inline reply")
+            self.assertEqual(a["decision"], "apply")
+            sweep.validate_group(self.view(events), events, self.writer, 401)
+            for writer, locator in [(lambda _: False, 401), (self.writer, 402)]:
+                with self.assertRaises(ValueError):
+                    sweep.validate_group(self.view(events), events, writer, locator)
+            with self.assertRaises(ValueError):
+                sweep.validate_group(self.view(events), events, self.writer, 401, dict(snapshot, resolved_threads=[]))
+            self.threads[-1]["isOutdated"] = True
+            with self.assertRaises(ValueError):
+                sweep.validate_group(self.view(events), events, self.writer, 401)
+            self.threads[-1]["isOutdated"] = False
+            events.append(dict(events[1], id=403, created_at=at(7), updated_at=at(7)))
+            with self.assertRaises(ValueError):
+                sweep.validate_group(self.view(events), events, self.writer, 401)
+
+    def test_later_lock_and_same_second_edit_do_not_authorize_replay(self):
+        events = self.claimed()
+        source = events[1]
+        node = {"databaseId": source["id"], "createdAt": at(4), "lastEditedAt": at(4), "isMinimized": False,
+                "author": {"__typename": "User", "login": "owner"}, "body": source["body"]}
+        with patch.object(sweep, "gh_text", return_value=json.dumps({"data": {"node": node}})):
+            with self.assertRaises(ValueError):
+                sweep.validate_group(self.view(events), events, self.writer, 401)
+        events.append(dict(events[-1], created_at=at(7)))
+        with patch.object(sweep, "original_response", return_value=True), self.assertRaises(ValueError):
+            sweep.validate_group(self.view(events), events, self.writer, 401)

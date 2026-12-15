@@ -108,7 +108,7 @@ FAILED_CONCLUSIONS = frozenset({"failure", "cancelled", "timed_out", "startup_fa
 MAX_FAILED_DISPATCHES = 3
 # A person's reply that starts with `triage:`; its first word names the kind
 # (`triage: explain <question>` asks for more detail).
-DECISION = re.compile(r"^\s*triage:", re.I | re.M)
+DECISION = re.compile(r"^\s*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+E[0-9])", re.I | re.M)
 KIND = re.compile(r"^\s*triage:\s*(\w*)", re.I | re.M)
 # Triage runs created this long before a pending reply may still be going.
 ACTIVE_RUN_WINDOW = timedelta(hours=3)
@@ -549,6 +549,8 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
                      dry_run: bool) -> triage_decisions.Response | None:
     """Claim before dispatch under the sweep's per-PR lock. A subsequent sweep never repeats a claim."""
     selected = view.choose(timeline, decides)
+    if selected and not original_response(timeline, selected):
+        selected = None
     if view.claim:
         claimed_at = view.index["updated_at"]
         if selected and not round_started_since(timeline, claimed_at):
@@ -573,6 +575,58 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
             view.rotate(rejected)
     refresh_index(view, dry_run)
     return None
+
+
+def original_response(timeline: list[dict], selected: triage_decisions.Response) -> bool:
+    """REST timestamps can hide same-second edits. Confirm the original IssueComment, not a quote."""
+    source = next(c for c in timeline if c.get("event") == "commented" and c.get("id") == selected.id)
+    query = """query($id: ID!) { node(id: $id) { ... on IssueComment {
+      databaseId createdAt lastEditedAt isMinimized body author { __typename login } } } }"""
+    node = json.loads(gh_text(["api", "graphql", "-f", f"query={query}", "-f", f"id={source['node_id']}"]))["data"]["node"]
+    return bool(node and node["databaseId"] == selected.id and node["body"] == source["body"]
+                and node["createdAt"] == selected.created and not node["lastEditedAt"] and not node["isMinimized"]
+                and node["author"] == {"__typename": "User", "login": selected.login})
+
+
+def validate_group(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
+                   locator: int, snapshot: dict | None = None) -> None:
+    """Recompute the claim both before the agent and before publishing. Never manufacture a human reply."""
+    selected = view.choose(timeline, decides)
+    if (not selected or view.claim != locator or selected.id != locator
+            or len([t for t in lock_times(timeline) if t >= view.index["updated_at"]]) != 1
+            or not original_response(timeline, selected)):
+        raise ValueError("Grouped decision expired, changed or already consumed. Review the refreshed index.")
+    if snapshot is None:
+        return
+    if snapshot["evidence"]["head"] != view.head:
+        raise ValueError("The grouped decision does not match the checkout.")
+    for key in selected.ids:
+        live = view.entries[key][0]
+        rows = snapshot["resolved_threads" if live["isResolved"] else "unresolved_threads"]
+        row = next((t for t in rows if t["thread_id"] == live["id"]), None)
+        if (not row or row["reply_to_comment_id"] != live["comments"][0]["databaseId"]
+                or [c["comment_id"] for c in row["comments"]] != [c["databaseId"] for c in live["comments"]]
+                or any(a["readable"] and a["body"] != b["body"] for a, b in zip(row["comments"], live["comments"]))):
+            raise ValueError("The grouped decision does not match the locked review threads.")
+        row.update(needs_action=True, explain_only=False, decision=selected.action,
+                   grouped={"entry": key, "author": selected.login, "reason": selected.reason,
+                            "url": f"{view.url}#issuecomment-{selected.id}"})
+    snapshot["resolved_threads"] = [t for t in snapshot["resolved_threads"] if t["needs_action"]]
+    snapshot["explain_only"] = False
+
+
+def validate_live_group(repo: str, number: int, decides: Callable[[str], bool]) -> None:
+    pr = select_prs(repo, str(number), "")[0]
+    if (pr["state"] != "open" or pr["draft"] or pr["head"]["repo"]["full_name"] != repo
+            or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or os.environ["GITHUB_RUN_ATTEMPT"] != "1"):
+        raise ValueError("Grouped decisions require the original locked round on an open same-repository PR.")
+    timeline = fetch_timeline(repo, number)
+    view = decision_view(repo, pr, fetch_threads(repo, number), decides, timeline)
+    path = Path(os.environ["THREADS_JSON"]) if "--prepare-group" in sys.argv else None
+    snapshot = json.loads(path.read_text(encoding="utf-8")) if path else None
+    validate_group(view, timeline, decides, int(os.environ["DECISION_ID"]), snapshot)
+    if path:
+        path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
 
 
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
@@ -765,6 +819,10 @@ def main() -> int:
 
     def has_write(login: str) -> bool:
         return login.lower().removesuffix("[bot]") not in blocked and writer(login)
+
+    if "--prepare-group" in sys.argv or "--verify-group" in sys.argv:
+        validate_live_group(repo, int(only), has_write)
+        return 0
 
     if "--count-review-threads" in sys.argv[1:]:
         # SDD gates: unresolved threads, and the escalated ones that wait on a person. Reads every page of
