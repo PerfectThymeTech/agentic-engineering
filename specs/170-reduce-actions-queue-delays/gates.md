@@ -53,3 +53,5 @@ on the human's behalf.
 - 2026-12-15 — analyze passed after 2 pass(es); waiting for approval
 - 2026-12-15 — approved for implementation by @marvinbuss
 - 2026-12-15 — implement session: T001–T003 (Phase 3: User Story 1 - Preserve real work during bursts)
+- 2026-12-15 — T001–T003: synthetic replay at c698dfee vs grouped admission: 48 to 48 framework runs, 55 to 46 sweep-family jobs (29 to 20 resolvers), 9 to 1 redundant checks, 920 to 920 runner-held seconds, same 9 modeled effects. Interim, not live timing. 86 focused tests, pins and pinned non-lock actionlint passed after syncing main 1c12885.
+- 2026-12-15 — paused after T003: Phase 3 (preserve real work during bursts) done
