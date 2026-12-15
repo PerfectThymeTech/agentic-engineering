@@ -25,7 +25,7 @@ placement finding (SC-001, SC-002). Separately, check the
 [convergence follow-up](contracts/evidence.md#convergence-follow-up)
 without invoking the initial generator or analyzer (SC-004).
 
-- [ ] T001 [US1] Reproduce #160 in `tooling/tests/test_validator_tasks.py`. Check `wrapper("tasks")` and `wrapper("converge")` independently for the FR-001 rule before generation or append, and per-pass analysis for the original T001 wording and planned-check control (FR-002).
+- [X] T001 [US1] Reproduce #160 in `tooling/tests/test_validator_tasks.py`. Check `wrapper("tasks")` and `wrapper("converge")` independently for the FR-001 rule before generation or append, and per-pass analysis for the original T001 wording and planned-check control (FR-002).
   In `tooling/tests/test_reapproval.py` compare an indented result on an approved task with a tick plus external evidence and with appending the sample convergence phase (FR-004).
   Check: Run the focused check above. Only missing guidance in each generator and missing analysis findings should fail until T002. The convergence assertion must fail even if initial generation is fixed. The gate control must already pass: only the indented result changes an approved task.
 - [ ] T002 [US1] Apply FR-001 independently in `tooling/speckit/presets/agentic-sdd/commands/speckit.tasks.wrap.md` and before the loop in `tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md`. Allow verification steps and expected outcomes; require observed results and allocations to go to ledger history (`gates.py log`), `research.md` or the PR, never `tasks.md`.

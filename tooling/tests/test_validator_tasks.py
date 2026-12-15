@@ -22,6 +22,18 @@ def wrapper(command):
 
 
 class TaskGenerationTest(unittest.TestCase):
+    def test_each_generator_names_evidence_destinations_before_writing_tasks(self):
+        for command in ("tasks", "converge"):
+            with self.subTest(command=command):
+                before, _ = wrapper(command)
+                if command == "converge":
+                    before = before.split("0. **Ingest pending answers.**")[0]
+                rules = " ".join(before.split())
+                for rule in ("observed results", "allocations", "name a destination", "`gates.py log`",
+                             "`research.md`", "pull request", "Never direct evidence anywhere in `tasks.md`",
+                             "beside or under a task", "check and expected outcome"):
+                    self.assertIn(rule, rules)
+
     def test_generation_rules_precede_core_and_ledger_resets_follow_it(self):
         before, after = wrapper("tasks")
         rules = " ".join(before.split())
@@ -64,6 +76,16 @@ class PushAnalysisTest(unittest.TestCase):
         report = before.index("Increment `analyze_passes`", run)
         self.assertLess(report, before.index("3. **Ask about each remaining finding."))
         self.rules = " ".join(before[run:report].split())
+
+    def test_each_pass_flags_task_list_evidence_not_planned_checks(self):
+        self.assertIn("Flag instructions to record", self.rules)
+        self.assertIn("anywhere in `tasks.md`", self.rules)
+        self.assertIn("below this checkbox", self.rules)
+        self.assertIn("results section", self.rules)
+        self.assertIn("`research.md`", self.rules)
+        self.assertIn("pull request", self.rules)
+        self.assertRegex(self.rules, r"\| Evidence \| [^|]*expected outcome[^|]*`gates.py log`[^|]*\| "
+                         r"Record the starting result and allocations beside this task\. \|")
 
     def test_each_pass_checks_evidence_before_reporting_and_asking(self):
         for rule in ("Project checks", "Do not run discovered commands", "each planned push",

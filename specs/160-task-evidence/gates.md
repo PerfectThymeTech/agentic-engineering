@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -55,3 +55,5 @@ on the human's behalf.
 - 2026-12-15 — Tasks refreshed: independent convergence regression in T001 and guidance in T002; T003 unchanged.
 - 2026-12-15 — Analyze passed after 2 passes; 4 requirements and 4 success criteria mapped to 3 tasks, no unresolved findings. Waiting for explicit implementation approval.
 - 2026-12-15 — approved for implementation by @marvinbuss (PR #162 comment 7731561976, analysis pass 2; 16/16 checklist items checked)
+- 2026-12-15 — implement session: T001–T002 (Phase 3: User Story 1 - Approve tasks that can be followed)
+- 2026-12-15 — T001: 18 local checks (validator tasks, shared implementation rules and reapproval); only the three expected prompt failures (tasks, converge, analyze). The indented result caused drift; external evidence and the appended phase passed. T002 restores green.
