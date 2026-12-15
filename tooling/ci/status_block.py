@@ -227,7 +227,8 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
     if feature:
         if legacy:
             title = html.escape(feature_title(ledger_dir, "feat"), quote=False).translate(QUESTION_ESCAPES)
-            lines += ["", f"**Squash preview** (advisory): `{title}` (use `fix` for a bug); "
+            # Entities render literally inside a code span, so the escaped title stays outside one.
+            lines += ["", f"**Squash preview** (advisory): {title} (use `fix` for a bug); "
                       f"end with `Refs #{snapshot['issue']}`."]
         lines += ["", "<details>", "<summary>Gate details</summary>", "", status_md.strip(), "", "</details>", ""]
     return "\n".join([*lines, END])

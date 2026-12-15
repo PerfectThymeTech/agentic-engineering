@@ -780,6 +780,7 @@ and record lower-severity findings as risks.
             self.assertEqual(proposal["title"], legacy["title"])
             self.assertIn("Squash preview", proposal["body"])
             self.assertIn("feat(x): Spec", proposal["body"])
+            self.assertNotIn("`feat(x): Spec`", proposal["body"], "entities don't render in code spans")
             self.assertTrue(proposal["body"].endswith(status_block.END + "\nTail"))
             self.assertNotIn("<!-- sdd-refs -->", proposal["body"])
             footer = "<!-- sdd-refs -->\nRefs #3"
