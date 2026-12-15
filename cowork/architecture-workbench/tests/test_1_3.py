@@ -155,6 +155,23 @@ class Decisions(ProjectCase):
         wb.write_text(self.work.path(dp["file"]), "## Conditional recommendation\nInconsistent\n")
         self.assertTrue(any("recommendation" in s for s in wb.lint_tree(self.work)["problems"]))
 
+    def test_unconditional_recommendation_cannot_contradict_the_card(self):
+        dp = self.work.item(self.dp)
+        dp.update(file="03-Options/DP-001-hosting.md", recommendation={
+            "conditional": False, "option": "OPT-002", "conditions": []})
+        path = self.work.path(dp["file"])
+        wb.write_text(path, "## Criteria\n## Options\n### OPT-001\n### OPT-002\n### OPT-003\n## Comparison\n"
+                      "## Conditional recommendation\nRecommended: OPT-001.\n\n## What would change our mind\n")
+        gate = self.gate()
+        self.assertTrue(any("recommendation" in s for s in wb.lint_tree(self.work)["problems"]))
+        with self.assertRaisesRegex(wb.WorkbenchError, "recommendation"):
+            wb.mark_asked(self.work, gate)
+        wb._recommendation_section(self.work, dp, write=True)
+        wb.mark_asked(self.work, gate)
+        wb.apply_answer(self.work, gate, 3, None, PERSON)
+        wb.select_option(self.work, self.dp, "OPT-002", PERSON)
+        self.assertIn("Recommended: OPT-002.", path.read_text(encoding="utf-8"))
+
     def test_resume_preserves_handoff_and_pending_gate(self):
         qid = self.gate()
         wb.mark_asked(self.work, qid)

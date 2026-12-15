@@ -881,11 +881,16 @@ def _check_choices(project: Project, card: dict) -> None:
             raise WorkbenchError(f"{card['id']}: CP3 choice does not match the registered option")
     if card.get("decisionDigest") != _decision_digest(project, dp):
         raise WorkbenchError(f"{card['id']}: CP3 content changed; request a fresh decision")
+    if dp.get("recommendation") or dp.get("file"):
+        _recommendation_section(project, dp)
 
 
 def recommendation_text(project: Project, dp: dict) -> str:
     rec = dp.get("recommendation") or {}
     if not rec.get("conditional"):
+        if ((rec.get("option") and rec["option"] not in dp["options"]) or rec.get("conditions")
+                or rec.get("routes") or rec.get("otherwise")):
+            raise WorkbenchError(f"{dp['id']}: invalid unconditional recommendation")
         return f"Recommended: {rec['option']}." if rec.get("option") else "No recommendation."
     routes = rec.get("routes", [])
     if (not routes or not rec.get("conditions") or any(not r["when"].strip() for r in routes)
@@ -960,8 +965,6 @@ def _selection_valid(project: Project, dp: dict, option: str | None, by: str | N
         return False
     try:
         _check_choices(project, card)
-        if dp.get("recommendation"):
-            _recommendation_section(project, dp)
     except WorkbenchError:
         return False
     answer = card.get("answer") or {}
@@ -1203,15 +1206,15 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                         "depthLevel": question.get("depthLevel"), "priority": score, "blocking": bool(why),
                         "blockingReason": why,
                         "role": (question.get("verifyWith") or {}).get("stakeholderRole")})
-    live = [e for e in entries if e["blocking"] or include_non_blocking]
-    blockers = budget["liveBlockers"]
+    live = [e for e in entries if e["id"] in budget["liveBlockers"] or include_non_blocking]
+    blockers = budget["unresolvedBlockers"]
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
     partial = [q["id"] for q in _open_information(project) if (q.get("answer") or {}).get("classification") == "partial"]
     ask = [e for e in entries if e["id"] in pending] if pending else live[:cap]
     return {"cycle": cycle, "sparse": sparse, "askedThisCycle": budget["asked"], "cap": cap,
             "remaining": budget["remaining"], "ask": ask, "blockers": blockers, "pending": pending,
             "needsFollowUp": partial,
-            "forMeeting": [e for e in entries if not e["blocking"]], "batch": entries[:cap],
+            "forMeeting": [e for e in entries if e["id"] not in budget["liveBlockers"]], "batch": entries[:cap],
             "filteredDeeperThanAllowed": filtered,
             "next": ("Wait for the pending card; re-ask only that card." if pending else
                      "Link a follow-up for the missing part; don't repeat the original question." if partial else
@@ -1235,17 +1238,23 @@ def question_budget(project: Project, cycle: str | None = None) -> dict:
     asked = [q for q in customer if q.get("askedInCycle") == cycle and q.get("askedBecause") != FROM_REQUEST]
     from_request = [q for q in customer if q.get("askedInCycle") == cycle and q.get("askedBecause") == FROM_REQUEST]
     outstanding = _open_information(project)
-    live = [q["id"] for q in outstanding if q["status"] not in ("unknown-verify", "deferred")
-            and blocking_reason(project, q)]
-    meeting = [q for q in outstanding if q["id"] not in live]
-    not_asked = [q for q in meeting if q.get("status") == "open" and not q.get("askedInCycle")]
-    checkpoints = [q for q in questions if checkpoint_card(q) and q.get("askedInCycle") == cycle]
     cap = SPARSE_MAX_QUESTIONS if sparse else None
     remaining = max(0, cap - len(asked)) if cap is not None else None
     stop = entry.get("clarification") or {}
+    blockers = [q for q in outstanding if q["status"] not in ("unknown-verify", "deferred")
+                and blocking_reason(project, q)]
+    queued = [q for q in blockers if q["status"] == "open" and not depth_check(project, q, sparse)]
+    queued.sort(key=lambda q: (-priority(project, q, cycle, sparse)["score"], id_number(q["id"])))
+    live = [q["id"] for q in blockers if q["status"] in ("asked", "explained")]
+    if stop.get("stopReason") != "person-stopped":
+        live.extend(q["id"] for q in queued[:remaining])
+    meeting = [q for q in outstanding if q["id"] not in live]
+    not_asked = [q for q in meeting if q.get("status") == "open" and not q.get("askedInCycle")]
+    checkpoints = [q for q in questions if checkpoint_card(q) and q.get("askedInCycle") == cycle]
     budget = {
         "cycle": cycle, "sparse": sparse, "cap": cap, "asked": len(asked), "remaining": remaining,
         "meetingItems": len(meeting), "openInformation": len(outstanding), "liveBlockers": live,
+        "unresolvedBlockers": [q["id"] for q in blockers],
         "pendingGates": [q["id"] for q in _pending_gates(project)],
         "answered": sum(q.get("status") == "answered" and answered(project, q["id"]) for q in asked),
         "unknown": sum(q.get("status") in ("unknown-verify", "deferred") for q in asked),
@@ -3335,7 +3344,7 @@ def lint_tree(project: Project) -> dict:
             problems.append(f"{dp['id']}: inconsistent replacement selection (CP3)")
         if dp.get("status") == "decided" and (project.item(dp.get("adr") or "") or {}).get("status") != "accepted":
             problems.append(f"{dp['id']}: decided without an accepted ADR")
-        if dp.get("recommendation"):
+        if dp.get("recommendation") or dp.get("file"):
             try:
                 _recommendation_section(project, dp)
             except WorkbenchError as exc:

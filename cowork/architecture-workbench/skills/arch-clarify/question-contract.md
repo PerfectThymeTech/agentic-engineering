@@ -83,6 +83,9 @@ to revisit. Keep its earlier answer; show only the replacement. A queued
 live blocker, a pending checkpoint and a meeting item are different:
 report `openInformation`, `liveBlockers`, `pendingGates` and `meetingItems`
 from `question budget`. A pending null answer isn't consent or an error.
+`unresolvedBlockers` still prevent the decision after the cap or a request
+to stop; only `liveBlockers` can still be asked now. Put every other open
+item, including those over the cap, on the meeting sheet.
 
 ### The assumption follow-up
 

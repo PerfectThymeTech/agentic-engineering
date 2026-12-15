@@ -27,6 +27,24 @@ supersession or named deprecation may change the prior status line.
 The manifest and committed cycle's matching `publishedWorkId` are the
 publication receipt; failed local bookkeeping never reopens that cycle.
 
+On a decided DP, CP3 creates a `pendingSelection`; retain the original
+selection, option statuses and effective ADR until the named CP5 transition.
+An unchanged 1.2.0 proposal or conditional recommendation may be preserved
+as history without inventing new branches. New decisions need the current
+generated recommendation section, including unconditional recommendations.
+`unresolvedBlockers` includes dependencies beyond the live budget; move
+these to the meeting sheet without claiming an answer. After review 3,
+keep the original report, record named CP6 actions against its digest and
+show remaining counts/routes separately. Material edits still require
+review; restore the reviewed bytes or restart safely without erasing history.
+
+Manual fallback uses `cycle stage` in a fresh private folder, without a
+record lock or fabricated receipt. A fresh review there must exceed the
+staged iteration, identify that staging instance and have a matching
+report and envelope. Only then can `cycle start --resume` acquire the
+lock and permit CP8. Never move an active cycle between builds. Explicit
+output-only work takes precedence and ends before any PC staging.
+
 | Area | Invariant and operator action |
 |---|---|
 | Execution | Explicit **draft-only/output-only** overrides all capability probes. Read only the supplied record, confirm identity and privacy, and work in private task output. No lock, status file generation, import, commit, CP8 or implied permission. Stop at a pending summary or real human gate. |

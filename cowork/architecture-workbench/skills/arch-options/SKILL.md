@@ -108,8 +108,11 @@ selection question in `questions.json`, and traceability links
    don't exist.
 8. **Write the assessment** `03-Options/DP-###-<slug>.md` from
    `templates/option-assessment.template.md`.
-   Populate the conditional section with `option recommendation --root
-   <work> --dp DP-### --write`. Reuse its text everywhere.
+   Always generate the recommendation section with `option recommendation
+   --root <work> --dp DP-### --write`, even for an unconditional choice or
+   no recommendation. Put the rationale in Comparison. Keep historical
+   1.2.0 prose unchanged until the criteria and routes are reviewed; never
+   invent missing routes or approvals. Reuse the generated text everywhere.
 9. **CP3: selection.** First check both `Q.blocks` and `DP.blockedBy`.
    A missing, skipped, partial or deferred fact keeps the recommendation
    conditional. Don't ask for a selection until the prerequisites are

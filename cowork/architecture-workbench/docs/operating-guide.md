@@ -96,6 +96,13 @@ Finish pending work with its original build or recover the complete base,
 then back up the idle record and skills. Compare `build-info` in both
 locations. A historical decision stays on record, but reselect on a fresh
 CP3 card before a new acceptance. Keep retired IDs and use explicit statuses.
+An unchanged 1.2.0 proposal or old `otherwise` recommendation can stay in
+the record during unrelated work. Before deciding again, capture actual
+routes and regenerate the assessment section; never infer the missing
+branches. A pending replacement is not the effective decision until CP5.
+After the third review, named CP6 actions appear separately from the
+reviewer's outcome. Restore reviewed inputs if they changed, or preserve
+the edits and explicitly restart; never manufacture a fourth iteration.
 Don't backfill an approval or review fingerprint. For a partial write keep
 both the work folder and its private `wb-publish-*` sibling. Retry with
 the original confirmer only. Before publication a failure leaves the saved

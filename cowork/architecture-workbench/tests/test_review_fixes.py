@@ -221,6 +221,13 @@ class RecordBoundary(ProjectCase):
         batch = wb.next_batch(work)
         self.assertEqual((batch["ask"], batch["blockers"]), ([], [qid]))
         self.assertIn("cap reached", batch["next"])
+        self.assertIn(qid, [q["id"] for q in batch["forMeeting"]])
+        budget = wb.question_budget(work)
+        self.assertEqual((budget["liveBlockers"], budget["meetingItems"]), ([], 9))
+        pack = wb.meeting_pack(work)
+        wb.write_text(pack / "agenda.md", blocker)
+        wb.write_text(pack / "question-sheet.md", "\n".join(q["id"] for q in work.items("Q") if q["id"] != qid))
+        self.assertEqual(wb.meeting_gaps(work, pack), [qid])
         self.assertTrue(golden._check({"check": "max-questions-asked", "value": 8}, work, "C001")[0])
         with self.assertRaises(wb.WorkbenchError):
             wb.stop_clarification(work, "no-blocking-questions", PERSON)
