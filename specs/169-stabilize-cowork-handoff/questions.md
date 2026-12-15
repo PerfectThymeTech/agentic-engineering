@@ -1,5 +1,5 @@
 ---
-gate: clarify
+gate: analyze
 round: 1
 status: answered
 ---
@@ -13,3 +13,10 @@ and how should it connect to the diagrams?
 
 **Answer:** A, decision-first summary with links to the separate views.
 Recorded in [Clarifications](spec.md#clarifications).
+
+## Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+**Answer:** A, approve implementation. No installation, real project
+decision, release or merge is authorized.
