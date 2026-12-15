@@ -63,3 +63,5 @@ on the human's behalf.
 - 2026-12-15 — implement session: T005 (Phase 5: User Story 3 - Route a known PR directly)
 - 2026-12-15 — T005: identical synthetic trace vs T004: 47 framework runs unchanged, 43 to 36 sweep-family jobs (18 to 11 resolvers), 920 runner-held seconds unchanged, all nine modeled effects retained. Passed 94 focused tests, 40 additional offline guard/matrix scenarios using @actions/expressions 0.3.62, pinned actionlint for non-lock workflows and action pin checks. No live timing measured.
 - 2026-12-15 — paused after T005: Phase 5 (route a known PR directly) done
+- 2026-12-15 — resumed: T006 avoid unnecessary handoff waits
+- 2026-12-15 — implement session: T006–T007 (Phase 6: User Story 4 - Avoid unnecessary waiting)

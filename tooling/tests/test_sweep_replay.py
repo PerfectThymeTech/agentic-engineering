@@ -6,14 +6,18 @@ lookups finish before its lock is released. Separate bursts do not overlap.
 """
 
 import re
+import sys
 import unittest
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path
+from unittest.mock import patch
 
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/sdd-triage-sweep.yml"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+import triage_sweep  # noqa: E402
 QUEUE_BRANCH = "gh-readonly-queue/main/pr-14-abcdef"
 
 
@@ -148,7 +152,29 @@ def grouped(events, *, filter_jobs=False):
     return active + [event for event in pending.values() if event]
 
 
-def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, direct=False):
+def review_wait(event):
+    clock = [0]
+    bot = {"login": "Copilot"}
+    requested = "2026-12-05T10:00:00Z"
+    request = {"event": "review_requested", "created_at": requested, "requested_reviewer": bot}
+    early = event.changes[0][1] == "early review"
+    review = {"event": "reviewed", "user": bot,
+              "submitted_at": "2026-12-05T10:01:00Z" if early else "2026-12-05T10:03:20Z"}
+
+    def timeline(remaining):
+        return [request, review] if early or clock[0] >= 80 else [request]
+
+    with patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
+        landed = triage_sweep.wait_for_review(
+            timeline, lambda s: clock.__setitem__(0, clock[0] + s), not_before="2026-12-05T10:02:00Z",
+            requested_at=requested if early else "",
+            load_pr=lambda remaining: {"state": "open", "draft": False, "requested_reviewers": [] if early else [bot]})
+    if not landed:
+        raise AssertionError(f"Missed review: {event}")
+    return clock[0]
+
+
+def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, direct=False, review_clock=None):
     counts = Counts()
     for burst in BURSTS:
         # Upstream harness workflows exist even if their completion is ignored.
@@ -162,7 +188,7 @@ def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, 
         for event in admitted:
             if event.source == "review":
                 counts.waits["review_jobs"] += 1
-                counts.waits["review_seconds"] += event.wait
+                counts.waits["review_seconds"] += review_clock(event) if review_clock else event.wait
             # A repeated observation of unchanged state is redundant; the
             # first negative probe and activity carrying new work are not.
             key = event.head or event.targets
@@ -209,6 +235,30 @@ def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, 
 
 
 class SweepReplayTest(unittest.TestCase):
+    def test_older_dispatched_wait_cannot_replace_a_newer_native_request(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        waiter = workflow.split("\njobs:\n  wait:")[1].split("\n  resolve:")[0]
+        self.assertIn("REQUESTED_AT: ${{ inputs.requested_at }}", waiter)
+        self.assertIn("format('sdd-triage-recovery-{0}-{1}', inputs.pr, inputs.requested_at || github.run_id)", waiter)
+        self.assertIn("format('sdd-triage-wait-pr-{0}', github.event.pull_request.number)", waiter)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", waiter)
+        self.assertNotIn("sdd-triage-sweep-pr-", waiter)
+        self.assertNotIn(": write", waiter)
+        title = re.search(r"format\('([^']+)', inputs.pr, inputs.requested_at\)", workflow)[1]
+        for at in ("2026-12-05T10:00:00Z", "2026-12-05T10:08:00Z"):
+            run = {"display_title": title.format(14, at), "created_at": "2026-12-05T10:09:00Z"}
+            self.assertEqual(triage_sweep.waiter_since([run], 14, "2026-12-05T10:08:00Z"), at.endswith("08:00Z"))
+
+    def test_live_review_evidence_removes_only_the_unnecessary_wait(self):
+        def filtered(events):
+            return grouped(events, filter_jobs=True)
+
+        before = replay(filtered, replace_pending=False, trigger=subscribed, direct=True)
+        after = replay(filtered, replace_pending=False, trigger=subscribed, direct=True, review_clock=review_wait)
+        self.assertCountEqual(after.effects, EXPECTED)
+        self.assertEqual((before.runs, before.jobs), (after.runs, after.jobs))
+        self.assertEqual((before.waits["review_seconds"], after.waits["review_seconds"]), (680, 80))
+
     def test_trigger_and_job_filters_preserve_the_only_recovery_signal(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         # Admission must match the grouping guards: a skipped job must never
@@ -257,6 +307,7 @@ class SweepReplayTest(unittest.TestCase):
         for guard in (lookup, publish):
             self.assertTrue(guard.startswith("vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() && ("))
             self.assertIn("!inputs.wait || (!inputs.handoff && needs.wait.result == 'success')", guard)
+            self.assertIn("(!inputs.requested_at || inputs.wait)", guard)
         self.assertIn("github.event_name == 'schedule'", lookup)
         self.assertNotIn("issue_comment", lookup)
         self.assertNotIn("github.event_name == 'pull_request'", lookup)

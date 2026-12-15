@@ -49,7 +49,9 @@ name: SDD triage sweep
 # sweep can tell whether one is waiting (WAITER_TITLE in triage_sweep.py).
 # Every other run keeps GitHub's default name.
 run-name: >-
-  ${{ ((github.event_name == 'pull_request' &&
+  ${{ (github.event_name == 'workflow_dispatch' && inputs.wait && inputs.requested_at &&
+  format('SDD triage sweep: wait for PR #{0} requested {1}', inputs.pr, inputs.requested_at)) ||
+  ((github.event_name == 'pull_request' &&
   contains(fromJSON('["Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"]'),
   github.event.requested_reviewer.login)) || (github.event_name == 'workflow_dispatch' && inputs.wait)) &&
   format('SDD triage sweep: wait for PR #{0}', inputs.pr || github.event.pull_request.number) || '' }}
@@ -98,6 +100,10 @@ on:
         required: false
         type: boolean
         default: false
+      requested_at:
+        description: Internal UTC request time for a recovered review wait
+        required: false
+        type: string
 
 permissions: {}
 
@@ -141,12 +147,16 @@ jobs:
     # The script waits at most 10 minutes (WAIT_SECONDS). In a private
     # repository this bills up to about 10 Actions minutes per Copilot review.
     timeout-minutes: 13
-    # A newer request for the same pull request replaces the waiting job.
+    # An old recovery dispatch can arrive after a newer native request.
+    # Only native requests can supersede the native read-only wait.
     concurrency:
-      group: sdd-triage-wait-pr-${{ inputs.pr || github.event.pull_request.number }}
-      cancel-in-progress: true
+      group: >-
+        ${{ github.event_name == 'pull_request' &&
+        format('sdd-triage-wait-pr-{0}', github.event.pull_request.number) ||
+        format('sdd-triage-recovery-{0}-{1}', inputs.pr, inputs.requested_at || github.run_id) }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     permissions:
-      # actions: read for this run's creation time: only a later review counts.
+      # actions: read for the run creation floor when the request isn't verified.
       actions: read
       contents: read
       issues: read
@@ -168,6 +178,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr || github.event.pull_request.number }}
+          REQUESTED_AT: ${{ inputs.requested_at }}
         run: python3 tooling/ci/triage_sweep.py --wait-review
 
   resolve:
@@ -184,7 +195,7 @@ jobs:
         (github.event_name == 'check_run' && github.event.check_run.app.slug != 'github-actions' &&
          !startsWith(github.event.check_run.check_suite.head_branch, 'gh-readonly-queue/') &&
          github.event.check_run.head_sha) ||
-        (github.event_name == 'workflow_dispatch' &&
+        (github.event_name == 'workflow_dispatch' && (!inputs.requested_at || inputs.wait) &&
          (!inputs.wait || (!inputs.handoff && needs.wait.result == 'success')) &&
          (!(inputs.pr > 0) || startsWith(inputs.pr, '0') || contains(inputs.pr, ' ') ||
           contains(toJSON(inputs.pr), '\'))))
@@ -224,7 +235,7 @@ jobs:
           (github.event_name == 'pull_request' && needs.wait.result == 'success' && github.event.pull_request.number) ||
           (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open' &&
            github.event.comment.user.type == 'User' && github.event.issue.number) ||
-          (github.event_name == 'workflow_dispatch' && inputs.pr > 0 &&
+          (github.event_name == 'workflow_dispatch' && inputs.pr > 0 && (!inputs.requested_at || inputs.wait) &&
            (!inputs.wait || (!inputs.handoff && needs.wait.result == 'success'))))))
     runs-on: ubuntu-latest
     timeout-minutes: 5

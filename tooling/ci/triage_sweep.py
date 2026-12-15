@@ -41,8 +41,9 @@ events harmless.
 
 When a Copilot review is requested, `--wait-review` polls the pull request's
 timeline until Copilot submits a review after its latest request and after this
-run (GITHUB_RUN_ID) was created, for up
-to WAIT_SECONDS (10 minutes, including timeline reads), and prints `landed=true`
+run (GITHUB_RUN_ID) was created. A recovered request can also finish early
+when the timeline and current reviewers confirm it already landed. The job
+waits up to WAIT_SECONDS (10 minutes, including reads), and prints `landed=true`
 or `landed=false` to GITHUB_OUTPUT. The workflow then sweeps that pull request
 as usual either way: after a timeout the sweep still catches a review that
 finished before this run started (#59). It decides and writes nothing else.
@@ -53,8 +54,9 @@ workflows while the pull request still counts as conflicted). With
 START_WAITER=true (activity and schedule runs, never the waiting runs
 themselves), a sweep that finds a Copilot review requested at least
 WAITER_GRACE ago, with no review after it and no waiting run created since,
-dispatches this workflow with `wait=true` for that pull request. Waiting runs
-are recognized by their run name (WAITER_TITLE).
+dispatches this workflow with `wait=true` and the observed `requested_at`
+time for that pull request. Waiting runs are recognized by their run name
+(WAITER_TITLE).
 
 Environment: GITHUB_REPOSITORY, GH_TOKEN, optional PR (check one pull request),
 optional HEAD_SHA (check the open pull requests with this head commit),
@@ -123,7 +125,7 @@ DISPATCH_VISIBLE_SECONDS = 30
 DISPATCH_POLL_SECONDS = 5
 DISPATCH_CLOCK_SKEW = timedelta(seconds=10)
 # The run name of a sweep run that waits for a pull request's Copilot review (sdd-triage-sweep.yml run-name).
-WAITER_TITLE = re.compile(r"\bwait for PR #(\d+)\s*$")
+WAITER_TITLE = re.compile(r"\bwait for PR #(\d+)(?: requested (\S+))?\s*$")
 # A review_requested run appears within seconds; give it this long before starting a waiting run instead.
 WAITER_GRACE = timedelta(minutes=1)
 
@@ -191,7 +193,8 @@ def waiter_since(runs: list[dict], number: int, since: str) -> bool:
     """Whether a sweep run that waits for this pull request's Copilot review was created at or after `since`."""
     for run in runs:
         match = WAITER_TITLE.search(run.get("display_title") or "")
-        if match and int(match.group(1)) == number and (run.get("created_at") or "") >= since:
+        if (match and int(match.group(1)) == number and (run.get("created_at") or "") >= since
+                and match.group(2) in (None, since)):
             return True
     return False
 
@@ -210,21 +213,50 @@ def needs_waiter(timeline: list[dict], number: int, load_sweep_runs: Callable[[s
     return "" if waiter_since(load_sweep_runs(requested), number, requested) else requested
 
 
+def recovered_review_landed(timeline: list[dict], live: dict, requested_at: str, not_before: str) -> bool:
+    """A stale timeline alone cannot prove there isn't a newer outstanding request."""
+    reviewers = live.get("requested_reviewers")
+    return bool(requested_at and requested_at == latest_copilot_request(timeline)
+                and requested_at < latest_copilot_review(timeline) < not_before
+                and live.get("state") == "open" and live.get("draft") is False
+                and isinstance(reviewers, list)
+                and all(isinstance(r, dict) and _login(r) and _login(r) not in COPILOT_REVIEWERS for r in reviewers))
+
+
 def wait_for_review(load_timeline: Callable[[float], list[dict]], sleep: Callable[[float], None],
-                    timeout: int = WAIT_SECONDS, interval: int = POLL_SECONDS, not_before: str = "") -> bool:
-    """Polls until the requested Copilot review lands (True) or `timeout` seconds pass (False)."""
+                    timeout: float = WAIT_SECONDS, interval: int = POLL_SECONDS, not_before: str = "", *,
+                    requested_at: str = "", load_pr: Callable[[float], dict] | None = None) -> bool | None:
+    """True on completion, False on timeout, None when the PR is no longer reviewable."""
     deadline = time.monotonic() + timeout
-    while (remaining := deadline - time.monotonic()) > 0:
+    previous = None
+    while (started := time.monotonic()) < deadline:
         try:
-            landed = review_landed(load_timeline(remaining), not_before)
+            timeline = load_timeline(deadline - started)
+            if time.monotonic() >= deadline:
+                return False
+            if review_landed(timeline, not_before):
+                return True
+            # Check eligibility on entry and when the timeline changes. Do not
+            # double every poll's API traffic while a review is still pending.
+            early = requested_at and requested_at < latest_copilot_review(timeline) < not_before
+            if load_pr and (early or timeline != previous) and (remaining := deadline - time.monotonic()) > 0:
+                try:
+                    live = load_pr(remaining)
+                except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
+                    print(f"::warning::Couldn't verify current reviewers; keeping the run creation floor: {err}")
+                else:
+                    previous = timeline
+                    if time.monotonic() >= deadline:
+                        return False
+                    if live.get("state") == "closed" or live.get("draft") is True:
+                        return None
+                    if recovered_review_landed(timeline, live, requested_at, not_before):
+                        return True
         except subprocess.TimeoutExpired:
             return False
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return False
-        if landed:
-            return True
-        sleep(min(interval, remaining))
+        delay = min(started + interval, deadline) - time.monotonic()
+        if delay > 0:
+            sleep(delay)
     return False
 
 
@@ -672,12 +704,12 @@ def run_gh(args: list[str], dry_run: bool) -> None:
         subprocess.run(["gh", *args], check=True)
 
 
-def run_created(repo: str, run_id: str) -> str:
+def run_created(repo: str, run_id: str, *, timeout: float | None = None) -> str:
     """When this workflow run was created (shortly after the review request that started it); empty
     outside Actions."""
     if not run_id:
         return ""
-    return gh_text(["api", f"repos/{repo}/actions/runs/{run_id}", "--jq", ".created_at"]).strip()
+    return gh_text(["api", f"repos/{repo}/actions/runs/{run_id}", "--jq", ".created_at"], timeout=timeout).strip()
 
 
 def write_output(line: str) -> None:
@@ -712,14 +744,31 @@ def main() -> int:
         if not only:
             print("::error::--wait-review needs PR.")
             return 1
-        timeout = int(os.environ.get("WAIT_SECONDS") or WAIT_SECONDS)
-        floor = run_created(repo, os.environ.get("GITHUB_RUN_ID", ""))
-        landed = wait_for_review(lambda remaining: fetch_timeline(repo, int(only), timeout=remaining),
-                                 time.sleep, timeout, not_before=floor)
-        print(f"PR #{only}: " + ("Copilot's review landed." if landed else
-                                 f"Copilot's review didn't land within {timeout} seconds; sweeping anyway, "
-                                 "which catches a review that finished before this run started."))
-        write_output(f"landed={str(landed).lower()}")
+        requested_at = os.environ.get("REQUESTED_AT", "")
+        if requested_at:
+            try:
+                datetime.strptime(requested_at, "%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                print("::error::REQUESTED_AT must be a UTC timestamp (YYYY-MM-DDTHH:MM:SSZ).")
+                return 1
+        timeout = min(int(os.environ.get("WAIT_SECONDS") or WAIT_SECONDS), WAIT_SECONDS)
+        deadline = time.monotonic() + timeout
+        try:
+            floor = run_created(repo, os.environ.get("GITHUB_RUN_ID", ""), timeout=timeout)
+            landed = wait_for_review(
+                lambda remaining: fetch_timeline(repo, int(only), timeout=remaining),
+                time.sleep, deadline - time.monotonic(), not_before=floor, requested_at=requested_at,
+                load_pr=lambda remaining: json.loads(gh_text(["api", f"repos/{repo}/pulls/{only}"], timeout=remaining)))
+        except subprocess.TimeoutExpired:
+            landed = False
+        if landed is None:
+            print(f"PR #{only}: closed or draft; ending the review wait.")
+        elif landed:
+            print(f"PR #{only}: Copilot's review landed.")
+        else:
+            print(f"PR #{only}: Copilot's review didn't land within {timeout} seconds; sweeping anyway, "
+                  "which catches a review that finished before this run started.")
+        write_output(f"landed={str(bool(landed)).lower()}")
         return 0
     if "--resolve" in sys.argv[1:]:
         if not only and not head_sha and os.environ.get("GITHUB_EVENT_NAME") not in (None, "schedule", "workflow_dispatch"):
@@ -794,7 +843,7 @@ def main() -> int:
                         print(f"PR #{number}: Copilot's review requested at {requested} has no waiting run; "
                               "starting one.")
                         run_gh(["workflow", "run", SWEEP_WORKFLOW, "--repo", repo, "--ref", ref,
-                                "-f", f"pr={number}", "-f", "wait=true"], dry_run)
+                                "-f", f"pr={number}", "-f", "wait=true", "-f", f"requested_at={requested}"], dry_run)
                         reason += "; started a run that waits for the requested Copilot review"
                 except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
                     # The next activity or scheduled sweep tries again.
