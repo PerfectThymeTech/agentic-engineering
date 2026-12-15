@@ -2,13 +2,13 @@
 feature: 160-task-evidence
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Reply on [PR #162](https://github.com/PerfectThymeTech/agentic-engineering/pull/162)
-with `@copilot Q1: A` or `@copilot Q1: B`, or answer in a live session.
+[Answered by @marvinbuss on 2026-12-15](https://github.com/PerfectThymeTech/agentic-engineering/pull/162#issuecomment-7731125132):
+**Q1: A**. Keep the profile unchanged and verify its pointer to the shared rule.
 
 ## Q1: Guidance for the implementing agent
 
@@ -26,5 +26,4 @@ implementation rules. One copy avoids conflicting guidance as the rules evolve.
 | B | Require the rule in the profile itself as well, making a documented exception to the single-source rule. |
 
 Both options keep the tasks, analyze and implement preset changes in scope
-and leave SDD gates unchanged. You can also reply `@copilot Q1: yes` to
-accept the recommendation.
+and leave SDD gates unchanged.

@@ -18,6 +18,12 @@ Restores [FR-006 of #156](../156-validator-aware-tasks/spec.md#functional-requir
 task guidance must respect approval rules while retaining the verification
 instructions required by FR-003.
 
+## Clarifications
+
+### Session 2026-12-15
+
+- Q: Should the profile repeat the evidence rule? → A: [No, option A](https://github.com/PerfectThymeTech/agentic-engineering/pull/162#issuecomment-7731125132). Keep `sdd-developer` unchanged and verify it points to the shared implementation instructions.
+
 ## User Scenarios & Testing
 
 ### User Story 1 - Approve tasks that can be followed (Priority: P1)
@@ -75,9 +81,11 @@ and compare the completed task with its approved text.
 - **FR-002**: `/speckit-analyze` must flag explicit and implied directions to
   write evidence in the task list through the existing human findings loop.
   Distinguish those directions from planned checks and safe destinations.
-- **FR-003**: The shared Copilot implementation rules, `sdd-developer` profile
-  guidance and both the tasks and implement presets must give implementers
-  the same rule and alternatives as FR-001, even for conflicting older tasks.
+- **FR-003**: The shared Copilot implementation instructions and the tasks
+  and implement presets must state the rule and alternatives in FR-001.
+  Apply the rule even when an older approved task says otherwise. Verify
+  that the unchanged `sdd-developer` profile points to the shared instructions
+  used by follow-up sessions.
 - **FR-004**: Preserve the [stage 5 approval rules](../../docs/process.md).
   Ticks and new tasks remain allowed. Rewording an approved task, including
   adding an indented note, still requires renewed approval.
