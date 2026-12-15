@@ -100,6 +100,7 @@ TRIAGE_AUTHORS = frozenset({"github-actions", "github-actions[bot]"})
 MARKER = "<!-- sdd-triage-sweep -->"
 LOCK_LABEL = auto_continue.TRIAGE_LOCK_LABEL
 WRITE_ROLES = frozenset({"admin", "maintain", "write"})
+NON_WRITE_ROLES = frozenset({"read", "triage", "none"})
 TRIAGE_WORKFLOW = "sdd-review-triage.lock.yml"
 # The triage's run-name ends with "PR #<number>".
 RUN_TITLE = re.compile(r"\bPR #(\d+)\s*$")
@@ -852,17 +853,27 @@ def fetch_sweep_runs(repo: str, since: str) -> list[dict]:
     return [run for page in pages for run in page.get("workflow_runs", [])]
 
 
-def permission_checker(repo: str) -> Callable[[str], bool]:
-    cache: dict[str, bool] = {}
+class PermissionUnavailable(RuntimeError):
+    """An indeterminate writer cannot be skipped in favor of an older decision."""
 
+
+def permission_checker(repo: str) -> Callable[[str], bool]:
+    @cache
     def has_write(login: str) -> bool:
-        if login not in cache:
-            try:
-                data = json.loads(gh_text(["api", f"repos/{repo}/collaborators/{login}/permission"]))
-                cache[login] = data.get("role_name") in WRITE_ROLES or data.get("permission") in WRITE_ROLES
-            except subprocess.CalledProcessError:
-                cache[login] = False
-        return cache[login]
+        message = f"Cannot confirm repository permission for @{login}; retry triage when access data is available."
+        try:
+            data = json.loads(gh_text(["api", f"repos/{repo}/collaborators/{login}/permission"]))
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError) as err:
+            raise PermissionUnavailable(message) from err
+        if not isinstance(data, dict):
+            raise PermissionUnavailable(message)
+        # A custom role may only be recognizable by its base permission.
+        roles = [data.get("permission"), data.get("role_name")]
+        grants = {role in WRITE_ROLES for role in roles
+                  if isinstance(role, str) and (role in WRITE_ROLES or role in NON_WRITE_ROLES)}
+        if len(grants) != 1:
+            raise PermissionUnavailable(message)
+        return grants.pop()
 
     return has_write
 
@@ -1063,4 +1074,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except PermissionUnavailable as err:
+        print(f"::error::{err}")
+        sys.exit(1)

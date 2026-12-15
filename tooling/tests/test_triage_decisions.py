@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
@@ -160,6 +161,70 @@ class DecisionTest(unittest.TestCase):
         self.assertEqual(self.choose(index, first, dict(second, user={"login": "stranger", "type": "User"})).id, 401)
         self.assertEqual(self.choose(index, dict(first, body=first["body"].replace("apply", "resolve"))).action,
                          "resolve")
+
+    def test_unknown_newer_writer_never_revives_older_apply(self):
+        index, older = self.published()
+        newer = comment(older["body"].replace("apply", "resolve"), 402, 5, "writer", "User")
+        events = [index, older, newer]
+        for result in (subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 503"), "{}", "null",
+                       '{"permission":"unknown"}', '{"role_name":"write","permission":"read"}', "not json"):
+            view = self.view(events)
+            with self.subTest(result=result), patch.object(sweep, "run_gh") as run, \
+                    patch.object(sweep, "original_response", return_value=True), \
+                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                    patch.object(sweep, "gh_text", side_effect=['{"permission":"write"}', result]):
+                writer = sweep.permission_checker(REPO)
+                self.assertTrue(writer("owner"))
+                with self.assertRaisesRegex(RuntimeError, "permission.*writer"):
+                    sweep.grouped_decision(view, events, writer, False)
+                self.assertIsNone(view.claim)
+                run.assert_not_called()
+
+    def test_competing_writer_lookup_is_repeated_before_preparation_and_publication(self):
+        events = self.claimed()
+        source = events[1]
+        events.append(comment(source["body"].replace("apply", "resolve"), 402, 7, "writer", "User"))
+        for snapshot in ({}, None):
+            with self.subTest(preparation=snapshot is not None), patch.object(sweep, "original_response", return_value=True), \
+                    patch.object(sweep, "gh_text", side_effect=['{"permission":"write"}',
+                                 subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 503")]):
+                writer = sweep.permission_checker(REPO)
+                self.assertTrue(writer("owner"))
+                with self.assertRaisesRegex(RuntimeError, "permission.*writer"):
+                    sweep.validate_group(self.view(events), events, writer, 401, snapshot)
+                self.assertFalse(snapshot)
+
+    def test_confirmed_ineligibility_does_not_supersede_an_authorized_response(self):
+        index, older = self.published()
+        newer = comment(older["body"].replace("apply", "resolve"), 402, 5, "writer", "User")
+        events = [index, older, newer]
+        for denied in ({"permission": "none"}, {"role_name": "triage"}, {"role_name": "custom", "permission": "read"}):
+            def check(args):
+                return json.dumps(denied if "/writer/" in args[-1] else {"role_name": "maintain"})
+
+            with self.subTest(denied=denied), patch.object(sweep, "gh_text", side_effect=check):
+                selected = self.view(events).choose(events, sweep.permission_checker(REPO))
+                self.assertEqual((selected.id, selected.action), (401, "apply"))
+        with patch.object(sweep, "gh_text", return_value='{"permission":"write"}') as lookup:
+            selected = self.view(events).choose(events, sweep.permission_checker(REPO))
+            self.assertEqual((selected.id, selected.action), (402, "resolve"))
+            lookup.assert_called_once_with(["api", "repos/octo/repo/collaborators/writer/permission"])
+
+    def test_blocklisted_competitor_is_skipped_without_a_permission_request(self):
+        index, older = self.published()
+        newer = comment(older["body"].replace("apply", "resolve"), 402, 5, "writer", "User")
+        env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "BLOCKED_USERS": "WRITER", "DRY_RUN": "true"}
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
+                patch.object(sweep, "select_prs", return_value=[PR]), \
+                patch.object(sweep, "fetch_timeline", return_value=[index, older, newer]), \
+                patch.object(sweep, "fetch_threads", return_value=self.threads), patch.object(sweep, "refresh_gates"), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "gh_text", side_effect=['{"permission":"write"}', "main"]) as lookup, \
+                patch.object(sweep, "run_gh") as run:
+            self.assertEqual(sweep.main(), 0)
+            self.assertEqual(lookup.call_args_list[0].args[0][-1], "repos/octo/repo/collaborators/owner/permission")
+            self.assertIn("decision_id=401", run.call_args.args[0])
 
     def test_rejects_blanket_unknown_or_ambiguous_commands_as_a_unit(self):
         index, source = self.published()

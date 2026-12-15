@@ -223,15 +223,20 @@ class View:
         for c in timeline:
             user = c.get("user") or {}
             if (c.get("event") != "commented" or user.get("type") != "User" or not user.get("login")
-                    or (c.get("created_at") or "") <= self.issued or not (c.get("body") or "").startswith("triage:")
-                    or not decides(user["login"])):
+                    or (c.get("created_at") or "") <= self.issued or not (c.get("body") or "").startswith("triage:")):
                 continue
             candidates.append(c)
-        if not candidates:
-            return None
-        newest = max(c["created_at"] for c in candidates)
-        latest = [c for c in candidates if c["created_at"] == newest]
-        winner = parse(latest[0]) if len(latest) == 1 else None
+        # Check newest first. Only a confirmed denial permits looking further back.
+        # At the winning timestamp check every competing author before accepting.
+        latest = None
+        for c in sorted(candidates, key=lambda item: item["created_at"], reverse=True):
+            if latest and c["created_at"] < latest["created_at"]:
+                break
+            if decides(c["user"]["login"]):
+                if latest:
+                    return None
+                latest = c
+        winner = parse(latest) if latest else None
         if (not winner or winner.code != self.code or not self.selectable.issuperset(winner.ids)
                 or (self.claim and (self.claim != winner.id or self.issued < self.index["created_at"]
                                    or winner.created > self.index["updated_at"]))):

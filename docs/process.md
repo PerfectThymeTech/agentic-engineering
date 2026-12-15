@@ -393,7 +393,10 @@ a command, quote it, use a range or write `all`. An invalid ID, a new head
 or changed decision context (even on an unselected entry) invalidates the
 whole selection. If people reply before processing, only the newest
 complete eligible response can win. A tie stops processing; commands are
-never combined. If the code expires, a reply fails to publish or the
+never combined. Triage skips a confirmed read-only or blocked author, but
+if it can't check a competing author's permission, it stops and reports
+the lookup error instead of acting on an older command. Retry when access
+data is available. If the code expires, a reply fails to publish or the
 index is incomplete, review what remains and use a fresh code or reply
 inline. Don't replay a consumed command. If a reply landed but the thread
 still says **resolution pending**, inspect the linked evidence before
