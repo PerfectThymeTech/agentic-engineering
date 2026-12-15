@@ -17,6 +17,12 @@ and how to upgrade a repository created from the template.
   dependencies and verification gaps without running discovered commands.
   Existing task lists need no migration (#156).
 
+### Fixed
+
+- `/speckit-tasks` and `/speckit-converge` now direct implementation
+  evidence outside `tasks.md`. `/speckit-analyze` flags instructions such
+  as “record the result beside this task” before approval (#160).
+
 ## [1.5.0] - 2026-12-14
 
 ### Changed

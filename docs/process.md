@@ -166,6 +166,12 @@ revalidation row. A task names the relevant command, where it's defined
 and what to expect. If none applies, it tells you what to inspect instead.
 Verification is ordinary task text, not a new checkbox or required field.
 
+Keep the **expected** outcome in the task. If a task asks the agent to
+record **observed** results, ID allocations or other evidence, it names
+ledger history (`gates.py log`), the feature's `research.md` or the pull
+request. `/speckit-analyze` flags instructions to put evidence anywhere in
+`tasks.md`, including “beside this task” or in a separate results section.
+
 Write tests first within the task that changes the behavior. A bug's first
 task still reproduces the failure. Otherwise, push a failing test on its
 own only if the project or feature explicitly requires that separate step.
@@ -241,10 +247,15 @@ same-repository `copilot/*` pull requests, up to 8 times per approval, and
 the status block shows 🔁 **Continues automatically**. Other branches keep
 the manual instructions. It stops with a 🔔 at the cap, or when a session
 makes no progress. Large features take several sessions this way.
-Then `/speckit-converge` compares the code with the spec, plan, and tasks. Any
-gap becomes a new task, the agent implements it, and converge runs again,
-until the result is `Converged`. After five nonconverging passes across
-sessions, the agent stops and asks you how to proceed. Pauses don't reset the
+
+Then `/speckit-converge` compares the code with the spec, plan, and tasks.
+It appends a new phase for in-scope gaps without changing earlier tasks or
+reopening approval. These follow-ups use the same evidence destinations as
+in stage 5. The agent implements them and repeats the check. A clean pass
+leaves `tasks.md` untouched and reports `Converged`.
+
+After five nonconverging passes across sessions, the agent stops and asks
+you how to proceed. Pauses don't reset the
 count: answer the open question (for example, `@copilot Q1: A` for another
 set of passes), rather than using the usual `@copilot continue`. If your
 answer changes the scope, the agent records it in the spec and reopens

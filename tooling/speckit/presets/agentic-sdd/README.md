@@ -16,6 +16,12 @@ them, so Spec Kit upgrades keep flowing through.
 | `speckit.converge` | wrap | Converge and implement repeat until `Converged`, with a five-pass safety valve. A scope change in a converge answer reopens clarify, plan, tasks, analyze, approval, implement, and converge. |
 | `speckit.git.feature` | replace-section (`execution`) | Issue-linked or timestamp numbering. Never sequential, which collides in parallel work. |
 
+Both `speckit.tasks` and `speckit.converge` keep checks and expected outcomes
+in the task. When a task requires recording results or allocations, it names
+ledger history (`gates.py log`), the feature's `research.md` or the pull request.
+`speckit.analyze` flags directions to put evidence anywhere in `tasks.md`,
+even if the instruction just says “beside this task”.
+
 The preset requires the bundled `git` extension and this repository's
 [`agentic` extension](../../extensions/agentic/README.md).
 
