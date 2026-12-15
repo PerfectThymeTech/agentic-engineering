@@ -400,6 +400,10 @@ class DecisionTest(unittest.TestCase):
             choices.check_outputs(view, selected, [push, *items])
         for item in items[:2]:
             item["depends-on"] = "push"
+        # Starting-head success never covers a patch pushed this round.
+        with self.assertRaises(ValueError):
+            choices.check_outputs(view, selected, [push, *items])
+        for item in items[:2]:
             item["body"] = item["body"].replace(f"at `{HEAD[:12]}`", "on matching patch")
         choices.check_outputs(view, selected, [push, *items])
         with self.assertRaises(ValueError):

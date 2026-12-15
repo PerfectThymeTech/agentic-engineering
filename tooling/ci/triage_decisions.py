@@ -85,8 +85,12 @@ def completed(body: str, action: str, head: str = "", pushed: bool = False) -> b
         return bool(re.match(r"Not applied: [^\s]", body))
     if not body.startswith("Applied in "):
         return False
+    matching = re.search(r"^Evidence: passed on matching patch: \S", body, re.M)
+    # A starting-head result predates the pushed patch; never promote it (FR-002, FR-009).
+    if action == "apply" and pushed:
+        return bool(matching)
     # On historical replies the branch may have moved since publication.
-    if action == "apply" and (pushed or not head) and re.search(r"^Evidence: passed on matching patch: \S", body, re.M):
+    if action == "apply" and not head and matching:
         return True
     proof = re.search(r"^Evidence: passed at `([0-9a-f]{12})`: \S", body, re.M)
     return bool(proof and (not head or proof[1] == head[:12]))
