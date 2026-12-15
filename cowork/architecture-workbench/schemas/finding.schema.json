@@ -61,6 +61,10 @@
         "priorReviews": { "type": "array", "maxItems": 2, "items": { "$ref": "#/$defs/review" } },
         "reviewedInputs": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" } },
         "detected": { "type": "object", "additionalProperties": { "type": "string" } },
+        "findingDigests": {
+          "description": "Blocking subjects as reviewed, before a person's disposition.",
+          "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        },
         "items": { "type": "object", "additionalProperties": { "type": "string" } },
         "fieldDigests": {
           "description": "Per-field fingerprints of tracked resolution evidence at this iteration.",

@@ -209,10 +209,9 @@ OneDrive; real projects never do (readiness R5).
      adds the item to the agenda. The re-review then names what resolved
      each one (`--no-longer-detected F-###=Q-###`). Never close a finding by
      hiding it, rewording the check, or accepting a risk on the person's
-     behalf. Before routing a **blocking** finding, ask the
-     finding-disposition question (CP6); the person chooses fix now, accept
-     as a documented risk, or defer with an owner. Record it with
-     `workbench.py finding dispose`.
+     behalf. For a **blocking** finding follow `routing-table.md`: bind
+     `finding dispose` to the CP6 respondent, card and current review.
+     Never default to the owner. Scripted routes are not approvals.
    - `action: carry-forward`: the cycle used its 3 review iterations. Carry
      the remaining findings into the next cycle and make sure the meeting
      pack lists them.

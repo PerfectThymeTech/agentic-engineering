@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import golden
 import test_review_fixes
-from support import ProjectCase, TOOLS, review_and_pack, wb
+from support import ProjectCase, TOOLS, disposition_card, review_and_pack, wb
 from test_review_fixes import PERSON, decision, question, review
 
 
@@ -771,6 +771,7 @@ class ReviewDelivery(ProjectCase):
             review(work)
         path = work.path("08-Reviews/C001/review.json")
         before = path.read_bytes()
+        disposition_card(work, fid, PERSON, 4)
         wb.dispose_finding(work, fid, "deferred", PERSON, "Next session", None, "Service owner", "C002")
         pack = wb.meeting_pack(work)
         wb.write_text(pack / "agenda.md", fid)
@@ -798,6 +799,7 @@ class ReviewDelivery(ProjectCase):
             "dimension": "evidence", "description": "Missing detail", "evidence": ["EVD-001"],
             "affectedArtifacts": ["EVD-001"], "consequence": "Delay"})["id"]
         review(work)
+        disposition_card(work, fid, PERSON, 3)
         result = wb.dispose_finding(work, fid, "accepted-risk", PERSON, "Mitigation", None, None, None)
         self.assertEqual(wb.review_changes(work), [])
         work.item(result["risk"])["mitigation"] = "Unapproved change"

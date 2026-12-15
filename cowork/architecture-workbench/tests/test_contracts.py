@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 import golden
-from support import ProjectCase, deliver_review, forward, load_tool, review_and_pack, wb
+from support import ProjectCase, deliver_review, disposition_card, forward, load_tool, review_and_pack, wb
 
 SIX = ["unknown", "option", "option", "option", "explain", "freetext"]
 
@@ -405,6 +405,126 @@ class ReviewerAndRouting(ProjectCase):
         work.save_register(wb.PREFIX_REGISTER["F"])
         self.assertTrue([p for p in wb.lint_tree(wb.Project(work.root))["problems"] if blocker in p])
         self.assertFalse(wb.is_named_person(wb.AUTO_RESOLVER))
+
+
+class DispositionBinding(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.by = "Taylor Example"
+        self.work = self.start_cycle(self.by)
+        self.fid = wb.add_item_with_rules(self.work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "blocking", "dimension": "evidence",
+            "description": "Permission unproven", "evidence": ["EVD-001"],
+            "affectedArtifacts": ["EVD-001"], "consequence": "Delay"})["id"]
+        deliver_review(self.work)
+
+    def dispose(self, action="deferred", by=None):
+        return wb.dispose_finding(self.work, self.fid, action, by or self.by, "Test only", None, "Service owner", "C002")
+
+    def test_owner_or_generic_approval_does_not_replace_an_answer(self):
+        owner = self.work.require_manifest()["people"]["primaryOwner"]
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            self.dispose(by=owner)
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            wb.record_approval(self.work, "CP6", owner, "fix-now", [self.fid])
+        self.assertEqual(self.work.cycle_record("C001")["approvals"], [])
+        self.assertEqual(self.work.item(self.fid)["disposition"], "open")
+
+    def test_wrong_choice_actor_or_changed_subject_cannot_create_risk(self):
+        card = disposition_card(self.work, self.fid, self.by, 4)
+        before = list(self.work.items("RSK"))
+        for action, actor in (("deferred", "Different Person"), ("accepted-risk", self.by), ("resolved", self.by)):
+            with self.subTest(action=action), self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+                self.dispose(action, actor)
+        self.assertEqual(self.work.items("RSK"), before)
+        self.work.item(self.fid)["consequence"] = "Changed subject"
+        self.work.save_register(wb.FINDINGS)
+        with self.assertRaises(wb.WorkbenchError):
+            self.dispose()
+        self.assertEqual(card["status"], "answered")
+        self.assertEqual(self.work.item(self.fid)["disposition"], "open")
+
+    def test_new_review_requires_new_answer_and_one_event_cannot_be_reused(self):
+        disposition_card(self.work, self.fid, self.by, 4)
+        deliver_review(self.work, "affected")
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            self.dispose()
+        card = disposition_card(self.work, self.fid, self.by, 4)
+        result = self.dispose()
+        self.assertEqual(result["approval"]["answerEvent"], card["answerEvents"][-1]["id"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            self.dispose()
+
+    def test_scripted_routing_never_becomes_a_disposition(self):
+        card = disposition_card(self.work, self.fid, self.by, 2, source="scripted")
+        self.assertEqual(card["answerEvents"][-1]["responseSource"], "scripted")
+        self.assertIsNone(self.dispose("open")["approval"])
+        self.assertEqual(self.work.item(self.fid)["disposition"], "open")
+        self.assertFalse(self.work.item(self.fid).get("dispositionBy"))
+        self.assertEqual(self.work.cycle_record("C001")["approvals"], [])
+        self.assertEqual(wb.summarize_cycle(self.project, self.work)["scriptedRoutes"], [self.fid])
+        disposition_card(self.work, self.fid, self.by, 4, source="scripted")
+        with self.assertRaisesRegex(wb.WorkbenchError, "scripted"):
+            self.dispose()
+
+    def test_fix_now_is_not_confirmation_of_resolution(self):
+        disposition_card(self.work, self.fid, self.by, 2)
+        self.assertEqual(self.dispose("open")["disposition"], "open")
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            self.dispose("resolved")
+        self.work.item("EVD-001")["confidence"] = "low"
+        self.work.save_register(wb.PREFIX_REGISTER["EVD"])
+        deliver_review(self.work, "affected", [f"{self.fid}=EVD-001"])
+        self.assertEqual(wb.settle_findings(self.work)["needsPerson"], [self.fid])
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            self.dispose("resolved")
+        disposition_card(self.work, self.fid, self.by, 6, text=f"Confirm resolved {self.fid}")
+        self.assertEqual(self.dispose("resolved")["approval"]["reviewIteration"], 2)
+        self.assertEqual(wb.review_changes(self.work), [])
+
+    def test_unanswered_or_skipped_card_is_not_disposition_evidence(self):
+        qid = wb.add_item_with_rules(self.work, "Q", {"variant": "finding-disposition", "ref": self.fid,
+                                     "title": "What next?", "whyItMatters": "Delay"})["id"]
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            wb.apply_answer(self.work, qid, 4, None, self.by, response_source="human")
+        wb.mark_asked(self.work, qid)
+        with self.assertRaisesRegex(wb.WorkbenchError, "response-source"):
+            wb.apply_answer(self.work, qid, 4, None, self.by)
+        wb.apply_answer(self.work, qid, None, None, self.by, response_source="human")
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            self.dispose()
+        self.assertIn(qid, wb.question_budget(self.work)["pendingGates"])
+
+    def test_scripted_answer_requires_test_record(self):
+        manifest = self.work.require_manifest()
+        manifest["project"]["testRecord"] = False
+        self.work.save_manifest(manifest)
+        deliver_review(self.work, "affected")
+        with self.assertRaisesRegex(wb.WorkbenchError, "test record"):
+            disposition_card(self.work, self.fid, self.by, 2, source="scripted")
+
+    def test_tampered_event_fails_transfer_even_after_further_review(self):
+        card = disposition_card(self.work, self.fid, self.by, 4)
+        self.dispose()
+        deliver_review(self.work, "affected")
+        pack = wb.meeting_pack(self.work)
+        for file in ("agenda.md", "question-sheet.md", "slide-outline.md"):
+            wb.write_text(pack / file, "Follow-up")
+        wb.summarize_cycle(self.project, self.work)
+        draft = self.tmp / "draft"
+        shutil.copytree(self.work.root, draft)
+        wb.discard_cycle(self.project, self.work, self.by)
+        edited = wb.Project(draft)
+        event = edited.item(card["id"])["answerEvents"][-1]
+        for key, changed in (("by", "Wrong Person"), ("pos", 2), ("responseSource", "scripted"),
+                             ("reviewDigest", "0" * 64), ("findingDigest", "f" * 64)):
+            original = event[key]
+            event[key] = changed
+            edited.save_register(wb.PREFIX_REGISTER["Q"])
+            with self.subTest(key=key), self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+                wb.import_draft(self.project, draft, self.work, self.by)
+            event[key] = original
+            self.assertFalse(self.work.root.exists())
 
 
 class CommitGate(ProjectCase):

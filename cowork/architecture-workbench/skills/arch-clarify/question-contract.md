@@ -113,6 +113,12 @@ labels.
 | `finding-disposition` | `fix-now` · `accept-risk` · `defer` | 2: route back. 3: accepted risk with the decider's name. 4: deferred with an owner and a target cycle. 1: stays open, carried into the meeting pack |
 | `source-inclusion` | `include-all` · `include-selected` · `exclude-all` | 2: all proposed sources included. 3: ask which; include those. 4: continue only with what the person provides. 1: nothing new included |
 
+For a finding disposition, give the card its actual `ref: F-###`. Record
+the response with explicit `--response-source human` and the respondent's
+name, never the default owner. Use `--response-source scripted` only for
+fictional tests; it grants no approval. Follow the orchestrator's routing
+table for confirmation of a correction after re-review.
+
 ## Priority (§13.4)
 
 `priority = 3×blocksDecision + 2×dependentTopics + 2×reviewerRaised + 1×customerAnswerable + 1×ageInCycles − 2×depthAboveAllowed`

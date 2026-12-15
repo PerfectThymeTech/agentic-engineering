@@ -53,6 +53,15 @@ def review_and_pack(work):
         wb.summarize_cycle(wb.Project(wb.read_json(work.root / wb.WORK_MARKER)["record"]), work)
 
 
+def disposition_card(work, fid, by, choice, *, source="human", text=None):
+    """Simulate a prompted CP6 response in a disposable test record."""
+    qid = wb.add_item_with_rules(work, "Q", {"variant": "finding-disposition", "ref": fid,
+                                 "title": f"How should we handle {fid}?", "whyItMatters": "Resolve the blocker."})["id"]
+    wb.mark_asked(work, qid)
+    wb.apply_answer(work, qid, choice, text, by, "direct" if text else None, response_source=source)
+    return work.item(qid)
+
+
 class ProjectCase(unittest.TestCase):
     """A fresh copy of a golden project in a temporary folder for each test."""
 

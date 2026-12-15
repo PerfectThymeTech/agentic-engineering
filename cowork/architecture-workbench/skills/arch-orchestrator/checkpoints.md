@@ -18,6 +18,11 @@ default. It never becomes an assumption or a yes.
 | CP7b | Approve the final demo media | `arch-demo` | Approve, revise, or stop | Demo `finalApproval`; `approve --checkpoint CP7b --ref DEM-###` | Misrepresentation risk |
 | CP8 | Confirm the commit summary | orchestrator (direct mode) or the person's PC (draft mode) | Show `cycle summary`, including the findings resolved by re-review; confirm, fix first, or stop | `cycle commit --confirmed-by` (records CP8) | The durable record must be right |
 
+For CP6, `routing-table.md` defines how to bind `question answer
+--response-source human` to the named actor, review and finding. A scripted
+response on a test record is explicitly `--response-source scripted`; never
+put it in `approvals`. A project role is not evidence of the respondent.
+
 CP7 is one checkpoint in two approvals (CP7a, CP7b), as §19.1 describes.
 
 Checkpoint questions (CP1, CP6, and the demo question) use the reserved topic

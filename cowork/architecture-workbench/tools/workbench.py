@@ -1373,6 +1373,12 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
     if question is None or prefix_of(question_id) != "Q":
         raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
     _check_choices(project, question)
+    if question["variant"] == "finding-disposition":
+        context = _cp6_context(project, question.get("ref"))
+        if question["status"] == "open":
+            question.update(context)
+        elif any(question.get(k) != v for k, v in context.items()):
+            raise WorkbenchError("CP6 review changed; do not reuse this card")
     if question.get("supersededBy"):
         raise WorkbenchError("this gate has been superseded")
     if any(q["id"] != question_id and q.get("status") in ("asked", "explained") for q in project.items("Q")):
@@ -1412,6 +1418,8 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
 def _card_digest(question: dict) -> str:
     fields = ("id", "purpose", "variant", "topic", "title", "ref", "options", "whatWeKnow", "whyItMatters",
               "decisionDigest")
+    if question.get("variant") == "finding-disposition":
+        fields += ("reviewDigest", "reviewIteration", "findingDigest")
     return hashlib.sha256(json.dumps([question.get(k) for k in fields], sort_keys=True).encode()).hexdigest()
 
 
@@ -1681,7 +1689,8 @@ def _depth_raise(project: Project, topic: str, level: str | None, basis: str, cy
 def apply_answer(project: Project, question_id: str, choice: int | None, text: str | None, by: str,
                  classification: str | None = None, record_assumption: bool = False,
                  impact: str = "medium", role: str | None = None, meeting: str | None = None,
-                 deferral: tuple[str, str] | None = None, from_request: bool = False) -> dict:
+                 deferral: tuple[str, str] | None = None, from_request: bool = False,
+                 response_source: str | None = None) -> dict:
     """Apply a person's answer (§13.1, §13.5). Submitting without a choice means
     position 1. Position 1 never creates an assumption. `from_request`: the
     person gave the answer in their own request, unprompted; it isn't counted
@@ -1696,6 +1705,18 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         raise WorkbenchError("a named person answers the question")
     if checkpoint_card(question) and from_request:
         raise WorkbenchError("gates need a prompted answer; use CP1 approval for explicit source authorization")
+    if question.get("variant") == "finding-disposition":
+        if response_source not in ("human", "scripted"):
+            raise WorkbenchError("CP6 requires explicit --response-source human or scripted")
+        if response_source == "scripted" and not project.require_manifest()["project"].get("testRecord"):
+            raise WorkbenchError("scripted CP6 events are only for test records")
+        if choice not in (None, 1, 5) and by.strip().casefold() == PROCESS_ROLE.casefold():
+            raise WorkbenchError("CP6 requires the respondent's name, not a role")
+        if (question["status"] != "asked" or not question.get("pendingCard")
+                or any(question.get(k) != v for k, v in _cp6_context(project, question.get("ref")).items())):
+            raise WorkbenchError("CP6 needs a current prompted card for this finding and review")
+    elif response_source:
+        raise WorkbenchError("--response-source applies to CP6 finding-disposition cards only")
     if question.get("pendingCard") and question["pendingCard"] != _card_digest(question):
         raise WorkbenchError("the pending card changed before the answer")
     if not from_request and any(q["id"] != question_id and q.get("status") in ("asked", "explained")
@@ -1802,7 +1823,13 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         question["answer"] = answer
         change = f"free-text answer ({classification})"
     if pos != 5:
-        question.setdefault("answerEvents", []).append({"id": event_id, "cycle": cycle, **question["answer"]})
+        event = {"id": event_id, "cycle": cycle, **question["answer"]}
+        if response_source:
+            event.update(responseSource=response_source, cardDigest=question["pendingCard"],
+                         reviewDigest=question["reviewDigest"], findingDigest=question["findingDigest"])
+            if response_source == "scripted":
+                result["message"] = "Scripted test response only. No CP6 approval; the finding stays open."
+        question.setdefault("answerEvents", []).append(event)
     question.setdefault("history", []).append(history_entry(cycle, change, by))
     touch(question, cycle)
     project.save_register(PREFIX_REGISTER["Q"])
@@ -2174,7 +2201,7 @@ def _attributed_statement(project: Project, evidence: dict) -> bool:
 
 
 def record_approval(project: Project, checkpoint: str, by: str, decision: str, refs: list[str],
-                    basis: str = "asked", quote: str | None = None) -> dict:
+                    basis: str = "asked", quote: str | None = None, *, cp6_event: dict | None = None) -> dict:
     cycle = project.open_cycle()
     if not cycle:
         raise WorkbenchError("no open cycle in this tree; start one with `cycle start`")
@@ -2189,11 +2216,9 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
         entry["subjectDigest"] = _decision_digest(project, dp)
         entry["selectionQuestion"] = (dp.get("pendingSelection") or dp.get("selection") or {}).get("question")
     if checkpoint == "CP6":
-        finding = next(project.item(r) for r in refs if prefix_of(r) == "F")
-        entry["subjectDigest"] = _disposition_digest(project, finding)
-        review = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
-        if review.is_file():
-            entry["reviewDigest"] = _digest(review)
+        if not cp6_event:
+            raise WorkbenchError("CP6 requires finding dispose with a matched response; never infer an approval")
+        entry.update(cp6_event, subjectDigest=_disposition_digest(project, project.item(refs[0])))
     if checkpoint == "CP5" and decision.startswith("accepted "):
         if len(refs) != 1 or decision != f"accepted {refs[0]}":
             raise WorkbenchError("CP5 accepts exactly one named ADR")
@@ -2209,6 +2234,8 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
             entry["approvedMedia"] = _media_manifest(project, demo, staged=True)
         entry["subjectDigest"] = _subject_digest(project, checkpoint, project.item(refs[0]))
     record.setdefault("approvals", []).append(entry)
+    if checkpoint == "CP6":
+        _check_cp6(project, record)
     project.save_cycle_record(record)
     return {"cycle": cycle, **entry}
 
@@ -2972,6 +2999,120 @@ def _disposition_digest(project: Project, finding: dict) -> str:
                          finding.get("dispositionNote"), finding.get("dispositionRef"), risk])
 
 
+def _reviewed_finding(finding: dict) -> dict:
+    return {k: v for k, v in finding.items() if k not in (
+        "updatedAt", "updatedCycle", "history", "disposition", "dispositionNote", "dispositionRef", "dispositionBy")}
+
+
+def _cp6_context(project: Project, fid: str | None) -> dict:
+    cycle = project.open_cycle()
+    finding = project.item(fid or "") or {}
+    review = latest_review(project)
+    if (not cycle or not review or review["cycle"] != cycle or fid not in review["findings"]
+            or finding.get("severity") != "blocking" or finding.get("disposition") != "open"):
+        raise WorkbenchError("CP6 requires an open blocker in the current review")
+    _verify_rounds(project, review)
+    _check_review_inputs(project, review)
+    digest = _fingerprint(_reviewed_finding(finding))
+    if digest != review.get("findingDigests", {}).get(fid):
+        raise WorkbenchError("CP6 finding changed since review")
+    return {"findingDigest": digest, "reviewIteration": review["iteration"],
+            "reviewDigest": _digest(project.path(f"{REVIEWS_DIR}/{cycle}/review.json"))}
+
+
+def _cp6_response(project: Project, card: dict, fid: str, cycle: str) -> tuple[dict, dict]:
+    event = _matching_answer(card) or {}
+    iteration = card.get("reviewIteration")
+    if (not fid or prefix_of(fid) != "F" or card.get("variant") != "finding-disposition" or card.get("ref") != fid
+            or card.get("askedBecause") != "checkpoint (finding-disposition)"
+            or card.get("askedInCycle") != cycle or event.get("cycle") != cycle
+            or event.get("responseSource") not in ("human", "scripted")
+            or event.get("cardDigest") != _card_digest(card) or card.get("pendingCard") != event["cardDigest"]
+            or not isinstance(event.get("at"), str) or not _format_ok(event["at"], "date-time")
+            or type(iteration) is not int or not 1 <= iteration <= MAX_REVIEW_ITERATIONS):
+        raise WorkbenchError(f"CP6 {fid}: missing or mismatched prompted answer")
+    if event["responseSource"] == "scripted" and not project.require_manifest()["project"].get("testRecord"):
+        raise WorkbenchError(f"CP6 {fid}: scripted response outside a test record")
+    path = _round_folder(project, cycle, iteration) / "review.json"
+    if (not path.is_file() or event.get("reviewDigest") != card.get("reviewDigest")
+            or card["reviewDigest"] != _digest(path)):
+        raise WorkbenchError(f"CP6 {fid}: missing or mismatched review evidence")
+    revision = read_json(path)
+    if (schemas().validate(revision, "finding", "review") or revision["cycle"] != cycle
+            or revision["iteration"] != iteration or not revision.get("reviewedAt")
+            or fid not in revision["findings"] or not event.get("findingDigest")
+            or event["findingDigest"] != card.get("findingDigest")
+            or event["findingDigest"] != revision.get("findingDigests", {}).get(fid)
+            or parse_ts(event["at"]) < parse_ts(revision["reviewedAt"])):
+        raise WorkbenchError(f"CP6 {fid}: answer does not match the reviewed subject")
+    if event["pos"] in (2, 3, 4):
+        code, label = VARIANTS["finding-disposition"][event["pos"] - 2]
+        row = card["options"][event["pos"] - 1]
+        if (row.get("code") != code or row["label"] != label or event["text"] != label
+                or not is_named_person(event.get("by")) or event["by"].strip().casefold() == PROCESS_ROLE.casefold()):
+            raise WorkbenchError(f"CP6 {fid}: answer differs from the displayed disposition or lacks an actor")
+    return event, revision
+
+
+def _cp6_binding(project: Project, card: dict, fid: str, by: str, decision: str, ref: str | None) -> dict:
+    event, revision = _cp6_response(project, card, fid, project.current_cycle())
+    if event["responseSource"] != "human":
+        raise WorkbenchError("scripted CP6 responses cannot authorize a disposition")
+    if (card["status"] != "answered" or card.get("supersededBy") or event["by"] != by
+            or not is_named_person(by) or by.strip().casefold() == PROCESS_ROLE.casefold()):
+        raise WorkbenchError(f"CP6 {fid}: the named actor must match the answer")
+    pos = event["pos"]
+    expected = {2: "open", 3: "accepted-risk", 4: "deferred"}.get(pos)
+    if pos == 6 and event.get("classification") == "direct":
+        text = (event.get("text") or "").strip().casefold()
+        if text == f"confirm resolved {fid}".casefold() and fid in revision.get("noLongerDetected", []):
+            expected = "resolved"
+        elif ref and text == f"convert {fid} to {ref}".casefold() and project.item(ref):
+            expected = {"Q": "converted-question", "SPK": "converted-spike"}.get(prefix_of(ref))
+    if expected != decision:
+        raise WorkbenchError(f"CP6 {fid}: disposition does not match the prompted answer")
+    return {"question": card["id"], "answerEvent": event["id"], "responseSource": event["responseSource"],
+            "reviewDigest": event["reviewDigest"], "findingDigest": event["findingDigest"],
+            "cardDigest": event["cardDigest"], "reviewIteration": card["reviewIteration"]}
+
+
+def _check_cp6(project: Project, entry: dict) -> list[str]:
+    scripted, used = set(), set()
+    cycle = entry["id"]
+    for card in project.items("Q"):
+        if (card.get("variant") == "finding-disposition" and card.get("askedInCycle") == cycle
+                and card.get("status") not in ("open", "asked", "explained")):
+            event, _ = _cp6_response(project, card, card.get("ref"), cycle)
+            if event["responseSource"] == "scripted" and event["pos"] == 2:
+                scripted.add(card["ref"])
+    latest = {}
+    for approval in entry["approvals"]:
+        if approval["checkpoint"] != "CP6":
+            continue
+        refs = approval["refs"]
+        fid = refs[0]
+        latest[fid] = approval
+        finding = project.item(fid)
+        card = project.item(approval.get("question") or "") or {}
+        binding = _cp6_binding(project, card, fid, approval["by"], approval["decision"],
+                               refs[1] if len(refs) == 2 else None)
+        if (any(approval.get(k) != v for k, v in binding.items()) or binding["answerEvent"] in used
+                or parse_ts(approval["at"]) < parse_ts(card["answer"]["at"])):
+            raise WorkbenchError(f"CP6 {fid}: missing, reused or mismatched answer binding")
+        used.add(binding["answerEvent"])
+        if approval["decision"] == "open" and (refs != [fid] or not approval.get("subjectDigest")):
+            raise WorkbenchError(f"CP6 {fid}: invalid fix-now route")
+    for fid, approval in latest.items():
+        finding = project.item(fid)
+        if (approval["decision"] != finding.get("disposition")
+                or approval["by"] != finding.get("dispositionBy")
+                or (approval["decision"] != "open" and approval["findingDigest"] != _fingerprint(_reviewed_finding(finding)))
+                or approval["refs"] != [fid] + ([finding["dispositionRef"]] if finding.get("dispositionRef") else [])
+                or approval.get("subjectDigest") != _disposition_digest(project, finding)):
+            raise WorkbenchError(f"CP6 {fid}: changed disposition or supporting record")
+    return sorted(scripted)
+
+
 def dispose_finding(project: Project, finding_id: str, disposition: str, by: str, note: str | None,
                     ref: str | None, owner: str | None, until: str | None) -> dict:
     """CP6: a person decides a finding's disposition. The reviewer never does."""
@@ -2983,13 +3124,29 @@ def dispose_finding(project: Project, finding_id: str, disposition: str, by: str
     allowed = ("open", "resolved", "accepted-risk", "deferred", "converted-question", "converted-spike")
     if disposition not in allowed:
         raise WorkbenchError(f"disposition must be one of {', '.join(allowed)}", EXIT_USAGE)
-    if disposition == "deferred" and not (owner and until):
-        raise WorkbenchError("deferring needs an owner and a target cycle (--owner, --until)")
+    if disposition == "deferred" and not (owner and owner.strip() and until and CYCLE_RE.fullmatch(until)
+                                         and cycle_number(until) > cycle_number(project.current_cycle())):
+        raise WorkbenchError("deferring needs an owner and a future cycle (--owner, --until)")
+    if ref and disposition not in ("converted-question", "converted-spike"):
+        raise WorkbenchError("only a conversion takes an explicit --ref")
     if disposition == "converted-question" and prefix_of(ref or "") != "Q":
         raise WorkbenchError("converting to a question needs --ref Q-###")
     if disposition == "converted-spike" and prefix_of(ref or "") != "SPK":
         raise WorkbenchError("converting to a spike needs --ref SPK-###")
     cycle = project.current_cycle()
+    binding = None
+    if finding.get("severity") == "blocking":
+        context = _cp6_context(project, finding_id)
+        card = next((q for q in reversed(project.items("Q")) if q.get("variant") == "finding-disposition"
+                     and q.get("ref") == finding_id and q.get("askedInCycle") == cycle), {})
+        if any(card.get(k) != v for k, v in context.items()):
+            raise WorkbenchError(f"CP6 {finding_id}: ask for this finding and current review first")
+        event, _ = _cp6_response(project, card, finding_id, cycle)
+        if event["responseSource"] == "scripted" and disposition == "open" and event["pos"] == 2 and event["by"] == by:
+            return {"finding": finding_id, "disposition": "open", "scripted": True, "risk": None, "approval": None}
+        binding = _cp6_binding(project, card, finding_id, by, disposition, ref)
+        if any(a.get("answerEvent") == binding["answerEvent"] for a in approvals_for(project, "CP6", finding_id)):
+            raise WorkbenchError("CP6 answer already used")
     created = None
     if disposition == "accepted-risk":
         created = _add_item(project, "RSK", {
@@ -3008,7 +3165,8 @@ def dispose_finding(project: Project, finding_id: str, disposition: str, by: str
     project.save_register(PREFIX_REGISTER["F"])
     approval = None
     if finding.get("severity") == "blocking" and project.open_cycle():
-        approval = record_approval(project, "CP6", by, disposition, [finding_id] + ([ref] if ref else []))
+        approval = record_approval(project, "CP6", by, disposition, [finding_id] + ([ref] if ref else []),
+                                   cp6_event=binding)
     return {"finding": finding_id, "disposition": disposition, "risk": created, "approval": approval}
 
 
@@ -4816,9 +4974,7 @@ def _review_inputs(work: Project, disposition_risks: set[str] | frozenset = froz
         items = [i for i in data["items"] if not (prefix == "Q" and i.get("variant") == "finding-disposition")
                  and i["id"] not in disposition_risks]
         files[rel] = _fingerprint({**data, "items": items})
-    files[FINDINGS] = _fingerprint([{k: v for k, v in f.items() if k not in (
-        "updatedAt", "updatedCycle", "history", "disposition", "dispositionNote", "dispositionRef", "dispositionBy")}
-        for f in work.items("F")])
+    files[FINDINGS] = _fingerprint([_reviewed_finding(f) for f in work.items("F")])
     return files
 
 
@@ -5103,12 +5259,14 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     if (entry.get("baseCycle") != base["state"]["currentCycle"] or manifest["state"]["currentCycle"] != entry["baseCycle"]
             or work.open_cycle() != cycle or not is_named_person(entry["startedBy"])):
         raise WorkbenchError("cycle base moved, invalid starter, or working cycle not pending", EXIT_LOCKED)
-    if (manifest["governance"] != base["governance"] or any(manifest["capabilities"][k] != base["capabilities"][k]
+    if (manifest["project"].get("testRecord") != base["project"].get("testRecord")
+            or manifest["governance"] != base["governance"] or any(manifest["capabilities"][k] != base["capabilities"][k]
                                                            for k in ("spike", "demo"))):
-        raise WorkbenchError("change source or optional permissions on the idle record, not inside a cycle")
+        raise WorkbenchError("change test status, source or optional permissions on the idle record, not inside a cycle")
     for approval in entry["approvals"]:
         _validate_approval(work, record, approval)
     _check_timeline(record, work, entry, before_review=stage_only)
+    scripted = _check_cp6(work, entry)
     if any(q["status"] in ("asked", "explained") for q in work.items("Q")):
         raise WorkbenchError("a card is pending; wait for its answer or Skip before CP8")
     for q in work.items("Q"):
@@ -5151,6 +5309,10 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
             raise WorkbenchError(f"{finding['id']}: preserve the original finding and severity")
     for finding in work.items("F"):
         previous = record.item(finding["id"]) or {}
+        if (finding["severity"] == "blocking" and finding["disposition"] == "open"
+                and finding.get("dispositionBy") and finding.get("dispositionBy") != previous.get("dispositionBy")
+                and not _approved(work, "CP6", finding["id"], finding["dispositionBy"], "open", cycle)):
+            raise WorkbenchError(f"{finding['id']}: missing CP6 answer for attributed routing")
         if finding["disposition"] == "open" or finding == previous:
             continue
         if finding.get("dispositionBy") == AUTO_RESOLVER:
@@ -5225,6 +5387,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     if stage_only:
         return lint
     review = _review_snapshot(work, cycle)
+    review["scriptedRoutes"] = scripted
     pack = latest_meeting_pack(work)
     if pack:
         if record.path(pack.relative_to(work.root).as_posix()).exists() or not (pack / "meeting-outcome.md").is_file():
@@ -5676,6 +5839,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     contents = {r: _resolution_content(project, r) for r in sorted(tracked)}
     record = {
         "reviewedInputs": _review_inputs(project),
+        "findingDigests": {f["id"]: _fingerprint(_reviewed_finding(f)) for f in findings if f["severity"] == "blocking"},
         "priorReviews": prior, "items": {r: _fingerprint(content) for r, content in contents.items()},
         "fieldDigests": {r: {k: _fingerprint(v) for k, v in content.items()} for r, content in contents.items()},
         "rechecked": sorted(required),
@@ -5933,7 +6097,8 @@ def cmd_question(args: argparse.Namespace) -> int:
     if deferral and not all(deferral):
         raise WorkbenchError("deferring needs --defer-owner and --defer-until", EXIT_USAGE)
     emit(apply_answer(project, question["id"], args.choice, args.text, args.by, args.classification,
-                      args.record_assumption, args.impact, args.role, args.meeting, deferral, args.from_request))
+                      args.record_assumption, args.impact, args.role, args.meeting, deferral, args.from_request,
+                      args.response_source))
     if args.render:
         render_all(project)
     return EXIT_OK
@@ -6238,6 +6403,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="card --mark-asked: the person asked for this non-blocking question")
     p.add_argument("--from-request", action="store_true",
                    help="answer: the person gave this answer in their own request, unprompted")
+    p.add_argument("--response-source", choices=("human", "scripted"),
+                   help="required for CP6 answers; scripted routes in test records confer no approval")
     p.add_argument("--reason", choices=STOP_REASONS, help="stop: why clarification stopped this cycle")
     p.add_argument("--choice", type=int, help="1–6; omit to apply the default (1)")
     p.add_argument("--text", help="answer: the person's own words; stop: a note")

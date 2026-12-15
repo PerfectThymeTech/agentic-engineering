@@ -37,16 +37,28 @@ one (gap 15).
    routed: settle them first (see "Who changes what").
 2. **Blocking findings first need a disposition (CP6).** Ask the
    finding-disposition question (variant `finding-disposition`, topic
-   `TOP-process`, for the project owner) through `arch-clarify`:
+   `TOP-process`, `ref: F-###`) through `arch-clarify`. Use the helper's
+   fixed labels. After the review envelope is recorded, mark this card
+   asked and persist the named response using `question answer --by
+   "<respondent>" --response-source human`. Use that same name with
+   `finding dispose --id F-### --by "<respondent>"`. Never substitute a
+   project owner, role, reviewer or task initiator. `approve --checkpoint
+   CP6` cannot replace a card. A new review requires a fresh answer.
+
+   **Scripted tests only:** use `--response-source scripted` on a test
+   record. A scripted choice 2 can route a correction with `--disposition
+   open`. No scripted response records an approval, accepts risk, defers
+   or resolves the blocker. Show `scriptedRoutes` separately and keep the
+   finding open. No verifiable card and receipt: keep the decision pending.
 
    | Choice | Effect |
    | --- | --- |
    | 1 I don't know yet (default) | The finding stays open and is carried into the meeting pack |
-   | 2 Fix now (route back) | Route it (step 3) |
+   | 2 Fix now (route back) | `finding dispose --disposition open`; route it (step 3), not resolution |
    | 3 Accept as documented risk | `workbench.py finding dispose --disposition accepted-risk --by "<decider>"` creates an accepted RSK-### |
    | 4 Defer to next cycle with owner | `finding dispose --disposition deferred --owner "<name>" --until C###` |
    | 5 Explain | Explain the finding and its consequence; ask again |
-   | 6 Free text | Record it; if it's an instruction (for example "convert to a question"), use `converted-question` or `converted-spike` with `--ref` |
+   | 6 Free text | Record verbatim. For direct `Convert F-001 to Q-002` or `Convert F-001 to SPK-001` use `converted-question` or `converted-spike` with the matching `--ref`. Never infer a decision from narrative. |
 
 3. Send each routed finding to its stage. When several findings route to
    different stages, start with the **earliest** stage in this order (later
@@ -91,8 +103,10 @@ review's `iteration` in `08-Reviews/<cycle>/review.json` counts them, and
   re-review". The CP8 summary lists every one of them. A wrongly closed
   finding comes back as `reopened` the next time it's detected.
 - **Blocking findings still need a person (CP6).** `finding settle` returns
-  them in `needsPerson`; ask the finding-disposition question and record the
-  person's decision with `finding dispose --disposition resolved --by
+  them in `needsPerson`; ask a new finding-disposition question. Only the
+  person's direct free-text answer `Confirm resolved F-001` (substitute
+  the actual finding ID) after a review no longer detects it supports
+  `finding dispose --disposition resolved --by
   "<name>"`. Lint rejects a blocking finding resolved by re-review.
 - A person sets every other disposition (CP6). You record it.
 - A finding that comes back after `resolved` is reopened with history, not

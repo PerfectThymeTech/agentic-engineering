@@ -61,6 +61,21 @@ not a fix. For a glossary correction, cite the brief's exact relative path
 in the finding and as the resolving reference. No extra review slot is
 granted by changing the input or staging the draft.
 
+**Decision boundaries.** Link questions that prevent selection to a DP
+(`blockedBy` or the question's `blocks`). For acceptance-only conditions,
+put the question ID in the proposed ADR's `conditions` and the ADR ID in
+`blocks`. Either link blocks CP5, including after Skip or a partial answer.
+Revised advice never selects an option. A replacement takes effect only at
+CP5; preserve the earlier decision and its history.
+
+For blocking findings (CP6) record the actual respondent, prompted choice,
+finding and review together. `question answer --response-source human`
+records a named person's response; `finding dispose` checks it before
+acting. A fresh review requires a fresh response. In fictional tests use
+`--response-source scripted`: fix-now routes are listed separately under
+`scriptedRoutes`, not approvals. A recorded name and matching hashes do
+not authenticate someone's identity.
+
 **Normal manual fallback, without a helper receipt:** use `cycle stage`
 with the same draft, record and named operator arguments as import, plus an
 explicit fresh `--work` folder outside sync. This isolates the draft without

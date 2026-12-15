@@ -11,6 +11,9 @@
     "topic": { "$ref": "common.schema.json#/$defs/topicId" },
     "purpose": { "type": "string", "enum": ["information", "CP3"] },
     "decisionDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "reviewIteration": { "type": "integer", "minimum": 1, "maximum": 3 },
+    "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "findingDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "supersedes": { "$ref": "common.schema.json#/$defs/questionId" },
     "supersededBy": { "$ref": "common.schema.json#/$defs/questionId" },
     "answerEvents": {
@@ -20,6 +23,10 @@
         "properties": {
           "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
           "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+          "responseSource": { "type": "string", "enum": ["human", "scripted"] },
+          "cardDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "findingDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "by": { "type": ["string", "null"] },
           "text": { "type": ["string", "null"] },
           "at": { "$ref": "common.schema.json#/$defs/dateTime" },
