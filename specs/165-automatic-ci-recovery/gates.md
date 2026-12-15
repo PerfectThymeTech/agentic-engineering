@@ -11,9 +11,9 @@ analyze_passes: 4
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
-converge_passes: 2
+implement: done
+converge: converged
+converge_passes: 3
 converge_gap_passes: 1
 review_rounds: 7
 updated: 2026-12-15
@@ -100,3 +100,5 @@ on the human's behalf.
 - 2026-12-15 — implement session: T017–T020 (Phase 8: Review remediation)
 - 2026-12-15 — review round 6: 0 applied, 0 rejected, 1 escalated (triage round limit reached; 4937110092 waits for a maintainer decision)
 - 2026-12-15 — review round 7: 1 applied, 0 rejected, 3 escalated
+- 2026-12-15 — implementation complete: T017–T020 and follow-ups for merge-source workflow, retained failed jobs and running repair timing. Preserved #166, #162 and the remote review ledger. Offline fixtures only.
+- 2026-12-15 — converged after 3 passes; review corrections covered. Full suite on T020: 364 tests, four local skips passed separately. Rechecked merged task evidence rules and the final timing correction: 124 recovery/continuation-wait, 29 continuation, 50 sweep/notification/model tests passed. Workflow validation and linters passed with one existing PowerShell warning.
