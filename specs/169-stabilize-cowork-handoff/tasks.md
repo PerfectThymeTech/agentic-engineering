@@ -9,7 +9,7 @@ same worktree session, resuming at phase boundaries.
 
 ## Phase 1: Setup
 
-- [ ] T001 Reproduce simultaneous acquisition with a failing two-process regression in `tests/test_1_3.py` against 1.3.0; serialize local ownership changes in `tools/workbench.py` and prove one winner across three controlled races, crash release and partial retry (FR-006; `Writer.ownership` in [data-model.md](data-model.md)).
+- [X] T001 Reproduce simultaneous acquisition with a failing two-process regression in `tests/test_1_3.py` against 1.3.0; serialize local ownership changes in `tools/workbench.py` and prove one winner across three controlled races, crash release and partial retry (FR-006; `Writer.ownership` in [data-model.md](data-model.md)).
 
 ## Phase 2: Foundational
 

@@ -57,7 +57,8 @@ import sys
 import tempfile
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
+from functools import wraps
 from pathlib import Path
 
 VERSION = "1.3.0"
@@ -4017,8 +4018,62 @@ def lock_status(record: Project) -> dict:
     return result
 
 
+@contextmanager
+def _local_writer(record: Project):
+    """Guard the directory, not the manifest inode replaced by each write."""
+    if not record.root.is_dir():
+        raise WorkbenchError("no record directory: run onboarding first", EXIT_ONBOARDING)
+    with ExitStack() as cleanup:
+        try:
+            if os.name == "nt":
+                import ctypes
+                from ctypes import wintypes
+
+                # Use the lifetime of a named kernel object as the claim. The
+                # last handle closes even on process death, with no synced file.
+                info = record.root.stat()
+                key = f"{info.st_dev}-{info.st_ino}" if info.st_ino else _fingerprint(
+                    os.path.normcase(str(record.root.resolve())))
+                kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+                kernel.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+                kernel.CreateMutexW.restype = wintypes.HANDLE
+                kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+                ctypes.set_last_error(0)
+                handle = kernel.CreateMutexW(None, False, f"Global\\CoworkWorkbench-{key}")
+                error = ctypes.get_last_error()
+                if not handle:
+                    raise ctypes.WinError(error)
+                cleanup.callback(kernel.CloseHandle, handle)
+                if error == 183:  # ERROR_ALREADY_EXISTS
+                    raise BlockingIOError("record in use")
+            else:
+                import fcntl
+
+                fd = os.open(record.root, os.O_RDONLY | os.O_DIRECTORY)
+                cleanup.callback(os.close, fd)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise WorkbenchError("another local writer is updating this record; retry later", EXIT_LOCKED) from exc
+        except OSError as exc:
+            raise WorkbenchError(f"cannot secure exclusive local access: {exc}", EXIT_LOCKED) from exc
+        yield
+
+
+def _serialized(operation):
+    @wraps(operation)
+    def guarded(record, *args, **kwargs):
+        with _local_writer(record):
+            return operation(record, *args, **kwargs)
+    return guarded
+
+
 def acquire_lock(record: Project, user: str, take_over: bool = False, cycle: str | None = None,
                  work_id: str | None = None) -> dict:
+    with _local_writer(record):
+        return _acquire_lock(record, user, take_over, cycle, work_id)
+
+
+def _acquire_lock(record: Project, user: str, take_over: bool, cycle: str | None, work_id: str | None) -> dict:
     if not is_named_person(user):
         raise WorkbenchError("the lock is held by a named person", EXIT_USAGE)
     manifest = record.require_manifest()
@@ -4046,6 +4101,11 @@ def acquire_lock(record: Project, user: str, take_over: bool = False, cycle: str
 
 
 def release_lock(record: Project, user: str, force: bool = False) -> dict:
+    with _local_writer(record):
+        return _release_lock(record, user, force)
+
+
+def _release_lock(record: Project, user: str, force: bool = False) -> dict:
     manifest = record.require_manifest()
     lock = manifest["state"].get("lock") or {}
     if lock.get("heldBy") and lock["heldBy"] != user and not force:
@@ -4171,7 +4231,7 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
     with tempfile.TemporaryDirectory(dir=work.root.parent) as temp:
         staged = Project(Path(temp) / "tree")
         if not isolated:
-            acquire_lock(record, user, take_over, cycle, work_id)
+            _acquire_lock(record, user, take_over, cycle, work_id)
         published = False
         try:
             shutil.copytree(record.root, staged.root, ignore=_ignore_copy)
@@ -4247,6 +4307,7 @@ def _published_result(cycle: str) -> dict:
             "next": "Keep the stale working copy for comparison. Use a fresh work folder for the next cycle."}
 
 
+@_serialized
 def start_cycle(record: Project, work: Project, user: str, trigger: str | None, take_over: bool,
                 resume: bool, discard: bool) -> dict:
     _check_work_location(record, work)
@@ -4271,7 +4332,9 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
                     if user != entry["lockHolder"]:
                         raise WorkbenchError("the original staging operator must resume after fresh review")
                     _preflight(record, work, pending)
-                acquire_lock(record, user, take_over, pending, marker["workId"])
+                _acquire_lock(record, user, take_over, pending, marker["workId"])
+            elif record.require_manifest()["state"]["lock"].get("workId") != marker["workId"]:
+                raise WorkbenchError("lock is not bound to this working copy", EXIT_LOCKED)
             if entry and entry.get("lockHolder", entry.get("startedBy")) != user:
                 entry["lockHolder"] = user
                 work.save_cycle_record(entry)
@@ -4279,7 +4342,7 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
         if not discard:
             raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: resume it "
                                  "(--resume) or discard it (--discard)", EXIT_UNCOMMITTED, {"cycle": pending})
-        discard_cycle(record, work, user)
+        _discard_cycle(record, work, user)
     _require_removable(record, work)
     numbers = [cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(record_manifest["state"]["currentCycle"])]
     cycle = cycle_id(max(numbers) + 1)
@@ -4304,6 +4367,11 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
 
 
 def discard_cycle(record: Project, work: Project, user: str) -> dict:
+    with _local_writer(record):
+        return _discard_cycle(record, work, user)
+
+
+def _discard_cycle(record: Project, work: Project, user: str) -> dict:
     _check_work_location(record, work)
     pending = work.open_cycle() if work.root.is_dir() else None
     if pending:
@@ -4321,7 +4389,7 @@ def discard_cycle(record: Project, work: Project, user: str) -> dict:
     released = False
     if (pending and lock["heldBy"] == user and lock["cycle"] == pending and not lock["flag"]
             and record.require_manifest()["state"]["lock"].get("workId") == work_id):
-        release_lock(record, user)
+        _release_lock(record, user)
         released = True
     return {"discarded": pending, "lockReleased": released, "note": "the working copy was removed"}
 
@@ -4373,6 +4441,7 @@ def resolve_draft(record: Project, path: Path) -> Path:
                          f"<task>\\output\\{slug}\\{DRAFTS_DIR}\\{expected}", EXIT_USAGE)
 
 
+@_serialized
 def import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False,
                  *, isolated: bool = False) -> dict:
     """D2 (design v3, gaps 26 and 31): Cowork couldn't write the record or run
@@ -4930,6 +4999,7 @@ def _snapshot(work: Project, cycle: str) -> str:
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
+@_serialized
 def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None) -> dict:
     """The cycle commit (§21.1). Nothing is done until the record's manifest is
     written, and it is written last. The working copy's cycle stays open
@@ -5313,6 +5383,11 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
 
 def cmd_readiness(args: argparse.Namespace) -> int:
     project = _project(args)
+    with _local_writer(project) if args.write else nullcontext():
+        return _readiness(project, args)
+
+
+def _readiness(project: Project, args: argparse.Namespace) -> int:
     manifest = project.require_manifest() if not args.attest else project.manifest()
     if manifest is None:
         raise WorkbenchError("no manifest", EXIT_ONBOARDING)

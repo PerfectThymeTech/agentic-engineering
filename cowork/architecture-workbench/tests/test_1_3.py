@@ -1,12 +1,72 @@
 """Synthetic regression cases for Workbench 1.3."""
 
+import multiprocessing
+import os
 import shutil
+import subprocess
+import sys
 from unittest.mock import patch
 
 import golden
 import test_review_fixes
-from support import ProjectCase, review_and_pack, wb
+from support import ProjectCase, TOOLS, review_and_pack, wb
 from test_review_fixes import PERSON, decision, question, review
+
+
+def _pause_first_writer(root, work, pipe):
+    record = wb.Project(root)
+    save = record.save_manifest
+
+    def paused_save(manifest):
+        pipe.send("before publication")
+        if not pipe.poll(30):
+            raise TimeoutError("no release from test")
+        if pipe.recv() == "crash":
+            os._exit(23)
+        save(manifest)
+
+    with patch.object(record, "save_manifest", paused_save):
+        wb.start_cycle(record, wb.Project(work), "First Tester", None, False, False, False)
+
+
+class LocalWriters(ProjectCase):
+    def contend(self, action):
+        ctx = multiprocessing.get_context("spawn")
+        parent, child = ctx.Pipe()
+        work = wb.Project(self.tmp / "first")
+        other = self.tmp / "second"
+        first = ctx.Process(target=_pause_first_writer, args=(self.root, work.root, child))
+        with parent, child:
+            first.start()
+            child.close()
+            try:
+                self.assertTrue(parent.poll(30))
+                self.assertEqual(parent.recv(), "before publication")
+                second = subprocess.run([sys.executable, str(TOOLS / "workbench.py"), "cycle", "start",
+                                         "--record", str(self.root), "--work", str(other), "--user", "Second Tester"],
+                                        capture_output=True, timeout=20)
+                parent.send(action)
+            finally:
+                first.join(30)
+                if first.is_alive():
+                    first.terminate()
+                    first.join()
+        self.assertEqual(first.exitcode, 23 if action == "crash" else 0)
+        self.assertEqual(second.returncode, wb.EXIT_LOCKED, second.stderr)
+        self.assertFalse(other.exists())
+        return work
+
+    def test_only_one_start_wins_during_manifest_replacement(self):
+        for _ in range(3):
+            work = self.contend("publish")
+            self.assertEqual(wb.lock_status(self.project)["heldBy"], "First Tester")
+            self.assertTrue(wb.discard_cycle(self.project, work, "First Tester")["lockReleased"])
+
+    def test_process_exit_before_save_releases_local_guard(self):
+        before = self.project.path(wb.MANIFEST).read_bytes()
+        self.contend("crash")
+        self.assertEqual(self.project.path(wb.MANIFEST).read_bytes(), before)
+        self.assertEqual(self.start_cycle("Recovery Tester").open_cycle(), "C001")
 
 
 class Decisions(ProjectCase):

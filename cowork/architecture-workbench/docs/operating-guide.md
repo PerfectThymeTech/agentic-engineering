@@ -48,6 +48,14 @@ use `cycle start --resume` to acquire the lock and `cycle summary` for CP8.
 Do not reset review history. If the last permitted review was already used,
 keep a separate backup and restart from the original record.
 
+**One writer at a time.** The helper rejects overlapping local changes to
+the same record directory, even before a new holder appears in the manifest.
+If a command is interrupted, check `cycle status` before retrying: the local
+guard ends with the process, but a saved holder or partial commit remains.
+This is **not** a distributed lock. Coordinate one operator and device,
+wait for sync to finish and check for conflicts before changing devices.
+Never use takeover to bypass an active writer or partial publication.
+
 Say "Continue architecture design for {slug}" (or "Run…" the first time).
 Name or attach the sources you want used: the skills read them, the record,
 and earlier decisions first, and only ask what that context can't answer and
