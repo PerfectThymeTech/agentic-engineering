@@ -1048,6 +1048,14 @@ class VerificationTest(unittest.TestCase):
         self.classic["contexts"] = []
         self.assertEqual(self.reconcile().outcome, "verified")
 
+    def test_classic_summary_without_checks_is_safe_only_when_empty(self):
+        self.reviews.extend([self.code, self.spec])
+        self.classic = {"contexts": [], "enforcement_level": "off"}
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.classic = {"contexts": ["Build"], "enforcement_level": "everyone"}
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+
     def test_merge_supersedes_only_same_provider_and_preserves_head_only_checks(self):
         self.reviews.extend([self.code, self.spec])
         extra = {"name": "External", "isRequired": True, "status": "COMPLETED", "conclusion": "FAILURE",

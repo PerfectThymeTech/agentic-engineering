@@ -509,11 +509,13 @@ def expected_checks(rules: list[dict], classic: dict) -> dict[str, int | None]:
                     or name in expected and app != expected[name]):
                 raise Ineligible("Ambiguous required status check definition")
             expected[name] = app
-    if not expected or not isinstance(classic["contexts"], list) or not isinstance(classic["checks"], list):
+    # The branch summary may omit the detailed checks array when classic protection is off.
+    checks = classic.get("checks", [] if classic.get("contexts") == [] else None)
+    if not expected or not isinstance(classic.get("contexts"), list) or not isinstance(checks, list):
         raise Ineligible("Cannot establish the required check inventory")
     if any(name not in expected for name in classic["contexts"]):
         raise Ineligible("Uncovered classic branch protection requirements")
-    for check in classic["checks"]:
+    for check in checks:
         if (check["context"] not in expected or check.get("app_id") not in
                 (None, -1, expected[check["context"]])):
             raise Ineligible("Uncovered classic branch protection provider")
