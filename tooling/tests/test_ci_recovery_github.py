@@ -95,6 +95,8 @@ class SnapshotTest(unittest.TestCase):
             return json.dumps(self.pr)
         if path == "collaborators/owner/permission":
             return json.dumps({"permission": "write"})
+        if path == "collaborators/visitor/permission":
+            return json.dumps({"permission": "read"})
         self.assertIn("--paginate", args)
         self.assertIn("--slurp", args)
         if path.startswith("actions/"):
@@ -206,6 +208,16 @@ class SnapshotTest(unittest.TestCase):
         self.timeline.clear()
         self.triage.append({"status": "queued", "display_title": "Review triage: PR #7"})
         with self.assertRaises(recovery.Ineligible):
+            self.api.snapshot(7)
+
+    def test_only_authorized_manual_requests_can_hold_the_recovery_slot(self):
+        self.api.blocked.add("blocked")
+        for login in ("visitor", "blocked"):
+            self.comments.append({"user": {"type": "User", "login": login}, "created_at": LATER,
+                                  "body": "@copilot fix CI"})
+        self.assertEqual(self.api.snapshot(7).agent_id, 55)
+        self.timeline.append({"event": "copilot_work_started", "created_at": LATER})
+        with self.assertRaises(recovery.Pending):
             self.api.snapshot(7)
 
     def test_later_pages_with_an_open_thread_or_active_session_are_not_skipped(self):
@@ -1091,6 +1103,21 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual(len(self.history.writes), writes)
         self.assertFalse(self.requests)
 
+    def test_verified_repaired_head_settles_its_retry_without_refunding_it(self):
+        store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled)
+        action = replace(self.history.action, head=FIX, revision=FIX_MERGE, run_id=201, jobs=(1,), agent_id=56)
+        store.confirm(store.reserve(store.open(), action, recovery.Settings(1, 3)), 201)
+        self.ci.attempts[1]["conclusion"] = "failure"
+        self.ci.jobs[1][0]["conclusion"] = self.ci.jobs[1][2]["conclusion"] = "failure"
+        self.rerun_repaired_head("success")
+        self.reviews.extend([self.code, self.spec])
+        self.assertEqual(self.reconcile().outcome, "verified")
+        state = store.open()
+        self.assertEqual(len(state.actions), 2)
+        self.assertTrue(state.actions[-1].completed)
+        later = "2026-12-10T12:45:00Z"
+        self.assertEqual(state.wait_for(FIX, "retry", later).deadline.since, later)
+
 
 class NotificationTest(unittest.TestCase):
     def setUp(self):
@@ -1444,6 +1471,37 @@ class SweepIntegrationTest(unittest.TestCase):
             with self.subTest(key=key), patch.dict(self.env, {key: ""}):
                 self.assertNotEqual(self.sweep()[0], 0)
         self.assertFalse(self.calls)
+
+    def test_tracked_approver_access_loss_blocks_with_an_operator_summary(self):
+        self.assertEqual(self.sweep()[0], 0)
+        writes = list(self.history.writes)
+        transport = self.transport
+
+        def revoked(command, **kwargs):
+            if command[-1].endswith("collaborators/owner/permission"):
+                return subprocess.CompletedProcess(command, 0, stdout='{"permission":"read"}')
+            return transport(command, **kwargs)
+
+        self.transport = revoked
+        self.assertEqual(self.sweep()[0], 1)
+        self.assertIn("Recovery access unavailable", self.summary.read_text(encoding="utf-8"))
+        self.assertEqual(self.history.writes, writes)
+        self.assertFalse(self.relay_comments)
+
+    def test_approved_paused_convergence_waits_only_for_tracked_repair(self):
+        paused = GATES.replace("converge: converged", "converge: in-progress")
+        self.pr.blobs["gates"]["text"] = paused
+        self.assertIn("idle", self.sweep()[1])
+        self.assertFalse(self.history.writes)
+        self.pr.blobs["gates"]["text"] = GATES
+        self.ci.rerun("failure")
+        self.assertIn("repair_requested", self.sweep()[1])
+        self.pr.blobs["gates"]["text"] = paused
+        self.assertIn("waiting", self.sweep()[1])
+        self.pr.blobs["gates"]["text"] = paused.replace("implement: done", "implement: in-progress")
+        self.assertIn("waiting", self.sweep()[1])
+        self.assertEqual(len(self.relay_comments), 1)
+        self.assertFalse(self.retry.endpoints)
 
     def test_variables_reader_must_be_distinct_and_denial_never_falls_back(self):
         for alias in ("SDD_CI_STATE_KEY", "RELAY_TOKEN", "GH_TOKEN"):

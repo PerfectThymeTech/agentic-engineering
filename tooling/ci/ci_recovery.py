@@ -215,15 +215,18 @@ def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str
     ledger = auto_continue.parse_ledger(gates, tasks, questions or "")
     data = ledger["data"]
     design = {"clarify": "passed", "plan": "done", "tasks": "done", "analyze": "passed", "approval": "approved"}
-    required = {"feature": feature, "issue": str(issue), "implement": "done", "converge": "converged"}
     if (data.get("awaiting") == "human" or ledger["questions_open"]
             or any(data.get(key) != value for key, value in design.items())):
         raise Ineligible("Feature needs human approval", Stop.DESIGN)
     if (data.get("kind", "sdd") != "sdd" or data.get("awaiting") not in ("agent", "none")
-            or any(data.get(key) != value for key, value in required.items())
+            or data.get("feature") != feature or data.get("issue") != str(issue)
             or not feature.startswith(f"{issue:03d}-") or not status_block.matches_issue(body, {"kind": "sdd", **data})
-            or not ledger["tasks_total"] or ledger["tasks_done"] != ledger["tasks_total"]
-            or not data.get("approved_by")):
+            or not ledger["tasks_total"] or not data.get("approved_by")):
+        raise Ineligible("Invalid SDD feature or approver")
+    if data.get("implement") in ("done", "in-progress") and data.get("converge") in ("pending", "in-progress"):
+        raise Pending("Repair has not re-converged", "repair")
+    if (data.get("implement") != "done" or data.get("converge") != "converged"
+            or ledger["tasks_done"] != ledger["tasks_total"]):
         raise Ineligible("Feature is not complete and converged")
     return data["approved_by"].removeprefix("@")
 
@@ -564,6 +567,12 @@ class State:
         if any(not a.receipt for a in self.actions) or any(not r.confirmed for r in self.reviews):
             raise Ineligible("Unconfirmed recovery action; reconcile manually", Stop.UNCERTAIN)
 
+    def settled_retries(self, head: str, passed: tuple[Evidence, ...]) -> tuple[Action, ...]:
+        completed = {(item.workflow_id, item.revision, item.run_id): item.attempt for item in passed if not item.failed}
+        return tuple(replace(a, completed=True) if a.kind == "retry" and a.head == head
+                     and completed.get((a.workflow_id, a.revision, a.run_id), 0) > a.attempt else a
+                     for a in self.actions)
+
     def check_repair_progress(self, head: str, agent_id: int) -> None:
         self.require_receipts()
         repair = next((item for item in reversed(self.actions) if item.kind == "repair"), None)
@@ -578,7 +587,8 @@ class State:
         old = self.deadline
         if stage == "evidence" and old and old.head == head and old.stage == "retry":
             stage = old.stage
-        if old and old.head == head and old.stage == stage:
+        # A corrective push can change the head before the same repair has finished converging.
+        if old and old.stage == stage and (old.head == head or stage == "repair"):
             since = old.since
             started_at = old.started_at or started_at
         elif stage == "review":

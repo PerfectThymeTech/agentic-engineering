@@ -231,7 +231,7 @@ class GitHub:
             recovery.check_pr(self.repo, number, pr)
             feature, issue, approver = self.feature(pr)
             if not can_write(approver):
-                raise Ineligible("Cannot verify implementation approver")
+                raise Ineligible("Cannot verify implementation approver", Stop.ACCESS)
             head, base = pr["head"], pr["base"]
             branch = quote(head["ref"], safe="")
             runs = self.pages(f"actions/runs?event=dynamic&branch={branch}", "workflow_runs")
@@ -240,7 +240,9 @@ class GitHub:
                 prs = self.pages(f"pulls?state=all&head={self.repo.split('/')[0]}:{branch}")
                 unique = [item["number"] for item in prs] == [number]
             comments = self.pages(f"issues/{number}/comments")
-            agent = recovery.implementing_agent(pr, runs, comments, unique)
+            trusted = auto_continue.comment_trust(can_write)
+            requests = [c for c in comments if "@copilot" in (c.get("body") or "").lower() and trusted(c)]
+            agent = recovery.implementing_agent(pr, runs, requests, unique)
             timeline = self.pages(f"issues/{number}/timeline")
             if notify.copilot_working(timeline):
                 raise Pending("Pending Copilot work", "repair", running=True)
@@ -600,15 +602,17 @@ class RecoveryStore:
                             deadline=recovery.Deadline(request.head, "review", now))
         self._persist(confirmed, f"CI recovery: waiting for {kind} review on `{request.head[:12]}`")
 
-    def verified(self, state: recovery.State) -> None:
+    def verified(self, state: recovery.State, passed: tuple[recovery.Evidence, ...]) -> None:
         status = "CI recovery: verified by CI and independent reviews. Maintainer decides on merge."
         self._recheck()
         _, comment, edits = self._observe()
         if not comment or self._read(comment, edits) != state:
             raise Ineligible("Recovery state changed before recording verification")
-        if (state.verified_head != self.snapshot.head or state.deadline is not None
+        actions = state.settled_retries(self.snapshot.head, passed)
+        if (state.verified_head != self.snapshot.head or state.deadline is not None or actions != state.actions
                 or comment["body"] != self._body(state, status)):
-            updated = replace(state, edits=state.edits + 1, verified_head=self.snapshot.head, deadline=None)
+            updated = replace(state, edits=state.edits + 1, verified_head=self.snapshot.head,
+                              deadline=None, actions=actions)
             self._persist(updated, status)
 
     def confirm(self, pending: recovery.State, receipt: int) -> recovery.State:
@@ -624,8 +628,7 @@ class RecoveryStore:
         if not comment or self._read(comment, edits) != expected:
             raise Ineligible("Recovery state changed before recording the retry outcome")
         if comment["body"] != self._body(expected, status, evidence):
-            actions = tuple(replace(a, completed=True) if (a.kind, a.head, a.workflow_id, a.revision) == (
-                "retry", self.snapshot.head, evidence.workflow_id, evidence.revision) else a for a in expected.actions)
+            actions = expected.settled_retries(self.snapshot.head, (evidence,))
             updated = replace(expected, edits=expected.edits + 1, deadline=None, manual_pass=stopped, actions=actions)
             self._persist(updated, status, evidence)
 
@@ -849,7 +852,7 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
     store = RecoveryStore(api, snapshot, key, lambda: enabled() and observe() == observed
                           and api.review_needed(snapshot) == needed)
     if needed is None:
-        store.verified(state)
+        store.verified(state, observed)
         return RetryResult("verified")
     if any(review.head == snapshot.head and review.kind == needed for review in state.reviews):
         return RetryResult("waiting", waiting_for="review")
@@ -891,6 +894,9 @@ def _report(store: RecoveryStore, problem: Ineligible, now: str, people: list[st
         if isinstance(problem, Pending):
             if any(a.head == store.snapshot.head for a in state.alerts):
                 return RetryResult("stopped")
+            if problem.stage == "repair" and (state.verified_head or not any(
+                    action.kind == "repair" for action in state.actions)):
+                return RetryResult("idle")
             store.wait(state, problem, now)
             return RetryResult("waiting", waiting_for=problem.stage)
     except Ineligible as error:
