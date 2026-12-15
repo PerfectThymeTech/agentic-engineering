@@ -20,7 +20,9 @@ Both `speckit.tasks` and `speckit.converge` keep checks and expected outcomes
 in the task. When a task requires recording results or allocations, it names
 ledger history (`gates.py log`), the feature's `research.md` or the pull request.
 `speckit.analyze` flags directions to put evidence anywhere in `tasks.md`,
-even if the instruction just says “beside this task”.
+even if the instruction just says “beside this task”. If an approved task
+already says that, `speckit.implement` records the evidence in one of the
+three places above and changes only the checkbox, not the approved text.
 
 The preset requires the bundled `git` extension and this repository's
 [`agentic` extension](../../extensions/agentic/README.md).
