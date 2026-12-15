@@ -73,18 +73,52 @@ def commands(job):
                 yield None
 
 
-def ecosystem(command):
+def option_end(args):
+    """Locate the first positional argument in common package-manager invocations."""
+    i = 0
+    while i < len(args) and args[i].startswith("-") and args[i] != "--":
+        takes_value = args[i] in {
+            "--prefix", "--workspace", "-w", "--cwd", "--directory", "-C", "--project", "--package",
+            "--python", "-p", "--registry", "--index", "--index-url", "--extra-index-url",
+            "--with", "--with-editable", "--with-requirements", "--group", "--extra", "--env-file",
+        }
+        i += 2 if takes_value else 1
+    return i
+
+
+def package_command(command):
+    """Keep manager options, not script arguments. None means review the delegated command manually."""
     exe, *args = command
     if exe in ("python", "python3") and args[:2] == ["-m", "pip"]:
         exe, args = "pip", args[2:]
-    if exe == "poetry":
-        # Unlike uv run, poetry run only delegates to an existing environment.
-        action = next((arg for arg in args if not arg.startswith("-")), None)
-        return "python" if action in ("install", "sync", "add", "update") else None
-    if exe in ("pip", "pip3", "uv") and set(args) & {"install", "sync", "run", "add", "download"}:
+    if "--" in args:
+        args = args[:args.index("--")]
+    if exe in ("npm", "pnpm", "yarn", "bun", "poetry", "uv"):
+        i = option_end(args)
+        action = args[i] if i < len(args) else ""
+        if exe == "uv" and action == "run":
+            options = args[i + 1:]
+            args = args[:i + 1] + options[:option_end(options)]
+        elif action in ("run", "run-script", "test", "start", "restart", "stop"):
+            return None
+    return [exe, *args]
+
+
+def ecosystem(command):
+    exe, *args = command
+    i = option_end(args)
+    action = args[i] if i < len(args) else ""
+    if exe == "uv" and action == "run":
+        additions = ("--with", "--with-editable", "--with-requirements")
+        if "--no-sync" in args and not any(arg.split("=", 1)[0] in additions for arg in args):
+            return None
         return "python"
-    if exe in ("npm", "pnpm", "yarn", "bun", "npx") and (
-            exe == "npx" or not args or set(args) & {"ci", "install", "i", "add", "exec", "dlx"}):
+    if exe == "uv" and action in ("pip", "tool") and i + 1 < len(args):
+        action = args[i + 1]
+    if exe in ("pip", "pip3", "uv", "poetry") and action in ("install", "sync", "add", "download", "update", "run"):
+        return "python"
+    if exe == "npx" or (exe in ("npm", "pnpm", "yarn", "bun") and (
+            not args or action in ("ci", "install", "i", "add", "exec", "dlx"))):
         return "node"
     if exe == "dotnet" and "--no-restore" not in args and args and args[0] in ("restore", "test", "build", "publish"):
         return "dotnet"
@@ -297,6 +331,10 @@ class Doctor:
                 unknown = True
                 continue
             tools.add(cmd[0])
+            cmd = package_command(cmd)
+            if cmd is None:
+                unknown = True
+                continue
             package = ecosystem(cmd)
             if package == "python" and "--no-index" in cmd[1:]:
                 # Disabling the index still permits direct URLs and remote --find-links.

@@ -32,7 +32,9 @@ necessarily for using the committed skills.
   It never runs project commands. This is a check of the template's YAML
   layout, not a YAML or shell interpreter. Review custom actions, wrappers,
   dynamic steps, package scripts, private mirrors and runner images manually.
-  `poetry run` uses the existing environment; `uv run` can sync dependencies.
+  `poetry run` uses the existing environment. `uv run` can sync dependencies;
+  `--no-sync` skips that step, but `--with` can still add dependencies.
+  Script names such as `install` in `npm run install` don't prove a download.
   For `pip install --no-index`, verify the sources manually: local wheels
   may need no network, but direct URLs and `--find-links` can still use it.
   If the [local template tag](versioning.md#upgrade-a-repository-created-from-the-template)

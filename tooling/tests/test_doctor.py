@@ -225,7 +225,7 @@ class DoctorTest(unittest.TestCase):
 
     def project_report(self, command):
         job = f"  project:\n    steps:\n      - run: {command}\n"
-        triage = 'tools:\n  bash: ["poetry:*", "uv:*", "pip:*", "python3:*"]\nnetwork: defaults\n'
+        triage = 'tools:\n  bash: ["poetry:*", "uv:*", "pip:*", "python3:*", "npm:*"]\nnetwork: defaults\n'
         output = StringIO()
         instance = doctor.Doctor(self.root, self.root)
         with patch.object(instance, "tool", return_value="available"), redirect_stdout(output):
@@ -252,6 +252,33 @@ class DoctorTest(unittest.TestCase):
         failed, output = self.project_report("pip install --no-index ./local.whl && pip install demo")
         self.assertTrue(failed)
         self.assertIn("FAILED   network.allowed: python", output)
+
+    def test_uv_run_separates_sync_options_from_forwarded_arguments(self):
+        for command, needs_registry in (
+            ("uv run --no-sync pytest", False),
+            ("uv run --no-sync pytest --with plugin", False),
+            ("uv run --no-sync --with pytest pytest", True),
+            ("uv run --with=pytest --no-sync pytest", True),
+            ("uv run --no-sync --with-requirements dev.txt pytest", True),
+            ("uv run pytest --no-sync --offline", True),
+        ):
+            with self.subTest(command=command):
+                failed, output = self.project_report(command)
+                self.assertEqual(failed, needs_registry, output)
+
+    def test_npm_scripts_and_forwarded_arguments_are_not_install_commands(self):
+        for command in ("npm run install", "npm run-script ci", "npm test -- install",
+                        "npm run check -- --offline ci"):
+            with self.subTest(command=command):
+                failed, output = self.project_report(command)
+                self.assertFalse(failed, output)
+                self.assertNotIn("network.allowed: node", output)
+                self.assertIn("UNKNOWN", output)
+        for command in ("npm --prefix web ci", "npm install", "npm run check -- --registry=local && npm ci"):
+            with self.subTest(command=command):
+                failed, output = self.project_report(command)
+                self.assertTrue(failed, output)
+                self.assertIn("FAILED   network.allowed: node", output)
 
     def test_github_reads_only_names_and_distinguishes_denied_from_missing(self):
         def get(*args, live):
