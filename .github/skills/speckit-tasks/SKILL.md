@@ -6,7 +6,7 @@ compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: github-spec-kit
   source: preset:agentic-sdd
-  version: 1.4.0
+  version: 1.4.1
 ---
 
 # Speckit Tasks Skill
@@ -47,6 +47,12 @@ the core's optional-test and separate test task guidance.
    or require configuration just to supply one. Keep the standard checkbox,
    ID and optional labels. Put verification in the description or an indented
    continuation, not a new field or task. Preserve equivalent older wording.
+5. **Separate evidence from the plan.** The check and expected outcome
+   belong in the task. If it requires recording observed results, allocations
+   or other evidence, name a destination: ledger history (`gates.py log`),
+   the feature's `research.md` or the pull request. Never direct evidence
+   anywhere in `tasks.md`, including beside or under a task. Adding a note
+   to an approved task changes its wording and reopens approval.
 
 Example only, if `Project checks` runs `make diagrams` and no parallel
 task touches the index:
