@@ -292,7 +292,8 @@ def matches_issue(body: str, snapshot: dict) -> bool:
     authored = BLOCK_RE.sub("", body)
     closes = sdd_gates.closing_issues(authored)
     if snapshot["kind"] == "assess":
-        return not closes and int(issue) in sdd_gates.referenced_issues(authored)
+        # Cloud agent sessions append `Fixes #N` for the assessment's own issue; only other issues conflict.
+        return closes <= {int(issue)} and int(issue) in sdd_gates.referenced_issues(authored)
     return closes == {int(issue)}
 
 

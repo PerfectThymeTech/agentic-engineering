@@ -937,6 +937,12 @@ and record lower-severity findings as risks.
             self.assertNotIn("Squash preview", body)
             self.assertNotIn("sdd-refs", body)
 
+    def test_assessments_accept_their_own_closing_reference_only(self):
+        snapshot = {"kind": "assess", "issue": "3"}
+        self.assertTrue(status_block.matches_issue("Refs #3\n\nFixes #3", snapshot))
+        self.assertFalse(status_block.matches_issue("Refs #3\n\nFixes #4", snapshot))
+        self.assertFalse(status_block.matches_issue("Fixes #4", snapshot))
+
     def test_main_writes_the_description_only_when_the_block_changed(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")
