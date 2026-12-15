@@ -4,7 +4,7 @@ issue: 169
 awaiting: agent
 clarify: passed
 clarify_rounds: 1
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 0
@@ -45,3 +45,4 @@ on the human's behalf.
 
 - 2026-12-15 — clarify round 1: 1 answered, 0 deferred; decision-first pending summary (A)
 - 2026-12-15 — clarify passed after 1 round(s); fresh scan found no remaining questions
+- 2026-12-15 — plan created or updated
