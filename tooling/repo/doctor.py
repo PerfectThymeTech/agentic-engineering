@@ -78,7 +78,11 @@ def ecosystem(command):
     exe, *args = command
     if exe in ("python", "python3") and args[:2] == ["-m", "pip"]:
         exe, args = "pip", args[2:]
-    if exe in ("pip", "pip3", "uv", "poetry") and set(args) & {"install", "sync", "run", "add", "download"}:
+    if exe == "poetry":
+        # Unlike uv run, poetry run only delegates to an existing environment.
+        action = next((arg for arg in args if not arg.startswith("-")), None)
+        return "python" if action in ("install", "sync", "add", "update") else None
+    if exe in ("pip", "pip3", "uv") and set(args) & {"install", "sync", "run", "add", "download"}:
         return "python"
     if exe in ("npm", "pnpm", "yarn", "bun", "npx") and (
             exe == "npx" or not args or set(args) & {"ci", "install", "i", "add", "exec", "dlx"}):

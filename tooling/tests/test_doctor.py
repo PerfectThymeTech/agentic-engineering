@@ -223,6 +223,23 @@ class DoctorTest(unittest.TestCase):
                 for failure in failures:
                     self.assertIn("FAILED   " + failure, output.getvalue())
 
+    def project_report(self, command):
+        job = f"  project:\n    steps:\n      - run: {command}\n"
+        triage = 'tools:\n  bash: ["poetry:*", "uv:*", "pip:*", "python3:*"]\nnetwork: defaults\n'
+        output = StringIO()
+        instance = doctor.Doctor(self.root, self.root)
+        with patch.object(instance, "tool", return_value="available"), redirect_stdout(output):
+            instance.project(job, triage)
+        return instance.failed, output.getvalue()
+
+    def test_poetry_run_executes_without_syncing_unlike_uv_run(self):
+        for command, needs_registry in (("poetry run pytest", False), ("poetry run make install", False),
+                                        ("poetry install", True), ("uv run pytest", True)):
+            with self.subTest(command=command):
+                failed, output = self.project_report(command)
+                self.assertEqual(failed, needs_registry, output)
+                self.assertEqual("network.allowed: python" in output, needs_registry)
+
     def test_github_reads_only_names_and_distinguishes_denied_from_missing(self):
         def get(*args, live):
             self.assertTrue(live)
