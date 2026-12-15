@@ -340,6 +340,34 @@ repository (anyone who isn't an owner, member, or collaborator): it escalates
 a thread such a person started, so a maintainer can reject it or restate the
 change in their own words with `triage: <instructions>`.
 
+**Reading the evidence.** The round summary separates two views:
+
+- **Local verification** names the commands triage ran and their limits.
+  The workspace restores trusted base versions of `.github/`, `.agents/`
+  and `AGENTS.md`. A test that reads those files can exercise different
+  code from CI. A denied command or missing prerequisite is not a failed
+  assertion. Unexplained failures stay visible.
+- **Remote checks before triage** links Harness checks, Project checks and
+  SDD gates for the starting head, before the lock makes the gate fail.
+  A check can be attached to the head but run on a merge. The report uses
+  the job's initial repository checkout, not a later dependency checkout.
+  If the log is missing or unfamiliar, the checkout is unknown. Pending,
+  stale and unavailable results never count as a pass.
+
+For example, [round 9 of #144](https://github.com/PerfectThymeTech/agentic-engineering/pull/144#issuecomment-7710654017)
+reported 11 local failures. For head `325b631`, [Harness checks](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49367256211/job/151930204269)
+and [Project checks](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49367256211/job/151930204296)
+passed on **merge `131d081`**; the project job was still a placeholder.
+[SDD gates](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49367256480/job/151930204328)
+failed on **head `325b631`**. None of those results verified the later
+ledger push `1ac27ba` or explained all 11 failures.
+
+To close a thread as fixed, triage cites a landed change and a relevant
+passing check on that exact head or the identical patch. A local check
+counts only if the restored files couldn't affect it. Otherwise, triage
+needs matching remote head evidence or leaves the thread open with what
+to verify on the original branch. A push doesn't inherit a previous pass.
+
 **After each round.** Triage commits its fixes, and the workflow pushes them
 to the PR branch with `GH_AW_AGENT_TOKEN`, after gh-aw has validated the
 patch. Only that push uses the token; triage's replies, resolutions,
@@ -388,8 +416,8 @@ and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
 output never starts another round, and the pre-check skips the agent when
 nothing needs action. After 3 rounds per PR, triage stops deciding on its
 own and escalates threads nobody has decided yet. Your decisions still get
-carried out in full: `triage: apply` (it commits and pushes the fix, or
-resolves the thread when a commit already fixed it), `triage: reject`, and
+carried out in full: `triage: apply` (it verifies and pushes the fix, or
+resolves the thread with evidence of an existing fix), `triage: reject`, and
 `triage: <instructions>`. It escalates a decided thread again only when it
 can't carry the decision out (for example a fix in `.github/workflows/`), and
 says why. It also answers `triage: explain` questions. Add `sdd:re-triage` to

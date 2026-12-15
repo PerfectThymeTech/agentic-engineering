@@ -8,6 +8,14 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- Review triage separates local results in the base-restored workspace
+  from linked Harness, Project and SDD gates results for the starting
+  revision (#154). Summaries distinguish a head checkout from a merge or
+  unknown checkout and mark pre-fix results after a push. See
+  [reading the evidence](docs/process.md#automated-review-triage).
+
 ## [1.5.0] - 2026-12-14
 
 ### Changed
