@@ -505,12 +505,17 @@ def require_passing_checks(checks: list[dict]) -> None:
 
 
 def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Reviewer | None:
+    # The reviews list keeps superseded change requests: each reviewer's latest decision on the head counts.
+    requested = {}
+    for review in reviews:
+        if review["commit_id"] == head and review["state"] in ("CHANGES_REQUESTED", "APPROVED"):
+            requested[review["user"]["login"]] = review["state"] == "CHANGES_REQUESTED"
+    if any(requested.values()):
+        raise Ineligible("A review requests changes", Stop.REVIEW)
     code = spec = False
     for review in reviews:
-        if review["commit_id"] != head or review["state"] == "DISMISSED":
+        if review["commit_id"] != head or review["state"] in ("DISMISSED", "CHANGES_REQUESTED"):
             continue
-        if review["state"] == "CHANGES_REQUESTED":
-            raise Ineligible("A review requests changes", Stop.REVIEW)
         if review["state"] not in ("COMMENTED", "APPROVED"):
             raise Pending("Review is not complete", "review", running=True)
         author = review["user"]

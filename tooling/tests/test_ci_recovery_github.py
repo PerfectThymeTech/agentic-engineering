@@ -954,6 +954,21 @@ class VerificationTest(unittest.TestCase):
         self.assertNotIn("verified", self.history.comments[0]["body"])
         self.assertFalse(self.requests)
 
+    def test_later_approval_supersedes_the_same_reviewers_change_request(self):
+        changes = dict(self.code, id=33, state="CHANGES_REQUESTED")
+        self.reviews.extend([changes, self.spec])
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.reviews.append(dict(self.code, id=34, state="COMMENTED"))
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.reviews.append(dict(self.code, id=35, state="APPROVED"))
+        self.assertEqual(self.reconcile().outcome, "verified")
+        self.reviews.append(dict(changes, id=36, user={"type": "User", "login": "octocat"}))
+        with self.assertRaises(recovery.Ineligible):
+            self.reconcile()
+        self.assertFalse(self.requests)
+
     def test_copilot_bot_login_counts_as_code_review(self):
         self.reviews.extend([dict(self.code, user={"type": "Bot", "login": "Copilot"}), self.spec])
         self.assertEqual(self.reconcile().outcome, "verified")
