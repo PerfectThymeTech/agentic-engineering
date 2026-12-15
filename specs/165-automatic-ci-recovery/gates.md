@@ -1,12 +1,12 @@
 ---
 feature: 165-automatic-ci-recovery
 issue: 165
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
 approval: pending
@@ -91,3 +91,5 @@ on the human's behalf.
 - 2026-12-15 — tasks updated: T017–T020 separate settings access and review remediation; implementation remains blocked until fresh analysis and human approval
 - 2026-12-15 — analyze pass 3 I3 HIGH: T020 needs a maintainer decision on the independent source of expected required checks (review thread 4934920869); no implementation approval
 - 2026-12-15 — review round 3: 1 applied, 0 rejected, 7 escalated; decision 4934572021 already carried out by the plan, contract and task updates. Decided fixes 4934572061, 4934572051, 4934572025 and 4934572045 and new findings wait for T018–T020 approval
+- 2026-12-15 — analyze pass 3 I3: @marvinbuss chose active base rulesets with provider binding and fail-closed classic protection coverage, decision 4936898831. Recheck updated tasks before approval.
+- 2026-12-15 — review decisions 4936937227, 4936937215, 4936937201: settle verified retries, retain every open repair contributor and honor active cross-revision change requests; T018–T020 refined.

@@ -125,11 +125,21 @@ cancellation of existing jobs.
   retain the declared target for mapped checks. For other required contexts
   use a proven current merge result over a superseded head result for the
   same identity, preserving provider and check/status distinctions and all
-  head-only requirements. Require independent evidence of the expected
-  required contexts; missing or ambiguous evidence never proves success.
-  The originally failed contributors must run successfully on the repaired
-  revision, even on its first attempt.
+  head-only requirements. [Use active base rulesets](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4936898831)
+  with integration IDs as independent evidence of expected required
+  contexts. If classic protection, missing or ambiguous evidence makes
+  coverage uncertain, stop without granting Administration access.
+  [Every originally failed contributor](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4936937215)
+  since the last verified head must run successfully on the final repaired
+  revision, even on its first attempt. Group by workflow; retain all
+  lifetime reservations when starting a new verification cycle.
+- [Review history](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4936937201):
+  honor active change requests across revisions until dismissed or superseded
+  by that reviewer's approval. A comment never clears a change request.
+  Still require current-head independent reviews.
 - [Paused repairs](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4934572045):
   an approved, already tracked repair waiting for re-convergence remains
   observable under the existing deadlines. Do not start more work. Untracked
   unfinished work stays idle; a reopened human gate takes precedence.
+  [Mark verified retries complete](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4936937227)
+  without refunding their spend. A later manual rerun gets a fresh clock.

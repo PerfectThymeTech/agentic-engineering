@@ -52,6 +52,22 @@ something stock CI already emits. Missing proof means manual handling.
 or checking only `head_sha` cannot attest the original merge. A PR-supplied
 artifact, log or checkout must not decide what the privileged job does.
 
+## Expected required contexts (analysis I3)
+
+**Decision.** The [maintainer selected active rulesets](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4936898831).
+Paginate [rules for the base branch](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch)
+with the job identity. Use all active `required_status_checks` definitions,
+including integration IDs when present, alongside the reported required
+flags and effective head/merge evidence. Reject absent, unreadable, ambiguous
+or incomplete expectations. On this repository the rules endpoint showed
+three required contexts while the branch protection summary listed none.
+
+**Limit.** Active rulesets do not enumerate classic branch protection.
+If the live branch protection summary shows classic requirements not
+covered by the rulesets, or coverage is uncertain, stop for manual
+verification. Do not request Administration access. The rollup alone
+misses unreported checks, and mergeability alone mixes unrelated gates.
+
 ## Attempt handling and actionability
 
 **Decision.** Read the [attempt-specific jobs](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
