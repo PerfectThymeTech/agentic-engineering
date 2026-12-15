@@ -64,3 +64,5 @@ on the human's behalf.
 - 2026-12-15 — paused after T004: Phase 2: Foundational (eligibility and durable ownership) done
 - 2026-12-15 — resumed: T005, Phase 2 commits pushed unchanged
 - 2026-12-15 — implement session: T005–T006 (Phase 3: User Story 1 - Retry transient failures)
+- 2026-12-15 — T005 and T006: 49 recovery, 27 continuation and 39 triage sweep tests passed with offline fixtures. No live retry or repair requests.
+- 2026-12-15 — paused after T006: Phase 3: User Story 1 - Retry transient failures done
