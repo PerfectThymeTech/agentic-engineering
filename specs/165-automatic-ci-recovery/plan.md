@@ -2,7 +2,8 @@
 
 **Branch**: `marvinbuss-165-automatic-ci-recovery` | **Date**: 2026-12-15 | **Spec**: [#165](spec.md)
 
-**Input**: [Feature specification](spec.md) and eight live answers.
+**Input**: [Feature specification](spec.md), eight live answers and the
+maintainer's [permission decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4934572021).
 
 ## Summary
 
@@ -33,9 +34,11 @@ the pinned actionlint command in `.github/workflows/ci.yml`, and
 
 **Target Platform**: Separate `recover` job after the existing GitHub Actions
 sweep, only with both opt-ins and the `sdd-ci-recovery` environment restricted
-to the default branch. Keep its signing key exclusively in that environment;
+to the default branch. Keep its signing key and a separate repository
+Variables-read-only credential exclusively in that environment;
 only `schedule`, `workflow_run`, `issue_comment`, `check_run` or a dispatch
-on that branch may enter recovery. Never the PR-context review waiter.
+on that branch may enter recovery. Never the PR-context review waiter or
+the internal unfinished-work `handoff` dispatch from the continuation waiter.
 
 **Project Type**: Opt-in framework tooling; dedicated shared-asset change.
 
@@ -46,9 +49,27 @@ fail closed on incomplete pagination, permissions, rate limits or timeout.
 
 **Constraints**: Never run PR code or evaluate policy from a PR. Use the
 existing `contents: read`, `actions: write`, `pull-requests: write` and
-`issues: read` on the isolated job, plus `checks: read` for current checks.
-Keep relay credentials out of ordinary reads, status writes and retries.
+`issues: read` on the isolated job, plus `checks: read` for check runs and
+`statuses: read` for commit statuses in the required-check rollup. Keep
+relay credentials out of ordinary reads, status writes and retries.
+The job token cannot be assigned Variables read in workflow permissions.
+For live settings reads only, use `SDD_CI_VARIABLES_TOKEN` (one repository,
+Variables: read, implicit Metadata: read, no writes). Never broaden
+`GH_AW_AGENT_TOKEN`, reuse it for variables, or fall back to queued values.
+The relay may check its own identity, post the scoped repair and request
+missing reviews. Pass only the selected identity to each CLI subprocess;
+do not export the state key or any other credential to it. A missing,
+reused or inaccessible reader fails closed with a sanitized operator error.
 No active configuration or live requests during development.
+
+**Review decisions.** A live opt-out or reduced budget must win even
+after reservation, so queued `vars` alone are insufficient. Sharing the
+relay would grant unrelated jobs more access. The separate reader adds
+one optional environment secret instead. The [contract](contracts/recovery.md)
+records the other decisions on access loss, inherited commits, effective
+checks and paused repairs; none changes the original human gates. Verify
+required contexts against independent branch policy, not just reported
+checks. Never substitute a green summary for a repair's original contributor.
 
 **Scale/Scope**: Four automatic retry reservations and three repair
 reservations per PR lifetime, one retry per workflow and tested revision;
@@ -91,7 +112,7 @@ observation, not a guaranteed notification latency.
 - `.github/copilot-instructions.md`: a narrow repair path inside `sdd-agents`
   for follow-ups when a converged ledger would normally exit. No profile edit.
 - `tooling/repo/labels.txt`, `docs/setup.md`, `docs/process.md`,
-  `docs/versioning.md`: initialization guard, costs, operational setup,
+  `docs/versioning.md`, `CHANGELOG.md`: initialization guard, costs, operational setup,
   recovery, migration and rollback. No automatic enablement.
 - `tooling/tests/test_ci_recovery.py`, `tooling/tests/test_ci_recovery_github.py`,
   relevant existing sweep and instruction tests: deterministic end-to-end

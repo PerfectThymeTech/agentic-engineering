@@ -12,6 +12,29 @@ GitHub's independent complete comment history to agree before and after
 every mutation. A restored old signature is not valid current state.
 No opt-in, key, or active policy is provisioned by this change.
 
+### Permission boundaries
+
+The [maintainer selected separate settings access](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4934572021).
+The `sdd-ci-recovery` environment is restricted to the default branch.
+Only the protected recovery step may reference its `SDD_CI_VARIABLES_TOKEN`
+secret. Scope this credential to this repository, Variables: read only
+(plus implicit metadata). Its sole operation is the paginated repository
+variables read. Compare both switches, budgets, blocked users and maintainers
+with the queued configuration immediately before acting. Reject a changed
+tip, live opt-out or drift. Missing, aliased, denied or incomplete credentials
+and responses must never fall back to another identity or stale settings.
+
+`GITHUB_TOKEN` retains `actions: write` for retry, `pull-requests: write`
+for the status and alerts, `contents: read` for revision evidence,
+`issues: read` for PR activity, `checks: read` for check runs and
+`statuses: read` for required commit statuses. Use the existing trusted
+`GH_AW_AGENT_TOKEN` only for its identity and the scoped PR relay/reviewer
+writes, never for settings. Do not grant new permissions to the shared
+relay. Each subprocess receives just its own identity; no signing key,
+other credential, variable values or raw errors may enter logs or PR output.
+Review waits and internal continuation handoff dispatches never enter
+recovery, irrespective of opt-in.
+
 Example `.github/sdd-ci-recovery.json` on the trusted default branch:
 
 ```json
@@ -86,3 +109,27 @@ additional polling. A stopped or ambiguous write is not automatically
 attempted again. A maintainer must inspect actual Actions and review history
 before manual intervention. Disabling prevents new automated work, not
 cancellation of existing jobs.
+
+## Review clarifications
+
+- [Revoked access](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4934572061):
+  lost or unverifiable approver write access is an access stop, including
+  for tracked incidents. Fail with a safe operator summary, never idle or
+  issue another request.
+- [Repair ancestry](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4934572051):
+  exempt only inherited commits proven reachable from the current base SHA.
+  All repair-branch commits, including its merge commit, still require
+  author, signature and session-time verification. Reject inconclusive
+  ancestry, base-only progress and competing pushes.
+- [Effective checks](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4934572025):
+  retain the declared target for mapped checks. For other required contexts
+  use a proven current merge result over a superseded head result for the
+  same identity, preserving provider and check/status distinctions and all
+  head-only requirements. Require independent evidence of the expected
+  required contexts; missing or ambiguous evidence never proves success.
+  The originally failed contributors must run successfully on the repaired
+  revision, even on its first attempt.
+- [Paused repairs](https://github.com/PerfectThymeTech/agentic-engineering/pull/167#discussion_r4934572045):
+  an approved, already tracked repair waiting for re-convergence remains
+  observable under the existing deadlines. Do not start more work. Untracked
+  unfinished work stays idle; a reopened human gate takes precedence.
