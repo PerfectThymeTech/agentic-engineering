@@ -59,3 +59,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T003 repeated refresh and continuation
 - 2026-12-16 — implement session: T003 (Phase 4: User Story 2 - Keep the layout after refresh)
 - 2026-12-16 — T003: all 21 StatusBlockTest cases passed. Preview matched migration from bullets, both repeat refreshes wrote nothing, and automatic guidance replaced the manual pause while preserving author text. Missing, ambiguous and concurrently edited regions remained untouched.
+- 2026-12-16 — paused after T003: Phase 4 done
