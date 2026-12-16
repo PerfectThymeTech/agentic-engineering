@@ -7240,6 +7240,104 @@ def prepare_mediated_update(record: Project, work: Project, target: dict, review
         yield _mediated_request(request), candidate
 
 
+def _check_mediated_candidate(request: dict, candidate: Project) -> dict:
+    payload = {k: v for k, v in request.items() if k not in ("status", "cloudVerified", "binding")}
+    if (request.get("cloudVerified") is not False or request.get("status") != "rehearsal-only"
+            or request.get("binding") != _fingerprint(payload)):
+        raise WorkbenchError("mediated rehearsal request changed")
+    target = request["target"]
+    _check_mediated_target(target)
+    prior = {item["path"]: item for item in target["items"]}
+    folders, files = _mediated_inventory(candidate.root)
+    cycle = request["cycle"]
+    entries = _mediated_entries(folders, files, cycle, prior)
+    if (set(prior) - set(folders) - files.keys() or not entries or entries[-1]["path"] != MANIFEST
+            or entries != request["entries"]):
+        raise WorkbenchError("candidate inventory differs from the ordered request")
+    manifest = candidate.require_manifest()
+    entry = candidate.cycle_record(cycle)
+    if (manifest["project"].get("testRecord") is not True or manifest["buildId"] != request["buildId"]
+            or any(request.get(k) != v for k, v in _identity(manifest).items())
+            or manifest["state"]["currentCycle"] != cycle or any(manifest["state"]["lock"].values())
+            or not entry or entry.get("commit", {}).get("status") != "committed"):
+        raise WorkbenchError("candidate lacks the matching final cycle and released lock")
+    if cycle != "C000" and (entry.get("publishedWorkId") != request["workId"]
+                            or entry.get("baseCycle") != request["baseCycle"]
+                            or entry.get("recordId") != request["recordId"]):
+        raise WorkbenchError("final cycle belongs to another publication")
+    return prior
+
+
+def _mediated_exchange(context: dict, action: str, **fields):
+    """Yield one challenge to the rehearsal driver. Never execute a connector operation here."""
+    challenge = {**context, "action": action, "nonce": uuid.uuid4().hex, **fields}
+    response = yield copy.deepcopy(challenge)
+    if (not isinstance(response, dict) or response.get("ok") is not True
+            or any(response.get(k) != v for k, v in challenge.items())):
+        raise WorkbenchError(f"missing, failed or mismatched {action} evidence; stop and reconcile")
+    return response
+
+
+def _check_mediated_listing(context: dict, items: dict, phase: str):
+    listing = yield from _mediated_exchange(context, "inventory", phase=phase)
+    if listing.get("complete") is not True or not isinstance(listing.get("items"), list):
+        raise WorkbenchError("incomplete mediated inventory")
+    remaining = items.copy()
+    for observed in listing["items"]:
+        if not isinstance(observed, dict) or not isinstance(observed.get("path"), str):
+            raise WorkbenchError("invalid mediated inventory entry")
+        if remaining.pop(observed["path"], None) != observed:
+            raise WorkbenchError("unexpected, duplicate or changed item after read-back")
+    if remaining:
+        raise WorkbenchError("missing item after read-back")
+
+
+def rehearse_mediated_save(request: dict, candidate: Project):
+    """Drive a controlled exchange, never a cloud receipt verifier or a live write command."""
+    request = copy.deepcopy(request)
+    items = _check_mediated_candidate(request, candidate)
+    identities = {item["itemId"] for item in items.values()}
+    target = request["target"]
+    context = {"operationId": request["operationId"], "binding": request["binding"],
+               "driveId": target["driveId"], "folderId": target["folderId"]}
+    for entry in request["entries"]:
+        rel, condition = entry["path"], entry["condition"]
+        if rel == MANIFEST:
+            yield from _check_mediated_listing(context, items, "before-manifest")
+            _check_mediated_candidate(request, candidate)
+        kind = "folder" if entry["group"] == "folders" else "file"
+        result = yield from _mediated_exchange(context, "write", path=rel, kind=kind, condition=condition)
+        item_id, version = result.get("itemId"), result.get("version")
+        if not all(isinstance(v, str) and v.strip() for v in (item_id, version)):
+            raise WorkbenchError("write did not identify the saved item and revision")
+        if condition == "absent":
+            if item_id in identities:
+                raise WorkbenchError("create returned an existing item")
+        elif item_id != condition["itemId"] or version == condition["version"]:
+            raise WorkbenchError("replacement must advance the expected item version")
+        identities.add(item_id)
+        item = {"path": rel, "kind": kind, "itemId": item_id, "version": version}
+        observed = yield from _mediated_exchange(context, "read", **item)
+        if observed.get("fresh") is not True or observed.get("versionBound") is not True:
+            raise WorkbenchError("fresh version-bound read-back required")
+        if kind == "file":
+            download = observed.get("download")
+            if not isinstance(download, Path) or download.resolve().is_relative_to(candidate.root.resolve()):
+                raise WorkbenchError("separate original download required")
+            comparison = compare_download(candidate.path(rel), download)
+            for key in ("bytes", "sha256"):
+                if comparison[key] != entry[key] or observed.get(key) != entry[key]:
+                    raise WorkbenchError("saved content does not match the bound entry")
+                item[key] = entry[key]
+        items[rel] = item
+
+    # Re-read the whole record: a matching last file alone cannot prove the earlier writes survived.
+    yield from _check_mediated_listing(context, items, "final")
+    _check_mediated_candidate(request, candidate)
+    return {"status": "rehearsed", "cloudVerified": False, "cycle": request["cycle"],
+            "checked": len(request["entries"]), "next": "Stop. Controlled evidence cannot verify a cloud save."}
+
+
 def compare_download(source: Path, download: Path) -> dict:
     """Compare streams, not their cloud origin. A downloaded file can be cached."""
     digest = hashlib.sha256()

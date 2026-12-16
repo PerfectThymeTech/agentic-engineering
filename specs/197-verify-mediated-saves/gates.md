@@ -58,3 +58,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T004 exact reviewed update inventory
 - 2026-12-17 — implement session: T004–T005 (Phase 4: User Story 2 - Check the exact publication)
 - 2026-12-17 — T004: 18 focused tests pass after initial missing API failure. Controlled C001 uses an isolated mirror; changed base, reviewer, summary and simulated CP6 or CP8 decisions do not authorize publication. No live action.
+- 2026-12-17 — T005: all 27 mediated tests and skill lint pass. Controlled C000 and C001 verify separate reads and complete inventories before and after the manifest. A reproduced intervening revision now stops before advancing the marker. CLI remains unsupported for live saves.
