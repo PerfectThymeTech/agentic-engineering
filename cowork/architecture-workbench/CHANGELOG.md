@@ -9,6 +9,12 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 1.3.1 candidate
 
+- Require explicit Skip instead of defaulting a missing reply. Preserve
+  the same pending question when a picker returns no action. Capture
+  baseline findings before follow-up repairs and allow the active
+  question sheet to prove an authored correction across reviews.
+  Flag sequence-note syntax that breaks rendering and require visual
+  inspection separately from diagram source checks.
 - Check the actual draft against its original base and build before
   transfer. Distinguish pending import, private unverified staging and
   publication. Preserve immutable review reports and receipts, recheck

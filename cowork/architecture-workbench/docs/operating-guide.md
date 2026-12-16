@@ -64,6 +64,11 @@ Automated wording checks cover common contradictions; verify attribution,
 scope of retention, permission, ownership and route feasibility with the
 reviewer. A score or a generated link is not evidence.
 
+**Review before repair.** On follow-up, read `baselineChecks` at cycle
+start. If present and nonempty, review the untouched working copy before
+discovery or fixes. Log that first review and its receipt. This is round
+one of three. Never add a finding retrospectively to the first report.
+
 **Review corrections across revisions.** The orchestrator records each
 review envelope before settlement. Keep every archived outcome and readable
 report under `11-Cycle-History/<cycle>/reviews/<iteration>/`. Run `review
@@ -73,7 +78,10 @@ why in the next report. Only then use `review outcome --write --scope
 affected --root WORK --rechecked F-001 F-002` with the actual IDs. A changed
 meeting date need not undo a wording fix. Restoring the faulty wording is
 not a fix. For a glossary correction, cite the brief's exact relative path
-in the finding and as the resolving reference. No extra review slot is
+in the finding and as the resolving reference. For a correction only to
+the current meeting's question sheet, do the same with its full relative
+`09-Meeting-Packs/<instance>/question-sheet.md` path. Generated count
+changes alone are not a correction. No extra review slot is
 granted by changing the input or staging the draft.
 
 **Check views before review.** `diagrams check --root WORK` reads the

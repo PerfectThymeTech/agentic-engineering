@@ -741,6 +741,16 @@ class ViewCoverage(ProjectCase):
         steps[2]["from"] = steps[1]["from"]
         self.assertTrue(any("approval" in p for p in wb.check_diagrams(self.work)["problems"]))
 
+    def test_sequence_note_cannot_split_into_an_invalid_mermaid_statement(self):
+        diagram = next(d for d in self.work.items("DIA") if d["type"] == "sequence")
+        path = self.work.path(diagram["source"])
+        original = path.read_text("utf-8") + "\n%% Comments; not commands\n"
+        for separator in (";", "#59;"):
+            with self.subTest(separator=separator):
+                wb.write_text(path, original + f"    Note right of n1: Permission unknown{separator} ask first\n")
+                result = wb.check_diagrams(self.work)
+                self.assertEqual(result["ok"], separator == "#59;", result)
+
     def test_render_claims_require_current_bytes_and_known_deployment_needs_a_view(self):
         work = self.work
         result = wb.check_diagrams(work)

@@ -35,6 +35,14 @@ swimlanes, containers, and (once approved) product icons.
   `FLW-001:2 Confirm request | HTTPS | user-delegated | Human approval`
   with the registered interaction, protocol and auth code. Omit the
   approval suffix for non-approval messages. Set `dashed=1` for async.
+- Reserve a separate horizontal routing corridor for each long edge label.
+  Stagger nodes vertically, use orthogonal waypoints, and offset labels
+  into clear space with `mxPoint as="offset"` on the relative edge geometry.
+  Set a bounded `labelWidth` and `whiteSpace=wrap` with an opaque label
+  background. Do not stack forward and return labels on the same line
+  between adjacent boxes. Widen the gap or move the boxes, not the text
+  onto the boxes. Give the approval actor a separate full-width label.
+  Check the export at slide size: no text across a node or boundary title.
 - Rounded rectangle per product or component, label
   `{Product name}<br>[COMP-###] {status}`, filled with the status style.
 - People: a rectangle labelled `{Role}<br>[Person]` in the Users & channels

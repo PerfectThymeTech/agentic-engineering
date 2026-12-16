@@ -102,6 +102,11 @@ The pipeline of §15.6:
    and `templates/ms-solution.template.drawio`. Follow `c4-conventions.md`
    and `microsoft-diagram-conventions.md`. First line (Mermaid):
    `%% DIA-### · cycle C### · <title>`, then the component map comment.
+   Keep sequence participant labels short (registered names, not whole
+   decision descriptions). Use a comma or `#59;` for a semicolon in a
+   Mermaid note. Break long notes with `<br/>` and span enough lifelines
+   to keep the first and last words inside the image. Keep arrow labels
+   off shapes and other arrows; see `microsoft-diagram-conventions.md`.
    Get IDs with `workbench.py next-id --root <work> DIA`; keep the ID when
    you update a diagram.
 3. **Register first.** Add or update `diagrams.json` before lint or sync
@@ -135,6 +140,11 @@ The pipeline of §15.6:
    only if the renderer is actually missing, and `render-failed` if an
    attempted export failed. Both are warnings for valid sources; neither
    verifies legibility. Repeat `diagrams check` after sync and before review.
+   Inspect every actual image at its intended reading size. Look for clipped
+   notes, crowded participant names, labels crossing shapes or each other,
+   and distinguishable approval paths. Correct the source and render again
+   before review. If no renderer or viewer is available, explicitly say
+   visual inspection is outstanding; a source check is not a visual pass.
 6. **Narrate.** For each diagram, 5–10 lines of narrative plus the numbered
    flow description, in `diagrams.json` `narrative` and in the brief.
 7. **Routed findings.** `DIAGRAM_ADR_MISMATCH`: show the accepted ADR's

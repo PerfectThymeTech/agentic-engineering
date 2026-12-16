@@ -3623,6 +3623,10 @@ def _check_mermaid(text: str, diagram: dict, components: dict, flows: list[dict]
         if (len(flows) != 1 or not re.search(r"(?m)^\s*sequenceDiagram\s*$", text)
                 or not re.search(r"(?m)^\s*autonumber\s*$", text) or flows[0]["id"] not in text):
             raise WorkbenchError("use one registered flow per numbered sequenceDiagram")
+        for note in re.findall(r"(?im)^[ \t]*note[ \t]+(?:over|left|right)\b[^:\n]*:(.*)$", text):
+            # Mermaid treats a literal semicolon as the start of another statement.
+            if ";" in re.sub(r"#\w+;", "", note).rstrip().removesuffix(";"):
+                raise WorkbenchError("escape semicolons in sequence notes as #59; or use a comma")
         participants = dict(re.findall(r"(?m)^\s*(?:actor|participant)\s+([\w-]+)\s+as\s+(.+)$", text))
         if set(participants) != set(aliases) or any(components[ref]["name"] not in participants[node]
                                                     for node, ref in aliases.items()):

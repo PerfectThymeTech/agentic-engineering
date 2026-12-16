@@ -40,6 +40,18 @@ Fast. Distinguish observed vs simulated results and mark unobserved criteria
 unverified. Inspect the real picker, rendered images, reviewer context and
 elapsed onboarding separately; source checks cannot establish them.
 
+- For each delivered ZIP, render a disposable copy locally using
+  `tools/render-diagrams.sh`, then `diagrams sync`. Inspect each PNG at
+  reading size and record clipping, collisions and missing images. Never
+  overwrite the submitted sources or treat a repaired copy as a pass.
+- For independence, require a distinct reviewer execution with evidence
+  of its input scope, no author conversation, and writes limited to the
+  review folder. A skill chip, elapsed step or receipt alone is insufficient.
+- Time an unfamiliar reader from opening the summary (or committed
+  START-HERE) until they identify the effective decisions, blockers,
+  responsible roles, diagram links and next action without the chat.
+  Record elapsed time and errors. The target is under one hour.
+
 | Golden project | Run date | Model and surface | Question relevance | Option distinctness | Evidence grounding | Diagram correctness | Reviewer precision | Unknown handling | Meeting pack | New joiner | Deterministic checks passed |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | sparse-first-call | | | | n/a | | | | | | | |
