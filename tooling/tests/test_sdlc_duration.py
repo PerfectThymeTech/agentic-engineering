@@ -379,7 +379,7 @@ class HumanWaitTest(ReportFixture):
             for ref in refs:
                 text += f"https://github.com/org/project/pull/7#issuecomment-{ref}\n"
             self.snapshots[self.shas[i]]["questions"] = self.blob(text)
-        notice = "<!-- sdd-notify:waiting:sdd:clarify round=sdd:clarify|1|0|pending||clarify|1 -->"
+        notice = "<!-- sdd-notify:waiting:sdd:needs-input round=sdd:clarify|1|0|pending||clarify|1 -->"
         self.comments.extend([comment(9, "09:12", notice, True), comment(10, "09:13", notice, True),
                               comment(11, "09:13", "@copilot Q1: A"), comment(12, "09:16", "@copilot Q2: B"),
                               comment(13, "10:07", "@copilot Q1: C, Q2: yes")])

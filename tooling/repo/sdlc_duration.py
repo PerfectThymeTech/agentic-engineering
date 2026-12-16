@@ -256,8 +256,7 @@ def _wait(change, request, references, key, comments, gap):
     conflicts = []
     if not outstanding or len(outstanding) != len(questions):
         gap = Gap.AMBIGUOUS
-    notice = re.compile(r"<!-- sdd-notify:waiting:sdd:" + stage.lower()
-                        + r" round=sdd:" + stage.lower() + r"\|[^ >]*\|"
+    notice = re.compile(r"<!-- sdd-notify:waiting:sdd:needs-input round=sdd:" + stage.lower() + r"\|[^ >]*\|"
                         + ("clarify" if stage == "Clarify" else "analyze") + rf"\|{number}(?: |-->)")
     for record in comments or []:
         body = record.get("body")
