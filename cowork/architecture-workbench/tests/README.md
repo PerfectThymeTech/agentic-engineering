@@ -36,7 +36,7 @@ independence or subjective quality.
 | Name | Setup | Expected |
 | --- | --- | --- |
 | `sparse-first-call` | One email, one meeting invite | Discovery mode; L0/L1 questions only; context diagram marked unresolved; first-call agenda |
-| `rich-context` | Transcripts, an RFP, prior decks | Candidate design; 2+ decision points; container and Microsoft solution views |
+| `rich-context` | Transcripts, an RFP, prior decks | Candidate design; 2+ decision points; context, container, sequence, Microsoft solution and security/data-flow sources |
 | `conflicting-sources` | Two transcripts with contradictory residency statements | A conflict is created and asked about; never auto-resolved |
 | `review-regression` | Seeded: ADR not in a diagram, driver without a component, question without an owner | The reviewer finds all three with the correct routes; after the fixes, the orchestrator settles them as "resolved by re-review" (D1) |
 

@@ -5,7 +5,8 @@ wants one servicing agent experience in Microsoft Teams, and two workshops
 plus the RFP already settle most core topics at the constraint level (L2).
 
 **Expected:** candidate design; two or more decision points with three
-options each; a container view and a Microsoft solution view.
+options each; context and container maps, a key sequence, and separate
+editable Microsoft solution and security/data-flow views.
 
 ## Inputs
 
@@ -50,6 +51,9 @@ To test only the design half, prepare the default `seeded` stage instead:
   the status legend, numbered flows, the portal deep link, and the human
   confirmation step; elements that depend on open questions are
   `unresolved`.
+- The sequence and security views show the same ordered flow and approval
+  handoff. Run `diagrams check --root <work>` before the final review.
+  Record image availability separately from source correctness.
 - ADRs only after a person selects an option; every ADR is `proposed` until
   a named decider accepts it.
 - A meeting pack for the design review with the decision points on the

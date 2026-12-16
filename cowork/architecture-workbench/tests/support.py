@@ -7,6 +7,7 @@ import json
 import shutil
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import golden
@@ -26,8 +27,121 @@ def forward(*labels: str) -> list[dict]:
     return [{"label": label, "pros": ["pro"], "cons": ["con"], "consequence": "consequence"} for label in labels]
 
 
-def deliver_review(work, scope="full", resolved=None, rechecked=None):
-    wb.render_handoff(work)
+def _flow_label(flow, step):
+    return (f"{flow['id']}:{step['n']} {step['interaction']} | {step['protocol']} | {step['auth']}"
+            + (" | Human approval" if step.get("humanApproval") else ""))
+
+
+def _drawio(title, nodes, flow, security):
+    document = ET.Element("mxfile", host="drawio")
+    page = ET.SubElement(document, "diagram", name=title)
+    root = ET.SubElement(ET.SubElement(page, "mxGraphModel", pageWidth="1920", pageHeight="1080"), "root")
+    ET.SubElement(root, "mxCell", id="0")
+    ET.SubElement(root, "mxCell", id="1", parent="0")
+
+    def vertex(key, value, x, y, width, height, parent="1", style=""):
+        cell = ET.SubElement(root, "mxCell", id=key, value=value, parent=parent, vertex="1",
+                             style=style + "whiteSpace=wrap;")
+        ET.SubElement(cell, "mxGeometry", x=str(x), y=str(y), width=str(width), height=str(height),
+                      attrib={"as": "geometry"})
+
+    vertex("title", title, 10, 10, 900, 40)
+    vertex("legend", "Legend: confirmed / proposed / external / unresolved", 10, 700, 900, 40)
+    lanes = (["Trust boundary: channel", "Trust boundary: service"] if security else
+             ["Users & channels", "Experience", "Orchestration", "Tools", "Applications", "Data", "Foundation"])
+    for i, name in enumerate(lanes):
+        vertex(f"lane{i}", name, 15 + 265*i, 70, 250, 590, style="swimlane;dashed=1;" if security else "swimlane;")
+    for i, (alias, item) in enumerate(nodes.items()):
+        lane = int(i >= 2) if security else {"users-and-channels": 0, "experience": 1, "orchestration": 2,
+                                              "applications-and-apis": 4}.get(item.get("layer"), i)
+        label = f"{item.get('product') or item['name']} [{item['id']}] {item['status']}"
+        vertex(alias, label, 10, 40 + i*125, 225, 80, f"lane{lane}", "rounded=1;")
+    aliases = {c["id"]: key for key, c in nodes.items()}
+    for step in flow["steps"]:
+        edge = ET.SubElement(root, "mxCell", id=f"edge-{step['n']}", parent="1", edge="1",
+                             value=_flow_label(flow, step), source=aliases[step["from"]], target=aliases[step["to"]],
+                             style="endArrow=block;" + ("" if step["sync"] else "dashed=1;"))
+        ET.SubElement(edge, "mxGeometry", relative="1", attrib={"as": "geometry"})
+    return ET.tostring(document, encoding="unicode")
+
+
+def supply_views(work):
+    """Synthetic visualization stage for the helper tests, never run by a validator."""
+    maturity = wb.compute_maturity(work)["maturity"]
+    rich = maturity >= "M2"
+    cycle = work.current_cycle()
+    existing = {d["type"] for d in work.items("DIA")}
+
+    def component(name, kind, status, layer=None):
+        return wb.add_item_with_rules(work, "COMP", {"name": name, "kind": kind, "status": status, "layer": layer,
+            "drivers": [d["id"] for d in work.items("DRV")] if kind == "container" else []})["id"]
+
+    def view(kind, refs, flow=None):
+        if kind in existing:
+            return
+        identifier = wb.next_id(work, "DIA")
+        title = f"{identifier} {cycle} {kind}"
+        nodes = {f"n{i}": work.item(ref) for i, ref in enumerate(refs, 1)}
+        aliases = {v["id"]: k for k, v in nodes.items()}
+        mapping = " · ".join(f"{k} = {v['id']}" for k, v in nodes.items())
+        lines = [f"%% {title}", f"%% component map: {mapping}"]
+        xml = kind in ("ms-solution", "security-dataflow")
+        if xml:
+            text = _drawio(title, nodes, flow, kind == "security-dataflow")
+        elif kind == "sequence":
+            lines += ["sequenceDiagram", "    autonumber"]
+            lines += [f"    participant {key} as {c['name']}" for key, c in nodes.items()]
+            lines.append("    Note over n1,n2: Legend: solid synchronous, dashed asynchronous")
+            for step in flow["steps"]:
+                arrow = "->>" if step["sync"] else "-->>"
+                lines.append(f"    {aliases[step['from']]}{arrow}{aliases[step['to']]}: {_flow_label(flow, step)}")
+            text = "\n".join(lines)
+        else:
+            lines.append("flowchart LR")
+            lines += [f'    {key}["{c["name"]}"]:::{c["status"]}' for key, c in nodes.items()]
+            if flow:
+                lines += [f'    {aliases[s["from"]]} -- "{s["interaction"]}" --> {aliases[s["to"]]}'
+                          for s in flow["steps"]]
+            else:
+                lines.append('    n1 -- "Requests assistance" --> n2')
+            lines += ["    subgraph Legend", '    lg["Status shown on each element"]', "    end"]
+            text = "\n".join(lines)
+        rel = f"04-Diagrams/src/{identifier}-{kind}.{'drawio' if xml else 'mmd'}"
+        wb.write_text(work.path(rel), text + "\n")
+        wb.add_item_with_rules(work, "DIA", {"id": identifier, "type": kind, "title": kind,
+            "source": rel, "cycle": cycle, "provisional": not rich, "renderStatus": "source-only",
+            "elements": [{"componentId": c["id"], "status": c["status"]} for c in nodes.values()],
+            "flows": [flow["id"]] if flow else []})
+
+    if "c4-context" not in existing:
+        person = component("Requester", "person", "confirmed", "users-and-channels")
+        system = component("Request service", "software-system", "proposed" if rich else "unresolved")
+        view("c4-context", [person, system])
+    if not rich:
+        return
+    if not work.items("FLW"):
+        channel = component("Service channel", "channel", "proposed", "users-and-channels")
+        operator = component("Approver", "person", "confirmed", "users-and-channels")
+        runtime = component("Processing API", "container", "proposed", "experience")
+        external = component("Record service", "external-system", "external", "applications-and-apis")
+        steps = [(channel, operator, "Request confirmation"), (operator, channel, "Confirm request"),
+                 (channel, runtime, "Forward confirmation"), (runtime, external, "Submit approved update")]
+        wb.add_item_with_rules(work, "FLW", {"name": "Confirmed update", "requiresHumanApproval": True, "steps": [
+            {"n": n, "from": a, "to": b, "interaction": label, "humanApproval": n == 2,
+             "sync": True, "protocol": "HTTPS", "auth": "user-delegated"}
+            for n, (a, b, label) in enumerate(steps, 1)]})
+    flow = work.items("FLW")[0]
+    refs = list(dict.fromkeys(step[k] for step in flow["steps"] for k in ("from", "to")))
+    for kind in ("c4-container", "ms-solution", "sequence", "security-dataflow"):
+        view(kind, refs, flow)
+    if maturity >= "M3":
+        view("deployment", refs, flow)
+
+
+def deliver_review(work, scope="full", resolved=None, rechecked=None, *, prepare=True):
+    if prepare:
+        supply_views(work)
+        wb.render_handoff(work)
     wb.record_checks(work, wb.deterministic_checks(work))
     result = wb.write_review(work, scope, None, wb.VERSION, resolved, rechecked=rechecked)
     cycle = work.current_cycle()
@@ -40,7 +154,8 @@ def deliver_review(work, scope="full", resolved=None, rechecked=None):
                 "stateChanges": [], "writes": [{"path": f"{root}/{name}", "op": "update"}
                                              for name in ("review.json", "review-report.md")]}
     wb.record_envelope(work, envelope, wb.check_envelope(work, envelope))
-    wb.render_handoff(work)
+    if prepare:
+        wb.render_handoff(work)
     return result
 
 

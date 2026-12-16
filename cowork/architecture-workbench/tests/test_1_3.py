@@ -528,13 +528,17 @@ class ReviewRevisions(ProjectCase):
         component = wb.add_item_with_rules(work, "COMP", {
             "name": "Intake", "kind": "software-system", "status": "unresolved"})["id"]
         path = "04-Diagrams/src/DIA-001-context.mmd"
-        wb.write_text(work.path(path), "%% DIA-001 C001\n%% component map: intake = COMP-001\n"
+        requester = wb.add_item_with_rules(work, "COMP", {
+            "name": "Requester", "kind": "person", "status": "confirmed"})["id"]
+        wb.write_text(work.path(path), "%% DIA-001 C001\n%% component map: intake = COMP-001 · who = COMP-002\n"
                                       "flowchart TD\n  intake[Intake]:::unresolved\n"
+                                      '  who[Requester]:::confirmed\n  who -- "Requests intake" --> intake\n'
                                       "  key[Legend: unresolved]\n")
         diagram = wb.add_item_with_rules(work, "DIA", {
             "id": "DIA-001", "renderStatus": "source-only",
             "type": "c4-context", "source": path, "title": "Context", "provisional": True, "cycle": "C001",
-            "elements": [{"componentId": component, "status": "unresolved"}]})["id"]
+            "elements": [{"componentId": component, "status": "unresolved"},
+                         {"componentId": requester, "status": "confirmed"}]})["id"]
         refs = [qid, diagram] + ([wb.BRIEF] if brief else [])
         fixes = {}
         for ref in refs:
@@ -760,6 +764,14 @@ class ReviewDelivery(ProjectCase):
         source = later.path(diagram["source"])
         text = source.read_text("utf-8").replace("C002", "C003").replace("Azure Container Apps", "Azure App Service")
         wb.write_text(source, text)
+        later.item("COMP-003").update(technology="Azure App Service", product="Azure App Service")
+        later.save_register(wb.PREFIX_REGISTER["COMP"])
+        for d in later.items("DIA"):
+            if d["type"] in ("ms-solution", "security-dataflow"):
+                path = later.path(d["source"])
+                d["cycle"] = "C003"
+                wb.write_text(path, path.read_text("utf-8").replace("C002", "C003")
+                              .replace("Azure Container Apps", "Azure App Service"))
         later.save_register(wb.PREFIX_REGISTER["DIA"])
         review_and_pack(later)
         wb.commit_cycle(record, later, PERSON)

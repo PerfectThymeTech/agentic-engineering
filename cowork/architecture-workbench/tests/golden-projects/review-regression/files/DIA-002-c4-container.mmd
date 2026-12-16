@@ -15,11 +15,11 @@ flowchart TB
     pay["Payments platform<br/>[External system]"]:::external
     crm["CRM (Dynamics 365)<br/>[External system]"]:::external
     app -- "HTTPS, bot protocol" --> api
-    api --> orch
+    api -- "Plans the lookup (HTTPS)" --> orch
     orch -- "Payment status (REST, OAuth)" --> pay
     orch -- "Prepared address change (CRM API)" --> crm
     api -- "Deep link for approval" --> portal
-    api --> store
+    api -- "Stores the conversation" --> store
     subgraph Legend
         direction LR
         lg1["Confirmed"]:::confirmed

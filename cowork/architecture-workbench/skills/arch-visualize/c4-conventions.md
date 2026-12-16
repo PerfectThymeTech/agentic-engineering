@@ -2,8 +2,9 @@
 
 The workbench uses the [C4 model](https://c4model.com) views (design §2,
 §15.1): **System context** and **Container** are mandatory from M2 (context
-from M1, provisional). **Component**, **Dynamic** (sequence), and
-**Deployment** are optional. All C4 views are Mermaid flowcharts or sequence
+from the first call, provisional). **Component** is optional. A numbered
+**sequence** per key flow is required from M2. Show **deployment** at M3
+when known, and always at M4. C4 views are Mermaid flowcharts or sequence
 diagrams, so they render on GitHub and in most Markdown viewers.
 
 ## Every C4 diagram
@@ -31,7 +32,9 @@ diagrams, so they render on GitHub and in most Markdown viewers.
 ## Relationships
 
 - Label every arrow with a verb phrase and, in the container view, the
-  protocol: `"Reads payment status<br/>(REST, OAuth)"`.
+  protocol: `"Reads payment status<br/>(REST, OAuth)"`. Use the template
+  syntax `a -- "Reads status (REST)" --> b` or `a -->|Reads status| b`
+  on one line. Each referenced flow step needs that directed connection.
 - Solid arrow `-->`: synchronous. Dotted arrow `-.->`: asynchronous or
   optional.
 - An unresolved interaction names its question in the label:
@@ -72,3 +75,7 @@ responses or asynchronous messages.
 A flow's step numbers in `flows.json` match the numbers on the Microsoft
 solution view's arrows and the sequence diagram's `autonumber`, so a reader
 can follow one flow across views.
+
+Keep message labels in register order: `FLW-001:2 Confirm request |
+HTTPS | user-delegated | Human approval`. Include the last marker only
+for a step marked `humanApproval`. Use the same label in draw.io.

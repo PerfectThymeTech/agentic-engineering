@@ -75,6 +75,7 @@ record_render() {
 }
 mkdir -p "${out}"
 missing=0
+failed=0
 rendered=0
 
 shopt -s nullglob
@@ -97,11 +98,11 @@ for file in "${src}"/*.mmd "${src}"/*.drawio; do
         rendered=$((rendered + 1))
       else
         echo "source-only ${stem}: Mermaid rendering failed"
-        missing=1
+        failed=1
       fi
       ;;
     *.drawio)
-      if [[ -z "${drawio}" ]]; then
+      if [[ -z "${drawio}" ]] || ! command -v "${drawio}" >/dev/null 2>&1; then
         echo "source-only ${stem}: draw.io CLI not found"
         missing=1
         continue
@@ -113,14 +114,16 @@ for file in "${src}"/*.mmd "${src}"/*.drawio; do
         rendered=$((rendered + 1))
       else
         echo "source-only ${stem}: draw.io export failed"
-        missing=1
+        failed=1
       fi
       ;;
   esac
 done
 
 echo "${rendered} diagram(s) rendered into 04-Diagrams/rendered/${cycle}"
-if [[ "${missing}" -ne 0 ]]; then
-  echo "warning: some diagrams stay source only (renderer-unavailable); run workbench.py diagrams sync --root ${root} --cycle ${cycle}" >&2
+if [[ "${missing}" -ne 0 || "${failed}" -ne 0 ]]; then
+  if [[ "${missing}" -ne 0 ]]; then echo "warning: renderer-unavailable" >&2; fi
+  if [[ "${failed}" -ne 0 ]]; then echo "warning: render-failed" >&2; fi
+  echo "Run workbench.py diagrams sync --root ${root} --cycle ${cycle} to verify current renders." >&2
   exit 3
 fi

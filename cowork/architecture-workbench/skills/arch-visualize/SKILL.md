@@ -91,8 +91,12 @@ The pipeline of §15.6:
    `technology`, `product`, `layer`, `status`, and its `drivers`, `qas`,
    `adrs`, `assumption`, or `openQuestion`) and every interaction is a flow
    in `flows.json` (`add --prefix FLW`: numbered `steps` with `from`, `to`,
-   `interaction`, `protocol`, `sync`, `auth`, `humanApproval`). Derive the
-   status with the rule above; update it when the evidence changes.
+   `interaction`, `protocol`, `sync`, `auth`, `humanApproval`). Mark key
+   flows `critical: true`, and `requiresHumanApproval: true` when the
+   evidence demands confirmation. Show the person's confirmation to the
+   channel and its forwarding to the runtime before a consequential action;
+   don't jump from a channel receipt to a different sender. Register known
+   deployment placement as `COMP.deployment`. Derive status from evidence.
 2. **Generate the source** from the templates: `templates/c4-context.template.mmd`,
    `templates/c4-container.template.mmd`, `templates/sequence.template.mmd`,
    and `templates/ms-solution.template.drawio`. Follow `c4-conventions.md`
@@ -109,7 +113,16 @@ The pipeline of §15.6:
 4. **Validate.** Every element maps to a COMP-### and has a status class;
    the legend is present; unresolved elements name their question; the
    container view's components match the brief's building blocks (names and
-   count). `workbench.py lint --root <work>` must pass for your files.
+   count). Run `workbench.py diagrams check --root <work>` and `lint`.
+   A missing view, unsupported format or missing source is an error, not
+   a renderer warning. Use the computed maturity, not the base manifest.
+   A first-call handoff needs a provisional context even at M0. From M2
+   provide **both** editable draw.io views, context, container and at
+   least one key Mermaid sequence. Cover every critical and approval flow
+   in the sequences and both draw.io views. Use one numbered sequence per
+   flow. Include the exact interaction, protocol, auth code and the words
+   `Human approval` on approval steps in all three. Ensure the brief and
+   diagram narrative no longer describe answered questions as open.
 5. **Render.** `bash tools/render-diagrams.sh <work> <cycle> DIA-###` in the
    source repository (or the installed copy), or the environment's renderer,
    then `workbench.py diagrams sync --root <work> --cycle <cycle>`. The
@@ -117,10 +130,11 @@ The pipeline of §15.6:
    successful output hashes. For another renderer, only on success run
    `diagrams record --root <work> --cycle <cycle> --id DIA-### --source-digest <pre-render SHA-256> --outputs <image filenames>`
    before sync. Never infer freshness from timestamps or filenames. Sync lists
-   the rendered files, or sets `renderStatus: source-only`. Exit code 3 (or
-   no renderer at all) isn't an error: the source is the artifact. Report it
-   as a `renderer-unavailable` **warning** in your envelope, with status
-   `ok`, never under `errors`, and don't raise a finding for it.
+   the rendered files, or sets `renderStatus: source-only`. Its warning
+   `no-current-render` does not establish why. Report `renderer-unavailable`
+   only if the renderer is actually missing, and `render-failed` if an
+   attempted export failed. Both are warnings for valid sources; neither
+   verifies legibility. Repeat `diagrams check` after sync and before review.
 6. **Narrate.** For each diagram, 5–10 lines of narrative plus the numbered
    flow description, in `diagrams.json` `narrative` and in the brief.
 7. **Routed findings.** `DIAGRAM_ADR_MISMATCH`: show the accepted ADR's

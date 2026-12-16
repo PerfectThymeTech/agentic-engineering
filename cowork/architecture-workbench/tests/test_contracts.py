@@ -1003,7 +1003,7 @@ class RendererAndRouting(ProjectCase):
         self.assertTrue(wb.check_envelope(self.project, self.envelope(warnings=[unavailable]))["ok"])
         synced = wb.sync_rendered(self.project, "C001")
         self.assertEqual({d["renderStatus"] for d in synced["diagrams"]}, {"source-only"})
-        self.assertEqual({w["code"] for w in synced["warnings"]}, {"renderer-unavailable"})
+        self.assertEqual({w["code"] for w in synced["warnings"]}, {"no-current-render"})
         self.assertEqual([f for f in wb.deterministic_checks(self.reload()) if f["checkId"] == "PR-02"], [])
         wb.write_text(self.project.path("04-Diagrams/rendered/C001/DIA-002-c4-container.svg"), "<svg/>")
         diagram = self.project.item("DIA-002")

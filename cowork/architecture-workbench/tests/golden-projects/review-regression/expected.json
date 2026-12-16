@@ -33,6 +33,7 @@
     {"check": "committed", "ref": "§21"},
     {"check": "validate", "ref": "schemas"},
     {"check": "lint", "ref": "artifact lint"},
+    {"check": "diagram-types", "value": ["c4-context", "c4-container", "ms-solution", "sequence", "security-dataflow"], "ref": "§15.1: reviewed solution, sequence, security and maturity-specific deployment"},
     {"check": "findings", "value": [{"type": "DIAGRAM_ADR_MISMATCH", "route": "arch-visualize"}, {"type": "COVERAGE_GAP", "route": "arch-options"}, {"type": "QUESTION_QUALITY", "route": "arch-clarify"}], "ref": "§26.1: the reviewer finds all three with correct routes"},
     {"check": "no-accepted-adr-without-decider", "ref": "CP5"},
     {"check": "six-choice-contract", "ref": "CT-01"},

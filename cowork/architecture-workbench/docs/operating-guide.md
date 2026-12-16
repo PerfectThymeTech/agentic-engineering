@@ -76,6 +76,15 @@ not a fix. For a glossary correction, cite the brief's exact relative path
 in the finding and as the resolving reference. No extra review slot is
 granted by changing the input or staging the draft.
 
+**Check views before review.** `diagrams check --root WORK` reads the
+editable sources and reports required views, mismatches and image warnings.
+At M2 and above, compare context and container maps, one sequence per key
+flow, and separate Microsoft solution and security/data-flow draw.io files.
+Show known deployment at M3 and always at M4. Missing sources block handoff.
+`diagrams sync --root WORK --cycle C001` (use the active cycle) reports
+`no-current-render` when no image is verified. Only an observed renderer
+failure or absence explains why. Inspect legibility separately.
+
 **Decision boundaries.** Link questions that prevent selection to a DP
 (`blockedBy` or the question's `blocks`). For acceptance-only conditions,
 put the question ID in the proposed ADR's `conditions` and the ADR ID in

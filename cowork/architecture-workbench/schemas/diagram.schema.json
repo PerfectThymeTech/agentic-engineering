@@ -59,6 +59,7 @@
           "enum": ["person", "software-system", "container", "component", "external-system", "data-store", "channel", "foundation"]
         },
         "technology": { "type": ["string", "null"] },
+        "deployment": { "type": ["string", "null"], "description": "Known deployment placement; requires a deployment view from M3." },
         "product": { "description": "Microsoft product name for the solution diagram label.", "type": ["string", "null"] },
         "layer": {
           "description": "Swimlane in the Microsoft solution diagram (§15.5).",
@@ -84,6 +85,8 @@
       "required": ["id", "name", "steps"],
       "properties": {
         "id": { "$ref": "common.schema.json#/$defs/flowId" },
+        "critical": { "type": "boolean" },
+        "requiresHumanApproval": { "type": "boolean" },
         "name": { "type": "string", "minLength": 1 },
         "status": { "$ref": "common.schema.json#/$defs/diagramStatus" },
         "steps": {

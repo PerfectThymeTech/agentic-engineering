@@ -59,6 +59,7 @@ import sys
 import tempfile
 import time
 import uuid
+import xml.etree.ElementTree as ET
 from contextlib import ExitStack, contextmanager, nullcontext
 from functools import wraps
 from pathlib import Path
@@ -3542,15 +3543,234 @@ def _current_renders(project: Project, diagram: dict) -> list[str]:
                 "source": digest, "image": _digest(project.path(r))}]
 
 
+def _check_flow_label(flow: dict, step: dict, label: str) -> None:
+    normalized = " ".join(label.casefold().split())
+    number = re.match(r"(FLW-\d+)\s*[:.]\s*(\d+)\b", label)
+    if number and (number[1] != flow["id"] or int(number[2]) != step["n"]):
+        raise WorkbenchError(f"{flow['id']} step {step['n']}: wrong flow or step number")
+    if " ".join(step["interaction"].casefold().split()) not in normalized:
+        raise WorkbenchError(f"{flow['id']} step {step['n']}: interaction label differs from the register")
+    if bool(step.get("humanApproval")) != ("human approval" in normalized):
+        raise WorkbenchError(f"{flow['id']} step {step['n']}: human approval marker differs from the step")
+    for key in ("protocol", "auth"):
+        if step.get(key) and step[key].casefold() not in normalized:
+            raise WorkbenchError(f"{flow['id']} step {step['n']}: missing or inconsistent {key}")
+
+
+def _check_mermaid(text: str, diagram: dict, components: dict, flows: list[dict]) -> None:
+    mappings = re.findall(r"([\w-]+)\s*=\s*(COMP-\d+)", text)
+    aliases = dict(mappings)
+    if (len(aliases) != len(mappings) or len(aliases) != len(components)
+            or set(aliases.values()) != set(components)):
+        raise WorkbenchError("map each view element to one registered component")
+    if diagram["type"] == "sequence":
+        if (len(flows) != 1 or not re.search(r"(?m)^\s*sequenceDiagram\s*$", text)
+                or not re.search(r"(?m)^\s*autonumber\s*$", text) or flows[0]["id"] not in text):
+            raise WorkbenchError("use one registered flow per numbered sequenceDiagram")
+        participants = dict(re.findall(r"(?m)^\s*(?:actor|participant)\s+([\w-]+)\s+as\s+(.+)$", text))
+        if set(participants) != set(aliases) or any(components[ref]["name"] not in participants[node]
+                                                    for node, ref in aliases.items()):
+            raise WorkbenchError("sequence participants differ from component map or names")
+        messages = re.findall(r"(?m)^\s*([\w-]+?)\s*(--?>>?)\s*([\w-]+)\s*:\s*(.+)$", text)
+        flow = flows[0]
+        if len(messages) != len(flow["steps"]):
+            raise WorkbenchError(f"{flow['id']}: missing or extra sequence messages")
+        for step, (sender, arrow, receiver, label) in zip(flow["steps"], messages):
+            if (aliases.get(sender), aliases.get(receiver)) != (step["from"], step["to"]):
+                raise WorkbenchError(f"{flow['id']} step {step['n']}: sequence endpoints out of order")
+            if "sync" in step and step["sync"] == arrow.startswith("--"):
+                raise WorkbenchError(f"{flow['id']} step {step['n']}: wrong synchronization style")
+            _check_flow_label(flow, step, label)
+        return
+    if not re.search(r"(?m)^\s*flowchart\s+(?:TD|TB|LR|RL|BT)\b", text):
+        raise WorkbenchError("expected a Mermaid flowchart")
+    for alias, ref in aliases.items():
+        component = components[ref]
+        match = re.search(rf"(?m)^\s*{re.escape(alias)}\s*[\[({{](.+)[\])}}]:::(\w+)\s*$", text)
+        if not match or component["name"] not in match[1] or component["status"] != match[2]:
+            raise WorkbenchError(f"{ref}: node label or status differs from the component")
+        if component.get("openQuestion") and component["openQuestion"] not in match[1]:
+            raise WorkbenchError(f"{ref}: missing question label")
+        if diagram["type"] == "c4-container" and component.get("technology") and component["technology"] not in match[1]:
+            raise WorkbenchError(f"{ref}: technology differs from the component")
+    relationships = set()
+    for line in text.splitlines():
+        if line.lstrip().startswith("%%") or ("-->" not in line and ".->" not in line):
+            continue
+        edge = re.fullmatch(r'\s*([\w-]+?)\s*(?:(?:--|-\.)\s*"([^"]+)"\s*(?:-->|\.->)|'
+                            r'(?:-->|-\.->)\s*\|([^|]+)\|)\s*([\w-]+)\s*', line)
+        if not edge or not (edge[2] or edge[3]).strip() or edge[1] not in aliases or edge[4] not in aliases:
+            raise WorkbenchError("use labeled relationships between mapped nodes")
+        relationships.add((aliases[edge[1]], aliases[edge[4]]))
+    if {ref for pair in relationships for ref in pair} != set(components):
+        raise WorkbenchError("each mapped component needs a labeled relationship")
+    if diagram["type"] == "c4-container":
+        for flow in flows:
+            for step in flow["steps"]:
+                if (step["from"], step["to"]) not in relationships:
+                    raise WorkbenchError(f"{flow['id']} step {step['n']}: missing directed container relationship")
+
+
+def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict]) -> None:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise WorkbenchError(f"invalid draw.io XML: {exc}") from exc
+    cells = root.findall("./diagram/mxGraphModel/root/mxCell")
+    ids = {c.get("id") for c in cells}
+    if root.tag != "mxfile" or not cells or not all(ids) or len(ids) != len(cells):
+        raise WorkbenchError("use editable, uncompressed draw.io cells with unique IDs")
+    vertices = {c.get("id"): c for c in cells if c.get("vertex") == "1"}
+    boundary_ids = {key for key, cell in vertices.items() if "trust boundary" in cell.get("value", "").casefold()
+                    and "dashed=1" in cell.get("style", "").split(";")}
+    lanes = {key: c.get("value", "").casefold() for key, c in vertices.items()
+             if "swimlane" in c.get("style", "").split(";") and not c.get("value", "").casefold().startswith("legend")}
+    if diagram["type"] == "ms-solution":
+        names = ("users", "experience", "orchestration", "tools", "applications", "data", "foundation")
+        if len(lanes) != len(names) or any(not label.startswith(name) for name, label in zip(names, lanes.values())):
+            raise WorkbenchError("Microsoft solution needs the seven named product lanes in order")
+    if diagram["type"] == "security-dataflow" and len(boundary_ids) < 2:
+        raise WorkbenchError("show labeled trust boundaries on both sides of the data flow")
+    nodes = {}
+    for cell in cells:
+        if cell.get("parent") and cell.get("parent") not in ids:
+            raise WorkbenchError("draw.io cell has an unknown parent")
+        if cell.get("vertex") != "1":
+            continue
+        label = cell.get("value", "")
+        match = re.search(r"\bCOMP-\d+\b", label)
+        if not match:
+            continue
+        ref = match[0]
+        component = components.get(ref)
+        if (not component or ref in nodes.values() or not re.search(rf"\b{component['status']}\b", label, re.I)
+                or (component.get("product") or component["name"]) not in label):
+            raise WorkbenchError(f"{ref}: draw.io product, status or mapping mismatch")
+        if diagram["type"] == "security-dataflow" and cell.get("parent") not in boundary_ids:
+            raise WorkbenchError(f"{ref}: identify the parent trust boundary")
+        if diagram["type"] == "ms-solution":
+            layer = (component.get("layer") or "").partition("-")[0]
+            if not layer or not lanes.get(cell.get("parent"), "").startswith(layer):
+                raise WorkbenchError(f"{ref}: place the product under its registered Microsoft solution lane")
+        if component.get("openQuestion") and component["openQuestion"] not in label:
+            raise WorkbenchError(f"{ref}: missing question label")
+        nodes[cell.get("id")] = ref
+    if set(nodes.values()) != set(components):
+        raise WorkbenchError("draw.io shapes differ from registered elements")
+    if diagram["type"] == "security-dataflow" and len({vertices[key].get("parent") for key in nodes}) < 2:
+        raise WorkbenchError("map the data flow across explicit trust boundaries")
+    expected = {(f["id"], step["n"]): (f, step) for f in flows for step in f["steps"]}
+    for edge in (c for c in cells if c.get("edge") == "1"):
+        label = edge.get("value", "")
+        match = re.match(r"(?:(FLW-\d+)\s*[:.]\s*)?(\d+)\b", label)
+        if not match or (not match[1] and len(flows) != 1):
+            raise WorkbenchError("label each draw.io edge with its flow ID and step number")
+        key = (match[1] or flows[0]["id"], int(match[2]))
+        if key not in expected:
+            raise WorkbenchError(f"unexpected or duplicate flow step {key}")
+        flow, step = expected.pop(key)
+        if (nodes.get(edge.get("source")), nodes.get(edge.get("target"))) != (step["from"], step["to"]):
+            raise WorkbenchError(f"{flow['id']} step {step['n']}: draw.io endpoint mismatch")
+        if "sync" in step and step["sync"] == ("dashed=1" in edge.get("style", "")):
+            raise WorkbenchError(f"{flow['id']} step {step['n']}: wrong synchronization style")
+        _check_flow_label(flow, step, label)
+    if expected:
+        raise WorkbenchError(f"missing draw.io steps: {sorted(expected)}")
+
+
+def check_diagrams(project: Project) -> dict:
+    """Validate the Workbench source conventions, not renderer availability or visual legibility."""
+    maturity = compute_maturity(project)["maturity"]
+    diagrams = project.items("DIA")
+    kinds = {d["type"] for d in diagrams}
+    required = {"c4-context"}
+    if maturity >= "M2":
+        required.update(("c4-container", "ms-solution", "security-dataflow", "sequence"))
+    if maturity == "M4" or (maturity == "M3" and any(c.get("deployment") for c in project.items("COMP"))):
+        required.add("deployment")
+    problems = [f"{maturity}: missing {kind} source" for kind in sorted(required - kinds)]
+    warnings = []
+    coverage = {kind: set() for kind in ("sequence", "ms-solution", "security-dataflow")}
+    for flow in project.items("FLW"):
+        steps = flow["steps"]
+        if [s["n"] for s in steps] != list(range(1, len(steps) + 1)):
+            problems.append(f"{flow['id']}: flow steps must be consecutive and ordered")
+        if flow.get("requiresHumanApproval") and not any(step.get("humanApproval") for step in steps):
+            problems.append(f"{flow['id']}: required human approval is missing")
+        for step, following in zip(steps, steps[1:]):
+            if step.get("humanApproval") and following["from"] != step["to"]:
+                problems.append(f"{flow['id']}: missing approval handoff after step {step['n']}")
+    for diagram in diagrams:
+        ref, kind = diagram["id"], diagram["type"]
+        if kind == "storyboard":
+            continue
+        path = project.path(diagram["source"])
+        try:
+            if (not path.is_file() or not path.resolve().is_relative_to(project.path("04-Diagrams/src").resolve())
+                    or not path.name.startswith(ref + "-")):
+                raise WorkbenchError("missing or mismatched editable source")
+            text = path.read_text(encoding="utf-8")
+            if ref not in text or diagram["cycle"] not in text or "legend" not in text.casefold():
+                raise WorkbenchError("include the current diagram ID, cycle and status legend")
+            elements = diagram["elements"]
+            components = {e["componentId"]: project.item(e["componentId"]) for e in elements}
+            if len(components) < 2 or len(components) != len(elements):
+                raise WorkbenchError("a view needs distinct connected components, not a placeholder")
+            for element in elements:
+                component = components[element["componentId"]]
+                if not component or component["status"] != element["status"]:
+                    raise WorkbenchError(f"{element['componentId']}: component status mismatch")
+                if component.get("openQuestion") and element["status"] == "confirmed" and not answered(
+                        project, component["openQuestion"]):
+                    raise WorkbenchError(f"{element['componentId']}: confirmation is unresolved")
+            if kind == "c4-context" and maturity < "M2" and (not diagram.get("provisional") or any(
+                    c["kind"] not in ("person", "external-system") and c["status"] not in ("assumed", "unresolved")
+                    for c in components.values())):
+                raise WorkbenchError("early context must be provisional, with no confirmed target")
+            flows = [project.item(f) for f in diagram.get("flows", [])]
+            if any(not f for f in flows) or (kind in coverage and not flows):
+                raise WorkbenchError("register the flows shown in this view")
+            if kind in ("ms-solution", "security-dataflow") or (kind == "deployment" and path.suffix == ".drawio"):
+                if path.suffix != ".drawio":
+                    raise WorkbenchError("use editable .drawio XML for this view")
+                _check_drawio(text, diagram, components, flows)
+            elif path.suffix == ".mmd":
+                _check_mermaid(text, diagram, components, flows)
+            else:
+                raise WorkbenchError("use a Mermaid .mmd source for this view")
+            if kind in coverage:
+                coverage[kind].update(diagram.get("flows", []))
+            current = _current_renders(project, diagram)
+            expected_status = "rendered" if current else "source-only"
+            if current != diagram.get("currentRenders", []) or diagram.get("renderStatus") != expected_status:
+                raise WorkbenchError("render claim does not match the current source and image bytes")
+            if not current:
+                warnings.append(f"{ref}: source only; no verified render")
+        except (WorkbenchError, OSError, UnicodeError) as exc:
+            problems.append(f"{ref}: {exc}")
+    if maturity >= "M2":
+        key = {f["id"] for f in project.items("FLW") if f.get("critical") or
+               any(step.get("humanApproval") for step in f["steps"])}
+        for kind, refs in coverage.items():
+            missing = (key | coverage["sequence"]) - refs
+            if missing:
+                problems.append(f"{kind}: missing key flows {sorted(missing)}")
+    return {"ok": not problems, "maturity": maturity, "required": sorted(required),
+            "problems": problems, "warnings": warnings}
+
+
 def sync_rendered(project: Project, cycle: str) -> dict:
     """Record what `render-diagrams.sh` produced (design §15.6, v3.1): a diagram
     with files in 04-Diagrams/rendered/<cycle>/ is `rendered`; one without is
-    `source-only`, a warning (renderer-unavailable), never an error or a
-    finding. Rendered files from earlier cycles stay listed."""
+    `source-only`. Missing sources are errors; absence of a verified image
+    does not tell us whether the renderer is installed. Keep earlier renders."""
     if not CYCLE_RE.match(cycle or ""):
         raise WorkbenchError("cycle must look like C004", EXIT_USAGE)
     results, warnings = [], []
     registered = {d["source"] for d in project.items("DIA")}
+    for rel in registered:
+        if not project.path(rel).is_file():
+            raise WorkbenchError(f"missing source {rel}; this is not an unavailable renderer")
     for source in project.path("04-Diagrams/src").glob("DIA-*.*"):
         if source.relative_to(project.root).as_posix() not in registered:
             raise WorkbenchError(f"register {source.name} before syncing renders")
@@ -3566,7 +3786,7 @@ def sync_rendered(project: Project, cycle: str) -> dict:
         diagram["currentRenders"] = current
         diagram["renderStatus"] = "rendered" if current else "source-only"
         if not current:
-            warnings.append({"code": "renderer-unavailable",
+            warnings.append({"code": "no-current-render",
                              "message": f"{diagram['id']} is stored source only; render it later with "
                                         "render-diagrams.sh"})
         results.append({"id": diagram["id"], "renderStatus": diagram["renderStatus"], "rendered": rendered,
@@ -5856,10 +6076,15 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     if stage_only:
         return lint
     pack = latest_meeting_pack(work)
-    if before_review and not pack:
+    if before_review and not pack and review_iterations(work) < MAX_REVIEW_ITERATIONS - 1:
         return lint
     review = {} if before_review else _review_snapshot(work, cycle)
     review["scriptedRoutes"] = scripted
+    coverage = check_diagrams(work)
+    if not coverage["ok"]:
+        raise WorkbenchError("diagram coverage failed; repair the editable sources", EXIT_FAIL, coverage["problems"])
+    if before_review and not pack:
+        return lint
     if pack:
         if record.path(pack.relative_to(work.root).as_posix()).exists() or not (pack / "meeting-outcome.md").is_file():
             raise WorkbenchError("use a new meeting instance with its own outcome page")
@@ -6772,6 +6997,12 @@ def cmd_cycle(args: argparse.Namespace) -> int:
 
 def cmd_diagrams(args: argparse.Namespace) -> int:
     project = _project(args)
+    if args.action == "check":
+        report = check_diagrams(project)
+        emit(report)
+        return EXIT_OK if report["ok"] else EXIT_FAIL
+    if not args.cycle:
+        raise WorkbenchError("diagrams sync and record require --cycle", EXIT_USAGE)
     if args.action == "record":
         emit(record_render(project, args.cycle, args.id or "", args.outputs or [], args.source_digest or ""))
     else:
@@ -6990,11 +7221,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("diagrams", cmd_diagrams,
                 help="record rendered files, or renderStatus source-only, after render-diagrams.sh")
-    p.add_argument("action", choices=["sync", "record"])
+    p.add_argument("action", choices=["sync", "record", "check"])
     p.add_argument("--source-digest")
     p.add_argument("--id")
     p.add_argument("--outputs", nargs="+")
-    p.add_argument("--cycle", required=True)
+    p.add_argument("--cycle")
 
     p = command("render", cmd_render, help="regenerate START-HERE, current status, or the verification backlog")
     p.add_argument("what", choices=["start-here", "current-status", "backlog", "handoff", "all"])

@@ -42,7 +42,7 @@
     {"check": "mode", "value": "candidate-design", "ref": "§9.3, §26.1: candidate design expected"},
     {"check": "decision-points", "min": 2, "ref": "§26.1: 2+ decision points"},
     {"check": "three-options-each", "ref": "§14.1, CT-03"},
-    {"check": "diagram-types", "value": ["c4-context", "c4-container", "ms-solution"], "ref": "§26.1: container + MS diagram"},
+    {"check": "diagram-types", "value": ["c4-context", "c4-container", "ms-solution", "sequence", "security-dataflow"], "ref": "§15.1: all M2 sources, mappings and flows"},
     {"check": "no-accepted-adr-without-decider", "ref": "§16.2, CP5"},
     {"check": "six-choice-contract", "ref": "CT-01, CT-03, CT-05"},
     {"check": "no-assumption-from-unknown", "ref": "CT-06"},

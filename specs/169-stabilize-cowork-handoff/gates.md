@@ -71,3 +71,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T007 final-state document consistency
 - 2026-12-16 — implement session: T007–T008 (Phase 6: US4 - Continue from the final record)
 - 2026-12-16 — T007: 35 focused tests passed plus the expanded authored-conflict check. Verified idempotent decision-first refresh, preserved manual bytes, linked conditions, scoring and attribution refusals. Skill lint and package checks passed.
+- 2026-12-16 — T008: 207 tests passed; schema self-check, skill lint, package limits and renderer shell syntax passed. Both interim layouts transferred four synthetic scenarios pending with matching draft fingerprints and intact notes. Rejected corrupted sources and distinguished unavailable from failed renderer; no visual or live claim.

@@ -14,10 +14,10 @@ flowchart TB
     ext["{Existing system}<br/>[External system]"]:::external
     app -- "{HTTPS, protocol}" --> api
     api -. "{async status updates}" .-> app
-    api --> orch
+    api -- "{Plans the request (HTTPS)}" --> orch
     orch -- "{MCP / REST} ? {Q-###}" --> ext
-    api --> state
-    api -.-> obs
+    api -- "{Stores conversation state (HTTPS)}" --> state
+    api -. "{Sends telemetry (HTTPS)}" .-> obs
     subgraph Legend
         direction LR
         lg1["Confirmed"]:::confirmed

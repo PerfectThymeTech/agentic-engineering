@@ -23,6 +23,7 @@
     {"check": "committed", "ref": "§21"},
     {"check": "validate", "ref": "schemas"},
     {"check": "lint", "ref": "artifact lint (a resolved conflict needs a person)"},
+    {"check": "diagram-types", "value": ["c4-context"], "ref": "§15.1: provisional context and unresolved boundaries"},
     {"check": "conflict-open-or-person", "min": 1, "ref": "§11.4, §26.1: CFL created, never auto-resolved"},
     {"check": "conflict-question", "ref": "§13.6, §26.1: a conflict question exists (asked live only when it blocks or the person asks; otherwise on the question sheet)"},
     {"check": "six-choice-contract", "ref": "CT-01, CT-03, CT-05"},

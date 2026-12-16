@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import golden
-from support import ProjectCase, deliver_review as review, forward, review_and_pack, wb
+from support import ProjectCase, deliver_review as review, forward, review_and_pack, supply_views, wb
 from test_golden_projects import FIRST_CALL_AGENDA, run_golden
 
 
@@ -623,6 +623,97 @@ class HandoffViews(ProjectCase):
         self.assertFalse(wb.check_handoff(self.work)["ok"])
 
 
+class ViewCoverage(ProjectCase):
+    golden_name = "rich-context"
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle(PERSON)
+        self.assertEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)
+        GoldenCycles().design(self.work)
+        GoldenCycles().diagrams(self.work, True)
+
+    def test_a_type_label_cannot_substitute_for_source_or_coverage(self):
+        check = {"check": "diagram-types", "value": ["ms-solution", "security-dataflow", "sequence"]}
+        self.assertTrue(golden._check(check, self.work, "C001")[0])
+        diagrams = self.work.items("DIA")
+        for diagram in diagrams:
+            path = self.work.path(diagram["source"])
+            original = path.read_bytes()
+            path.unlink()
+            with self.subTest(missing=diagram["type"]):
+                self.assertFalse(golden._check(check, self.work, "C001")[0])
+                with self.assertRaisesRegex(wb.WorkbenchError, "source"):
+                    wb.sync_rendered(self.work, "C001")
+            path.write_bytes(original)
+        solution = next(d for d in diagrams if d["type"] == "ms-solution")
+        solution["source"] = next(d["source"] for d in diagrams if d["type"] == "c4-context")
+        self.assertFalse(golden._check(check, self.work, "C001")[0])
+
+    def test_corrupt_edges_labels_and_approval_path_do_not_pass(self):
+        files = {d["type"]: self.work.path(d["source"]) for d in self.work.items("DIA")}
+        self.assertTrue(wb.check_diagrams(self.work)["ok"], wb.check_diagrams(self.work))
+        for kind, old, new in (("c4-container", '-- "Request confirmation" -->', "-->"),
+                               ("c4-container", '"Forward confirmation" --> n3', '"Forward confirmation" --> n4'),
+                               ("c4-context", ":::proposed", ":::confirmed"),
+                               ("sequence", "n1->>n2:", "n2->>n1:"),
+                               ("sequence", "FLW-001:2", "FLW-001:4"),
+                               ("sequence", "Forward confirmation", "Drop confirmation"),
+                               ("security-dataflow", 'target="n2"', 'target="n3"'),
+                               ("security-dataflow", "Trust boundary", "Group"),
+                               ("security-dataflow", "dashed=1", "dashed=0"),
+                               ("ms-solution", 'parent="lane0"', 'parent="lane4"'),
+                               ("ms-solution", "Human approval", "Request"),
+                               ("ms-solution", 'id="n2"', 'id="n1"')):
+            with self.subTest(kind=kind, change=new):
+                path = files[kind]
+                original = path.read_text("utf-8")
+                self.assertIn(old, original)
+                wb.write_text(path, original.replace(old, new))
+                self.assertFalse(wb.check_diagrams(self.work)["ok"])
+                wb.write_text(path, original)
+        steps = self.work.items("FLW")[0]["steps"]
+        steps[1]["humanApproval"] = False
+        self.assertTrue(any("required human approval" in p for p in wb.check_diagrams(self.work)["problems"]))
+        steps[1]["humanApproval"] = True
+        steps[2]["from"] = steps[1]["from"]
+        self.assertTrue(any("approval" in p for p in wb.check_diagrams(self.work)["problems"]))
+
+    def test_render_claims_require_current_bytes_and_known_deployment_needs_a_view(self):
+        work = self.work
+        result = wb.check_diagrams(work)
+        self.assertEqual(len(result["warnings"]), 5)
+        self.assertNotIn("deployment", result["required"])
+        diagram = work.items("DIA")[0]
+        diagram["renderStatus"] = "rendered"
+        self.assertFalse(wb.check_diagrams(work)["ok"])
+        diagram["renderStatus"] = "source-only"
+        work.item("COMP-001")["deployment"] = "Known environment"
+        with patch.object(wb, "compute_maturity", return_value={"maturity": "M3"}):
+            self.assertIn("M3: missing deployment source", wb.check_diagrams(work)["problems"])
+        work.item("COMP-001").pop("deployment")
+        with patch.object(wb, "compute_maturity", return_value={"maturity": "M4"}):
+            self.assertIn("M4: missing deployment source", wb.check_diagrams(work)["problems"])
+
+    def test_missing_security_view_fails_final_transfer_even_with_matching_review(self):
+        work = self.work
+        diagrams = work.register(wb.PREFIX_REGISTER["DIA"])["items"]
+        missing = next(d for d in diagrams if d["type"] == "security-dataflow")
+        diagrams.remove(missing)
+        work.path(missing["source"]).unlink()
+        work.save_register(wb.PREFIX_REGISTER["DIA"])
+        pack = wb.meeting_pack(work)
+        for name in ("agenda.md", "question-sheet.md", "slide-outline.md"):
+            wb.write_text(pack / name, "Follow-up")
+        wb.render_handoff(work)
+        review(work, prepare=False)
+        wb.render_handoff(work)
+        self.assertFalse(wb.review_changes(work))
+        with self.assertRaisesRegex(wb.WorkbenchError, "diagram coverage") as caught:
+            wb.summarize_cycle(self.project, work)
+        self.assertIn("security-dataflow", str(caught.exception.details))
+
+
 class GoldenCycles(unittest.TestCase):
     """Exercise real helper handoffs; the human choices and skill output are synthetic."""
 
@@ -665,27 +756,17 @@ class GoldenCycles(unittest.TestCase):
         self.assertEqual(wb.question_budget(work)["checkpointPrompts"], 2)
 
     def diagrams(self, work, rich):
-        status = "proposed" if rich else "unresolved"
-        component = wb.add_item_with_rules(work, "COMP", {"name": "Servicing", "kind": "software-system",
-            "drivers": [d["id"] for d in work.items("DRV")], "status": status})["id"]
-        kinds = ("c4-context", "c4-container", "ms-solution") if rich else ("c4-context",)
-        for number, kind in enumerate(kinds, 1):
-            identifier = f"DIA-{number:03}"
-            path = f"04-Diagrams/src/{identifier}-{kind}.mmd"
-            wb.write_text(work.path(path), f"%% {identifier} C001 {kind}\nflowchart TD\n"
-                          f"  service[Servicing]:::{status}\n  legend[Legend: {status}]\n")
-            wb.add_item_with_rules(work, "DIA", {"id": identifier, "type": kind, "title": kind,
-                "source": path, "cycle": "C001", "provisional": not rich,
-                "elements": [{"componentId": component, "status": status}]})
-        self.assertEqual(len(wb.sync_rendered(work, "C001")["warnings"]), len(kinds))
+        supply_views(work)
+        self.assertEqual(len(wb.sync_rendered(work, "C001")["warnings"]), 5 if rich else 1)
 
     def regression(self, work):
-        first = review(work)
+        first = review(work, prepare=False)
         self.assertEqual([r["to"] for r in first["routes"]], ["arch-clarify", "arch-options", "arch-visualize"])
         self.assertFalse(golden._check({"check": "settled-by-re-review"}, work, "C002")[0])
         work.item("Q-002")["verifyWith"] = {"stakeholderRole": "Operations", "targetMeeting": "Design review"}
         work.save_register(wb.PREFIX_REGISTER["Q"])
         work.item("COMP-005")["drivers"].append("DRV-004")
+        work.item("COMP-003").update(technology="Azure Container Apps", product="Azure Container Apps")
         work.save_register(wb.PREFIX_REGISTER["COMP"])
         diagram = work.item("DIA-002")
         diagram.update(adrs=["ADR-001"], cycle="C002")
@@ -693,6 +774,10 @@ class GoldenCycles(unittest.TestCase):
         source = work.path(diagram["source"])
         text = source.read_text("utf-8").replace("C001", "C002").replace("Azure App Service", "Azure Container Apps")
         wb.write_text(source, "\n".join(line for line in text.splitlines() if not line.startswith(("%% Seeded", "%% but"))))
+        for d in work.items("DIA"):
+            if d["type"] in ("ms-solution", "security-dataflow"):
+                path = work.path(d["source"])
+                wb.write_text(path, path.read_text("utf-8").replace("Azure App Service", "Azure Container Apps"))
         wb.write_text(work.path("04-Diagrams/rendered/C001/DIA-002-c4-container.svg"), "<svg/>")
         diagram["rendered"] = ["04-Diagrams/rendered/C001/DIA-002-c4-container.svg"]
         wb.sync_rendered(work, "C002")

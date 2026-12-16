@@ -226,7 +226,8 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
     if kind == "diagram-types":
         types = {d.get("type") for d in project.items("DIA")}
         missing = [t for t in check["value"] if t not in types]
-        return not missing, f"missing diagram types: {missing} (have {sorted(t for t in types if t)})"
+        report = wb.check_diagrams(project)
+        return not missing and report["ok"], f"missing types: {missing}; {report['problems']}; {report['warnings']}"
     if kind == "provisional-context":
         diagrams = [d for d in project.items("DIA") if d.get("type") == "c4-context"]
         components = {c["id"]: c for c in project.items("COMP")}

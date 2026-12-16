@@ -22,8 +22,21 @@ swimlanes, containers, and (once approved) product icons.
 
 ## Shapes without icons (current default)
 
+- Save a single **uncompressed** `mxGraphModel` per `.drawio` file.
+  Give each cell a unique ID. Set each component vertex's `parent` to
+  its registered lane and label it with the full product or component
+  name, `COMP-###`, status word and any `openQuestion` ID. Keep the seven
+  named `swimlane` cells in reading order; the legend is not a product lane.
+- Use separate security/data-flow XML. Name each dashed container
+  `Trust boundary: <scope>` with `dashed=1`. Make the component vertices
+  children of their actual boundaries; show at least two distinct scopes.
+  Do not put a disputed relay inside a confirmed customer boundary.
+- Give each edge the correct `source` and `target` cell IDs. Label it
+  `FLW-001:2 Confirm request | HTTPS | user-delegated | Human approval`
+  with the registered interaction, protocol and auth code. Omit the
+  approval suffix for non-approval messages. Set `dashed=1` for async.
 - Rounded rectangle per product or component, label
-  `{Product name}<br>[COMP-###]`, filled with the status style.
+  `{Product name}<br>[COMP-###] {status}`, filled with the status style.
 - People: a rectangle labelled `{Role}<br>[Person]` in the Users & channels
   lane.
 - `icon-catalog.json` lists the product names and their lane, so labels stay
