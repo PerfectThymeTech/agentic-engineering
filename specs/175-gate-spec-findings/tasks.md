@@ -161,17 +161,52 @@ with a reasoned human rejection. Verify the history and 2 → 1 → 0 count.
   4–5 on paper: identify eligibility, required vs advisory policy, next
   actor, safe upgrade order, failed start and legacy re-review recovery
   without any extra permission or ruleset edit.
-- [ ] T013 Run the offline matrix in `specs/175-gate-spec-findings/quickstart.md`
-  and `python3 -m unittest discover -s tooling/tests -v` plus Harness checks
-  from `.github/workflows/ci.yml`; expect green and no generated drift.
-  Record results and maintainer-authorized PR/queue evidence for step 4
-  in ledger history or the PR. If effective transitions cannot be confirmed,
-  report the limitation and stop rollout; never enqueue or merge to test.
+
+The [follow-up regressions](research.md#regression-evidence) precede final
+verification. Keep T013's ID and execute in file order.
+
+- [ ] T014 [US2] First reproduce rejection of the #187 queue ref in
+  `tooling/tests/test_spec_findings.py`, then correct membership checks in
+  `tooling/ci/spec_findings.py` (FR-007; `data-model.md` `Review target.full head SHA`,
+  `Evaluation.queue ref and SHA if applicable`). Run quickstart step 1's
+  `python3 -m unittest -v tooling.tests.test_spec_findings`: the fixture
+  passes with distinct head, parent and queue commit, independent of the
+  current base SHA. Missing, ambiguous, malformed or mismatched live
+  entry, PR head, ref or queue commit must block a queue evaluation.
+- [ ] T015 [US1] First reproduce missing receipt with #190's publisher
+  reference in `tooling/tests/test_spec_findings.py`, then fix read-back
+  and collection in `tooling/ci/spec_findings.py` (FR-002, FR-005;
+  `data-model.md` `Publication.attempt`, `Publication.body digest`).
+  Run quickstart step 1's `python3 -m unittest -v tooling.tests.test_spec_findings`:
+  a matching structured fixture gets a verified receipt; reject arbitrary,
+  foreign or repeated suffixes and incorrect bot, run, attempt, target
+  or manifest. Preserve valid existing footer formats.
+- [ ] T016 [US2] First reproduce PR-only dispatch after queue entry and ref
+  disappear in `tooling/tests/test_sweep_replay.py`. Persist and revalidate
+  `data-model.md` `Review attempt.reserved check targets` in
+  `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py` (FR-006–007).
+  Run `python3 -m unittest -v tooling.tests.test_sweep_replay` (quickstart
+  step 2): during polling, across sweeps and at admission, missing or changed
+  targets, stale attempts, unrelated failures and competing successes stop
+  dispatch with recovery. Only matching completed failures for all reserved
+  targets permit one dispatch. Cover unchanged PR-only reservations too.
+  Test the admission prerequisite in `tooling/tests/test_gates.py`: run
+  `python3 -m unittest -v tooling.tests.test_gates.GateScriptsSourceTest`
+  (quickstart step 2). With an eligible ready PR and no trusted reader,
+  `.github/workflows/sdd-gates.yml` must fail without PR code fallback.
+- [ ] T013 Run [quickstart](quickstart.md) steps 1–4 after T014–T016.
+  Replay 2 → 2 → 1 → 0 with gate
+  exits, actionable instructions and bot silence. Verify normal hosted CI
+  including `python3 -m unittest discover -s tooling/tests -v` and remaining
+  Harness checks in `.github/workflows/ci.yml` pass with no generated drift.
+  Record results, run and revision in ledger history or the PR. For T013
+  and convergence report live GitHub enforcement as **not verified**;
+  no live test PR or queue exercise. Keep rollout separate (step 5).
 
 ## Dependencies and execution order
 
 T001 → T002 → US1 (T003–T005) → US2 (T006–T008) → US3 (T009–T011)
-→ T012 → T013. Keep task order within stories. US1 is the offline MVP,
+→ T012 → T014 → T015 → T016 → T013. Keep task order within stories. US1 is the offline MVP,
 not a deployable intermediate state. US2 uses its verified snapshots;
 US3 needs both the identity and refresh paths.
 

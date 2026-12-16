@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 2
 accepted_risks: 0
@@ -87,3 +87,4 @@ on the human's behalf.
 - 2026-12-16 — Blocked on T013, quickstart step 4: rollout stopped. Draft PR #185 gate 49882748569 is not ready-PR evidence. Latest queue gate 49859118877 covered #190 (d9373d3), and dispatched spec review 49607770608 used 4a882c4; neither exercised these workflows. No authorized test PR or corresponding queue transitions supplied. Awaiting maintainer evidence in Q1; no enqueue, merge or paid dispatch.
 - 2026-12-16 — Implementation Q1 answered by @marvinbuss in [comment 7787714832](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7787714832): offline integration plus normal hosted CI for T013 and convergence. Live GitHub enforcement: **not verified**. No separate live exercise, settings change, enqueue or merge. This changes the approved verification plan, not the spec; tasks, analysis, approval, implementation and convergence reopened.
 - 2026-12-16 — Plan updated: 47 baseline tests passed at 857e71f including the 2 → 2 → 1 → 0 gate replay. Separately reproduced all three defects offline (see research.md). The eligible ready path cannot bootstrap against main d9373d3; trusted staging is separate. No fixes implemented under the old approval.
+- 2026-12-16 — Tasks updated: T001–T012 unchanged. Execute new test-first tasks T014 (queue), T015 (publication), T016 (reservation and trust boundary), then revised T013 (offline integration and hosted CI). Stable IDs retained. Rewording T013 requires fresh analysis and explicit approval.
