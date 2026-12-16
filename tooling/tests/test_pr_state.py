@@ -727,6 +727,7 @@ and record lower-severity findings as risks.
     def test_new_feature_and_bug_proposals_use_scoped_titles_and_squash_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")
+            ledger = status_block.gate_status(d).strip()
             (d / "spec.md").write_text("# Feature Specification: Keep albums private\n\n# Not the title\n",
                                        encoding="utf-8")
             env = {"GITHUB_REPOSITORY": "o/r", "BASE_SHA": "f" * 40}
@@ -743,7 +744,13 @@ and record lower-severity findings as risks.
                     self.assertTrue(body.startswith("Closes #3\n"))
                     self.assertTrue(body.endswith("<!-- sdd-refs -->\nRefs #3"))
                     self.assertEqual(body.count(status_block.START), 1)
-                    self.assertLess(body.index("## Summary"), body.index("**Stage:**"))
+                    self.assertLess(body.index("## Summary"), body.index("### SDD status"))
+                    self.assertIn("### SDD status\n\n| Field | Status |\n| --- | --- |\n"
+                                  "| **Stage** | Clarify |\n| **Tasks** | No tasks listed |\n"
+                                  "| **Next** | Agent continues the current stage |\n| **Changes** |", body)
+                    self.assertIn(f"<details open>\n<summary>Gate details</summary>\n\n{ledger}\n\n"
+                                  "</details>\n\nRevision:", body)
+                    self.assertEqual(body.count("| Gate | State | Notes |"), 1)
                     self.assertIn("## Checklist", body)
                     self.assertTrue(all(call.args[:1] == ("api",) and "--method" not in call.args
                                         for call in gh.call_args_list))
@@ -772,12 +779,78 @@ and record lower-severity findings as risks.
             self.assertTrue(moved.endswith(footer))
             self.assertIn("New note", moved)
 
+    def test_refresh_opens_old_gate_details_once_and_tracks_the_next_gate(self):
+        prefix = "Closes #3\n\nAuthor notes\n\n" + status_block.START + "\n"
+        suffix = "\n" + status_block.END + "\n\n- [x] Author checklist\n\n<!-- sdd-refs -->\nRefs #3"
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            old = {"body": prefix + "### SDD status\n\n| Field | Status |\n| --- | --- |\n"
+                   "| **Stage** | Clarify |\n| **Tasks** | No tasks listed |\n"
+                   "| **Next** | Agent continues the current stage |\n| **Changes** | No changed paths |\n\n"
+                   "Revision: old\n\n<details>\n<summary>Gate details</summary>\n\n"
+                   + status_block.gate_status(d).strip() + "\n\n</details>\n" + suffix}
+            preview = self.refresh(d, first=old, preview=True)
+            opened, = self.refresh(d, first=old)
+            self.assertEqual(opened, preview["body"])
+            self.assertEqual(self.refresh(d, first={"body": opened}), [])
+
+            subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d),
+                            "clarify=passed", "clarify_rounds=1"], check=True, capture_output=True)
+            advanced, = self.refresh(d, first={"body": opened})
+            self.assertIn("| **Stage** | Clarify |", opened)
+            self.assertIn("| Clarify loop | ⏳ pending | 0 round(s) |", opened)
+            self.assertIn("| **Stage** | Plan |", advanced)
+            self.assertIn("| Clarify loop | ✅ passed | 1 round(s) |", advanced)
+            for body in (opened, advanced):
+                self.assertTrue(body.startswith(prefix) and body.endswith(suffix))
+                self.assertEqual(body.count("| Field | Status |"), 1)
+                self.assertEqual(body.count("| Gate | State | Notes |"), 1)
+                self.assertNotIn("<details>", body)
+                self.assertIn("| **Changes** | No changed paths |\n\n<details open>", body)
+                self.assertIn("</details>\n\nRevision:", body)
+
+    def test_refresh_migrates_bullets_once_and_updates_continuation_in_place(self):
+        prefix = "Closes #3\n\nKeep these notes.\n\n" + status_block.START + "\n"
+        bullets = ("### SDD status\n\n- **Stage:** Implement\n- **Tasks:** 1/2\n"
+                   "- **Next:** Comment `@copilot continue`\n- **Changes:** No changed paths")
+        suffix = "\n" + status_block.END + "\n\n- [x] Author checklist\n\n<!-- sdd-refs -->\nRefs #3"
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            (d / "tasks.md").write_text("- [x] T001 Done\n- [ ] T002 Next\n", encoding="utf-8")
+            for command, args in (("set", ["clarify=passed", "plan=done", "tasks=done", "analyze=passed",
+                                           "approval=approved", "approved_by=alice", "implement=in-progress"]),
+                                  ("log", ["paused after T001: session time budget"])):
+                subprocess.run([sys.executable, str(GATES), command, "--feature-dir", str(d), *args],
+                               check=True, capture_output=True)
+            old = {"body": prefix + bullets + suffix}
+            preview = self.refresh(d, first=old, preview=True)
+            paused, = self.refresh(d, first=old)
+            self.assertEqual(paused, preview["body"])
+            self.assertIn("| **Next** | Comment `@copilot continue` |", paused)
+            self.assertIn(status_block.auto_continue.MANUAL_HINT, paused)
+            self.assertEqual(self.refresh(d, first={"body": paused}), [])
+
+            note = status_block.auto_continue.CONTINUES_MARK
+            automatic, = self.refresh(d, first={"body": paused}, note=note)
+            self.assertIn("| **Next** | Agent continues automatically |", automatic)
+            self.assertNotIn("Comment `@copilot continue`", automatic)
+            self.assertNotIn(status_block.auto_continue.MANUAL_HINT, automatic)
+            self.assertIn(note, automatic.split("<summary>Gate details</summary>")[1].split("</details>")[0])
+            self.assertEqual(self.refresh(d, first={"body": automatic}, note=note), [])
+            for body in (paused, automatic):
+                self.assertTrue(body.startswith(prefix) and body.endswith(suffix))
+                self.assertEqual(body.count("| Field | Status |"), 1)
+                self.assertIn("| **Stage** | Implement |", body)
+                self.assertIn("| **Tasks** | 1/2 |", body)
+                self.assertNotIn("- **Stage:**", body)
+
     def test_legacy_title_gets_a_preview_only_and_unsafe_footers_are_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")
             legacy = {"title": "[#3] Spec", "body": f"Closes #3\n{status_block.START}\nold\n{status_block.END}\nTail"}
             proposal = self.refresh(d, first=legacy, preview=True)
             self.assertEqual(proposal["title"], legacy["title"])
+            self.assertIn("| Field | Status |", proposal["body"])
             self.assertIn("Squash preview", proposal["body"])
             self.assertIn("feat(x): Spec", proposal["body"])
             self.assertNotIn("`feat(x): Spec`", proposal["body"], "entities don't render in code spans")
@@ -796,6 +869,8 @@ and record lower-severity findings as risks.
                 with self.subTest(change=change):
                     self.assertEqual(self.refresh(d, second=change), [])
             for change in ({"state": "closed"}, {"head": pull(repo="other/fork")["head"]},
+                           {"body": "Closes #3\n\n| Field | Status |\n| --- | --- |\n| Mine | Keep |"},
+                           {"body": f"Closes #3\n{status_block.START}\n{status_block.START}\n{status_block.END}"},
                            {"body": f"Closes #42\n{status_block.START}\nold\n{status_block.END}"}):
                 with self.subTest(change=change):
                     self.assertEqual(self.refresh(d, first=change), [])
@@ -804,15 +879,24 @@ and record lower-severity findings as risks.
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, self.QUESTIONS.replace("analyze", "clarify") +
                             "\n**Question:** Keep [link](https://bad.invalid) @all Closes #23 <b>?\n")
+            subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d),
+                            "clarify=in-progress", "clarify_rounds=1", "review_rounds=2"],
+                           check=True, capture_output=True)
             (d / "tasks.md").write_text("- [x] T001 Done\n- [ ] T002 Next\n- [ ] Not a task\n", encoding="utf-8")
             body, = self.refresh(d, paths=["specs/003-x/spec.md"])
-            self.assertIn("**Stage:** Clarify · round 2", body)
-            self.assertIn("**Tasks:** 1/2", body)
-            self.assertIn("**Next:** Answer 1 open question", body)
-            self.assertIn("**Changes:** Feature artifacts only", body)
-            self.assertLess(body.index("**Q1**"), body.index("<details>"))
-            self.assertLess(body.index("<details>"), body.index("| Gate |"))
-            self.assertIn("</details>", body)
+            self.assertIn("### SDD status\n\n| Field | Status |\n| --- | --- |\n"
+                          "| **Stage** | Clarify · round 2 |\n| **Tasks** | 1/2 |\n"
+                          "| **Next** | Answer 1 open question |\n"
+                          "| **Changes** | Feature artifacts only (1) |\n\n<details open>\n"
+                          "<summary>Gate details</summary>\n\n", body)
+            details, supporting = body.split("\n\n</details>\n\n")
+            self.assertTrue(details.endswith(status_block.gate_status(d).strip()))
+            self.assertTrue(supporting.startswith("Revision:"))
+            self.assertLess(supporting.index("Checks unavailable"), supporting.index("Artifacts:"))
+            self.assertLess(supporting.index("Artifacts:"), supporting.index("**Q1**"))
+            self.assertIn("Answer in one pull request comment", supporting)
+            self.assertLess(supporting.index("**Q1**"), supporting.index("Squash preview"))
+            self.assertNotIn("| Gate |", supporting)
             for text in ("[link](", "@all", "Closes #23", "<b>"):
                 self.assertNotIn(text, body)
             self.assertTrue(body.endswith("- [x] Author checklist"))
@@ -824,20 +908,28 @@ and record lower-severity findings as risks.
                         "tasks_done": 3, "tasks_total": 8}
             paths = ["specs/003-x/plan.md", "src/api.py", "tests/test_api.py", "README.md"]
             for changes, note, stage, action in (
-                    ({}, "", "Implement", "@copilot continue"),
+                    ({}, "", "Implement", "Comment `@copilot continue`"),
                     ({}, status_block.auto_continue.CONTINUES_MARK, "Implement", "automatic"),
                     ({"phase": "analyze", "analyze_passes": "2", "paused": ""}, "", "Analyze · pass 2", "Agent"),
                     ({"implement": "done", "converge_passes": "1", "paused": ""},
                      "", "Converge · pass 1", "Agent")):
                 with self.subTest(stage=stage, note=note):
                     lines = status_block.feature_summary(d, {**snapshot, **changes}, paths, note, "").splitlines()
-                    self.assertEqual(len(lines), 4)
-                    self.assertIn(stage, lines[0])
-                    self.assertIn("3/8", lines[1])
-                    self.assertIn(action, lines[2])
-                    self.assertIn("1 test", lines[3])
-                    self.assertIn("2 other", lines[3])
-            self.assertIn("unavailable", status_block.feature_summary(d, snapshot, None, "", ""))
+                    self.assertEqual(len(lines), 6)
+                    self.assertEqual(lines[2], f"| **Stage** | {stage} |")
+                    self.assertEqual(lines[3], "| **Tasks** | 3/8 |")
+                    self.assertIn(action, lines[4])
+                    self.assertEqual(lines[5], "| **Changes** | 1 feature artifact · 1 test path · 2 other paths |")
+            self.assertIn("| **Changes** | unavailable |", status_block.feature_summary(d, snapshot, None, "", ""))
+
+    def test_summary_keeps_literal_separators_and_line_breaks_in_one_cell(self):
+        action = "A|B\\|C\\\\|D\rE\nF\r\n| Next |"
+        with patch.object(status_block, "review_action", return_value=action):
+            summary = status_block.feature_summary(Path("specs/003-x"), {"phase": "review"}, [], "", "")
+        self.assertEqual(summary.splitlines()[4:], [
+            "| **Next** | A&#124;B&#92;&#124;C&#92;&#92;&#124;D E F &#124; Next &#124; |",
+            "| **Changes** | No changed paths |",
+        ])
 
     def test_review_uses_existing_counts_without_deciding_threads(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -847,7 +939,7 @@ and record lower-severity findings as risks.
                 summary = status_block.feature_summary(d, {"phase": "review"}, [], "", "https://github.com/o/r/pull/7")
             self.assertIn("2 escalated", summary)
             self.assertIn("3 unresolved", summary)
-            self.assertIn("https://github.com/o/r/pull/7", summary)
+            self.assertIn("[review discussion](https://github.com/o/r/pull/7) |", summary)
             self.assertNotIn("merge", summary.lower())
             with patch.dict(os.environ, {"UNRESOLVED_THREADS": "", "ESCALATED_THREADS": ""}):
                 self.assertIn("counts unavailable", status_block.feature_summary(d, {"phase": "review"}, [], "", ""))
@@ -886,7 +978,7 @@ and record lower-severity findings as risks.
                     self.assertIn("/commit/" + self.CHECKED_OUT_SHA, body)
                     self.assertIn("checks unavailable", body.lower())
                     self.assertNotIn("\nold\n", body)
-                    self.assertIn("**Tasks:**", body)
+                    self.assertIn("| **Tasks** | No tasks listed |", body)
 
     def test_partial_evidence_is_bounded_and_never_trusts_external_links_or_markup(self):
         sha = self.CHECKED_OUT_SHA
@@ -933,7 +1025,8 @@ and record lower-severity findings as risks.
             body, = self.refresh(d, first={"body": f"Refs #3\n{status_block.START}\nold\n{status_block.END}"})
             self.assertTrue(body.startswith("Refs #3\n"))
             self.assertIn("**Assessment**", body)
-            self.assertNotIn("**Tasks:**", body)
+            self.assertNotIn("| Field | Status |", body)
+            self.assertNotIn("Gate details", body)
             self.assertNotIn("Closes", body)
             self.assertNotIn("Squash preview", body)
             self.assertNotIn("sdd-refs", body)

@@ -151,8 +151,14 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
         action = "Comment `@copilot continue`"
     else:
         action = "Agent continues the current stage"
-    return "\n".join([f"- **Stage:** {stage}", f"- **Tasks:** {progress}", f"- **Next:** {action}",
-                      f"- **Changes:** {change_scope(ledger_dir, paths)}"])
+
+    rows = [("Stage", stage), ("Tasks", progress), ("Next", action), ("Changes", change_scope(ledger_dir, paths))]
+    lines = ["| Field | Status |", "| --- | --- |"]
+    for label, value in rows:
+        # Keep literal separators in the cell without escaping links or inline commands.
+        cell = " ".join(value.splitlines()).replace("\\", "&#92;").replace("|", "&#124;")
+        lines.append(f"| **{label}** | {cell} |")
+    return "\n".join(lines)
 
 
 def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) -> str:
@@ -215,6 +221,7 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
     if feature:
         lines.append(feature_summary(ledger_dir, snapshot, paths, note, pr_url,
                                      metadata=metadata, question_count=len(questions)))
+        lines += ["", "<details open>", "<summary>Gate details</summary>", "", status_md.strip(), "", "</details>"]
         if evidence:
             lines += ["", evidence]
     else:
@@ -224,13 +231,11 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
     if questions:
         lines += [""] + [f"- **{number}**: {summary}" for number, summary in questions]
         lines += ["", "Answer in one pull request comment, for example `@copilot Q1: B, Q2: yes`."]
-    if feature:
-        if legacy:
-            title = html.escape(feature_title(ledger_dir, "feat"), quote=False).translate(QUESTION_ESCAPES)
-            # Entities render literally inside a code span, so the escaped title stays outside one.
-            lines += ["", f"**Squash preview** (advisory): {title} (use `fix` for a bug); "
-                      f"end with `Refs #{snapshot['issue']}`."]
-        lines += ["", "<details>", "<summary>Gate details</summary>", "", status_md.strip(), "", "</details>", ""]
+    if feature and legacy:
+        title = html.escape(feature_title(ledger_dir, "feat"), quote=False).translate(QUESTION_ESCAPES)
+        # Entities render literally inside a code span, so the escaped title stays outside one.
+        lines += ["", f"**Squash preview** (advisory): {title} (use `fix` for a bug); "
+                  f"end with `Refs #{snapshot['issue']}`."]
     return "\n".join([*lines, END])
 
 

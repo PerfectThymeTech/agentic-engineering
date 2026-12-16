@@ -115,13 +115,21 @@ is `<NNN>-<slug>`; cloud agent sessions keep their `copilot/*` branch.
 
 The author writes a short **Summary** of what the change is for, not a
 snapshot of the stage. `/speckit-agentic-pr` and the `SDD gates` workflow
-maintain the `sdd-status` block. On mobile, read the first four lines for
-the stage and round, task progress, next action and change scope. Follow the
-revision and check links to see actual results; the block never copies a
-pass/fail snapshot. It shows up to four matching check links and calls out
-partial or unavailable evidence. Open questions and artifact links precede
-the expandable gate details. The agent pushes after each task and round of
-answers, so the block can catch up even if a session stops early.
+maintain the `sdd-status` block. On mobile, start with the **Field** and
+**Status** table. Its four rows show **Stage** (including the round or
+pass), **Tasks** (progress), **Next** (who acts and what to do) and
+**Changes** (scope).
+
+Directly below the summary, **Gate details** is expanded by default.
+The **Gate**, **State** and **Notes** table shows each gate's status and loop counts.
+You can collapse it without hiding the summary or the revision, checks,
+artifact links and open questions below the ledger.
+
+Follow the revision and check links to see actual results. The block shows
+up to four matching check links and calls out partial or unavailable
+evidence rather than copying a pass/fail snapshot. The agent pushes after
+each task and round of answers, so the block can catch up even if a session
+stops early.
 
 Keep your notes and checklist outside the block. Refresh preserves custom
 titles and only moves an explicitly marked final issue reference past an
@@ -324,12 +332,24 @@ trigger workflows). Copilot code review is the exception: GitHub holds the
 runs that Copilot's review events trigger for approval (they show as
 *action_required* with no jobs, and can't be approved), so the **SDD triage
 sweep** starts triage for it. The sweep is a plain workflow with no AI. When
-a Copilot review is requested, it waits up to 10 minutes for the review and
-starts triage as soon as it lands. It also runs when a person comments on a
+a Copilot review is requested, it checks at 20-second intervals under normal
+service for up to 10 minutes. A timeout still leads to a sweep. Recovery
+for a missed request can't replace a newer native wait. The sweep also
+runs when a person comments on an open
 pull request, and when a non-Actions check or `CI`, `SDD gates`, or
 `SDD review triage` completes on the head commit, which covers pushes,
-`ready_for_review`, reopening, and `triage:` replies. The
-sweep still runs every 15 minutes and can be started manually. It dispatches triage for each
+`ready_for_review`, reopening, and `triage:` replies. Its 15-minute schedule
+is best effort and it can be started manually.
+
+Repeated activity for the same head or PR can replace a pending recheck
+before it takes a runner. A named PR goes straight to its check; a commit
+can match multiple PRs and still needs discovery. Both routes serialize
+publication per PR and re-read live state. A skipped discovery job isn't
+a missed decision. See [reading sweep results](setup.md#reading-sweep-results)
+for manual recovery and [the replay](setup.md#offline-sweep-replay) for the
+difference between workflow creation, job allocation and time spent waiting.
+
+The sweep dispatches triage for each
 eligible open pull request with an unresolved Copilot thread that triage
 hasn't handled yet, acting for whoever requested the Copilot review (or the
 author or an assignee with write access). It also dispatches triage for a
@@ -802,7 +822,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | --- | --- |
 | Copilot didn't react to my comment | Start the comment with `@copilot`. Only people with write access can trigger the agent. Look for the 👀 reaction. |
 | Checks don't run on Copilot's PR | Approve the workflow run in the PR, or turn off *Require approval for workflow runs* (see [setup](setup.md#manual-steps)). |
-| Runs from a Copilot code review show *action_required* | Expected: GitHub holds runs that Copilot's reviews trigger, even with that setting off. The *SDD triage sweep* starts triage as soon as the requested review lands (it waits up to 10 minutes), or within minutes of the next pull request activity, or by schedule (best effort); add `sdd:re-triage` to start it now. |
+| Runs from a Copilot code review show *action_required* | Expected: GitHub holds runs that Copilot's reviews trigger. The *SDD triage sweep* waits up to 10 minutes for a requested review; later activity and the best-effort schedule can recover it. Check [the sweep result](setup.md#reading-sweep-results) before adding `sdd:re-triage`. |
 | Triage escalates every fix with "automatic push unavailable" on a test PR | gh-aw's push tool refuses branches and pull requests that look like probes or experiments. Name test branches and titles like real work. |
 | "No active feature found" | Run `/speckit-agentic-start <issue>`, or set `SPECIFY_FEATURE_DIRECTORY=specs/<feature>`. |
 | The session ended mid-task (Actions sessions stop at 59 minutes, setup steps included: the `timeout-minutes` in `copilot-setup-steps.yml`), or the status block shows ⏸️ **Paused** | Comment `@copilot continue` (with `SDD_AUTO_CONTINUE=on` the sweep does it, unless a 🔔 said it stopped). The agent pushes each task as it finishes and pauses before the limit, so the next session resumes from the ticked tasks; at most the task in progress is lost. |

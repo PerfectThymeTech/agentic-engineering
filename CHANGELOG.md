@@ -8,37 +8,55 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-16
+
+See the [upgrade notes from 1.5.0](docs/versioning.md#150-to-160).
+Existing tasks, approvals and PRs need no migration. Automatic CI recovery
+is separate from automatic continuation and stays off unless you enable it.
+
 ### Added
 
-- SDD pull requests now show the stage, task progress, next action and
-  changed paths above the full gate table (#155). The [mobile summary](docs/process.md#3-specify)
+- The [mobile summary](docs/process.md#3-specify) on SDD pull requests
   links checks for the exact revision instead of copying results, flags
-  missing or partial evidence and skips detected concurrent edits.
-- Optional [read-only setup and upgrade preflight](docs/setup.md#read-only-setup-and-upgrade-preflight):
-  check local tools, workflow locks, agent settings, hooks and project
-  checks, with opt-in disposable compilation and GitHub metadata checks.
-- Optional automatic CI recovery for converged SDD pull requests (#165),
+  missing or partial evidence and skips detected concurrent edits (#155, #159).
+- A compact two-column **Field** and **Status** table shows **Stage**,
+  **Tasks**, **Next** and **Changes** at a glance (#186, #187). Expand
+  **Gate details** below the links and questions to read the full ledger.
+- Optional [read-only setup and upgrade preflight](docs/setup.md#read-only-setup-and-upgrade-preflight)
+  (#158). Run `python3 -I tooling/repo/doctor.py` offline to check local
+  tools, workflow locks, agent settings, hooks and project checks. Disposable
+  compilation and GitHub metadata checks are opt-in.
+- Optional automatic CI recovery for converged SDD pull requests (#165, #167),
   off by default. After the triage sweep, a protected default-branch job
   retries failed required checks within configured limits, then asks the
   implementing agent for a bounded repair and verifies fresh CI and
-  independent reviews before reporting recovery. It
-  adds the `sdd:ci-tracked` label, an `sdd-ci-recovery` environment and a
-  separate Variables-read-only `SDD_CI_VARIABLES_TOKEN` for that environment.
+  independent reviews before reporting recovery. Opting in requires a
+  reviewed check policy, the `sdd:ci-tracked` label and a branch-restricted
+  `sdd-ci-recovery` environment with `SDD_CI_STATE_KEY` and a separate
+  Variables-read-only `SDD_CI_VARIABLES_TOKEN`.
   The shared relay needs no new permissions. See
   [setup](docs/setup.md#automatic-ci-recovery) and the
   [upgrade notes](docs/versioning.md#automatic-ci-recovery).
 
 ### Changed
 
+- [SDD triage sweeps](docs/setup.md#reading-sweep-results) group repeated
+  activity before allocating runners, exclude synthetic merge-queue completions
+  and skip discovery for known PRs. Recovery waits no longer replace native
+  review waits. A verified early review ends the wait, and continuation
+  checks again whether Copilot has finished after reading comments (#170, #172).
+  [Upgrade the workflows, helpers and lint configuration together](docs/setup.md#automatic-continuation).
+  The [offline replay](docs/setup.md#offline-sweep-replay) used 36 instead
+  of 55 jobs but created 47 instead of 48 runs; live queue latency wasn't measured.
 - `/speckit-tasks` uses project checks to group dependent edits in one
   push and describe how to verify it. Tests go first within that task
   unless a bug reproducer or an explicit requirement calls for a separate
   failing step. `/speckit-analyze` checks each planned push for missing
   dependencies and verification gaps without running discovered commands.
-  Existing task lists need no migration (#156).
+  Existing task lists need no migration (#156, #157).
 - Review triage separates local results in the base-restored workspace
   from linked Harness, Project and SDD gates results for the starting
-  revision (#154). Summaries distinguish a head checkout from a merge or
+  revision (#154, #161). Summaries distinguish a head checkout from a merge or
   unknown checkout and mark pre-fix results after a push. One refreshed
   **Review decisions** comment lets maintainers name escalations with a
   single-use code. Triage links each decision to its original thread.
@@ -49,12 +67,12 @@ and how to upgrade a repository created from the template.
 
 - An early sweep now arranges a [bounded recheck](docs/setup.md#automatic-continuation)
   for an eligible paused Copilot session instead of relying on the next CI
-  result or scheduled sweep (#164). Upgrade both workflows and the three
-  continuation and sweep helpers together on the default branch.
-
+  result or scheduled sweep (#164, #166). Upgrade both workflows and the matching
+  `tooling/ci/` helpers together on the default branch, including
+  `triage_decisions.py` for grouped review decisions.
 - New SDD PRs use `feat(scope): description` or `fix(scope): description`,
   start with `Closes #N` and keep a marked `Refs #N` after any Copilot
-  suffix (#142). Refresh preserves custom titles, notes and checklists.
+  suffix (#142, #159). Refresh preserves custom titles, notes and checklists.
   Older status-only PRs get a preview, not a migration. GitHub can still
   append [squash commit trailers](docs/process.md#9-merge); no merge
   settings or requirements change.
@@ -62,7 +80,7 @@ and how to upgrade a repository created from the template.
   evidence outside `tasks.md`. `/speckit-analyze` flags instructions such
   as “record the result beside this task” before approval. For previously
   approved tasks, `/speckit-implement` and the shared Copilot instructions
-  redirect evidence without changing the approved wording (#160).
+  redirect evidence without changing the approved wording (#160, #162).
 
 ## [1.5.0] - 2026-12-14
 
@@ -602,7 +620,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.1...v1.3.0

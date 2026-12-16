@@ -1701,6 +1701,21 @@ class SweepIntegrationTest(unittest.TestCase):
         self.assertEqual(len(self.history.comments), 1)
         self.assertFalse(self.relay_comments)
 
+    def test_direct_comment_and_numbered_dispatch_share_one_retry_without_continuation(self):
+        for event in ("issue_comment", "workflow_dispatch", "issue_comment"):
+            with self.subTest(event=event), patch.dict(self.env, GITHUB_EVENT_NAME=event, SDD_AUTO_CONTINUE="off"):
+                self.calls.clear()
+                self.assertEqual(self.sweep()[0], 0)
+                self.assertTrue(self.calls, "each direct event must independently reconcile current evidence")
+                self.assertEqual(self.retry.endpoints, [f"repos/{REPO}/actions/jobs/1/rerun"])
+                self.assertFalse(self.relay_comments)
+
+    def test_invalid_direct_targets_never_reach_the_transport(self):
+        for number in ("", "0", "-7", "007", "#7", "7e1", "7,8", "[7,8]", "7\n8"):
+            with self.subTest(number=number), patch.dict(self.env, GITHUB_EVENT_NAME="workflow_dispatch", PR=number):
+                self.assertEqual(self.sweep()[0], 1)
+        self.assertFalse(self.calls)
+
     def test_persistent_failure_uses_relay_only_once_and_does_not_dispatch_continuation(self):
         self.ci.rerun("failure")
         self.assertEqual(self.sweep()[0], 0)
