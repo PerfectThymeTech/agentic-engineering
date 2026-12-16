@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -77,3 +77,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T011
 - 2026-12-16 — implement session: T011–T011 (Phase 6: Documentation and cross-cutting validation)
 - 2026-12-16 — T011: 70 offline report tests and git diff --check passed. Compared the guide with quickstart and synthetic CLI replays: 3 hours delivery, 12 min to spec, 4 and 7 min waits, 50 min implementation, two review/triage cycles, 25 min to merge; 8 min queue, 2 min execution, separate retry and overlapping 7 min session.
+- 2026-12-16 — implementation complete
