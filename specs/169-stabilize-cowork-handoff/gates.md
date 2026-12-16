@@ -67,3 +67,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T006 native presentation and persistence
 - 2026-12-16 — implement session: T006 (Phase 5: US3 - Resume an accurate conversation)
 - 2026-12-16 — T006: 94 targeted test passes; schema, skill lint and package checks passed. Fresh CLI replays in both layouts reproduced 4/8 information asks with two repeats and preserved an open conflict after Skip. Native UI not observed.
+- 2026-12-16 — paused after T006: Phase 5 done; next T007 and T008, dependent output consistency and diagram coverage
