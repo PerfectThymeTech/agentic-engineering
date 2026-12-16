@@ -60,3 +60,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T002
 - 2026-12-16 — implement session: T002 (Phase 2: Foundation — evaluate review evidence)
 - 2026-12-16 — T002: python3 -m unittest -v tooling.tests.test_spec_findings passed all 10 tests; 118 related gate, ledger, approval, PR state, triage and sweep tests passed. Offline CLI replay: two same-head MAJOR changes failed with separate R81F1/R81F2 triage rows, MINOR advice stayed visible and passed, and a contradictory verdict failed with fresh-review instructions. No approval drift. Live collection and review history remain Phase 3 work.
+- 2026-12-16 — paused after T002: Phase 2 done
