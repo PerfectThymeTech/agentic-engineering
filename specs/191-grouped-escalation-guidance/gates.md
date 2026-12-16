@@ -64,3 +64,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T004
 - 2026-12-16 — implement session: T004 (Phase 5: US3 — Deliver safe fallback and integrate all paths (P1))
 - 2026-12-16 — T004: offline CLI tests first reproduced missing grouped, thread and fallback guidance. Captured current, mixed and fallback posts preserved recipients, other reasons and markers; repeat rounds did not post again. All 11 notifier, 48 decision and 53 sweep tests passed, as did pinned actionlint for sdd-gates.yml and the action pin check.
+- 2026-12-16 — paused after T004: Phase 5 done
