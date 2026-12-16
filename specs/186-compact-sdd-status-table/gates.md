@@ -1,9 +1,9 @@
 ---
 feature: 186-compact-sdd-status-table
 issue: 186
-awaiting: human
-clarify: in-progress
-clarify_rounds: 0
+awaiting: agent
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,5 @@ on the human's behalf.
 ## History
 
 - 2026-12-16 — clarify round 1: 1 question(s) posted
+- 2026-12-16 — clarify round 1: 1 answered, 0 deferred; live Q1 A confirms layout only
+- 2026-12-16 — clarify passed after 1 round(s); fresh scan found no remaining questions

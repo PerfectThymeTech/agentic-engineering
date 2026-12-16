@@ -2,14 +2,13 @@
 feature: 186-compact-sdd-status-table
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Reply on the draft pull request with `@copilot Q1: A` to confirm the
-proposed layout, or give another choice. A live session can also take
-your answer. This confirms the layout only, not approval to implement.
+Live clarification on 2026-12-16: **Q1: A**. The maintainer confirmed
+the layout only, not approval to implement.
 
 ## Q1: Reading the status on a phone
 

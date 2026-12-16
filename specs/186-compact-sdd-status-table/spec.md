@@ -12,6 +12,12 @@
 make the four status fields easy to scan in a pull request description
 without expanding the full gate ledger.
 
+## Clarifications
+
+### Session 2026-12-16
+
+- Q: What should readers see first on a phone? → A: Field and Status columns with Stage, Tasks, Next and Changes in order, followed by evidence and questions. Keep Gate details collapsed.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Read the next action on a phone (Priority: P1)
@@ -83,7 +89,7 @@ bullets and custom text twice, then change the stage and refresh again.
 
 - **FR-001**: New and refreshed SDD feature and bug descriptions MUST show
   one two-column Markdown table directly under SDD status, outside Gate
-  details. Use short column headings, with Stage, Tasks, Next and Changes
+  details. Use Field and Status as headings, with Stage, Tasks, Next and Changes
   as row labels in that order instead of summary bullets.
 - **FR-002**: The table MUST preserve the current stage and applicable
   round or pass, progress, responsible party and next action, change counts
@@ -94,7 +100,7 @@ bullets and custom text twice, then change the stage and refresh again.
 - **FR-004**: The full gate table MUST remain collapsed by default under
   Gate details. Revision and check links or availability notices, artifacts,
   questions, answer instructions and continuation guidance MUST retain
-  their current visibility, destinations and conditions.
+  their current visibility, destinations and conditions below the summary.
 - **FR-005**: Automatic and agent refreshes MUST replace the old managed
   summary in place, preserve author-owned text and existing ownership rules,
   and produce no change on a repeat with identical inputs.
