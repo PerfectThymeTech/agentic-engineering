@@ -4,10 +4,81 @@ import json
 import subprocess
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
 
-from tooling.repo import sdlc_github as github
+from tooling.repo import sdlc_duration as duration, sdlc_github as github
+
+
+class IntervalTest(unittest.TestCase):
+    def event(self, stamp, identifier=1, kind="created_at", **kwargs):
+        return duration.Event("issue", identifier, kind, kwargs.pop("change_id", 42),
+                              duration.instant(stamp), **kwargs)
+
+    def test_exact_fractional_seconds_and_utc_reference(self):
+        start = self.event("2026-12-17T01:30:00.123456789+02:30")
+        end = self.event("2026-12-16T18:00:01.000000001-05:00", kind="merged_at")
+        row = duration.interval("Delivery", "42", [start], [end])
+        self.assertEqual(str(row.start.instant), "2026-12-16 23:00:00.123456789Z")
+        self.assertEqual(row.result, Decimal("0.876543212"))
+        self.assertEqual(start.key, ("issue", 1, "created_at"))
+        self.assertEqual(start.reference, "issue #1 created_at")
+        self.assertEqual(end.reference, "issue #1 merged_at")
+        for bad in ("untrusted | value", "[link](url)", "x\n", "", True):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.event("2026-12-16T09:00:00Z", identifier=bad)
+
+    def test_missing_or_invalid_instant_is_not_midnight(self):
+        end = self.event("2026-12-16T09:00:00Z", 2)
+        for stamp in (None, [], "2026-12-16", "2026-12-16T00:00:00", "2026-02-30T12:00:00Z",
+                      "2026-12-16T09:00:00+24:00", "2026-12-16T09:00:00+00:60",
+                      "2026-12-16T09:00:00Z\n", "0001-01-01T00:00:00+01:00"):
+            with self.subTest(stamp=stamp):
+                start = self.event(stamp)
+                self.assertIsNone(start.instant)
+                row = duration.interval("Review", "1", [start], [end])
+                self.assertEqual(row.result, duration.Gap.INCOMPLETE)
+                self.assertEqual(row.end, end)
+        self.assertEqual(duration.interval("Review", "1", [], [end]).result, duration.Gap.INCOMPLETE)
+        denied = duration.interval("Review", "1", [end], [], gap=duration.Gap.UNAVAILABLE)
+        self.assertEqual(denied.result, duration.Gap.UNAVAILABLE)
+        self.assertEqual(denied.start, end)
+
+    def test_identical_facts_collapse_but_conflicts_and_multiple_matches_do_not_pair(self):
+        stamp = "2026-12-16T09:00:00Z"
+        start = self.event(stamp)
+        copy = self.event("2026-12-16T10:00:00+01:00")
+        end = self.event(stamp, kind="closed_at")
+        row = duration.interval("Review", "1", [start, copy], [end, end])
+        self.assertEqual(row.result, Decimal(0))
+        for other in (self.event("2026-12-16T08:00:00Z"), self.event(stamp, 3),
+                      self.event(stamp, revision="a" * 40), self.event(stamp, occurrence="2")):
+            with self.subTest(other=other):
+                row = duration.interval("Review", "1", [start, other], [end])
+                self.assertEqual(row.result, duration.Gap.AMBIGUOUS)
+                self.assertIsNone(row.start)
+                self.assertEqual(row.end, end)
+        for other in (self.event("2026-12-16T08:00:00Z", 2), self.event(stamp, 2, change_id=43),
+                      self.event("2026-12-16T10:00:00Z")):
+            row = duration.interval("Review", "1", [start], [other])
+            self.assertEqual(row.result, duration.Gap.AMBIGUOUS)
+
+    def test_overlap_marks_both_components_not_delivery_gaps_zero_or_touching(self):
+        def row(start, end, stage="Job"):
+            def endpoint(second, kind):
+                return self.event(f"2026-12-16T09:00:{second:02}Z", second + 1, kind)
+
+            return duration.interval(stage, str(start), [endpoint(start, "start")], [endpoint(end, "end")])
+
+        rows = [row(0, 50, "Delivery"), row(2, 5), row(1, 10), row(6, 9),
+                row(10, 12), row(4, 4), row(7, 6), row(15, 20), row(19, 21)]
+        marked = duration.mark_overlaps(rows)
+        self.assertEqual([r.overlap for r in marked],
+                         [False, True, True, True, False, False, False, True, True])
+        self.assertEqual(marked[0].result, 50)
+        self.assertEqual(marked[5].result, 0)
+        self.assertEqual(marked[6].result, duration.Gap.AMBIGUOUS)
 
 
 class TransportTest(unittest.TestCase):

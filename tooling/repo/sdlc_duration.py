@@ -1,0 +1,118 @@
+"""Report elapsed delivery time and waits for one SDD change."""
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from decimal import Decimal, localcontext
+from enum import Enum
+
+
+@dataclass(frozen=True, order=True)
+class Instant:
+    """Keep the fraction separate: datetime silently truncates beyond microseconds."""
+
+    second: datetime
+    fraction: Decimal
+
+    def __str__(self) -> str:
+        return self.second.strftime("%Y-%m-%d %H:%M:%S") + format(self.fraction, "f")[1:] + "Z"
+
+    def __sub__(self, start: "Instant") -> Decimal:
+        delta = self.second - start.second
+        with localcontext() as context:
+            # At most twelve whole-second digits across datetime's supported years.
+            context.prec = 12 - min(self.fraction.as_tuple().exponent, start.fraction.as_tuple().exponent)
+            return Decimal(delta.days * 86400 + delta.seconds) + self.fraction - start.fraction
+
+
+def instant(value: object) -> Instant | None:
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:[0-5]\d)", value, re.ASCII)
+    if not match:
+        return None
+    try:
+        second = datetime.fromisoformat(match[1] + match[3].replace("Z", "+00:00"))
+        return Instant(second.astimezone(timezone.utc), Decimal(match[2] or "0"))
+    except (ValueError, OverflowError):
+        return None
+
+
+@dataclass(frozen=True)
+class Event:
+    source: str
+    identifier: int | str
+    kind: str
+    change_id: int
+    instant: Instant | None
+    revision: str | None = None
+    occurrence: str | None = None
+
+    def __post_init__(self):
+        if not all(isinstance(label, str) and re.fullmatch(r"[a-zA-Z0-9_.-]+", label)
+                   for label in (self.source, self.kind)):
+            raise ValueError("Invalid event label")
+        if not (type(self.identifier) is int and self.identifier > 0
+                or isinstance(self.identifier, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", self.identifier)):
+            raise ValueError("Invalid event ID")
+        if self.revision is not None and not re.fullmatch(r"[0-9a-f]{40}", self.revision):
+            raise ValueError("Invalid event revision")
+
+    @property
+    def key(self) -> tuple[str, int | str, str]:
+        return self.source, self.identifier, self.kind
+
+    @property
+    def reference(self) -> str:
+        suffix = f" at {self.revision}" if self.revision else ""
+        return f"{self.source} #{self.identifier} {self.kind}{suffix}"
+
+
+class Gap(Enum):
+    INCOMPLETE = "incomplete: missing endpoint or timestamp"
+    UNAVAILABLE = "unavailable: source absent or unreadable"
+    AMBIGUOUS = "ambiguous: conflicting or uncertain evidence"
+
+
+@dataclass(frozen=True)
+class Interval:
+    stage: str
+    occurrence: str
+    start: Event | None
+    end: Event | None
+    result: Decimal | Gap
+    supporting: tuple[Event, ...] = ()
+    overlap: bool = False
+
+
+def interval(stage: str, occurrence: str, starts: Iterable[Event], ends: Iterable[Event],
+             *, gap: Gap | None = None, supporting: tuple[Event, ...] = ()) -> Interval:
+    """Pair candidates for one occurrence, retaining only unambiguous endpoints."""
+    left, right = set(starts), set(ends)
+    start = next(iter(left)) if len(left) == 1 else None
+    end = next(iter(right)) if len(right) == 1 else None
+    if len(left) > 1 or len(right) > 1:
+        gap = Gap.AMBIGUOUS
+    elif start and end and (start.change_id != end.change_id or start.key == end.key):
+        gap = Gap.AMBIGUOUS
+    elif not start or not end or start.instant is None or end.instant is None:
+        gap = gap or Gap.INCOMPLETE
+    elif end.instant < start.instant:
+        gap = Gap.AMBIGUOUS
+    result = gap if gap else end.instant - start.instant
+    return Interval(stage, occurrence, start, end, result, supporting)
+
+
+def mark_overlaps(rows: list[Interval]) -> list[Interval]:
+    """Sweep positive component intervals in start order, preserving output order."""
+    components = [i for i, row in enumerate(rows) if row.stage != "Delivery"
+                  and isinstance(row.result, Decimal) and row.result > 0]
+    marked = set()
+    longest = None
+    for i in sorted(components, key=lambda index: rows[index].start.instant):
+        if longest is not None and rows[i].start.instant < rows[longest].end.instant:
+            marked.update((i, longest))
+        if longest is None or rows[i].end.instant > rows[longest].end.instant:
+            longest = i
+    return [replace(row, overlap=i in marked) for i, row in enumerate(rows)]

@@ -16,7 +16,7 @@ history or the PR.
 
 ## Phase 2: Foundational prerequisites
 
-- [ ] T002 Test then implement normalization, deduplication, duration and overlap in `tooling/repo/sdlc_duration.py` per [data-model.md](data-model.md#facts-and-coverage) `Event.key`, `Event.instant`, `Event.reference`, `Interval.result` and `Interval.overlap` (FR-002, FR-008, FR-009).
+- [X] T002 Test then implement normalization, deduplication, duration and overlap in `tooling/repo/sdlc_duration.py` per [data-model.md](data-model.md#facts-and-coverage) `Event.key`, `Event.instant`, `Event.reference`, `Interval.result` and `Interval.overlap` (FR-002, FR-008, FR-009).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) passes for offsets, fractional and equal instants, date-only, reversed, duplicate and conflicting facts, touching and nested intervals.
 - [ ] T003 Test then validate command arguments in `tooling/repo/sdlc_duration.py` and resolve [data-model.md](data-model.md#facts-and-coverage) `Change.identity` and `Change.head` in `tooling/repo/sdlc_github.py` (FR-001, FR-010).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) rejects invalid input before reads and prevents mixing mismatched repositories, closing issues, feature directories or changing heads.

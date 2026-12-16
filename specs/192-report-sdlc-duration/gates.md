@@ -53,3 +53,6 @@ on the human's behalf.
 - 2026-12-16 — implement session: T001 (Phase 1: Setup)
 - 2026-12-16 — T001: tests first failed without the transport; 8 offline transport tests and 59 approval, ledger, gate and PR status tests passed. No live credentials used.
 - 2026-12-16 — paused after T001: Phase 1: Setup done
+- 2026-12-16 — resumed: T002
+- 2026-12-16 — implement session: T002–T003 (Phase 2: Foundational prerequisites)
+- 2026-12-16 — T002: new tests failed before the interval module existed; 12 offline tests passed including fractional UTC instants, gaps, conflicting evidence and overlaps. Manual offset example: 09:00Z to 13:00+01:00 = 10800 seconds.
