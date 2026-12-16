@@ -150,6 +150,37 @@ class DecisionTest(unittest.TestCase):
     def choose(self, *timeline, pr=PR):
         return self.view(timeline, pr).choose(list(timeline), self.writer)
 
+    def test_decision_checker_respects_blocks_and_distinguishes_unknown_permissions(self):
+        permissions = ['{"permission":"read"}', '{"permission":"write"}', '{}']
+        with patch.dict(os.environ, {"BLOCKED_USERS": "other, WRITER[bot]"}), \
+                patch.object(sweep, "gh_text", side_effect=permissions) as lookup:
+            decides = sweep.decision_checker(REPO)
+            self.assertFalse(decides("writer"))
+            lookup.assert_not_called()
+            self.assertFalse(decides("reader"))
+            self.assertTrue(decides("owner"))
+            self.assertTrue(decides("owner"))
+            self.assertEqual(lookup.call_count, 2, "reuse the cached writer permission")
+            with self.assertRaises(sweep.PermissionUnavailable):
+                decides("unknown")
+
+    def test_response_attempt_includes_invalid_and_tied_requests_without_claiming(self):
+        index, valid = self.published()
+        invalid = dict(valid, body="triage: apply all")
+        tied = comment(valid["body"], 402, 4, "writer", "User")
+        view = self.view([index])
+        for case, responses in (("valid", [valid]), ("invalid", [invalid]), ("tie", [valid, tied])):
+            with self.subTest(case=case):
+                self.assertTrue(sweep.has_response_attempt(view, [index, *responses], self.writer))
+                self.assertEqual(view.render(), index["body"])
+
+    def test_response_attempt_ignores_unrelated_and_ineligible_comments(self):
+        index, valid = self.published()
+        events = [index, dict(valid, created_at=at(3)), dict(valid, event="reviewed"),
+                  dict(valid, body="> " + valid["body"]), dict(valid, user={"type": "Bot", "login": "owner"}),
+                  comment(valid["body"], 402, 5, "reader", "User")]
+        self.assertFalse(sweep.has_response_attempt(self.view(events), events, self.writer))
+
     def test_newest_complete_response_wins_without_combining_or_revival(self):
         index, first = self.published()
         second = comment(f"triage: reject E33 @{self.view([index]).code} -- documented exception",

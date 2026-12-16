@@ -11,7 +11,7 @@ No setup changes, new dependencies or separate setup commit are needed.
 
 ## Phase 2: Shared eligibility rules
 
-- [ ] T001 Cover blocked, read-only, authorized and unknown writers and later valid, invalid and tied requests in `tooling/tests/test_triage_decisions.py` before extracting shared permission and later-response predicates in `tooling/ci/triage_sweep.py` (FR-006). Keep sweep selection, publication, audit and counts unchanged.
+- [X] T001 Cover blocked, read-only, authorized and unknown writers and later valid, invalid and tied requests in `tooling/tests/test_triage_decisions.py` before extracting shared permission and later-response predicates in `tooling/ci/triage_sweep.py` (FR-006). Keep sweep selection, publication, audit and counts unchanged.
   Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py -v` and `python3 -m unittest discover -s tooling/tests -p test_gates.py -k TriageSweepTest -v` (quickstart) pass with identical decision and blocking outcomes.
 
 ## Phase 3: US1 — Find a current grouped choice (P1)

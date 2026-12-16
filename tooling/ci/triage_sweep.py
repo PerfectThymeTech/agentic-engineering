@@ -716,6 +716,13 @@ def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
     run_gh(["api", f"repos/{view.repo}/{endpoint}", "--method", method, "--silent", "-f", f"body={body}"], dry_run)
 
 
+def has_response_attempt(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool]) -> bool:
+    """A later authorized attempt matters even when an invalid command or tie leaves no winner."""
+    return any(c.get("event") == "commented" and (c.get("created_at") or "") > view.issued
+               and (c.get("body") or "").startswith("triage:") and _is_person(c.get("user"))
+               and decides(c["user"]["login"]) for c in timeline)
+
+
 def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
                      dry_run: bool) -> triage_decisions.Response | None:
     """Prepare a new claim in memory; only the dispatch path may persist it."""
@@ -745,9 +752,7 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
         view.response = selected
         return selected
     elif view.index:
-        rejected = any(c.get("event") == "commented" and (c.get("created_at") or "") > view.issued
-                       and (c.get("body") or "").startswith("triage:") and _is_person(c.get("user"))
-                       and decides(c["user"]["login"]) for c in timeline)
+        rejected = has_response_attempt(view, timeline, decides)
         if rejected or view.render() != view.index["body"]:
             view.rotate(rejected)
     refresh_index(view, dry_run)
@@ -982,6 +987,17 @@ def permission_checker(repo: str) -> Callable[[str], bool]:
     return has_write
 
 
+def decision_checker(repo: str) -> Callable[[str], bool]:
+    """Only unblocked writers can decide; an unknown permission is not a denial."""
+    writer = permission_checker(repo)
+    blocked = {u.lower().removesuffix("[bot]") for u in re.split(r"[\s,]+", os.environ.get("BLOCKED_USERS", "")) if u}
+
+    def has_write(login: str) -> bool:
+        return login.lower().removesuffix("[bot]") not in blocked and writer(login)
+
+    return has_write
+
+
 def run_gh(args: list[str], dry_run: bool) -> None:
     if dry_run:
         print("DRY RUN: gh " + " ".join(args))
@@ -1067,12 +1083,7 @@ def main() -> int:
         write_output(f"prs={json.dumps(sorted(set(numbers)))}")
         return 0
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
-    writer = permission_checker(repo)
-    # gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
-    blocked = {u.lower().removesuffix("[bot]") for u in re.split(r"[\s,]+", os.environ.get("BLOCKED_USERS", "")) if u}
-
-    def has_write(login: str) -> bool:
-        return login.lower().removesuffix("[bot]") not in blocked and writer(login)
+    has_write = decision_checker(repo)
 
     if "--prepare-group" in sys.argv or "--verify-decisions" in sys.argv:
         validate_live_decisions(repo, int(only), has_write)

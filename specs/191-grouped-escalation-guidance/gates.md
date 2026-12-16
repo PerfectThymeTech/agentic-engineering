@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-16 — tasks created or updated
 - 2026-12-16 — analyze passed after 1 pass; 7 requirements and 4 success criteria covered by 5 tasks, no findings or unchecked checklist items; waiting for approval
 - 2026-12-16 — approved for implementation by @marvinbuss (PR #194 comment 7780524573; 16/16 checklist items checked)
+- 2026-12-16 — implement session: T001 (Phase 2: Shared eligibility rules)
+- 2026-12-16 — T001: three new tests initially failed on the missing helpers. After extraction, all 37 grouped-decision and 53 TriageSweepTest tests passed offline.
