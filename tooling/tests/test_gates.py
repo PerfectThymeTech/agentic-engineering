@@ -2061,6 +2061,58 @@ class ModelDocsTest(unittest.TestCase):
 
 
 class SpecPublicationWorkflowTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "node isn't installed")
+    def test_review_pre_activation_matches_the_actual_reservation(self):
+        lock = (ROOT / ".github/workflows/sdd-spec-review.lock.yml").read_text()
+        guard = lock.split("\n  pre_activation:\n")[1].split("id: same_repo\n", 1)[1]
+        script = guard.split("script: |\n", 1)[1].split("\n      - name:", 1)[0]
+        harness = r"""
+const head = {repo:{id:42}, sha:"a".repeat(40), ref:"topic"};
+const pr = {head, base:{repo:{id:42}}, state:"open", draft:false, labels:[], changed_files:1};
+const inputs = {item_number:"14", request_id:"id", review_head:head.sha,
+                aw_context:JSON.stringify({actor:"owner",pr_head_sha:head.sha})};
+const context = {payload:{repository:{default_branch:"main"}, inputs}, eventName:"workflow_dispatch",
+                 actor:"github-actions[bot]", ref:"refs/heads/main", runId:91, sha:"base"};
+const request = {target:{pr:14, repository_id:42, head:head.sha, branch:"topic"},
+                 run_id:91, run_attempt:1, revision:"base", request_id:"id", actor:"owner", state:"dispatched"};
+const github = {rest:{pulls:{get:async()=>({data:pr}), listFiles:"files"},issues:{listComments:"comments"}},
+                paginate:async kind=>kind==="files" ? [{filename:".specify/assessments/014-idea/gates.md"}] :
+                  [{user:{login:"github-actions[bot]"},body:"<!-- sdd-spec-request-v1 -->\n"+JSON.stringify(request)}]};
+const core = {notice:()=>{}, setOutput:(name,value)=>console.log(value)};
+async function test() {
+%s
+}
+(async()=>{
+  process.env.GITHUB_RUN_ATTEMPT = "1";
+  await test();
+  context.runId = 92; await test();
+  context.runId = 91; request.state = "pending"; await test();
+  request.state = "dispatched"; head.sha = "b".repeat(40); await test();
+  context.eventName = "pull_request"; context.payload.pull_request = {number:14}; delete context.payload.inputs;
+  await test();
+  pr.labels = [{name:"sdd:exempt"}]; await test();
+  head.repo.id = 43; await test();
+})();
+""" % script
+        result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), ["true", "false", "false", "false", "false", "true", "false"])
+
+    def test_only_reserved_attempts_activate_and_bot_finishes_wake_the_sweep(self):
+        workflows = ROOT / ".github/workflows"
+        sweep = (workflows / "sdd-triage-sweep.yml").read_text().split("\n  sweep:\n")[1]
+        self.assertIn("sdd-triage-sweep-pr-${{ matrix.pr }}", sweep)
+        self.assertIn("--coordinate-review", sweep)
+        self.assertNotIn("checks: read", sweep)
+        for name in ("sdd-review-triage", "sdd-spec-review"):
+            lock = (workflows / f"{name}.lock.yml").read_text()
+            self.assertIn("gh workflow run sdd-triage-sweep.yml", lock)
+            if name == "sdd-review-triage":
+                self.assertLess(lock.index("The serialized sweep refreshes"),
+                                lock.index("gh workflow run sdd-spec-review.lock.yml"))
+        guard = lock.split("\n  pre_activation:\n")[1].split("\n  review_guard:\n")[0]
+        for field in ("request_id", "run_id", "run_attempt", "review_head", "sdd-spec-request-v1", "head.sha"):
+            self.assertIn(field, guard)
+
     def test_manifest_precedes_safe_outputs_and_receipt_follows_readback(self):
         lock = (ROOT / ".github/workflows/sdd-spec-review.lock.yml").read_text(encoding="utf-8")
         job = lock.split("\n  safe_outputs:\n", 1)[1].split("\n  start_triage:\n", 1)[0]
@@ -2727,21 +2779,24 @@ class TriageWorkflowTest(unittest.TestCase):
         lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text(encoding="utf-8")
         self.assertIn(f"COPILOT_MODEL: ${{{{ needs.lock.outputs.model || '{tiers['strong']}' }}}}\n", lock)
         self.assertIn(f"COPILOT_MODEL: {tiers['strong']}\n", lock)
-    def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0"):
+    def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", owned=False,
+               retry=False):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
             self.skipTest("bash or jq isn't installed")
         script = self.block("      - name: Release the lock and rerun checks\n        run: |\n",
-                            "\n      - name: Name the model tier in the round summary", 10)
+                            "\n      - name: Reconcile review requests and check results", 10)
         self.assertNotIn("${{", script)
         old = "a" * 40
         fake = r'''#!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
 case "$*" in
   "pr edit"*|"run rerun"*|"workflow run"*) ;;
-  "pr view 14 --repo octo/repo --json state,headRefName,headRefOid,labels")
-    echo '{"state":"OPEN","headRefName":"feature","headRefOid":"'"$OLD_HEAD"'","labels":[]}' ;;
+  "api --paginate repos/octo/repo/pulls/14/files?"*) [ "$OWNED" = 1 ] && echo "specs/014-example/spec.md" || echo "README.md" ;;
+  "pr view 14 --repo octo/repo --json state,headRefName,headRefOid,labels,isDraft")
+    echo '{"state":"OPEN","isDraft":false,"headRefName":"feature","headRefOid":"'"$OLD_HEAD"'","labels":'"$LABELS"'}' ;;
+  "api --paginate repos/octo/repo/issues/14/events "*) echo 'github-actions[bot]' ;;
   "pr view 14 --repo octo/repo --json headRefOid --jq .headRefOid")
     [ "$CURRENT_HEAD" = fail ] && exit 1
     [ "$CURRENT_HEAD" = none ] && { echo; exit 0; }
@@ -2769,12 +2824,17 @@ esac
                        FAILED_RUN="1" if failed_run else "0",
                        GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT="success",
                        RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
-                       DEFAULT_BRANCH="main", EVENT_ACTOR="owner", AW_CONTEXT="")
+                       EVENT_ACTOR="writer", AW_CONTEXT="", LABELS='[{"name":"sdd:re-review"}]' if retry else "[]",
+                       DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", OWNED="1" if owned else "0")
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
                            capture_output=True, text=True, encoding="utf-8")
             return log.read_text(encoding="utf-8").splitlines()
 
     def test_finish_reruns_failed_gates_but_stops_when_the_head_moves(self):
+        self.assertFalse(any(c.startswith(("run rerun", "workflow run"))
+                             for c in self.finish(current_head=None, owned=True, retry=True)))
+        self.assertTrue(any(c.startswith("workflow run sdd-spec-review.lock.yml")
+                            for c in self.finish(current_head=None, retry=True)))
         calls = self.finish(current_head=None)
         self.assertIn("run rerun 111 --repo octo/repo", calls)
         self.assertFalse(any(c.startswith("workflow run sdd-gates") for c in calls), "a rerun replaces the dispatch")

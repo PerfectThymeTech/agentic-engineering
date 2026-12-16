@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       item_number:
-        description: Pull request number to review (the review triage dispatches this after fixing spec-conformance findings)
+        description: Pull request number to review (the sweep reserves ready SDD reviews)
         required: true
         type: string
       request_id:
@@ -18,8 +18,7 @@ on:
         description: Full PR head bound to the reservation
         type: string
   roles: [admin, maintainer, write]
-  # Runs dispatched by the review triage carry gh-aw's `aw_context` with the
-  # person who started the triage round, and gh-aw checks that person's role.
+  # The sweep carries the eligible writer in aw_context; gh-aw checks their role.
   permissions:
     pull-requests: read
   steps:
@@ -38,13 +37,37 @@ on:
           const pr = /^[1-9]\d*$/.test(raw) ? Number(raw) : 0;
           const refuse = reason => { core.notice(reason); core.setOutput("same_repo", "false"); };
           if (!pr) return refuse(`'${raw}' isn't a pull request number; the review didn't run.`);
-          const res = await github.graphql(`query($owner: String!, $name: String!, $pr: Int!) {
-            repository(owner: $owner, name: $name) { pullRequest(number: $pr) { isCrossRepository } } }`,
-            { owner: context.repo.owner, name: context.repo.repo, pr });
-          const p = res.repository?.pullRequest;
-          if (!p) return refuse(`PR #${pr} wasn't found; the review didn't run.`);
-          if (p.isCrossRepository !== false) {
+          const args = { ...context.repo, pull_number: pr };
+          const {data: p} = await github.rest.pulls.get(args);
+          if (p.state !== "open" || !p.head.repo || p.head.repo.id !== p.base.repo.id) {
             return refuse(`PR #${pr} comes from a fork; agents don't run on fork pull requests. Review it by hand.`);
+          }
+          const inputs = context.payload.inputs || {};
+          const files = await github.paginate(github.rest.pulls.listFiles, {...args, per_page: 100});
+          if (files.length !== p.changed_files) return refuse("Incomplete path list.");
+          const owned = files.some(f => [f.filename, f.previous_filename].some(
+            path => /^(specs|\.specify\/assessments)\/[^/]+\//.test(path || "")));
+          const eligible = owned && !p.draft && !p.labels.some(l => l.name === "sdd:exempt");
+          if (eligible || inputs.request_id) {
+            if (!eligible || !inputs.request_id || context.eventName !== "workflow_dispatch" ||
+                context.ref !== `refs/heads/${context.payload.repository.default_branch}` ||
+                context.actor !== "github-actions[bot]" || inputs.review_head !== p.head.sha ||
+                process.env.GITHUB_RUN_ATTEMPT !== "1") {
+              return refuse("Ready SDD reviews are reserved by the sweep. Use sdd:re-review for recovery.");
+            }
+            const marker = "<!-- sdd-spec-request-v1 -->\n";
+            const comments = await github.paginate(github.rest.issues.listComments,
+              {...context.repo, issue_number: pr, per_page: 100});
+            const records = comments.filter(c => c.user?.login === "github-actions[bot]" && c.body?.startsWith(marker));
+            if (records.length !== 1) return refuse("Missing or ambiguous reservation.");
+            const r = JSON.parse(records[0].body.slice(marker.length));
+            const aw = JSON.parse(inputs.aw_context);
+            if (r.state !== "dispatched" || r.run_id !== context.runId || r.run_attempt !== 1 ||
+                r.request_id !== inputs.request_id || r.revision !== context.sha || r.actor !== aw.actor ||
+                r.target.pr !== pr || r.target.repository_id !== p.base.repo.id ||
+                r.target.head !== p.head.sha || r.target.branch !== p.head.ref || aw.pr_head_sha !== p.head.sha) {
+              return refuse("Stale reservation. Remove and reapply sdd:re-review.");
+            }
           }
           core.setOutput("same_repo", "true");
     - name: Check required secrets
@@ -133,7 +156,7 @@ pre-agent-steps:
       # The live pull request's base branch and head (also for manual dispatches).
       read -r base_ref head_sha < <(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefName,headRefOid --jq '"\(.baseRefName) \(.headRefOid)"')
       if [ -n "$REQUEST_ID" ]; then
-        [[ "$head_sha" == "$REVIEW_HEAD" ]]
+        [[ "$head_sha" == "$REVIEW_HEAD" && "$GITHUB_RUN_ATTEMPT" == 1 ]]
       fi
       # Fail closed unless the workspace is the pull request's head: gh-aw checks
       # out the pull request only for pull request events and dispatches that
@@ -251,7 +274,8 @@ jobs:
     # workflows, so start the review triage explicitly. It skips itself when
     # no review thread needs action.
     needs: [safe_outputs]
-    if: needs.safe_outputs.result == 'success'
+    detection-gate: status-only
+    if: always() && vars.AGENTIC_WORKFLOWS == 'on' && (inputs.request_id != '' || needs.safe_outputs.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -266,7 +290,7 @@ jobs:
       AW_CONTEXT: ${{ inputs.aw_context }}
     steps:
       - name: Verify spec publication
-        if: inputs.request_id != ''
+        if: inputs.request_id != '' && needs.safe_outputs.result == 'success'
         env:
           REQUEST_ID: ${{ inputs.request_id }}
           REVIEW_HEAD: ${{ inputs.review_head }}
@@ -277,13 +301,14 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/contents/tooling/ci/spec_findings.py?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > "$guard"
           python3 -I "$guard" receipt
       - name: Upload spec receipt
-        if: inputs.request_id != ''
+        if: inputs.request_id != '' && needs.safe_outputs.result == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdd-receipt-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/receipt.json
           if-no-files-found: error
       - name: Start the SDD review triage
+        if: needs.safe_outputs.result == 'success'
         run: |
           set -euo pipefail
           repo="${GITHUB_REPOSITORY}"
@@ -302,6 +327,11 @@ jobs:
             '{item_type: "pull_request", item_number: $pr, repo: $repo, pr_head_sha: $sha, trigger_label: "sdd:re-triage", actor: $actor}')"
           gh workflow run sdd-review-triage.lock.yml --repo "${repo}" --ref "${DEFAULT_BRANCH}" \
             -f item_number="${PR}" -f aw_context="${aw_context}"
+      - name: Reconcile the reserved review even on failed publication
+        if: always() && inputs.request_id != ''
+        run: |
+          [[ "$PR" =~ ^[1-9][0-9]*$ ]] || exit 1
+          gh workflow run sdd-triage-sweep.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f pr="$PR"
 ---
 
 # SDD spec-conformance review

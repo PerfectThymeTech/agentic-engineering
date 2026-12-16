@@ -870,7 +870,7 @@ def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
     return len(blocking), escalated
 
 
-def collect_spec_review(pr: dict, blocking: list[dict], escalated: list[str], timeline: list[dict], path: Path) -> None:
+def review_snapshot(pr: dict, blocking: list[dict], escalated: list[str], timeline: list[dict]) -> dict:
     # Only the trusted gate harness includes this module, not the isolated triage bundles.
     import spec_findings
     import zipfile
@@ -887,7 +887,15 @@ def collect_spec_review(pr: dict, blocking: list[dict], escalated: list[str], ti
             subprocess.SubprocessError, zipfile.BadZipFile):
         # Still run the ledger and render the gate's recovery instructions.
         snapshot = {"same_repo": True, "complete": False}
-    path.write_text(json.dumps(snapshot), encoding="utf-8")
+    snapshot["triage_running"] = any(label["name"] == "sdd:review-triage" for label in pr["labels"])
+    return snapshot
+
+
+def live_review_snapshot(repo: str, pr: dict, timeline: list[dict], decides: Callable) -> dict:
+    number = pr["number"]
+    threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
+    blocking, escalated = blocking_threads(threads, decides, lock_times(timeline))
+    return review_snapshot(pr, blocking, escalated, timeline)
 
 
 def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], locks: list[str]) -> bool:
@@ -926,6 +934,170 @@ def dispatch_reserved(repo: str, ref: str, request: dict, save: Callable, send: 
         raise ValueError("Missing dispatch identity")
     request.update(state="dispatched", run_id=run_id, run_attempt=1)
     save(request)
+
+
+def save_reservation(number: int, comment: int | None, request: dict) -> int:
+    import spec_findings as reviews
+
+    path = f"comments/{comment}" if comment else f"{number}/comments"
+    body = reviews.REQUEST_MARKER + json.dumps(request, sort_keys=True, separators=(",", ":"))
+    if len(body) > 65000:
+        raise reviews.InvalidReview("Review reservation too large")
+    result = gh_text(["api", "--method", "PATCH" if comment else "POST",
+                      f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{path}", "-f", "body=" + body], timeout=30)
+    return json.loads(result)["id"]
+
+
+def review_checks(pr: dict, target: dict) -> list:
+    import spec_findings as reviews
+
+    queue = reviews.active_queue(pr, target)
+    workflow = reviews.api("actions/workflows/sdd-gates.yml")["id"]
+    checks = []
+    for checked in ([target, queue] if queue else [target]):
+        sha = checked.get("queue_sha", checked["head"])
+        runs = reviews.entries(f"actions/workflows/sdd-gates.yml/runs?head_sha={sha}", "workflow_runs")
+        run = reviews.required_run(checked, runs, workflow)
+        if not run:
+            return []
+        checks.append((checked, run, reviews.check_evaluation(run)))
+    return checks
+
+
+def trusted_gate_definitions(checks: list, revision: str) -> bool:
+    """A PR-supplied workflow must not manufacture admission evidence."""
+    import spec_findings as reviews
+
+    blobs = set()
+    for sha in [revision, *(run["head_sha"] for _, run, _ in checks)]:
+        blob = reviews.api(f"contents/.github/workflows/sdd-gates.yml?ref={sha}")
+        if blob["type"] != "file" or not re.fullmatch("[0-9a-f]{40}", blob["sha"]):
+            return False
+        blobs.add(blob["sha"])
+    return len(blobs) == 1
+
+
+def review_authority(pr: dict, timeline: list[dict], decides: Callable) -> tuple[str, int]:
+    retry = 0
+    people = []
+    if any(label["name"] == "sdd:re-review" for label in pr["labels"]):
+        events = [e for e in timeline if e.get("event") == "labeled" and e["label"]["name"] == "sdd:re-review"]
+        if events and _is_person(events[-1]["actor"]) and decides(events[-1]["actor"]["login"]):
+            people.append(events[-1]["actor"]["login"])
+            retry = int(events[-1]["id"])
+    people.extend(e["actor"]["login"] for e in reversed(timeline)
+                  if e.get("event") == "ready_for_review" and _is_person(e.get("actor")))
+    people.extend(candidates(pr, timeline))
+    return next((login for login in dict.fromkeys(people) if decides(login)), ""), retry
+
+
+def coordinate_review(repo: str, number: int, decides: Callable) -> str:
+    """Run only under the default-branch sweep's per-PR writer lock."""
+    import spec_findings as reviews
+    import zipfile
+
+    recovery = ("Cannot confirm required checks. Request a fresh PR event or a maintainer queue rebuild; "
+                "remove and reapply sdd:re-review for deliberate recovery.")
+    try:
+        if os.environ.get("AGENTIC_WORKFLOWS") != "on":
+            return "Automation off."
+        pr = reviews.api(f"pulls/{number}")
+        repo_id = int(os.environ["GITHUB_REPOSITORY_ID"])
+        try:
+            target = reviews.live_target(pr, repo_id)
+        except reviews.InvalidReview:
+            return "Outside automated review scope."
+        files = reviews.entries(f"pulls/{number}/files")
+        if len(files) != pr["changed_files"] or target["pr"] != number:
+            return recovery
+        if not any(re.match(r"^(specs|\.specify/assessments)/[^/]+/", f.get(k, ""))
+                   for f in files for k in ("filename", "previous_filename")):
+            return "No owned review paths."
+        timeline = fetch_timeline(repo, number)
+        actor, retry = review_authority(pr, timeline, decides)
+        comment, previous = reviews.scheduling_record(number)
+        ref = os.environ["DEFAULT_BRANCH"]
+        revision = reviews.api("git/ref/heads/" + quote(ref))["object"]["sha"]
+        if not actor and (not previous or previous["target"] != target):
+            return "No unblocked writer. A maintainer with write access must add sdd:re-review."
+        request = reviews.new_request(target, previous, revision, actor, retry, {})
+
+        def save(record):
+            nonlocal comment
+            live = reviews.api(f"pulls/{number}")
+            if reviews.live_target(live, repo_id) != target:
+                raise reviews.InvalidReview("Review target changed")
+            comment = save_reservation(number, comment, record)
+            if reviews.scheduling_record(number) != (comment, record):
+                raise reviews.InvalidReview("Unconfirmed reservation")
+
+        if request:
+            if previous:
+                request["open"] = previous["open"].copy()
+                prior = previous["target"]
+                old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
+                snapshot = live_review_snapshot(repo, old_pr, timeline, decides)
+                if snapshot.get("complete"):
+                    url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
+                    findings, _ = reviews.reconcile(snapshot, url)
+                    request["open"] = {key: reviews.change_digest(row["item"]) for key, row in findings.items()
+                                       if row["item"]["intent"] == "change"}
+            save(request)
+        else:
+            request = previous
+        if request["target"] != target or request["state"] == "sending":
+            return recovery
+
+        deadline = time.monotonic() + DISPATCH_VISIBLE_SECONDS
+        pending = request["state"] == "pending"
+        if not pending:
+            while True:
+                publication = reviews.api(f"actions/runs/{request['run_id']}")
+                if publication["status"] == "completed":
+                    break
+                if time.monotonic() >= deadline:
+                    return "Review still active; the next sweep will reconcile."
+                time.sleep(DISPATCH_POLL_SECONDS)
+        snapshot = live_review_snapshot(repo, pr, timeline, decides)
+        expected = reviews.digest(snapshot)
+        while True:
+            checks = review_checks(pr, target)
+            stale = not checks
+            for checked, run, stamp in checks:
+                prior = request["refresh"].get(str(run["id"]), {})
+                if pending:
+                    if (reviews.pending_failure(run, stamp, checked, request)
+                            and stamp.get("digest") == expected
+                            and run["run_attempt"] > prior.get("attempt", 0)):
+                        continue
+                elif stamp == reviews.evaluation(checked, request, run["id"], run["run_attempt"], snapshot):
+                    continue
+                stale = True
+                refresh_review_gate(repo, request, run, expected, save)
+            if not stale:
+                break
+            if time.monotonic() >= deadline or (checks and not pending):
+                return "Waiting for completed SDD gates attempts. If they do not appear: " + recovery
+            time.sleep(DISPATCH_POLL_SECONDS)
+        if not pending:
+            return "Review checks current." if snapshot.get("complete") else recovery
+
+        # A new queue entry, competing attempt, or changed permission invalidates admission.
+        if not trusted_gate_definitions(checks, revision):
+            return "Update the reviewed gate workflow from the default branch. " + recovery
+        live = reviews.api(f"pulls/{number}")
+        if (reviews.live_target(live, repo_id) != target or request["revision"] != revision
+                or not decides(request["actor"]) or reviews.scheduling_record(number) != (comment, request)
+                or live_review_snapshot(repo, live, fetch_timeline(repo, number), decides) != snapshot
+                or review_checks(live, target) != checks):
+            return recovery
+        dispatch_reserved(repo, ref, request, save, lambda args: gh_text(args, timeout=30))
+        return "Dispatched the reserved independent review."
+    except reviews.InvalidReview as exc:
+        return f"{exc}. {recovery}"
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, PermissionUnavailable,
+            subprocess.SubprocessError, zipfile.BadZipFile):
+        return "Review evidence or Actions access unavailable. " + recovery
 
 
 def refresh_gates(repo: str, pr: dict, dry_run: bool) -> None:
@@ -1130,6 +1302,19 @@ def main() -> int:
     def has_write(login: str) -> bool:
         return login.lower().removesuffix("[bot]") not in blocked and writer(login)
 
+    if "--coordinate-review" in sys.argv:
+        if not only or only != raw_pr or dry_run or os.environ.get("GITHUB_REF") != "refs/heads/" + os.environ["DEFAULT_BRANCH"]:
+            return 1
+        def current_writer(login):
+            return login.lower().removesuffix("[bot]") not in blocked and permission_checker(repo)(login)
+
+        result = coordinate_review(repo, int(only), current_writer)
+        print(f"PR #{only}: {result}")
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as fh:
+                fh.write(f"### Independent review for #{only}\n\n{result}\n")
+        return 0
+
     if "--prepare-group" in sys.argv or "--verify-decisions" in sys.argv:
         validate_live_decisions(repo, int(only), has_write)
         return 0
@@ -1145,7 +1330,8 @@ def main() -> int:
         blocking, escalated = blocking_threads(checked, has_write, lock_times(timeline))
         if path := os.environ.get("SPEC_REVIEW_SNAPSHOT"):
             pr = json.loads((Path(os.environ["RUNNER_TEMP"]) / "pr.json").read_text(encoding="utf-8"))
-            collect_spec_review(pr, blocking, escalated, timeline, Path(path))
+            snapshot = review_snapshot(pr, blocking, escalated, timeline)
+            Path(path).write_text(json.dumps(snapshot), encoding="utf-8")
         write_output(f"unresolved={len(blocking)}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")

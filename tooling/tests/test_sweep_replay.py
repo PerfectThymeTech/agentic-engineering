@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import unittest
+from copy import deepcopy
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
@@ -431,12 +432,186 @@ class RequiredRunTest(unittest.TestCase):
         job = dict(run, run_id=70, name="SDD gates", check_run_url="https://api.github.com/repos/o/r/check-runs/77",
                    steps=[dict(name="Evaluate gates", conclusion="success"),
                           dict(name="Record gate evaluation", conclusion="success")])
-        with patch.object(reviews, "entries", return_value=[job]), \
+        with patch.object(reviews, "entries", return_value=[job]):
+            self.assertEqual(reviews.check_evaluation(run), {})
+        with patch.object(reviews, "entries", side_effect=lambda path, key: [job] if key == "jobs" else
+                          [{"name": "sdd-evaluation-70-1"}]), \
                 patch.object(reviews, "artifact", return_value={"pending": True}):
             with self.assertRaises(reviews.InvalidReview):
                 reviews.check_evaluation(run)
             job["steps"][0]["conclusion"] = "failure"
             self.assertTrue(reviews.check_evaluation(run)["pending"])
+
+
+class CoordinatorTest(unittest.TestCase):
+    def setUp(self):
+        self.pr = dict(number=14, state="open", draft=False, labels=[], changed_files=1,
+                       user={"type": "User", "login": "writer"}, assignees=[],
+                       base=dict(ref="main", repo={"id": 42}), head=dict(repo={"id": 42}, ref="topic", sha="a"*40))
+        self.request = None
+        self.calls, self.reruns = [], []
+        self.queue = None
+        self.runs = {}
+        self.stamps = {}
+        self.snapshot = {"complete": False, "same_repo": True}
+        self.clock = 0
+        self.after_sleep = None
+        self.env = patch.dict(os.environ, GITHUB_REPOSITORY="octo/repo", GITHUB_REPOSITORY_ID="42",
+                              AGENTIC_WORKFLOWS="on", DEFAULT_BRANCH="main")
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.new_run(self.pr["head"]["sha"], 70)
+
+    def new_run(self, sha, run_id):
+        self.runs[sha] = dict(id=run_id, run_attempt=1, run_number=run_id, status="completed", conclusion="success",
+                              event="merge_group" if self.queue else "pull_request", repository={"id": 42},
+                              path=".github/workflows/sdd-gates.yml", workflow_id=45, head_sha=sha,
+                              head_branch=self.queue["queue_ref"] if self.queue else "topic",
+                              pull_requests=[{"number": 14}], updated_at="2026-01-01T00:00:00Z")
+
+    def observe_failure(self):
+        for run in self.runs.values():
+            run.update(status="completed", run_attempt=run["run_attempt"]+1, conclusion="failure")
+            target = self.queue if run["event"] == "merge_group" else self.request["target"]
+            self.stamps[run["id"]] = reviews.evaluation(target, self.request, run["id"], run["run_attempt"],
+                                                        self.snapshot)
+
+    def api(self, path):
+        if path == "pulls/14":
+            return deepcopy(self.pr)
+        if path == "actions/workflows/sdd-gates.yml":
+            return {"id": 45}
+        if path.startswith("contents/.github/workflows/sdd-gates.yml?ref="):
+            return {"type": "file", "sha": "e"*40}
+        if path == "git/ref/heads/main":
+            return {"object": {"sha": "b"*40}}
+        if path == "actions/runs/91":
+            return {"status": "completed", "conclusion": "success", "id": 91, "run_attempt": 1}
+        self.fail(path)
+
+    def entries(self, path, key=""):
+        if path == "pulls/14/files":
+            return [{"filename": "specs/014-feature/spec.md"}]
+        if path.startswith("actions/workflows/sdd-gates.yml/runs?head_sha="):
+            return [self.runs[path.split("=")[1]]] if self.runs else []
+        self.fail(path)
+
+    def tick(self, timeline=(), authorized=True):
+        def save(number, comment, request):
+            self.request = deepcopy(request)
+            return 123
+
+        def advance(seconds):
+            self.clock += seconds
+            if self.after_sleep:
+                self.after_sleep()
+                self.after_sleep = None
+
+        def send(args, **kwargs):
+            self.calls.append(args)
+            return '{"workflow_run_id":91}'
+
+        with patch.object(reviews, "api", self.api), patch.object(reviews, "entries", self.entries), \
+                patch.object(reviews, "active_queue", side_effect=lambda *args: self.queue), \
+                patch.object(reviews, "scheduling_record", side_effect=lambda n: (123, deepcopy(self.request))), \
+                patch.object(reviews, "check_evaluation", side_effect=lambda run: self.stamps.get(run["id"], {})), \
+                patch.object(triage_sweep, "save_reservation", save), patch.object(triage_sweep, "gh_text", send), \
+                patch.object(triage_sweep, "fetch_timeline", return_value=list(timeline)), \
+                patch.object(triage_sweep, "live_review_snapshot", return_value=self.snapshot), \
+                patch.object(triage_sweep, "run_gh", side_effect=lambda args, dry: self.reruns.append(args[2])), \
+                patch.object(triage_sweep.time, "monotonic", side_effect=lambda: self.clock), \
+                patch.object(triage_sweep.time, "sleep", side_effect=advance):
+            return triage_sweep.coordinate_review("octo/repo", 14, lambda actor: authorized)
+
+    def test_requires_new_failures_on_both_targets_and_refreshes_after_silent_publication(self):
+        self.queue = dict(reviews.live_target(self.pr, 42), queue_sha="f"*40, queue_ref=QUEUE_BRANCH, queue_entry="1")
+        self.new_run("f"*40, 71)
+        self.tick()
+        self.assertCountEqual(self.reruns, ["70", "71"])
+        self.assertEqual(self.calls, [])
+        self.observe_failure()
+        self.stamps[71]["request_id"] = "stale"
+        self.tick()
+        self.assertFalse(self.calls)
+        self.stamps[71]["request_id"] = self.request["request_id"]
+        self.stamps[71]["digest"] = reviews.digest({"stale": True})
+        self.tick()
+        self.assertFalse(self.calls)
+        self.stamps[71]["digest"] = reviews.digest(self.snapshot)
+        self.tick()
+        self.assertEqual(len(self.calls), 1)
+        self.snapshot = {"complete": True, "review": {"id": 81}}
+        self.tick()
+        self.tick()
+        self.assertCountEqual(self.reruns, ["70", "71", "70", "71"])
+        self.assertEqual(len(self.calls), 1)
+        self.assertLessEqual(self.clock, 5 * 60)
+
+    def test_newer_head_supersedes_waiting_request_and_duplicate_bot_event(self):
+        self.tick()
+        self.observe_failure()
+        self.pr["head"]["sha"] = "c"*40
+        self.new_run("c"*40, 72)
+        self.tick()
+        self.assertFalse(self.calls)
+        self.observe_failure()
+        self.tick()
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        self.tick([{"event": "labeled", "id": 9, "label": self.pr["labels"][0],
+                    "actor": {"login": "github-actions[bot]", "type": "Bot"}}])
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("inputs[review_head]=" + "c"*40, self.calls[0])
+
+    def test_missing_checks_and_authority_report_recovery(self):
+        self.assertIn("write", self.tick(authorized=False))
+        self.runs.clear()
+        self.assertIn("fresh PR event", self.tick())
+        self.assertFalse(self.calls or self.reruns)
+
+    def test_explicit_recovery_waits_for_a_current_failure_and_deduplicates_the_label(self):
+        self.tick()
+        self.observe_failure()
+        self.tick()
+        initial = self.request["request_id"]
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        event = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"])
+        self.tick([event])
+        self.assertNotEqual(self.request["request_id"], initial)
+        self.assertEqual(len(self.calls), 1)
+        self.observe_failure()
+        self.tick([event])
+        self.tick([event])
+        self.assertEqual(len(self.calls), 2)
+
+    def test_active_runs_time_out_without_dispatch_or_another_rerun(self):
+        self.runs["a"*40].update(status="in_progress", conclusion=None)
+        self.assertIn("fresh PR event", self.tick())
+        self.assertEqual(self.clock, 30)
+        self.assertFalse(self.calls or self.reruns)
+
+    def test_observe_delayed_completion_without_a_followup_event(self):
+        self.after_sleep = self.observe_failure
+        self.tick()
+        self.assertEqual(self.reruns, ["70"])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_admission_rechecks_queue_and_reservation(self):
+        self.tick()
+        self.observe_failure()
+        with patch.object(triage_sweep, "review_checks", side_effect=[
+                [(self.request["target"], self.runs["a"*40], self.stamps[70])], []]):
+            self.assertIn("queue rebuild", self.tick())
+        self.assertFalse(self.calls)
+
+    def test_live_exclusions_do_not_reserve(self):
+        for changes in (dict(draft=True), dict(state="closed"), dict(labels=[{"name":"sdd:exempt"}]),
+                        dict(head=dict(self.pr["head"], repo={"id": 99}))):
+            with patch.dict(self.pr, changes):
+                self.tick()
+        with patch.dict(os.environ, AGENTIC_WORKFLOWS="off"):
+            self.tick()
+        self.assertIsNone(self.request)
+        self.assertFalse(self.calls or self.reruns)
 
 
 class SweepReplayTest(unittest.TestCase):

@@ -337,6 +337,18 @@ jobs:
             .github/CODEOWNERS
           sparse-checkout-cone-mode: false
 
+      # Gate completions cover ready, push and label events. Reviewer and
+      # triage finish jobs explicitly wake this same writer for bot activity.
+      - name: Coordinate independent review and required checks
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !inputs.handoff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ matrix.pr }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+        run: python3 tooling/ci/triage_sweep.py --coordinate-review
+
       - name: Dispatch review triage where Copilot threads or triage replies wait
         env:
           GH_TOKEN: ${{ github.token }}

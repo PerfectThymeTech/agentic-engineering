@@ -105,7 +105,7 @@ fake time. No earlier pass can authorize an unreviewed revision.
   `Evaluation.required run and attempt` for the coordinator to verify.
   `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings`
   passes: stale, pending and ambiguous evidence cannot pass, including squash groups.
-- [ ] T008 [US2] Exercise `tooling/tests/test_sweep_replay.py` and
+- [X] T008 [US2] Exercise `tooling/tests/test_sweep_replay.py` and
   `tooling/tests/test_gates.py` before wiring the serialized coordinator in
   `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py`,
   `.github/workflows/sdd-spec-review.md` and `.github/workflows/sdd-review-triage.md`.

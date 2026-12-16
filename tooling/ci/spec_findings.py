@@ -653,7 +653,10 @@ def check_evaluation(run: dict) -> dict:
     steps = {s["name"]: s["conclusion"] for s in job["steps"]}
     if steps.get("Record gate evaluation") != "success":
         return {}
-    stamp = artifact(run_id, attempt, "evaluation", entries(f"actions/runs/{run_id}/artifacts", "artifacts"))
+    artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
+    if not any(a["name"] == f"sdd-evaluation-{run_id}-{attempt}" for a in artifacts):
+        return {}  # No reservation existed at the first evaluation. Rerun; never admit.
+    stamp = artifact(run_id, attempt, "evaluation", artifacts)
     if stamp.get("pending") and steps.get("Evaluate gates") != "failure":
         raise InvalidReview("Unrelated failure cannot authorize a review")
     return stamp

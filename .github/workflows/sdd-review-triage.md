@@ -1138,6 +1138,7 @@ jobs:
       PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
       # Whether triage pushed with GH_AW_AGENT_TOKEN, not the GITHUB_TOKEN fallback.
       AGENT_TOKEN_SET: ${{ secrets.GH_AW_AGENT_TOKEN != '' }}
+      AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
       SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -1153,7 +1154,7 @@ jobs:
             gh pr comment "${PR}" --repo "${repo}" --body "Review triage couldn't finish this round ([run](${RUN_URL})): some or all of its push and replies were rejected, often because the branch changed during the round. Threads it couldn't answer still need action. Add the \`sdd:re-triage\` label to run it again." \
               || echo "::warning::Couldn't comment about the failed round."
           fi
-          info="$(gh pr view "${PR}" --repo "${repo}" --json state,headRefName,headRefOid,labels)"
+          info="$(gh pr view "${PR}" --repo "${repo}" --json state,headRefName,headRefOid,labels,isDraft)"
           if [ "$(jq -r .state <<<"${info}")" != "OPEN" ]; then
             echo "PR #${PR} isn't open; nothing to rerun."
             exit 0
@@ -1220,6 +1221,13 @@ jobs:
               fi
             fi
           fi
+          # The serialized sweep refreshes the actual checks on structured PRs.
+          if [[ "${AGENTIC_WORKFLOWS:-}" == on ]] && jq -e '.isDraft == false and (.labels | all(.name != "sdd:exempt"))' <<<"$info" >/dev/null; then
+            paths="$(gh api --paginate "repos/$repo/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')"
+            if grep -Eq '^(specs|\.specify/assessments)/[^/]+/' <<<"$paths"; then
+              exit 0
+            fi
+          fi
           # SDD gates recomputes review threads, the lock, and sdd:needs-input.
           # Skip it when its pull request run was just approved: both share a
           # cancel-in-progress group, so a dispatch would cancel the merge box's run.
@@ -1279,8 +1287,7 @@ jobs:
                 || echo "::warning::Couldn't dispatch SDD gates on ${head_ref}. Rerun it from the pull request."
             fi
           fi
-          # Restart the spec-conformance review when this round added sdd:re-review.
-          # A person adding the label starts that review directly.
+          # Outside structured review, keep the original bot-requested re-review.
           if jq -e '.labels | any(.name == "sdd:re-review")' <<<"${info}" >/dev/null; then
             by="$(gh api --paginate "repos/${repo}/issues/${PR}/events" \
               --jq '.[] | select(.event == "labeled" and .label.name == "sdd:re-review") | .actor.login' | tail -n 1)"
@@ -1302,6 +1309,11 @@ jobs:
               fi
             fi
           fi
+      - name: Reconcile review requests and check results
+        if: always()
+        run: |
+          [[ "$PR" =~ ^[1-9][0-9]*$ ]] || exit 1
+          gh workflow run sdd-triage-sweep.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f pr="$PR"
       - name: Name the model tier in the round summary
         # The lock job routed the round. Its line goes above gh-aw's footer in
         # this run's round summary comment, so the comment says which tier
