@@ -61,3 +61,8 @@ each story, independent control cases (US1: sample and target, US2: review
 and byte mismatch, US3: conflict and lost acknowledgment) can be exercised
 separately. Deliver the MVP first; never enable a cloud success path from
 synthetic results.
+
+## Phase 7: Convergence
+
+- [ ] T007 Include a stable privacy-safe record reference alongside the cycle in completed and already-completed rehearsal results in `cowork/architecture-workbench/tools/workbench.py` per US2/AC4 and FR-008 (partial). Test first in `cowork/architecture-workbench/tests/test_mediated.py` that distinct records with the same cycle are distinguishable without exposing raw identities, paths or URLs. Check: `python -m unittest discover -s cowork/architecture-workbench/tests -p test_mediated.py -v` (quickstart) passes initial, update and resumed outcomes with `cloudVerified` false.
+- [ ] T008 Report an interrupted status, last verified boundary and one safe next action without private identifiers when a mediated exchange stops in `cowork/architecture-workbench/tools/workbench.py` per FR-007, FR-008 and SC-004 (partial). Test first in `cowork/architecture-workbench/tests/test_mediated.py` for a failed mid-cycle read, lost recovery evidence and a final inventory mismatch. Never count an outstanding write as verified or trust damaged progress. Check: `python -m unittest discover -s cowork/architecture-workbench/tests -p test_mediated.py -v` (quickstart) reports passing rejection cases, preserved checkpoints and no extra write.
