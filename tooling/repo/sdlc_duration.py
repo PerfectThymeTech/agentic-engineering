@@ -797,10 +797,12 @@ def session_rows(pull):
         try:
             if summary is None:
                 raise github.Ambiguous("Conflicting task records")
-            sessions = github.agent_sessions(pull, key, summary)
+            sessions, disputed = github.agent_sessions(pull, key, summary)
         except (github.Unavailable, github.Ambiguous) as error:
             rows.append(interval("Task", key, [], [], gap=_gap(error)))
             continue
+        if disputed:
+            rows.append(interval("Task", key, [], [], gap=Gap.AMBIGUOUS))
         for session in sessions:
             if observed.setdefault(session.id, session) != session:
                 observed[session.id] = None

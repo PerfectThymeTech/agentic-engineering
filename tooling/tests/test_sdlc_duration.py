@@ -1034,6 +1034,29 @@ class SessionTest(ConcurrentFixture):
                 self.assertNotIn("7 min", section)
                 self.assertNotIn("private", report)
 
+    def test_foreign_session_keeps_verified_sibling_without_disclosing_foreign_details(self):
+        other = "32345678-abcd-4abc-9111-123456789012"
+        self.task["session_count"] = self.detail["session_count"] = 2
+        for changes in ({"repository": {"id": 11}}, {"task_id": "private task"}):
+            with self.subTest(changes=changes):
+                foreign = dict(self.session, id=other, created_at=stamp("10:09"), **changes)
+                self.detail["sessions"] = [foreign, self.session]
+                report = self.report()
+                section = report.split("## Agent sessions")[1]
+                self.assertIn("7 min", self.row(section, f"Session {self.session_id} / task {self.task_id}"))
+                self.assertIn("ambiguous", self.row(section, f"Task {self.task_id}"))
+                self.assertNotIn(other, report)
+                self.assertNotIn("10:09:00Z", section)
+                self.assertNotIn("private", report)
+                self.assertIn("3 hours", self.row(report, "Delivery"))
+
+    def test_foreign_copy_cannot_satisfy_distinct_session_count(self):
+        self.task["session_count"] = self.detail["session_count"] = 2
+        self.detail["sessions"].append(dict(self.session, repository={"id": 11}))
+        section = self.report().split("## Agent sessions")[1]
+        self.assertIn("ambiguous", section)
+        self.assertNotIn(self.session_id, section)
+
     def test_distinct_sessions_and_conflicting_copies(self):
         other = dict(self.session, id="32345678-abcd-4abc-9111-123456789012",
                      created_at=stamp("10:12"), completed_at=stamp("10:12"))

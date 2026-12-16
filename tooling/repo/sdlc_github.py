@@ -660,7 +660,7 @@ class Session:
     nonterminal: bool
 
 
-def agent_sessions(pull: Pull, task_id: str, summary: dict) -> list[Session]:
+def agent_sessions(pull: Pull, task_id: str, summary: dict) -> tuple[list[Session], bool]:
     detail = get(f"agents/repos/{pull.repo}/tasks/{_agent_id(task_id)}")
     if linked_task(pull, detail) != task_id:
         raise Ambiguous("Changed agent task identity")
@@ -669,15 +669,19 @@ def agent_sessions(pull: Pull, task_id: str, summary: dict) -> list[Session]:
     if not sessions or _count(detail.get("session_count"), expected) != len(sessions):
         raise Unavailable("Incomplete agent session list")
     result = {}
+    disputed = set()
     for item in sessions:
-        if item.get("task_id") != task_id or _id(_object(item.get("repository")).get("id")) != pull.repo_id:
-            raise Ambiguous("Conflicting session ownership")
         key = _agent_id(item.get("id"))
+        if item.get("task_id") != task_id or _id(_object(item.get("repository")).get("id")) != pull.repo_id:
+            disputed.add(key)
+            continue
         state = item.get("state")
         nonterminal = isinstance(state, str) and state.lower() in ("queued", "pending", "in_progress", "running")
         session = Session(key, task_id, item.get("created_at"), item.get("completed_at"), nonterminal)
         if result.setdefault(key, session) != session:
             raise Ambiguous("Conflicting session timestamps")
-    if len(result) != expected:
+    if result.keys() & disputed:
+        raise Ambiguous("Conflicting session ownership")
+    if len(result) + len(disputed) != expected:
         raise Unavailable("Incomplete agent session list")
-    return list(result.values())
+    return list(result.values()), bool(disputed)
