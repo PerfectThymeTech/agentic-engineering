@@ -274,9 +274,21 @@ def implementing_agent(pr: dict, sessions: list[dict], comments: list[dict], uni
             active = run.get("status") == "in_progress"
             raise Pending("An implementing agent is active", "repair", running=active,
                           started_at=(run.get("run_started_at") or "") if active else "")
-    latest = max(agents, key=lambda run: (_timestamp(run["created_at"]), run["id"]))
+
+    def session_order(run: dict) -> tuple[datetime, int]:
+        try:
+            return _timestamp(run.get("created_at")), run["id"]
+        except Ineligible:
+            links = run["pull_requests"]
+            if (not links and unique_branch) or any(link["number"] == pr["number"] for link in links):
+                raise Unavailable("Invalid implementing session timestamp") from None
+            raise
+
+    latest = max(agents, key=session_order)
     started = _timestamp(latest["created_at"])
     links = [link["number"] for link in latest["pull_requests"]]
+    if len(links) > 1 and pr["number"] in links:
+        raise Unavailable("Implementing session attribution is ambiguous")
     if links != [pr["number"]] and (links or not unique_branch or started < _timestamp(pr["created_at"])):
         raise Ineligible("Session is not uniquely attributable to this PR")
     for comment in comments:

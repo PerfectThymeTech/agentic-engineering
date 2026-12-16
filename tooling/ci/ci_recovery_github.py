@@ -196,10 +196,14 @@ class GitHub:
         data = self.graphql(FEATURE_QUERY, owner=owner, name=name, pr=number, **refs)["repository"]
         current = data["pullRequest"]
         links = current["closingIssuesReferences"]
-        if (current["headRefOid"] != head or links["totalCount"] != 1 or len(links["nodes"]) != 1
-                or links["nodes"][0]["repository"]["nameWithOwner"] != self.repo):
+        if current["headRefOid"] != head or links["totalCount"] != 1:
             raise Ineligible("Changed head or ambiguous issue")
-        issue = links["nodes"][0]["number"]
+        nodes = _rows(links["nodes"])
+        if len(nodes) != 1:
+            raise Unavailable("Incomplete closing issue reference")
+        if nodes[0]["repository"]["nameWithOwner"] != self.repo:
+            raise Ineligible("Closing issue belongs to another repository")
+        issue = nodes[0]["number"]
         for field in refs:
             blob = data[field]
             if field == "questions" and blob is None:

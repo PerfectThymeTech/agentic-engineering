@@ -1506,8 +1506,8 @@ class NotificationTest(unittest.TestCase):
         self.assertEqual(self.watch().outcome, "idle")
         self.assertFalse(self.alerts or self.history.writes or self.retry.endpoints)
 
-    def test_unavailable_observation_of_a_tracked_incident_still_enforces_its_deadline(self):
-        self.api.snapshot.side_effect = recovery.Unavailable("Incomplete or changing GitHub result")
+    def assert_unavailable_deadline(self, observation):
+        self.api.snapshot.side_effect = observation
         self.assertEqual(self.watch().outcome, "idle")
         self.assertFalse(self.alerts or self.history.writes)
         self.api.snapshot.side_effect = None
@@ -1515,14 +1515,54 @@ class NotificationTest(unittest.TestCase):
         writes = len(self.history.writes)
         self.api.snapshot.side_effect = recovery.Ineligible("Unresolved review or pending triage decision")
         self.assertEqual(self.watch("2026-12-10T11:20:00Z").outcome, "idle")
-        self.api.snapshot.side_effect = recovery.Unavailable("private listing detail")
+        self.api.snapshot.side_effect = observation
         self.assertEqual(self.watch("2026-12-10T11:19:59Z").outcome, "waiting")
         self.assertEqual(len(self.history.writes), writes)
         self.assertEqual(self.watch("2026-12-10T11:20:00Z").outcome, "stopped")
         self.assertEqual(self.watch("2026-12-10T11:30:00Z").outcome, "stopped")
         self.assertEqual(len(self.alerts), 1)
         self.assertIn("20 minutes", self.alerts[0])
-        self.assertNotIn("private listing detail", self.alerts[0])
+        self.assertNotIn("private listing detail", self.alerts[0] + self.history.comments[0]["body"])
+        self.assertFalse(self.summaries)
+        self.assertEqual(len(self.retry.endpoints), 1)
+
+    def test_unavailable_observation_of_a_tracked_incident_still_enforces_its_deadline(self):
+        self.assert_unavailable_deadline(recovery.Unavailable("private listing detail"))
+
+    def test_invalid_session_timestamp_preserves_the_tracked_deadline(self):
+        source = SnapshotTest()
+        source.setUp()
+        source.agent["created_at"] = "private listing detail"
+        self.assert_unavailable_deadline(source.api.snapshot)
+
+    def test_missing_single_closing_issue_preserves_the_tracked_deadline(self):
+        source = SnapshotTest()
+        source.setUp()
+        source.blobs["pullRequest"]["closingIssuesReferences"]["nodes"] = []
+        self.assert_unavailable_deadline(source.api.snapshot)
+
+    def test_session_linked_to_this_and_another_pr_preserves_the_tracked_deadline(self):
+        source = SnapshotTest()
+        source.setUp()
+        source.agent["pull_requests"] = [{"number": 8}, {"number": 7}]
+        self.assert_unavailable_deadline(source.api.snapshot)
+
+    def test_unrelated_runs_and_ineligible_issue_counts_still_skip_tracked_recovery(self):
+        self.assertEqual(self.watch().outcome, "requested")
+        writes = len(self.history.writes)
+        source = SnapshotTest()
+        source.setUp()
+        self.api.snapshot.side_effect = source.api.snapshot
+        links = source.blobs["pullRequest"]["closingIssuesReferences"]
+        for count in (0, 2):
+            with self.subTest(count=count), patch.dict(links, totalCount=count, nodes=links["nodes"] * count):
+                self.assertEqual(self.watch("2026-12-10T11:20:00Z").outcome, "idle")
+        for created in (START, "invalid"):
+            with self.subTest(created=created), patch.dict(source.agent, created_at=created,
+                                                          pull_requests=[{"number": 8}, {"number": 9}]):
+                self.assertEqual(self.watch("2026-12-10T11:20:00Z").outcome, "idle")
+        self.assertEqual(len(self.history.writes), writes)
+        self.assertFalse(self.alerts or self.summaries)
         self.assertEqual(len(self.retry.endpoints), 1)
 
     def test_tracked_human_gate_alerts_but_never_resumes_the_agent(self):

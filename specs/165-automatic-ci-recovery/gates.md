@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 6
+converge_passes: 7
 converge_gap_passes: 1
 review_rounds: 17
 updated: 2026-12-16
@@ -115,3 +115,4 @@ on the human's behalf.
 - 2026-12-16 — review round 15: 1 applied, 0 rejected, 0 escalated (maintainer decision: apply option 1)
 - 2026-12-16 — review round 16: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-16 — review round 17: 1 applied, 0 rejected, 0 escalated (maintainer decision: apply)
+- 2026-12-16 — Converged after 7 passes. Decision 4945664943 (T003/T009/T010): invalid session time, missing sole closing issue and ambiguous association with this PR preserve tracked deadlines. Reproduced all three on 7fe2536. 22 offline scenarios, 124 recovery tests and pins passed. Full local suite: 440 tests, 4 skips (2 passed separately with Bash and jq; 2 require CI prerequisites). No live recovery.

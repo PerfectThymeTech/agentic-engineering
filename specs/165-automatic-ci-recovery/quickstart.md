@@ -26,6 +26,7 @@ workflow. The full harness has additional setup documented in that file.
 | Off, wrong event, fork, draft, other workflow, unapproved, unfinished, live or manual work, pending triage | No competing write. Existing review and continuation paths still work. |
 | New pushes across budget, duplicate failure, lost response or altered status | No replay, no more than four automated retries or three agent requests; one stop alert per unchanged cause. |
 | Runner missing, timeout boundary, infrastructure error, permission failure, no progress or design change | Stop with a safe next action, never weaken CI or publish sensitive text. |
+| A tracked retry loses its session timestamp, its sole closing issue is missing from the response, or its session also names another PR | Keep the original clock. Wait at 19:59, alert once at 20:00 and never repeat the retry. Untracked incidents and runs linked only to other PRs stay quiet. |
 | Settings reader absent, shared, denied or no longer opted in | No fallback, relay, retry or disclosure. Only the dedicated reader sees the Variables endpoint; internal handoffs skip recovery entirely. |
 | Repair incorporates the current base, checks disagree across revisions, or convergence pauses | Verify inherited ancestry separately, account for all effective checks and original contributors, retain bounded monitoring only for a tracked repair. |
 
