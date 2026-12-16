@@ -348,6 +348,7 @@ class Revision:
     push_id: int | None = None
     published: str | None = None
     gap_before: bool = False
+    disputed: bool = False
 
 
 def _revision(change: Change, sha: str) -> Revision:
@@ -402,6 +403,7 @@ def revisions(change: Change, base: str, heads: list[str]) -> list[Revision]:
     if not pull.branch:
         raise Unavailable("Missing branch identity")
     pushes = {}
+    conflicts = set()
     try:
         events = pages(f"repos/{pull.repo}/events")
     except Unavailable:
@@ -417,13 +419,19 @@ def revisions(change: Change, base: str, heads: list[str]) -> list[Revision]:
         if not re.fullmatch("[1-9][0-9]{0,19}", identifier):
             raise Unavailable("Invalid push ID")
         fact = (payload["head"], _sha(payload.get("before")), event.get("created_at"))
-        if pushes.setdefault(int(identifier), fact) != fact:
-            raise Ambiguous("Conflicting push records")
-    by_head = {head: (before, key, date) for key, (head, before, date) in pushes.items()}
-    if len(by_head) != len(pushes):
-        raise Ambiguous("Repeated branch head")
+        prior = pushes.setdefault(int(identifier), fact)
+        if prior != fact:
+            conflicts.update((prior[0], fact[0]))
+    by_head = {}
+    for key, (head, before, date) in pushes.items():
+        if head in by_head:
+            conflicts.add(head)
+        by_head[head] = (before, key, date)
     result = [Revision(base)]
     for head in heads:
+        if head in conflicts:
+            result.append(Revision(head, disputed=True))
+            continue
         if not by_head:
             # A timestamped request notice can still identify historical questions.
             result.append(Revision(head))
@@ -434,6 +442,8 @@ def revisions(change: Change, base: str, heads: list[str]) -> list[Revision]:
         missing = before != result[-1].sha and not (len(result) == 1 and before == "0" * 40)
         result.append(Revision(head, push_id=key, published=date, gap_before=missing))
     for index, rev in enumerate(result):
+        if rev.disputed:
+            continue
         try:
             snapshot = _revision(change, rev.sha)
         except Unavailable:

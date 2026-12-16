@@ -92,3 +92,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T016
 - 2026-12-16 — implement session: T016–T019 (Phase 8: Convergence)
 - 2026-12-16 — T016: reproduced false waits for late replies to partial and final records. 83 report tests passed. Replay kept the 09:12 start, both comments and 09:40 decision reference without timing a 10:05 reply; the next round remained 7 min.
+- 2026-12-16 — T017: reproduced lost history on disputed IDs, repeated heads and reversed times. All 87 report tests passed. Replay retained 12 min to spec, 4 and 7 min waits and 09:40 start with an ambiguous finish. No review head inferred across a dispute.

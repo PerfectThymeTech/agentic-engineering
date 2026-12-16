@@ -384,6 +384,31 @@ class HumanWaitTest(ReportFixture):
                               comment(11, "09:13", "@copilot Q1: A"), comment(12, "09:16", "@copilot Q2: B"),
                               comment(13, "10:07", "@copilot Q1: C, Q2: yes")])
 
+    def test_conflicting_final_push_keeps_prior_intervals_and_start(self):
+        for duplicate in (dict(self.pushes[-1], created_at=stamp("10:31")),
+                          dict(self.pushes[-1], id="6")):
+            with self.subTest(push=duplicate["id"]):
+                self.pushes.append(duplicate)
+                report = self.report()
+                self.assertIn("12 min", self.row(report, "Specification"))
+                self.assertIn("4 min", self.row(report, "Clarify 1"))
+                self.assertIn("7 min", self.row(report, "Clarify 2"))
+                row = self.row(report, "Implementation")
+                self.assertIn("09:40:00Z", row)
+                self.assertIn("ambiguous", row)
+                self.assertNotIn("10:30:00Z", row)
+                self.assertIn("ambiguous", self.row(report, "Push history"))
+                self.pushes.pop()
+
+    def test_reversed_late_push_times_do_not_erase_independent_prefix(self):
+        self.pushes[-1]["created_at"] = stamp("10:14")
+        report = self.report()
+        self.assertIn("12 min", self.row(report, "Specification"))
+        self.assertIn("4 min", self.row(report, "Clarify 1"))
+        self.assertIn("09:40:00Z", self.row(report, "Implementation"))
+        self.assertIn("ambiguous", self.row(report, "Implementation"))
+        self.assertNotIn("7 min", self.row(report, "Clarify 2"))
+
     def test_missing_middle_push_keeps_verified_prefix_without_bridging(self):
         self.pushes.pop(2)
         report = self.report()
@@ -540,6 +565,23 @@ class ReviewTest(ReportFixture):
         self.rest["issues/7/comments"].append(comment(
             25, "10:46", "### Review triage: round 2\nhttps://github.com/org/project/pull/7"
                          "#pullrequestreview-12\n" + self.footer, True))
+
+    def test_conflicting_push_never_establishes_a_review_head(self):
+        self.pushes.append(dict(self.pushes[-1], created_at=stamp("10:31")))
+        self.reviews[0]["commit_id"] = self.shas[-2]
+        report = self.report()
+        for review in (11, 12):
+            self.assertNotIn("2 min", self.row(report, f"Review {review}"))
+        self.assertIn("3 min", self.row(report, "Triage 11 / 41"))
+
+    def test_conflicting_middle_push_retains_later_independent_head(self):
+        self.pushes.append(dict(self.pushes[2], created_at=stamp("10:01")))
+        self.timeline[0]["created_at"] = stamp("10:03")
+        self.reviews[0]["commit_id"] = self.shas[2]
+        report = self.report()
+        self.assertIn("unavailable", self.row(report, "Review 11"))
+        self.assertIn("2 min", self.row(report, "Review 12"))
+        self.assertIn("ambiguous", self.row(report, "Implementation"))
 
     def test_missing_final_push_cannot_imply_previous_review_head(self):
         self.pushes.pop()

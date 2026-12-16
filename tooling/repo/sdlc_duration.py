@@ -196,7 +196,7 @@ def publication_rows(change, opened, history, gap):
                 finish = None
         if history and history[-1].sha != change.head:
             finish = None
-            gap = Gap.UNAVAILABLE
+            gap = gap or Gap.UNAVAILABLE
     except (github.Unavailable, github.Ambiguous) as error:
         finish = None
         gap = _gap(error)
@@ -817,6 +817,29 @@ def session_rows(pull):
     return rows or [interval("Sessions", "", [], [], gap=Gap.UNAVAILABLE)]
 
 
+def _ordered_history(history):
+    dated = [(rev.sha, when) for rev in history if rev.push_id and (when := instant(rev.published))]
+    disputed = {rev.sha for rev in history if rev.disputed}
+    # Reject both sides of every inversion, without choosing which timestamp to trust.
+    for sequence, extreme in ((dated, max), (reversed(dated), min)):
+        bound = None
+        for sha, when in sequence:
+            bound = extreme(bound, when) if bound else when
+            if when != bound:
+                disputed.add(sha)
+    if not disputed:
+        return history
+    result = []
+    interrupted = False
+    for rev in history:
+        if rev.sha in disputed:
+            interrupted = True
+            continue
+        result.append(replace(rev, gap_before=True) if interrupted else rev)
+        interrupted = False
+    return result
+
+
 def stages(change, opened, merged):
     history = []
     heads = [change.head]
@@ -827,16 +850,15 @@ def stages(change, opened, merged):
         except (github.Unavailable, github.Ambiguous) as error:
             coverage.append(interval("CI history", "", [], [], gap=_gap(error)))
             raise
-        history = github.revisions(change, base, heads)
+        revisions = github.revisions(change, base, heads)
+        history = _ordered_history(revisions)
         published = [rev for rev in history if rev.push_id]
-        times = [when for rev in published if (when := instant(rev.published))]
-        if times != sorted(times):
-            raise github.Ambiguous("Push order conflicts with timestamps")
         # First transitions require an unbroken prefix. A later head still proves its own push.
         stop = next((i for i, rev in enumerate(published) if rev.gap_before), len(published))
-        rows = publication_rows(change, opened, history[:1] + published[:stop], None)
+        gap = Gap.AMBIGUOUS if len(history) != len(revisions) else None
+        rows = publication_rows(change, opened, history[:1] + published[:stop], gap)
         if stop < len(published) or history[-1].sha != change.head:
-            rows.append(interval("Push history", "", [], [], gap=Gap.UNAVAILABLE))
+            rows.append(interval("Push history", "", [], [], gap=gap or Gap.UNAVAILABLE))
     except (github.Unavailable, github.Ambiguous) as error:
         history = []
         rows = publication_rows(change, opened, [], _gap(error))
