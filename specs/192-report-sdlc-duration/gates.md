@@ -88,3 +88,4 @@ on the human's behalf.
 - 2026-12-16 — T015: reproduced false 7 min durations for four nonterminal states. All 81 report tests passed. Replay retained both timestamps with a nonterminal state reference and ambiguous gap; sibling session, CI, delivery and missing-finish handling verified.
 - 2026-12-16 — implementation complete
 - 2026-12-16 — Convergence pass 2: 300 targeted tests passed. Additional offline replays found four HIGH partial gaps: a reply postdating its decision record timed as 53 min, a final push conflict erasing prior stages, and one conflicting job or foreign session hiding a verified sibling. Appended T016–T019 in Phase 8.
+- 2026-12-16 — paused in converge after pass 2: T016–T019 await a fresh implementation session after Phase 7
