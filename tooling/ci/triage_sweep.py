@@ -718,7 +718,7 @@ def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
 
 def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
                      dry_run: bool) -> triage_decisions.Response | None:
-    """Claim before dispatch under the sweep's per-PR lock. A subsequent sweep never repeats a claim."""
+    """Prepare a new claim in memory; only the dispatch path may persist it."""
     selected = view.choose(timeline, decides)
     if selected and not original_response(timeline, selected):
         selected = None
@@ -743,7 +743,6 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
             return None
         view.claim = selected.id
         view.response = selected
-        refresh_index(view, dry_run)
         return selected
     elif view.index:
         rejected = any(c.get("event") == "commented" and (c.get("created_at") or "") > view.issued
@@ -1127,8 +1126,7 @@ def main() -> int:
                     is_triage_reply(c) and ESCALATION.match(c.get("body") or "")
                     for t in load_threads() for c in t["comments"][1:]):
                 view = decision_view(repo, pr, load_threads(), has_write, timeline)
-                # Claiming a grouped response writes the index and consumes
-                # its code, even before the dispatch itself.
+                # Maintaining an existing index can itself write to the PR.
                 if blocker := target_blocker(repo, pr):
                     print(f"PR #{number}: skip: {blocker}.")
                     rows.append(f"| #{number} | skip | {blocker} |")
@@ -1183,6 +1181,10 @@ def main() -> int:
                 continue
         print(f"PR #{number}: {action}: {reason}.")
         if action == "dispatch":
+            # A blocked dispatch leaves the original response selectable. Once
+            # we attempt dispatch, the claim must survive even a lost receipt.
+            if grouped:
+                refresh_index(view, dry_run)
             run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor, grouped.id if grouped else None), dry_run)
             # Hold this pull request's slot until the run is listed: the next queued sweep job for it reads
             # the same list and would otherwise start triage again (#99 got two runs 9 seconds apart).

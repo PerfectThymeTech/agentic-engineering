@@ -1272,7 +1272,7 @@ class TriageSweepTest(unittest.TestCase):
                 redirect_stdout(StringIO()) as out, \
                 patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
                 patch.object(triage_sweep, "fetch_threads", return_value=threads), \
-                patch.object(triage_sweep, "refresh_index"), \
+                patch.object(triage_sweep, "refresh_index") as refresh_index, \
                 patch.object(triage_sweep, "fetch_timeline",
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=list(triage_runs)), \
@@ -1286,7 +1286,24 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "run_gh", side_effect=run_gh):
             self.assertEqual(triage_sweep.main(), 0)
         self.waited = clock[0]
+        self.index_writes = refresh_index.call_count
         return calls, out.getvalue()
+
+    def test_late_competing_run_leaves_the_grouped_response_available_for_the_next_sweep(self):
+        response = triage_sweep.triage_decisions.Response(
+            401, "maintainer", "2026-12-05T22:00:00Z", "apply", ("E11",), "a" * 12, "")
+        competitor = {"id": 7, "display_title": "SDD review triage: PR #14", "status": "queued",
+                      "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        threads = [self.resolved_escalation()]
+        with patch.object(triage_sweep.triage_decisions.View, "choose", return_value=response), \
+                patch.object(triage_sweep, "original_response", return_value=True):
+            calls, _ = self.run_reopen([], threads, labels=["sdd:needs-input"], dispatched=[[competitor]])
+            self.assertEqual((self.index_writes, calls, self.waited), (0, [], 0))
+
+            listed = dict(competitor, id=8, created_at="2099-01-01T00:00:00Z")
+            calls, _ = self.run_reopen([], threads, labels=["sdd:needs-input"], dispatched=[[], [listed]])
+            self.assertEqual((self.index_writes, len(calls)), (1, 1))
+            self.assertIn("decision_id=401", calls[0])
 
     def test_rechecks_live_target_and_active_triage_before_dispatch_or_notice(self):
         timeline = self.timeline()

@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-16
 ---
 
@@ -79,3 +79,4 @@ on the human's behalf.
 - 2026-12-16 — T009: compared local Python imports against the upgrade list, loaded the documented set in isolation, and verified all 9 replay outcomes and 34 grouped-decision tests.
 - 2026-12-16 — implementation complete
 - 2026-12-16 — converged after 2 pass(es); tests green (336 passed, 1 local skip: pinned PSScriptAnalyzer 1.24.0 unavailable; 1.25.0 tooling lint passed with one existing warning). 8 requirements, 5 success criteria, 13 scenarios, 4 design decisions, 9 tasks and 7 principles checked; no remaining findings. Action pins, actionlint, ShellCheck and 5 gh-aw lock validations passed.
+- 2026-12-16 — Review round 1: applied Copilot thread 4939245866 within FR-005/T003. A competing run visible in the final snapshot now leaves the human response unclaimed; a clear sweep records it immediately before one matching dispatch. Reproduced on 1d5c890, verified with 140 focused tests on the candidate patch and a real-selection fixture.
