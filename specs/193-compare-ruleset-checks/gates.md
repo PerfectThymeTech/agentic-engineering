@@ -58,3 +58,6 @@ on the human's behalf.
 - 2026-12-16 — T002: 17 offline doctor tests passed. Checked the working baseline separately: four exact contexts, all unrestricted. Invalid optional input preserved the failure state.
 - 2026-12-16 — T003: 21 offline doctor tests passed, including inherited later pages, empty versus unavailable evidence, partial output on errors and independent organization lookup. Verified metadata projection with jq and encoded slash, hash and percent characters in a mocked GET.
 - 2026-12-16 — paused after T003: Phase 2: Foundations done
+- 2026-12-16 — resumed: T004 find missing coverage
+- 2026-12-16 — implement session: T004–T004 (Phase 3: US1 — Find missing coverage (P1, MVP))
+- 2026-12-16 — T004: 27 offline doctor tests passed. The #188 fixture identified only Dependency review (exit 1); split inherited rules matched on release/current (0), an empty policy listed all four gaps once (1), and a malformed later page gave UNKNOWN (0). Verified both directions for 25 provider combinations.

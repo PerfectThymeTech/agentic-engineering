@@ -21,7 +21,7 @@ One commit per task after approval. Use only offline fixtures for tests.
 Show exact matches and gaps on the actual branch. Independently reproduce
 the four-versus-three snapshot without consulting a workflow run.
 
-- [ ] T004 [US1] Add end-to-end mocked tests first in `tooling/tests/test_doctor.py`, then connect the helpers to `Doctor.github` in `tooling/repo/doctor.py`. Compare both directions using the [provider table](data-model.md#normalization-and-comparison). Safely quote branch and check identities, emit exact or missing findings, distinguish additions from matches, and return `UNKNOWN` on invalid evidence. Never infer a match from partial coverage (FR-001–005, FR-008).
+- [X] T004 [US1] Add end-to-end mocked tests first in `tooling/tests/test_doctor.py`, then connect the helpers to `Doctor.github` in `tooling/repo/doctor.py`. Compare both directions using the [provider table](data-model.md#normalization-and-comparison). Safely quote branch and check identities, emit exact or missing findings, distinguish additions from matches, and return `UNKNOWN` on invalid evidence. Never infer a match from partial coverage (FR-001–005, FR-008).
   Check: `python3 -m unittest tooling.tests.test_doctor -v` (quickstart) passes: #188 names only `Dependency review` missing (1), split reordered rules match (0), verified empty target lists every gap once (1).
 
 ## Phase 4: US2 — Distinguish uncertainty from absence (P1)

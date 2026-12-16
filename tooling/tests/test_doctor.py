@@ -14,6 +14,7 @@ from tooling.repo import doctor
 
 REPO = "example/adopter"
 RULESET = "tooling/repo/rulesets/main.json"
+TEMPLATE_CHECKS = ("SDD gates", "Harness checks", "Dependency review", "Project checks")
 
 
 def check_rule(checks):
@@ -446,6 +447,71 @@ class DoctorTest(unittest.TestCase):
         _, output = self.diagnose("--github", "--repo", REPO)
         self.assertIn("VERIFIED GH_AW_AGENT_TOKEN name only", output)
         self.assertFalse(any("--slurp" in call for call in self.calls))
+
+    def test_github_reports_only_the_missing_check_from_pr_188(self):
+        checks = [{"context": name} for name in TEMPLATE_CHECKS]
+        effective = [check for check in checks if check["context"] != "Dependency review"]
+        self.github_fixture(checks, [[check_rule(effective)]])
+        code, output = self.diagnose("--github", "--repo", REPO)
+        self.assertEqual(code, 1)
+        self.assertEqual([line for line in output.splitlines() if " main:" in line], [
+            'FAILED   main: missing required checks: "Dependency review" (any provider)'
+            ' - verify default-branch rules in Settings > Rules > Rulesets'])
+        self.assertEqual(sum("--slurp" in call for call in self.calls), 1)
+
+    def test_github_matches_split_inherited_rules_on_the_actual_branch(self):
+        checks = [{"context": name} for name in TEMPLATE_CHECKS]
+        checks[0]["integration_id"] = 42
+        inherited = check_rule([checks[1], checks[0], checks[1]])
+        inherited["ruleset_source_type"] = "Organization"
+        self.github_fixture(checks, [[check_rule([checks[3], checks[2]])], [inherited]])
+        self.api[""] = json.dumps({"owner": "Organization", "default_branch": "release/current"})
+        self.api["/rules/branches/release%2Fcurrent?per_page=100"] = self.api.pop("/rules/branches/main?per_page=100")
+        code, output = self.diagnose("--github", "--repo", REPO)
+        self.assertEqual(code, 0, output)
+        self.assertEqual([line for line in output.splitlines() if " release/current:" in line],
+                         ["VERIFIED release/current: required checks match exactly"])
+
+    def test_github_empty_policy_lists_every_missing_check_once(self):
+        checks = [{"context": name} for name in TEMPLATE_CHECKS]
+        self.github_fixture(checks + checks, [[]])
+        code, output = self.diagnose("--github", "--repo", REPO)
+        self.assertEqual(code, 1)
+        gaps = ", ".join(f'"{name}" (any provider)' for name in sorted(TEMPLATE_CHECKS))
+        self.assertEqual([line.split(" - ")[0] for line in output.splitlines() if " main:" in line],
+                         ["FAILED   main: missing required checks: " + gaps])
+
+    def test_github_quotes_branch_and_lists_missing_providers_in_order(self):
+        self.github_fixture([{"context": "Build", "integration_id": i} for i in (42, 7, 42)], [[]])
+        self.api[""] = json.dumps({"owner": "Organization", "default_branch": 'release/"v2"'})
+        self.api["/rules/branches/release%2F%22v2%22?per_page=100"] = self.api.pop("/rules/branches/main?per_page=100")
+        code, output = self.diagnose("--github", "--repo", REPO)
+        self.assertEqual(code, 1)
+        self.assertIn(r'FAILED   "release/\"v2\"": missing required checks: "Build" (providers 7, 42)', output)
+
+    def test_github_distinguishes_missing_and_stronger_provider_restrictions(self):
+        check = {"context": 'Build "release"'}
+        pinned = check | {"integration_id": 42}
+        for expected, actual, status, label in (
+                (pinned, check, 1, "FAILED   main: missing provider restriction"),
+                (check, pinned, 0, "VERIFIED main: additional or stricter requirements")):
+            with self.subTest(expected=expected):
+                self.github_fixture([expected], [[check_rule([actual])]])
+                code, output = self.diagnose("--github", "--repo", REPO)
+                self.assertEqual(code, status, output)
+                self.assertIn(label, output)
+                self.assertNotIn("match exactly", output)
+                if status:
+                    self.assertIn(r'"Build \"release\"" (expected 42, actual any)', output)
+
+    def test_github_never_reports_a_match_from_incomplete_evidence(self):
+        checks = [{"context": "Build"}]
+        self.github_fixture(checks, [[check_rule(checks)], None])
+        code, output = self.diagnose("--github", "--repo", REPO)
+        self.assertEqual(code, 0, output)
+        lines = [line for line in output.splitlines() if " main:" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("UNKNOWN  main:"), lines)
 
     def test_ruleset_fixtures_do_not_enable_github(self):
         self.github_fixture([{"context": "Build"}], [[]])

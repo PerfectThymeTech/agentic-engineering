@@ -92,6 +92,38 @@ def required_checks(rules, *, local=False):
     return result
 
 
+def check_differences(expected, effective):
+    missing, additional = [], []
+    for name in sorted(expected.keys() | effective.keys()):
+        wanted, actual = expected.get(name), effective.get(name)
+        if actual is None:
+            missing.append(name)
+        elif wanted is None:
+            additional.append(name)
+        else:
+            if wanted - actual:
+                missing.append(name)
+            if actual - wanted:
+                additional.append(name)
+    return missing, additional
+
+
+def provider_ids(providers):
+    return ", ".join(map(str, sorted(providers))) or "any"
+
+
+def missing_check(name, expected, effective):
+    providers = expected[name]
+    if name in effective:
+        detail = f"expected {provider_ids(providers)}, actual {provider_ids(effective[name])}"
+    elif providers:
+        prefix = "provider" if len(providers) == 1 else "providers"
+        detail = f"{prefix} {provider_ids(providers)}"
+    else:
+        detail = "any provider"
+    return f"{json.dumps(name)} ({detail})"
+
+
 def block(text, key):
     """Only the template's indented, literal YAML mappings, not general YAML."""
     indent = " " * (len(key) - len(key.lstrip()) + 1)
@@ -533,12 +565,45 @@ class Doctor:
             return None
         return required_checks([rule for page in pages for rule in page])
 
+    def compare_checks(self, repo, branch):
+        if branch is None:
+            self.check(None, "default branch unavailable", "verify the target repository and its default branch")
+            return
+        label = branch if re.fullmatch(r"[A-Za-z0-9_./-]+", branch) else json.dumps(branch)
+        expected = self.expected_checks(branch)
+        if expected is None:
+            self.check(None, f"{label}: local required checks unavailable",
+                       "verify the checkout's tooling/repo/rulesets/main.json")
+            return
+        effective = self.effective_checks(repo, branch)
+        if effective is None:
+            self.check(None, f"{label}: effective rules unavailable",
+                       "check branch rules and read access with an administrator")
+            return
+
+        missing, additional = check_differences(expected, effective)
+        if not missing and not additional:
+            self.check(True, f"{label}: required checks match exactly", "")
+        if missing:
+            reason = "missing required checks"
+            if all(name in effective for name in missing):
+                reason = "missing provider restriction"
+            elif any(name in effective for name in missing):
+                reason = "missing required checks and provider restrictions"
+            gaps = ", ".join(missing_check(name, expected, effective) for name in missing)
+            self.check(False, f"{label}: {reason}: {gaps}",
+                       "verify default-branch rules in Settings > Rules > Rulesets")
+        if additional:
+            names = ", ".join(json.dumps(name) for name in additional)
+            self.check(True, f"{label}: additional or stricter requirements: {names}"
+                       " - confirm inherited policy with the organization owner", "")
+
     def github(self, repo):
         def get(endpoint, query):
             return self.github_get(repo, endpoint, query)
 
         local = get("/actions/secrets", ".secrets[].name")
-        owner, _ = self.github_metadata(repo)
+        owner, branch = self.github_metadata(repo)
         shared = get("/actions/organization-secrets", ".secrets[].name") if owner == "Organization" else (
             "" if owner == "User" else None)
 
@@ -551,6 +616,7 @@ class Doctor:
         fix = "check Actions repository and shared organization secrets as an admin"
         self.check(listed("COPILOT_GITHUB_TOKEN"), "COPILOT_GITHUB_TOKEN name only", fix)
         self.check(listed("GH_AW_AGENT_TOKEN"), "GH_AW_AGENT_TOKEN name only", fix)
+        self.compare_checks(repo, branch)
         locks = get("/contents/.github/workflows", ".[].name")
         missing = [name for name in WORKFLOWS if name + ".lock.yml" not in (locks or "").splitlines()]
         self.check(not missing if locks is not None else None, "default branch lock names",
