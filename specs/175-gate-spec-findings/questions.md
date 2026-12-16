@@ -1,81 +1,42 @@
 ---
 feature: 175-gate-spec-findings
 gate: clarify
-round: 1
-status: answered
+round: 2
+status: open
 ---
 
-# Answered questions: clarify round 1
+# Open questions: clarify round 2
 
-[Answers on PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7776876135):
-Q1: B, Q2: A, Q3: A, Q4: A, Q5: A.
+The [five round 1 answers](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7776876135)
+are recorded in the [specification](spec.md#clarifications). Reply on PR
+#185 with one comment starting with `@copilot`. Use a letter per question,
+`yes` for its recommendation, or an alternative in five words or fewer.
 
-## Q1: Review scope
+## Q1: Review after a push
 
-**Question:** Which ready pull requests from the same repository must have a current structured spec review before merge? (FR-001)
+**Question:** When a new commit lands on a ready PR and no review is scheduled for it, should the system start a fresh spec review automatically? (FR-007)
 
-Why it matters: The reviewer also handles assessments and exempt changes, but they follow different review rules.
+Why it matters: A new commit always blocks merge until reviewed, but starting a paid review on every push can add cost even for bookkeeping changes.
 
-**Recommended:** Option A - Fix the reported SDD case without changing what other PRs need to merge. Keep existing thread and triage checks everywhere.
-
-| Option | Description |
-| --- | --- |
-| A | Non-exempt SDD features and bugs only. |
-| B | A plus idea assessments. |
-| C | B plus exempt PRs, with evidence of the exemption review. |
-
-## Q2: Automation disabled
-
-**Question:** When a repository has deliberately switched off automated reviews, should the new check still require the structured review? (FR-001)
-
-Why it matters: A repository that has not enabled the reviewer cannot produce the record automatically.
-
-**Recommended:** Option A - Preserve the existing manual process before rollout. Never treat a failed, missing or delayed review in an enabled repository as an opt-out.
+**Recommended:** Option A - Keep the existing automatic reviews when a PR becomes ready and after triage fixes spec findings. For other pushes, tell the maintainer how to request review once the changes are ready.
 
 | Option | Description |
 | --- | --- |
-| A | Require the new evidence only where automation is enabled; retain existing review obligations elsewhere. |
-| B | Require it even when disabled; block with instructions to enable review and request a fresh one. |
+| A | Block and prompt the maintainer to request review with `sdd:re-review`. |
+| B | Start one review for the latest eligible revision automatically. If that fails, block and show the manual recovery step. |
 
-## Q3: Advisory findings
+## Q2: First action on a body-only finding
 
-**Question:** Can a MAJOR finding explicitly marked as advice rather than a request for change be non-blocking? (FR-004)
+**Question:** May triage fix a required finding with no inline thread before a person asks it to act? (FR-008)
 
-Why it matters: The same severity could otherwise produce different merge decisions for the reviewer and the gate.
+Why it matters: The check must name the next actor, and the existing triage index normally presents decisions to people after escalation.
 
-**Recommended:** Option A - Reserve MAJOR and BLOCKING for required changes. This makes conflicts visible instead of allowing a contradictory review to pass.
-
-| Option | Description |
-| --- | --- |
-| A | Only lower severities may be advisory; return an advisory MAJOR for correction. |
-| B | Permit explicit MAJOR advice with a consistent verdict; BLOCKING always requires change. |
-
-In both cases, every request for change blocks regardless of severity.
-
-## Q4: Dismissal
-
-**Question:** Which required spec review findings may an authorized person dismiss with a reason instead of a verified fix? (FR-009)
-
-Why it matters: A mistaken finding can otherwise strand a PR, but some findings may warrant a mandatory fix.
-
-**Recommended:** Option A - Keep Constitution V and #154's individually attributed dismissals, including for false positives. This never waives a required review, CI or any other gate.
+**Recommended:** Option A - Let the same rules govern fixes with or without an anchor. Keep human escalation for scope changes, assessment verdict or evidence changes, and the existing round limit.
 
 | Option | Description |
 | --- | --- |
-| A | Any severity, including BLOCKING. |
-| B | MAJOR and lower only; BLOCKING always needs verified remediation. |
+| A | Triage acts first on clear, in-scope fixes and sends everything else to a person. |
+| B | Always ask a person first through the existing index before triage acts on a body-only item. |
 
-## Q5: Recovery instructions
-
-**Question:** What should a maintainer see first in the required check when a finding has no inline thread? (FR-003)
-
-Why it matters: The maintainer needs a usable next step even when there is no line on which to reply.
-
-**Recommended:** Option A - Show the count and revision first, then one short entry per blocker with ID, next actor, action and link to the existing triage index. Keep advisory notes separate.
-
-| Option | Description |
-| --- | --- |
-| A | Show the actionable list in the check and link to the index for evidence and decisions. |
-| B | Show count, revision and next step in the check, with the full actionable list only in the linked index. |
-
-Both options keep decisions in #154's process and give direct recovery steps if the index is unavailable.
+Both options require verified remediation or an authorized person's
+explicit dismissal with a reason. Triage cannot dismiss the item on its own.

@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: agent
+awaiting: human
 clarify: in-progress
 clarify_rounds: 1
 plan: pending
@@ -45,3 +45,4 @@ on the human's behalf.
 
 - 2026-12-16 — clarify round 1: 5 questions posted
 - 2026-12-16 — clarify round 1: 5 answered, 0 deferred (PR #185, comment 7776876135)
+- 2026-12-16 — clarify round 2: 2 questions posted (review after a push and who acts first on body-only findings)
