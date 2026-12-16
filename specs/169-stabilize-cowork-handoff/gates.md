@@ -64,3 +64,6 @@ on the human's behalf.
 - 2026-12-16 — T004: six regressions reproduced before implementation. 39 tests passed, including C001 accepted history, C002 replacement held after Skip and C003 activation only after the prerequisite answer. Schema, skill and package checks passed.
 - 2026-12-16 — T005: 44 focused tests, schema, lint and package checks passed. Disposable packaged replay completed three fictional cycles, preserving prior approval until the replacement was accepted. Scripted CP6 recorded zero approvals; only a matching simulated named event supported deferral.
 - 2026-12-16 — paused after T005: Phase 4 done; 16 focused controls and both packaged replays passed again after sync. Next T006.
+- 2026-12-16 — resumed: T006 native presentation and persistence
+- 2026-12-16 — implement session: T006 (Phase 5: US3 - Resume an accurate conversation)
+- 2026-12-16 — T006: 94 targeted test passes; schema, skill lint and package checks passed. Fresh CLI replays in both layouts reproduced 4/8 information asks with two repeats and preserved an open conflict after Skip. Native UI not observed.

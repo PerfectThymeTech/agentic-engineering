@@ -71,6 +71,11 @@
         "explainRepeats": { "type": "integer", "minimum": 0 },
         "checkpointPrompts": { "type": "integer", "minimum": 0 },
         "answeredFromRequest": { "type": "integer", "minimum": 0 },
+        "openInformation": { "type": "integer", "minimum": 0 },
+        "meetingItems": { "type": "integer", "minimum": 0 },
+        "stillOpen": { "type": "integer", "minimum": 0 },
+        "liveBlockers": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/questionId" } },
+        "pendingGates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/questionId" } },
         "notAskedForMeeting": { "type": "integer", "minimum": 0 },
         "cap": { "type": ["integer", "null"], "minimum": 0 },
         "remaining": { "type": ["integer", "null"], "minimum": 0 }

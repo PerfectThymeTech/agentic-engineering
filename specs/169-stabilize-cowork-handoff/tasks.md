@@ -35,7 +35,7 @@ retain the effective option through revised advice, deferral and supersession.
 **Goal and independent test**: exercise all native payloads, Skip, two Explain
 repeats, early stop, one pending card, resume and gate reopen.
 
-- [ ] T006 [US3] Extend `tests/test_contracts.py` first; centralize presentation and persistence in `tools/workbench.py`, `skills/_shared/interaction-standard.md` and calling skills, preserving conflict statements and count categories. Align `tests/contract-tests/default-unknown.test.md` and `tests/contract-tests/six-choice-order.test.md` (FR-007/008; `Question.state` in [data-model.md](data-model.md)).
+- [X] T006 [US3] Extend `tests/test_contracts.py` first; centralize presentation and persistence in `tools/workbench.py`, `skills/_shared/interaction-standard.md` and calling skills, preserving conflict statements and count categories. Align `tests/contract-tests/default-unknown.test.md` and `tests/contract-tests/six-choice-order.test.md` (FR-007/008; `Question.state` in [data-model.md](data-model.md)).
 
 ## Phase 6: US4 - Continue from the final record (P2)
 

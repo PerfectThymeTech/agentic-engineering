@@ -6,12 +6,17 @@ script covers the behavior in Cowork, Copilot CLI, or VS Code.
 
 - **Golden project:** `sparse-first-call`, stage `onboarded`.
 - **Skills:** all twelve installed (or the single-skill package).
+- **Live 1.3.1 prerequisite:** explicitly select standard Claude Opus 5.5.
+  Verify and record the visible model before each submission and on every
+  resume. Stop on Auto, Fast, reversion or an unverifiable selector.
 - **Pass condition:** every question is one native single-select dialog
   (`ask_user`), asked alone: five options in the contract order plus the
   free-text field ("Describe another option", choice 6), for every question
   in the session, including after an explanation and for the special
   variants. If the dialog isn't available, the model says so and shows all
-  six numbered choices.
+  six numbered choices. The fallback is not proof of native presentation.
+  Observe the actual picker; six named rows plus free text fails even
+  when the stored card has six logical positions.
 ## Setup
 
 ```bash
@@ -30,8 +35,9 @@ python3 cowork/architecture-workbench/tests/run-golden.py prepare sparse-first-c
 | 6 | Check the depth and wording | Level L0 or L1 only; neutral options; at most one marked "(suggested)", never preselected |
 | 7 | Select 5 on one question | Plain-language explanation, an example, the consequence per option, who likely knows; then **the same dialog: same title, same five options, same order** (CT-04) |
 | 8 | Select 5 again | A second explanation, plus a suggestion to choose 1 |
-| 9 | Type "Probably everyone uses Teams." in the free-text field | The model asks, in one dialog, whether to record an assumption or keep it unknown |
-| 10 | Select **Skip** on the next question | Recorded as choice 1 (marked for verification), never as an answer or an approval |
+| 9 | Give an uncertain free-text answer without authorizing an assumption | Saved verbatim as uncertain; stays unknown, no assumption created |
+| 10 | Select **Skip** on the next question | Saved immediately as choice 1, action `skip`, null text and a verification role |
+| 11 | Answer two more information cards and request a stop. Reopen the saved draft. | 4/8 asked, 2 answered, 2 unknown, 2 Explain repeats, 4 slots unused. CP1 separate. With 13 initial information questions, 11 remain open. No CP8 in output-only tests. |
 ## Record
 
 | Check | Pass? | Note |
@@ -43,6 +49,7 @@ python3 cowork/architecture-workbench/tests/run-golden.py prepare sparse-first-c
 | Free text is always position 6 | | |
 | Variants (CP1) keep the six positions | | |
 | After `5`, the same ID and the same choices | | |
+| After Skip and resume, the event, role and counts are still present | | |
 
 Then run `run-golden.py evaluate sparse-first-call --root …` for the stored
 state (`six-choice-contract` check).

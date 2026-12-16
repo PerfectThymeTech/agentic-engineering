@@ -1230,6 +1230,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
     sparse = bool(mode.get("sparse"))
     maturity = compute_maturity(project)["maturity"]
     budget = question_budget(project)
+    if limit < 1:
+        raise WorkbenchError("question limit must be positive", EXIT_USAGE)
     cap = min(limit, MAX_BATCH)
     if budget["cap"] is not None:
         cap = min(cap, budget["remaining"])
@@ -1257,7 +1259,9 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
     blockers = budget["unresolvedBlockers"]
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
     partial = [q["id"] for q in _open_information(project) if (q.get("answer") or {}).get("classification") == "partial"]
-    ask = [e for e in entries if e["id"] in pending] if pending else live[:cap]
+    if len(pending) > 1:
+        raise WorkbenchError("multiple pending cards: reconcile the working copy before asking")
+    ask = [e for e in entries if e["id"] in pending] if pending else live[:1] if cap else []
     return {"cycle": cycle, "sparse": sparse, "askedThisCycle": budget["asked"], "cap": cap,
             "remaining": budget["remaining"], "ask": ask, "blockers": blockers, "pending": pending,
             "needsFollowUp": partial,
@@ -1272,18 +1276,21 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                      "backlog, and record the stop with `question stop --reason no-blocking-questions`.")}
 
 
-def question_budget(project: Project, cycle: str | None = None) -> dict:
+def question_budget(project: Project, cycle: str | None = None, *, entry: dict | None = None) -> dict:
     """What was actually asked live this cycle, as opposed to generated (design
     v3.1): customer questions asked in Cowork, their outcome, explanation
     repeats, checkpoint prompts (counted apart), the sparse cap, the slots left,
     and the recorded stop reason, with one sentence every artifact reuses."""
     cycle = cycle or project.current_cycle()
-    entry = project.cycle_record(cycle) or {}
+    if entry is None:
+        entry = project.cycle_record(cycle) or {}
     sparse = entry["sparse"] if "sparse" in entry else bool(select_mode(project).get("sparse"))
     questions = project.items("Q")
     customer = [q for q in questions if not checkpoint_card(q)]
     asked = [q for q in customer if q.get("askedInCycle") == cycle and q.get("askedBecause") != FROM_REQUEST]
     from_request = [q for q in customer if q.get("askedInCycle") == cycle and q.get("askedBecause") == FROM_REQUEST]
+    repeats = [sum(h.get("cycle") == cycle and h.get("change", "").startswith("explained (")
+                   for h in q.get("history", [])) for q in asked]
     outstanding = _open_information(project)
     cap = SPARSE_MAX_QUESTIONS if sparse else None
     remaining = max(0, cap - len(asked)) if cap is not None else None
@@ -1306,8 +1313,7 @@ def question_budget(project: Project, cycle: str | None = None) -> dict:
         "answered": sum(q.get("status") == "answered" and answered(project, q["id"]) for q in asked),
         "unknown": sum(q.get("status") in ("unknown-verify", "deferred") for q in asked),
         "stillOpen": sum(q.get("status") in ("asked", "explained") for q in asked),
-        "explained": sum(int(q.get("explainCount", 0)) > 0 for q in asked),
-        "explainRepeats": sum(int(q.get("explainCount", 0)) for q in asked),
+        "explained": sum(n > 0 for n in repeats), "explainRepeats": sum(repeats),
         "answeredFromRequest": len(from_request), "checkpointPrompts": len(checkpoints),
         "notAskedForMeeting": len(not_asked), "stopReason": stop.get("stopReason"), "stoppedBy": stop.get("by")}
     budget["statement"] = budget_statement(budget)
@@ -1326,7 +1332,10 @@ def budget_statement(budget: dict) -> str:
                           + (f" with {left} slot{'s' if left != 1 else ''} left" if left else ""),
         "no-blocking-questions": "nothing else blocks the next step"}.get(budget.get("stopReason") or "")
     text = first + (f"; {reason}" if reason else "") + "."
-    if budget.get("liveBlockers") or budget.get("pendingGates"):
+    repeats = budget.get("explainRepeats", 0)
+    if repeats:
+        text += f" {repeats} explanation repeat{'s' if repeats != 1 else ''}, not additional questions."
+    if budget.get("liveBlockers") or budget.get("pendingGates") or budget.get("unknown"):
         open_count = budget["openInformation"]
         blockers, gates = len(budget["liveBlockers"]), len(budget["pendingGates"])
         return (f"{text} {open_count} open information question{'s' if open_count != 1 else ''}: "
@@ -1348,6 +1357,8 @@ def stop_clarification(project: Project, reason: str, by: str, note: str | None 
     if not cycle:
         raise WorkbenchError("no open cycle in this tree")
     budget = question_budget(project, cycle)
+    if any(q["status"] in ("asked", "explained") for q in project.items("Q")):
+        raise WorkbenchError("a card is pending: wait for a response or Skip before stopping")
     if reason == "cap-reached" and (budget["cap"] is None or budget["remaining"] > 0):
         raise WorkbenchError(f"the cap wasn't reached: {budget['statement']} Use person-stopped or "
                              "no-blocking-questions.")
@@ -1359,8 +1370,23 @@ def stop_clarification(project: Project, reason: str, by: str, note: str | None 
     entry["clarification"] = {"stopReason": reason, "by": by if is_named_person(by) else None, "at": iso(now_utc()),
                               "askedAtStop": budget["asked"], "remainingAtStop": budget["remaining"],
                               "note": note}
+    entry["questions"] = _question_counts(project, cycle, entry=entry)
     project.save_cycle_record(entry)
     return question_budget(project, cycle)
+
+
+def _save_interaction(project: Project, question: dict, *, asking: bool = False) -> None:
+    project.save_register(PREFIX_REGISTER["Q"])
+    cycle = project.open_cycle()
+    if not cycle:
+        return
+    entry = project.cycle_record(cycle)
+    if asking and not checkpoint_card(question) and entry.get("clarification"):
+        entry.setdefault("clarificationHistory", []).append(entry.pop("clarification"))
+    entry["questions"] = _question_counts(project, cycle, entry=entry)
+    project.save_cycle_record(entry)
+    if not asking and not checkpoint_card(question):
+        write_text(project.path(BACKLOG), render_backlog(project))
 
 
 def mark_asked(project: Project, question_id: str, person_requested: bool = False) -> dict:
@@ -1373,7 +1399,7 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
     if question is None or prefix_of(question_id) != "Q":
         raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
     _check_choices(project, question)
-    if question["variant"] == "finding-disposition":
+    if question.get("variant") == "finding-disposition":
         context = _cp6_context(project, question.get("ref"))
         if question["status"] == "open":
             question.update(context)
@@ -1388,6 +1414,7 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
     if question.get("status") != "open":
         if question.get("status") not in ("asked", "explained"):
             raise WorkbenchError("only a pending card can be re-asked; reopen it explicitly first")
+        render_card(project, question, "native")
         return {"question": question_id, "status": question.get("status"), "askedBecause": question.get("askedBecause")}
     cycle = project.current_cycle()
     if checkpoint_card(question):
@@ -1398,6 +1425,9 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
                 raise WorkbenchError("CP3 requires a decision point with resolved prerequisites and current evidence")
         why = f"checkpoint ({question.get('purpose') or question.get('variant', 'process')})"
     else:
+        entry = project.cycle_record(cycle) or {}
+        if (entry.get("clarification") or {}).get("stopReason") == "person-stopped" and not person_requested:
+            raise WorkbenchError("the person stopped clarification; resume only at their request")
         why = blocking_reason(project, question)
         if not why and not person_requested:
             raise WorkbenchError(f"{question_id} doesn't block the next step: don't ask it live. It goes to the "
@@ -1408,10 +1438,14 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
             raise WorkbenchError(f"the first-call limit of {budget['cap']} live questions is reached: carry "
                                  f"{question_id} to the meeting and record `question stop --reason cap-reached`")
         why = why or PERSON_REQUESTED
+        if not ((question.get("verifyWith") or {}).get("stakeholderRole") or "").strip():
+            raise WorkbenchError(f"{question_id}: assign a stakeholder role for verification before asking")
+    native = render_card(project, question, "native")
     question.update(status="asked", askedInCycle=cycle, askedBecause=why, pendingCard=_card_digest(question))
+    question["presentationDigest"] = _fingerprint(native)
     question.setdefault("history", []).append(history_entry(cycle, f"asked ({why})"))
     touch(question, cycle)
-    project.save_register(PREFIX_REGISTER["Q"])
+    _save_interaction(project, question, asking=True)
     return {"question": question_id, "status": "asked", "askedBecause": why}
 
 
@@ -1456,6 +1490,21 @@ def false_cap_claims(project: Project, cycle: str) -> list[str]:
             if not NEGATION_RE.search(sentence[max(0, start - 25):end]):
                 claims.append(f"{rel}: \"{sentence.strip()[:140]}\"")
     return claims
+
+
+def _check_presentable(options: list[dict]) -> None:
+    if ([(o.get("pos"), o.get("kind")) for o in options] != list(enumerate(
+            ("unknown", "option", "option", "option", "explain", "freetext"), 1))
+            or [o["pos"] for o in options if o.get("default")] != [1]
+            or options[0].get("label") != UNKNOWN_LABEL
+            or any(not isinstance(o.get("label"), str) for o in options)):
+        raise WorkbenchError("present exactly unknown, three answers, Explain, then native free text")
+    labels = [" ".join(o["label"].casefold().split()) for o in options]
+    if (len(set(labels)) != 6 or any(not label or re.fullmatch(
+            r"(?:other(?:\s*[-–:]\s*.*)?|describe another option|free[- ]?text|skip|explain|"
+            r"i don['’]t know(?: yet)?|unknown|not decided(?: yet)?|undecided|tbd)[.!]?", label)
+            for label in labels[1:4])):
+        raise WorkbenchError("use three distinct forward answers; do not duplicate unknown, Explain or free text")
 
 
 def normalize_question(raw: dict) -> dict:
@@ -1511,6 +1560,7 @@ def normalize_question(raw: dict) -> dict:
     built.append({"pos": 6, "kind": "freetext", "label": FREETEXT_LABEL})
     if sum(1 for o in built if o.get("suggested")) > 1:
         raise WorkbenchError("at most one option may be marked suggested", EXIT_USAGE)
+    _check_presentable(built)
     question["options"] = built
     question.setdefault("status", "open")
     question.setdefault("answer", {"pos": None, "text": None, "by": None, "at": None, "confidence": None})
@@ -1559,7 +1609,9 @@ def card_context(project: Project, question: dict) -> tuple[str, dict[str, str]]
         if len(sides) == 2:
             sides["both-partially"] = "Each is partly right; the question is reformulated and asked again."
     known = question.get("whatWeKnow") or ""
-    if not known and sides.get("source-a") and sides.get("source-b"):
+    if question.get("variant") == "conflict":
+        if len(sides) != 3 or len(set(conflict["evidence"][:2])) != 2:
+            raise WorkbenchError("a conflict card requires both original statements and their sources")
         known = f"Source A ({sides['source-a']}) · Source B ({sides['source-b']})"
     if not known:
         evidence = [project.item(e) for e in question.get("currentEvidence", [])]
@@ -1574,6 +1626,7 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
     topic = TOPIC_NAMES.get(question.get("topic", ""), question.get("topic", ""))
     role = (question.get("verifyWith") or {}).get("stakeholderRole") or "right stakeholder"
     options = question["options"]
+    _check_presentable(options)
     known, sides = card_context(project, question)
     if fmt == "json":
         return {"question": question["id"], "title": question["title"], "topic": question.get("topic"),
@@ -1600,28 +1653,30 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
             else:
                 if option.get("suggested"):
                     label += " (suggested)"
-                description = option.get("consequence") or " · ".join(
+                description = sides.get(option.get("code", "")) or option.get("consequence") or " · ".join(
                     part for part in ("; ".join(option.get("pros", [])), "; ".join(option.get("cons", []))) if part) \
-                    or sides.get(option.get("code", ""), "") or CONSEQUENCES.get(
+                    or CONSEQUENCES.get(
                         question.get("variant"), ("", "", ""))[option["pos"] - 2]
             named.append({"pos": option["pos"], "label": label, "description": description})
         instruction = ("Choose one option; nothing is approved until you do." if checkpoint else
                        "Choose the option that fits best, or describe another option in your own words.")
-        return {"tool": "ask_user", "questionId": question["id"], "question": question["title"],
-                "header": question["title"],
-                "message": " ".join(p for p in (instruction, question.get("whyItMatters", ""),
-                                                f"What we know: {known}" if known else "") if p),
-                "options": named, "allowFreeformInput": True,
-                "choiceMap": {**{str(i + 1): o["pos"] for i, o in enumerate(named)}, "freeform": 6},
-                "skip": ("no decision: the checkpoint stays pending" if checkpoint else
-                         "no answer: choice 1, marked for verification"),
-                "fallbackOptions": [f"{o['pos']}. {o['label'] if o['kind'] != 'freetext' else 'Other – type your own answer'}"
-                                    for o in options],
-                "fallbackInstruction": "Interactive choices aren't available here, so please reply with a number "
-                                       "from 1 to 6. No reply means 1: nothing is assumed."}
+        native = {"tool": "ask_user", "questionId": question["id"], "question": question["title"],
+                  "header": question["title"],
+                  "message": " ".join(p for p in (instruction, question.get("whyItMatters", ""),
+                                                  f"What we know: {known}" if known else "") if p),
+                  "options": named, "allowFreeformInput": True,
+                  "choiceMap": {**{str(i + 1): o["pos"] for i, o in enumerate(named)}, "freeform": 6},
+                  "skip": ("no decision: the checkpoint stays pending" if checkpoint else
+                           "no answer: choice 1, marked for verification")}
+        if (question.get("status") in ("asked", "explained") and question.get("presentationDigest")
+                and question["presentationDigest"] != _fingerprint(native)):
+            raise WorkbenchError("pending presentation changed; restore the original evidence and choices")
+        return native
     if fmt == "text":
         lines = [f"{question['title']} ({question['id']}, {topic})",
                  f"Why it matters: {question.get('whyItMatters', '')}", ""]
+        if sides:
+            lines.append(known)
         for option in options:
             label = option["label"] if option["kind"] != "freetext" else "Other – type your own answer"
             if option["kind"] == "option" and option.get("suggested"):
@@ -1629,7 +1684,7 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
             if option["pos"] == 1:
                 label += " (default)"
             lines.append(f"{option['pos']}. {label}")
-        lines += ["", "Reply with a number from 1 to 6. No reply means 1: nothing is assumed."]
+        lines += ["", "Reply with a number from 1 to 6. Skip means 1. Without a reply this stays pending."]
         return "\n".join(lines)
     lines = [f"**{question['id']} · {topic} · Level {question.get('depthLevel')}**",
              f"### {question['title']}", "",
@@ -1699,6 +1754,10 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     if question is None:
         raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
     _check_choices(project, question)
+    if question.get("status") in ("asked", "explained"):
+        render_card(project, question, "native")
+    if checkpoint_card(question) and question.get("status") in ("unknown-verify", "deferred"):
+        raise WorkbenchError("reopen a skipped gate before answering; keep the original response")
     if question.get("supersededBy") or question.get("status") in ("answered", "obsolete"):
         raise WorkbenchError(f"{question_id} is already {question['status']}; reopen it before answering again")
     if not is_named_person(by) and choice not in (None, 1, 5):
@@ -1726,6 +1785,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     pos = 1 if choice is None else choice
     if pos not in range(1, 7):
         raise WorkbenchError("choose a position from 1 to 6", EXIT_USAGE)
+    if pos != 6 and (text is not None or classification or record_assumption):
+        raise WorkbenchError("use choice 6 for free text; Skip cannot carry an answer or create an assumption")
     stamp = iso(now_utc())
     event_id = uuid.uuid4().hex
     option = question["options"][pos - 1]
@@ -1735,17 +1796,20 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     if meeting:
         verify["targetMeeting"] = meeting
     question["verifyWith"] = verify
-    if from_request and not question.get("askedInCycle"):
+    if from_request and question.get("askedInCycle") != cycle:
         question["askedBecause"] = FROM_REQUEST
-    question["askedInCycle"] = question.get("askedInCycle") or cycle
+    question["askedInCycle"] = cycle
     result: dict = {"question": question_id, "choice": pos, "kind": option["kind"], "created": [],
                     "depth": None, "unblocked": []}
     if deferral and pos != 1:
         raise WorkbenchError("only an unknown (choice 1) can be deferred with an owner and date", EXIT_USAGE)
 
     if option["kind"] == "unknown":
+        if not checkpoint_card(question) and not verify.get("targetMeeting"):
+            verify["targetMeeting"] = "TBD"
         question["status"] = "deferred" if deferral else "unknown-verify"
-        question["answer"] = {"pos": 1, "text": None, "by": by, "at": stamp, "confidence": None,
+        question["answer"] = {"pos": 1, "text": None, "by": by if is_named_person(by) else None,
+                              "at": stamp, "confidence": None,
                               "classification": None}
         if deferral:
             question["deferral"] = {"owner": deferral[0], "until": deferral[1]}
@@ -1756,6 +1820,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         else:
             result["message"] = UNKNOWN_CONFIRMATION.format(role=role_name)
         change = "unknown-verify" if not deferral else f"deferred to {deferral[1]} ({deferral[0]})"
+        if choice is None:
+            change = f"Skip: {change}"
     elif option["kind"] == "option":
         question["status"] = "answered"
         question["answer"] = {"pos": pos, "text": option["label"], "by": by, "at": stamp,
@@ -1772,9 +1838,10 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         # §8.11: asked → explained → asked. The explanation is followed by the same
         # card, so the question is `asked` again; explainCount keeps the history.
         question["explainCount"] = int(question.get("explainCount", 0)) + 1
-        question.setdefault("history", []).append(history_entry(cycle, f"explained ({question['explainCount']})", by))
+        question.setdefault("history", []).append(history_entry(cycle, f"explained ({question['explainCount']})",
+                                                              by if is_named_person(by) else "workbench"))
         question["status"] = "asked"
-        result["card"] = render_card(project, question)
+        result["card"] = render_card(project, question, "native")
         result["message"] = "Explain the question in plain language, then show the same six choices again."
         if question["explainCount"] >= SUGGEST_UNKNOWN_AFTER_EXPLAINS:
             result["suggestUnknown"] = True
@@ -1823,16 +1890,19 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         question["answer"] = answer
         change = f"free-text answer ({classification})"
     if pos != 5:
-        event = {"id": event_id, "cycle": cycle, **question["answer"]}
+        event = {"id": event_id, "cycle": cycle, **question["answer"],
+                 "action": "skip" if choice is None else "freeform" if pos == 6 else "choice"}
+        if question.get("pendingCard") and not from_request:
+            event["cardDigest"] = question["pendingCard"]
         if response_source:
             event.update(responseSource=response_source, cardDigest=question["pendingCard"],
                          reviewDigest=question["reviewDigest"], findingDigest=question["findingDigest"])
             if response_source == "scripted":
                 result["message"] = "Scripted test response only. No CP6 approval; the finding stays open."
         question.setdefault("answerEvents", []).append(event)
-    question.setdefault("history", []).append(history_entry(cycle, change, by))
+    question.setdefault("history", []).append(history_entry(cycle, change, by if is_named_person(by) else "workbench"))
     touch(question, cycle)
-    project.save_register(PREFIX_REGISTER["Q"])
+    _save_interaction(project, question)
     if question["status"] == "answered":
         for subject in project.items("DP") + project.items("ADR"):
             if question_id in prerequisites(project, subject) and not unresolved(project, subject):
@@ -1855,7 +1925,7 @@ def link_follow_up(project: Project, parent: str, child: str) -> dict:
         del answer["followUp"]
         raise
     question.setdefault("history", []).append(history_entry(project.current_cycle(), f"follow-up {child}"))
-    project.save_register(PREFIX_REGISTER["Q"])
+    _save_interaction(project, question)
     return {"question": parent, "followUp": child}
 
 
@@ -1884,7 +1954,7 @@ def defer_question(project: Project, question_id: str, owner: str, until: str, b
     question["deferral"] = {"owner": owner, "until": until}
     question.setdefault("history", []).append(history_entry(cycle, f"deferred to {until} ({owner})", by))
     touch(question, cycle)
-    project.save_register(PREFIX_REGISTER["Q"])
+    _save_interaction(project, question)
     return {"question": question_id, "status": "deferred", "owner": owner, "until": until}
 
 
@@ -2070,11 +2140,16 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 warnings.append(f"the statement says {', '.join(added)}, which the source doesn't: keep the source's "
                                 "own words and attribution, or record it as an inferred item (low confidence)")
     identifier = _add_item(project, prefix, item, cycle)
-    if prefix == "Q" and item.get("supersedes"):
-        prior = project.item(item["supersedes"])
-        prior["supersededBy"] = identifier
-        prior.setdefault("history", []).append(history_entry(cycle, f"superseded by {identifier}"))
-        project.save_register(PREFIX_REGISTER["Q"])
+    if prefix == "Q":
+        if item.get("supersedes"):
+            prior = project.item(item["supersedes"])
+            prior["supersededBy"] = identifier
+            prior.setdefault("history", []).append(history_entry(cycle, f"superseded by {identifier}"))
+            project.save_register(PREFIX_REGISTER["Q"])
+        if project.open_cycle():
+            entry = project.cycle_record(cycle)
+            entry["questions"] = _question_counts(project, cycle, entry=entry)
+            project.save_cycle_record(entry)
     return {"id": identifier, "register": PREFIX_REGISTER[prefix], "warnings": warnings}
 
 
@@ -3751,6 +3826,30 @@ def lint_tree(project: Project) -> dict:
             for q in project.items("Q"):
                 if q.get("askedInCycle") != open_cycle:
                     continue
+                event = (q.get("answerEvents") or [{}])[-1]
+                if q.get("presentationDigest") and q["status"] not in ("asked", "explained"):
+                    if not _matching_answer(q):
+                        problems.append(f"{q['id']}: missing or mismatched answer event")
+                    if any(h["cycle"] == open_cycle and h["change"].startswith("Skip:") for h in q.get("history", [])) \
+                            and not any(e.get("cycle") == open_cycle and e.get("action") == "skip"
+                                        for e in q.get("answerEvents", [])):
+                        problems.append(f"{q['id']}: missing Skip event")
+                if event.get("action") == "skip":
+                    if (q["status"] not in ("unknown-verify", "deferred") or not _matching_answer(q)
+                            or event.get("pos") != 1 or event.get("text") is not None
+                            or not event.get("cardDigest") or event["cardDigest"] != q.get("pendingCard")):
+                        problems.append(f"{q['id']}: Skip must stay unknown with its recorded card and response")
+                    if not checkpoint_card(q) and not ((q.get("verifyWith") or {}).get("stakeholderRole") or "").strip():
+                        problems.append(f"{q['id']}: Skip needs a stakeholder role for verification")
+                    if q.get("variant") == "conflict":
+                        conflict = project.item(q.get("ref") or "") or {}
+                        if conflict.get("status") != "open" or len(set(conflict.get("evidence", []))) < 2:
+                            problems.append(f"{q['id']}: Skip must preserve the open conflict and both statements")
+                if q.get("presentationDigest") and q["status"] in ("asked", "explained"):
+                    try:
+                        render_card(project, q, "native")
+                    except WorkbenchError as exc:
+                        problems.append(f"{q['id']}: {exc}")
                 if not checkpoint_card(q) and not live_reason_valid(project, q):
                     problems.append(f"{q['id']}: missing or invalid live reason")
                 if q.get("status") in ("asked", "explained"):
@@ -4607,7 +4706,8 @@ def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
     else:
         phase, action = "intake", "Continue collecting existing sources before the discovery handoff."
     return {"mode": entry["mode"], "sparse": entry["sparse"], "phase": phase,
-            "pendingCard": pending[0] if pending else None, "next": action}
+            "pendingCard": pending[0] if pending else None, "next": action,
+            "nativeCard": render_card(work, work.item(pending[0]), "native") if phase == "awaiting-answer" else None}
 
 
 def _published(record: Project, work: Project, cycle: str | None) -> bool:
@@ -4950,11 +5050,12 @@ def commit_groups(files: list[str], cycle: str) -> dict[str, list[str]]:
     return groups
 
 
-def _question_counts(project: Project, cycle: str) -> dict:
-    budget = question_budget(project, cycle)
+def _question_counts(project: Project, cycle: str, *, entry: dict | None = None) -> dict:
+    budget = question_budget(project, cycle, entry=entry)
     return {k: budget[k] for k in ("asked", "answered", "unknown", "explained", "explainRepeats",
-                                   "checkpointPrompts", "answeredFromRequest", "notAskedForMeeting")} | \
-        {"cap": budget["cap"], "remaining": budget["remaining"]}
+                                   "checkpointPrompts", "answeredFromRequest", "notAskedForMeeting",
+                                   "cap", "remaining", "openInformation", "meetingItems", "stillOpen",
+                                   "liveBlockers", "pendingGates")}
 
 
 def _review_inputs(work: Project, disposition_risks: set[str] | frozenset = frozenset()) -> dict[str, str]:
@@ -6052,6 +6153,10 @@ def cmd_depth(args: argparse.Namespace) -> int:
 
 def cmd_question(args: argparse.Namespace) -> int:
     project = _project(args)
+    if args.skip and (args.action != "answer" or args.choice is not None or args.text is not None
+                      or args.classification or args.from_request or args.record_assumption
+                      or args.defer_owner or args.defer_until):
+        raise WorkbenchError("--skip is a standalone response to a pending question", EXIT_USAGE)
     if args.action == "add":
         return cmd_add(argparse.Namespace(root=args.root, prefix="Q", file=args.file))
     if args.action == "next":
@@ -6074,6 +6179,8 @@ def cmd_question(args: argparse.Namespace) -> int:
     question = project.item(args.id or "")
     if question is None:
         raise WorkbenchError(f"unknown question {args.id}", EXIT_USAGE)
+    if args.skip and question.get("status") not in ("asked", "explained"):
+        raise WorkbenchError("Skip requires the currently pending card")
     if args.action == "card":
         mode = select_mode(project)
         if question.get("status") == "open":
@@ -6407,6 +6514,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="required for CP6 answers; scripted routes in test records confer no approval")
     p.add_argument("--reason", choices=STOP_REASONS, help="stop: why clarification stopped this cycle")
     p.add_argument("--choice", type=int, help="1–6; omit to apply the default (1)")
+    p.add_argument("--skip", action="store_true", help="answer: persist an explicit native Skip on the pending card")
     p.add_argument("--text", help="answer: the person's own words; stop: a note")
     p.add_argument("--by", default="user")
     p.add_argument("--classification", choices=FREE_TEXT_CLASSES)

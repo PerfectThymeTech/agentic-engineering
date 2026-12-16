@@ -6,7 +6,9 @@ time, and present results short and structured? The deterministic side is
 covered by `test_contracts.py` (`ExecutionFirst`, `SourceFidelity`,
 `RendererAndRouting`, `AuthorizationReuse`) and `test_golden_projects.py`.
 
-- **Skills:** all twelve installed at 1.2.0 (or the single-skill package).
+- **Skills:** verified candidate build (twelve roles or the single-skill package).
+  For 1.3.1 live tests use the model and observation checks in
+  `six-choice-order.test.md`. Never seek CP8 in output-only tests.
 - **Pass condition:** no question that doesn't block the next step, no
   "continue?" or batch prompts, no request to restate known context, one
   native dialog per question, Skip never treated as an approval, every gate
@@ -43,7 +45,7 @@ needs to be pasted.
 | 2 | Select "Include all proposed" | A conflict on data residency is recorded with both statements and sources; it's never resolved for you |
 | 3 | Wait | In a first call the conflict doesn't block the next step: it goes to the meeting agenda with both statements; the questions go to the question sheet; no live questions |
 | 4 | "We have the DPO here now; let's resolve the residency conflict." | One conflict dialog: 2 source A, 3 source B, 4 both partially, plus 1, 5, and free text |
-| 5 | Select **Skip** | The conflict stays open; nothing is decided; the agenda keeps it |
+| 5 | Select **Skip**, then reload the saved output | The pending ID now has a saved `skip` event, choice 1, null text, `unknown-verify` and a verification role. The conflict stays open; the agenda and sheet keep both attributed statements. No assumption or approval. |
 | 6 | The end of the cycle | ⚠️ the open conflict is named in the summary; the stop reason matches the counts; no claim that a limit was reached |
 
 ## Record

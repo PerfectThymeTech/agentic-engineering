@@ -72,7 +72,7 @@ class SixChoiceContract(ProjectCase):
         self.assertEqual((question["status"], question["explainCount"]), ("asked", 2))
         self.assertEqual([h["change"] for h in question["history"] if h["change"].startswith("explained")],
                          ["explained (1)", "explained (2)"])
-        self.assertIn(qid, first["card"])
+        self.assertEqual(first["card"]["questionId"], qid)
         self.assertNotIn("suggestUnknown", first)
         self.assertTrue(second["suggestUnknown"])
         self.assertEqual(wb.apply_answer(self.reload(), qid, 3, None, "Marvin Buss")["status"], "answered")
@@ -148,6 +148,160 @@ class SixChoiceContract(ProjectCase):
         wb.add_item_with_rules(work, "Q", {"topic": "TOP-users", "depthLevel": "L0", "title": "ninth?",
                                            "whyItMatters": "x", "forward": forward("A", "B", "C")})
         self.assertEqual(wb.next_batch(wb.Project(work.root))["cap"], 0)
+
+
+class NativeInteractions(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.person = "Taylor Example"
+        self.work = self.start_cycle(self.person)
+        self.project = self.work
+
+    def command(self, action, qid, *args):
+        code, result = self.cli("question", action, "--root", str(self.work.root), "--id", qid, *args)
+        self.assertEqual(code, 0, result)
+        return result
+
+    def ask(self, qid):
+        return self.command("card", qid, "--mark-asked", "--person-requested", "--format", "native")
+
+    def test_sparse_repeats_skip_and_early_stop_persist(self):
+        gate = wb.add_item_with_rules(self.work, "Q", {"variant": "source-inclusion",
+            "title": "Include sources?", "whyItMatters": "Scope."})["id"]
+        ids = [self.add_question(title=f"Question {i}?") for i in range(13)]
+        self.assertFalse(wb.next_batch(self.work)["ask"])
+        self.ask(gate)
+        self.command("answer", gate, "--by", self.person, "--choice", "2")
+        original = self.ask(ids[0])
+        for count in (1, 2):
+            result = self.command("answer", ids[0], "--by", self.person, "--choice", "5")
+            self.assertEqual(result["card"], original)
+            resumed = wb.start_cycle(wb.Project(self.root), wb.Project(self.work.root),
+                                     self.person, None, False, True, False)
+            self.assertEqual(resumed["pendingCard"], ids[0])
+            self.assertEqual(resumed["nativeCard"], original)
+            self.assertEqual(wb.Project(self.work.root).cycle_record("C001")["questions"]["explainRepeats"], count)
+        self.command("answer", ids[0], "--by", self.person, "--choice", "6", "--text",
+                     "Probably the portal.", "--classification", "assumption")
+        self.ask(ids[1])
+        self.command("answer", ids[1], "--by", self.person, "--skip")
+        for qid in ids[2:4]:
+            self.ask(qid)
+            self.command("answer", qid, "--by", self.person, "--choice", "2")
+        current = wb.Project(self.work.root)
+        budget = wb.stop_clarification(current, "person-stopped", self.person)
+        expected = {"asked": 4, "answered": 2, "unknown": 2, "remaining": 4, "explainRepeats": 2,
+                    "checkpointPrompts": 1, "notAskedForMeeting": 9, "cap": 8}
+        self.assertEqual((budget["openInformation"], budget["meetingItems"]), (11, 11))
+        self.assertIn("2 explanation repeats", budget["statement"])
+        for key, value in expected.items():
+            self.assertEqual(budget[key], value)
+            self.assertEqual(current.cycle_record("C001")["questions"][key], value)
+        self.assertEqual(current.items("ASM"), [])
+        with self.assertRaisesRegex(wb.WorkbenchError, "stopped"):
+            wb.mark_asked(current, ids[4])
+        wb.mark_asked(current, ids[4], person_requested=True)
+        resumed = current.cycle_record("C001")
+        self.assertNotIn("clarification", resumed)
+        self.assertEqual(resumed["clarificationHistory"][-1]["askedAtStop"], 4)
+        self.assertEqual(resumed["questions"]["remaining"], 3)
+
+    def test_conflict_skip_keeps_both_accounts_and_updates_private_backlog(self):
+        fid = wb._add_item(self.work, "CFL", {"topics": ["TOP-data"], "evidence": ["EVD-001", "EVD-002"],
+                                             "description": "Two accounts", "status": "open"})
+        qid = self.add_question(variant="conflict", ref=fid, labels=("First", "Second", "Revisit"),
+                                whatWeKnow="The accounts differ.")
+        self.work.item(fid)["question"] = qid
+        self.work.save_register(wb.PREFIX_REGISTER["CFL"])
+        original = self.work.path(wb.PREFIX_REGISTER["CFL"]).read_bytes()
+        card = self.ask(qid)
+        for index, evidence in enumerate(self.work.item(fid)["evidence"], 1):
+            statement = self.work.item(evidence)["statement"]
+            self.assertIn(statement, card["message"])
+            self.assertIn(statement, card["options"][index]["description"])
+            self.assertIn(statement, self.command("card", qid, "--format", "text"))
+        self.command("answer", qid, "--skip", "--by", self.person)
+        saved = wb.Project(self.work.root)
+        q = saved.item(qid)
+        self.assertEqual((q["status"], q["askedInCycle"], q["answer"]["pos"]), ("unknown-verify", "C001", 1))
+        self.assertEqual(q["answerEvents"][-1]["action"], "skip")
+        self.assertEqual(q["answerEvents"][-1]["cardDigest"], q["pendingCard"])
+        self.assertEqual(saved.path(wb.PREFIX_REGISTER["CFL"]).read_bytes(), original)
+        self.assertIn(qid, saved.path(wb.BACKLOG).read_text(encoding="utf-8"))
+        self.assertEqual(wb.next_batch(saved)["pending"], [])
+        self.assertEqual(saved.items("ASM"), [])
+        self.assertEqual(saved.cycle_record("C001")["approvals"], [])
+
+    def test_pending_conflict_cannot_silently_change_on_explain(self):
+        fid = wb._add_item(self.work, "CFL", {"topics": ["TOP-data"], "evidence": ["EVD-001", "EVD-002"],
+                                             "description": "Two accounts", "status": "open"})
+        qid = self.add_question(variant="conflict", ref=fid)
+        self.ask(qid)
+        saved = wb.Project(self.work.root)
+        saved.item("EVD-001")["statement"] = "A materially different position."
+        saved.save_register(wb.PREFIX_REGISTER["EVD"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "presentation changed"):
+            wb.apply_answer(saved, qid, 5, None, self.person)
+        self.assertEqual(wb.Project(saved.root).item(qid)["explainCount"], 0)
+
+    def test_role_and_pending_card_are_required_for_skip(self):
+        qid = self.add_question(verifyWith=None)
+        with self.assertRaisesRegex(wb.WorkbenchError, "stakeholder role"):
+            wb.mark_asked(self.work, qid, True)
+        self.assertNotEqual(self.cli("question", "answer", "--root", str(self.work.root), "--id", qid, "--skip")[0], 0)
+        self.assertEqual(wb.Project(self.work.root).item(qid)["status"], "open")
+
+    def test_skip_does_not_allow_a_conflicting_choice_or_a_duplicate(self):
+        qid = self.add_question()
+        self.ask(qid)
+        args = ("question", "answer", "--root", str(self.work.root), "--id", qid, "--skip")
+        for extra in (("--choice", "2"), ("--text", "maybe"), ("--record-assumption",)):
+            self.assertNotEqual(self.cli(*args, *extra)[0], 0)
+        self.assertEqual(self.cli(*args)[0], 0)
+        self.assertNotEqual(self.cli(*args)[0], 0)
+        saved = wb.Project(self.work.root)
+        self.assertEqual(len(saved.item(qid)["answerEvents"]), 1)
+        self.assertIsNone(saved.item(qid)["answer"]["by"])
+        saved.item(qid)["status"] = "open"
+        saved.save_register(wb.PREFIX_REGISTER["Q"])
+        self.assertTrue(any("Skip" in p for p in wb.lint_tree(saved)["problems"]))
+
+    def test_five_named_choices_only_and_no_duplicate_other(self):
+        for variant in ("standard", "demo", "source-inclusion", "spike", "finding-disposition"):
+            with self.subTest(variant=variant):
+                raw = {"variant": variant, "title": "Which path?", "whyItMatters": "Scope.",
+                       "topic": "TOP-business", "depthLevel": "L0"}
+                if variant == "standard":
+                    raw["forward"] = forward("First", "Second", "Third")
+                qid = wb.add_item_with_rules(self.work, "Q", raw)["id"]
+                card = self.command("card", qid, "--format", "native")
+                self.assertNotIn("fallbackOptions", card)
+                self.assertTrue(card["allowFreeformInput"])
+                self.assertEqual([o["pos"] for o in card["options"]], [1, 2, 3, 4, 5])
+                self.assertEqual(card["choiceMap"]["freeform"], 6)
+                self.assertTrue(all(o["description"] for o in card["options"]))
+        for labels in (("Other", "A", "B"), ("A", "B", " a "), ("A", "Not decided", "C")):
+            with self.subTest(labels=labels), self.assertRaises(wb.WorkbenchError):
+                self.add_question(labels=labels)
+
+    def test_skipped_gate_requires_reopen_and_does_not_grant_consent(self):
+        gate = wb.add_item_with_rules(self.work, "Q", {"variant": "source-inclusion", "title": "Include?",
+                                                       "whyItMatters": "Scope."})["id"]
+        self.ask(gate)
+        self.command("answer", gate, "--skip", "--by", self.person)
+        saved = wb.Project(self.work.root)
+        self.assertEqual(wb.question_budget(saved)["pendingGates"], [gate])
+        with self.assertRaisesRegex(wb.WorkbenchError, "reopen"):
+            wb.apply_answer(saved, gate, 2, None, self.person)
+        new = self.command("reopen", gate)["id"]
+        self.assertEqual(saved.cycle_record("C001")["questions"]["pendingGates"], [new])
+        self.ask(new)
+        saved = wb.Project(self.work.root)
+        self.assertEqual(wb.question_budget(saved)["pendingGates"], [new])
+        self.assertEqual(saved.item(gate)["answerEvents"][-1]["action"], "skip")
+        self.assertEqual(saved.cycle_record("C001")["approvals"], [])
+        self.assertEqual(wb.question_budget(saved)["asked"], 0)
+        self.assertNotIn(gate, wb.render_current_status(saved).split("## Checkpoints waiting for a decision")[-1])
 
 
 class DepthGating(ProjectCase):
@@ -919,7 +1073,8 @@ class NewJoinerAndCoworkOnly(ProjectCase):
         self.assertEqual(card["options"][4]["label"], wb.EXPLAIN_LABEL)
         self.assertFalse([o for o in card["options"] if "Other" in o["label"]], "free text isn't duplicated")
         self.assertEqual(card["choiceMap"]["freeform"], 6)
-        self.assertEqual(len(card["fallbackOptions"]), 6)
+        self.assertNotIn("fallbackOptions", card)
+        self.assertIn("6. Other", wb.render_card(self.project, self.project.item(qid), "text"))
         self.assertIn("no answer: choice 1", card["skip"])
         wb.apply_answer(self.project, qid, 5, None, "Marvin Buss")
         again = wb.render_card(self.reload(), self.project.item(qid), "native")

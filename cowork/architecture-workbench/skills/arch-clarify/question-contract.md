@@ -18,7 +18,8 @@ contract tests CT-01 to CT-07 check it.
 - Exactly **three** forward options (positions 2–4): never two, never four.
 - Options are **neutral**. The recommended option may be marked
   "(suggested)", but it's never pre-selected.
-- Submitting without a selection applies **choice 1**.
+- A returned Skip or empty submission applies **choice 1**. Without a
+  response the pending card waits; never synthesize an event.
 - The "I don't know" confirmation is non-judgemental: *"Good call – it's
   better to verify than to assume. I've added this to the verification list
   for the {role}."*
@@ -30,8 +31,8 @@ contract tests CT-01 to CT-07 check it.
   open or proposed decision point, it was raised by an open blocking finding,
   or it resolves an open conflict that design work relies on (outside
   discovery). Every other question goes to the meeting's question sheet and
-  the backlog (`forMeeting`). The helper never returns more than three at
-  once (the design's batch limit); the skills ask one at a time.
+  the backlog (`forMeeting`). `ask` contains at most one card. `batch`
+  ranks up to three candidates; never present that list.
 - **The live limit counts what was asked.** In sparse context, at most eight
   questions are asked live per cycle. Questions written for the meeting,
   checkpoint prompts, explanation repeats, and answers the person gave
@@ -58,7 +59,7 @@ contract tests CT-01 to CT-07 check it.
 
 | Choice | Status | What happens | Helper |
 | --- | --- | --- | --- |
-| None, or 1 | `unknown-verify` | `verifyWith` role and target meeting kept or set; backlog regenerated; **no ASM**. A checkpoint question stays pending in `current-status.md` | `question answer --id Q` |
+| Skip, empty submission, or 1 | `unknown-verify` | `verifyWith` role and target meeting kept or set; backlog regenerated; **no ASM**. A checkpoint stays pending | `question answer --id Q --skip` for Skip; `--choice 1` for an explicit unknown |
 | 1, then an owner and date | `deferred` | Same as above, plus `deferral` (owner, until) | `question defer --id Q --owner "<name>" --until <date or C###> --by "<name>"` (or `question answer --id Q --defer-owner … --defer-until …` in one step) |
 | 2–4 | `answered` | `answer` = the option, confidence `user-stated`; the topic's level rises to the question's level; unblocked decision points are listed | `question answer --id Q --choice N` |
 | 5 | `asked` again | `explainCount` + 1, history "explained (n)"; the same card again (§8.11: asked → explained → asked) | `question answer --id Q --choice 5` |
@@ -75,7 +76,7 @@ answer starts at `medium` until a source confirms it (§11.2).
 | `direct` (a direct answer) | `answered`, confidence `user-stated`, depth rises |
 | `partial` | Add one same-topic, same-level question for the missing part. `question follow-up --id Q-### --follow-up Q-###` makes that child the remaining dependency. Don't re-ask the parent |
 | `new-information` | A `user` evidence item cites the immutable answer event. The question stays `open`; a later correction does not replace the earlier attribution |
-| `assumption` ("probably…", "I think…") | Ask the assumption follow-up below. Only if the person chooses to record it: `--record-assumption --impact <low|medium|high>` creates `ASM-###` (`origin: user-free-text`) linked to the question. Either way the question stays `unknown-verify` |
+| `assumption` ("probably…", "I think…") | Keep unknown unless the person explicitly chooses to record an assumption. Only then `--record-assumption --impact <low|medium|high>` creates `ASM-###` (`origin: user-free-text`) linked to the question. Either way the question stays `unknown-verify` |
 | `out-of-scope` | `obsolete`, with the person's words as the rationale |
 
 Use `question reopen --id Q-###` for a skipped gate that the person wants
@@ -89,14 +90,15 @@ item, including those over the cap, on the meeting sheet.
 
 ### The assumption follow-up
 
-When a free-text answer sounds like a guess, ask (six choices, as always):
+Only when the person wants to consider an assumption, ask with the shared
+presenter. Do not spend another information slot or infer consent.
 
 1. I don't know yet – keep it unknown and verify (default)
 2. Record it as an assumption, high impact if wrong
 3. Record it as an assumption, low or medium impact if wrong
 4. It's confirmed – record it as the answer
 5. Explain the difference between an assumption and an answer
-6. Other – free-text answer
+6. Built-in free-text field, never a named option
 
 Choice 4 re-classifies the answer as `direct`.
 
@@ -139,7 +141,7 @@ table for confirmation of a correction after re-review.
 | Test | Rule | Enforced by |
 | --- | --- | --- |
 | CT-01 | Positions: unknown, A, B, C, explain, free text | schema `prefixItems`; `question add` |
-| CT-02 | No choice → `unknown-verify` | `question answer` without `--choice` |
+| CT-02 | Returned Skip → `unknown-verify` | `question answer --skip` on the pending ID, then read back `answerEvents` |
 | CT-03 | Exactly three options | schema; `question add` |
 | CT-04 | Same ID and options after an explanation; the question is `asked` again | `question answer --choice 5` returns the same card |
 | CT-05 | Free text is always position 6 | schema |

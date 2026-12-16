@@ -133,8 +133,9 @@ choices always follow the same order (design §13):
 
 The full rules are in
 [`interaction-standard.md`](../cowork/architecture-workbench/skills/_shared/interaction-standard.md),
-which is packaged into every skill. **Skip** or no reply means choice 1 for
-a question, and "nothing approved" for a checkpoint: never a yes. Choice 5
+which is packaged into every skill. **Skip** is saved as choice 1 for
+a question, and "nothing approved" for a checkpoint. Without a response
+the same card remains pending, not silently skipped. Choice 5
 explains, then asks the same question again with the same choices. If the
 dialog isn't available, the skill says so and shows all six choices as a
 short numbered list; it never drops a choice or continues past a checkpoint.

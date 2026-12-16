@@ -123,6 +123,14 @@ Checkpoint questions (which sources to include, a blocking finding's
 disposition, a demo) are for you, not the customer: they never appear on the
 question sheet, and an unanswered one waits in `current-status.md`.
 
+Use `question card --mark-asked --format native` for every registered
+variant. Only the five `options` are named; free text is the built-in sixth
+path. `question answer --skip` saves an explicit Skip against that pending
+ID. Read back the event, counts and role backlog before advancing. A skipped
+gate requires `question reopen` before a new answer. Silence leaves the
+original card pending. Explain returns the same native `card`; resume
+returns `nativeCard`. Repeats and gates never spend information slots.
+
 Which commit mode applies depends on your tenant: see
 [`docs/architecture-workbench.md`](../../../docs/architecture-workbench.md#which-manual-step-applies).
 

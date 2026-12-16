@@ -40,7 +40,7 @@ Why it matters: {One sentence.}
 5. Explain this question in more detail before I answer
 6. Other – type your own answer
 
-Reply with a number from 1 to 6. No reply means 1: nothing is assumed.
+Reply with a number from 1 to 6. Skip means 1. Without a reply this stays pending.
 ```
 
 ## Input for `question add`

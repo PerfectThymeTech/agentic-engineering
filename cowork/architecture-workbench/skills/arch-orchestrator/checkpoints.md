@@ -65,14 +65,14 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
 
 - **Named people only.** The helper refuses `by` values such as `AI`,
   `Copilot`, `agent`, a skill name, `TBD`, or `unknown`.
-- **No answer means choice 1.** If the person submits without a selection,
-  or the session ends, nothing is approved. Silence and inferred facts are
-  never approvals.
+- **No answer grants nothing.** Persist a returned Skip with `question
+  answer --skip`. If the session ends without a reply, resume the same
+  card; do not manufacture an event.
 - **Ask, then wait.** Ask with one native single-select question
   (`interaction-standard.md`): five options in contract order plus free text,
   choice 1 the default. Only when the question UI isn't available, say so
   and show the short text card (`question card --format text`), which ends
-  "Reply with a number from 1 to 6. No reply means 1: nothing is assumed."
+  "Reply with a number from 1 to 6. Skip means 1. Without a reply this stays pending."
   Skip is no answer: nothing is approved and the gate stays pending.
   Cowork's own action approvals ("Approve All", "don't ask again") never
   count as a checkpoint. Don't continue past the checkpoint in the same

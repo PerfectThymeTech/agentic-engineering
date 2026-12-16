@@ -23,7 +23,7 @@ not into the design as an assumption.
 1. **I don't know yet – mark for verification** (DEFAULT)
 2. – 4. Exactly **three** neutral options, each with pros, cons, and its consequence
 5. **Explain this question in more detail before I answer**
-6. **Other – free-text answer** (ALWAYS LAST)
+6. **Built-in free-text field** (ALWAYS LAST, never a named option)
 
 The full contract, the answer handling, and the variants are in
 `question-contract.md`. `workbench.py` enforces the order, the default, and
@@ -37,8 +37,8 @@ the three options: `question add` rejects anything else.
   Skip is no answer, never an approval. Messages are short and structured:
   restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
   in the artifacts.
-- **Never answer for the person.** No reply, or a reply without a choice,
-  means choice 1 (`question answer` with no `--choice`).
+- **Never answer for the person.** Save an explicit Skip or submitted
+  empty choice as choice 1. Silence leaves the same card pending.
 - **Choice 1 never creates an assumption.** Confirm it without judgement,
   with the helper's message: "Good call – it's better to verify than to
   assume. I've added this to the verification list for the {role}."
@@ -107,9 +107,10 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
    wording and options to what the evidence already says. Fill in
    `templates/question.template.md`: `topic`, `depthLevel`, `title` (a full
    question), `whyItMatters`, `whatWeKnow` (with EVD IDs), `blocks`
-   (DP-###), `dependentTopics`, `raisedBy` (F-### when a finding raised it),
+   (DP-### for selection or ADR-### for acceptance), `dependentTopics`, `raisedBy` (F-### when a finding raised it),
    `customerAnswerable` (false when only a spike can answer it),
-   `verifyWith`, and `forward` (the three options). Add each:
+   `verifyWith` (stakeholder role and target meeting, or TBD for the
+   date), and `forward` (three distinct options). Add each:
    `workbench.py question add --root <work> --file -`. Don't add a question
    that duplicates an open one: extend the existing one instead. If the
    person's request already answers one, record it as theirs:
@@ -130,10 +131,13 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
    it with `ask_user` as the only pending question, then wait
    (`interaction-standard.md`). Only when the question UI isn't available,
    say so and show the short text card (`--format text`): "Reply with a
-   number from 1 to 6. No reply means 1: nothing is assumed."
+   number from 1 to 6. Skip means 1. Without a reply this stays pending."
 5. **Apply the answer.**
-   `workbench.py question answer --root <work> --id Q-### [--choice N] --by "<name>" [--text "<verbatim>" --classification <class>] --render`
+   `workbench.py question answer --root <work> --id Q-### --choice N --by "<name>" [--text "<verbatim>" --classification <class>]`
    and follow the handling table in `question-contract.md`:
+   - **Skip:** use `--skip` instead of `--choice N`. Verify the saved
+     event, role, status and counts before presenting another question.
+     A skipped conflict stays open; keep both original accounts.
    - **1:** status `unknown-verify`; relay the helper's reassurance. If the
      person names who will find out and by when, record it as a deferral:
      `workbench.py question defer --root <work> --id Q-### --owner "<name>" --until <date or C###> --by "<name>"`.
@@ -142,13 +146,14 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
      decision points this unblocked. State the consequence briefly.
    - **5:** explain in plain language: what it means, an example, the
      consequence of each option, who likely knows, and where it might be
-     documented. Then show **the same card again**: same ID, same six
-     choices (CT-04); the question is `asked` again and `explainCount`
+     documented. Then send the returned native `card` again: same ID,
+     five named options and free text (CT-04); `explainCount`
      keeps the history. After two explanations, suggest choice 1.
    - **6:** record the person's words verbatim and classify them (direct,
      partial, new information, assumption, out of scope). For "probably…"
-     or "I think…" answers, ask the assumption follow-up in
-     `question-contract.md` before you record anything.
+     or "I think…" answers, record the words as uncertain, not a fact.
+     Without explicit consent to an assumption keep it unknown. If the
+     person wants an assumption, use `question-contract.md`.
 6. **Stop and say why.** When `ask` is empty, the person stops, or the live
    limit is reached, record it:
    `workbench.py question stop --root <work> --reason no-blocking-questions|person-stopped|cap-reached --by "<name>"`.
@@ -207,7 +212,7 @@ representative.
 
 | Assumption | If it's not available |
 | --- | --- |
-| A5 structured choices | The short text card (`question card --format text`): six numbered choices and "Reply with a number from 1 to 6. No reply means 1: nothing is assumed." |
+| A5 structured choices | The short text card (`question card --format text`): six numbered choices. Wait for a reply. |
 | A8 Python | Build the question JSON by hand from `templates/question.template.md`; keep the six positions exactly; decide "blocks" with the rules in `question-contract.md` |
 
 ## Result envelope

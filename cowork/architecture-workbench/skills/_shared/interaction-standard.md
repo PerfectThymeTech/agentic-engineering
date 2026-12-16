@@ -40,30 +40,52 @@ Cowork skills request it with the `ask_user` tool.
   | `options` | The choices below, each a short complete sentence with a one-line description of its consequence |
   | `allowFreeformInput` | `true` |
 
-  `workbench.py question card --format native` builds this request for a
-  registered question.
+  **One presenter for every variant.** Use `workbench.py question card
+  --root <work> --id Q-### --mark-asked --format native` for a registered
+  question. Send only `question`, `header`, `message`, the five `options`
+  and `allowFreeformInput` to the picker. Keep `questionId`, `choiceMap`,
+  positions and Skip handling local. Never pass the register's six rows,
+  the Markdown template, or text fallback as the native options. Without
+  Python, use this same field mapping and save the pending card first.
 - **The six choices, in order.** Options 1–5 are: (1) "I don't know yet –
   mark for verification (default)"; (2–4) the three options; (5) "Explain
   this question in more detail before I answer". The free-text field (shown
   as "Describe another option" in the tenant check) is choice 6, "Other".
-  Don't also add an "Other" option. Only if a question UI has no free-text
-  field, add "Other – type your own answer" as option 6. Mark a recommended
-  option "(suggested)". Nothing is preselected in the dialog: "default"
-  means what Skip and no reply do (choice 1), so never preselect or assume
-  another option.
+  Don't also add an "Other", "Skip", "not decided" or free-text option.
+  Verify five named rows, three distinct forward answers and one separate
+  free-text field before asking. A different count is a failed presentation;
+  do not reinterpret the returned position. If the UI lacks a free-text
+  field, use the explicit fallback below. Mark at most one recommendation
+  "(suggested)". Nothing is preselected.
 - **Gates use the same UI.** A checkpoint (include sources, select an option,
   approve a spike, accept an ADR, dispose of a finding, approve demo media,
   confirm the commit) is a single-select question in the same six-choice
   order. Cowork's own action approvals ("Approve All", "don't ask again")
   cover Cowork actions such as writing a file. They never count as a
   workbench checkpoint.
-- **Skip and silence are no answer.** For an information question, Skip or
-  no reply means choice 1: marked for verification, nothing assumed. For a
-  gate, nothing is approved and the gate stays pending. Never treat Skip,
-  silence, or an inferred fact as an approval.
+- **Skip and silence are no answer.** A returned Skip or submitted empty
+  choice must be saved immediately with `question answer --root <work>
+  --id Q-### --skip` (include the actual name if known and CP6 response
+  source when applicable). Re-read the saved event and `question budget`
+  before continuing. For information, persist choice 1, null text,
+  `unknown-verify`, verification role and meeting; never assume. Keep both
+  attributed conflict statements and the open conflict. A skipped gate
+  grants nothing and stays pending; use `question reopen` only on request.
+  **Silence, cancellation or a disconnected session is not a Skip event.**
+  Preserve the pending card, never invent a reply or actor.
 - **Explain keeps the question.** After choice 5, explain in plain language,
   then ask the same question again: the same `header`, the same options in
-  the same order (contract test CT-04).
+  the same order (contract test CT-04). Use the returned native `card`
+  or resume's `nativeCard`, not handwritten options. Count one information
+  question, not the number of repeats.
+- **Persist before advancing.** On the private working copy, read back
+  `questions.json`, the cycle counts and the backlog. If the helper is
+  unavailable, save the original pending card, every Explain in history
+  and the actual response in `answerEvents` (`action: skip`, `choice` or
+  `freeform`); update the private draft and exported copy before stopping.
+  Do not invent digests. If saving or checking fails, report the response
+  as unsaved or unverified and stop. Never claim a successful interaction
+  based solely on the transcript.
 - **Explicit fallback, nothing lost.** If the question UI isn't available,
   say so in one line ("Interactive choices aren't available here, so please
   reply with a number."), show the short text card with all six numbered

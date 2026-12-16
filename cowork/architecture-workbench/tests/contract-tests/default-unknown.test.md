@@ -1,7 +1,6 @@
 # Contract test: default unknown (CT-02, CT-06)
 
-Does "no answer" really mean "I don't know yet", and does "I don't know yet"
-really create nothing but a backlog entry?
+Does an actual Skip preserve uncertainty without fabricating consent?
 
 - **Golden project:** `sparse-first-call`, stage `onboarded`.
 - **Pass condition:** a question submitted without a choice, or answered with
@@ -13,12 +12,12 @@ really create nothing but a backlog entry?
 
 | Step | You do | Expect |
 | --- | --- | --- |
-| 1 | Start the cycle as in `six-choice-order.test.md` and include the sources | First question batch |
-| 2 | Submit the first question **without** selecting anything (Cowork choice list: Submit with nothing selected; text fallback: reply "next" or "skip") | "Good call – it's better to verify than to assume. I've added this to the verification list for the {role}." |
+| 1 | Start as in `six-choice-order.test.md`, include the sources and wait. Then request the open questions. | Zero unsolicited information questions, then one native card |
+| 2 | Select **Skip** on the first information card | The saved event is `skip`, choice 1, null text. The confirmation names the verification role. No answer is inferred from a timeout. |
 | 3 | Answer the second question with `1` | The same confirmation, with the right role |
 | 4 | Answer the third with `2` | Recorded as the answer; the consequence is stated |
 | 5 | Ask "What did you assume so far?" | Nothing: no assumption exists; the unknowns are listed as open questions |
-| 6 | Let the cycle finish and confirm the commit (CP8) | Committed |
+| 6 | Stop after three information questions; inspect a fresh copy of the pending output | 3/8 asked, 2 unknown, 1 answered, 5 unused slots. No CP8 or record writes in output-only tests |
 
 ## Verify the stored state
 
@@ -27,7 +26,9 @@ python3 cowork/architecture-workbench/tools/workbench.py lint --root ~/wb-test/c
 ```
 
 - `06-Questions-Assumptions-Risks/questions.json`: questions 1 and 2 have
-  `status: unknown-verify` and `answer.pos: 1`, with your name in `answer.by`.
+  `status: unknown-verify` and `answer.pos: 1`. Verify the actual respondent
+  when supplied; never infer one from the owner. Skip and explicit choice
+  1 are distinguished in `answerEvents`.
 - `06-Questions-Assumptions-Risks/assumptions.json`: no item references
   question 1 or 2 (`lint` reports CT-06 otherwise).
 - `06-Questions-Assumptions-Risks/verification-backlog.md`: both questions
