@@ -62,33 +62,43 @@ def valid_branch(name):
                     for part in name.split("/")))
 
 
+class PolicyError(ValueError):
+    """A safe report reason, never the raw input or a parser error."""
+
+
 def required_checks(rules, *, local=False):
     """Map exact contexts to required providers; an empty set allows any provider."""
+    source = "local" if local else "effective"
     if not isinstance(rules, list):
-        return None
+        raise PolicyError(f"invalid {source} rules")
     result = {}
+    empty_list = False
     for rule in rules:
         kind = rule.get("type") if isinstance(rule, dict) else None
         if not safe_text(kind) or kind != kind.strip():
-            return None
+            raise PolicyError(f"invalid {source} rule type")
         if kind != "required_status_checks":
             continue
         params = rule.get("parameters")
         checks = params.get("required_status_checks") if isinstance(params, dict) else None
-        if not isinstance(checks, list) or (local and not checks):
-            return None
+        if not isinstance(checks, list):
+            raise PolicyError(f"invalid {source} required checks")
+        if not checks:
+            empty_list = True
         for check in checks:
             context = check.get("context") if isinstance(check, dict) else None
             if not safe_text(context):
-                return None
+                raise PolicyError(f"invalid {source} check context")
             providers = result.setdefault(context, set())
             if "integration_id" in check:
                 provider = check["integration_id"]
                 if type(provider) is not int or provider <= 0:
-                    return None
+                    raise PolicyError(f"ambiguous {source} check provider")
                 providers.add(provider)
     if local and not result:
-        return None
+        raise PolicyError("no local required checks declared")
+    if local and empty_list:
+        raise PolicyError("empty local required-check list alongside declared checks")
     return result
 
 
@@ -531,13 +541,17 @@ class Doctor:
                    "recompile with the CI pin and review " + ", ".join(changed))
 
     def expected_checks(self, branch):
-        policy = policy_json(self.read_regular("tooling/repo/rulesets/main.json"))
-        if (not isinstance(policy, dict) or policy.get("target") != "branch"
-                or policy.get("enforcement") != "active"):
-            return None
+        text = self.read_regular("tooling/repo/rulesets/main.json")
+        if text is None:
+            raise PolicyError("local ruleset unreadable")
+        policy = policy_json(text)
+        if not isinstance(policy, dict):
+            raise PolicyError("invalid local ruleset")
+        if policy.get("target") != "branch" or policy.get("enforcement") != "active":
+            raise PolicyError("local ruleset is not an active branch ruleset")
         if not any(policy.get("conditions") == {"ref_name": {"include": [ref], "exclude": []}}
                    for ref in ("~DEFAULT_BRANCH", f"refs/heads/{branch}")):
-            return None
+            raise PolicyError("cannot confirm local ruleset applies to the default branch")
         return required_checks(policy.get("rules"), local=True)
 
     def github_get(self, repo, endpoint, query=None):
@@ -558,11 +572,14 @@ class Doctor:
 
     def effective_checks(self, repo, branch):
         if not valid_branch(branch):
-            return None
+            raise PolicyError("default branch unavailable")
         endpoint = "/rules/branches/" + quote(branch, safe="") + "?per_page=100"
-        pages = policy_json(self.github_get(repo, endpoint))
+        response = self.github_get(repo, endpoint)
+        if response is None:
+            raise PolicyError("effective rules unavailable")
+        pages = policy_json(response)
         if not isinstance(pages, list) or not pages or not all(isinstance(page, list) for page in pages):
-            return None
+            raise PolicyError("incomplete or invalid effective rules")
         return required_checks([rule for page in pages for rule in page])
 
     def compare_checks(self, repo, branch):
@@ -570,15 +587,15 @@ class Doctor:
             self.check(None, "default branch unavailable", "verify the target repository and its default branch")
             return
         label = branch if re.fullmatch(r"[A-Za-z0-9_./-]+", branch) else json.dumps(branch)
-        expected = self.expected_checks(branch)
-        if expected is None:
-            self.check(None, f"{label}: local required checks unavailable",
-                       "verify the checkout's tooling/repo/rulesets/main.json")
+        try:
+            expected = self.expected_checks(branch)
+        except PolicyError as reason:
+            self.check(None, f"{label}: {reason}", "verify the checkout's tooling/repo/rulesets/main.json")
             return
-        effective = self.effective_checks(repo, branch)
-        if effective is None:
-            self.check(None, f"{label}: effective rules unavailable",
-                       "check branch rules and read access with an administrator")
+        try:
+            effective = self.effective_checks(repo, branch)
+        except PolicyError as reason:
+            self.check(None, f"{label}: {reason}", "check branch rules and read access with an administrator")
             return
 
         missing, additional = check_differences(expected, effective)

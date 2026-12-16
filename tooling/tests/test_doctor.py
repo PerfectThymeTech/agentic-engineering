@@ -337,7 +337,7 @@ class DoctorTest(unittest.TestCase):
         policy["conditions"]["ref_name"]["include"] = ["refs/heads/release/current"]
         self.put(RULESET, policy)
         self.assertEqual(instance.expected_checks("release/current"), expected)
-        self.assertIsNone(instance.expected_checks("main"))
+        self.assertRaises(doctor.PolicyError, instance.expected_checks, "main")
 
     def test_expected_checks_require_active_unambiguous_nonempty_baseline(self):
         self.github_fixture([{"context": "Build"}], [[]])
@@ -350,26 +350,26 @@ class DoctorTest(unittest.TestCase):
                        {"rules": None}):
             with self.subTest(change=change):
                 self.put(RULESET, policy | change)
-                self.assertIsNone(instance.expected_checks("main"))
+                self.assertRaises(doctor.PolicyError, instance.expected_checks, "main")
         self.assertFalse(instance.failed)
 
     def test_unreadable_or_ambiguous_baseline_is_not_a_doctor_failure(self):
         instance = doctor.Doctor(self.root, self.root)
-        self.assertIsNone(instance.expected_checks("main"))
+        self.assertRaises(doctor.PolicyError, instance.expected_checks, "main")
         self.github_fixture([{"context": "Build"}], [[]])
         path = self.root / RULESET
         valid = path.read_text()
         other = path.rename(self.root / "other.json")
         path.symlink_to(other)
-        self.assertIsNone(instance.expected_checks("main"))
+        self.assertRaises(doctor.PolicyError, instance.expected_checks, "main")
         path.unlink()
         for content in (b"\xff", b"{", b"[]", b'{"rules": [],' + valid[1:].encode()):
             with self.subTest(content=content):
                 path.write_bytes(content)
-                self.assertIsNone(instance.expected_checks("main"))
+                self.assertRaises(doctor.PolicyError, instance.expected_checks, "main")
         self.assertFalse(instance.failed)
         instance.failed = True
-        self.assertIsNone(instance.expected_checks("main"))
+        self.assertRaises(doctor.PolicyError, instance.expected_checks, "main")
         self.assertTrue(instance.failed)
 
     def test_invalid_rule_or_check_invalidates_the_whole_inventory(self):
@@ -377,14 +377,14 @@ class DoctorTest(unittest.TestCase):
         for rule in (None, {}, {"type": " "}, {"type": "required_status_checks"},
                      {"type": "required_status_checks", "parameters": {}}, check_rule("Build")):
             with self.subTest(rule=rule):
-                self.assertIsNone(doctor.required_checks([valid, rule]))
+                self.assertRaises(doctor.PolicyError, doctor.required_checks, [valid, rule])
         invalid = [None, {}, {"context": 1}, {"context": " "}, {"context": "test\nFAILED"},
                    {"context": "test\x1b"}, {"context": "\ud800"}]
         invalid.extend({"context": "Build", "integration_id": value}
                        for value in (None, True, 0, -1, 1.5, "7", []))
         for check in invalid:
             with self.subTest(check=check):
-                self.assertIsNone(doctor.required_checks([valid, check_rule([check])]))
+                self.assertRaises(doctor.PolicyError, doctor.required_checks, [valid, check_rule([check])])
 
     def test_effective_checks_use_encoded_default_branch_and_all_pages(self):
         first = check_rule([{"context": "Build"}])
@@ -416,7 +416,7 @@ class DoctorTest(unittest.TestCase):
                              '[[{"type":"required_status_checks","type":"deletion"}]]'):
                 with self.subTest(response=response):
                     self.api["/rules/branches/main?per_page=100"] = response
-                    self.assertIsNone(instance.effective_checks(REPO, "main"))
+                    self.assertRaises(doctor.PolicyError, instance.effective_checks, REPO, "main")
         self.assertFalse(instance.failed)
 
     def test_effective_checks_ignore_partial_output_on_failure(self):
@@ -424,9 +424,11 @@ class DoctorTest(unittest.TestCase):
         partial = json.dumps([[check_rule([{"context": "Build"}])]]).encode()
         with patch.object(instance, "tool", return_value="gh"), patch.object(doctor.subprocess, "run") as run:
             run.return_value = doctor.subprocess.CompletedProcess(["gh"], 1, stdout=partial)
-            self.assertIsNone(instance.effective_checks(REPO, "main"))
+            with self.assertRaisesRegex(doctor.PolicyError, "effective rules unavailable"):
+                instance.effective_checks(REPO, "main")
             run.side_effect = doctor.subprocess.TimeoutExpired(["gh"], 90, output=partial)
-            self.assertIsNone(instance.effective_checks(REPO, "main"))
+            with self.assertRaisesRegex(doctor.PolicyError, "effective rules unavailable"):
+                instance.effective_checks(REPO, "main")
 
     def test_github_metadata_validates_owner_and_branch_independently(self):
         self.github_fixture([], [[]])
@@ -442,7 +444,7 @@ class DoctorTest(unittest.TestCase):
                 with self.subTest(branch=branch):
                     self.api[""] = json.dumps({"owner": "Organization", "default_branch": branch})
                     self.assertEqual(instance.github_metadata(REPO), ("Organization", None))
-                    self.assertIsNone(instance.effective_checks(REPO, branch))
+                    self.assertRaises(doctor.PolicyError, instance.effective_checks, REPO, branch)
         self.api[""] = json.dumps({"owner": "Organization"})
         _, output = self.diagnose("--github", "--repo", REPO)
         self.assertIn("VERIFIED GH_AW_AGENT_TOKEN name only", output)
@@ -512,6 +514,71 @@ class DoctorTest(unittest.TestCase):
         lines = [line for line in output.splitlines() if " main:" in line]
         self.assertEqual(len(lines), 1)
         self.assertTrue(lines[0].startswith("UNKNOWN  main:"), lines)
+
+    def assert_unknown_policy(self, reason, guidance, *, status=0):
+        code, output = self.diagnose("--github", "--repo", REPO)
+        self.assertEqual(code, status, output)
+        lines = [line for line in output.splitlines() if " main:" in line or "default branch unavailable" in line]
+        self.assertEqual(lines, [f"UNKNOWN  {reason} - {guidance}"])
+        for text in ("match exactly", "missing required checks", "missing provider restriction",
+                     "additional or stricter requirements", "PRIVATE_MARKER", "\x1b"):
+            self.assertNotIn(text, output)
+        self.assertIn("VERIFIED repository Actions enabled", output)
+        return output
+
+    def test_unknown_local_policy_explains_what_to_verify_without_requesting_rules(self):
+        self.github_fixture([], [[check_rule([{"context": "Remote"}])]])
+        path = self.root / RULESET
+        baseline = json.loads(path.read_text())
+        guidance = "verify the checkout's " + RULESET
+        for policy, reason in (
+                (None, "local ruleset unreadable"),
+                ('{"PRIVATE_MARKER":', "invalid local ruleset"),
+                (baseline | {"conditions": {}}, "cannot confirm local ruleset applies to the default branch"),
+                (baseline | {"rules": [{"type": "deletion"}]}, "no local required checks declared"),
+                (baseline, "no local required checks declared"),
+                (baseline | {"rules": [check_rule([]), check_rule([{"context": "Build"}])]},
+                 "empty local required-check list alongside declared checks"),
+                (baseline | {"rules": [check_rule([{"context": "Build", "integration_id": -1}])]},
+                 "ambiguous local check provider"),
+                (baseline | {"rules": [check_rule([{"context": "Build\nFAILED PRIVATE_MARKER"}])]},
+                 "invalid local check context")):
+            with self.subTest(reason=reason):
+                if policy is None:
+                    path.unlink()
+                else:
+                    self.put(RULESET, policy)
+                self.assert_unknown_policy("main: " + reason, guidance)
+        self.assertFalse(any("--slurp" in call for call in self.calls))
+
+    def test_unknown_effective_policy_does_not_expose_partial_or_malformed_evidence(self):
+        self.github_fixture([{"context": "Build"}], None)
+        first = [check_rule([{"context": "PRIVATE_MARKER"}])]
+        for response, reason in (
+                (None, "effective rules unavailable"),
+                ("[]", "incomplete or invalid effective rules"),
+                ('{"message":"PRIVATE_MARKER"}', "incomplete or invalid effective rules"),
+                (json.dumps([first, None]), "incomplete or invalid effective rules"),
+                (json.dumps([first, [check_rule([{"context": "Build", "integration_id": None}])]]),
+                 "ambiguous effective check provider"),
+                (json.dumps([first, [check_rule([{"context": "\x1b[31mFAILED\nPRIVATE_MARKER"}])]]),
+                 "invalid effective check context")):
+            with self.subTest(reason=reason):
+                self.api["/rules/branches/main?per_page=100"] = response
+                self.assert_unknown_policy("main: " + reason, "check branch rules and read access with an administrator")
+
+    def test_unknown_branch_is_not_echoed_or_guessed(self):
+        self.github_fixture([{"context": "Build"}], [[]])
+        self.api[""] = json.dumps({"owner": "Organization", "default_branch": "bad\u2028FAILED PRIVATE_MARKER"})
+        self.assert_unknown_policy("default branch unavailable", "verify the target repository and its default branch")
+        self.assertFalse(any("--slurp" in call for call in self.calls))
+
+    def test_unknown_policy_does_not_clear_an_earlier_failure(self):
+        self.github_fixture([{"context": "Build"}], None)
+        self.api["/actions/secrets"] = ""
+        output = self.assert_unknown_policy("main: effective rules unavailable",
+                                            "check branch rules and read access with an administrator", status=1)
+        self.assertIn("FAILED   COPILOT_GITHUB_TOKEN name only", output)
 
     def test_ruleset_fixtures_do_not_enable_github(self):
         self.github_fixture([{"context": "Build"}], [[]])

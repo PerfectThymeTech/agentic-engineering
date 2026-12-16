@@ -29,7 +29,7 @@ the four-versus-three snapshot without consulting a workflow run.
 Give a safe next step for each unavailable input. Independently contrast
 bad evidence with a complete empty target.
 
-- [ ] T005 [US2] Test failures and hostile inputs first in `tooling/tests/test_doctor.py`, then implement input-specific unknown reasons, manual guidance and safe single-line display in `tooling/repo/doctor.py`. Cover missing/empty local policy, unreadable or malformed data, ambiguous providers, invalid branch, denied access and a failed or malformed later page. Keep other diagnostics running (FR-004–006, FR-008).
+- [X] T005 [US2] Test failures and hostile inputs first in `tooling/tests/test_doctor.py`, then implement input-specific unknown reasons, manual guidance and safe single-line display in `tooling/repo/doctor.py`. Cover missing/empty local policy, unreadable or malformed data, ambiguous providers, invalid branch, denied access and a failed or malformed later page. Keep other diagnostics running (FR-004–006, FR-008).
   Check: `python3 -m unittest tooling.tests.test_doctor -v` (quickstart) passes: unknown alone exits 0, no match or differences leak through, no injected lines, raw responses or sensitive markers appear and an unrelated failure still exits 1.
 
 ## Phase 5: US3 — Recognize additional policy (P2)
