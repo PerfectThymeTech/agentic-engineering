@@ -135,7 +135,10 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
 5. **Apply the answer.**
    `workbench.py question answer --root <work> --id Q-### --choice N --by "<name>" [--text "<verbatim>" --classification <class>]`
    and follow the handling table in `question-contract.md`:
-   - **Skip:** use `--skip` instead of `--choice N`. Verify the saved
+   - **Skip:** check the returned action even if the selection is empty.
+     For explicit Skip use `--skip` instead of `--choice N`. A missing
+     result alone is not Skip: follow `interaction-standard.md` to recover
+     the same pending card, not a new question. Verify the saved
      event, role, status and counts before presenting another question.
      A skipped conflict stays open; keep both original accounts.
    - **1:** status `unknown-verify`; relay the helper's reassurance. If the

@@ -259,6 +259,23 @@ class NativeInteractions(ProjectCase):
         self.assertNotEqual(self.cli("question", "answer", "--root", str(self.work.root), "--id", qid, "--skip")[0], 0)
         self.assertEqual(wb.Project(self.work.root).item(qid)["status"], "open")
 
+    def test_missing_picker_response_is_not_skip_and_explicit_reply_uses_same_card(self):
+        qid = self.add_question()
+        card = self.ask(qid)
+        args = ("question", "answer", "--root", str(self.work.root), "--id", qid, "--by", self.person)
+        before = {p: p.read_bytes() for p in self.work.root.rglob("*") if p.is_file()}
+        for extra in ((), ("--text", ""), ("--text", "skip this part")):
+            self.assertNotEqual(self.cli(*args, *extra)[0], 0)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.work.root.rglob("*") if p.is_file()})
+        self.assertEqual(self.command("card", qid, "--format", "native"), card)
+        self.assertEqual(self.cli(*args, "--text", "Skip")[0], 0)
+        saved = wb.Project(self.work.root)
+        event, = saved.item(qid)["answerEvents"]
+        self.assertEqual((event["action"], event["pos"], event["text"]), ("skip", 1, None))
+        self.assertEqual(wb.question_budget(saved)["asked"], 1)
+        self.assertEqual(wb.question_budget(saved)["unknown"], 1)
+        self.assertEqual(saved.items("ASM"), [])
+
     def test_skip_does_not_allow_a_conflicting_choice_or_a_duplicate(self):
         qid = self.add_question()
         self.ask(qid)

@@ -70,7 +70,7 @@ when an answer is required. No closing prompt or command narration.
 - **Humans decide.** Never answer a question, select an option, accept an
   ADR, accept a risk, opt into a spike or demo, share anything, or confirm a
   commit on the person's behalf. Silence isn't consent, and an inferred fact
-  is never an approval: a choice submitted without a selection is choice 1.
+  is never an approval. Save explicit Skip; no signal leaves the card pending.
 - **Reuse only explicit authorization.** Sources the person named or
   attached in this request, or that an earlier cycle included, don't need
   CP1 again (`checkpoints.md`). Nothing else carries over.

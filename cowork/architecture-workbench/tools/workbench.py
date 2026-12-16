@@ -6764,6 +6764,14 @@ def cmd_depth(args: argparse.Namespace) -> int:
 
 def cmd_question(args: argparse.Namespace) -> int:
     project = _project(args)
+    if args.action == "answer" and not args.skip and args.choice is None:
+        if (args.text or "").strip().casefold() == "skip":
+            args.skip, args.text = True, None
+        elif args.defer_owner and args.defer_until:
+            args.choice = 1
+        else:
+            raise WorkbenchError("no response recorded; keep the same card pending until an explicit "
+                                 "--choice or --skip arrives", EXIT_USAGE)
     if args.skip and (args.action != "answer" or args.choice is not None or args.text is not None
                       or args.classification or args.from_request or args.record_assumption
                       or args.defer_owner or args.defer_until):
@@ -7135,7 +7143,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--response-source", choices=("human", "scripted"),
                    help="required for CP6 answers; scripted routes in test records confer no approval")
     p.add_argument("--reason", choices=STOP_REASONS, help="stop: why clarification stopped this cycle")
-    p.add_argument("--choice", type=int, help="1–6; omit to apply the default (1)")
+    p.add_argument("--choice", type=int, help="explicit choice 1–6; use --skip for an explicit Skip")
     p.add_argument("--skip", action="store_true", help="answer: persist an explicit native Skip on the pending card")
     p.add_argument("--text", help="answer: the person's own words; stop: a note")
     p.add_argument("--by", default="user")

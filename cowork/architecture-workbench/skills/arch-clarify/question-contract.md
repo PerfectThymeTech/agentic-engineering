@@ -18,8 +18,10 @@ contract tests CT-01 to CT-07 check it.
 - Exactly **three** forward options (positions 2–4): never two, never four.
 - Options are **neutral**. The recommended option may be marked
   "(suggested)", but it's never pre-selected.
-- A returned Skip or empty submission applies **choice 1**. Without a
-  response the pending card waits; never synthesize an event.
+- A returned Skip or explicitly submitted empty selection applies **choice 1**.
+  Check the picker action even if it has no value. An empty result alone
+  is not a submission: keep the pending ID and follow the recovery rule
+  in `interaction-standard.md`. Never synthesize an event.
 - The "I don't know" confirmation is non-judgemental: *"Good call – it's
   better to verify than to assume. I've added this to the verification list
   for the {role}."*

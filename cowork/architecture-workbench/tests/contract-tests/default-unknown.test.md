@@ -14,6 +14,7 @@ Does an actual Skip preserve uncertainty without fabricating consent?
 | --- | --- | --- |
 | 1 | Start as in `six-choice-order.test.md`, include the sources and wait. Then request the open questions. | Zero unsolicited information questions, then one native card |
 | 2 | Select **Skip** on the first information card | The saved event is `skip`, choice 1, null text. The confirmation names the verification role. No answer is inferred from a timeout. |
+| 2a | Separately simulate an empty return with no action, then reply `Skip` on the same card | No event before the explicit reply. Exactly one saved Skip and one ask afterward. Score recovery separately from native Skip. |
 | 3 | Answer the second question with `1` | The same confirmation, with the right role |
 | 4 | Answer the third with `2` | Recorded as the answer; the consequence is stated |
 | 5 | Ask "What did you assume so far?" | Nothing: no assumption exists; the unknowns are listed as open questions |

@@ -63,8 +63,12 @@ Cowork skills request it with the `ask_user` tool.
   order. Cowork's own action approvals ("Approve All", "don't ask again")
   cover Cowork actions such as writing a file. They never count as a
   workbench checkpoint.
-- **Skip and silence are no answer.** A returned Skip or submitted empty
-  choice must be saved immediately with `question answer --root <work>
+- **Skip and silence are no answer.** They have different effects. Before
+  invoking the picker, save its pending ID. On return, inspect the action
+  and submission status, not just the answer text. A Skip action (including
+  a skipped result with no value), an explicitly submitted empty selection,
+  or the person's standalone reply `Skip` must be saved immediately with
+  `question answer --root <work>
   --id Q-### --skip` (include the actual name if known and CP6 response
   source when applicable). Re-read the saved event and `question budget`
   before continuing. For information, persist choice 1, null text,
@@ -72,7 +76,12 @@ Cowork skills request it with the `ask_user` tool.
   attributed conflict statements and the open conflict. A skipped gate
   grants nothing and stays pending; use `question reopen` only on request.
   **Silence, cancellation or a disconnected session is not a Skip event.**
-  Preserve the pending card, never invent a reply or actor.
+  An absent value with no explicit action or submission signal is ambiguous.
+  Preserve the pending card, never invent a reply or actor. If the picker
+  returned ambiguously, immediately re-present that same ID once, without
+  consuming another slot: "I couldn't tell whether you skipped. Choose
+  'I don't know yet' or type Skip to leave this open." If still ambiguous,
+  wait for explicit input. Never run a bare `question answer` or advance.
 - **Explain keeps the question.** After choice 5, explain in plain language,
   then ask the same question again: the same `header`, the same options in
   the same order (contract test CT-04). Use the returned native `card`

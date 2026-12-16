@@ -81,3 +81,5 @@ on the human's behalf.
 - 2026-12-16 — converged after 1 pass(es); tests green. No remaining buildable gap. T010 live acceptance, actual picker, rendered quality and reviewer isolation remain unverified; no authorization to deploy, open a PR or release.
 - 2026-12-16 — Reopened convergence after live acceptance checks identified gaps in explicit Skip handling, sheet-only evidence and baseline review capture. Existing implementation scope only; external validation and finalization permissions remain separate.
 - 2026-12-16 — Convergence pass 2: three high partial gaps; appended T011-T014 for missing-response safety, revision evidence, baseline checks and repeat verification. No change to approved scope.
+- 2026-12-16 — implement session: T011-T014 (Phase 8: Convergence)
+- 2026-12-16 — T011: reproduced bare answer being saved as Skip. Now rejects silence without touching stored state, maps explicit standalone Skip to the pending card and documents ambiguous-picker recovery. 35 targeted tests, lint and package checks passed. Native behavior awaits fresh observation.
