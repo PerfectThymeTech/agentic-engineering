@@ -63,3 +63,10 @@ sequential because the helper is shared. Independent checks can run together:
 receipt and lock controls (US1), selection and disposition refusals (US2),
 native payload and count cases (US3), text and view checks (US4). Do not
 delegate implementation or verification. No simulated result counts as live.
+
+## Phase 8: Convergence
+
+- [ ] T011 Reproduce an absent answer and an explicit Skip in `tests/test_contracts.py`; require an explicit event in `tools/workbench.py` and `skills/`, preserve one pending card on silence, and verify unknown, conflict and gate outcomes without inferred consent per FR-007/008 (partial).
+- [ ] T012 Reproduce a sheet-only correction in `tests/test_1_3.py`; bind the current question sheet to the reviewed revision in `tools/workbench.py`, `schemas/finding.schema.json` and `skills/arch-review/SKILL.md`. Verify rechecks, reject unrelated sheets, reversals and unreviewed edits per FR-003/008 (partial).
+- [ ] T013 Reproduce a baseline quality finding disappearing before the first review in `tests/test_review_fixes.py`; check the original record before repairs, preserve detection and verify settlement through import in `tools/workbench.py`, `skills/` and `tests/golden.py` per FR-003/011 and SC-001/002 (partial).
+- [ ] T014 Repeat `quickstart.md` on the corrected candidate, including failure controls, both layouts and four fresh transfers. Check actual native interactions, rendered views, reviewer separation and timed onboarding where available per FR-010/011 and SC-001/004/005/006 (partial). Record results or blockers in ledger history without private details; do not infer runtime evidence from simulation.
