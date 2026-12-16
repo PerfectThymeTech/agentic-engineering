@@ -65,3 +65,4 @@ on the human's behalf.
 - 2026-12-17 — T006: controlled restarts before dispatch and after lost replies at every C001 write, failed journals, conflicting owners and changed evidence exercised. 250 Workbench tests passed. Skill lint, schema checks and 13 extracted helper checks passed; no live installation or record commit.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — converge pass 1: T007 and T008 added. Synthetic success lacks a privacy-safe record reference; an interrupted read returns no last verified boundary. Controlled recovery and 250 tests passed, not a live publication.
+- 2026-12-17 — paused in converge after pass 1: T006 phase complete; fresh session required for T007-T008
