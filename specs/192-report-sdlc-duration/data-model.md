@@ -2,21 +2,24 @@
 
 ## Facts and coverage
 
-- **Change**: repository ID and name, issue and PR numbers and IDs, feature
-  directory, PR head history, final head and merge event. Keep the PR head
+- **Change**: `Change.identity` combines repository ID and name, issue and PR
+  numbers and IDs, and feature directory. Track head history, final head
+  (`Change.head`) and merge event separately. Keep the PR head
   distinct from a synthetic test merge, queue commit and squash result.
-- **Event**: source, immutable identifier, event kind, change ID, optional
-  revision and occurrence key, offset-aware instant and safe reference.
+- **Event**: `Event.key` combines source, immutable identifier and kind.
+  Include change ID, optional revision and occurrence key, offset-aware
+  `Event.instant` and safe `Event.reference`.
   Convert to UTC without rounding. Keep source precision. Reject date-only
   values and invalid offsets. Deduplicate identical events by source, ID
   and kind; contradictory copies make the affected measurement ambiguous.
-- **Interval**: stage, occurrence key, start and end events, supporting
-  references, elapsed time or gap with reason. Compute end minus start only
+- **Interval**: stage, `Interval.occurrence` (keys below), start and end events,
+  supporting references, `Interval.result` (elapsed time or gap with reason).
+  Compute end minus start only
   for a unique, ordered pair. Equal instants give observed zero. Keep known
   endpoints on incomplete pairs. Missing source or access is unavailable;
   multiple plausible matches, reversed endpoints or incompatible evidence
   are ambiguous. Track incomplete source coverage independently of valid rows.
-- **Overlap**: two positive intervals intersect when each starts before
+- **Overlap**: `Interval.overlap` marks positive intervals when each starts before
   the other ends. Mark both rows; touching endpoints and zero-length rows
   do not overlap. Compare component rows, not the overall delivery span.
   Never add row durations to obtain delivery time.
