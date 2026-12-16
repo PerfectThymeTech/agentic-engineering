@@ -79,6 +79,31 @@ before changing `tooling/TEMPLATE_VERSION` to keep that comparison meaningful.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### Automatic CI recovery
+
+This optional addition stays off on upgrade. Bring in
+`.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/` (including both
+`ci_recovery` modules), the matching tests, `tooling/repo/labels.txt` and
+the full `sdd-agents` instruction block together. Preserve any customized
+completion names and continuation changes. Add `sdd:ci-tracked` using the
+label inventory, not by applying it to PRs yourself. No existing ledger
+migration, release, new required check or automatic opt-in is needed.
+
+Before [opting in](setup.md#automatic-ci-recovery), review the workflow
+and policy on the default branch, the branch-restricted environment and
+its separate `SDD_CI_VARIABLES_TOKEN` (Variables read only). The shared
+relay needs no new scope. Update older PR branches so the
+implementing agent receives the repair instructions and merge CI has the
+reviewed revision binding. Test the fixtures without enabling a live run.
+
+**Rollback:** Set `SDD_AUTO_FIX_CI=off` first. Check for pending retries,
+sessions and review requests before reverting the integration as a unit.
+Keep the signed status, tracking label and environment key for open PRs.
+If the key must rotate, treat existing unverifiable records as manual work;
+do not discard them or start a new budget. Remove recovery-only permissions
+and environment material only after reconciling tracked PRs. Do not remove
+the shared relay token or disable unrelated triage and continuation.
+
 ### 1.4.0 to 1.5.0
 
 This minor release changes the [models per agent](setup.md#models-per-agent)

@@ -17,6 +17,16 @@ and how to upgrade a repository created from the template.
 - Optional [read-only setup and upgrade preflight](docs/setup.md#read-only-setup-and-upgrade-preflight):
   check local tools, workflow locks, agent settings, hooks and project
   checks, with opt-in disposable compilation and GitHub metadata checks.
+- Optional automatic CI recovery for converged SDD pull requests (#165),
+  off by default. After the triage sweep, a protected default-branch job
+  retries failed required checks within configured limits, then asks the
+  implementing agent for a bounded repair and verifies fresh CI and
+  independent reviews before reporting recovery. It
+  adds the `sdd:ci-tracked` label, an `sdd-ci-recovery` environment and a
+  separate Variables-read-only `SDD_CI_VARIABLES_TOKEN` for that environment.
+  The shared relay needs no new permissions. See
+  [setup](docs/setup.md#automatic-ci-recovery) and the
+  [upgrade notes](docs/versioning.md#automatic-ci-recovery).
 
 ### Changed
 
