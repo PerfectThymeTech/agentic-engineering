@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -73,3 +73,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T007 documentation and compatibility
 - 2026-12-16 — implement session: T007–T007 (Phase 6: Documentation and compatibility)
 - 2026-12-16 — T007: 38 offline doctor tests passed, including unchanged GitHub-only and combined checkouts, compile drift and invalid arguments. Followed the upgrade link, matched both example lines to the mocked CLI (exit 1) and verified isolated CLI usage exit 2.
+- 2026-12-16 — implementation complete
