@@ -31,8 +31,10 @@ Record observations in ledger history or on the PR, never in this file.
   `tooling/tests/test_spec_findings.py` for all scope combinations, explicit
   empty sets, lower-severity advice vs change, contradictory verdicts,
   duplicate keys, truncation and hostile text. Follow `data-model.md`
-  `Review target.eligibility`, `Review target.full head SHA`, `Publication.verdict`,
-  `Publication.count` and `Finding.intent`, `Finding.severity`, `Finding.rationale`.
+  `Review target.repository ID`, `Review target.PR number`, `Review target.source branch`,
+  `Review target.full head SHA`, `Review target.eligibility`, `Publication.verdict`,
+  `Publication.count`, `Publication.finding list`, `Finding.intent`,
+  `Finding.severity`, `Finding.requirement or location` and `Finding.rationale`.
   `python3 -m unittest -v tooling.tests.test_spec_findings` passes: two distinct
   rows, invalid evidence blocked, clean and excluded cases unchanged.
 
@@ -43,17 +45,25 @@ Count two blockers both times; keep advisory notes separate.
 
 - [ ] T003 [US1] Test then implement the v1 reader and history reconciliation
   in `tooling/tests/test_spec_findings.py` and `tooling/ci/spec_findings.py`.
-  Follow `data-model.md` `Publication.GitHub review ID`, `Publication.body digest`,
+  Follow `data-model.md` `Publication.attempt`, `Publication.GitHub review ID and URL`,
+  `Publication.body digest`, `Publication.finding list`,
   `Publication.published inline IDs`, `Finding.PR-local stable ID`,
-  `Finding.requirement or location` and `Finding.optional thread root`.
+  `Finding.source review and local key`, `Finding.prior_id` and `Finding.optional thread root`.
+  Verify one-to-one links to open findings on the same PR; retain omitted
+  open items and reject unknown, duplicate, conflicting, closed or foreign IDs.
   `python3 -m unittest -v tooling.tests.test_spec_findings` passes for legitimate
   body-only items, matched, unrelated and missing mirrors, conflicting IDs,
   stale, edited, forged and replayed sources, incomplete pages and expired receipts.
 - [ ] T004 [US1] In `tooling/tests/test_gates.py` and `tooling/tests/test_spec_findings.py`
   cover the proposed and actual review. Update `.github/workflows/sdd-spec-review.md`
   and `tooling/ci/spec_findings.py` for detected-output validation, bot COMMENT,
-  anchor fallback, read-back and trusted attempt receipt per contract; keep
-  Copilot review independent. `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings`
+  anchor fallback and read-back. Revalidate `data-model.md` `Finding.prior_id`
+  before and after publication. Upload the contract's immutable attempt manifest
+  before processing; in `start_triage` verify its origin, target, reservation,
+  record digest, count and mirror keys and digests against the actual review
+  before issuing a separate receipt. Test missing, mismatched and replayed
+  manifests and invalid carry-forward links. Keep Copilot review independent.
+  `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings`
   passes: only a complete matching publication is usable, including overflow
   beyond 30 inline slots. Inspect the compiled review schema and step order.
 - [ ] T005 [US1] Test and wire live paginated collection to the gate in
@@ -61,7 +71,10 @@ Count two blockers both times; keep advisory notes separate.
   `.github/workflows/sdd-gates.yml` with `tooling/tests/test_gates.py` and
   `tooling/tests/test_spec_findings.py` (FR-001–005). Validate origin with
   trusted code, require the snapshot for eligible PRs and preserve thread
-  and lock checks. `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings`
+  and lock checks. Bind `data-model.md` `Review attempt.target` and
+  `Publication.attempt` to the live source and render `Evaluation.target`,
+  `Evaluation.blockers`, `Evaluation.advice` and `Evaluation.recovery`.
+  `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings`
   passes with count and revision first, safe ID/actor/action/index rows,
   fallback instructions and no double counting or skipped evidence.
 
@@ -73,9 +86,12 @@ fake time. No earlier pass can authorize an unreviewed revision.
 - [ ] T006 [US2] Test and implement attempt reservation and required-run
   selection in `tooling/tests/test_sweep_replay.py`, `tooling/ci/triage_sweep.py`
   and `tooling/ci/spec_findings.py`. Follow `data-model.md`
-  `Review attempt.request ID`, `Review attempt.trusted workflow ID`,
-  `Review attempt.run ID and attempt`, `Review attempt.expected checkout`
-  and `Evaluation.required run and attempt`. `python3 -m unittest -v tooling.tests.test_sweep_replay`
+  `Review attempt.target`, `Review attempt.request ID`, `Review attempt.trusted workflow ID`,
+  `Review attempt.run ID and attempt`, `Review attempt.expected checkout`,
+  `Evaluation.target` and `Evaluation.required run and attempt`. For replacement
+  admission, match the current required PR and active queue checks to new
+  attempts that failed for this reservation with no competing success.
+  `python3 -m unittest -v tooling.tests.test_sweep_replay`
   passes for matching successes, failures, active runs, missing permission,
   same-SHA different PR, lost responses and a bounded retry with no duplicate dispatch.
 - [ ] T007 [US2] Cover pre-publication invalidation, late completions and
@@ -83,7 +99,10 @@ fake time. No earlier pass can authorize an unreviewed revision.
   Update `.github/workflows/sdd-gates.yml`, `tooling/ci/sdd_gates.py` and
   `tooling/ci/spec_findings.py` for the final live comparison, isolated
   concurrency and queued ledger vs reviewed PR head (FR-006–007;
-  `data-model.md` `Evaluation.queue ref and SHA`, `Evaluation.snapshot digest`).
+  `data-model.md` `Evaluation.queue ref and SHA if applicable`, `Evaluation.snapshot digest`).
+  Fail each pending reservation explicitly, binding the cause to its
+  `data-model.md` `Review attempt.request ID`, `Evaluation.target` and
+  `Evaluation.required run and attempt` for the coordinator to verify.
   `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings`
   passes: stale, pending and ambiguous evidence cannot pass, including squash groups.
 - [ ] T008 [US2] Exercise `tooling/tests/test_sweep_replay.py` and
@@ -92,9 +111,13 @@ fake time. No earlier pass can authorize an unreviewed revision.
   `.github/workflows/sdd-spec-review.md` and `.github/workflows/sdd-review-triage.md`.
   Route ready, push, explicit recovery and bot completion through the scheduling
   contract; retain fork, actor, round, token and protected-path constraints.
+  Recheck the reservation and all live targets before replacement dispatch.
+  Require T006–T007's completed failures and no competing success. Test
+  queued, running, stale, unrelated, conflicting and ambiguous results:
+  stop on unprovable admission and request a fresh event or queue rebuild.
   `python3 -m unittest -v tooling.tests.test_sweep_replay tooling.tests.test_gates`
   passes: one automatic review on the latest eligible head, no duplicate
-  after triage or delayed events, no review before confirmed non-success,
+  after triage or delayed events, no replacement before confirmed failures,
   effective rerun after publication and manual instructions on failure.
 
 ## Phase 5: US3 — act on findings without anchors (P1)
@@ -105,7 +128,7 @@ with a reasoned human rejection. Verify the history and 2 → 1 → 0 count.
 - [ ] T009 [US3] Add mixed thread/finding snapshot tests to
   `tooling/tests/test_triage_decisions.py`, then extend `tooling/ci/triage_decisions.py`
   and `tooling/ci/triage_sweep.py` for one index, stable IDs and the existing
-  grouped command grammar (FR-003, FR-009; `data-model.md` `Disposition.actor`,
+  grouped command grammar (FR-003, FR-009; `data-model.md` `Disposition.finding`, `Disposition.actor`,
   `Disposition.action`, `Disposition.source snapshot`, `Disposition.source link`).
   `python3 -m unittest -v tooling.tests.test_triage_decisions` passes: stale,
   edited, unauthorized, ambiguous, blanket, replayed or reasonless selections
@@ -114,14 +137,19 @@ with a reasoned human rejection. Verify the history and 2 → 1 → 0 count.
   and `tooling/tests/test_triage_decisions.py`; update `tooling/ci/triage_sweep.py`,
   `tooling/ci/triage_decisions.py` and `.github/workflows/sdd-review-triage.md`
   for threadless pre-check, lock, snapshot, routing, guarded safe outputs and
-  keyed summary audit (FR-008–009). `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_triage_decisions`
+  keyed summary audit (FR-008–009; `data-model.md` `Disposition.finding`,
+  `Disposition.source snapshot`, `Disposition.actor`, `Disposition.action` and
+  `Disposition.source link`). `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_triage_decisions`
   passes: clear allowed fixes first; scope, protected changes, assessment
   verdict/evidence and exhausted limits escalate. No fabricated replies,
   autonomous dismissals or verification-only pushes.
 - [ ] T011 [US3] Test and reconcile actual outcomes in `tooling/tests/test_spec_findings.py`,
   `tooling/ci/spec_findings.py`, `tooling/ci/triage_sweep.py` and
-  `tooling/ci/sdd_gates.py` per `data-model.md` `Disposition.reason or proof`
-  and `Disposition.verified revision and time`. `python3 -m unittest -v tooling.tests.test_spec_findings`
+  `tooling/ci/sdd_gates.py` per `data-model.md` `Disposition.finding`,
+  `Disposition.reason or proof`, `Disposition.verified revision and time`
+  and `Finding.prior_id`. Replay valid one-to-one same-PR links once;
+  invalid links never transfer dismissals or erase unreferenced open items.
+  `python3 -m unittest -v tooling.tests.test_spec_findings`
   passes for the full count sequence, matching-patch proof, handoff,
   withdrawal, invalid dismissal, partial publication, mirrored open threads,
   independent checks and same-head legacy recovery without erasing open items.

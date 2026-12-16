@@ -1,12 +1,12 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -51,3 +51,4 @@ on the human's behalf.
 - 2026-12-16 — plan created or updated
 - 2026-12-16 — tasks created or updated
 - 2026-12-16 — analyze pass 1: 4 findings posted as questions
+- 2026-12-16 — analyze pass 1: @marvinbuss answered Q1–Q4 A in [PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7778164813). U1: require completed failures for the reservation with no competing success; U2: verify prior_id; U3: compare the trusted attempt manifest; C1: cite exact model fields. Task wording updated; analysis reopened and approval remains pending.

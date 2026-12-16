@@ -4,8 +4,10 @@
 
 **Decision:** Use the supported `COMMENT` review body for a visible, versioned
 finding list and a deterministic publication receipt for its GitHub identity.
-Validate the proposed review after detection, before safe outputs, then
-compare the actual publication with the validated submission. Keep the
+After detection, persist the validated proposal's digests in an immutable
+run-attempt manifest before processing safe outputs. The completion job
+cannot rely on another job's local file or detect omissions from read-back
+alone. Compare the actual publication with the manifest. Keep the
 receipt on the trusted run, not in the contributor's branch.
 
 **Why:** `.github/workflows/sdd-spec-review.md` permits one submission and
@@ -26,8 +28,10 @@ an inline comment for every change fails for unchanged lines and overflow.
 **Decision:** Use the existing per-PR serialized sweep as coordinator and
 the existing spec workflow on the trusted default branch as publisher.
 Use full reruns of the matching required runs for state changes. Require
-observable non-success **before** starting a replacement review; never
-assume an accepted rerun request has changed merge eligibility.
+completed failure for the pending reservation on the current required PR
+and active queue checks, with no competing success, **before** starting
+a replacement review. An accepted or in-progress rerun cannot prove that
+GitHub stopped counting the previous success.
 
 **Why:** `sdd-gates.yml` has Actions read, not write. The sweep already has
 Actions write, a default-branch checkout and per-PR serialization. It sees

@@ -12,7 +12,8 @@ GitHub responses, no credentials or paid dispatch.
 2. Run `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_triage_decisions tooling.tests.test_sweep_replay tooling.tests.test_spec_findings`.
    Cover [the contract](contracts/review.md) with fake clock and API data:
    delayed successes, bot silence, repeated pushes, partial output,
-   advisory-only, legacy, forged or wrong-head reviews, invalid mixed
+   advisory-only, legacy, forged or wrong-head reviews, invalid or repeated
+   `prior_id` links, missing, mismatched or replayed manifests, invalid mixed
    commands, verified fixes, dismissal and queue evaluation. Assert one
    paid request per eligible head and none on exclusions or duplicate events.
 3. Compile changed Markdown with the CI-pinned `gh aw compile`, commit
@@ -23,8 +24,10 @@ GitHub responses, no credentials or paid dispatch.
 4. Before rollout, validate on a maintainer-authorized test PR with trusted
    default-branch workflows. Capture run IDs, attempts, reviewed and checked
    revisions, times and effective merge-box results without raw logs.
-   Confirm no pass before publication, a previous green becomes non-green
-   before replacement, two body-only blockers remain actionable with no
+   Confirm no pass before publication. Before a replacement starts, verify
+   the current required PR and active queue attempts completed with failure
+   for the pending reservation and no competing success. A queued rerun
+   is insufficient. Confirm two body-only blockers remain actionable with no
    follow-up event, and only the final disposition permits success. Verify
    the corresponding queue result using maintainer-provided queue evidence.
    No agent enqueues or merges. A dispatch or label is not acceptance.

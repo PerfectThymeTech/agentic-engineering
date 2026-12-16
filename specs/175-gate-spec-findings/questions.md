@@ -2,16 +2,13 @@
 feature: 175-gate-spec-findings
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: analyze round 1
+# Answered questions: analyze round 1
 
-Both clarification rounds are recorded in the [specification](spec.md#clarifications).
-Answer in one comment on [PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185),
-for example `@copilot Q1: A, Q2: A, Q3: A, Q4: A`, or in a live session.
-These decisions correct the design before another analysis pass. They do
-not approve implementation.
+[Answers on PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7778164813):
+Q1: A, Q2: A, Q3: A, Q4: A. These decisions do not approve implementation.
 
 ## Q1: Proving the old green check no longer counts
 

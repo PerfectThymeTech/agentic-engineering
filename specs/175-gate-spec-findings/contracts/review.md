@@ -25,6 +25,16 @@
    and rationale. Reject duplicate object keys, unknown values, inconsistent
    counts, verdicts, dispositions, truncation or invalid types. Stay within
    the compiled body limit including surrounding text. Never drop overflow.
+
+   For a repeated change, include the original stable ID alongside the new
+   local key, e.g. `"id":"F2","prior_id":"R123F1"`. Validate `prior_id` both
+   before publication and on read-back against the verified open history
+   of this repository and PR. Require a one-to-one match to the same
+   required change; reject unknown, foreign, closed, duplicate or conflicting
+   links. Never infer a link from text or local key. Without `prior_id` a
+   new occurrence gets a new ID; omitted open items remain outstanding.
+   Replay a verified publication by its original identity, not as a new
+   occurrence. Never carry a dismissal to another occurrence.
 2. Use unique `F` plus positive integer keys within one submission. Prefix
    each proposed inline mirror with its key. Allow at most 30; omit uncertain
    anchors and put remaining items in the body. Verify corresponding review,
@@ -33,16 +43,26 @@
    recovery. An intentionally body-only item is complete. A conflicting
    mirror is never silently deduplicated.
 3. In `safe-outputs.steps`, validate detected output against the authorized
-   PR and checkout before processing. Pin the review publisher to the
-   workflow bot. After submission, the trusted completion job reads back
-   the unique bot review, final gh-aw workflow/run footer, actual commit,
-   review ID, body and mirrors. Compare with the validated proposal and
-   expected head; reject edits or movement. Never trust agent-supplied
-   provenance. Bind the receipt to the default-branch spec workflow run
+   PR, reservation and checkout before processing. The trusted validator
+   must first upload an immutable manifest unique to this run and attempt.
+   Include the target, reservation ID, run ID and attempt, canonical record
+   SHA-256, count and proposed mirror keys with SHA-256 digests of their
+   content and anchors. Use the same canonical JSON encoding at both ends
+   (UTF-8, sorted object keys, no insignificant whitespace, array order
+   preserved). Include `prior_id` when present. Store no raw agent output.
+   Pin the review publisher to the workflow bot.
+4. After submission, `start_triage` verifies the manifest's trusted producer,
+   successful upload step, owning workflow run and attempt, live reservation
+   and target. Read back the unique bot review, final gh-aw workflow/run
+   footer, actual commit, review ID, body and mirrors. Verify the expected
+   head and compare the record digest, count and exact mirror set and digests
+   to the manifest. Missing, ambiguous, replayed or mismatched manifests,
+   edits or head movement mean no receipt. Never trust agent-supplied
+   provenance. Bind the separate receipt to the default-branch spec workflow run
    and attempt using an immutable Actions artifact with a unique attempt
    name. Include target, request, review ID, canonical SHA-256 of the
    record, verdict, count and mirror map. No raw logs or credentials.
-4. Consumers verify the artifact's owning run, trusted repository/workflow
+5. Consumers verify the artifact's owning run, trusted repository/workflow
    path, default ref and workflow revision, event, attempt and successful
    publication steps against GitHub, and compare with live review data.
    Bound artifact reads and parse only the expected data file. No execution
@@ -72,10 +92,16 @@
 - Gate missing, running, failed, malformed or outstanding evidence from
   the first eligible check. For a replacement on a previously green head,
   persist the pending request first. Rerun the actual latest applicable
-  `sdd-gates.yml` PR check, including a prior success, and any affected
-  active queue check. Require confirmation that the relevant result no
-  longer permits merge **before admitting the review**. Never treat
-  `workflow_dispatch`, a label or the rerun API response as that confirmation.
+  `sdd-gates.yml` PR check and each affected active queue check. While the
+  reservation is pending, each gate must fail and identify the reservation
+  and target in its evaluation. **Before starting a replacement review**,
+  match each new run attempt to the current required `SDD gates` check for
+  that PR head or queue ref and SHA. Verify a completed `failure` caused
+  by this reservation on every target and no competing effective success.
+  Recheck the live target set and reservation at admission. A queued or
+  running rerun, unrelated failure, stale attempt, label, dispatch or API
+  acknowledgement is not proof. On ambiguity or timeout, stop and request
+  a fresh PR event or maintainer-managed queue rebuild.
 - On publication, failure, changed review or disposition, explicitly
   request reconciliation from reviewer/triage finish and use the sweep as
   fallback. Compare the input digest with the last evaluation for each
