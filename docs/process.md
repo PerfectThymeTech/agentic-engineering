@@ -575,6 +575,49 @@ You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage acts on unresolved threads, and on resolved ones only to
 carry out a person's inline or grouped decision or answer a question.
 
+### Post-convergence CI recovery
+
+With [automatic CI recovery](setup.md#automatic-ci-recovery) enabled, a
+failed required check after a review fix can start recovery even when
+review is complete. The sweep checks the actual PR, workflow, run, latest
+attempt and underlying jobs. It does not rely on a completion event's
+conclusion. It leaves unfinished work to automatic continuation.
+
+1. **Retry first.** One failing platform job and its required summary are
+   one incident. Retry the primary job and dependents, not an independent
+   passing sibling. Retry multiple failed jobs together only if the entire
+   failed set is covered. A successful retry ends the incident without an
+   agent. A manual retry counts only if it actually reran the affected work.
+2. **Repair only with evidence.** The same configured test or build step
+   must fail twice in the same job on an assigned runner. The implementing
+   agent receives one `@copilot repair CI` request with the tested revision
+   and links, not raw logs. It reproduces the problem, fixes the root cause
+   and adds a regression test without weakening checks. If a design change
+   is needed, resolve the affected human gates before implementation resumes.
+3. **Verify independently.** A push is not proof of repair. The new head
+   must be attributable to a completed repair session and have fresh CI.
+   After CI passes, recovery requests missing Copilot and spec reviews, one
+   at a time. Active reviews and triage take priority. Old review labels,
+   stale check successes and agent claims don't count. A maintainer still
+   decides whether to merge.
+
+**Read the recovery comment first.** It shows the outcome, next action,
+revision, counts and available evidence. A separate mention alerts
+maintainers once per distinct stop. At the next observation after 20 minutes
+without a requested start or expected evidence, or two hours without
+completion, inspect the queue and Actions history. Don't start a duplicate
+or interrupt active work. A missing runner, uncertain write, unchanged
+failure after repair and retry, no corrective push, conflicting evidence
+or exhausted budget needs manual attention. If posting fails, the protected
+job fails with a sanitized summary.
+
+Before intervening, inspect the latest attempt and any active or queued
+agent requests. Restore runner or permission access first. For stale merge
+evidence, update the PR branch and obtain fresh PR checks. For an in-scope
+regression, request a targeted fix on the PR only after confirming nothing
+else is working on it. Keep tests, independent reviews and human gates
+intact. Don't delete the status or tracking label to reset recovery.
+
 ## 9. Merge
 
 Merging is a human decision. When every review thread is resolved and the
@@ -638,6 +681,7 @@ a new issue and a new feature directory.
 | `sdd:needs-input` | **Waiting on you**: open SDD questions, or review threads that triage escalated. Save the filter `is:open label:sdd:needs-input` in GitHub Mobile. |
 | `sdd:re-review` | Ask the spec-conformance reviewer to review again |
 | `sdd:review-triage` | Review triage round in progress (lock). `SDD gates` blocks merging while it's present. |
+| `sdd:ci-tracked` | A signed CI recovery history exists. Keep the label and its status comment, even after recovery stops. |
 | `sdd:re-triage` | Ask the review triage to run another round |
 | `sdd:spec-conformant`, `sdd:spec-changes-requested` | Spec-conformance verdict |
 | `sdd:exempt` | The PR doesn't change product behavior (documentation, CI, dependencies, or the harness in `.github/` and `tooling/`), so no spec is required |
@@ -773,6 +817,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | Triage says it couldn't finish a round | Some or all of its push and replies were rejected, usually because someone (often Copilot) pushed to the branch during the round. Threads it couldn't answer still need action. Add `sdd:re-triage` to run it again. |
 | A re-run triage run fails, saying it reused or found the thread snapshot of an earlier attempt | Expected after **Re-run failed jobs**: the round would reuse an earlier attempt's threads and model tier, so the agent and the publishing job don't run. Add `sdd:re-triage` (or use **Re-run all jobs**) instead. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |
+| A converged PR is red and no recovery request appeared | Check the [opt-in and exact workflow policy](setup.md#automatic-ci-recovery), then the latest **Reconcile required CI** job and [manual steps](#post-convergence-ci-recovery). A missing or edited status, an unconfirmed write or unavailable history is not permission to retry. |
 | The merge box stays blocked by a failed or cancelled `SDD gates` check, though a later one passed | The merge box counts only the runs from the pull request's own events (a push, review, label, or edit), not dispatched ones, and an older run failed (threads were still open) or a newer event cancelled it. Triage's last job reruns these after each round. Otherwise open the check from the merge box and select **Re-run jobs**. Rerun one at a time: two reruns cancel each other. |
 | The merge box says *Changes requested* by `github-actions`, though every finding is resolved | A spec-conformance review from before it switched to **Comment** reviews still counts: later comment reviews never clear a change request, and *Dismiss stale pull request approvals* only dismisses approvals. Once its findings are resolved, a maintainer dismisses that review (**Dismiss review** on it in the **Conversation** tab). |
 | An agentic workflow failed with `Repository secret(s) not set up` | The secret is missing or still holds its placeholder. Store a real token in it, as a repository secret or an organization secret shared with the repository; on GitHub Free, private repositories can't read organization secrets ([setup](setup.md#secrets-for-the-agentic-workflows)). Then add the label again or rerun the workflow. |

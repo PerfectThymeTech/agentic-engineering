@@ -188,6 +188,65 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}
         run: python3 tooling/ci/triage_sweep.py --resolve
 
+  # Keep recovery separate from the sweep and use only its discovered PRs.
+  recover:
+    name: Reconcile required CI for PR #${{ matrix.pr }}
+    needs: [resolve, sweep]
+    if: >-
+      !cancelled() && needs.sweep.result == 'success' &&
+      needs.resolve.result == 'success' && needs.resolve.outputs.prs && needs.resolve.outputs.prs != '[]' &&
+      vars.AGENTIC_WORKFLOWS == 'on' && vars.SDD_AUTO_FIX_CI == 'on' &&
+      github.event_name != 'pull_request' && !inputs.wait && !inputs.handoff &&
+      contains(fromJSON('["workflow_run", "check_run", "issue_comment", "schedule", "workflow_dispatch"]'), github.event_name) &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: sdd-ci-recovery
+      deployment: false
+    concurrency:
+      group: sdd-ci-recovery-pr-${{ matrix.pr }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.resolve.outputs.prs) }}
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: write
+      statuses: read
+    steps:
+      - name: Check out trusted recovery policy and helpers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            tooling/ci
+            .github/CODEOWNERS
+            .github/sdd-ci-recovery.json
+          sparse-checkout-cone-mode: false
+      - name: Verify eligibility, current CI and prior recovery requests
+        env:
+          PR: ${{ matrix.pr }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RECOVERY_WAITER: ${{ inputs.wait }}
+          HANDOFF: ${{ inputs.handoff }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_AUTO_FIX_CI: ${{ vars.SDD_AUTO_FIX_CI }}
+          SDD_CI_RETRIES: ${{ vars.SDD_CI_RETRIES }}
+          SDD_CI_FIX_ROUNDS: ${{ vars.SDD_CI_FIX_ROUNDS }}
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          GH_TOKEN: ${{ github.token }}
+          RELAY_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+          SDD_CI_STATE_KEY: ${{ secrets.SDD_CI_STATE_KEY }}
+          SDD_CI_VARIABLES_TOKEN: ${{ secrets.SDD_CI_VARIABLES_TOKEN }}
+        run: python3 tooling/ci/triage_sweep.py --recover-ci
+
   sweep:
     name: Start review triage for PR #${{ matrix.pr }}
     needs: resolve
