@@ -73,7 +73,7 @@ the `gh` context or the `owner/repo` argument.
 | Area | Setting | Applied by |
 | --- | --- | --- |
 | Repository | Marked as a template repository (**Use this template**) | `gh repo edit --template` |
-| Labels | 19 `sdd:*` labels, 11 `assess:*` labels, `constitution`, and `dependencies` ([list](../tooling/repo/labels.txt)) | `tooling/repo/setup-repo.sh` |
+| Labels | 20 `sdd:*` labels (including `sdd:ci-tracked` to guard CI recovery history), 11 `assess:*` labels, `constitution`, and `dependencies` ([list](../tooling/repo/labels.txt)) | `tooling/repo/setup-repo.sh` |
 | Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* and auto-merge are allowed. The default branch requires a merge queue ([ruleset](#default-branch-ruleset-and-merge-queue)); maintainers merge with **Merge when ready** ([stage 9](process.md#9-merge)) | `setup-repo.sh` |
 | Discussions | On, with the *Ideas* (with a form, `.github/DISCUSSION_TEMPLATE/ideas.yml`) and *Q&A* categories for outside ideas and questions. Agents never act on Discussions; maintainers re-file accepted ideas as issues ([contributing](../CONTRIBUTING.md)) | `setup-repo.sh` |
 | Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**). All actions are allowed, but every action must be **pinned to a full-length commit SHA** (`sha_pinning_required`); GitHub fails any run that uses a tag or branch ref ([details](#actions-pinned-to-commit-shas)) | `setup-repo.sh` |
@@ -935,6 +935,132 @@ helpers (`triage_sweep.py`, `auto_continue.py`, `continuation_wait.py` under
 [template upgrade](versioning.md#upgrade-a-repository-created-from-the-template).
 Keep `AGENTIC_WORKFLOWS=on` and your existing continuation opt-in. No new
 secret, project CI rename or edit to an open feature branch is needed.
+
+### Automatic CI recovery
+
+**Off by default.** This is separate from `SDD_AUTO_CONTINUE`. It handles
+failed required project checks **after** implementation and convergence, even
+when there are no review threads. It only considers ready, same-repository
+`copilot/*` PRs with a verified implementing session and one approved, complete
+SDD feature. It yields to human gates, manual work, active sessions and
+review triage. It never makes a PR ready, merges or deploys it.
+
+**Choose the checks first.** Review `.github/sdd-ci-recovery.json` on the
+default branch. This example is a policy, not a workflow to run:
+
+```json
+{
+  "workflows": [
+    {
+      "path": ".github/workflows/project.yml",
+      "target": "merge",
+      "required": {
+        "Required summary": {
+          "Integration (Windows)": ["Run integration tests"],
+          "Integration (Linux)": ["Run integration tests"]
+        },
+        "Build": {"Build": ["Compile"]}
+      }
+    }
+  ]
+}
+```
+
+Use literal workflow paths and exact job names as GitHub displays them,
+including matrix values. A direct required check maps to itself. A required
+summary maps to the jobs that feed it, not itself. Each list names only the
+build or test steps that can justify a repair, never setup or provisioning.
+Don't reuse a contributor in multiple mappings. No wildcards. Choose only
+workflows whose jobs **and their dependents** are safe to rerun, with no
+publishing, deployment or other external side effects. A workflow display
+name isn't an authorization rule.
+
+Only `pull_request` runs qualify. GitHub must confirm the check is required
+for this PR. The workflow file must match its reviewed default-branch
+version at the head **and the current test merge**, even for head checkout.
+Pick one target per file:
+
+- **`merge`** for the default PR checkout. Include the exact top-level line
+  `run-name: sdd-ci-merge-${{ github.sha }}` in that reviewed workflow.
+  Recovery checks the generated title on every attempt and verifies both
+  parents of the current test merge. A PR title or a linked PR entry is
+  not proof. A [rerun reuses the original SHA and ref](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs);
+  after base drift, get fresh PR CI instead of rerunning an old merge.
+- **`head`** only for a reviewed workflow that explicitly checks out and
+  tests `github.event.pull_request.head.sha`. A matching run head alone
+  does not establish the workflow source. With the same `run-name` line
+  above, the title must name the same original test merge as GitHub's
+  `head_commit`; a title alone is workflow-controlled, so a missing
+  `head_commit` or one that only names the PR head requires fresh CI.
+  Recovery checks the original merge's head parent
+  and workflow blob, even if the base has since restored the reviewed file.
+  A missing source, different blob or competing merge check blocks action.
+
+Before requesting reviews or verifying a repaired PR, recovery reads the
+base branch's active rulesets independently of the reported check list.
+Every expected context must report, with its required provider if specified.
+Only a matching current merge result supersedes a head result; a head-only
+check remains required. A check and a commit status are distinct. If the
+branch has only classic protection, uncovered classic requirements or
+uncertain coverage, verify manually. No Administration permission is needed
+or requested. Change requests on older commits still count until dismissed
+or superseded by the same reviewer's approval.
+
+**Opt in on GitHub.com only after reviewing the policy and cost:**
+
+1. Install the current sweep, helpers, agent rules and the `sdd:ci-tracked`
+   label ([upgrade notes](versioning.md#automatic-ci-recovery)). Run
+   `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v`
+   offline. These fixtures exercise the real command with a fake transport;
+   they don't establish that your repository permissions or live CI work.
+2. Under **Settings → Environments**, create `sdd-ci-recovery`, restrict
+   **deployment branches and tags** to the exact default branch (no tags
+   or PR refs), and add a private, independent signing secret named
+   `SDD_CI_STATE_KEY` there. Use at least 32 random bytes encoded as text
+   (the helper rejects values shorter than 32 bytes). Never put it in the
+   repository, organization secrets or logs, and don't reuse a token. Leave
+   recovery off if you cannot enforce the branch restriction. The job uses
+   `deployment: false`; it doesn't create a deployment.
+3. The recovery job uses `GITHUB_TOKEN` with Actions and Pull requests write,
+   Checks, Contents, Issues and Commit statuses read (`statuses: read` is
+   needed for status contexts). For live settings checks only, store a
+   **separate** `SDD_CI_VARIABLES_TOKEN` in the same restricted environment:
+   one repository, **Variables: read** and implicit Metadata read, no writes.
+   Do not grant the shared `GH_AW_AGENT_TOKEN` extra permissions. The relay
+   uses its [usual permissions](#secrets-for-the-agentic-workflows) for
+   identity, repair comments and review requests. Its owner must have
+   write access and not be blocked. Missing, reused or denied credentials
+   block recovery rather than falling back to stale settings. Keep
+   `SDD_MAINTAINERS` current (otherwise individual `CODEOWNERS` are used).
+4. Use **repository** Actions variables, not environment overrides. Keep
+   `AGENTIC_WORKFLOWS=on` and set `SDD_AUTO_FIX_CI=on` **last**. Use literal
+   lowercase `on`. Live values for the switches, limits, maintainers and
+   `GH_AW_GITHUB_BLOCKED_USERS` must match the queued job. Setup scripts
+   do not enable this feature.
+
+| Optional variable | Default | Meaning |
+| --- | --- | --- |
+| `SDD_CI_RETRIES` | `1` | One retry per workflow and tested revision; `0` requires manual handling, never direct repair. |
+| `SDD_CI_FIX_ROUNDS` | `3` | Maximum automatic repair requests per PR, `0` through `3`. `0` permits retry only. |
+
+**Costs and limits.** A separate five-minute maximum job runs per resolved
+PR after the sweep when enabled. Existing activity and the best-effort
+schedule wake it; add a custom CI display name to the sweep's
+`workflow_run.workflows` list for quicker observation. There is no extra
+polling loop or delivery-time guarantee. Each retry consumes runner time for
+the failed jobs and their dependents. The lifetime caps are **four automatic
+retry requests and three repair sessions per PR**, not four jobs. Manual
+equivalent retries count as evidence without consuming an automatic request.
+New pushes, reapproval and toggling settings don't reset the counts.
+Repairs and independent reviews consume their usual credits; review requests
+are limited to one per missing reviewer per repaired head. See
+[the recovery process](process.md#post-convergence-ci-recovery) for stops
+and manual handling.
+
+**Disable** by setting `SDD_AUTO_FIX_CI=off`. This prevents new recovery
+actions, not cancellation of work already accepted. Preserve the signing
+key, status and label while reconciling tracked PRs; see
+[rollback](versioning.md#automatic-ci-recovery).
 
 ### Intake assignment
 
