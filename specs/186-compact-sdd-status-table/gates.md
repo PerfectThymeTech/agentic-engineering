@@ -1,13 +1,13 @@
 ---
 feature: 186-compact-sdd-status-table
 issue: 186
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: passed
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,5 @@ on the human's behalf.
 - 2026-12-16 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-16 — plan created or updated
 - 2026-12-16 — tasks created or updated
+- 2026-12-16 — analyze pass 1: 6/6 requirements and 4/4 success criteria covered by T001-T004; all 16 checklist items checked; no findings or accepted risks
+- 2026-12-16 — analyze passed after 1 pass(es); waiting for approval

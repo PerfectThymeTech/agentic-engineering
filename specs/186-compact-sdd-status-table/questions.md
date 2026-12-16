@@ -1,26 +1,28 @@
 ---
 feature: 186-compact-sdd-status-table
-gate: clarify
+gate: analyze
 round: 1
-status: answered
+status: open
 ---
 
-# Answered questions: clarify round 1
+# Open question: approval to implement
 
-Live clarification on 2026-12-16: **Q1: A**. The maintainer confirmed
-the layout only, not approval to implement.
+The [confirmed layout](spec.md#clarifications) is recorded separately.
+Analysis found no outstanding issues. All 16 specification checklist
+items are checked.
 
-## Q1: Reading the status on a phone
+## Q1: Implementation approval
 
-**Question:** Should readers see Stage, Tasks, Next and Changes in that order in a two-column table, with evidence and questions below it and the full ledger folded under Gate details? (FR-001, FR-004)
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: The first rows determine what a maintainer sees before
-scrolling on a phone.
+Why it matters: Approval starts implementation. The [plan](plan.md)
+and [four tasks](tasks.md) cover the shared formatter, regression tests,
+narrow rendering, repeated refresh and reading guidance.
 
-**Recommended:** Option A - Keep progress and the next action together at the top, as in the issue example, without expanding the ledger.
+Reply on the draft PR with `@copilot approve` or describe the changes
+you want. A live session can also take the decision.
 
 | Option | Description |
 | --- | --- |
-| A | Show Field and Status columns, with Stage, Tasks, Next and Changes in order. Keep supporting information below and Gate details collapsed. |
-| B | Use the same two columns but lead with Next, followed by Stage, Tasks and Changes. Keep supporting information below and Gate details collapsed. |
-| Short | Provide another layout in five words or fewer. |
+| A | Approve: start implementation. |
+| B | Request changes and describe them. |
