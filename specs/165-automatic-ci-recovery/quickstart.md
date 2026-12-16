@@ -20,7 +20,7 @@ workflow. The full harness has additional setup documented in that file.
 | Replay | Expected observable result |
 | --- | --- |
 | Custom workflow, platform failure, passing sibling, required summary, then green | Exactly one failed job retry with dependent summary, one updated status, no agent. |
-| Human comment on an open PR and numbered manual dispatch, with continuation off | After a successful sweep, select the same PR once per event even if discovery was skipped. Repeated observations share one retry. Failed or empty discovery, waits and handoffs never fall back to a direct target. |
+| Human comment on an open PR or numbered manual dispatch, with continuation off | Discovery selects the PR. After a successful sweep, recovery uses the same list. Skipped, failed or empty discovery, waits and handoffs never start recovery. |
 | Repeated mapped step failure, duplicate observers, then corrective push | One repair request with current evidence. No verified status until fresh CI and both applicable reviews clear. |
 | Older green, manual rerun, changed head, base drift, forged title or incomplete pages | No stale action or stale verification. Ambiguity surfaces a manual remedy. |
 | Off, wrong event, fork, draft, other workflow, unapproved, unfinished, live or manual work, pending triage | No competing write. Existing review and continuation paths still work. |

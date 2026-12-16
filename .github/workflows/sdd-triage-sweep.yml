@@ -188,24 +188,17 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}
         run: python3 tooling/ci/triage_sweep.py --resolve
 
-  # A successful sweep can validate a single PR without discovery. Only
-  # human PR comments and numbered manual runs may take that path here.
-  # Never fall back from failed or empty discovery.
+  # Keep recovery separate from the sweep and use only its discovered PRs.
   recover:
     name: Reconcile required CI for PR #${{ matrix.pr }}
     needs: [resolve, sweep]
     if: >-
       !cancelled() && needs.sweep.result == 'success' &&
+      needs.resolve.result == 'success' && needs.resolve.outputs.prs && needs.resolve.outputs.prs != '[]' &&
       vars.AGENTIC_WORKFLOWS == 'on' && vars.SDD_AUTO_FIX_CI == 'on' &&
       github.event_name != 'pull_request' && !inputs.wait && !inputs.handoff &&
       contains(fromJSON('["workflow_run", "check_run", "issue_comment", "schedule", "workflow_dispatch"]'), github.event_name) &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (
-        (needs.resolve.result == 'success' && needs.resolve.outputs.prs && needs.resolve.outputs.prs != '[]') ||
-        (needs.resolve.result == 'skipped' && !needs.resolve.outputs.prs && (
-          (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-           github.event.issue.state == 'open' && github.event.comment.user.type == 'User' &&
-           github.event.issue.number > 0) ||
-          (github.event_name == 'workflow_dispatch' && inputs.pr > 0))))
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
@@ -217,9 +210,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A direct input is a single JSON scalar, never a user-supplied matrix.
-        pr: >-
-          ${{ fromJSON(needs.resolve.outputs.prs || format('[{0}]', toJSON(github.event.issue.number || inputs.pr))) }}
+        pr: ${{ fromJSON(needs.resolve.outputs.prs) }}
     permissions:
       actions: write
       checks: read
