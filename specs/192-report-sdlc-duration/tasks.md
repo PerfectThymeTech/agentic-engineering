@@ -55,7 +55,7 @@ hostile responses; inspect both streams and captured reads (SC-003, SC-004).
 
 ## Phase 6: Documentation and cross-cutting validation
 
-- [ ] T011 Document the command, access, boundaries, evidence limits and worked example in `docs/process.md` and compare with `specs/192-report-sdlc-duration/quickstart.md` (FR-011).
+- [X] T011 Document the command, access, boundaries, evidence limits and worked example in `docs/process.md` and compare with `specs/192-report-sdlc-duration/quickstart.md` (FR-011).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` and `git diff --check` (plan) pass. Manually compare the example to the quickstart timings and gap reasons; no sums of concurrent rows or claims of effort or savings.
 
 ## Dependencies and implementation strategy
