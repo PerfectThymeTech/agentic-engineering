@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+from unittest.mock import patch
 
 from support import ProjectCase, wb
 
@@ -60,3 +61,104 @@ class MediatedChecks(ProjectCase):
                 self.assertNotEqual(code, wb.EXIT_OK)
                 self.assertIn("error", result)
                 self.assertNotIn(str(self.tmp), str(result))
+
+
+class MediatedOnboarding(ProjectCase):
+    stage = "onboarded"
+
+    def setUp(self):
+        super().setUp()
+        self.target = {"driveId": "test-drive", "folderId": "new-folder", "revision": "rev-1",
+                       "private": True, "exclusive": True, "complete": True, "items": [],
+                       "onboardingBy": "Test Operator"}
+
+    def prepare(self, **overrides):
+        return wb.prepare_mediated_onboarding(self.project, {**self.target, **overrides})
+
+    def test_complete_rehearsal_inventory_is_bound_to_target_and_manifest_last(self):
+        before = wb.package_files(self.root)
+        result = self.prepare()
+        self.assertEqual(result["status"], "rehearsal-only")
+        self.assertFalse(result["cloudVerified"])
+        self.assertEqual(result["recordId"], self.project.require_manifest()["project"]["recordId"])
+        self.assertEqual(result["cycle"], "C000")
+        self.assertEqual(result["target"], self.target)
+        entries = result["entries"]
+        self.assertEqual(entries[-1]["path"], wb.MANIFEST)
+        self.assertEqual({e["path"] for e in entries if e["group"] == "folders"},
+                         {p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_dir()})
+        self.assertTrue(all(e["condition"] == "absent" for e in entries))
+        files = [e for e in entries if e["group"] != "folders"]
+        self.assertEqual({e["path"]: e["sha256"] for e in files}, before)
+        self.assertEqual(len(files), len(before))
+        for entry in files:
+            self.assertEqual(entry["bytes"], self.project.path(entry["path"]).stat().st_size)
+        self.assertEqual(wb.package_files(self.root), before)
+        request = {k: v for k, v in result.items() if k not in ("status", "cloudVerified", "binding")}
+        self.assertEqual(result["binding"], wb._fingerprint(request))
+        request["target"]["folderId"] = "different-folder"
+        self.assertNotEqual(result["binding"], wb._fingerprint(request))
+        self.assertEqual(self.target["folderId"], "new-folder")
+
+    def test_incomplete_or_occupied_target_never_means_empty(self):
+        for change in ({"items": ["existing"]}, {"items": None}, {"complete": False}, {"complete": 1},
+                       {"private": False}, {"exclusive": False}, {"driveId": ""}, {"folderId": " "},
+                       {"revision": None}, {"onboardingBy": "user"}):
+            with self.subTest(change=change), self.assertRaises(wb.WorkbenchError):
+                self.prepare(**change)
+
+    def test_non_test_busy_or_incomplete_candidate_is_refused(self):
+        original = self.project.require_manifest()
+        for section, change in (("project", {"testRecord": False}), ("state", {"currentCycle": "C001"}),
+                                ("state", {"readiness": "not-ready"}), ("buildId", None)):
+            manifest = self.project.require_manifest()
+            if change is None:
+                manifest[section] = "0" * 64
+            else:
+                manifest[section].update(change)
+            self.project.save_manifest(manifest)
+            with self.subTest(section=section), self.assertRaises(wb.WorkbenchError):
+                self.prepare()
+            self.project.save_manifest(original)
+        wb.acquire_lock(self.project, "Other Operator")
+        with self.assertRaises(wb.WorkbenchError):
+            self.prepare()
+        wb.release_lock(self.project, "Other Operator")
+        self.project.path("11-Cycle-History/C000/cycle.json").unlink()
+        with self.assertRaises(wb.WorkbenchError):
+            self.prepare()
+
+    def test_linked_and_temporary_files_cannot_enter_the_inventory(self):
+        os.link(self.project.path(wb.BRIEF), self.project.path("01-Evidence/linked.md"))
+        with self.assertRaises(wb.WorkbenchError):
+            self.prepare()
+        self.project.path("01-Evidence/linked.md").unlink()
+        self.project.path("01-Evidence/stale.tmp-workbench").write_bytes(b"partial")
+        with self.assertRaises(wb.WorkbenchError):
+            self.prepare()
+
+    def test_rejects_nonportable_and_colliding_names(self):
+        for name in ("../escape.md", "C:/record.md", "/absolute.md", "a\\b.md", "a/./b.md",
+                     "a//b.md", "a/b.md ", "a/name:stream.md"):
+            with self.subTest(name=name), self.assertRaises(wb.WorkbenchError):
+                wb.mediated_path_key(name)
+        self.assertEqual(wb.mediated_path_key("a/Report.md"), wb.mediated_path_key("A/report.md"))
+
+    def test_rejects_duplicate_listing_and_unexpected_empty_directory(self):
+        children = list(self.root.iterdir())
+        with patch.object(type(self.root), "iterdir", return_value=iter([children[0], children[0]])), \
+                self.assertRaisesRegex(wb.WorkbenchError, "colliding"):
+            self.prepare()
+        (self.root / "unexpected").mkdir()
+        with self.assertRaisesRegex(wb.WorkbenchError, "unexpected"):
+            self.prepare()
+
+    def test_detects_changes_while_validating_the_candidate(self):
+        def change_after_lint(project):
+            result = original_lint(project)
+            project.path(wb.BRIEF).write_bytes(b"changed after validation")
+            return result
+
+        original_lint = wb.lint_tree
+        with patch.object(wb, "lint_tree", change_after_lint), self.assertRaisesRegex(wb.WorkbenchError, "changed"):
+            self.prepare()
