@@ -36,6 +36,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py approve     --root ROOT --checkpoint CPn --by NAME --decision TEXT [--ref ID ...]
   workbench.py lock        acquire|release|status --record RECORD [--user U]
   workbench.py cycle       start|status|summary|delta|commit|discard --record RECORD --work WORK ...
+  workbench.py mediated    check | compare --source FILE --download FILE
   workbench.py render      start-here|current-status|backlog --root ROOT
 
 Most commands print JSON. Exit codes: 0 ok; 1 a check failed or a rule
@@ -7034,6 +7035,49 @@ def _work_dir(args: argparse.Namespace) -> Path:
     return record.parent / f"{record.name}-work"
 
 
+def compare_download(source: Path, download: Path) -> dict:
+    """Compare streams, not their cloud origin. A downloaded file can be cached."""
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        if any(p.is_symlink() or not p.is_file() for p in (source, download)):
+            raise WorkbenchError("provide two separate regular files", EXIT_USAGE)
+        with source.open("rb") as original, download.open("rb") as saved:
+            before = [os.fstat(f.fileno()) for f in (original, saved)]
+            if os.path.samestat(*before):
+                raise WorkbenchError("download a separate copy before comparing", EXIT_USAGE)
+            while True:
+                chunk = original.read(1024 * 1024)
+                if chunk != saved.read(1024 * 1024):
+                    raise WorkbenchError("source and downloaded bytes differ; stop and check the saved item")
+                if not chunk:
+                    break
+                digest.update(chunk)
+                size += len(chunk)
+            for path, initial in zip((source, download), before):
+                current = path.stat()
+                if (not os.path.samestat(initial, current) or initial.st_mtime_ns != current.st_mtime_ns
+                        or initial.st_size != size or current.st_size != size):
+                    raise WorkbenchError("input changed during comparison; obtain a fresh download")
+    except OSError as exc:
+        raise WorkbenchError("cannot read both files; check access and retry", EXIT_USAGE) from exc
+    return {"status": "bytes-match", "bytes": size, "sha256": digest.hexdigest(), "cloudVerified": False,
+            "next": "Check item identity and version independently. Matching bytes do not prove a save."}
+
+
+def cmd_mediated(args: argparse.Namespace) -> int:
+    if args.action == "compare":
+        emit(compare_download(args.source, args.download))
+        return EXIT_OK
+    # No trusted connector binding ships with this helper. CLI assertions cannot supply one.
+    emit({"status": "unsupported", "cloudVerified": False,
+          "missing": ["private target identity", "complete inventory", "exclusive ownership",
+                      "create if absent", "conditional replacement", "version-bound read-back",
+                      "durable recovery", "independent review", "human confirmation channel"],
+          "next": "Stop before writing. Provide a trusted connector evidence path; do not switch to draft."})
+    return EXIT_FAIL
+
+
 def cmd_cycle(args: argparse.Namespace) -> int:
     record = Project(Path(args.record))
     if args.before_review and args.action != "preflight":
@@ -7161,6 +7205,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     command("build-info", lambda args: emit(build_info()) or EXIT_OK, root=False,
             help="verify and print the content ID and twelve role versions")
+    p = command("mediated", cmd_mediated, root=False, help="check connector eligibility or compare sample bytes")
+    actions = p.add_subparsers(dest="action", required=True)
+    actions.add_parser("check", help="report missing guarantees without writing a record")
+    compare = actions.add_parser("compare", help="compare separate files, not cloud identity or version")
+    compare.add_argument("--source", type=Path, required=True)
+    compare.add_argument("--download", type=Path, required=True)
     p = command("init", cmd_init, help="create the project tree, manifest, registers, and C000")
     p.add_argument("--name", required=True)
     p.add_argument("--customer", required=True)
