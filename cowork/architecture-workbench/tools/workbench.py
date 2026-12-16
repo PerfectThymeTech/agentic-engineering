@@ -7050,7 +7050,7 @@ def mediated_path_key(rel: str) -> str:
     return unicodedata.normalize("NFC", rel).casefold()
 
 
-def _mediated_inventory(root: Path) -> tuple[list[str], dict[str, dict]]:
+def _mediated_inventory(root: Path, *, working: bool = False) -> tuple[list[str], dict[str, dict]]:
     folders, files, seen = [], {}, set()
     pending = [root]
     try:
@@ -7060,6 +7060,8 @@ def _mediated_inventory(root: Path) -> tuple[list[str], dict[str, dict]]:
                 raise WorkbenchError("linked content in mediated inventory")
             if path != root:
                 rel = path.relative_to(root).as_posix()
+                if working and rel == WORK_MARKER and path.is_file() and path.stat().st_nlink == 1:
+                    continue
                 key = mediated_path_key(rel)
                 if key in seen:
                     raise WorkbenchError("colliding paths in mediated inventory")
@@ -7079,13 +7081,34 @@ def _mediated_inventory(root: Path) -> tuple[list[str], dict[str, dict]]:
     return sorted(folders), files
 
 
-def prepare_mediated_onboarding(project: Project, target: dict) -> dict:
-    """Bind a synthetic C000 candidate to an empty test target. Never authorizes a write."""
+def _check_mediated_target(target: dict) -> None:
     if (not isinstance(target, dict)
             or not all(isinstance(target.get(k), str) and target[k].strip()
                        for k in ("driveId", "folderId", "revision"))
             or not all(target.get(k) is True for k in ("private", "exclusive", "complete"))
-            or target.get("items") != [] or not is_named_person(target.get("onboardingBy"))):
+            or not isinstance(target.get("items"), list)):
+        raise WorkbenchError("expected an identified private target with exclusive ownership and complete inventory")
+
+
+def _mediated_entries(folders: list[str], files: dict[str, dict], cycle: str, prior: dict) -> list[dict]:
+    entries = [{"path": rel, "group": "folders", "condition": "absent"} for rel in folders if rel not in prior]
+    changed = [rel for rel in sorted(files) if files[rel]["sha256"] != prior.get(rel, {}).get("sha256")]
+    for group, paths in commit_groups(changed, cycle).items():
+        for rel in paths:
+            old = prior.get(rel)
+            condition = {"itemId": old["itemId"], "version": old["version"]} if old else "absent"
+            entries.append({"path": rel, "group": group, "condition": condition, **files[rel]})
+    return entries
+
+
+def _mediated_request(request: dict) -> dict:
+    return {"status": "rehearsal-only", "cloudVerified": False, "binding": _fingerprint(request), **request}
+
+
+def prepare_mediated_onboarding(project: Project, target: dict) -> dict:
+    """Bind a synthetic C000 candidate to an empty test target. Never authorizes a write."""
+    _check_mediated_target(target)
+    if target["items"] or not is_named_person(target.get("onboardingBy")):
         raise WorkbenchError("expected an authorized, private, exclusively held and completely empty test target")
     project = Project(project.root)
     folders, files = _mediated_inventory(project.root)
@@ -7110,13 +7133,111 @@ def prepare_mediated_onboarding(project: Project, target: dict) -> dict:
         raise WorkbenchError("unexpected or missing onboarding content; check the source inventory")
     if (folders, files) != _mediated_inventory(project.root):
         raise WorkbenchError("candidate changed during onboarding checks")
-    entries = [{"path": rel, "group": "folders", "condition": "absent"} for rel in folders]
-    for group, paths in commit_groups(sorted(files), "C000").items():
-        entries.extend({"path": rel, "group": group, "condition": "absent", **files[rel]} for rel in paths)
+    entries = _mediated_entries(folders, files, "C000", {})
     request = {"operationId": uuid.uuid4().hex, "target": copy.deepcopy(target), **_identity(manifest),
                "baseCycle": None, "cycle": "C000", "workId": uuid.uuid4().hex, "buildId": manifest["buildId"],
                "operator": target["onboardingBy"], "snapshot": _fingerprint(entries), "entries": entries}
-    return {"status": "rehearsal-only", "cloudVerified": False, "binding": _fingerprint(request), **request}
+    return _mediated_request(request)
+
+
+def _mediated_base(record: Project, target: dict) -> dict:
+    _check_mediated_target(target)
+    folders, files = _mediated_inventory(record.root)
+    expected = {rel: {"kind": "folder"} for rel in folders}
+    expected.update({rel: {"kind": "file", **info} for rel, info in files.items()})
+    prior, identities = {}, set()
+    for item in target["items"]:
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) and item[k].strip()
+                                                for k in ("path", "itemId", "version")):
+            raise WorkbenchError("missing base item identity or version")
+        rel = item["path"]
+        if (rel not in expected or rel in prior or item["itemId"] in identities
+                or any(item.get(k) != v for k, v in expected[rel].items())):
+            raise WorkbenchError("base inventory conflicts with the test record")
+        prior[rel] = item
+        identities.add(item["itemId"])
+    if prior.keys() != expected.keys():
+        raise WorkbenchError("incomplete base inventory")
+    return prior
+
+
+def mediated_update_summary(record: Project, work: Project, target: dict, review: dict) -> dict:
+    """Show a rehearsal summary bound to the destination, reviewer and exact pending work."""
+    _check_work_location(record, work)
+    _mediated_base(record, target)
+    _mediated_inventory(work.root, working=True)
+    _check_work_belongs(record, work)
+    manifest = record.require_manifest()
+    lock = manifest["state"]["lock"]
+    cycle = work.open_cycle()
+    if (manifest["project"].get("testRecord") is not True or not cycle or lock.get("flag")
+            or not lock.get("workId") or lock.get("cycle") != cycle or not is_named_person(lock.get("heldBy"))):
+        raise WorkbenchError("expected a locked test record with a pending cycle")
+    _compatible_build(manifest)
+    entry = work.cycle_record(cycle)
+    _compatible_build(entry)
+    owner = lock["heldBy"]
+    authors = {" ".join(name.split()).casefold() for name in (owner, entry["startedBy"])}
+    if (not isinstance(review, dict) or not is_named_person(review.get("reviewer"))
+            or " ".join(review["reviewer"].split()).casefold() in authors
+            or not isinstance(review.get("runId"), str) or not review["runId"].strip()
+            or review["runId"].strip().casefold() == lock["workId"].casefold()):
+        raise WorkbenchError("a separate reviewer and run are required")
+    folder = work.path(f"{REVIEWS_DIR}/{cycle}")
+    outcome, report = folder / "review.json", folder / "review-report.md"
+    if not outcome.is_file() or not report.is_file():
+        raise WorkbenchError("missing review delivery")
+    expected = {"cycle": cycle, "workId": lock["workId"], "recordId": entry["recordId"],
+                "inputs": _fingerprint(read_json(outcome).get("reviewedInputs")),
+                "outcome": _digest(outcome), "report": _digest(report)}
+    if set(review) != set(expected) | {"reviewer", "runId"} or any(review.get(k) != v for k, v in expected.items()):
+        raise WorkbenchError("review does not match this work and its reviewed inputs")
+    if open_findings(work, ("blocking",)) or _check_cp6(work, entry):
+        raise WorkbenchError("resolve blocking findings with human CP6 decisions")
+    summary = summarize_cycle(record, work)
+    marker = read_json(work.root / WORK_MARKER)
+    summary["mediated"] = {"target": _fingerprint(target), "review": _fingerprint(review),
+                           "operator": owner, "buildId": entry["buildId"], "workId": marker["workId"],
+                           "baseCycle": entry["baseCycle"], "snapshot": marker["shownSnapshot"], **_identity(manifest)}
+    summary["mediated"]["operationId"] = _fingerprint(summary)
+    marker["shownMediated"] = _fingerprint(summary)
+    write_json(work.root / WORK_MARKER, marker)
+    return summary
+
+
+@contextmanager
+def prepare_mediated_update(record: Project, work: Project, target: dict, review: dict, confirmation: dict):
+    """Render the native publication in a disposable mirror, never in the caller's record."""
+    _check_work_location(record, work)
+    prior = _mediated_base(record, target)
+    work_inventory = _mediated_inventory(work.root, working=True)
+    _check_work_belongs(record, work)
+    marker = read_json(work.root / WORK_MARKER)
+    shown = marker.get("shownMediated")
+    operator = record.require_manifest()["state"]["lock"].get("heldBy")
+    if not shown or confirmation != {"checkpoint": "CP8", "source": "human", "by": operator,
+                                     "decision": "confirm", "summary": shown}:
+        raise WorkbenchError("explicit human CP8 for the displayed mediated summary is required")
+    with tempfile.TemporaryDirectory() as tmp:
+        candidate = Project(Path(tmp) / "record")
+        pending = Project(Path(tmp) / "work")
+        shutil.copytree(record.root, candidate.root, symlinks=True)
+        shutil.copytree(work.root, pending.root, symlinks=True)
+        if _mediated_inventory(pending.root, working=True) != work_inventory:
+            raise WorkbenchError("working copy changed during preparation")
+        marker.update(record=str(candidate.root.resolve()), work=str(pending.root.resolve()))
+        write_json(pending.root / WORK_MARKER, marker)
+        summary = mediated_update_summary(candidate, pending, target, review)
+        if _fingerprint(summary) != shown:
+            raise WorkbenchError("target, work or review changed after confirmation")
+        commit_cycle(candidate, pending, operator)
+        folders, files = _mediated_inventory(candidate.root)
+        cycle = summary["cycle"]
+        entries = _mediated_entries(folders, files, cycle, prior)
+        request = {**summary["mediated"], "cycle": cycle,
+                   "target": copy.deepcopy(target), "review": copy.deepcopy(review),
+                   "confirmation": dict(confirmation), "entries": entries}
+        yield _mediated_request(request), candidate
 
 
 def compare_download(source: Path, download: Path) -> dict:

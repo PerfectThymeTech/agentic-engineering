@@ -1,5 +1,6 @@
 """Connector-mediated checks never authenticate a local file as a cloud save."""
 
+import copy
 import hashlib
 import json
 import os
@@ -7,7 +8,7 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from support import ProjectCase, load_tool, wb
+from support import ProjectCase, deliver_review, disposition_card, load_tool, review_and_pack, wb
 
 
 class MediatedChecks(ProjectCase):
@@ -186,3 +187,117 @@ class MediatedOnboarding(ProjectCase):
         original_lint = wb.lint_tree
         with patch.object(wb, "lint_tree", change_after_lint), self.assertRaisesRegex(wb.WorkbenchError, "changed"):
             self.prepare()
+
+
+def listed_items(root):
+    items = []
+    for index, path in enumerate(sorted(root.rglob("*"))):
+        item = {"path": path.relative_to(root).as_posix(), "itemId": f"item-{index}", "version": "v1",
+                "kind": "folder" if path.is_dir() else "file"}
+        if path.is_file():
+            item.update(bytes=path.stat().st_size, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+        items.append(item)
+    return items
+
+
+class UpdateCase(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle("Test Operator")
+        review_and_pack(self.work)
+        self.target = {"driveId": "test-drive", "folderId": "record-folder", "revision": "rev-2",
+                       "private": True, "exclusive": True, "complete": True, "items": listed_items(self.root)}
+        self.review = self.review_evidence()
+        self.summary = wb.mediated_update_summary(self.project, self.work, self.target, self.review)
+        self.confirmation = {"checkpoint": "CP8", "source": "human", "by": "Test Operator",
+                             "decision": "confirm", "summary": wb._fingerprint(self.summary)}
+
+    def review_evidence(self):
+        marker = wb.read_json(self.work.root / wb.WORK_MARKER)
+        folder = self.work.path("08-Reviews/C001")
+        return {"reviewer": "Independent Reviewer", "runId": "review-run",
+                "workId": marker["workId"], "cycle": "C001", "recordId": marker["recordId"],
+                "inputs": wb._fingerprint(wb.read_json(folder / "review.json")["reviewedInputs"]),
+                "outcome": wb._digest(folder / "review.json"), "report": wb._digest(folder / "review-report.md")}
+
+    def prepare(self, **changes):
+        return wb.prepare_mediated_update(self.project, self.work, self.target, self.review,
+                                          {**self.confirmation, **changes})
+
+
+class MediatedUpdate(UpdateCase):
+    def test_confirmed_update_produces_only_isolated_manifest_last_candidate(self):
+        before = wb.package_files(self.root), wb.package_files(self.work.root)
+        with self.prepare() as (request, candidate):
+            self.assertEqual(request["status"], "rehearsal-only")
+            self.assertFalse(request["cloudVerified"])
+            self.assertEqual(request["baseCycle"], "C000")
+            self.assertEqual(request["operationId"], self.summary["mediated"]["operationId"])
+            self.assertEqual(request["workId"], self.review["workId"])
+            self.assertEqual(request["review"], self.review)
+            self.assertEqual(request["confirmation"], self.confirmation)
+            self.assertEqual(request["snapshot"], wb._snapshot(self.work, "C001"))
+            self.assertEqual(request["entries"][-1]["path"], wb.MANIFEST)
+            by_path = {e["path"]: e for e in request["entries"]}
+            old = next(i for i in self.target["items"] if i["path"] == wb.MANIFEST)
+            self.assertEqual(by_path[wb.MANIFEST]["condition"], {"itemId": old["itemId"], "version": "v1"})
+            self.assertEqual(by_path["11-Cycle-History/C001/cycle.json"]["condition"], "absent")
+            self.assertEqual(candidate.cycle_record("C001")["publishedWorkId"], request["workId"])
+            self.assertFalse(wb.lock_status(candidate)["heldBy"])
+            self.assertEqual(set(wb.changed_files(self.project, candidate)),
+                             {e["path"] for e in request["entries"] if e["group"] != "folders"})
+            for entry in request["entries"]:
+                if entry["group"] != "folders":
+                    self.assertEqual(entry["sha256"], wb._digest(candidate.path(entry["path"])))
+        self.assertFalse(candidate.root.exists())
+        self.assertEqual(before, (wb.package_files(self.root), wb.package_files(self.work.root)))
+
+    def test_review_requires_separate_run_and_matching_input_and_delivery(self):
+        for change in ({"reviewer": "  TEST   Operator "}, {"runId": self.review["workId"]}, {"runId": ""},
+                       {"report": "substituted"}, {"outcome": "other"}, {"inputs": "stale"},
+                       {"recordId": "other"}, {"cycle": "C002"}, {"workId": "stale"}):
+            with self.subTest(change=change), self.assertRaises(wb.WorkbenchError):
+                wb.mediated_update_summary(self.project, self.work, self.target, {**self.review, **change})
+        with self.assertRaises(wb.WorkbenchError):
+            wb.mediated_update_summary(self.project, self.work, self.target, {})
+
+    def test_confirm_only_the_exact_displayed_summary_as_the_original_human(self):
+        for change in ({"source": "scripted"}, {"decision": "skip"}, {"by": "Other Person"},
+                       {"checkpoint": "CP6"}, {"summary": None}, {"summary": "different"}):
+            with self.subTest(change=change), self.assertRaises(wb.WorkbenchError), self.prepare(**change):
+                self.fail("unexpected candidate")
+        self.review["runId"] = "substitute"
+        with self.assertRaises(wb.WorkbenchError), self.prepare():
+            self.fail("changed review must invalidate CP8")
+
+    def test_remote_inventory_and_base_must_be_complete_and_unchanged(self):
+        for field, value in (("version", ""), ("itemId", ""), ("path", "../outside")):
+            target = copy.deepcopy(self.target)
+            target["items"][0][field] = value
+            with self.subTest(field=field), self.assertRaises(wb.WorkbenchError):
+                wb.mediated_update_summary(self.project, self.work, target, self.review)
+        for items in (self.target["items"][:-1], self.target["items"] * 2):
+            with self.assertRaises(wb.WorkbenchError):
+                wb.mediated_update_summary(self.project, self.work, {**self.target, "items": items}, self.review)
+        self.project.path(wb.BRIEF).write_bytes(b"changed base")
+        with self.assertRaises(wb.WorkbenchError), self.prepare():
+            self.fail("changed base must not be overwritten")
+
+    def test_scripted_fix_route_does_not_clear_a_blocker(self):
+        fid = wb.add_item_with_rules(self.work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "blocking", "dimension": "evidence",
+            "description": "Permission unproven", "evidence": ["EVD-001"],
+            "affectedArtifacts": ["EVD-001"], "consequence": "Delay"})["id"]
+        deliver_review(self.work)
+        disposition_card(self.work, fid, "Test Operator", 2, source="scripted")
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            wb.mediated_update_summary(self.project, self.work, self.target, self.review_evidence())
+
+    def test_target_and_pending_changes_need_a_fresh_summary(self):
+        self.target["revision"] = "new"
+        with self.assertRaises(wb.WorkbenchError), self.prepare():
+            self.fail("changed target must not publish")
+        self.target["revision"] = "rev-2"
+        self.work.path(wb.BRIEF).write_bytes(b"after review")
+        with self.assertRaises(wb.WorkbenchError), self.prepare():
+            self.fail("changed work must not publish")

@@ -55,3 +55,6 @@ on the human's behalf.
 - 2026-12-16 — T002: generated onboarding inventory with manifest last; 11 focused cases pass including changed candidate, conflict, alias and unexpected directory. Rehearsal only.
 - 2026-12-17 — T003: packaged opt-in routing checks failed before changes and pass in both layouts; all 226 Workbench tests and skill lint passed. Candidate not installed. Cloud cycle remains unsupported.
 - 2026-12-17 — paused after T003: Phase 3 eligibility done
+- 2026-12-17 — resumed: T004 exact reviewed update inventory
+- 2026-12-17 — implement session: T004–T005 (Phase 4: User Story 2 - Check the exact publication)
+- 2026-12-17 — T004: 18 focused tests pass after initial missing API failure. Controlled C001 uses an isolated mirror; changed base, reviewer, summary and simulated CP6 or CP8 decisions do not authorize publication. No live action.
