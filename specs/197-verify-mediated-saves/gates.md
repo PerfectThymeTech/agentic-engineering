@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-16 — analyze pass 1: C1 HIGH, human chose A; name and cite exact evidence fields in the six tasks, including mismatched identity and version tests
 - 2026-12-16 — analyze passed after 2 pass(es); waiting for approval
 - 2026-12-16 — approved for implementation by @marvinbuss (live answer A to the implementation gate)
+- 2026-12-16 — implement session: T001–T003 (Phase 3: User Story 1 - Check eligibility)
+- 2026-12-16 — T001: 4 focused tests failed before and pass after. One synthetic sample matched source and synced bytes. A repeated connector read reused a copy; separate metadata is not version-bound. No cycle publication.
