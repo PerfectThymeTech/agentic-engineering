@@ -28,7 +28,7 @@ reproduce every stage from its references (SC-001).
 
 - [X] T004 [US1] Test then wire issue, merge and published revision evidence in `tooling/repo/sdlc_github.py` to the CLI and Markdown stage table in `tooling/repo/sdlc_duration.py` (FR-001–FR-004, FR-008).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) shows 3 hours first, 12 minutes to publication and 50 minutes through final convergence despite pauses, with gaps for unavailable pushes or reopened work.
-- [ ] T005 [US1] Test then match historical question sets, notices, partial answers and explicit approval in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per [data-model.md](data-model.md#requests-and-responses) `Interval.occurrence` (FR-003).
+- [X] T005 [US1] Test then match historical question sets, notices, partial answers and explicit approval in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per [data-model.md](data-model.md#requests-and-responses) `Interval.occurrence` (FR-003).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) keeps 4- and 7-minute waits separate from analysis and approval, ignores duplicate notices and leaves unanswered decisions incomplete.
 - [ ] T006 [US1] Test then pair review requests, submissions and trusted triage outcomes in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per [data-model.md](data-model.md#pairing-rules) `Interval.occurrence` (FR-005).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) preserves two cycles, rejects imitation bot replies and flags ambiguous or unpaired events.

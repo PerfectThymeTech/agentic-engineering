@@ -212,7 +212,7 @@ def _table(rows):
     for row in rows:
         label = f"{row.stage} {row.occurrence}".rstrip()
         times = [e.instant if e and e.instant else "—" for e in (row.start, row.end)]
-        refs = [e.reference for e in (row.start, row.end, *row.supporting) if e]
+        refs = [e.reference for e in (row.start, *row.supporting, row.end) if e]
         print(f"| {label} | {times[0]} | {times[1]} | {_elapsed(row.result)} | "
               f"{'Yes' if row.overlap else 'No'} | {' → '.join(refs) or '—'} |")
 
@@ -222,18 +222,119 @@ def _order(row):
     return first is None, first, row.stage, row.occurrence
 
 
+def _gap(error):
+    return Gap.AMBIGUOUS if isinstance(error, github.Ambiguous) else Gap.UNAVAILABLE
+
+
+def _comment(change, record, kind):
+    return Event("comment", record["id"], kind, change.pull.id, instant(record.get("created_at")))
+
+
+def _wait(change, request, answered, key, comments):
+    stage, number = key
+    questions = re.findall(r"^##+ (Q[0-9]+)\b", request.questions, re.M)
+    outstanding = set(questions)
+    starts = [_push(change, request, "questions.md")] if request.push_id else []
+    replies = []
+    gap = None
+    if not outstanding or len(outstanding) != len(questions):
+        gap = Gap.AMBIGUOUS
+    prefix = f"https://github.com/{change.pull.repo}/pull/{change.pull.number}#issuecomment-"
+    references = set(re.findall(re.escape(prefix) + r"([0-9]+)\b", answered.lower()))
+    notice = re.compile(r"<!-- sdd-notify:waiting:sdd:" + stage.lower()
+                        + r" round=sdd:" + stage.lower() + r"\|[^ >]*\|"
+                        + ("clarify" if stage == "Clarify" else "analyze") + rf"\|{number}(?: |-->)")
+    for record in comments:
+        body = record.get("body")
+        user = record.get("user")
+        if not isinstance(body, str) or not isinstance(user, dict):
+            continue
+        if (user.get("type") == "Bot" and user.get("login") == "github-actions[bot]"
+                and notice.search(body) and record.get("created_at") == record.get("updated_at")):
+            event = _comment(change, record, "notice")
+            if event.instant:
+                starts.append(event)
+        if str(record["id"]) not in references:
+            continue
+        event = _comment(change, record, "answer")
+        if (user.get("type") != "User" or not user.get("login") or not event.instant
+                or record.get("created_at") != record.get("updated_at")):
+            gap = Gap.AMBIGUOUS
+            continue
+        command = re.fullmatch(r"@copilot(?:\+\S+)?\s+(.+)", body.strip(), re.I | re.S)
+        if not command:
+            continue
+        if stage == "Approval":
+            ids = set(questions) if command[1].strip().lower() == "approve" else set()
+        else:
+            ids = set(re.findall(r"\b(Q[0-9]+):\s*(?=[^\s,])", command[1].upper()))
+        if ids & set(questions):
+            if ids - outstanding:
+                gap = Gap.AMBIGUOUS
+            outstanding -= ids
+            replies.append(event)
+    starts.sort(key=lambda e: e.instant)
+    replies.sort(key=lambda e: e.instant)
+    if replies and starts and replies[0].instant < starts[0].instant:
+        gap = Gap.AMBIGUOUS
+    if not starts:
+        gap = gap or Gap.UNAVAILABLE
+    end = [replies.pop()] if replies and not outstanding else []
+    return interval(stage, number, starts[:1], end, gap=gap, supporting=tuple(replies))
+
+
+def human_rows(change, history, comments):
+    requests = []
+    current = None
+    for rev in history[1:]:
+        fields = _fields(rev.questions)
+        gate, number = fields.get("gate"), fields.get("round", "")
+        if gate not in ("clarify", "analyze") or not re.fullmatch("[1-9][0-9]*", number):
+            current = None
+            continue
+        if fields.get("feature") != change.feature_dir.split("/")[1]:
+            raise github.Ambiguous("Mismatched question set")
+        approval = gate == "analyze" and re.search(
+            r"^#+ (?:Implementation approval|Q\d+: Approval to implement)\b", rev.questions, re.M | re.I)
+        key = ("Approval" if approval else gate.capitalize(), number)
+        if fields.get("status") == "open":
+            if current is None or current[0] != key or current[1].questions != rev.questions:
+                current = (key, rev)
+                requests.append((key, rev, ""))
+        else:
+            if current and current[0] == key and fields.get("status") == "answered":
+                requests[-1] = (key, current[1], rev.questions)
+            current = None
+    keys = [key for key, _, _ in requests]
+    rows = []
+    for key, request, answered in requests:
+        if keys.count(key) > 1:
+            rows.append(interval(key[0], f"{key[1]} at {request.sha}", [], [], gap=Gap.AMBIGUOUS))
+        else:
+            rows.append(_wait(change, request, answered, key, comments))
+    return rows or [interval("Human decisions", "", [], [], gap=Gap.UNAVAILABLE)]
+
+
 def stages(change, opened):
+    history = []
     try:
         history = github.revisions(change)
-        times = [instant(rev.published) for rev in history[1:]]
+        published = [rev for rev in history if rev.push_id]
+        times = [instant(rev.published) for rev in published]
         if any(t is None for t in times):
             raise github.Unavailable("Missing push timestamp")
         if times != sorted(times):
             raise github.Ambiguous("Push order conflicts with timestamps")
-        return publication_rows(change, opened, history, None)
+        rows = publication_rows(change, opened, history[:1] + published, None)
     except (github.Unavailable, github.Ambiguous) as error:
-        gap = Gap.AMBIGUOUS if isinstance(error, github.Ambiguous) else Gap.UNAVAILABLE
-        return publication_rows(change, opened, [], gap)
+        history = []
+        rows = publication_rows(change, opened, [], _gap(error))
+    try:
+        comments = github.unique(github.comments(change))
+        rows.extend(human_rows(change, history, comments))
+    except (github.Unavailable, github.Ambiguous) as error:
+        rows.append(interval("Human decisions", "", [], [], gap=_gap(error)))
+    return rows
 
 
 def main(argv=None) -> int:
@@ -252,7 +353,7 @@ def main(argv=None) -> int:
         rows = stages(change, opened)
         github.recheck(change)
     except (github.Unavailable, github.Ambiguous) as error:
-        gap = Gap.AMBIGUOUS if isinstance(error, github.Ambiguous) else Gap.UNAVAILABLE
+        gap = _gap(error)
         print(f"Delivery: {gap.value} — change identity not established.")
         return 0
     _table([interval("Delivery", "", [opened], [merged] if pull.merged else [])])

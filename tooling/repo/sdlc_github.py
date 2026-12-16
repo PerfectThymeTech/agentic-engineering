@@ -363,7 +363,11 @@ def revisions(change: Change) -> list[Revision]:
     if heads[-1] != pull.head or len(set(heads)) != len(heads):
         raise Ambiguous("Inconsistent PR history")
     pushes = {}
-    for event in pages(f"repos/{pull.repo}/events"):
+    try:
+        events = pages(f"repos/{pull.repo}/events")
+    except Unavailable:
+        events = []
+    for event in events:
         if event.get("type") != "PushEvent":
             continue
         payload = _object(event.get("payload"))
@@ -381,6 +385,10 @@ def revisions(change: Change) -> list[Revision]:
         raise Ambiguous("Repeated branch head")
     result = [_revision(change, base)]
     for head in heads:
+        if not by_head:
+            # A timestamped request notice can still identify historical questions.
+            result.append(_revision(change, head))
+            continue
         if head not in by_head:
             continue
         before, key, date = by_head[head]
@@ -388,3 +396,16 @@ def revisions(change: Change) -> list[Revision]:
             raise Unavailable("Missing branch updates")
         result.append(replace(_revision(change, head), push_id=key, published=date))
     return result
+
+
+def comments(change: Change) -> list[dict]:
+    return pages(f"repos/{change.pull.repo}/issues/{change.pull.number}/comments")
+
+
+def unique(records: list[dict]) -> list[dict]:
+    indexed = {}
+    for record in records:
+        key = _id(record.get("id"))
+        if indexed.setdefault(key, record) != record:
+            raise Ambiguous("Conflicting GitHub records")
+    return list(indexed.values())

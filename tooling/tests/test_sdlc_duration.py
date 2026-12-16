@@ -241,7 +241,7 @@ class ReportFixture(ChangeFixture):
                                    "tasks": self.blob("- [X] T001 task" if finished else "- [ ] T001 task"),
                                    "questions": None}
         self.rest = {"issues/42": self.issue, "pulls/7": self.pr, "pulls/7/files": self.files,
-                     "pulls/7/commits": self.commits, "events": self.pushes}
+                     "pulls/7/commits": self.commits, "events": self.pushes, "issues/7/comments": []}
         self.run.side_effect = self.request
 
     @staticmethod
@@ -313,6 +313,64 @@ class PublicationTest(ReportFixture):
         self.assertIn("40 min", self.row(self.report(), "Specification"))
         self.pushes.append(dict(self.pushes[-1], created_at=stamp("10:31")))
         self.assertIn("ambiguous", self.row(self.report(), "Implementation"))
+
+
+def comment(key, time, body, bot=False):
+    user = {"type": "Bot", "login": "github-actions[bot]"} if bot else {"type": "User", "login": "owner"}
+    return {"id": key, "user": user, "created_at": stamp(time), "updated_at": stamp(time), "body": body}
+
+
+class HumanWaitTest(ReportFixture):
+    def setUp(self):
+        super().setUp()
+        self.comments = self.rest["issues/7/comments"]
+        self.questions = ("---\nfeature: 042-example\ngate: clarify\nround: 1\nstatus: open\n---\n"
+                          "## Q1: private question\n## Q2: another\n")
+        for i, (number, state, refs) in enumerate([(1, "open", []), (1, "answered", [11, 12]),
+                                                   (2, "open", []), (2, "answered", [13])], 1):
+            text = self.questions.replace("round: 1", f"round: {number}").replace("open", state)
+            for ref in refs:
+                text += f"https://github.com/org/project/pull/7#issuecomment-{ref}\n"
+            self.snapshots[self.shas[i]]["questions"] = self.blob(text)
+        notice = "<!-- sdd-notify:waiting:sdd:clarify round=sdd:clarify|1|0|pending||clarify|1 -->"
+        self.comments.extend([comment(9, "09:12", notice, True), comment(10, "09:13", notice, True),
+                              comment(11, "09:13", "@copilot Q1: A"), comment(12, "09:16", "@copilot Q2: B"),
+                              comment(13, "10:07", "@copilot Q1: C, Q2: yes")])
+
+    def test_final_required_reply_not_agent_processing_or_duplicate_notification(self):
+        report = self.report()
+        first = self.row(report, "Clarify 1")
+        self.assertIn("4 min", first)
+        self.assertIn("comment #12", first)
+        self.assertIn("comment #11", first)
+        self.assertLess(first.index("comment #11"), first.index("comment #12"))
+        self.assertIn("7 min", self.row(report, "Clarify 2"))
+        self.assertNotIn("private", report)
+        self.pushes.clear()
+        self.assertIn("4 min", self.row(self.report(), "Clarify 1"))
+        self.rest["events"] = {"message": "unavailable"}
+        self.assertIn("4 min", self.row(self.report(), "Clarify 1"))
+
+    def test_unanswered_and_edited_replies(self):
+        self.comments[3]["updated_at"] = stamp("09:20")
+        self.assertIn("ambiguous", self.row(self.report(), "Clarify 1"))
+        self.comments.pop(3)
+        self.assertIn("incomplete", self.row(self.report(), "Clarify 1"))
+
+    def test_explicit_approval_and_analysis_are_distinct_even_with_same_round(self):
+        for i in range(1, 5):
+            blob = self.snapshots[self.shas[i]]["questions"]
+            text = blob["text"].replace("clarify", "analyze")
+            if i > 2:
+                text = text.replace("round: 2", "round: 1").replace("private question", "Approval to implement")
+                text = text.replace("## Q2: another", "")
+            blob["text"] = text
+        self.comments[-1]["body"] = "@copilot+model:high approve"
+        report = self.report()
+        self.assertIn("4 min", self.row(report, "Analyze 1"))
+        self.assertIn("7 min", self.row(report, "Approval 1"))
+        self.comments[-1]["body"] = "looks good"
+        self.assertIn("incomplete", self.row(self.report(), "Approval 1"))
 
 
 class TransportTest(GitHubTestCase):

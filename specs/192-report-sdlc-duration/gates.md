@@ -61,3 +61,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T004
 - 2026-12-16 — implement session: T004–T007 (Phase 3: User Story 1 — Trace one change)
 - 2026-12-16 — T004: CLI replay failed before main existed; 22 offline tests passed. Inspected Markdown: delivery 3 hours, specification 12 min and implementation 50 min through the final verification. Checked batch pushes, missing history, conflicts and reopening.
+- 2026-12-16 — T005: tests initially lacked analysis rows and exposed out-of-order supporting references. 25 offline tests passed; replay verified 4 and 7 min waits, duplicate notices, missing push access, explicit approval, partial and edited replies.
