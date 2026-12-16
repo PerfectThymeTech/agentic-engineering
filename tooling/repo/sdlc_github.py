@@ -347,6 +347,7 @@ class Revision:
     questions: str | None = None
     push_id: int | None = None
     published: str | None = None
+    gap_before: bool = False
 
 
 def _revision(change: Change, sha: str) -> Revision:
@@ -430,16 +431,16 @@ def revisions(change: Change, base: str, heads: list[str]) -> list[Revision]:
         if head not in by_head:
             continue
         before, key, date = by_head[head]
-        if before != result[-1].sha and not (len(result) == 1 and before == "0" * 40):
-            raise Unavailable("Missing branch updates")
-        result.append(Revision(head, push_id=key, published=date))
+        missing = before != result[-1].sha and not (len(result) == 1 and before == "0" * 40)
+        result.append(Revision(head, push_id=key, published=date, gap_before=missing))
     for index, rev in enumerate(result):
         try:
             snapshot = _revision(change, rev.sha)
         except Unavailable:
             # Stop this source, retaining earlier artifacts and all verified pushes.
             break
-        result[index] = replace(snapshot, push_id=rev.push_id, published=rev.published)
+        result[index] = replace(snapshot, push_id=rev.push_id, published=rev.published,
+                                gap_before=rev.gap_before)
     return result
 
 

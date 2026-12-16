@@ -241,11 +241,17 @@ def _comment(change, record, kind):
     return Event("comment", record["id"], kind, change.pull.id, instant(record.get("created_at")))
 
 
+def _request_starts(change, request):
+    if request.push_id and not request.gap_before:
+        return [_push(change, request, "questions.md")]
+    return []
+
+
 def _wait(change, request, references, key, comments, gap):
     stage, number = key
     questions = re.findall(r"^##+ (Q[0-9]+)\b", request.questions, re.M)
     outstanding = set(questions)
-    starts = [_push(change, request, "questions.md")] if request.push_id else []
+    starts = _request_starts(change, request)
     replies = []
     if not outstanding or len(outstanding) != len(questions):
         gap = Gap.AMBIGUOUS
@@ -298,7 +304,12 @@ def human_rows(change, history, comments, comment_gap):
     current = None
     rows = []
     history_gap = None
+    interrupted = set()
     for rev in history[1:]:
+        if rev.gap_before:
+            if current:
+                interrupted.add(current[0])
+            current = None
         try:
             if rev.questions is None:
                 raise github.Unavailable("Missing question history")
@@ -332,10 +343,12 @@ def human_rows(change, history, comments, comment_gap):
     keys = [key for key, _, _ in requests]
     for key, request, references in requests:
         if keys.count(key) > 1:
-            starts = [_push(change, request, "questions.md")] if request.push_id else []
+            starts = _request_starts(change, request)
             rows.append(interval(key[0], f"{key[1]} at {request.sha}", starts, [], gap=Gap.AMBIGUOUS))
         else:
             gap = comment_gap or (history_gap if current and current[0] == key else None)
+            if key in interrupted or (current and current[0] == key and history[-1].sha != change.head):
+                gap = gap or Gap.UNAVAILABLE
             rows.append(_wait(change, request, references, key, comments, gap))
     return rows or [interval("Human decisions", "", [], [], gap=Gap.UNAVAILABLE)]
 
@@ -790,7 +803,11 @@ def stages(change, opened, merged):
         times = [when for rev in published if (when := instant(rev.published))]
         if times != sorted(times):
             raise github.Ambiguous("Push order conflicts with timestamps")
-        rows = publication_rows(change, opened, history[:1] + published, None)
+        # First transitions require an unbroken prefix. A later head still proves its own push.
+        stop = next((i for i, rev in enumerate(published) if rev.gap_before), len(published))
+        rows = publication_rows(change, opened, history[:1] + published[:stop], None)
+        if stop < len(published) or history[-1].sha != change.head:
+            rows.append(interval("Push history", "", [], [], gap=Gap.UNAVAILABLE))
     except (github.Unavailable, github.Ambiguous) as error:
         history = []
         rows = publication_rows(change, opened, [], _gap(error))

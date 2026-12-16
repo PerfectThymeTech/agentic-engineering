@@ -384,6 +384,37 @@ class HumanWaitTest(ReportFixture):
                               comment(11, "09:13", "@copilot Q1: A"), comment(12, "09:16", "@copilot Q2: B"),
                               comment(13, "10:07", "@copilot Q1: C, Q2: yes")])
 
+    def test_missing_middle_push_keeps_verified_prefix_without_bridging(self):
+        self.pushes.pop(2)
+        report = self.report()
+        self.assertIn("12 min", self.row(report, "Specification"))
+        self.assertIn("4 min", self.row(report, "Clarify 1"))
+        self.assertNotIn("7 min", report)
+        row = self.row(report, "Implementation")
+        self.assertIn("09:40:00Z", row)
+        self.assertIn("unavailable", row)
+        self.assertNotIn("10:30:00Z", row)
+        self.assertIn("unavailable", self.row(report, "Push history"))
+        self.assertIn("3 hours", self.row(report, "Delivery"))
+
+    def test_missing_push_while_waiting_does_not_pair_later_answer(self):
+        self.pushes.pop(1)
+        self.snapshots[self.shas[3]]["questions"] = self.snapshots[self.shas[2]]["questions"]
+        row = self.row(self.report(), "Clarify 1")
+        self.assertIn("09:12:00Z", row)
+        self.assertIn("unavailable", row)
+        self.assertNotIn("4 min", row)
+
+    def test_snapshot_after_gap_is_not_a_request_publication(self):
+        self.pushes.pop(1)
+        row = self.row(self.report(), "Clarify 2")
+        self.assertIn("unavailable", row)
+        self.assertNotIn("push #3", row)
+        self.assertIn("10:07:00Z", row)
+        notice = self.comments[0]["body"].replace("clarify|1 -->", "clarify|2 -->")
+        self.comments.append(comment(14, "10:01", notice, True))
+        self.assertIn("6 min", self.row(self.report(), "Clarify 2"))
+
     def test_partial_record_keeps_original_request_and_each_answer_reference(self):
         self.pushes[1]["created_at"] = stamp("09:14")
         prefix = "https://github.com/org/project/pull/7#issuecomment-"
@@ -616,6 +647,12 @@ class ReadinessTest(ReportFixture):
                 "id": "PR_200", "headRefOid": self.shas[-1], "timelineItems": {
                     "totalCount": len(self.queue), "nodes": self.queue, "pageInfo": {"hasNextPage": False}}}}}}
         return super().query(query, variables)
+
+    def test_missing_earlier_push_keeps_verified_final_head(self):
+        self.pushes.pop(2)
+        report = self.report()
+        self.assertIn("25 min", self.row(report, "Ready to merge"))
+        self.assertIn("unavailable", self.row(report, "Implementation"))
 
     def test_invalid_ref_does_not_break_delivery_or_queue(self):
         self.pr["base"]["ref"] = "private\ud800"
