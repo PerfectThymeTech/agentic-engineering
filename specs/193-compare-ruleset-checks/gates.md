@@ -57,3 +57,4 @@ on the human's behalf.
 - 2026-12-16 — implement session: T002–T003 (Phase 2: Foundations)
 - 2026-12-16 — T002: 17 offline doctor tests passed. Checked the working baseline separately: four exact contexts, all unrestricted. Invalid optional input preserved the failure state.
 - 2026-12-16 — T003: 21 offline doctor tests passed, including inherited later pages, empty versus unavailable evidence, partial output on errors and independent organization lookup. Verified metadata projection with jq and encoded slash, hash and percent characters in a mocked GET.
+- 2026-12-16 — paused after T003: Phase 2: Foundations done
