@@ -1,5 +1,6 @@
 # DP-{###} – {Decision point title}
-**Status:** {open | proposed | decided} · **Cycle:** {C###} · **Blocked by:** {Q-### (status)}
+<!-- render handoff supplies current selection, blockers, linked ADRs,
+     totals and sensitivity limits. Keep authored reasoning outside it. -->
 
 > AI-generated option assessment. A person selects the option (CP3), and an
 > accepted ADR records the decision (CP5).
@@ -42,7 +43,6 @@
 |---|---|---|---|
 | {Availability (3)} | ●●○ | ●●● | ●○○ |
 | {Time to MVP (3)} | ●●● | ●●○ | ●●○ |
-| **Weighted total** | {n} | {n} | {n} |
 
 Sensitivity and trade-off points: {…}
 
@@ -53,7 +53,7 @@ Sensitivity and trade-off points: {…}
 - {Evidence that would flip the recommendation}
 
 ## Decision
-{Empty until a person selects at CP3: "OPT-### selected by {name} on {date}." The ADR records the decision.}
+{Decision rationale only; use the generated current decision above for status and links.}
 
 ## Links
 - Drivers: {DRV-###} · Quality scenarios: {QAS-###} · Questions: {Q-###} · ADR: {ADR-### or –}

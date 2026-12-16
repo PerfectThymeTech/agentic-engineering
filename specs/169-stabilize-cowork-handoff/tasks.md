@@ -42,7 +42,7 @@ repeats, early stop, one pending card, resume and gate reopen.
 **Goal and independent test**: change an answer, ranking and flow; check
 linked decision-first output and preserved notes, then inject stale views.
 
-- [ ] T007 [US4] Add stale text, attribution, tie and link controls in `tests/test_review_fixes.py`; refresh and verify managed sections of brief, options, decision links, meeting materials and pending summary in `tools/workbench.py` and associated `skills/` templates, preserving manual content (FR-008/009; `View.content` in [data-model.md](data-model.md)).
+- [X] T007 [US4] Add stale text, attribution, tie and link controls in `tests/test_review_fixes.py`; refresh and verify managed sections of brief, options, decision links, meeting materials and pending summary in `tools/workbench.py` and associated `skills/` templates, preserving manual content (FR-008/009; `View.content` in [data-model.md](data-model.md)).
 - [ ] T008 [US4] Replace placeholder coverage in `tests/test_review_fixes.py`, verify actual maturity-specific sources, formats, labeled flows, confirmation paths, trust boundaries and rendering state in `tools/workbench.py`, `skills/arch-visualize/SKILL.md` and `tests/golden.py` (FR-010; `View.content` in [data-model.md](data-model.md)).
 
 ## Phase 7: Distribution and verification

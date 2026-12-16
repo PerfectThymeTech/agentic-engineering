@@ -49,6 +49,21 @@ check indicates a verified pending draft. Match its `draftDigest`,
 `baseDigest` and `buildId` at import. Receipt integrity does not establish
 independence. A failed check is not permission to edit history or approvals.
 
+**Refresh the working draft, not the base.** Use `render handoff --root WORK`
+before review and after any answer, route, settlement or meeting change.
+The helper updates delimited sections of the brief, option pages, proposed
+decisions, pending summary and current agenda, question sheet and slides.
+Keep notes outside `<!-- workbench:state -->` and its closing marker.
+Use `option recommendation --write` for the reserved recommendation
+section in an authored assessment. Only the current meeting is refreshed;
+earlier records and accepted decisions stay frozen. Start a new reader at
+the pending cycle summary, not the committed entry pages. Resolve reported
+contradictions in the draft and re-review changed design inputs. Final
+preflight compares against the registers without repairing the submission.
+Automated wording checks cover common contradictions; verify attribution,
+scope of retention, permission, ownership and route feasibility with the
+reviewer. A score or a generated link is not evidence.
+
 **Review corrections across revisions.** The orchestrator records each
 review envelope before settlement. Keep every archived outcome and readable
 report under `11-Cycle-History/<cycle>/reviews/<iteration>/`. Run `review

@@ -52,6 +52,7 @@ import datetime as _dt
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import sys
@@ -61,6 +62,7 @@ import uuid
 from contextlib import ExitStack, contextmanager, nullcontext
 from functools import wraps
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 VERSION = "1.3.0"
 SCHEMA_VERSION = "1.0"
@@ -891,8 +893,37 @@ def _check_choices(project: Project, card: dict) -> None:
         _recommendation_section(project, dp)
 
 
+def _weighted_scores(project: Project, dp: dict) -> tuple[dict[str, int], dict[str, int]]:
+    criteria = dp["criteria"]
+    options = [project.item(ref) for ref in dp["options"]]
+    if not all(options):
+        raise WorkbenchError(f"{dp['id']}: missing scored option")
+    if not any(isinstance(c, dict) for c in criteria) and not any(o.get("scores") for o in options):
+        return {}, {}
+    weights = {c["name"]: c["weight"] for c in criteria if isinstance(c, dict)}
+    if len(weights) != len(criteria) or len({key.casefold().strip() for key in weights}) != len(weights):
+        raise WorkbenchError(f"{dp['id']}: use distinct weighted criteria for every score")
+    totals = {}
+    for option in options:
+        scores = option.get("scores", {})
+        if set(scores) != set(weights) or any(type(n) is not int or n not in (1, 2, 3) for n in scores.values()):
+            raise WorkbenchError(f"{option['id']}: score every weighted criterion once from 1 to 3")
+        total = sum(scores[k] * w for k, w in weights.items())
+        if option.get("weightedTotal", total) != total:
+            raise WorkbenchError(f"{option['id']}: weighted total must be {total}")
+        totals[option["id"]] = total
+    return weights, totals
+
+
 def recommendation_text(project: Project, dp: dict) -> str:
     rec = dp.get("recommendation") or {}
+    _, totals = _weighted_scores(project, dp)
+    if totals and rec.get("option") and not rec.get("conditional"):
+        leaders = [ref for ref, score in totals.items() if score == max(totals.values())]
+        if len(leaders) > 1:
+            raise WorkbenchError(f"{dp['id']}: score tie; recommend none or specify distinct conditional routes")
+        if rec["option"] not in leaders and dp.get("status") != "decided":
+            raise WorkbenchError(f"{dp['id']}: recommendation contradicts the weighted leader {leaders[0]}")
     if not rec.get("conditional"):
         if ((rec.get("option") and rec["option"] not in dp["options"]) or rec.get("conditions")
                 or rec.get("routes") or rec.get("otherwise")):
@@ -901,10 +932,10 @@ def recommendation_text(project: Project, dp: dict) -> str:
     routes = rec.get("routes", [])
     if (not routes or not rec.get("conditions") or any(not r["when"].strip() for r in routes)
             or {r["option"] for r in routes} != set(dp["options"])
-            or len({r["when"].strip().casefold() for r in routes}) != len(routes)
+            or len({" ".join(r["when"].casefold().split()) for r in routes}) != len(routes)
             or rec.get("option") != routes[0]["option"] or rec.get("otherwise") not in (None, routes[-1]["option"])):
         raise WorkbenchError(f"{dp['id']}: conditional recommendation needs a distinct route for every option")
-    return "\n".join(["Depends on: " + ", ".join(rec["conditions"])] + [
+    return "\n".join(["Depends on: " + ", ".join(rec["conditions"]), "First matching route wins, in order:"] + [
         f"- {r['when'].strip()}: {_choice(project, r['option'])['label']}" for r in routes])
 
 
@@ -3647,6 +3678,342 @@ def meeting_gaps(project: Project, pack: Path) -> list[str]:
     return missing
 
 
+HANDOFF_START = "<!-- workbench:state -->"
+HANDOFF_END = "<!-- /workbench:state -->"
+OPTION_PAGE = "<!-- workbench:generated-option -->"
+
+
+def _managed_text(original: str, state: str, path: str) -> str:
+    block = f"{HANDOFF_START}\n{state.strip()}\n{HANDOFF_END}"
+    if HANDOFF_START not in original and HANDOFF_END not in original:
+        return block + "\n\n" + original
+    if (original.count(HANDOFF_START) != 1 or original.count(HANDOFF_END) != 1
+            or original.index(HANDOFF_END) < original.index(HANDOFF_START)):
+        raise WorkbenchError(f"{path}: repair the ambiguous generated section; manual text was not replaced")
+    return original[:original.index(HANDOFF_START)] + block + original[original.index(HANDOFF_END) + len(HANDOFF_END):]
+
+
+def _local_link(source: str, target: str, label: str) -> str:
+    relative = posixpath.relpath(target, posixpath.dirname(source))
+    return f"[{_cell(label)}]({quote(relative)})"
+
+
+def _must_count(project: Project) -> int:
+    return sum(d["priority"] == "must" and d.get("status") != "obsolete" for d in project.items("DRV"))
+
+
+def _comparison(project: Project, dp: dict) -> str:
+    weights, totals = _weighted_scores(project, dp)
+    if not totals:
+        return "No weighted assessment recorded."
+    rows = ["| Criterion (weight) | " + " | ".join(totals) + " |", "| --- | --- | --- | --- |"]
+    for name, weight in weights.items():
+        values = [str(project.item(ref)["scores"][name]) for ref in totals]
+        rows.append(f"| {_cell(name)} ({weight}) | " + " | ".join(values) + " |")
+    rows.append("| **Weighted total** | " + " | ".join(map(str, totals.values())) + " |")
+    best = max(totals.values())
+    leaders = [ref for ref, score in totals.items() if score == best]
+    rows += ["", ("Tie: " if len(leaders) > 1 else "Score leader: ") + ", ".join(leaders) + ". Not a selection."]
+    for ref, score in totals.items():
+        if score >= best:
+            continue
+        gains = {k: (3 - project.item(ref)["scores"][k]) * w for k, w in weights.items()}
+        rows.append(f"- {ref}: needs {best - score + 1} more to lead with other scores fixed. "
+                    "Maximum gain per criterion: " + ", ".join(f"{_cell(k)} +{v}" for k, v in gains.items()) + ".")
+    return "\n".join(rows)
+
+
+def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False) -> list[str]:
+    label = f"{dp['id']} {_cell(dp['title'])}"
+    if dp.get("file") and dp["file"] != source:
+        label = _local_link(source, dp["file"], label)
+    choice = dp.get("selection") or {}
+    replacement = dp.get("pendingSelection") or {}
+    state = "Effective" if dp["status"] == "decided" else "Proposed"
+    selected = f"{state}: {choice['option']} by {_cell(choice['by'])}" if choice else "Awaiting CP3"
+    lines = [f"- {label} | {selected}"]
+    if replacement:
+        lines.append(f"  - Proposed replacement: {replacement['option']} by {_cell(replacement['by'])}; not effective.")
+    advice = "Historical only; obtain fresh advice." if legacy else recommendation_text(project, dp)
+    if not legacy and dp["status"] == "decided":
+        _, totals = _weighted_scores(project, dp)
+        recommended = (dp.get("recommendation") or {}).get("option")
+        if recommended in totals and totals[recommended] < max(totals.values()):
+            advice = "Historical advice differs from the score leader; reassess before any new choice. " + advice
+    lines.append("  - Advice: " + advice.replace("\n", "\n    "))
+    if unresolved(project, dp):
+        lines.append("  - CP3 waits for " + ", ".join(unresolved(project, dp)))
+    for adr in project.items("ADR"):
+        if adr.get("decisionPoint") == dp["id"]:
+            link = _local_link(source, adr["file"], adr["id"])
+            waits = unresolved(project, adr) if adr["status"] == "proposed" else []
+            lines.append(f"  - {link}: {adr['status']} ({adr.get('chosenOption') or 'not selected'})"
+                         + (", CP5 waits for " + ", ".join(waits) if waits else ""))
+    return lines
+
+
+def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
+    entry = project.cycle_record(cycle)
+    pack = latest_meeting_pack(project)
+    budget = question_budget(project, cycle)
+    legacy = entry.get("legacyRecommendations", {})
+    points = project.items("DP")
+    facts = [f"{_must_count(project)} must drivers; {budget['openInformation']} open information questions; "
+             f"{budget['meetingItems']} for the meeting.", budget["statement"]]
+    caveats = []
+    for item in project.items("EVD"):
+        source = _evidence_source_text(project, item)
+        additions = _unsupported_terms(item["statement"], source) if source else []
+        if item.get("inferred") or additions:
+            detail = ", ".join(additions) or "inference"
+            caveats.append(f"- {item['id']} ({item['sourceId']}): unverified {detail}; confirm attribution.")
+    open_items = _open_information(project)
+    blockers, questions = [], []
+    for q in sorted(open_items, key=lambda q: (-priority(project, q, cycle, entry["sparse"])["score"], id_number(q["id"]))):
+        verify = q.get("verifyWith") or {}
+        role = (q.get("deferral") or {}).get("owner") or verify.get("stakeholderRole") or UNASSIGNED_ROLE
+        targets = [s["id"] for s in points + project.items("ADR") if q["id"] in prerequisites(project, s)]
+        topic = f"{q['id']} ({_cell(role)}; {q['status']}): {_cell(q['title'])}"
+        if targets:
+            topic += " | Blocks: " + ", ".join(targets)
+            blockers.append("- " + topic)
+        questions.append((role, topic, q))
+    conflicts = []
+    for conflict in project.items("CFL"):
+        if conflict["status"] == "open":
+            sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
+            if len(sides) < 2:
+                raise WorkbenchError(f"{conflict['id']}: retain both source statements")
+            conflicts.append(f"- {conflict['id']} unresolved: " + " / ".join(map(_cell, sides)))
+
+    def decisions(rel):
+        return [line for dp in points for line in _choice_lines(project, dp, rel, dp["id"] in legacy)]
+
+    def views(rel):
+        rows = []
+        for diagram in project.items("DIA"):
+            target = diagram["source"]
+            link = _local_link(rel, target, f"{diagram['id']} {diagram['title']}")
+            current = _current_renders(project, diagram)
+            images = ", ".join(_local_link(rel, image, Path(image).suffix[1:].upper()) for image in current)
+            rows.append(f"- {link} ({diagram['type']}): " + (images or "source only; no verified render"))
+        return rows or ["No view source registered."]
+
+    docs = {}
+    for dp in points:
+        if dp["id"] in legacy:
+            continue
+        rel = dp.get("file")
+        if not rel or not re.fullmatch(rf"03-Options/{dp['id']}-[\w-]+\.md", rel):
+            raise WorkbenchError(f"{dp['id']}: register a decision page in 03-Options")
+        page = project.path(rel)
+        generated = not page.exists() or OPTION_PAGE in page.read_text(encoding="utf-8")
+        lines = ["## Current decision", *_choice_lines(project, dp, rel)]
+        if generated:
+            lines += [OPTION_PAGE, f"# {dp['id']} - {_cell(dp['title'])}", "## Criteria",
+                      *[f"- {_cell(c['name'] if isinstance(c, dict) else c)}" for c in dp["criteria"]], "## Options"]
+            for ref in dp["options"]:
+                option = project.item(ref)
+                lines.append(f"### {ref} - {_cell(option['name'])}")
+                for key in ("summary", "fitsWhen", "advantages", "disadvantages", "risks", "evidenceNeeded", "reversibility"):
+                    if option.get(key):
+                        values = option[key] if isinstance(option[key], list) else [option[key]]
+                        lines.append(f"- {key}: " + "; ".join(_cell(v) for v in values))
+            lines.append("## Comparison")
+        lines += ["", _comparison(project, dp)]
+        if generated:
+            lines += ["## Conditional recommendation", recommendation_text(project, dp),
+                      "## What would change our mind", "Reassess the scores when the supporting evidence changes."]
+        docs[rel] = "\n".join(lines)
+    for adr in project.items("ADR"):
+        if adr["status"] != "proposed" or not adr.get("decisionPoint"):
+            continue
+        if not re.fullmatch(rf"05-Decisions/{adr['id']}-[a-z0-9-]+\.md", adr["file"]):
+            raise WorkbenchError(f"{adr['id']}: cannot refresh an unrelated decision file")
+        dp = project.item(adr["decisionPoint"])
+        if not dp or not dp.get("file"):
+            raise WorkbenchError(f"{adr['id']}: missing option page")
+        conditions = sorted(prerequisites(project, adr) | prerequisites(project, dp))
+        docs[adr["file"]] = (f"Decision: {_local_link(adr['file'], dp['file'], dp['id'])} / "
+                             f"{adr.get('chosenOption') or 'not selected'}. "
+                             f"CP5 prerequisites: {', '.join(conditions) or 'none registered'}.")
+    docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", facts[0], *decisions(BRIEF),
+                              "### Open information", *["- " + topic for _, topic, _ in questions],
+                              *conflicts, *caveats, "### Views", *views(BRIEF)])
+    if not pack:
+        return docs
+    folder = pack.relative_to(project.root).as_posix()
+    agenda, sheet, slides = [f"{folder}/{name}.md" for name in ("agenda", "question-sheet", "slide-outline")]
+    summary = f"11-Cycle-History/{cycle}/cycle-summary.md"
+    review = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
+    reviewed = read_json(review) if review.is_file() else {}
+    findings = [f"- {f['id']} ({f['severity']}; owner: {_cell(f.get('owner') or 'unassigned')}; "
+                f"route: {f['suggestedRoute']}): {_cell(f['consequence'])}"
+                for f in open_findings(project, ("blocking", "major"))]
+    deferred = [f"- {f['id']}: {f['disposition']} - {_cell(f.get('dispositionNote') or '')}"
+                for f in project.items("F") if f["disposition"] in ("deferred", "accepted-risk")]
+    decisions_due = [f"- {q['id']} (checkpoint): {_cell(q['title'])}" for q in _pending_gates(project)]
+    outstanding = findings + blockers + conflicts + deferred
+    review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
+                     f"({reviewed.get('iteration', 0)}/3). Reviewer independence: unverified.")
+    scripts = _check_cp6(project, entry)
+    if scripts:
+        review_status += f" Scripted routes only, not approvals: {', '.join(scripts)}."
+    meeting = _meeting(project)
+    when = f"{_cell(meeting['title'])} - {meeting['date']}"
+    docs[summary] = "\n".join([f"# {cycle} - pending: not committed", "## Blockers and owners",
+        *(outstanding + decisions_due or ["No recorded blockers."]), "## Choices and proposals",
+        *(decisions(summary) or ["No selection recorded."]), *caveats, "## Views", *views(summary), "## Next meeting", when,
+        " | ".join(_local_link(summary, ref, label) for ref, label in
+                   ((BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides"))),
+        *facts, review_status, *[f"- {s['id']}: {s['note']}" for s in auto_resolutions(project, cycle)]])
+    docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status, *outstanding, *decisions(agenda)])
+    rows = [f"## {cycle} - questions by stakeholder", *facts, *conflicts]
+    lead = 8 if entry["sparse"] else len(questions)
+    for index, group in enumerate((questions[:lead], questions[lead:])):
+        if index and group:
+            rows.append("### Backlog appendix")
+        previous = None
+        for role, topic, q in sorted(group, key=lambda item: item[0].casefold()):
+            if previous != role:
+                rows.append(f"#### For: {_cell(role)}")
+                previous = role
+            rows += ["- " + topic, f"  - Why: {_cell(q['whyItMatters'])}",
+                     "  - Options: " + " / ".join(_cell(o["label"]) for o in q["options"][1:4])]
+    docs[sheet] = "\n".join(rows)
+    docs[slides] = "\n".join(["## Current scope", *facts, *decisions(slides), *views(slides)])
+    return docs
+
+
+def _link_problems(project: Project, rel: str, text: str) -> list[str]:
+    problems = []
+    for target in LINK_RE.findall(text):
+        if re.match(r"^[a-z]+:", target) or target.startswith("#"):
+            continue
+        path = (project.path(rel).parent / unquote(target.split("#")[0])).resolve()
+        if not path.is_relative_to(project.root.resolve()) or not path.exists():
+            problems.append(f"{rel}: broken or out-of-record link {target}")
+    return problems
+
+
+def _authored_problems(project: Project, rel: str, text: str) -> list[str]:
+    problems = []
+    budget = question_budget(project)
+    counts = {"must drivers": _must_count(project), "open questions": budget["openInformation"],
+              "open information questions": budget["openInformation"], "meeting items": budget["meetingItems"]}
+    numbers = "zero one two three four five six seven eight nine ten eleven twelve".split()
+    dp = next((p for p in project.items("DP") if p.get("file") == rel), None)
+    if dp:
+        _, totals = _weighted_scores(project, dp)
+        for row in re.findall(r"(?im)^\|\s*\*{0,2}weighted total\*{0,2}\s*\|(.+)$", text):
+            if [int(v) for v in re.findall(r"\d+", row)] != list(totals.values()):
+                problems.append(f"{rel}: stale weighted totals; use scores from the register")
+        try:
+            _recommendation_section(project, dp)
+        except WorkbenchError as exc:
+            problems.append(str(exc))
+    for line in text.splitlines():
+        plain = line.replace("*", "").replace("`", "")
+        lower = plain.casefold()
+        uncertain = re.search(r"\b(?:unverified|uncertain|unknown|unconfirmed|not confirmed|to verify|hypothesis)\b", lower)
+        if not uncertain and re.search(r"\bindependent (?:review|reviewer)\b", lower):
+            problems.append(f"{rel}: cannot attest reviewer independence")
+        for token, what in re.findall(r"\b(\w+) (must drivers|open (?:information )?questions|meeting items)\b", lower):
+            value = int(token) if token.isdecimal() else numbers.index(token) if token in numbers else None
+            if value is not None and value != counts[what]:
+                problems.append(f"{rel}: expected {counts[what]} {what}")
+        if not uncertain and re.search(
+                r"(?:facilitator|owner|architect).{0,35}\bmicrosoft\b|\bmicrosoft (?:facilitator|architect)\b|"
+                r"confirmation (?:records?|logs?|receipts?).{0,80}(?:years?|retention)|"
+                r"(?:years?|retention).{0,80}confirmation (?:records?|logs?|receipts?)|"
+                r"(?:runtime ownership|platform permission).{0,30}confirmed|owns? the runtime|"
+                r"policy allows .{0,50}confirmed in the deck", lower):
+            evidence = [project.item(ref) or {} for ref in re.findall(r"\bEVD-\d+\b", plain)]
+            claim = re.sub(r"[\s(:-]*EVD-\d+.*", "", plain).strip(" >-:|.").casefold()
+            if not any(e.get("confidence") == "confirmed" and claim and claim in e["statement"].casefold()
+                       for e in evidence):
+                problems.append(f"{rel}: cite direct support or mark unverified: {plain[:100]}")
+        for ref in re.findall(r"\bQ-\d+\b", plain):
+            if answered(project, ref) and re.search(rf"\b{ref}\b\s*(?:is |: )?(?:still )?open\b", plain, re.I):
+                problems.append(f"{rel}: {ref} is no longer open")
+            if re.search(r"\b(?:blocks?|cannot be accepted|acceptance requires|depends on)\b", lower):
+                for subject in re.findall(r"\b(?:ADR|DP)-\d+\b", plain):
+                    if ref not in prerequisites(project, project.item(subject) or {"id": subject}, historical=True):
+                        problems.append(f"{rel}: register {ref} as a prerequisite of {subject}")
+        if dp and dp.get("selection") and re.search(r"\b(?:pending|awaiting) CP3\b", plain, re.I):
+            problems.append(f"{rel}: stale CP3 status")
+    return problems
+
+
+def check_handoff(project: Project) -> dict:
+    cycle = project.open_cycle()
+    if not cycle:
+        raise WorkbenchError("handoff checks need an open cycle")
+    problems = []
+    try:
+        docs = _handoff_documents(project, cycle)
+    except WorkbenchError as exc:
+        return {"ok": False, "problems": [str(exc)]}
+    for rel, state in docs.items():
+        path = project.path(rel)
+        if not path.is_file():
+            problems.append(f"{rel}: missing handoff page")
+            continue
+        text = path.read_bytes().decode("utf-8")
+        problems.extend(_link_problems(project, rel, text))
+        if rel.endswith("/cycle-summary.md") and not text.startswith(HANDOFF_START):
+            problems.append(f"{rel}: lead with decision status and blockers")
+        try:
+            if _managed_text(text, state, rel) != text:
+                problems.append(f"{rel}: stale generated state; render handoff before review")
+        except WorkbenchError as exc:
+            problems.append(str(exc))
+        authored = re.sub(re.escape(HANDOFF_START) + ".*?" + re.escape(HANDOFF_END), "", text, flags=re.S)
+        problems.extend(_authored_problems(project, rel, authored))
+    for adr in project.items("ADR"):
+        if adr["status"] == "accepted" and project.path(adr["file"]).is_file():
+            problems.extend(_link_problems(project, adr["file"], project.path(adr["file"]).read_text("utf-8")))
+    return {"ok": not problems, "problems": problems}
+
+
+def render_handoff(project: Project) -> dict:
+    cycle = project.open_cycle()
+    if not cycle:
+        raise WorkbenchError("render handoff only in an open working copy")
+    legacy = project.cycle_record(cycle).get("legacyRecommendations", {})
+    created = []
+    for dp in project.items("DP"):
+        if dp["id"] in legacy or dp.get("file"):
+            continue
+        rel = f"03-Options/{dp['id']}-assessment.md"
+        if project.exists(rel):
+            raise WorkbenchError(f"{rel}: register the existing option page before refreshing")
+        dp["file"] = rel
+        created.append(rel)
+    docs = _handoff_documents(project, cycle)
+    updates = {}
+    for rel, state in docs.items():
+        path = project.path(rel)
+        if not path.resolve().is_relative_to(project.root.resolve()) or path.is_symlink():
+            raise WorkbenchError(f"{rel}: unsafe output path")
+        if rel.startswith("05-Decisions/") and not path.is_file():
+            raise WorkbenchError(f"{rel}: draft the proposed decision before refreshing")
+        original = path.read_bytes().decode("utf-8") if path.is_file() else ""
+        text = _managed_text(original, state, rel)
+        if rel == BRIEF:
+            text = text.replace("**Status:** not started · reduced arc42 outline",
+                                "**Status:** draft · reduced arc42 outline", 1)
+        if text != original:
+            if review_iterations(project) >= MAX_REVIEW_ITERATIONS and rel.startswith(("00-", "03-", "05-")):
+                raise WorkbenchError(f"{rel}: review limit reached; preserve the draft and start a fresh cycle")
+            updates[rel] = text
+    if created:
+        project.save_register(PREFIX_REGISTER["DP"])
+    for rel, text in updates.items():
+        write_text(project.path(rel), text)
+    return {"written": sorted(updates)}
+
+
 def lint_tree(project: Project) -> dict:
     problems: list[str] = []
     warnings: list[str] = []
@@ -4992,7 +5359,7 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     entry["checkedByBuild"] = build_info()["buildId"]
     entry["legacyRecommendations"] = _legacy_recommendations(record)
     work.save_cycle_record(entry)
-    lint = _preflight(record, work, cycle, stage_only=isolated or before_review)
+    lint = _preflight(record, work, cycle, stage_only=isolated, before_review=before_review)
     evidence = {"draftDigest": _fingerprint(fingerprints), "baseDigest": entry["baseDigest"],
                 "buildId": entry.get("buildId"), "checkedByBuild": entry["checkedByBuild"],
                 "reviewIndependence": "unverified"}
@@ -5342,7 +5709,8 @@ def _check_timeline(record: Project, work: Project, entry: dict, *, before_revie
             raise WorkbenchError("review predates design inputs; restore reviewed content or re-review affected files")
 
 
-def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool = False) -> dict:
+def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool = False,
+               before_review: bool = False) -> dict:
     record, work = Project(record.root), Project(work.root)
     base = _ready(record)
     check = validate_tree(work)
@@ -5366,7 +5734,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         raise WorkbenchError("change test status, source or optional permissions on the idle record, not inside a cycle")
     for approval in entry["approvals"]:
         _validate_approval(work, record, approval)
-    _check_timeline(record, work, entry, before_review=stage_only)
+    _check_timeline(record, work, entry, before_review=stage_only or before_review)
     scripted = _check_cp6(work, entry)
     if any(q["status"] in ("asked", "explained") for q in work.items("Q")):
         raise WorkbenchError("a card is pending; wait for its answer or Skip before CP8")
@@ -5487,14 +5855,19 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         raise WorkbenchError("cycle lint failed; nothing committed", EXIT_FAIL, lint["problems"])
     if stage_only:
         return lint
-    review = _review_snapshot(work, cycle)
-    review["scriptedRoutes"] = scripted
     pack = latest_meeting_pack(work)
+    if before_review and not pack:
+        return lint
+    review = {} if before_review else _review_snapshot(work, cycle)
+    review["scriptedRoutes"] = scripted
     if pack:
         if record.path(pack.relative_to(work.root).as_posix()).exists() or not (pack / "meeting-outcome.md").is_file():
             raise WorkbenchError("use a new meeting instance with its own outcome page")
+        handoff = check_handoff(work)
+        if not handoff["ok"]:
+            raise WorkbenchError("handoff pages disagree with the final record", EXIT_FAIL, handoff["problems"])
         agenda = (pack / "agenda.md").read_text(encoding="utf-8")
-        if any(fid not in agenda for fid in review["carriedForward"]):
+        if any(fid not in agenda for fid in review.get("carriedForward", [])):
             raise WorkbenchError("put every carried-forward finding on the agenda")
     elif not review["routes"]:
         raise WorkbenchError("prepare the final meeting pack before CP8")
@@ -5914,7 +6287,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
             base = Project(marker["record"])
         if not base:
             raise WorkbenchError("provide --record with the actual base before spending the last review")
-        _preflight(base, project, cycle, stage_only=True)
+        _preflight(base, project, cycle, before_review=True)
     if version != skill_versions()["arch-review"]:
         raise WorkbenchError("reviewer version must match the current build")
     prior = old.get("priorReviews", []) + [{k: v for k, v in old.items() if k != "priorReviews"}] if old else []
@@ -6413,6 +6786,11 @@ def cmd_render(args: argparse.Namespace) -> int:
         return EXIT_OK
     if not project.exists(WORK_MARKER) and lock_status(project)["heldBy"]:
         raise WorkbenchError("locked record: use read-only current-status instead", EXIT_LOCKED)
+    if args.what == "handoff":
+        result = render_handoff(project)
+        checked = check_handoff(project)
+        emit({**result, **checked})
+        return EXIT_OK if checked["ok"] else EXIT_FAIL
     targets = {"start-here": (START_HERE, render_start_here), "current-status": (CURRENT_STATUS,
                render_current_status), "backlog": (BACKLOG, render_backlog)}
     names = list(targets) if args.what == "all" else [args.what]
@@ -6619,7 +6997,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cycle", required=True)
 
     p = command("render", cmd_render, help="regenerate START-HERE, current status, or the verification backlog")
-    p.add_argument("what", choices=["start-here", "current-status", "backlog", "all"])
+    p.add_argument("what", choices=["start-here", "current-status", "backlog", "handoff", "all"])
     return parser
 
 

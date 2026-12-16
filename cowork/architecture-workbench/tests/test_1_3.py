@@ -701,6 +701,7 @@ class ReviewDelivery(ProjectCase):
         wb.write_text(pack / "agenda.md", "Reconsider recommendation")
         wb.write_text(pack / "question-sheet.md", "Q-002")
         wb.write_text(pack / "slide-outline.md", "Scope")
+        wb.render_handoff(work)
         wb.summarize_cycle(record, work)
         self.assertEqual(dp["selection"], record.item("DP-001")["selection"])
         self.assertEqual(work.cycle_record("C002")["approvals"], [])
@@ -734,6 +735,7 @@ class ReviewDelivery(ProjectCase):
         wb.write_text(pack / "agenda.md", "Follow-up")
         wb.write_text(pack / "question-sheet.md", f"Q-002\n{blocker}")
         wb.write_text(pack / "slide-outline.md", "Scope")
+        wb.render_handoff(work)
         wb.summarize_cycle(record, work)
         wb.commit_cycle(record, work, PERSON)
         record = wb.Project(record.root)
@@ -777,6 +779,7 @@ class ReviewDelivery(ProjectCase):
         wb.write_text(pack / "agenda.md", fid)
         wb.write_text(pack / "question-sheet.md", "No open questions")
         wb.write_text(pack / "slide-outline.md", "Scope")
+        wb.render_handoff(work)
         summary = wb.summarize_cycle(self.project, work)
         self.assertEqual(summary["reviewIterations"], 3)
         self.assertEqual(summary["postReviewDispositions"][0]["id"], fid)
@@ -810,7 +813,8 @@ class ReviewDelivery(ProjectCase):
     def test_post_review_design_change_requires_affected_review_not_pack_changes(self):
         work = self.start_cycle(PERSON)
         review_and_pack(work)
-        wb.write_text(wb.latest_meeting_pack(work) / "slide-outline.md", "Updated meeting order")
+        slides = wb.latest_meeting_pack(work) / "slide-outline.md"
+        wb.write_text(slides, slides.read_text("utf-8") + "\nUpdated meeting order")
         wb.summarize_cycle(self.project, work)
         wb.write_text(work.path(wb.BRIEF), "New material design claim")
         with self.assertRaisesRegex(wb.WorkbenchError, "affected"):

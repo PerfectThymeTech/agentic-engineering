@@ -24,7 +24,7 @@
 - **Advantages:** scale to zero; per-service scaling; revisions for safe rollout.
 - **Disadvantages:** newer to the operations team.
 - **Risks:** operations skills need building.
-- **Evidence needed:** landing zone policy allows Container Apps (confirmed in the deck).
+- **Evidence needed:** landing zone permission for Container Apps is unverified; the deck identifies regions only.
 - **Reversibility:** moderate
 
 ### OPT-003 – Azure Functions
@@ -41,9 +41,9 @@
 | Availability (3) | ●●○ | ●●● | ●●○ |
 | Time to MVP (3) | ●●● | ●●○ | ●●○ |
 | Operability (2) | ●●● | ●●○ | ●○○ |
-| **Weighted total** | 21 | 21 | 14 |
+| **Weighted total** | 21 | 19 | 14 |
 
-OPT-002: availability and independent scaling of the orchestration weigh more than familiarity. No open question blocks it.
+OPT-001 leads on weighted score. The earlier named selection of OPT-002 favored availability and independent scaling. That decision does not establish platform permission.
 
 ## Conditional recommendation
 Recommended: OPT-002.

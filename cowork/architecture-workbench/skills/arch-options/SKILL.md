@@ -96,6 +96,12 @@ selection question in `questions.json`, and traceability links
    recommend none.
 6. **What would change our mind.** Evidence that would flip the
    recommendation.
+   After steps 7 and 8, run `render handoff --root <work>` to recompute totals and
+   the maximum single-criterion gains. Do not claim that a change flips a
+   ranking if the maximum gain cannot close the gap. Tie: withhold an
+   unconditional recommendation. Order conditional branches explicitly;
+   describe any overlap, precedence and fallback without asserting that an
+   unverified condition is true.
 7. **Register the decision point**: `workbench.py add --prefix DP` with
    `title`, `file`, `criteria` (objects `{name, ref, weight}`), `options`
    (the three IDs), `blockedBy`, `drivers`, `recommendation`

@@ -253,6 +253,7 @@ class RecordBoundary(ProjectCase):
         self.assertIn(qid, str(exc.exception.details))
         self.assertFalse(golden._check({"check": "meeting-pack"}, work, "C001")[0])
         wb.write_text(pack / "question-sheet.md", f"# Changed\n{qid}")
+        wb.render_handoff(work)
         with self.assertRaisesRegex(wb.WorkbenchError, "summary"):
             wb.commit_cycle(self.project, work, PERSON)
         wb.summarize_cycle(self.project, work)
@@ -502,6 +503,7 @@ class ReviewBoundary(ProjectCase):
         wb.write_text(pack / "agenda.md", "\n".join(snapshot["carriedForward"]))
         wb.write_text(pack / "question-sheet.md", "Q-002")
         wb.write_text(pack / "slide-outline.md", "# Follow-up")
+        wb.render_handoff(work)
         summary = wb.summarize_cycle(self.project, work)
         self.assertEqual(len(summary["carriedConsequences"]), 3)
         self.assertTrue(all(f["consequence"] for f in summary["carriedConsequences"]))
@@ -521,6 +523,104 @@ class ReviewBoundary(ProjectCase):
         with self.assertRaises(wb.WorkbenchError):
             wb.import_draft(self.project, draft, work, PERSON)
         self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+
+
+class HandoffViews(ProjectCase):
+    golden_name = "rich-context"
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle(PERSON)
+        self.assertEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)
+        self.dp = decision(self.work)
+        dp = self.work.item(self.dp)
+        dp.update(criteria=[{"name": "Fit", "weight": 3}, {"name": "Cost", "weight": 2}],
+                  recommendation={"option": "OPT-002", "conditional": False, "conditions": []})
+        for oid, fit, cost in zip(dp["options"], [1, 3, 2], [3, 3, 2]):
+            self.work.item(oid)["scores"] = {"Fit": fit, "Cost": cost}
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.pack = wb.meeting_pack(self.work)
+        self.summary = self.work.path("11-Cycle-History/C001/cycle-summary.md")
+        self.agenda = self.pack / "agenda.md"
+        self.agenda.write_bytes(b"# Agenda\r\n\r\nManual note: retain this line.\r\n")
+        wb.write_text(self.pack / "question-sheet.md", "# Questions\n")
+        wb.write_text(self.pack / "slide-outline.md", "# Slides\n")
+        wb.write_text(self.summary, "# Notes\nSpecific guidance for the next operator.\n")
+
+    def test_refresh_updates_linked_decisions_and_preserves_manual_content(self):
+        before = self.agenda.read_bytes()
+        landing = self.work.path(wb.START_HERE).read_bytes()
+        wb.render_handoff(self.work)
+        page = self.work.path(self.work.item(self.dp)["file"])
+        self.assertIn("Awaiting CP3", page.read_text("utf-8"))
+        gate = question(self.work, purpose="CP3", ref=self.dp, blocks=[self.dp])
+        wb.mark_asked(self.work, gate)
+        wb.apply_answer(self.work, gate, 2, None, PERSON)
+        wb.select_option(self.work, self.dp, "OPT-001", PERSON)
+        gap = question(self.work, title="Is relay permitted?")
+        rel = "05-Decisions/ADR-001-runtime.md"
+        wb.add_item_with_rules(self.work, "ADR", {"title": "Runtime", "file": rel, "decisionPoint": self.dp,
+                               "chosenOption": "OPT-001", "conditions": [gap]})
+        wb.write_text(self.work.path(rel), "# Runtime\n**Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
+        self.assertFalse(wb.check_handoff(self.work)["ok"])
+        wb.render_handoff(self.work)
+        self.assertEqual(wb.render_handoff(self.work)["written"], [])
+        self.assertTrue(wb.check_handoff(self.work)["ok"], wb.check_handoff(self.work))
+        self.assertIn(before, self.agenda.read_bytes())
+        self.assertEqual(self.work.path(wb.START_HERE).read_bytes(), landing)
+        summary = self.summary.read_text("utf-8")
+        self.assertLess(summary.index("Blockers and owners"), summary.index("Choices and proposals"))
+        self.assertLess(summary.index("Choices and proposals"), summary.index("Views"))
+        self.assertIn("Specific guidance", summary)
+        self.assertIn("OPT-001", summary)
+        self.assertIn("OPT-002", summary)
+        self.assertIn("ADR-001-runtime.md", page.read_text("utf-8"))
+        self.assertNotIn("Awaiting CP3", page.read_text("utf-8"))
+        correct = page.read_bytes()
+        page.write_bytes(correct + b"\nPending CP3\n")
+        self.assertFalse(wb.check_handoff(self.work)["ok"])
+        wb.render_handoff(self.work)
+        self.assertTrue(page.read_bytes().endswith(b"Pending CP3\n"), "never erase an authored conflict")
+        page.write_bytes(correct)
+        for path in (self.summary, self.work.path(wb.BRIEF), self.agenda, self.pack / "question-sheet.md",
+                     self.work.path(rel), page):
+            self.assertIn(gap, path.read_text("utf-8"), str(path))
+        wb.mark_asked(self.work, gap)
+        wb.apply_answer(self.work, gap, 2, None, PERSON)
+        wb.render_handoff(self.work)
+        self.assertNotIn(gap, (self.pack / "question-sheet.md").read_text("utf-8"))
+        self.assertIn("0 open information", self.summary.read_text("utf-8"))
+
+    def test_managed_output_detects_authored_contradictions_and_missing_links(self):
+        wb.render_handoff(self.work)
+        for claim in ("Facilitator: Microsoft employee", "Confirmation records are retained for ten years.",
+                      "Independent review verified.", "999 must drivers", "[Missing](missing.md)",
+                      "ADR-001 cannot be accepted until Q-999 is answered."):
+            with self.subTest(claim=claim):
+                before = self.agenda.read_bytes()
+                self.agenda.write_bytes(before + b"\n" + claim.encode())
+                self.assertFalse(wb.check_handoff(self.work)["ok"])
+                self.agenda.write_bytes(before)
+        self.agenda.write_bytes(self.agenda.read_bytes() + b"\nUnverified: confirmation records retained for ten years.\n")
+        self.assertTrue(wb.check_handoff(self.work)["ok"])
+
+    def test_scores_ties_and_sensitivity_are_checked_not_inferred(self):
+        wb.render_handoff(self.work)
+        page = self.work.path(self.work.item(self.dp)["file"])
+        self.assertIn("9 | 15 | 10", page.read_text("utf-8"))
+        self.work.item("OPT-001")["scores"]["Fit"] = 3
+        self.work.save_register(wb.PREFIX_REGISTER["OPT"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "tie"):
+            wb.render_handoff(self.work)
+        self.work.item(self.dp)["recommendation"]["option"] = None
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        wb.render_handoff(self.work)
+        self.assertIn("Tie", page.read_text("utf-8"))
+        self.assertIn("No recommendation", page.read_text("utf-8"))
+        self.assertNotIn("Recommended: OPT-002.", page.read_text("utf-8"))
+        self.assertTrue(wb.check_handoff(self.work)["ok"])
+        page.write_bytes(page.read_bytes().replace(b"15 | 15 | 10", b"15 | 19 | 10"))
+        self.assertFalse(wb.check_handoff(self.work)["ok"])
 
 
 class GoldenCycles(unittest.TestCase):
@@ -635,6 +735,7 @@ class GoldenCycles(unittest.TestCase):
         wb.write_text(work.path(f"11-Cycle-History/{cycle}/cycle-summary.md"), "**Status:** drafted, pending: not committed\n")
         if not regression:
             review(work)
+        wb.render_handoff(work)
         if name in ("sparse-first-call", "rich-context"):
             draft = tmp / name / "output" / record.root.parent.name / wb.DRAFTS_DIR / cycle
             shutil.copytree(work.root, draft)

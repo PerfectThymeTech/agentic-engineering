@@ -1,3 +1,5 @@
+<!-- Run render handoff to insert status, blockers with owners, effective
+     and proposed choices, and linked views above these authored notes. -->
 # Cycle {C###} summary – {date}
 **Mode:** {mode} · **Maturity:** {before} → {after}
 **Status:** {committed | drafted, pending: not committed (draft folder: {path})}

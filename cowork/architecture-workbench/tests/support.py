@@ -27,6 +27,7 @@ def forward(*labels: str) -> list[dict]:
 
 
 def deliver_review(work, scope="full", resolved=None, rechecked=None):
+    wb.render_handoff(work)
     wb.record_checks(work, wb.deterministic_checks(work))
     result = wb.write_review(work, scope, None, wb.VERSION, resolved, rechecked=rechecked)
     cycle = work.current_cycle()
@@ -39,6 +40,7 @@ def deliver_review(work, scope="full", resolved=None, rechecked=None):
                 "stateChanges": [], "writes": [{"path": f"{root}/{name}", "op": "update"}
                                              for name in ("review.json", "review-report.md")]}
     wb.record_envelope(work, envelope, wb.check_envelope(work, envelope))
+    wb.render_handoff(work)
     return result
 
 

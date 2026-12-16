@@ -664,6 +664,7 @@ class DispositionBinding(ProjectCase):
         pack = wb.meeting_pack(self.work)
         for file in ("agenda.md", "question-sheet.md", "slide-outline.md"):
             wb.write_text(pack / file, "Follow-up")
+        wb.render_handoff(self.work)
         wb.summarize_cycle(self.project, self.work)
         draft = self.tmp / "draft"
         shutil.copytree(self.work.root, draft)

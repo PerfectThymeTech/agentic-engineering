@@ -130,7 +130,20 @@ rendered diagrams), and an empty `meeting-outcome.md`;
    CP8 and commits it). The questions line is the `question budget`
    `statement`; the status line says "pending: not committed" until the
    commit succeeds.
-9. **`MEETING_PACK_GAP` route:** regenerate the agenda and question sheet,
+9. **Refresh and check.** Run `workbench.py render handoff --root <work>`
+   before the last review and again after final answers, settlements and
+   pack changes. Include every returned `written` path and the actual
+   `meeting.json`, sources and copied images in the handoff inventory.
+   The helper maintains marked sections; keep authored notes outside. Do
+   not edit earlier packs, meeting outcomes or accepted ADRs. The pending
+   summary starts with status, blockers and owners, then effective versus
+   proposed decisions and linked views. Make this the new joiner's entry
+   point. Do not claim an independent review from a receipt.
+   Fix contradictions in your own draft using evidence, not by deleting
+   notes or changing a decision. If reviewed inputs changed, send them
+   back for affected review before transfer. Never edit the receiving copy
+   to obtain a pass.
+10. **`MEETING_PACK_GAP` route:** regenerate the agenda and question sheet,
    then re-check step 2.
 
 ## User interactions
