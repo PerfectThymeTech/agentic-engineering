@@ -69,3 +69,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T006 recognize additional policy
 - 2026-12-16 — implement session: T006–T006 (Phase 5: US3 — Recognize additional policy (P2))
 - 2026-12-16 — T006: 35 offline doctor tests passed. Verified extras and stronger pins exit 0 without clearing earlier failures. Mixed gaps and additions produced two lines and exit 1; changing providers from 7, 42 to 7, 11, 99 identified 42 missing and only 11, 99 additional.
+- 2026-12-16 — paused after T006: Phase 5: US3 — Recognize additional policy (P2) done
