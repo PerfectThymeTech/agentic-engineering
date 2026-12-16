@@ -32,6 +32,53 @@ def mapping(text):
     return value if isinstance(value, dict) else {}
 
 
+def policy_json(text):
+    """Don't let a duplicate field silently replace part of the evidence."""
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError
+        return obj
+
+    def invalid_constant(value):
+        raise ValueError
+
+    try:
+        return json.loads(text or "", object_pairs_hook=unique, parse_constant=invalid_constant)
+    except (ValueError, RecursionError):
+        return None
+
+
+def required_checks(rules, *, local=False):
+    """Map exact contexts to required providers; an empty set allows any provider."""
+    if not isinstance(rules, list):
+        return None
+    result = {}
+    for rule in rules:
+        kind = rule.get("type") if isinstance(rule, dict) else None
+        if not isinstance(kind, str) or not kind or not kind.isprintable() or kind != kind.strip():
+            return None
+        if kind != "required_status_checks":
+            continue
+        params = rule.get("parameters")
+        checks = params.get("required_status_checks") if isinstance(params, dict) else None
+        if not isinstance(checks, list) or (local and not checks):
+            return None
+        for check in checks:
+            context = check.get("context") if isinstance(check, dict) else None
+            if not isinstance(context, str) or not context.strip() or not context.isprintable():
+                return None
+            providers = result.setdefault(context, set())
+            if "integration_id" in check:
+                provider = check["integration_id"]
+                if type(provider) is not int or provider <= 0:
+                    return None
+                providers.add(provider)
+    if local and not result:
+        return None
+    return result
+
+
 def block(text, key):
     """Only the template's indented, literal YAML mappings, not general YAML."""
     indent = " " * (len(key) - len(key.lstrip()) + 1)
@@ -151,16 +198,21 @@ class Doctor:
         status = {True: "VERIFIED", False: "FAILED", None: "UNKNOWN"}[result]
         print(f"{status:8} {name}" + ("" if result else f" - {fix}"))
 
+    def read_regular(self, name):
+        path = self.root / name
+        try:
+            if path.resolve() != path or not path.is_file():
+                return None
+            return path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeError, RuntimeError):
+            return None
+
     def read(self, name):
         if name not in self.files:
-            path = self.root / name
-            try:
-                if path.resolve() != path or not path.is_file():
-                    raise OSError
-                self.files[name] = path.read_bytes().decode("utf-8")
-            except (OSError, UnicodeError, RuntimeError):
+            text = self.read_regular(name)
+            if text is None:
                 self.check(False, name, "restore a readable, regular UTF-8 file (no links)")
-                self.files[name] = ""
+            self.files[name] = text or ""
         return self.files[name].replace("\r\n", "\n")
 
     def tool(self, name):
@@ -432,6 +484,16 @@ class Doctor:
             changed.append("additional .github outputs")
         self.check(not changed, f"generated locks for {repo}",
                    "recompile with the CI pin and review " + ", ".join(changed))
+
+    def expected_checks(self, branch):
+        policy = policy_json(self.read_regular("tooling/repo/rulesets/main.json"))
+        if (not isinstance(policy, dict) or policy.get("target") != "branch"
+                or policy.get("enforcement") != "active"):
+            return None
+        if not any(policy.get("conditions") == {"ref_name": {"include": [ref], "exclude": []}}
+                   for ref in ("~DEFAULT_BRANCH", f"refs/heads/{branch}")):
+            return None
+        return required_checks(policy.get("rules"), local=True)
 
     def github(self, repo):
         def get(endpoint, query):

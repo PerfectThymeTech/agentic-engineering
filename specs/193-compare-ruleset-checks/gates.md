@@ -53,3 +53,6 @@ on the human's behalf.
 - 2026-12-16 — implement session: T001–T001 (Phase 1: Setup)
 - 2026-12-16 — T001: all 13 doctor tests passed offline. Verified paged, empty, missing and failed mock responses and rejection of unexpected requests.
 - 2026-12-16 — paused after T001: Phase 1: Setup done
+- 2026-12-16 — resumed: T002 shared rule validation and optional baseline
+- 2026-12-16 — implement session: T002–T003 (Phase 2: Foundations)
+- 2026-12-16 — T002: 17 offline doctor tests passed. Checked the working baseline separately: four exact contexts, all unrestricted. Invalid optional input preserved the failure state.

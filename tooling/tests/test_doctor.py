@@ -13,6 +13,12 @@ from tooling.repo import doctor
 
 
 REPO = "example/adopter"
+RULESET = "tooling/repo/rulesets/main.json"
+
+
+def check_rule(checks):
+    return {"type": "required_status_checks", "parameters": {
+        "strict_required_status_checks_policy": False, "required_status_checks": checks}}
 
 
 class DoctorTest(unittest.TestCase):
@@ -91,11 +97,10 @@ class DoctorTest(unittest.TestCase):
             self.put(doctor.WF + name + ".lock.yml", f"# gh-aw-metadata: {meta}\n# gh-aw-manifest: {manifest}\n")
 
     def github_fixture(self, checks, pages):
-        self.put("tooling/repo/rulesets/main.json", {
+        self.put(RULESET, {
             "target": "branch", "enforcement": "active",
             "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
-            "rules": [{"type": "required_status_checks", "parameters": {
-                "strict_required_status_checks_policy": False, "required_status_checks": checks}}],
+            "rules": [check_rule(checks)],
         })
         self.api = {
             "": "Organization",
@@ -313,6 +318,69 @@ class DoctorTest(unittest.TestCase):
                 failed, output = self.project_report(command)
                 self.assertTrue(failed, output)
                 self.assertIn("FAILED   network.allowed: node", output)
+
+    def test_expected_checks_union_providers_and_keep_exact_contexts(self):
+        self.github_fixture([{"context": "Build"}, {"context": "build"},
+                             {"context": "Build", "integration_id": 7}], [[]])
+        policy = json.loads((self.root / RULESET).read_text())
+        policy["rules"].extend([{"type": "deletion"}, check_rule([
+            {"context": "Build", "integration_id": 7}, {"context": "Build", "integration_id": 42},
+            {"context": "Build"}])])
+        self.put(RULESET, policy)
+        instance = doctor.Doctor(self.root, self.root)
+        expected = {"Build": {7, 42}, "build": set()}
+        self.assertEqual(instance.expected_checks("release/current"), expected)
+        policy["conditions"]["ref_name"]["include"] = ["refs/heads/release/current"]
+        self.put(RULESET, policy)
+        self.assertEqual(instance.expected_checks("release/current"), expected)
+        self.assertIsNone(instance.expected_checks("main"))
+
+    def test_expected_checks_require_active_unambiguous_nonempty_baseline(self):
+        self.github_fixture([{"context": "Build"}], [[]])
+        policy = json.loads((self.root / RULESET).read_text())
+        instance = doctor.Doctor(self.root, self.root)
+        for change in ({"target": "tag"}, {"enforcement": "evaluate"}, {"enforcement": "disabled"},
+                       {"conditions": {}}, {"conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}}},
+                       {"conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": ["refs/heads/main"]}}},
+                       {"rules": []}, {"rules": [{"type": "pull_request"}]}, {"rules": [check_rule([])]},
+                       {"rules": None}):
+            with self.subTest(change=change):
+                self.put(RULESET, policy | change)
+                self.assertIsNone(instance.expected_checks("main"))
+        self.assertFalse(instance.failed)
+
+    def test_unreadable_or_ambiguous_baseline_is_not_a_doctor_failure(self):
+        instance = doctor.Doctor(self.root, self.root)
+        self.assertIsNone(instance.expected_checks("main"))
+        self.github_fixture([{"context": "Build"}], [[]])
+        path = self.root / RULESET
+        valid = path.read_text()
+        other = path.rename(self.root / "other.json")
+        path.symlink_to(other)
+        self.assertIsNone(instance.expected_checks("main"))
+        path.unlink()
+        for content in (b"\xff", b"{", b"[]", b'{"rules": [],' + valid[1:].encode()):
+            with self.subTest(content=content):
+                path.write_bytes(content)
+                self.assertIsNone(instance.expected_checks("main"))
+        self.assertFalse(instance.failed)
+        instance.failed = True
+        self.assertIsNone(instance.expected_checks("main"))
+        self.assertTrue(instance.failed)
+
+    def test_invalid_rule_or_check_invalidates_the_whole_inventory(self):
+        valid = check_rule([{"context": "Build"}])
+        for rule in (None, {}, {"type": " "}, {"type": "required_status_checks"},
+                     {"type": "required_status_checks", "parameters": {}}, check_rule("Build")):
+            with self.subTest(rule=rule):
+                self.assertIsNone(doctor.required_checks([valid, rule]))
+        invalid = [None, {}, {"context": 1}, {"context": " "}, {"context": "test\nFAILED"},
+                   {"context": "test\x1b"}, {"context": "\ud800"}]
+        invalid.extend({"context": "Build", "integration_id": value}
+                       for value in (None, True, 0, -1, 1.5, "7", []))
+        for check in invalid:
+            with self.subTest(check=check):
+                self.assertIsNone(doctor.required_checks([valid, check_rule([check])]))
 
     def test_ruleset_fixtures_do_not_enable_github(self):
         self.github_fixture([{"context": "Build"}], [[]])
