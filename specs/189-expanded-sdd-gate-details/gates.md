@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -58,3 +58,7 @@ on the human's behalf.
 - 2026-12-16 — implement session: T003 (Phase 4: Keep the layout across refreshes)
 - 2026-12-16 — T003: all 22 StatusBlockTest cases passed. Preview matched the first refresh of a closed ledger, identical input produced no write, and advancing Clarify to Plan updated both views without duplicating tables or disturbing author notes and checklist.
 - 2026-12-16 — paused after T003: Phase 4 done
+- 2026-12-16 — resumed: T004 reading guide and convergence
+- 2026-12-16 — implement session: T004 (Phase 5: Polish and cross-cutting concerns)
+- 2026-12-16 — T004: section 3 now matches offline feat and fix proposals and the draft refresh preview: compact summary, open Gate details, then supporting information.
+- 2026-12-16 — implementation complete

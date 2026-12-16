@@ -39,7 +39,7 @@ mocked automatic refresh path.
 
 ## Phase 5: Polish and cross-cutting concerns
 
-- [ ] T004 Update section 3 of `docs/process.md` to describe the compact summary, immediately visible and collapsible Gate details, and the supporting evidence, links and questions that remain below it (FR-006; SC-001, SC-002).
+- [X] T004 Update section 3 of `docs/process.md` to describe the compact summary, immediately visible and collapsible Gate details, and the supporting evidence, links and questions that remain below it (FR-006; SC-001, SC-002).
   Check: compare the guide with both quickstart previews. Expect the same reading order and toggle behavior, with no instruction to expand a closed ledger to read it initially.
 
 ## Dependencies and execution order
