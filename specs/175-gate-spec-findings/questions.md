@@ -2,15 +2,13 @@
 feature: 175-gate-spec-findings
 gate: clarify
 round: 2
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 2
+# Answered questions: clarify round 2
 
-The [five round 1 answers](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7776876135)
-are recorded in the [specification](spec.md#clarifications). Reply on PR
-#185 with one comment starting with `@copilot`. Use a letter per question,
-`yes` for its recommendation, or an alternative in five words or fewer.
+[Answers on PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7777255218):
+Q1: B, Q2: A. Both rounds are recorded in the [specification](spec.md#clarifications).
 
 ## Q1: Review after a push
 

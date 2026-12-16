@@ -26,6 +26,11 @@ a merge, or identical framework versions.
 - Q: Which findings can an authorized human dismiss with a reason? → A: Any severity, including BLOCKING, without waiving any other gate.
 - Q: What should the check show first? → A: Count and revision, then a short actionable list linked to the triage index, with advice separate.
 
+[Round 2 answers on PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7777255218)
+
+- Q: Who starts review after an otherwise unreviewed push? → A: Automatically start one review for the latest eligible revision. If it cannot start, block merge and show how to request it manually.
+- Q: May triage act first without an inline thread? → A: Yes for clear, in-scope fixes within the round limit. Escalate everything else; never dismiss autonomously.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See every required change once (Priority: P1)
@@ -85,6 +90,11 @@ then repeat after a push and in the merge queue.
 5. **Given** a PR otherwise eligible for structured review, **when**
    automation is off, **then** missing structured evidence adds no blocker.
    With automation on, a failed, delayed or missing review still blocks.
+6. **Given** an eligible ready PR, **when** pushes arrive close together
+   and notifications repeat, **then** automatically start one review for
+   the latest revision unless already scheduled, running or reviewed.
+   If it cannot start, keep merge blocked and tell the maintainer to
+   request a fresh review with `sdd:re-review`.
 
 ---
 
@@ -112,6 +122,11 @@ finding and for an older review with no reliable record.
 4. **Given** a BLOCKING item, **when** an authorized person dismisses it
    with a reason, **then** only that item clears. Without a reason it stays
    open. Neither case waives a missing review or a failing CI check.
+5. **Given** a body-only change request, **when** the fix is clear, within
+   scope and inside the autonomous round limit, **then** triage acts first
+   without waiting for instructions. Otherwise it asks a person through
+   the existing index, including for changes to an assessment's verdict or
+   supporting evidence. Neither escalation nor a proposed fix clears it.
 
 ---
 
@@ -160,9 +175,17 @@ finding and for an older review with no reliable record.
 - **FR-007**: Reconcile the authoritative review history on reruns, pushes
   and merge groups. Reject stale or superseded evidence for the current
   head, retaining prior findings and their disposition history. Repeated
-  and out-of-order deliveries must give the same final result.
+  and out-of-order deliveries must give the same final result. On a push
+  to an eligible ready PR, automatically start one review for the latest
+  revision if none is scheduled, running or complete for it. Deduplicate
+  against existing review triggers. On failure, block with manual recovery
+  instructions rather than repeatedly starting paid reviews.
 - **FR-008**: Reuse #154's triage decisions and evidence rules, not another
-  decision channel. Closing as fixed requires a landed fix and relevant
+  decision channel. Triage acts first on clear, in-scope body-only fixes
+  within the existing autonomous round limit. Escalate all others to a
+  person, including changes to scope, assessment verdict or its evidence.
+  Triage cannot dismiss a required finding on its own.
+  Closing as fixed requires a landed fix and relevant
   passing verification for the exact head or matching patch. A push, request
   to apply, or unrelated green check is insufficient.
 - **FR-009**: Only an unblocked human with current write access may explicitly
