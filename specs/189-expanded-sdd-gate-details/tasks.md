@@ -34,7 +34,7 @@ the toggle on phone and desktop layouts.
 **Independent test**: Replay identical and changed inputs through the
 mocked automatic refresh path.
 
-- [ ] T003 [US2] In `tooling/tests/test_pr_state.py`, exercise `StatusBlockTest.refresh` with a previously collapsed ledger after the evidence, an author checklist and notes. Compare preview to first refresh, repeat unchanged, then transition the active gate and check both tables. Retain coverage of titles, references, attribution, assessments, ambiguous markers and concurrent edits. If a layout defect appears, reproduce it first and fix only `render` in `tooling/ci/status_block.py` (FR-001 to FR-005; SC-002 to SC-004).
+- [X] T003 [US2] In `tooling/tests/test_pr_state.py`, exercise `StatusBlockTest.refresh` with a previously collapsed ledger after the evidence, an author checklist and notes. Compare preview to first refresh, repeat unchanged, then transition the active gate and check both tables. Retain coverage of titles, references, attribution, assessments, ambiguous markers and concurrent edits. If a layout defect appears, reproduce it first and fix only `render` in `tooling/ci/status_block.py` (FR-001 to FR-005; SC-002 to SC-004).
   Check: `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest` (quickstart) passes with one replacement matching preview, no identical second write, current values in both tables, preserved author content and no writes for unsafe refreshes.
 
 ## Phase 5: Polish and cross-cutting concerns

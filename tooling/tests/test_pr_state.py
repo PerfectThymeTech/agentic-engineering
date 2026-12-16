@@ -779,6 +779,36 @@ and record lower-severity findings as risks.
             self.assertTrue(moved.endswith(footer))
             self.assertIn("New note", moved)
 
+    def test_refresh_opens_old_gate_details_once_and_tracks_the_next_gate(self):
+        prefix = "Closes #3\n\nAuthor notes\n\n" + status_block.START + "\n"
+        suffix = "\n" + status_block.END + "\n\n- [x] Author checklist\n\n<!-- sdd-refs -->\nRefs #3"
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            old = {"body": prefix + "### SDD status\n\n| Field | Status |\n| --- | --- |\n"
+                   "| **Stage** | Clarify |\n| **Tasks** | No tasks listed |\n"
+                   "| **Next** | Agent continues the current stage |\n| **Changes** | No changed paths |\n\n"
+                   "Revision: old\n\n<details>\n<summary>Gate details</summary>\n\n"
+                   + status_block.gate_status(d).strip() + "\n\n</details>\n" + suffix}
+            preview = self.refresh(d, first=old, preview=True)
+            opened, = self.refresh(d, first=old)
+            self.assertEqual(opened, preview["body"])
+            self.assertEqual(self.refresh(d, first={"body": opened}), [])
+
+            subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d),
+                            "clarify=passed", "clarify_rounds=1"], check=True, capture_output=True)
+            advanced, = self.refresh(d, first={"body": opened})
+            self.assertIn("| **Stage** | Clarify |", opened)
+            self.assertIn("| Clarify loop | ⏳ pending | 0 round(s) |", opened)
+            self.assertIn("| **Stage** | Plan |", advanced)
+            self.assertIn("| Clarify loop | ✅ passed | 1 round(s) |", advanced)
+            for body in (opened, advanced):
+                self.assertTrue(body.startswith(prefix) and body.endswith(suffix))
+                self.assertEqual(body.count("| Field | Status |"), 1)
+                self.assertEqual(body.count("| Gate | State | Notes |"), 1)
+                self.assertNotIn("<details>", body)
+                self.assertIn("| **Changes** | No changed paths |\n\n<details open>", body)
+                self.assertIn("</details>\n\nRevision:", body)
+
     def test_refresh_migrates_bullets_once_and_updates_continuation_in_place(self):
         prefix = "Closes #3\n\nKeep these notes.\n\n" + status_block.START + "\n"
         bullets = ("### SDD status\n\n- **Stage:** Implement\n- **Tasks:** 1/2\n"
