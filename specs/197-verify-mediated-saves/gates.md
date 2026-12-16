@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -63,3 +63,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T006 recovery and convergence
 - 2026-12-17 — implement session: T006 (Phase 5: User Story 3 - Reconcile interruptions)
 - 2026-12-17 — T006: controlled restarts before dispatch and after lost replies at every C001 write, failed journals, conflicting owners and changed evidence exercised. 250 Workbench tests passed. Skill lint, schema checks and 13 extracted helper checks passed; no live installation or record commit.
+- 2026-12-17 — implementation complete
