@@ -56,3 +56,4 @@ on the human's behalf.
 - 2026-12-16 — approved for implementation by @marvinbuss on [PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7778636466) at 476c717; 0 unchecked checklist items
 - 2026-12-16 — implement session: T001 (Phase 1: Setup — reproduce #175)
 - 2026-12-16 — T001: python3 -m unittest -v tooling.tests.test_spec_findings reproduced #175 offline. The clean review passed; on the same head with two body-only MAJOR changes, zero threads and no lock the CLI still reported Passed (exit 0, expected 1). One intended assertion failure, no setup errors. All 20 existing SddGatesTest and test_reapproval tests passed. T002 restores the same check.
+- 2026-12-16 — paused after T001: Phase 1 done
