@@ -84,3 +84,4 @@ on the human's behalf.
 - 2026-12-16 — implement session: T012–T015 (Phase 7: Convergence)
 - 2026-12-16 — T012: reproduced duplicate partial rounds and missing publication references. All 72 report tests passed. Replayed one 09:12–09:16 wait retaining both replies, with missing Q2 incomplete and reused or changed requests distinct.
 - 2026-12-16 — T013: reproduced lost history and a false publication after a missing push. 76 report tests passed. Replay retained 12 min to spec, the first 4 min wait and 09:40 start without bridging the break; independent notices and final head still usable.
+- 2026-12-16 — T014: reproduced stale review timing across missing middle and final pushes and lost competing IDs. 79 report tests passed. Replay retained both candidate references without choosing a start, plus 3 min of independent triage; bounded and explicit requests remained measurable.

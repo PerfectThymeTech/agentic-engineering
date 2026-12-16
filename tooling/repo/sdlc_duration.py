@@ -387,13 +387,20 @@ def _triage(change, submission, threads, comments, source_gap):
     return rows or [interval("Triage", str(review), [submission], [], gap=source_gap)]
 
 
-def _requested_head(record, when, history):
+def _requested_head(record, when, history, head):
     sha = record.get("commit_id")
     if sha is not None:
         return github._sha(sha)
+    following = None
     for rev in reversed(history):
-        if rev.push_id and _time(rev.published) <= when:
-            return rev.sha
+        if not rev.push_id:
+            continue
+        if _time(rev.published) <= when:
+            # A missing update before the next push could have changed the requested head.
+            if rev.sha == head or (following and not following.gap_before):
+                return rev.sha
+            return None
+        following = rev
     return None
 
 
@@ -434,7 +441,7 @@ def review_rows(change, history, timeline, reviews, threads, comments, gaps):
                     unmatched.extend(pending.pop(actor, []))
                 continue
             try:
-                revision = _requested_head(record, when, history)
+                revision = _requested_head(record, when, history, change.head)
             except github.Unavailable:
                 revision = None
             request = Event("timeline", key, kind, change.pull.id, when, revision)
@@ -457,7 +464,9 @@ def review_rows(change, history, timeline, reviews, threads, comments, gaps):
             gap = Gap.AMBIGUOUS
         elif actor in undated:
             gap = Gap.AMBIGUOUS if candidates else Gap.INCOMPLETE
-        rows.append(interval("Review", str(key), candidates, [submission], gap=gap))
+        competing = tuple(candidates) if len(candidates) > 1 else ()
+        rows.append(interval("Review", str(key), candidates, [submission], gap=gap,
+                             supporting=competing))
         rows.extend(_triage(change, submission, threads, comments,
                             gaps.get("Review threads") or gaps.get("PR comments")))
     for requests in pending.values():

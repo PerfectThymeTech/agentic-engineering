@@ -522,6 +522,32 @@ class ReviewTest(ReportFixture):
             25, "10:46", "### Review triage: round 2\nhttps://github.com/org/project/pull/7"
                          "#pullrequestreview-12\n" + self.footer, True))
 
+    def test_missing_final_push_cannot_imply_previous_review_head(self):
+        self.pushes.pop()
+        self.reviews[0]["commit_id"] = self.shas[-2]
+        self.timeline[1]["commit_id"] = self.shas[-1]
+        report = self.report()
+        row = self.row(report, "Review 11")
+        self.assertIn("unavailable", row)
+        self.assertIn("timeline #1", row)
+        self.assertIn("review #11", row)
+        self.assertIn("3 min", self.row(report, "Triage 11 / 41"))
+        self.assertIn("2 min", self.row(report, "Review 12"))
+
+    def test_review_in_missing_middle_cannot_use_preceding_head(self):
+        self.pushes.pop(2)
+        self.timeline[0]["created_at"] = stamp("10:01")
+        self.reviews[0].update(commit_id=self.shas[2], submitted_at=stamp("10:03"))
+        report = self.report()
+        self.assertIn("unavailable", self.row(report, "Review 11"))
+        self.assertIn("2 min", self.row(report, "Review 12"))
+
+    def test_later_gap_does_not_invalidate_a_bounded_request(self):
+        self.pushes.pop()
+        self.timeline[0]["created_at"] = stamp("10:01")
+        self.reviews[0].update(commit_id=self.shas[3], submitted_at=stamp("10:03"))
+        self.assertIn("2 min", self.row(self.report(), "Review 11"))
+
     def test_conflicting_timeline_keeps_submissions_and_triage(self):
         self.timeline.append(dict(self.timeline[0], created_at=stamp("10:31")))
         report = self.report()
@@ -583,6 +609,9 @@ class ReviewTest(ReportFixture):
         self.timeline[1]["requested_reviewer"] = {"id": 7}
         report = self.report()
         self.assertIn("ambiguous", self.row(report, "Review 11"))
+        self.assertIn("timeline #1", self.row(report, "Review 11"))
+        self.assertIn("timeline #3", self.row(report, "Review 11"))
+        self.assertIn("3 min", self.row(report, "Triage 11 / 41"))
         self.assertIn("incomplete", self.row(report, "Review 12"))
         self.assertIn("incomplete", self.row(report, "Review request 2"))
 
