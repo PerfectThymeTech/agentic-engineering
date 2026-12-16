@@ -102,7 +102,9 @@ the upgrade, run `python3 -I tooling/repo/doctor.py` from your own copy.
   no new secret. Update open branches still running an older review waiter
   when prompted.
 - **Merge review and PR customizations.** Keep `checks: read` in
-  `sdd-gates.yml` for the [mobile summary](process.md#3-specify).
+  `sdd-gates.yml` and bring in `tooling/ci/status_block.py`. The
+  [mobile summary](process.md#3-specify) now opens with a two-column
+  **Field** and **Status** table. Expand **Gate details** for the ledger.
   Older status-only PRs get a squash preview, not a rename or new footer.
   Bring in the review triager profile, `sdd-review-triage.md` and its lock.
   Preserve your project commands and allowed hosts, then recompile with

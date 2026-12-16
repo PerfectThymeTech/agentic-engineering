@@ -16,10 +16,12 @@ is separate from automatic continuation and stays off unless you enable it.
 
 ### Added
 
-- SDD pull requests now show the stage, task progress, next action and
-  changed paths above the full gate table (#155, #159). The [mobile summary](docs/process.md#3-specify)
+- The [mobile summary](docs/process.md#3-specify) on SDD pull requests
   links checks for the exact revision instead of copying results, flags
-  missing or partial evidence and skips detected concurrent edits.
+  missing or partial evidence and skips detected concurrent edits (#155, #159).
+- A compact two-column **Field** and **Status** table shows **Stage**,
+  **Tasks**, **Next** and **Changes** at a glance (#186, #187). Expand
+  **Gate details** below the links and questions to read the full ledger.
 - Optional [read-only setup and upgrade preflight](docs/setup.md#read-only-setup-and-upgrade-preflight)
   (#158). Run `python3 -I tooling/repo/doctor.py` offline to check local
   tools, workflow locks, agent settings, hooks and project checks. Disposable
