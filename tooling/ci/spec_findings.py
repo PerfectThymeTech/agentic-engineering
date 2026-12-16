@@ -11,6 +11,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from urllib.parse import quote
 
 FINDING_FIELDS = {"id", "severity", "intent", "disposition", "location", "requirement", "rationale", "prior_id"}
 WORKFLOW = ".github/workflows/sdd-spec-review.lock.yml"
@@ -127,14 +128,15 @@ def _bot(entry: dict) -> bool:
 
 
 def _publication(item: dict, target: dict, ref: str, pr_url: str) -> dict:
-    review, receipt, attempt = item.get("review"), item.get("receipt"), item.get("attempt")
-    if not all(isinstance(part, dict) for part in (review, receipt, attempt)):
+    review, attempt = item.get("review"), item.get("attempt")
+    evidence = item.get("receipt", item.get("manifest"))
+    if not all(isinstance(part, dict) for part in (review, evidence, attempt)):
         raise InvalidReview("Missing review, receipt or attempt")
     bound = item.get("target")
     if (not isinstance(bound, dict) or any(not _positive(bound.get(k)) or bound[k] != target[k]
                                           for k in ("repository_id", "pr"))
             or not _text(bound.get("branch")) or not _text(bound.get("head"))
-            or not re.fullmatch("[0-9a-f]{40}", bound["head"]) or receipt.get("target") != bound):
+            or not re.fullmatch("[0-9a-f]{40}", bound["head"]) or evidence.get("target") != bound):
         raise InvalidReview("Wrong publication target")
     head = bound["head"]
     review_id = review.get("id")
@@ -144,15 +146,17 @@ def _publication(item: dict, target: dict, ref: str, pr_url: str) -> dict:
             or attempt.get("workflow") != WORKFLOW or attempt.get("ref") != ref
             or not _positive(attempt.get("run_id")) or not _positive(attempt.get("run_attempt"))
             or attempt.get("checkout") != head or not _text(attempt.get("request_id"))
-            or receipt.get("expired", False) is not False or not _positive(receipt.get("review_id"))
-            or receipt["review_id"] != review_id
-            or receipt.get("request_id") != attempt["request_id"]):
+            or evidence.get("expired", False) is not False
+            or evidence.get("attempt", attempt) != attempt):
         raise InvalidReview("Review does not match the publication receipt")
 
     record = parse_record(review.get("body"))
-    if (receipt.get("sha256") != digest(record)
-            or receipt.get("verdict") != record["verdict"] or type(receipt.get("count")) is not int
-            or receipt["count"] != record["count"]):
+    if "receipt" in item and (not _positive(evidence.get("review_id")) or evidence["review_id"] != review_id
+                              or evidence.get("request_id") != attempt["request_id"]
+                              or evidence.get("verdict") != record["verdict"]):
+        raise InvalidReview("Receipt does not identify this review")
+    if (evidence.get("sha256") != digest(record) or type(evidence.get("count")) is not int
+            or evidence["count"] != record["count"]):
         raise InvalidReview("Published findings differ from the receipt")
     return record
 
@@ -187,7 +191,7 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset()) -> tuple[dict,
             raise InvalidReview("Wrong active request")
         if review_id in publications:
             previous = publications[review_id][0]
-            if any(previous[k] != entry[k] for k in ("review", "receipt", "attempt")):
+            if any(previous.get(k) != entry.get(k) for k in ("review", "receipt", "manifest", "attempt")):
                 raise InvalidReview("Conflicting copies of one review")
             continue
         if identity in attempts or attempt["request_id"] in requests:
@@ -211,14 +215,17 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset()) -> tuple[dict,
     findings = {}
     partial = False
     for review_id, (entry, record) in sorted(publications.items()):
-        mirrors = entry["receipt"].get("mirrors")
+        mirrors = entry.get("receipt", {}).get("mirrors")
         keys = {f["id"] for f in record["findings"]}
         try:
             actual = read_mirrors(comments.get(review_id, []), keys)
             if actual != mirrors:
                 raise InvalidReview("Incomplete inline publication")
         except InvalidReview:
-            partial, actual = True, {}
+            # An incomplete historical publication cannot close its findings.
+            # Only a complete replacement can satisfy current readiness.
+            partial |= entry is snapshot
+            actual = {}
         linked = set()
         for item in record["findings"]:
             key = item["id"]
@@ -237,13 +244,16 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset()) -> tuple[dict,
     return {k: v for k, v in findings.items() if k not in closed}, partial
 
 
-def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, pr_url: str) -> tuple[bool, list[str]]:
+def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, pr_url: str,
+             unresolved: int | None = None) -> tuple[bool, list[str]]:
     """Return whether the review blocks, and the check summary. Only an explicit fork is excluded."""
     snapshot = json.loads(raw, object_pairs_hook=_unique_object)
     if not isinstance(snapshot, dict) or type(snapshot.get("same_repo")) is not bool:
         raise InvalidReview("Unknown review scope")
     if not snapshot["same_repo"]:
         return False, []
+    if snapshot.get("complete") is not True:
+        raise InvalidReview("Required review evidence is unavailable or incomplete")
 
     target = snapshot.get("target")
     if (not isinstance(target, dict) or not _positive(target.get("repository_id"))
@@ -253,12 +263,27 @@ def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, p
             or (branch and target["branch"] != branch)):
         raise InvalidReview("Review target does not match the current PR")
     findings, partial = reconcile(snapshot, pr_url)
+    roots = snapshot.get("blocking_roots", [])
+    if (not isinstance(roots, list) or not all(_positive(root) for root in roots)
+            or len(set(roots)) != len(roots) or (unresolved is not None and unresolved != len(roots))):
+        raise InvalidReview("Incomplete blocking thread list")
+    outstanding = set(roots)
+    escalated = snapshot.get("escalated_roots", [])
+    if (not isinstance(escalated, list) or not all(_positive(root) for root in escalated)
+            or not outstanding.issuperset(escalated)):
+        raise InvalidReview("Inconsistent escalation metadata")
+    escalated = set(escalated)
 
     index = snapshot.get("index_url")
     if isinstance(index, str) and re.fullmatch(re.escape(pr_url) + r"#issuecomment-[1-9][0-9]*", index):
         action = f"see the [triage index]({index})"
     else:
         action = "add `sdd:re-triage` to refresh the index"
+
+    def next_action(roots):
+        actor = "Maintainer: decide" if escalated.intersection(roots) else "Triage: fix or escalate"
+        return f"{actor}; {action}."
+
     blockers, advice = [], []
     for stable, finding in findings.items():
         item = finding["item"]
@@ -268,11 +293,14 @@ def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, p
         row = (f"- `{stable}` {item['severity']} {' '.join(links)} "
                f"{_excerpt(location)} — {_excerpt(item['rationale'])}")
         if item["intent"] == "change":
-            blockers.append(f"{row} — Triage: fix or escalate; {action}.")
+            outstanding.difference_update(finding["roots"])
+            blockers.append(f"{row} — {next_action(finding['roots'])}")
         else:
             advice.append(row)
+    for root in sorted(outstanding):
+        blockers.append(f"- `E{root}` [review thread]({pr_url}#discussion_r{root}) — {next_action([root])}")
     if partial:
-        blockers.append("- Incomplete inline publication. Request a fresh review with `sdd:re-review`.")
+        blockers.append("- Incomplete publication. Request a fresh review with `sdd:re-review`.")
     count = len(blockers)
     lines = [f"{count} blocker{'s' if count != 1 else ''} at `{head}`", ""]
     if blockers:
@@ -324,7 +352,7 @@ def published_body(review: dict, run_url: str, attempt: int) -> str | None:
             return None
     elif suffix.strip() or attempt != 1:
         return None
-    return re.sub(r"\n+> Generated by [^\n]+\s*\Z", "", content).rstrip()
+    return re.sub(r"\n+> Generated by [^\n]+(?:\n>[^\n]*)*\s*\Z", "", content).rstrip()
 
 
 def read_back(manifest: dict, target: dict, attempt: dict, run_url: str, pr_url: str,
@@ -405,8 +433,14 @@ def verify_run(attempt: dict, repo_id: int, *, finished: bool) -> None:
     if (run["id"] != run_id or run["run_attempt"] != number or run["repository"]["id"] != repo_id
             or run["head_repository"]["id"] != repo_id or run["path"] != WORKFLOW
             or run["event"] != "workflow_dispatch" or "refs/heads/" + run["head_branch"] != attempt["ref"]
-            or run["head_sha"] != attempt["revision"] or attempt["workflow"] != WORKFLOW):
+            or run["head_sha"] != attempt["revision"] or not re.fullmatch("[0-9a-f]{40}", run["head_sha"])
+            or attempt["workflow"] != WORKFLOW
+            or run["workflow_id"] != api(f"actions/workflows/{Path(WORKFLOW).name}")["id"]):
         raise InvalidReview("Wrong workflow revision or attempt")
+    comparison = api(f"compare/{run['head_sha']}...{quote(run['head_branch'], safe='')}?per_page=1")
+    if (comparison["status"] not in ("identical", "ahead")
+            or comparison["merge_base_commit"]["sha"] != run["head_sha"]):
+        raise InvalidReview("Workflow revision is not on the trusted branch")
     jobs = entries(path + "/jobs", "jobs")
     expected = {"safe_outputs": ["Validate spec proposal", "Upload spec manifest", "Process Safe Outputs"]}
     if finished:
@@ -439,6 +473,82 @@ def reservation(target: dict) -> dict:
     if (request["target"] != target or not _text(request["request_id"]) or not isinstance(request["open"], dict)):
         raise InvalidReview("Stale review reservation")
     return request
+
+
+def collect(pr: dict) -> dict:
+    """Discover candidates from the PR; authorize only by matching run artifacts and live read-back."""
+    target = live_target(pr, int(os.environ["GITHUB_REPOSITORY_ID"]))
+    number = target["pr"]
+    request = reservation(target)
+    ref = "refs/heads/" + os.environ["DEFAULT_BRANCH"]
+    repo_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
+    pr_url = f"{repo_url}/pull/{number}"
+    reviews = entries(f"pulls/{number}/reviews")
+    comments = entries(f"pulls/{number}/comments")
+    runs = {}
+    for review in reviews:
+        if not _bot(review):
+            continue
+        footer = (review.get("body") or "").rpartition("<!-- gh-aw-agentic-workflow:")[2].partition("-->")[0]
+        if not re.search(r"(?:^|,)\s*workflow_id:\s*sdd-spec-review,", footer):
+            continue
+        match = re.search(r",\s*run:\s*" + re.escape(repo_url) + r"/actions/runs/([1-9][0-9]*)\s*(?:,|$)", footer)
+        if match:
+            runs.setdefault(int(match[1]), []).append(review)
+
+    active, history = [], []
+    for run_id in sorted(runs):
+        artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
+        names = {meta["name"] for meta in artifacts}
+        for meta in artifacts:
+            match = re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])
+            if not match:
+                continue
+            ordinal = int(match[1])
+            manifest = artifact(run_id, ordinal, "manifest", artifacts)
+            bound, attempt = manifest["target"], manifest["attempt"]
+            if bound["pr"] != number or bound["repository_id"] != target["repository_id"]:
+                continue
+            if (attempt["run_id"] != run_id or attempt["run_attempt"] != ordinal or attempt["ref"] != ref
+                    or attempt["workflow"] != WORKFLOW):
+                raise InvalidReview("Wrong publication origin")
+            finished = f"sdd-receipt-{run_id}-{ordinal}" in names
+            verify_run(attempt, target["repository_id"], finished=finished)
+            run_url = f"{repo_url}/actions/runs/{run_id}"
+            candidates = runs[run_id]
+            entry = {"target": bound, "attempt": attempt}
+            if finished:
+                receipt = artifact(run_id, ordinal, "receipt", artifacts)
+                candidates = [r for r in candidates if r["id"] == receipt["review_id"]]
+                expected = {"target": receipt["target"], "attempt": receipt["attempt"],
+                            "sha256": receipt["sha256"], "count": receipt["count"],
+                            "mirrors": {k: v["sha256"] for k, v in receipt["mirrors"].items()}}
+                if digest(manifest) != digest(expected):
+                    raise InvalidReview("Receipt differs from the publication manifest")
+                entry["receipt"] = receipt
+            else:
+                entry["manifest"] = manifest
+            matches = [dict(r, body=body) for r in candidates if (body := published_body(r, run_url, ordinal))]
+            if len(matches) != 1:
+                raise InvalidReview("Missing or ambiguous publication")
+            entry["review"] = matches[0]
+            if attempt["request_id"] == request["request_id"]:
+                if bound != target or attempt["revision"] != request["revision"]:
+                    raise InvalidReview("Reserved review no longer matches the target")
+                active.append(entry)
+            else:
+                history.append(entry)
+    if len(active) != 1:
+        raise InvalidReview("Expected a complete current review")
+    sources = {p["review"]["id"] for p in [*history, *active]}
+    roots = [c for c in comments if c["pull_request_review_id"] in sources and not c.get("in_reply_to_id")]
+    snapshot = dict(active[0], history=history, complete=True, same_repo=True, default_ref=ref,
+                    request_id=request["request_id"], threads=roots)
+    findings, _ = reconcile(snapshot, pr_url)
+    for key, expected in request["open"].items():
+        if key not in findings or change_digest(findings[key]["item"]) != expected:
+            raise InvalidReview("Missing previously open finding")
+    return snapshot
 
 
 def publish(stage: str) -> None:

@@ -194,8 +194,35 @@ jobs:
           PR: ${{ steps.pr.outputs.number }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
           HARNESS: ${{ steps.harness.outputs.dir }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          CHANGED_FILES: ${{ steps.pr.outputs.changed_files }}
+          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
+          pr="${RUNNER_TEMP}/pr.json"
+          if [[ "$AGENTIC_WORKFLOWS" == on ]] && jq -e '
+            .draft == false and .head.repo.id == .base.repo.id and
+            ([.labels[].name] | index("sdd:exempt") == null)' "$pr" >/dev/null; then
+            if [[ -z "$CHANGED_FILES" ]]; then
+              CHANGED_FILES="$RUNNER_TEMP/review-paths"
+              base="${EVENT_BASE_SHA:-$(jq -er .base.sha "$pr")}"
+              git diff --name-only "$base...HEAD" > "$CHANGED_FILES"
+            fi
+            if grep -Eq '^(specs|\.specify/assessments)/[^/]+/' "$CHANGED_FILES"; then
+              # Never verify review provenance with a validator supplied by the PR.
+              trusted="$RUNNER_TEMP/review-gate"
+              mkdir "$trusted"
+              git archive "refs/remotes/origin/${DEFAULT_BRANCH}" tooling/ci | tar -x -C "$trusted"
+              HARNESS="$trusted/tooling/ci"
+              if [[ ! -f "$HARNESS/spec_findings.py" ]]; then
+                echo "::error::Install the trusted review reader on the default branch before requesting sdd:re-review."
+                exit 1
+              fi
+              export SPEC_REVIEW_SNAPSHOT="$RUNNER_TEMP/spec-review.json"
+              echo "review_harness=$HARNESS" >> "$GITHUB_OUTPUT"
+            fi
+          fi
           python3 "${HARNESS}/triage_sweep.py" --count-review-threads
           # Fail closed if the scripts didn't write the counts (a copy that
           # predates --count-review-threads ignores it).
@@ -214,6 +241,10 @@ jobs:
           CHANGED_FILES: ${{ steps.pr.outputs.changed_files }}
           HARNESS: ${{ steps.harness.outputs.dir }}
           APPROVAL_HISTORY: ${{ steps.pr.outputs.approval_history }}
+          PR: ${{ steps.pr.outputs.number }}
+          REVIEW_HARNESS: ${{ steps.threads.outputs.review_harness }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SPEC_REVIEW_SNAPSHOT: ${{ runner.temp }}/spec-review.json
         run: |
           set -euo pipefail
           pr="${RUNNER_TEMP}/pr.json"
@@ -222,6 +253,13 @@ jobs:
           EXEMPT="$(jq -r '[.labels[].name] | index("sdd:exempt") != null' "${pr}")"
           TRIAGE_RUNNING="$(jq -r '[.labels[].name] | index("sdd:review-triage") != null' "${pr}")"
           PR_BODY="$(jq -r '.body // ""' "${pr}")"
+          if [[ -n "$REVIEW_HARNESS" ]]; then
+            HARNESS="$REVIEW_HARNESS"
+            REVIEW_BRANCH="$(jq -er .head.ref "$pr")"
+            export REVIEW_BRANCH
+          elif jq -e '.head.repo.id != null and .head.repo.id != .base.repo.id' "$pr" >/dev/null; then
+            echo '{"same_repo":false}' > "$SPEC_REVIEW_SNAPSHOT"
+          fi
           export BASE_SHA IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY
           python3 "${HARNESS}/sdd_gates.py"
 

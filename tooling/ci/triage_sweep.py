@@ -850,9 +850,9 @@ def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
     return [t for t in threads if t.get("isResolved") and pending_escalation(t, decides, list(locks))]
 
 
-def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
-                         locks: list[str] = ()) -> tuple[int, list[str]]:
-    """SDD gates' counts: (threads that block the merge, IDs of the escalated ones, which wait on a person).
+def blocking_threads(threads: list[dict], decides: Callable[[str], bool],
+                     locks: list[str] = ()) -> tuple[list[dict], list[str]]:
+    """SDD gates' blocking threads and IDs of the escalated ones, which wait on a person.
     An escalation resolved without a decision still counts as both: unresolved and escalated. A resolved
     thread with a decision that triage still has to carry out (awaited_decision) blocks too (#109)."""
     locks = list(locks)
@@ -861,7 +861,33 @@ def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
     awaiting = [t for t in threads if t.get("isResolved") and t not in undecided
                 and awaited_decision(t, decides, locks)]
     escalated = [t["id"] for t in open_threads if pending_escalation(t, decides, locks)] + [t["id"] for t in undecided]
-    return len(open_threads) + len(undecided) + len(awaiting), sorted(escalated)
+    return open_threads + undecided + awaiting, sorted(escalated)
+
+
+def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
+                         locks: list[str] = ()) -> tuple[int, list[str]]:
+    blocking, escalated = blocking_threads(threads, decides, locks)
+    return len(blocking), escalated
+
+
+def collect_spec_review(pr: dict, blocking: list[dict], escalated: list[str], timeline: list[dict], path: Path) -> None:
+    # Only the trusted gate harness includes this module, not the isolated triage bundles.
+    import spec_findings
+    import zipfile
+
+    try:
+        snapshot = spec_findings.collect(pr)
+        snapshot["blocking_roots"] = [t["comments"][0]["databaseId"] for t in blocking]
+        waiting = set(escalated)
+        snapshot["escalated_roots"] = [t["comments"][0]["databaseId"] for t in blocking if t["id"] in waiting]
+        indexes = triage_decisions.index_comments(timeline)
+        if len(indexes) == 1:
+            snapshot["index_url"] = indexes[0].get("html_url")
+    except (ValueError, KeyError, IndexError, AttributeError, TypeError, OSError, RecursionError,
+            subprocess.SubprocessError, zipfile.BadZipFile):
+        # Still run the ledger and render the gate's recovery instructions.
+        snapshot = {"same_repo": True, "complete": False}
+    path.write_text(json.dumps(snapshot), encoding="utf-8")
 
 
 def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], locks: list[str]) -> bool:
@@ -1086,8 +1112,11 @@ def main() -> int:
             return 1
         timeline = fetch_timeline(repo, int(only))
         checked = with_group_history(repo, int(only), fetch_threads(repo, int(only)), timeline, has_write)
-        unresolved, escalated = review_thread_counts(checked, has_write, lock_times(timeline))
-        write_output(f"unresolved={unresolved}")
+        blocking, escalated = blocking_threads(checked, has_write, lock_times(timeline))
+        if path := os.environ.get("SPEC_REVIEW_SNAPSHOT"):
+            pr = json.loads((Path(os.environ["RUNNER_TEMP"]) / "pr.json").read_text(encoding="utf-8"))
+            collect_spec_review(pr, blocking, escalated, timeline, Path(path))
+        write_output(f"unresolved={len(blocking)}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
         return 0

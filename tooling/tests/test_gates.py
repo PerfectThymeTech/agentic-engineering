@@ -497,6 +497,16 @@ class GateScriptsSourceTest(unittest.TestCase):
 
     WORKFLOW = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
 
+    def test_review_collection_uses_trusted_default_branch_and_passes_snapshot_to_gate(self):
+        count = self.WORKFLOW.split("- name: Count review threads", 1)[1].split("- name: Evaluate gates", 1)[0]
+        self.assertIn("refs/remotes/origin/${DEFAULT_BRANCH}", count)
+        self.assertIn("SPEC_REVIEW_SNAPSHOT", count)
+        self.assertIn("vars.AGENTIC_WORKFLOWS", count)
+        gate = self.WORKFLOW.split("- name: Evaluate gates", 1)[1].split("- name: Sync phase", 1)[0]
+        self.assertIn("SPEC_REVIEW_SNAPSHOT", gate)
+        self.assertIn("steps.pr.outputs.number", gate)
+        self.assertNotIn("GH_TOKEN:", gate)
+
     def test_every_gate_script_runs_from_the_picked_directory(self):
         calls = re.findall(r"python3 (\S+)", self.WORKFLOW)
         self.assertTrue(calls)

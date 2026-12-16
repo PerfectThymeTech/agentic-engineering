@@ -1,6 +1,7 @@
 """Offline replay of the required SDD gates check for body-only spec findings."""
 
 import hashlib
+import io
 import itertools
 import json
 import os
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
@@ -215,17 +217,22 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual(self.finish(manifest, prior)["count"], 1)
 
     def test_manifest_requires_the_trusted_run_attempt_and_successful_ordered_steps(self):
-        run = {"id": 1081, "run_attempt": 1, "head_branch": "main", "event": "workflow_dispatch",
+        run = {"id": 1081, "workflow_id": 74, "run_attempt": 1, "head_branch": "main", "event": "workflow_dispatch",
                "repository": {"id": 42}, "head_repository": {"id": 42},
                "head_sha": "a" * 40, "path": spec_findings.WORKFLOW}
         steps = [{"name": name, "conclusion": "success"} for name in
                  ("Validate spec proposal", "Upload spec manifest", "Process Safe Outputs")]
         job = {"name": "safe_outputs", "steps": steps, "conclusion": "success"}
-        with patch.object(spec_findings, "api", return_value=run), \
+        comparison = {"status": "ahead", "merge_base_commit": {"sha": "a" * 40}}
+        responses = {"actions/runs/1081/attempts/1": run, "actions/workflows/sdd-spec-review.lock.yml": {"id": 74},
+                     f"compare/{'a' * 40}...main?per_page=1": comparison}
+        with patch.object(spec_findings, "api", side_effect=responses.__getitem__), \
                 patch.object(spec_findings, "entries", return_value=[job]):
             spec_findings.verify_run(self.attempt, 42, finished=False)
+            with patch.dict(comparison, status="diverged"), self.assertRaises(spec_findings.InvalidReview):
+                spec_findings.verify_run(self.attempt, 42, finished=False)
             for key, value in (("run_attempt", 2), ("head_sha", "f" * 40), ("event", "pull_request"),
-                               ("head_branch", "topic"), ("path", "unrelated.yml")):
+                               ("head_branch", "topic"), ("path", "unrelated.yml"), ("workflow_id", 75)):
                 with patch.dict(run, {key: value}), self.assertRaises(spec_findings.InvalidReview):
                     spec_findings.verify_run(self.attempt, 42, finished=False)
             with self.assertRaises(spec_findings.InvalidReview):
@@ -233,6 +240,121 @@ class PublicationTest(unittest.TestCase):
             for invalid in (steps[::-1], steps[1:], steps * 2):
                 with patch.dict(job, steps=invalid), self.assertRaises(spec_findings.InvalidReview):
                     spec_findings.verify_run(self.attempt, 42, finished=False)
+
+
+class CollectionTest(unittest.TestCase):
+    def setUp(self):
+        self.env = patch.dict(os.environ, GITHUB_REPOSITORY="octo/example", GITHUB_REPOSITORY_ID="42",
+                              GITHUB_SERVER_URL="https://github.com", DEFAULT_BRANCH="main")
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.pr = {"number": 17, "state": "open", "draft": False, "labels": [],
+                   "base": {"repo": {"id": 42}}, "head": {"sha": HEAD, "ref": "feature/login", "repo": {"id": 42}}}
+        self.request = {"request_id": "request-81", "target": spec_findings.live_target(self.pr, 42),
+                        "open": {}, "revision": "a" * 40}
+        self.reviews, self.comments, self.artifacts = [], [], {}
+
+    def add_review(self, review_id, findings):
+        source = review_snapshot(review_id, findings)
+        if findings:
+            with_mirror(source, findings[0]["id"], 420 + review_id)
+        attempt = dict(source["attempt"], revision="a" * 40)
+        receipt = dict(source["receipt"], attempt=attempt)
+        run = attempt["run_id"]
+        self.artifacts[run, "receipt"] = receipt
+        self.artifacts[run, "manifest"] = {
+            "target": source["target"], "attempt": attempt, "count": len(findings), "sha256": receipt["sha256"],
+            "mirrors": {k: v["sha256"] for k, v in receipt["mirrors"].items()}}
+        source["review"]["body"] += (f"\n\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, "
+                                     f"run: https://github.com/octo/example/actions/runs/{run} -->")
+        self.reviews.append(source["review"])
+        self.comments.extend(source["threads"])
+
+    def collect(self):
+        def pages(path, key=""):
+            if path == "pulls/17/reviews":
+                return self.reviews
+            if path == "pulls/17/comments":
+                return self.comments
+            if path.startswith("actions/runs/") and key == "artifacts":
+                return [{"name": f"sdd-{kind}-{run}-1"} for run, kind in self.artifacts]
+            self.fail(path)
+
+        with patch.object(spec_findings, "entries", side_effect=pages), \
+                patch.object(spec_findings, "reservation", return_value=self.request), \
+                patch.object(spec_findings, "verify_run") as verify, \
+                patch.object(spec_findings, "artifact", side_effect=lambda r, n, k, a: self.artifacts[r, k]):
+            result = spec_findings.collect(self.pr)
+            self.assertTrue(verify.called)
+            return result
+
+    def test_live_history_ignores_unrelated_copies_and_retains_outstanding_changes(self):
+        self.add_review(81, [])
+        self.add_review(80, [CHANGE])
+        self.reviews.append(dict(self.reviews[0], id=90, user={"login": "other"}))
+        self.reviews.append(dict(self.reviews[0], id=91, html_url=f"{PR_URL}#pullrequestreview-91"))
+        snapshot = self.collect()
+        self.assertEqual(snapshot["review"]["id"], 81)
+        self.assertEqual(len(snapshot["history"]), 1)
+        snapshot["blocking_roots"] = [500, 901]
+        blocked, lines = spec_findings.evaluate(json.dumps(snapshot), repository_id="42", pr="17", head=HEAD,
+                                                branch="feature/login", pr_url=PR_URL)
+        self.assertTrue(blocked)
+        self.assertIn("2 blockers", lines[0])
+        self.assertIn("R80F1", lines[2])
+        self.assertIn("#discussion_r901", "\n".join(lines))
+
+    def test_missing_current_receipt_wrong_revision_or_edited_body_blocks(self):
+        self.add_review(81, [])
+        for fields in ({"request_id": "pending"}, {"revision": "b" * 40}, {"open": {"R90F1": "missing"}}):
+            with patch.dict(self.request, fields), self.assertRaises(spec_findings.InvalidReview):
+                self.collect()
+        self.reviews[0]["body"] = self.reviews[0]["body"].replace('"count":0', '"count":1')
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.collect()
+
+    def test_pagination_requires_complete_job_and_artifact_pages(self):
+        pages = [{"total_count": 2, "jobs": [{"id": i}]} for i in (10, 11)]
+        with patch.object(spec_findings, "api", return_value=pages) as call:
+            self.assertEqual(len(spec_findings.entries("jobs", "jobs")), 2)
+            call.assert_called_once_with("jobs?per_page=100", pages=True)
+            pages.pop()
+            with self.assertRaises(spec_findings.InvalidReview):
+                spec_findings.entries("jobs", "jobs")
+
+    def test_manifest_without_receipt_preserves_known_items_but_never_passes(self):
+        self.add_review(81, [CHANGE])
+        del self.artifacts[1081, "receipt"]
+        self.comments.clear()
+        snapshot = self.collect()
+        self.assertNotIn("receipt", snapshot)
+        blocked, lines = spec_findings.evaluate(json.dumps(snapshot), repository_id="42", pr="17", head=HEAD,
+                                                branch="feature/login", pr_url=PR_URL)
+        self.assertTrue(blocked)
+        self.assertIn("R81F1", "\n".join(lines))
+        self.assertIn("sdd:re-review", "\n".join(lines))
+
+    def test_artifact_is_bound_to_run_attempt_digest_and_single_expected_file(self):
+        for name in ("receipt.json", "../receipt.json"):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as archive:
+                archive.writestr(name, b'{"review_id":81}')
+            raw = buf.getvalue()
+            meta = {"name": "sdd-receipt-1081-1", "workflow_run": {"id": 1081}, "id": 123,
+                    "size_in_bytes": len(raw), "expired": False, "digest": "sha256:" + hashlib.sha256(raw).hexdigest()}
+            with patch.object(subprocess, "Popen") as popen:
+                proc = popen.return_value.__enter__.return_value
+                proc.stdout.read.return_value = raw
+                proc.wait.return_value = 0
+                if name == "receipt.json":
+                    self.assertEqual(spec_findings.artifact(1081, 1, "receipt", [meta]), {"review_id": 81})
+                    for fields in ({"expired": True}, {"digest": "wrong"}, {"workflow_run": {"id": 1082}},
+                                   {"name": "sdd-receipt-1081-2"}, {"size_in_bytes": 200000}):
+                        with self.assertRaises(spec_findings.InvalidReview):
+                            spec_findings.artifact(1081, 1, "receipt", [dict(meta, **fields)])
+                else:
+                    with self.assertRaises(spec_findings.InvalidReview):
+                        spec_findings.artifact(1081, 1, "receipt", [meta])
 
 
 class ReviewPolicyTest(unittest.TestCase):
@@ -345,6 +467,21 @@ class SpecFindingsTest(unittest.TestCase):
         self.assertEqual(self.gate(snapshot, EXEMPT="true", TRIAGE_RUNNING="true")[0], 1)
         (self.root / "paths").write_text("docs/process.md\n", encoding="utf-8")
         self.assertEqual(self.gate(snapshot)[0], 0)
+
+    def test_verified_mirror_counts_once_but_unrelated_thread_and_lock_still_block(self):
+        snapshot = with_mirror(review_snapshot(81, [CHANGE, dict(CHANGE, id="F2")]))
+        snapshot["blocking_roots"] = [501]
+        code, summary = self.gate(snapshot, UNRESOLVED_THREADS="1")
+        self.assertEqual(code, 1, summary)
+        self.assertIn("2 blockers", summary)
+        snapshot["blocking_roots"].append(503)
+        snapshot["escalated_roots"] = [501]
+        code, summary = self.gate(snapshot, UNRESOLVED_THREADS="2", ESCALATED_THREADS="1")
+        self.assertEqual(code, 1, summary)
+        self.assertIn("3 blockers", summary)
+        self.assertIn("#discussion_r503", summary)
+        self.assertIn("Maintainer", next(row for row in summary.splitlines() if "R81F1" in row))
+        self.assertEqual(self.gate(review_snapshot(82, []), TRIAGE_RUNNING="true")[0], 1)
 
     def test_ready_assessment_needs_its_own_clean_review(self):
         feature = ".specify/assessments/007-login"

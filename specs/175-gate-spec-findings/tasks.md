@@ -66,7 +66,7 @@ Count two blockers both times; keep advisory notes separate.
   `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings`
   passes: only a complete matching publication is usable, including overflow
   beyond 30 inline slots. Inspect the compiled review schema and step order.
-- [ ] T005 [US1] Test and wire live paginated collection to the gate in
+- [X] T005 [US1] Test and wire live paginated collection to the gate in
   `tooling/ci/triage_sweep.py`, `tooling/ci/sdd_gates.py` and
   `.github/workflows/sdd-gates.yml` with `tooling/tests/test_gates.py` and
   `tooling/tests/test_spec_findings.py` (FR-001–005). Validate origin with

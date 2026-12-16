@@ -371,7 +371,8 @@ def snapshot_review(head: str) -> tuple[bool, list[str]]:
         server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
         return spec_findings.evaluate(
             raw, repository_id=os.environ["GITHUB_REPOSITORY_ID"], pr=pr, head=head,
-            branch=os.environ.get("GITHUB_HEAD_REF", ""),
+            branch=os.environ.get("REVIEW_BRANCH") or os.environ.get("GITHUB_HEAD_REF", ""),
+            unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
             pr_url=f"{server}/{os.environ['GITHUB_REPOSITORY']}/pull/{pr}",
         )
     except spec_findings.InvalidReview as exc:
@@ -402,7 +403,7 @@ def main() -> int:
     review = []
     if spec_findings.in_scope(enabled=os.environ.get("AGENTIC_WORKFLOWS") == "on", draft=draft,
                               exempt=exempt, owned=bool(result["features"] or result["assessments"])):
-        blocked, review = snapshot_review(head)
+        blocked, review = snapshot_review(os.environ.get("APPROVAL_HISTORY") or head)
         if blocked:
             result["ok"] = False
 
