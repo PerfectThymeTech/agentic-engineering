@@ -57,3 +57,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T003 repeated refresh verification
 - 2026-12-16 — implement session: T003 (Phase 4: Keep the layout across refreshes)
 - 2026-12-16 — T003: all 22 StatusBlockTest cases passed. Preview matched the first refresh of a closed ledger, identical input produced no write, and advancing Clarify to Plan updated both views without duplicating tables or disturbing author notes and checklist.
+- 2026-12-16 — paused after T003: Phase 4 done
