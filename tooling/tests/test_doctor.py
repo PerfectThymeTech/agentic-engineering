@@ -103,7 +103,7 @@ class DoctorTest(unittest.TestCase):
             "rules": [check_rule(checks)],
         })
         self.api = {
-            "": "Organization",
+            "": json.dumps({"owner": "Organization", "default_branch": "main"}),
             "/actions/secrets": "COPILOT_GITHUB_TOKEN",
             "/actions/organization-secrets": "GH_AW_AGENT_TOKEN",
             "/contents/.github/workflows": "\n".join(n + ".lock.yml" for n in doctor.WORKFLOWS),
@@ -122,6 +122,9 @@ class DoctorTest(unittest.TestCase):
             else:
                 path, flag, query = args[7:]
                 self.assertEqual(flag, "--jq")
+                if path == "repos/" + REPO:
+                    self.assertIn(".owner.type", query)
+                    self.assertIn(".default_branch", query)
                 if "secrets" in path:
                     self.assertEqual(query, ".secrets[].name")
             self.assertTrue(path.startswith("repos/" + REPO))
@@ -381,6 +384,68 @@ class DoctorTest(unittest.TestCase):
         for check in invalid:
             with self.subTest(check=check):
                 self.assertIsNone(doctor.required_checks([valid, check_rule([check])]))
+
+    def test_effective_checks_use_encoded_default_branch_and_all_pages(self):
+        first = check_rule([{"context": "Build"}])
+        inherited = check_rule([{"context": "Build", "integration_id": 7}, {"context": "Review"}])
+        inherited["ruleset_source_type"] = "Organization"
+        self.github_fixture([], [[first], [{"type": "deletion"}, inherited]])
+        self.api[""] = json.dumps({"owner": "User", "default_branch": "release/current"})
+        endpoint = "/rules/branches/release%2Fcurrent?per_page=100"
+        self.api[endpoint] = self.api.pop("/rules/branches/main?per_page=100")
+        instance = doctor.Doctor(self.root, self.root)
+        with patch.object(doctor.Doctor, "run", autospec=True, side_effect=self.probe):
+            owner, branch = instance.github_metadata(REPO)
+            self.assertEqual((owner, branch), ("User", "release/current"))
+            self.assertEqual(instance.effective_checks(REPO, branch), {"Build": {7}, "Review": set()})
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(self.calls[-1][7:], ("--slurp", "repos/" + REPO + endpoint))
+
+    def test_effective_checks_distinguish_empty_from_incomplete_or_invalid(self):
+        self.github_fixture([], [[]])
+        instance = doctor.Doctor(self.root, self.root)
+        valid = [check_rule([{"context": "Build"}])]
+        with patch.object(doctor.Doctor, "run", autospec=True, side_effect=self.probe):
+            for pages in ([[]], [[{"type": "deletion"}]], [[check_rule([])]]):
+                self.api["/rules/branches/main?per_page=100"] = json.dumps(pages)
+                self.assertEqual(instance.effective_checks(REPO, "main"), {})
+            for response in (None, "", "[[", "[]", "{}", json.dumps(valid), json.dumps([valid, None]),
+                             json.dumps([valid, [check_rule([{"context": "Build", "integration_id": None}])]]),
+                             json.dumps([[check_rule([{"context": "Build\ufffd"}])]]),
+                             '[[{"type":"required_status_checks","type":"deletion"}]]'):
+                with self.subTest(response=response):
+                    self.api["/rules/branches/main?per_page=100"] = response
+                    self.assertIsNone(instance.effective_checks(REPO, "main"))
+        self.assertFalse(instance.failed)
+
+    def test_effective_checks_ignore_partial_output_on_failure(self):
+        instance = doctor.Doctor(self.root, self.root)
+        partial = json.dumps([[check_rule([{"context": "Build"}])]]).encode()
+        with patch.object(instance, "tool", return_value="gh"), patch.object(doctor.subprocess, "run") as run:
+            run.return_value = doctor.subprocess.CompletedProcess(["gh"], 1, stdout=partial)
+            self.assertIsNone(instance.effective_checks(REPO, "main"))
+            run.side_effect = doctor.subprocess.TimeoutExpired(["gh"], 90, output=partial)
+            self.assertIsNone(instance.effective_checks(REPO, "main"))
+
+    def test_github_metadata_validates_owner_and_branch_independently(self):
+        self.github_fixture([], [[]])
+        instance = doctor.Doctor(self.root, self.root)
+        with patch.object(doctor.Doctor, "run", autospec=True, side_effect=self.probe):
+            for response in (None, "", "[]", "not JSON"):
+                self.api[""] = response
+                self.assertEqual(instance.github_metadata(REPO), (None, None))
+            self.api[""] = json.dumps({"owner": [], "default_branch": "main"})
+            self.assertEqual(instance.github_metadata(REPO), (None, "main"))
+            for branch in (None, 1, "", "@", "/main", "a//b", "a/../b", ".hidden", "a.lock/b",
+                           "bad branch", "topic*", "topic?", "bad\nname", "bad\ud800", "bad\ufffd"):
+                with self.subTest(branch=branch):
+                    self.api[""] = json.dumps({"owner": "Organization", "default_branch": branch})
+                    self.assertEqual(instance.github_metadata(REPO), ("Organization", None))
+                    self.assertIsNone(instance.effective_checks(REPO, branch))
+        self.api[""] = json.dumps({"owner": "Organization"})
+        _, output = self.diagnose("--github", "--repo", REPO)
+        self.assertIn("VERIFIED GH_AW_AGENT_TOKEN name only", output)
+        self.assertFalse(any("--slurp" in call for call in self.calls))
 
     def test_ruleset_fixtures_do_not_enable_github(self):
         self.github_fixture([{"context": "Build"}], [[]])

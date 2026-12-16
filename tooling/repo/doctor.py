@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+from urllib.parse import quote
 
 
 WORKFLOWS = ("sdd-intake", "assess-intake", "sdd-spec-review", "sdd-review-triage", "sdd-dashboard")
@@ -49,6 +50,18 @@ def policy_json(text):
         return None
 
 
+def safe_text(value):
+    return isinstance(value, str) and bool(value.strip()) and value.isprintable() and "\ufffd" not in value
+
+
+def valid_branch(name):
+    return (safe_text(name) and name not in ("@", "HEAD") and not name.startswith("-")
+            and not name.endswith(".") and ".." not in name and "@{" not in name
+            and not any(char in name for char in " ~^:?*[\\")
+            and all(part and not part.startswith(".") and not part.endswith(".lock")
+                    for part in name.split("/")))
+
+
 def required_checks(rules, *, local=False):
     """Map exact contexts to required providers; an empty set allows any provider."""
     if not isinstance(rules, list):
@@ -56,7 +69,7 @@ def required_checks(rules, *, local=False):
     result = {}
     for rule in rules:
         kind = rule.get("type") if isinstance(rule, dict) else None
-        if not isinstance(kind, str) or not kind or not kind.isprintable() or kind != kind.strip():
+        if not safe_text(kind) or kind != kind.strip():
             return None
         if kind != "required_status_checks":
             continue
@@ -66,7 +79,7 @@ def required_checks(rules, *, local=False):
             return None
         for check in checks:
             context = check.get("context") if isinstance(check, dict) else None
-            if not isinstance(context, str) or not context.strip() or not context.isprintable():
+            if not safe_text(context):
                 return None
             providers = result.setdefault(context, set())
             if "integration_id" in check:
@@ -495,13 +508,37 @@ class Doctor:
             return None
         return required_checks(policy.get("rules"), local=True)
 
+    def github_get(self, repo, endpoint, query=None):
+        path = "repos/" + repo + endpoint
+        args = ("--slurp", path) if query is None else (path, "--jq", query)
+        return self.run("gh", "api", "--method", "GET", "--hostname", "github.com", "--paginate",
+                        *args, live=True)
+
+    def github_metadata(self, repo):
+        query = "{owner: (.owner.type? // null), default_branch: .default_branch}"
+        data = policy_json(self.github_get(repo, "", query))
+        if not isinstance(data, dict):
+            return None, None
+        owner = data.get("owner")
+        branch = data.get("default_branch")
+        return (owner if owner in ("User", "Organization") else None,
+                branch if valid_branch(branch) else None)
+
+    def effective_checks(self, repo, branch):
+        if not valid_branch(branch):
+            return None
+        endpoint = "/rules/branches/" + quote(branch, safe="") + "?per_page=100"
+        pages = policy_json(self.github_get(repo, endpoint))
+        if not isinstance(pages, list) or not pages or not all(isinstance(page, list) for page in pages):
+            return None
+        return required_checks([rule for page in pages for rule in page])
+
     def github(self, repo):
         def get(endpoint, query):
-            return self.run("gh", "api", "--method", "GET", "--hostname", "github.com", "--paginate",
-                            "repos/" + repo + endpoint, "--jq", query, live=True)
+            return self.github_get(repo, endpoint, query)
 
         local = get("/actions/secrets", ".secrets[].name")
-        owner = get("", ".owner.type")
+        owner, _ = self.github_metadata(repo)
         shared = get("/actions/organization-secrets", ".secrets[].name") if owner == "Organization" else (
             "" if owner == "User" else None)
 
