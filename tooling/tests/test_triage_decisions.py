@@ -38,6 +38,11 @@ def thread(number):
                          reply(number + 100, "🙋 **Escalated:** Choose.\n**Recommended:** apply\nEvidence: line 4" + FOOTER)]}
 
 
+def finding(*roots):
+    return dict(item=dict(intent="change", severity="BLOCKING", requirement="FR-001", rationale="Missing @owner"),
+                sources=["https://github.com/octo/repo/pull/14#pullrequestreview-81"], roots=list(roots), review_id=81)
+
+
 def comment(body, number=301, second=3, login="github-actions[bot]", kind="Bot"):
     return {"event": "commented", "id": number, "body": body, "user": {"login": login, "type": kind},
             "created_at": at(second), "updated_at": at(second), "node_id": f"IC_{number}"}
@@ -61,6 +66,65 @@ class DecisionTest(unittest.TestCase):
 
     def view(self, timeline=(), pr=PR):
         return sweep.decision_view(REPO, pr, self.threads, self.writer, list(timeline))
+
+    def test_mixed_index_binds_sources_and_collapses_mirrors(self):
+        rows = {"R81F1": finding(), "R81F2": finding(11), "R81F3": finding()}
+        rows["R81F3"]["item"]["intent"] = "advice"
+        view = sweep.decision_view(REPO, PR, self.threads, self.writer, [], rows)
+        text = view.render()
+        self.assertIn("4 outstanding", text)
+        self.assertEqual(view.selectable, {"R81F1", "R81F2", "E22", "E33"})
+        self.assertNotIn("[E11]", text)
+        self.assertNotIn("R81F3", text)
+        self.assertNotIn("@owner", text)
+        self.assertIn("BLOCKING", text)
+        self.assertIn("#discussion_r11", text)
+        self.assertIn("#pullrequestreview-81", text)
+        index = comment(text)
+        source = comment(f"triage: reject E22 R81F1 R81F2 @{view.code} -- out of scope", 401, 4, "owner", "User")
+        events = [index, source]
+
+        def current():
+            return sweep.decision_view(REPO, PR, self.threads, self.writer, events, rows)
+
+        selected = current().choose(events, self.writer)
+        self.assertEqual(selected.ids, ("E22", "R81F1", "R81F2"))
+        self.assertEqual(selected.reason, "out of scope")
+        self.assertIsNone(current().choose(events, lambda _: False))
+        for change in (dict(updated_at=at(5)), dict(minimized=True), dict(body=source["body"].split(" --")[0]),
+                       *(dict(body=source["body"].replace("E22", k)) for k in ("all", "E11", "R81F1", "R82F2"))):
+            self.assertIsNone(current().choose([index, dict(source, **change)], self.writer))
+        self.assertIsNone(current().choose([*events, dict(source, id=402)], self.writer))
+        self.threads[0]["isResolved"] = True
+        self.assertIsNone(current().choose(events, self.writer))
+        self.threads[0]["isResolved"] = False
+        rows["R81F1"]["item"]["rationale"] = "changed"
+        self.assertIsNone(current().choose(events, self.writer))
+
+    def test_body_only_claim_is_single_use_and_does_not_invent_a_thread(self):
+        rows = {"R81F1": finding()}
+        events = []
+        def view():
+            return sweep.decision_view(REPO, PR, [], self.writer, events, rows)
+
+        initial = view()
+        events.extend([comment(initial.render()),
+                       comment(f"triage: reject R81F1 @{initial.code} -- obsolete", 401, 4, "owner", "User")])
+        locked = view()
+        with patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]):
+            sweep.grouped_decision(locked, events, self.writer, False)
+            events[0].update(body=locked.render(), updated_at=at(5))
+            events.append({"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(6)})
+            snapshot = dict(evidence={"head": HEAD}, unresolved_threads=[], resolved_threads=[])
+            sweep.validate_group(view(), events, self.writer, 401, snapshot)
+            self.assertFalse(snapshot["unresolved_threads"] or snapshot["resolved_threads"])
+            group = snapshot["findings"]["R81F1"]["grouped"]
+            self.assertEqual((group["reason"], group["author"]), ("obsolete", "owner"))
+            self.assertTrue(group["url"].endswith("#issuecomment-401"))
+            events.append(dict(events[-1], created_at=at(7)))
+            with self.assertRaises(ValueError):
+                sweep.validate_group(view(), events, self.writer, 401)
 
     def test_one_mobile_index_stable_ids_and_no_repeat_write(self):
         view = self.view()

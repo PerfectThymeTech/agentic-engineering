@@ -125,7 +125,7 @@ fake time. No earlier pass can authorize an unreviewed revision.
 **Independent test:** Close one item with verified remediation and another
 with a reasoned human rejection. Verify the history and 2 → 1 → 0 count.
 
-- [ ] T009 [US3] Add mixed thread/finding snapshot tests to
+- [X] T009 [US3] Add mixed thread/finding snapshot tests to
   `tooling/tests/test_triage_decisions.py`, then extend `tooling/ci/triage_decisions.py`
   and `tooling/ci/triage_sweep.py` for one index, stable IDs and the existing
   grouped command grammar (FR-003, FR-009; `data-model.md` `Disposition.finding`, `Disposition.actor`,

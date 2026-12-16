@@ -116,8 +116,8 @@ MAX_FAILED_DISPATCHES = 3
 # (`triage: explain <question>` asks for more detail).
 # Reserve ID lists even with a malformed or missing code. Capture the verb on the same
 # eligible line so a pasted group cannot change a later explanation into an apply.
-DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|all\b|\*)"
-                      r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)", re.I | re.M)
+DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|R[0-9]+F[0-9]+\b|all\b|\*)"
+                      r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|R[0-9]+F[0-9]+\b|\r?$)))[ \t]*(\w*)", re.I | re.M)
 # Triage runs created this long before a pending reply may still be going.
 ACTIVE_RUN_WINDOW = timedelta(hours=3)
 # --wait-review: how long to wait for a requested Copilot review, and how often to look.
@@ -675,7 +675,7 @@ def with_group_history(repo: str, number: int, threads: list[dict], timeline: li
 
 
 def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[str], bool],
-                  timeline: list[dict]) -> triage_decisions.View:
+                  timeline: list[dict], findings: dict | None = None) -> triage_decisions.View:
     locks = lock_times(timeline)
     entries = []
     for thread in threads:
@@ -700,7 +700,7 @@ def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[s
             if source and (reply := verified_recheck(thread["comments"], source)):
                 entries.append((dict(thread, completed_action="apply", completed_reply=reply["databaseId"]),
                                 escalation, "resolution pending"))
-    return triage_decisions.View(repo, pr, timeline, entries)
+    return triage_decisions.View(repo, pr, timeline, entries, findings, threads)
 
 
 def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
@@ -709,7 +709,7 @@ def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
         if view.index["body"] == body:
             return
         method, endpoint = "PATCH", f"issues/comments/{view.index['id']}"
-    elif view.entries or not view.complete:
+    elif view.entries or view.findings or not view.complete:
         method, endpoint = "POST", f"issues/{view.number}/comments"
     else:
         return
@@ -782,19 +782,27 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
         return
     if snapshot["evidence"]["head"] != view.head:
         raise ValueError("The grouped decision does not match the checkout.")
-    for key in selected.ids:
-        live = view.entries[key][0]
+    def bind_thread(live, key, group):
         rows = snapshot["resolved_threads" if live["isResolved"] else "unresolved_threads"]
         row = next((t for t in rows if t["thread_id"] == live["id"]), None)
         if (not row or row["reply_to_comment_id"] != live["comments"][0]["databaseId"]
                 or [c["comment_id"] for c in row["comments"]] != [c["databaseId"] for c in live["comments"]]
                 or any(a["readable"] and a["body"] != b["body"] for a, b in zip(row["comments"], live["comments"]))):
             raise ValueError("The grouped decision does not match the locked review threads.")
-        row.update(needs_action=True, explain_only=False, decision=selected.action,
-                   grouped={"entry": key, "author": selected.login, "reason": selected.reason,
-                            "audit": triage_decisions.audit_line(view.url, key, selected),
-                            "url": f"{view.url}#issuecomment-{selected.id}"})
+        row.update(needs_action=True, explain_only=False, decision=selected.action, grouped=group)
         row["handoff_line"] = triage_decisions.Handoff(key, row["grouped"]["url"], view.branch, view.head).line()
+
+    for key in selected.ids:
+        group = {"entry": key, "author": selected.login, "reason": selected.reason,
+                 "audit": triage_decisions.audit_line(view.url, key, selected),
+                 "url": f"{view.url}#issuecomment-{selected.id}"}
+        if key in view.findings:
+            snapshot.setdefault("findings", {})[key] = dict(view.findings[key], grouped=group,
+                                                            decision=selected.action)
+            for live in view.mirrors[key]:
+                bind_thread(live, key, group)
+        else:
+            bind_thread(view.entries[key][0], key, group)
     snapshot["resolved_threads"] = [t for t in snapshot["resolved_threads"] if t["needs_action"]]
     snapshot["explain_only"] = False
 

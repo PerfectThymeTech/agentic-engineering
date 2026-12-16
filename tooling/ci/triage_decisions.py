@@ -14,7 +14,9 @@ from urllib.parse import quote
 MARK = "<!-- sdd-review-decisions:v1 "
 HEADER = re.compile(re.escape(MARK) + r"([0-9a-f]{16})(?: ([1-9]\d*) ([0-9T:Z-]+))?( refresh)? -->\n")
 LIMIT = 60000  # Leave room under GitHub's limit, even with non-ASCII excerpts.
-COMMAND = re.compile(r"triage: (apply|resolve|reject)((?: E[1-9][0-9]*){1,30}) @([0-9a-f]{12})(?: -- ([^\r\n]+))?")
+FINDING = r"R[1-9][0-9]*F[1-9][0-9]*"
+COMMAND = re.compile(rf"triage: (apply|resolve|reject)((?: (?:E[1-9][0-9]*|{FINDING})){{1,30}}) "
+                     r"@([0-9a-f]{12})(?: -- ([^\r\n]+))?")
 HANDOFF = re.compile(r"^Handoff (E[1-9][0-9]*): \[decision\]\((https://[^()\s]+#(?:discussion_r|issuecomment-)[0-9]+)\)"
                      r" on `([a-zA-Z0-9_./%~-]+)` at `([0-9a-f]{40})`$", re.M)
 
@@ -211,7 +213,8 @@ def index_comments(timeline: list[dict]) -> list[dict]:
 
 
 class View:
-    def __init__(self, repo: str, pr: dict, timeline: list[dict], entries: list[tuple]):
+    def __init__(self, repo: str, pr: dict, timeline: list[dict], entries: list[tuple],
+                 findings: dict | None = None, threads: list[dict] | None = None):
         self.repo, self.number, self.head = repo, pr["number"], pr["head"]["sha"]
         self.branch = quote(pr["head"].get("ref") or "")
         self.url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/pull/{self.number}"
@@ -240,8 +243,31 @@ class View:
             self.entries[key] = (thread, escalation, decision)
             if not decision:
                 self.selectable.add(key)
-        context = json.dumps([repo, self.number, self.head, pr["head"].get("ref"), self.entries],
-                             sort_keys=True, separators=(",", ":"))
+        self.findings = {}
+        self.mirrors = {}
+        by_root = {t["comments"][0].get("databaseId"): t for t in threads or []}
+        used = set()
+        for key, row in (findings or {}).items():
+            if row["item"]["intent"] != "change":
+                continue
+            self.findings[key] = row
+            self.mirrors[key] = []
+            self.selectable.add(key)
+            for root in row["roots"]:
+                alias = f"E{root}"
+                if root in used or root not in by_root:
+                    self.complete = False
+                    continue
+                used.add(root)
+                self.mirrors[key].append(by_root[root])
+                if alias in self.entries and alias not in self.selectable:
+                    self.selectable.discard(key)
+                self.selectable.discard(alias)
+                self.entries.pop(alias, None)
+        data = [repo, self.number, self.head, pr["head"].get("ref"), self.entries]
+        if self.findings:
+            data.extend([self.findings, self.mirrors])
+        context = json.dumps(data, sort_keys=True, separators=(",", ":"))
         self.digest = hashlib.sha256(context.encode()).hexdigest()
         if len(self.render().encode()) > LIMIT:
             self.complete = False
@@ -275,6 +301,7 @@ class View:
                 latest = c
         winner = parse(latest) if latest else None
         if (not winner or winner.code != self.code or not self.selectable.issuperset(winner.ids)
+                or sum(max(1, len(self.mirrors.get(k, []))) for k in winner.ids) > 30
                 or (self.claim and (self.claim != winner.id or self.issued < self.index["created_at"]
                                    or winner.created > self.index["updated_at"]))):
             return None
@@ -293,7 +320,7 @@ class View:
     def render(self) -> str:
         claim = f" {self.claim} {self.issued}" if self.claim else ""
         lines = [f"{MARK}{self.nonce}{claim}{' refresh' if self.notice else ''} -->", "### Review decisions",
-                 f"**{len(self.entries)} outstanding** · head `{self.head[:7]}`"]
+                 f"**{len(self.entries) + len(self.findings)} outstanding** · head `{self.head[:7]}`"]
         if not self.complete:
             return "\n".join(lines[:2] + ["Incomplete or oversized index. Use inline replies."])
         if self.claim:
@@ -305,6 +332,15 @@ class View:
             if self.notice:
                 lines.append("Previous selection no longer applies. Review the current entries and use the new code.")
         claimed = set(self.response.ids) if self.response else set()
+        for key, row in sorted(self.findings.items()):
+            item = row["item"]
+            links = " ".join(f"[inline]({self.url}#discussion_r{root})" for root in row["roots"])
+            state = "Next: maintainer" if key in self.selectable else "Next: triage"
+            if key in claimed:
+                state = f"{self.response.action} requested · Next: triage"
+            location = item.get("location") or item["requirement"]
+            lines += ["", f"**[{key}]({row['sources'][-1]})** · {item['severity']} · {state} {links}".rstrip(),
+                      "- " + excerpt(f"Finding: {location} — {item['rationale']}", "Finding")]
 
         def triage_next(key):
             return key in claimed or self.entries[key][2] not in ("", "resolution pending", "handoff")
