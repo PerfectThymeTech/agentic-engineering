@@ -152,6 +152,10 @@ class Deadline:
     started_at: str = ""
 
 
+class Unavailable(Ineligible):
+    """GitHub evidence could not be read completely. Not an eligibility decision."""
+
+
 class Pending(Ineligible):
     """A current run or check has not finished. Reconcile on a later observation."""
 
@@ -183,7 +187,7 @@ class Snapshot(Target):
 def feature_directory(files: list[dict], expected_count: int) -> str:
     paths = {item["filename"] for item in files}
     if len(paths) != expected_count:
-        raise Ineligible("Incomplete PR file list")
+        raise Unavailable("Incomplete PR file list")
     paths.update(item["previous_filename"] for item in files if "previous_filename" in item)
     features = {path.split("/")[1] for path in paths if path.startswith("specs/") and path.count("/") >= 2}
     if len(features) != 1 or any(path.startswith(".specify/assessments/") for path in paths):

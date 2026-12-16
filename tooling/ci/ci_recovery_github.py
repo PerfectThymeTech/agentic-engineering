@@ -19,7 +19,7 @@ from urllib.parse import quote
 import auto_continue
 import ci_recovery as recovery
 import notify
-from ci_recovery import Ineligible, Pending, Stop
+from ci_recovery import Ineligible, Pending, Stop, Unavailable
 
 POLICY_PATH = Path(".github/sdd-ci-recovery.json")
 TRUSTED_EVENTS = {"workflow_run", "check_run", "issue_comment", "schedule", "workflow_dispatch"}
@@ -59,7 +59,7 @@ CHECKS_QUERY = """query($owner:String!, $name:String!, $sha:String!, $pr:Int!, $
 
 def _id(value: object) -> int:
     if type(value) is not int or value <= 0:
-        raise Ineligible("Invalid GitHub identifier")
+        raise Unavailable("Invalid GitHub identifier")
     return value
 
 
@@ -83,7 +83,7 @@ def _check_run(run: dict, snapshot: recovery.Snapshot, path: str, workflow_id: i
 
 def _rows(items: object) -> list[dict]:
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
-        raise Ineligible("Incomplete GitHub evidence")
+        raise Unavailable("Incomplete GitHub evidence")
     return items
 
 
@@ -108,7 +108,7 @@ class GitHub:
             raise Ineligible("Recovery credential unavailable; request maintainer assistance", Stop.ACCESS)
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
-            raise Ineligible("Recovery observation deadline reached")
+            raise Unavailable("Recovery observation deadline reached")
         try:
             return transport(args, timeout=min(20, remaining))
         except (subprocess.SubprocessError, OSError):
@@ -118,7 +118,7 @@ class GitHub:
         try:
             return json.loads(self._command(["api", *args], use_relay=use_relay))
         except (json.JSONDecodeError, RecursionError):
-            raise Ineligible("Invalid GitHub response") from None
+            raise Unavailable("Invalid GitHub response") from None
 
     def variable_pages(self) -> list[dict]:
         args = ["api", "--paginate", "--slurp", f"repos/{self.repo}/actions/variables?per_page=30"]
@@ -139,12 +139,12 @@ class GitHub:
         separator = "&" if "?" in path else "?"
         pages = self.request(["--paginate", "--slurp", f"repos/{self.repo}/{path}{separator}per_page=100"])
         if not isinstance(pages, list) or not pages:
-            raise Ineligible("Missing GitHub pages")
+            raise Unavailable("Missing GitHub pages")
         if not key:
             return [item for page in pages for item in _rows(page)]
         items = [item for page in _rows(pages) for item in _rows(page.get(key))]
         if any(page.get("total_count") != len(items) for page in pages):
-            raise Ineligible("Incomplete or changing GitHub result")
+            raise Unavailable("Incomplete or changing GitHub result")
         return items
 
     def graphql(self, query: str, **variables) -> dict:
@@ -153,7 +153,7 @@ class GitHub:
             args.extend(["-F" if isinstance(value, int) else "-f", f"{key}={value}"])
         result = self.request(args)
         if not isinstance(result, dict) or result.get("errors") or not isinstance(result.get("data"), dict):
-            raise Ineligible("Incomplete GraphQL response")
+            raise Unavailable("Incomplete GraphQL response")
         return result["data"]
 
     def connection(self, load: Callable[..., dict]) -> Iterator[dict]:
@@ -167,7 +167,7 @@ class GitHub:
                 return
             after = info["endCursor"]
             if info["hasNextPage"] is not True or not after or after in seen:
-                raise Ineligible("Incomplete GitHub pagination")
+                raise Unavailable("Incomplete GitHub pagination")
             seen.add(after)
             cursor = {"after": after}
 
@@ -205,7 +205,7 @@ class GitHub:
             if field == "questions" and blob is None:
                 continue
             if blob["isTruncated"] is not False or not isinstance(blob["text"], str):
-                raise Ineligible("Incomplete feature artifacts")
+                raise Unavailable("Incomplete feature artifacts")
         approver, paused = recovery.approved_feature(feature, issue, pr["body"], data["gates"]["text"],
                                                      data["tasks"]["text"], (data["questions"] or {}).get("text"))
         return feature, issue, approver, paused
@@ -273,7 +273,7 @@ class GitHub:
             return recovery.Snapshot(head["repo"]["id"], number, head["ref"], head["sha"], base["sha"],
                                      base["ref"], issue, feature, agent, approver)
         except (KeyError, TypeError, AttributeError, IndexError):
-            raise Ineligible("Malformed GitHub evidence") from None
+            raise Unavailable("Malformed GitHub evidence") from None
 
     def _revision(self, snapshot: recovery.Snapshot, path: str, workflow: recovery.Workflow,
                   default_sha: str) -> tuple[str, str, str, bool]:
@@ -986,6 +986,31 @@ def _report(store: RecoveryStore, problem: Ineligible, now: str, people: list[st
     return RetryResult("stopped")
 
 
+def _overdue(store: RecoveryStore, now: str, people: list[str]) -> RetryResult:
+    """A skipped or unusable observation of a tracked incident still enforces its existing clock, never a new one."""
+    if not store.current():
+        return RetryResult("idle")
+    state = store.existing()
+    if state is None:
+        return RetryResult("idle")
+    if any(not alert.receipt for alert in state.alerts):
+        raise Ineligible("Unconfirmed maintainer notification", Stop.ACCESS)
+    if any(alert.head == store.snapshot.head for alert in state.alerts):
+        return RetryResult("stopped")
+    old = state.deadline
+    try:
+        state.require_receipts()
+        if not old or (old.head != store.snapshot.head and old.stage != "repair"):
+            return RetryResult("idle")
+        state.wait_for(old.head, old.stage, now, started_at=old.started_at, running=bool(old.started_at))
+        return RetryResult("waiting", waiting_for=old.stage)
+    except Ineligible as error:
+        if error.stop not in (Stop.NO_START, Stop.TIMEOUT, Stop.UNCERTAIN):
+            raise
+        store.alert(state, error.stop, people)
+        return RetryResult("stopped")
+
+
 def monitor(api: GitHub, number: int, policy: dict[str, recovery.Workflow], default_sha: str,
             settings: recovery.Settings | None, key: bytes, enabled: Callable[[], bool], now: str,
             maintainers: str, codeowners: str, report_error: Callable[[str], None]) -> RetryResult:
@@ -1002,12 +1027,16 @@ def monitor(api: GitHub, number: int, policy: dict[str, recovery.Workflow], defa
         except Ineligible as problem:
             if problem.stop == Stop.ACCESS:
                 raise
-            if not isinstance(problem, Pending) and problem.stop != Stop.DESIGN:
+            unavailable = isinstance(problem, Unavailable)
+            if not unavailable and not isinstance(problem, Pending) and problem.stop != Stop.DESIGN:
                 return RetryResult("idle")
             target = _tracked_target(api, number)
             if not target:
                 return RetryResult("idle")
-            return _report(RecoveryStore(api, target, key, enabled), problem, now, people)
+            store = RecoveryStore(api, target, key, enabled)
+            if unavailable:
+                return _overdue(store, now, people)
+            return _report(store, problem, now, people)
         store = RecoveryStore(api, snapshot, key, enabled)
         try:
             result = reconcile_ci(api, snapshot, policy, default_sha, settings, key, enabled, now)

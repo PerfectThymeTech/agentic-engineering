@@ -1506,6 +1506,25 @@ class NotificationTest(unittest.TestCase):
         self.assertEqual(self.watch().outcome, "idle")
         self.assertFalse(self.alerts or self.history.writes or self.retry.endpoints)
 
+    def test_unavailable_observation_of_a_tracked_incident_still_enforces_its_deadline(self):
+        self.api.snapshot.side_effect = recovery.Unavailable("Incomplete or changing GitHub result")
+        self.assertEqual(self.watch().outcome, "idle")
+        self.assertFalse(self.alerts or self.history.writes)
+        self.api.snapshot.side_effect = None
+        self.assertEqual(self.watch().outcome, "requested")
+        writes = len(self.history.writes)
+        self.api.snapshot.side_effect = recovery.Ineligible("Unresolved review or pending triage decision")
+        self.assertEqual(self.watch("2026-12-10T11:20:00Z").outcome, "idle")
+        self.api.snapshot.side_effect = recovery.Unavailable("private listing detail")
+        self.assertEqual(self.watch("2026-12-10T11:19:59Z").outcome, "waiting")
+        self.assertEqual(len(self.history.writes), writes)
+        self.assertEqual(self.watch("2026-12-10T11:20:00Z").outcome, "stopped")
+        self.assertEqual(self.watch("2026-12-10T11:30:00Z").outcome, "stopped")
+        self.assertEqual(len(self.alerts), 1)
+        self.assertIn("20 minutes", self.alerts[0])
+        self.assertNotIn("private listing detail", self.alerts[0])
+        self.assertEqual(len(self.retry.endpoints), 1)
+
     def test_tracked_human_gate_alerts_but_never_resumes_the_agent(self):
         self.watch()
         self.api.snapshot.side_effect = recovery.Ineligible("private design detail", recovery.Stop.DESIGN)
