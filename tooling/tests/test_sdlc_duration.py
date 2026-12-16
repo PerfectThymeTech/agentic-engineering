@@ -478,6 +478,25 @@ class HumanWaitTest(ReportFixture):
         self.rest["events"] = {"message": "unavailable"}
         self.assertIn("4 min", self.row(self.report(), "Clarify 1"))
 
+    def test_reply_after_published_decision_is_not_a_wait(self):
+        self.comments[3].update(created_at=stamp("10:05"), updated_at=stamp("10:05"))
+        report = self.report()
+        row = self.row(report, "Clarify 1")
+        self.assertIn("ambiguous", row)
+        self.assertNotIn("53 min", row)
+        for ref in ("push #2", "comment #11", "comment #12"):
+            self.assertIn(ref, row)
+        self.assertIn("7 min", self.row(report, "Clarify 2"))
+
+    def test_repeated_reference_keeps_first_partial_decision_bound(self):
+        self.snapshots[self.shas[3]]["questions"] = self.snapshots[self.shas[2]]["questions"]
+        self.snapshots[self.shas[2]]["questions"] = self.blob(
+            self.questions + "Q1 answered https://github.com/org/project/pull/7#issuecomment-11\n")
+        self.pushes[1]["created_at"] = stamp("09:12")
+        self.assertIn("ambiguous", self.row(self.report(), "Clarify 1"))
+        self.pushes[1]["created_at"] = stamp("09:13")
+        self.assertIn("4 min", self.row(self.report(), "Clarify 1"))
+
     def test_unanswered_and_edited_replies(self):
         self.comments[3]["updated_at"] = stamp("09:20")
         self.assertIn("ambiguous", self.row(self.report(), "Clarify 1"))

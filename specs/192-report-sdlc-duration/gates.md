@@ -89,3 +89,6 @@ on the human's behalf.
 - 2026-12-16 — implementation complete
 - 2026-12-16 — Convergence pass 2: 300 targeted tests passed. Additional offline replays found four HIGH partial gaps: a reply postdating its decision record timed as 53 min, a final push conflict erasing prior stages, and one conflicting job or foreign session hiding a verified sibling. Appended T016–T019 in Phase 8.
 - 2026-12-16 — paused in converge after pass 2: T016–T019 await a fresh implementation session after Phase 7
+- 2026-12-16 — resumed: T016
+- 2026-12-16 — implement session: T016–T019 (Phase 8: Convergence)
+- 2026-12-16 — T016: reproduced false waits for late replies to partial and final records. 83 report tests passed. Replay kept the 09:12 start, both comments and 09:40 decision reference without timing a 10:05 reply; the next round remained 7 min.

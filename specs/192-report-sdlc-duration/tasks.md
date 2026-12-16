@@ -80,7 +80,7 @@ can run together: partial replies and requeues (US1), retries and sessions
 
 ## Phase 8: Convergence
 
-- [ ] T016 Test then check reply chronology against the published decision record in `tooling/repo/sdlc_duration.py` per FR-003 and FR-009 (partial).
+- [X] T016 Test then check reply chronology against the published decision record in `tooling/repo/sdlc_duration.py` per FR-003 and FR-009 (partial).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` marks a 10:05 reply already cited in a 09:40 snapshot ambiguous, not a 53-minute wait from 09:12. Keep valid partial replies and later rounds independent; never use processing time as the answer.
 - [ ] T017 Test then isolate conflicting push evidence in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per FR-004 and FR-009 (partial).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` retains 12 minutes to specification, the 4-minute first wait and the 09:40 implementation start when the final push ID has conflicting timestamps. Keep the finish ambiguous and do not infer a review head across the conflict.

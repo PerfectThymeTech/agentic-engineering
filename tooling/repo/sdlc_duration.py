@@ -253,6 +253,7 @@ def _wait(change, request, references, key, comments, gap):
     outstanding = set(questions)
     starts = _request_starts(change, request)
     replies = []
+    conflicts = []
     if not outstanding or len(outstanding) != len(questions):
         gap = Gap.AMBIGUOUS
     notice = re.compile(r"<!-- sdd-notify:waiting:sdd:" + stage.lower()
@@ -268,7 +269,8 @@ def _wait(change, request, references, key, comments, gap):
             event = _comment(change, record, "notice")
             if event.instant:
                 starts.append(event)
-        if str(record["id"]) not in references:
+        comment_id = str(record["id"])
+        if comment_id not in references:
             continue
         event = _comment(change, record, "answer")
         if (user.get("type") != "User" or not user.get("login") or not event.instant
@@ -283,6 +285,13 @@ def _wait(change, request, references, key, comments, gap):
         else:
             ids = set(re.findall(r"\b(Q[0-9]+):\s*(?=[^\s,])", command[1].upper()))
         if ids & set(questions):
+            decision = references[comment_id]
+            if decision and event.instant > decision.instant:
+                gap = Gap.AMBIGUOUS
+                if decision not in conflicts:
+                    conflicts.append(decision)
+                conflicts.append(event)
+                continue
             if ids - outstanding:
                 gap = Gap.AMBIGUOUS
             outstanding -= ids
@@ -294,12 +303,19 @@ def _wait(change, request, references, key, comments, gap):
     if not starts:
         gap = gap or Gap.UNAVAILABLE
     end = [replies.pop()] if replies and not outstanding else []
-    return interval(stage, number, starts[:1], end, gap=gap, supporting=tuple(replies))
+    return interval(stage, number, starts[:1], end, gap=gap, supporting=tuple(replies + conflicts))
 
 
 def human_rows(change, history, comments, comment_gap):
     prefix = f"https://github.com/{change.pull.repo}/pull/{change.pull.number}#issuecomment-"
     reference = re.compile(re.escape(prefix) + r"([0-9]+)\b", re.I)
+
+    def record_answers(references, rev):
+        decision = _push(change, rev, "questions.md") if rev.push_id and instant(rev.published) else None
+        for comment_id in reference.findall(rev.questions):
+            if not references.get(comment_id):
+                references[comment_id] = decision
+
     requests = []
     current = None
     rows = []
@@ -333,12 +349,12 @@ def human_rows(change, history, comments, comment_gap):
             prompts = re.findall(r"^(?:##+ Q[0-9]+\b|\*\*Question:\*\*).*", rev.questions, re.M)
             if current != (key, prompts):
                 current = (key, prompts)
-                requests.append((key, rev, set()))
+                requests.append((key, rev, {}))
             elif rev.questions != requests[-1][1].questions:
-                requests[-1][2].update(reference.findall(rev.questions))
+                record_answers(requests[-1][2], rev)
         else:
             if current and current[0] == key and fields.get("status") == "answered":
-                requests[-1][2].update(reference.findall(rev.questions))
+                record_answers(requests[-1][2], rev)
             current = None
     keys = [key for key, _, _ in requests]
     for key, request, references in requests:
