@@ -80,7 +80,11 @@ def _rest(path: str, params: dict):
     if (not re.fullmatch(r"(?:agents/)?repos/[\w.-]+/[\w.-]+(?:/[\w.-]+)*", path, re.ASCII)
             or any(part in (".", "..") for part in path.split("/"))):
         raise Unavailable("Invalid repository endpoint")
-    return _request("--method", "GET", path + ("?" + urlencode(params) if params else ""))
+    try:
+        query = "?" + urlencode(params) if params else ""
+    except UnicodeEncodeError:
+        raise Unavailable("Invalid GitHub query parameter") from None
+    return _request("--method", "GET", path + query)
 
 
 def get(path: str, **params) -> dict:
@@ -336,10 +340,11 @@ def recheck(change: Change) -> None:
 @dataclass(frozen=True)
 class Revision:
     sha: str
-    spec: bool
-    gates: str
-    tasks: str
-    questions: str
+    # None means unreadable; a confirmed absent blob is False or empty text.
+    spec: bool | None = None
+    gates: str | None = None
+    tasks: str | None = None
+    questions: str | None = None
     push_id: int | None = None
     published: str | None = None
 
@@ -348,20 +353,26 @@ def _revision(change: Change, sha: str) -> Revision:
     owner, name = change.pull.repo.split("/")
     refs = {key: f"{sha}:{change.feature_dir}/{key}.md" for key in ("spec", "gates", "tasks", "questions")}
     data = _object(graphql(Query.ARTIFACTS, owner=owner, name=name, **refs).get("repository"))
-    if not refs.keys() <= data.keys():
-        raise Unavailable("Incomplete revision")
 
     def text(key):
+        if key not in data:
+            return None
         if data[key] is None:
             return ""
-        blob = _object(data[key])
-        if blob.get("isTruncated") is not False or not isinstance(blob.get("text"), str):
-            raise Unavailable("Incomplete artifact")
+        blob = data[key]
+        if (not isinstance(blob, dict) or blob.get("isTruncated") is not False
+                or not isinstance(blob.get("text"), str)):
+            return None
         return blob["text"]
 
-    if data["spec"] is not None and not _object(data["spec"]).get("oid"):
-        raise Unavailable("Invalid specification")
-    return Revision(sha, data["spec"] is not None, text("gates"), text("tasks"), text("questions"))
+    spec = data.get("spec")
+    present = None
+    if "spec" in data and spec is None:
+        present = False
+    elif (isinstance(spec, dict) and isinstance(spec.get("oid"), str)
+          and re.fullmatch("[0-9a-f]{40}", spec["oid"])):
+        present = True
+    return Revision(sha, present, text("gates"), text("tasks"), text("questions"))
 
 
 def _sha(value: object) -> str:
@@ -410,23 +421,30 @@ def revisions(change: Change, base: str, heads: list[str]) -> list[Revision]:
     by_head = {head: (before, key, date) for key, (head, before, date) in pushes.items()}
     if len(by_head) != len(pushes):
         raise Ambiguous("Repeated branch head")
-    result = [_revision(change, base)]
+    result = [Revision(base)]
     for head in heads:
         if not by_head:
             # A timestamped request notice can still identify historical questions.
-            result.append(_revision(change, head))
+            result.append(Revision(head))
             continue
         if head not in by_head:
             continue
         before, key, date = by_head[head]
         if before != result[-1].sha and not (len(result) == 1 and before == "0" * 40):
             raise Unavailable("Missing branch updates")
-        result.append(replace(_revision(change, head), push_id=key, published=date))
+        result.append(Revision(head, push_id=key, published=date))
+    for index, rev in enumerate(result):
+        try:
+            snapshot = _revision(change, rev.sha)
+        except Unavailable:
+            # Stop this source, retaining earlier artifacts and all verified pushes.
+            break
+        result[index] = replace(snapshot, push_id=rev.push_id, published=rev.published)
     return result
 
 
 def comments(change: Change) -> list[dict]:
-    return pages(f"repos/{change.pull.repo}/issues/{change.pull.number}/comments")
+    return unique(pages(f"repos/{change.pull.repo}/issues/{change.pull.number}/comments"))
 
 
 def unique(records: list[dict]) -> list[dict]:

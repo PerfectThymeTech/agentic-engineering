@@ -299,6 +299,34 @@ class ReportFixture(ChangeFixture):
 
 
 class PublicationTest(ReportFixture):
+    def test_undated_final_push_preserves_known_endpoints(self):
+        self.pushes[-1]["created_at"] = "2026-12-16"
+        report = self.report()
+        self.assertIn("12 min", self.row(report, "Specification"))
+        row = self.row(report, "Implementation")
+        self.assertIn("09:40:00Z", row)
+        self.assertIn("incomplete:", row)
+        self.assertNotIn("00:00:00Z", row)
+
+    def test_truncated_artifact_does_not_discard_other_sources(self):
+        final = self.snapshots[self.shas[-1]]
+        final["tasks"] = {"isTruncated": True, "text": "- [X] T001 private"}
+        report = self.report()
+        self.assertIn("12 min", self.row(report, "Specification"))
+        implementation = self.row(report, "Implementation")
+        self.assertIn("09:40:00Z", implementation)
+        self.assertIn("unavailable:", implementation)
+        self.assertNotIn("private", report)
+        final["tasks"] = self.blob("- [X] T001 task")
+        final["questions"] = {"isTruncated": True, "text": "private"}
+        self.assertIn("50 min", self.row(self.report(), "Implementation"))
+
+    def test_conflicting_ledger_does_not_hide_specification(self):
+        self.snapshots[self.shas[-1]]["gates"] = self.blob("---\nissue: 43\n---\n")
+        report = self.report()
+        self.assertIn("12 min", self.row(report, "Specification"))
+        self.assertIn("ambiguous:", self.row(report, "Implementation"))
+
     def test_delivery_first_and_first_start_through_final_verification(self):
         report = self.report()
         self.assertLess(report.index("Delivery"), report.index("## Stages"))
@@ -355,6 +383,29 @@ class HumanWaitTest(ReportFixture):
         self.comments.extend([comment(9, "09:12", notice, True), comment(10, "09:13", notice, True),
                               comment(11, "09:13", "@copilot Q1: A"), comment(12, "09:16", "@copilot Q2: B"),
                               comment(13, "10:07", "@copilot Q1: C, Q2: yes")])
+
+    def test_denied_comments_preserve_published_requests(self):
+        self.rest["issues/7/comments"] = {"message": "private denial"}
+        report = self.report()
+        for number, start in ((1, "09:12"), (2, "10:00")):
+            row = self.row(report, f"Clarify {number}")
+            self.assertIn("unavailable:", row)
+            self.assertIn(start, row)
+        self.assertNotIn("private", report)
+
+    def test_truncated_answer_preserves_prior_round_and_current_request(self):
+        self.snapshots[self.shas[4]]["questions"]["isTruncated"] = True
+        report = self.report()
+        self.assertIn("4 min", self.row(report, "Clarify 1"))
+        self.assertIn("10:00:00Z", self.row(report, "Clarify 2"))
+        self.assertIn("unavailable:", self.row(report, "Clarify 2"))
+
+    def test_unreadable_ledger_does_not_erase_human_evidence(self):
+        self.snapshots[self.shas[1]]["gates"]["isTruncated"] = True
+        report = self.report()
+        self.assertIn("4 min", self.row(report, "Clarify 1"))
+        self.assertIn("7 min", self.row(report, "Clarify 2"))
+        self.assertIn("unavailable:", self.row(report, "Implementation"))
 
     def test_final_required_reply_not_agent_processing_or_duplicate_notification(self):
         report = self.report()
@@ -413,6 +464,38 @@ class ReviewTest(ReportFixture):
         self.rest["issues/7/comments"].append(comment(
             25, "10:46", "### Review triage: round 2\nhttps://github.com/org/project/pull/7"
                          "#pullrequestreview-12\n" + self.footer, True))
+
+    def test_conflicting_timeline_keeps_submissions_and_triage(self):
+        self.timeline.append(dict(self.timeline[0], created_at=stamp("10:31")))
+        report = self.report()
+        row = self.row(report, "Review 11")
+        self.assertIn("10:32:00Z", row)
+        self.assertIn("ambiguous:", row)
+        self.assertIn("3 min", self.row(report, "Triage 11 / 41"))
+
+    def test_invalid_review_revision_keeps_independent_cycles_and_submission(self):
+        self.reviews[-1]["commit_id"] = "private | invalid"
+        report = self.report()
+        self.assertIn("2 min", self.row(report, "Review 11"))
+        self.assertIn("10:42:00Z", self.row(report, "Review 12"))
+        self.assertIn("unavailable:", self.row(report, "Review 12"))
+        self.assertIn("4 min", self.row(report, "Triage 12 / 41"))
+        self.assertNotIn("private", report)
+
+    def test_undated_request_does_not_affect_another_reviewer(self):
+        self.timeline[0].update(requested_reviewer={"id": 9}, created_at=None)
+        self.reviews[0]["user"] = {"id": 9}
+        report = self.report()
+        self.assertIn("incomplete:", self.row(report, "Review 11"))
+        self.assertIn("2 min", self.row(report, "Review 12"))
+        self.assertIn("3 min", self.row(report, "Triage 11 / 41"))
+
+    def test_unreadable_threads_preserve_explicit_summary(self):
+        self.rest["pulls/7/comments"] = {"message": "private"}
+        report = self.report()
+        self.assertIn("2 min", self.row(report, "Review 11"))
+        self.assertIn("unavailable:", self.row(report, "Triage 11"))
+        self.assertIn("4 min", self.row(report, "Triage 12 / 41"))
 
     def test_two_cycles_and_last_required_thread_outcome(self):
         report = self.report()
@@ -507,6 +590,14 @@ class ReadinessTest(ReportFixture):
                 "id": "PR_200", "headRefOid": self.shas[-1], "timelineItems": {
                     "totalCount": len(self.queue), "nodes": self.queue, "pageInfo": {"hasNextPage": False}}}}}}
         return super().query(query, variables)
+
+    def test_invalid_ref_does_not_break_delivery_or_queue(self):
+        self.pr["base"]["ref"] = "private\ud800"
+        report = self.report()
+        self.assertIn("3 hours", self.row(report, "Delivery"))
+        self.assertIn("10 min", self.row(report, "Merge queue"))
+        self.assertIn("unavailable:", self.row(report, "Ready to merge"))
+        self.assertNotIn("private", report)
 
     def test_last_sustained_readiness_includes_queue_and_ignores_later_build(self):
         self.checks.append(self.check(54, "11:51", "11:59", "failure"))
@@ -799,6 +890,114 @@ class SessionTest(ConcurrentFixture):
 
         self.run.side_effect = request
         self.assertIn("7 min", self.report().split("## Agent sessions")[1])
+
+
+class CoverageTest(ConcurrentFixture):
+    def invoke(self, args, expected):
+        output, errors = StringIO(), StringIO()
+        with redirect_stdout(output), redirect_stderr(errors), patch("builtins.open") as local:
+            try:
+                code = duration.main(args)
+            except SystemExit as exit_status:
+                code = exit_status.code
+        local.assert_not_called()
+        self.assertEqual(code, expected)
+        self.assertNotIn("private", output.getvalue() + errors.getvalue())
+        for call in self.run.call_args_list:
+            command = call.args[0]
+            self.assertEqual(command[:5], ["gh", "api", "--hostname", "github.com", "--method"])
+            self.assertFalse(call.kwargs.get("shell"))
+            if command[5] == "GET":
+                self.assertRegex(command[6], r"^(agents/)?repos/org/project/")
+            else:
+                self.assertEqual(command[5:], ["POST", "graphql", "--input", "-"])
+                self.assertIn(json.loads(call.kwargs["input"])["query"], [q.value for q in github.Query])
+        if expected:
+            self.assertEqual(output.getvalue(), "")
+            self.assertTrue(errors.getvalue())
+        else:
+            self.assertEqual(errors.getvalue(), "")
+        return output.getvalue()
+
+    def test_safe_usage_and_client_failure(self):
+        self.invoke(self.args + ["--private"], 2)
+        self.run.assert_not_called()
+        for failure in (FileNotFoundError("private"), subprocess.TimeoutExpired("private", 20),
+                        subprocess.CalledProcessError(1, "gh", stderr=b"private")):
+            self.run.side_effect = failure
+            self.invoke(self.args, 1)
+
+    def test_missing_commit_page_preserves_verified_head_and_delivery(self):
+        self.commits.pop(0)
+        self.workflow["head_sha"] = self.linked["head"]["sha"] = self.pr["head"]["sha"]
+        self.runs[self.pr["head"]["sha"]] = [self.workflow]
+        self.first["head_sha"] = self.retry["head_sha"] = self.pr["head"]["sha"]
+        report = self.invoke(self.args, 0)
+        self.assertIn("3 hours", self.row(report, "Delivery"))
+        self.assertIn("unavailable:", self.row(report, "CI history"))
+        self.assertIn("8 min", self.row(report, "Queue run 60 / attempt 1 / job 101"))
+
+    def test_unlinked_targets_show_only_independent_facts(self):
+        self.link["number"] = 43
+        report = self.invoke(self.args, 0)
+        self.assertIn("ambiguous:", report)
+        self.assertIn("09:00:00Z", report)
+        self.assertIn("12:00:00Z", report)
+        self.assertNotIn("3 hours", report)
+        self.assertNotIn("push #", report)
+        self.assertEqual(self.run.call_count, 3)
+
+    def test_changed_head_discards_dependent_measurements(self):
+        def request(args, **options):
+            if args[-1].startswith("agents/"):
+                self.pr["head"]["sha"] = "1" * 40
+            return self.request(args, **options)
+
+        self.run.side_effect = request
+        report = self.invoke(self.args, 0)
+        self.assertIn("ambiguous:", report)
+        self.assertIn("09:00:00Z", report)
+        self.assertNotIn("3 hours", report)
+        self.assertNotIn("job #", report)
+
+    def test_denied_sessions_rate_limited_history_and_unfinished_job(self):
+        def request(args, **options):
+            if args[-1].startswith("agents/") or "/events?" in args[-1]:
+                raise subprocess.CalledProcessError(1, args, stderr=b"private rate limit")
+            return self.request(args, **options)
+
+        self.run.side_effect = request
+        self.pr.update(merged=False, merged_at=None, title="private")
+        self.retry.update(status="in_progress", completed_at=None)
+        self.first["started_at"] = stamp("09:59")
+        report = self.invoke(self.args, 0)
+        self.assertIn("incomplete:", self.row(report, "Delivery"))
+        self.assertIn("unavailable:", self.row(report, "Active tasks"))
+        self.assertIn("unavailable:", self.row(report, "Specification"))
+        self.assertIn("ambiguous:", self.row(report, "Queue run 60 / attempt 1 / job 101"))
+        self.assertIn("0 s |", self.row(report, "Queue run 60 / attempt 2 / job 102"))
+        execution = self.row(report, "Execution run 60 / attempt 2 / job 102")
+        self.assertIn("incomplete:", execution)
+        self.assertIn("10:11:00Z", execution)
+
+    def test_failed_artifact_read_stops_source_not_other_sections(self):
+        original = self.query
+        reads = []
+
+        def query(operation, variables):
+            if operation == github.Query.ARTIFACTS.value:
+                reads.append(variables["spec"])
+                if len(reads) >= 4:
+                    return {"errors": [{"message": "private rate limit"}]}
+            return original(operation, variables)
+
+        self.query = query
+        report = self.invoke(self.args, 0)
+        self.assertEqual(len(reads), 4)
+        self.assertIn("12 min", self.row(report, "Specification"))
+        self.assertIn("09:40:00Z", self.row(report, "Implementation"))
+        self.assertIn("unavailable:", self.row(report, "Implementation"))
+        self.assertIn("8 min", self.row(report, "Queue run 60 / attempt 1 / job 101"))
 
 
 class TransportTest(GitHubTestCase):

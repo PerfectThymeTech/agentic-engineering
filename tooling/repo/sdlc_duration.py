@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from enum import Enum
-from itertools import groupby
+from itertools import groupby, pairwise
 
 from tooling.repo import sdlc_github as github
 
@@ -167,11 +167,18 @@ def _push(change, rev, kind):
 
 def publication_rows(change, opened, history, gap):
     spec = start = finish = None
-    if history:
-        previous = history[0]
-        for rev in history[1:]:
-            if not spec and not previous.spec and rev.spec:
-                spec = _push(change, rev, "spec.md")
+    for previous, rev in pairwise(history):
+        if previous.spec is None or rev.spec is None:
+            break
+        if not previous.spec and rev.spec:
+            spec = _push(change, rev, "spec.md")
+            break
+    specification = interval("Specification", "", [opened], [spec] if spec else [],
+                             gap=None if spec else gap or Gap.UNAVAILABLE)
+    try:
+        for previous, rev in pairwise(history):
+            if rev.gates is None or previous.gates is None:
+                raise github.Unavailable("Missing ledger history")
             fields = _fields(rev.gates)
             if rev.gates and (fields.get("feature") != change.feature_dir.split("/")[1]
                               or fields.get("issue") != str(change.issue.number)):
@@ -179,19 +186,22 @@ def publication_rows(change, opened, history, gap):
             if (not start and fields.get("implement") == "in-progress"
                     and _fields(previous.gates).get("implement") == "pending"):
                 start = _push(change, rev, "implement")
-            tasks = re.findall(r"^- \[([ xX])\] T\d+\b", rev.tasks, re.M)
-            if (fields.get("implement") == "done" and fields.get("converge") == "converged"
-                    and tasks and " " not in tasks):
+            converged = fields.get("implement") == "done" and fields.get("converge") == "converged"
+            if converged and rev.tasks is None:
+                raise github.Unavailable("Missing task history")
+            tasks = re.findall(r"^- \[([ xX])\] T\d+\b", rev.tasks or "", re.M)
+            if converged and tasks and " " not in tasks:
                 finish = finish or _push(change, rev, "converge")
             else:
                 finish = None
-            previous = rev
-        if previous.sha != change.head:
+        if history and history[-1].sha != change.head:
             finish = None
             gap = Gap.UNAVAILABLE
+    except (github.Unavailable, github.Ambiguous) as error:
+        finish = None
+        gap = _gap(error)
     return [
-        interval("Specification", "", [opened], [spec] if spec else [],
-                 gap=None if spec else gap or Gap.UNAVAILABLE),
+        specification,
         interval("Implementation", "", [start] if start else [], [finish] if finish else [], gap=gap),
     ]
 
@@ -231,13 +241,12 @@ def _comment(change, record, kind):
     return Event("comment", record["id"], kind, change.pull.id, instant(record.get("created_at")))
 
 
-def _wait(change, request, answered, key, comments):
+def _wait(change, request, answered, key, comments, gap):
     stage, number = key
     questions = re.findall(r"^##+ (Q[0-9]+)\b", request.questions, re.M)
     outstanding = set(questions)
     starts = [_push(change, request, "questions.md")] if request.push_id else []
     replies = []
-    gap = None
     if not outstanding or len(outstanding) != len(questions):
         gap = Gap.AMBIGUOUS
     prefix = f"https://github.com/{change.pull.repo}/pull/{change.pull.number}#issuecomment-"
@@ -245,7 +254,7 @@ def _wait(change, request, answered, key, comments):
     notice = re.compile(r"<!-- sdd-notify:waiting:sdd:" + stage.lower()
                         + r" round=sdd:" + stage.lower() + r"\|[^ >]*\|"
                         + ("clarify" if stage == "Clarify" else "analyze") + rf"\|{number}(?: |-->)")
-    for record in comments:
+    for record in comments or []:
         body = record.get("body")
         user = record.get("user")
         if not isinstance(body, str) or not isinstance(user, dict):
@@ -274,9 +283,9 @@ def _wait(change, request, answered, key, comments):
                 gap = Gap.AMBIGUOUS
             outstanding -= ids
             replies.append(event)
-    starts.sort(key=lambda e: e.instant)
+    starts.sort(key=lambda e: (e.instant is None, e.instant))
     replies.sort(key=lambda e: e.instant)
-    if replies and starts and replies[0].instant < starts[0].instant:
+    if replies and starts and starts[0].instant and replies[0].instant < starts[0].instant:
         gap = Gap.AMBIGUOUS
     if not starts:
         gap = gap or Gap.UNAVAILABLE
@@ -284,17 +293,27 @@ def _wait(change, request, answered, key, comments):
     return interval(stage, number, starts[:1], end, gap=gap, supporting=tuple(replies))
 
 
-def human_rows(change, history, comments):
+def human_rows(change, history, comments, comment_gap):
     requests = []
     current = None
+    rows = []
+    history_gap = None
     for rev in history[1:]:
-        fields = _fields(rev.questions)
+        try:
+            if rev.questions is None:
+                raise github.Unavailable("Missing question history")
+            fields = _fields(rev.questions)
+            if (fields.get("gate") in ("clarify", "analyze")
+                    and fields.get("feature") != change.feature_dir.split("/")[1]):
+                raise github.Ambiguous("Mismatched question set")
+        except (github.Unavailable, github.Ambiguous) as error:
+            history_gap = _gap(error)
+            rows.append(interval("Question history", rev.sha, [], [], gap=history_gap))
+            break
         gate, number = fields.get("gate"), fields.get("round", "")
         if gate not in ("clarify", "analyze") or not re.fullmatch("[1-9][0-9]*", number):
             current = None
             continue
-        if fields.get("feature") != change.feature_dir.split("/")[1]:
-            raise github.Ambiguous("Mismatched question set")
         approval = gate == "analyze" and re.search(
             r"^#+ (?:Implementation approval|Q\d+: Approval to implement)\b", rev.questions, re.M | re.I)
         key = ("Approval" if approval else gate.capitalize(), number)
@@ -307,23 +326,21 @@ def human_rows(change, history, comments):
                 requests[-1] = (key, current[1], rev.questions)
             current = None
     keys = [key for key, _, _ in requests]
-    rows = []
     for key, request, answered in requests:
         if keys.count(key) > 1:
             rows.append(interval(key[0], f"{key[1]} at {request.sha}", [], [], gap=Gap.AMBIGUOUS))
         else:
-            rows.append(_wait(change, request, answered, key, comments))
+            gap = comment_gap or (history_gap if current and current[0] == key else None)
+            rows.append(_wait(change, request, answered, key, comments, gap))
     return rows or [interval("Human decisions", "", [], [], gap=Gap.UNAVAILABLE)]
 
 
-def _triage(change, submission, threads, comments):
+def _triage(change, submission, threads, comments, source_gap):
     review = submission.identifier
-    if threads is None:
-        return [interval("Triage", str(review), [submission], [], gap=Gap.UNAVAILABLE)]
-    roots = {c["id"] for c in threads if c.get("pull_request_review_id") == review
+    roots = {c["id"] for c in threads or [] if c.get("pull_request_review_id") == review
              and not c.get("in_reply_to_id")}
     rounds = {}
-    for reply in threads:
+    for reply in threads or []:
         parent = reply.get("in_reply_to_id")
         if type(parent) is not int or parent not in roots:
             continue
@@ -349,35 +366,42 @@ def _triage(change, submission, threads, comments):
         end = [known.pop()] if known and not gap else []
         rows.append(interval("Triage", f"{review} / {key}", [submission], end,
                              supporting=tuple(known), gap=gap))
-    return rows or [interval("Triage", str(review), [submission], [],
-                             gap=Gap.UNAVAILABLE if comments is None else None)]
+    return rows or [interval("Triage", str(review), [submission], [], gap=source_gap)]
 
 
 def _requested_head(record, when, history):
     sha = record.get("commit_id")
     if sha is not None:
         return github._sha(sha)
-    published = [rev for rev in history if rev.push_id and instant(rev.published) <= when]
-    return published[-1].sha if published else None
+    for rev in reversed(history):
+        if rev.push_id and _time(rev.published) <= when:
+            return rev.sha
+    return None
 
 
-def review_rows(change, history, timeline, reviews, threads, comments):
+def review_rows(change, history, timeline, reviews, threads, comments, gaps):
     actions = []
     rows = []
+    undated = set()
     for record in timeline or []:
         kind = record["event"]
         if kind not in ("review_requested", "review_request_removed"):
             continue
         when = instant(record.get("created_at"))
         if not when:
-            raise github.Unavailable("Missing review request timestamp")
+            undated.add(github.reviewer(record.get("requested_reviewer")))
+            event = Event("timeline", record["id"], kind, change.pull.id, None)
+            rows.append(interval("Review request", str(record["id"]), [event], []))
+            continue
         actions.append((when, kind, record))
     for review in reviews or []:
         if review.get("state") == "PENDING":
             continue
         when = instant(review.get("submitted_at"))
         if not when:
-            rows.append(interval("Review", str(review["id"]), [], [], gap=Gap.INCOMPLETE))
+            undated.add(github.reviewer(review.get("user")))
+            event = Event("review", review["id"], "submitted_at", change.pull.id, None)
+            rows.append(interval("Review", str(review["id"]), [], [event]))
             continue
         actions.append((when, "submitted", review))
 
@@ -391,34 +415,39 @@ def review_rows(change, history, timeline, reviews, threads, comments):
                 if actor:
                     unmatched.extend(pending.pop(actor, []))
                 continue
-            request = Event("timeline", key, kind, change.pull.id, when, _requested_head(record, when, history))
+            try:
+                revision = _requested_head(record, when, history)
+            except github.Unavailable:
+                revision = None
+            request = Event("timeline", key, kind, change.pull.id, when, revision)
             if actor:
                 pending.setdefault(actor, []).append(request)
             else:
                 unmatched.append(request)
             continue
         actor = github.reviewer(record.get("user"))
-        revision = github._sha(record.get("commit_id"))
+        try:
+            revision = github._sha(record.get("commit_id"))
+        except github.Unavailable:
+            revision = None
         submission = Event("review", key, "submitted_at", change.pull.id, when, revision)
         candidates = pending.pop(actor, [])
-        gap = Gap.UNAVAILABLE if timeline is None else None
-        if not actor or any(e.revision != revision for e in candidates):
+        gap = gaps.get("Review timeline")
+        if not revision or any(not e.revision for e in candidates):
+            gap = Gap.UNAVAILABLE
+        elif not actor or any(e.revision != revision for e in candidates):
             gap = Gap.AMBIGUOUS
+        elif actor in undated:
+            gap = Gap.AMBIGUOUS if candidates else Gap.INCOMPLETE
         rows.append(interval("Review", str(key), candidates, [submission], gap=gap))
-        rows.extend(_triage(change, submission, threads, comments))
+        rows.extend(_triage(change, submission, threads, comments,
+                            gaps.get("Review threads") or gaps.get("PR comments")))
     for requests in pending.values():
         unmatched.extend(requests)
     for request in unmatched:
         rows.append(interval("Review request", str(request.identifier), [request], [],
-                             gap=Gap.UNAVAILABLE if reviews is None else None))
+                             gap=gaps.get("Reviews")))
     return rows or [interval("Review and triage", "", [], [], gap=Gap.UNAVAILABLE)]
-
-
-def _read(source, change):
-    try:
-        return source(change)
-    except github.Unavailable:
-        return None
 
 
 def _time(value):
@@ -753,32 +782,39 @@ def stages(change, opened, merged):
             raise
         history = github.revisions(change, base, heads)
         published = [rev for rev in history if rev.push_id]
-        times = [instant(rev.published) for rev in published]
-        if any(t is None for t in times):
-            raise github.Unavailable("Missing push timestamp")
+        times = [when for rev in published if (when := instant(rev.published))]
         if times != sorted(times):
             raise github.Ambiguous("Push order conflicts with timestamps")
         rows = publication_rows(change, opened, history[:1] + published, None)
     except (github.Unavailable, github.Ambiguous) as error:
         history = []
         rows = publication_rows(change, opened, [], _gap(error))
-    comments = None
-    try:
-        comments = github.unique(github.comments(change))
-        rows.extend(human_rows(change, history, comments))
-    except (github.Unavailable, github.Ambiguous) as error:
-        rows.append(interval("Human decisions", "", [], [], gap=_gap(error)))
-    timeline = reviews = threads = None
-    try:
-        timeline = _read(github.timeline, change)
-        reviews = _read(github.reviews, change)
-        threads = _read(github.review_comments, change)
-        rows.extend(review_rows(change, history, timeline, reviews, threads, comments))
-    except (github.Unavailable, github.Ambiguous) as error:
-        rows.append(interval("Review and triage", "", [], [], gap=_gap(error)))
+    gaps = {}
+
+    def read(label, source):
+        try:
+            return source(change)
+        except (github.Unavailable, github.Ambiguous) as error:
+            gaps[label] = _gap(error)
+            rows.append(interval(label, "", [], [], gap=gaps[label]))
+            return None
+
+    comments = read("PR comments", github.comments)
+    rows.extend(human_rows(change, history, comments, gaps.get("PR comments")))
+    timeline = read("Review timeline", github.timeline)
+    reviews = read("Reviews", github.reviews)
+    threads = read("Review threads", github.review_comments)
+    rows.extend(review_rows(change, history, timeline, reviews, threads, comments, gaps))
     rows.extend(readiness_rows(change.pull, history, timeline, reviews, threads, merged))
     attempts = coverage + ci_rows(change.pull, heads)
     return rows, attempts or [interval("CI", "", [], [], gap=Gap.UNAVAILABLE)]
+
+
+def _identity_gap(error, opened, merged=None):
+    print(f"Delivery: {_gap(error).value} — cannot verify a stable issue and PR link.\n")
+    for event in (opened, merged):
+        if event and event.instant:
+            print(f"- {event.reference}: {event.instant}")
 
 
 def main(argv=None) -> int:
@@ -794,12 +830,15 @@ def main(argv=None) -> int:
     print(f"# SDLC: {issue.repo} issue #{issue.number} · PR #{pull.number}\n")
     try:
         change = github.resolve_change(issue, pull)
-        rows, attempts = stages(change, opened, merged)
-        sessions = session_rows(pull)
+    except (github.Unavailable, github.Ambiguous) as error:
+        _identity_gap(error, opened, merged)
+        return 0
+    rows, attempts = stages(change, opened, merged)
+    sessions = session_rows(pull)
+    try:
         github.recheck(change)
     except (github.Unavailable, github.Ambiguous) as error:
-        gap = _gap(error)
-        print(f"Delivery: {gap.value} — change identity not established.")
+        _identity_gap(error, opened)
         return 0
     _table([interval("Delivery", "", [opened], [merged] if pull.merged else [])])
     print("\nElapsed time, not effort or savings. Overlapping rows do not add up to delivery.")

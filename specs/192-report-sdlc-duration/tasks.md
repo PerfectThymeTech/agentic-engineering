@@ -50,7 +50,7 @@ without human decisions. Delivery does not increase (SC-002).
 **Independent check:** Run the command against missing, conflicting and
 hostile responses; inspect both streams and captured reads (SC-003, SC-004).
 
-- [ ] T010 [US3] Test then complete per-source failure isolation, coverage labels and safe exit behavior in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` against `contracts/report.md` (FR-009, FR-010).
+- [X] T010 [US3] Test then complete per-source failure isolation, coverage labels and safe exit behavior in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` against `contracts/report.md` (FR-009, FR-010).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) distinguishes observed zero from all three gaps, retains independent facts for unmerged, truncated, denied or rate-limited cases and verifies exits 0/1/2, no writes and no private content on either stream.
 
 ## Phase 6: Documentation and cross-cutting validation
