@@ -228,7 +228,11 @@ class GitHub:
         can_write = cache(self.can_write)
         try:
             pr = self.request([f"repos/{self.repo}/pulls/{number}"])
-            recovery.check_pr(self.repo, number, pr)
+            try:
+                recovery.check_pr(self.repo, number, pr)
+            except Pending:
+                self.check_spec_activity(number)
+                raise
             head, base = pr["head"], pr["base"]
             branch = quote(head["ref"], safe="")
             feature, issue, approver, paused = self.feature(pr)
@@ -253,7 +257,8 @@ class GitHub:
             if (self.sweep.review_pending(timeline)
                     or any(r["login"] in self.sweep.COPILOT_REVIEWERS for r in pr["requested_reviewers"])):
                 raise Pending("Pending Copilot review", "review")
-            threads = self.threads(number)
+            threads = self.sweep.with_group_history(self.repo, number, self.threads(number), timeline, can_write,
+                                                    graphql=self.graphql)
             if self.sweep.review_thread_counts(threads, can_write, self.sweep.lock_times(timeline))[0]:
                 raise Ineligible("Unresolved review or pending triage decision")
             path = f"actions/workflows/{self.sweep.TRIAGE_WORKFLOW}/runs"
@@ -451,6 +456,23 @@ class GitHub:
         except (KeyError, TypeError, AttributeError):
             raise Ineligible("Missing repair attribution evidence") from None
 
+    def check_spec_activity(self, number: int) -> None:
+        runs = self.pages("actions/workflows/sdd-spec-review.lock.yml/runs?exclude_pull_requests=false",
+                          "workflow_runs")
+        pending = False
+        for run in runs:
+            if run["status"] == "completed":
+                continue
+            linked = [item["number"] for item in _rows(run["pull_requests"])]
+            if linked and number not in linked:
+                continue
+            pending = True
+            if linked == [number] and run["status"] == "in_progress":
+                raise Pending("Independent spec review is running", "review", running=True,
+                              started_at=run.get("run_started_at") or "")
+        if pending:
+            raise Pending("An independent spec review may already be queued", "review")
+
     def review_needed(self, snapshot: recovery.Snapshot) -> recovery.Reviewer | None:
         try:
             pr = self.request([f"repos/{self.repo}/pulls/{snapshot.number}"])
@@ -471,14 +493,7 @@ class GitHub:
             effective = recovery.effective_checks(expected, self._checks(snapshot.number, snapshot.head),
                                                   self._checks(snapshot.number, merge))
             recovery.require_passing_checks(effective)
-            runs = self.pages("actions/workflows/sdd-spec-review.lock.yml/runs?exclude_pull_requests=false",
-                              "workflow_runs")
-            for run in runs:
-                if run["status"] != "completed" and (not run["pull_requests"] or any(
-                        pr["number"] == snapshot.number for pr in run["pull_requests"])):
-                    active = run["status"] == "in_progress"
-                    raise Pending("An independent spec review may already be running", "review", running=active,
-                                  started_at=(run.get("run_started_at") or "") if active else "")
+            self.check_spec_activity(snapshot.number)
             reviews = self.pages(f"pulls/{snapshot.number}/reviews")
             return recovery.missing_review(snapshot.head, reviews, self.sweep.GH_AW_FOOTER)
         except (KeyError, TypeError, AttributeError):

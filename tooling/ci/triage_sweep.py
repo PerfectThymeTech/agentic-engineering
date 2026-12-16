@@ -572,7 +572,7 @@ def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list
 
 
 def with_group_history(repo: str, number: int, threads: list[dict], timeline: list[dict],
-                       decides: Callable[[str], bool]) -> list[dict]:
+                       decides: Callable[[str], bool], *, graphql: Callable[..., dict] | None = None) -> list[dict]:
     """A completed grouped decision needs both the live source and triage's own reply after the escalation."""
     url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/pull/{number}"
     sources = {c["id"]: c for c in timeline if c.get("event") == "commented" and c.get("id")}
@@ -580,7 +580,7 @@ def with_group_history(repo: str, number: int, threads: list[dict], timeline: li
     @cache
     def verified(source_id: int) -> triage_decisions.Response | None:
         source = triage_decisions.parse(sources.get(source_id, {}))
-        if source and decides(source.login) and original_response(timeline, source):
+        if source and decides(source.login) and original_response(timeline, source, graphql=graphql):
             return source
         return None
 
@@ -699,12 +699,17 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
     return None
 
 
-def original_response(timeline: list[dict], selected: triage_decisions.Response) -> bool:
+def original_response(timeline: list[dict], selected: triage_decisions.Response, *,
+                      graphql: Callable[..., dict] | None = None) -> bool:
     """REST timestamps can hide same-second edits. Confirm the original IssueComment, not a quote."""
     source = next(c for c in timeline if c.get("event") == "commented" and c.get("id") == selected.id)
     query = """query($id: ID!) { node(id: $id) { ... on IssueComment {
       databaseId createdAt lastEditedAt isMinimized body author { __typename login } } } }"""
-    node = json.loads(gh_text(["api", "graphql", "-f", f"query={query}", "-f", f"id={source['node_id']}"]))["data"]["node"]
+    if graphql is None:
+        data = json.loads(gh_text(["api", "graphql", "-f", f"query={query}", "-f", f"id={source['node_id']}"]))["data"]
+    else:
+        data = graphql(query, id=source["node_id"])
+    node = data["node"]
     return bool(node and node["databaseId"] == selected.id and node["body"] == source["body"]
                 and node["createdAt"] == selected.created and not node["lastEditedAt"] and not node["isMinimized"]
                 and node["author"] == {"__typename": "User", "login": selected.login})

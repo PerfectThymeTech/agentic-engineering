@@ -68,6 +68,7 @@ class SnapshotTest(unittest.TestCase):
         }
         self.agents = [self.agent]
         self.triage = []
+        self.spec_runs = []
         self.comments = []
         self.timeline = []
         self.threads = []
@@ -88,6 +89,9 @@ class SnapshotTest(unittest.TestCase):
             elif "reviewThreads" in query:
                 threads = self.thread_pages.pop(0) if self.thread_pages else connection(self.threads)
                 data = {"repository": {"pullRequest": {"reviewThreads": threads}}}
+            elif "IssueComment" in query:
+                self.assertIn("id=IC_401", args)
+                data = {"node": self.source}
             else:
                 self.fail("Unexpected GraphQL operation")
             return json.dumps({"data": data})
@@ -102,6 +106,8 @@ class SnapshotTest(unittest.TestCase):
         self.assertIn("--slurp", args)
         if path.startswith("actions/"):
             runs = self.triage if triage_sweep.TRIAGE_WORKFLOW in path else self.agents
+            if "sdd-spec-review.lock.yml" in path:
+                runs = self.spec_runs
             return json.dumps([{"workflow_runs": runs, "total_count": len(runs)}])
         items = {"pulls/7/files": self.files, "issues/7/timeline": self.timeline,
                  "issues/7/comments": self.comments, "pulls": [self.pr, *self.other_prs]}[path.split("?")[0]]
@@ -220,6 +226,40 @@ class SnapshotTest(unittest.TestCase):
         self.timeline.append({"event": "copilot_work_started", "created_at": LATER})
         with self.assertRaises(recovery.Pending):
             self.api.snapshot(7)
+
+    def test_review_label_preserves_the_running_spec_review_clock(self):
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        self.spec_runs = [{"status": "in_progress", "run_started_at": START, "pull_requests": [{"number": 7}]}]
+        with self.assertRaises(recovery.Pending) as pending:
+            self.api.snapshot(7)
+        self.assertTrue(pending.exception.running)
+        self.assertEqual(pending.exception.started_at, START)
+        self.spec_runs[0]["pull_requests"] = [{"number": 8}]
+        with self.assertRaises(recovery.Pending) as queued:
+            self.api.snapshot(7)
+        self.assertFalse(queued.exception.running)
+
+    def test_completed_grouped_decision_requires_live_unedited_source(self):
+        text = "triage: apply E11 @abcdef123456"
+        self.timeline.append({"event": "commented", "id": 401, "node_id": "IC_401", "body": text,
+                              "user": {"type": "User", "login": "owner"}, "created_at": START, "updated_at": START})
+        self.source = {"databaseId": 401, "body": text, "createdAt": START, "lastEditedAt": None,
+                       "isMinimized": False, "author": {"__typename": "User", "login": "owner"}}
+        bot = {"login": "github-actions", "__typename": "Bot"}
+        footer = "\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-review-triage, run: x -->"
+        audit = f"Decision E11: apply by `owner` ([source](https://github.com/{REPO}/pull/7#issuecomment-401))"
+        self.threads = [{"id": "t", "isResolved": True, "comments": connection([
+            {"databaseId": 11, "body": "review"},
+            {"databaseId": 12, "author": bot, "createdAt": "2026-12-10T09:30:00Z",
+             "body": "🙋 **Escalated:** Choose." + footer},
+            {"databaseId": 13, "author": bot, "createdAt": LATER,
+             "body": f"Applied in `fix(ci): test`.\n\n{audit}\n\nEvidence: passed at `{HEAD[:12]}`: test." + footer},
+        ])}]
+        with patch.object(triage_sweep, "gh_text", side_effect=AssertionError("unbounded transport")):
+            self.assertEqual(self.api.snapshot(7).agent_id, 55)
+            self.source["lastEditedAt"] = LATER
+            with self.assertRaises(recovery.Ineligible):
+                self.api.snapshot(7)
 
     def test_later_pages_with_an_open_thread_or_active_session_are_not_skipped(self):
         self.thread_pages = [{"nodes": [], "pageInfo": {"hasNextPage": True, "endCursor": "page2"}},
