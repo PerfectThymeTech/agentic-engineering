@@ -120,11 +120,14 @@ maintain the `sdd-status` block. On mobile, start with the **Field** and
 pass), **Tasks** (progress), **Next** (who acts and what to do) and
 **Changes** (scope).
 
-Below the table, follow the revision and check links to see actual results;
-the block never copies a pass/fail snapshot. It shows up to four matching
-check links and calls out partial or unavailable evidence. Artifact links
-and any open questions appear above **Gate details**. Expand it to see the
-full gate ledger, which is collapsed by default. The agent pushes after
+Directly below the summary, **Gate details** is expanded by default.
+The **Gate**, **State** and **Notes** table shows each gate's status and loop counts.
+You can collapse it without hiding the summary or the revision, checks,
+artifact links and open questions below the ledger.
+
+Follow the revision and check links to see actual results. The block shows
+up to four matching check links and calls out partial or unavailable
+evidence rather than copying a pass/fail snapshot. The agent pushes after
 each task and round of answers, so the block can catch up even if a session
 stops early.
 

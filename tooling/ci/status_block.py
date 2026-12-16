@@ -221,6 +221,7 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
     if feature:
         lines.append(feature_summary(ledger_dir, snapshot, paths, note, pr_url,
                                      metadata=metadata, question_count=len(questions)))
+        lines += ["", "<details open>", "<summary>Gate details</summary>", "", status_md.strip(), "", "</details>"]
         if evidence:
             lines += ["", evidence]
     else:
@@ -230,13 +231,11 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
     if questions:
         lines += [""] + [f"- **{number}**: {summary}" for number, summary in questions]
         lines += ["", "Answer in one pull request comment, for example `@copilot Q1: B, Q2: yes`."]
-    if feature:
-        if legacy:
-            title = html.escape(feature_title(ledger_dir, "feat"), quote=False).translate(QUESTION_ESCAPES)
-            # Entities render literally inside a code span, so the escaped title stays outside one.
-            lines += ["", f"**Squash preview** (advisory): {title} (use `fix` for a bug); "
-                      f"end with `Refs #{snapshot['issue']}`."]
-        lines += ["", "<details>", "<summary>Gate details</summary>", "", status_md.strip(), "", "</details>", ""]
+    if feature and legacy:
+        title = html.escape(feature_title(ledger_dir, "feat"), quote=False).translate(QUESTION_ESCAPES)
+        # Entities render literally inside a code span, so the escaped title stays outside one.
+        lines += ["", f"**Squash preview** (advisory): {title} (use `fix` for a bug); "
+                  f"end with `Refs #{snapshot['issue']}`."]
     return "\n".join([*lines, END])
 
 
