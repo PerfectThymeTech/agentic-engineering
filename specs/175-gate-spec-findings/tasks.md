@@ -83,7 +83,7 @@ Count two blockers both times; keep advisory notes separate.
 **Independent test:** Replay overlapping push, review and queue events with
 fake time. No earlier pass can authorize an unreviewed revision.
 
-- [ ] T006 [US2] Test and implement attempt reservation and required-run
+- [X] T006 [US2] Test and implement attempt reservation and required-run
   selection in `tooling/tests/test_sweep_replay.py`, `tooling/ci/triage_sweep.py`
   and `tooling/ci/spec_findings.py`. Follow `data-model.md`
   `Review attempt.target`, `Review attempt.request ID`, `Review attempt.trusted workflow ID`,

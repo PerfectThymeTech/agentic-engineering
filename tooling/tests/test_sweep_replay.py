@@ -6,7 +6,9 @@ lookups finish before its lock is released. Separate bursts do not overlap.
 """
 
 import os
+import json
 import re
+import subprocess
 import sys
 import unittest
 from collections import Counter, defaultdict
@@ -19,6 +21,7 @@ from tooling.tests import test_continuation_wait as handoff_tests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import triage_sweep  # noqa: E402
+import spec_findings as reviews  # noqa: E402
 
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/sdd-triage-sweep.yml"
@@ -334,6 +337,106 @@ def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, 
             if second >= 0:
                 counts.effects.append((pr, f"relay {relay}"))
     return counts
+
+
+class RequiredRunTest(unittest.TestCase):
+    def setUp(self):
+        self.target = dict(repository_id=42, pr=14, branch="feature", head="a" * 40)
+        self.run = dict(id=70, run_attempt=1, run_number=12, event="pull_request", head_sha="a" * 40,
+                        workflow_id=45, path=".github/workflows/sdd-gates.yml", repository={"id": 42},
+                        head_branch="feature", pull_requests=[{"number": 14}], status="completed",
+                        conclusion="success", updated_at="2026-01-01T00:00:00Z")
+        self.request = reviews.new_request(self.target, None, "b" * 40, "writer", 0, {})
+
+    def select(self, *runs, target=None):
+        return reviews.required_run(target or self.target, list(runs), 45)
+
+    def test_only_current_associated_required_run_can_be_refreshed(self):
+        other = dict(self.run, id=71, run_number=13, pull_requests=[{"number": 15}], conclusion="failure")
+        failed = dict(self.run, id=69, run_number=11, conclusion="failure")
+        self.assertEqual(self.select(other, failed, self.run), self.run)
+        with self.assertRaises(reviews.InvalidReview):
+            self.select(dict(other, conclusion="success"), failed, self.run)
+        for bad in (other, dict(self.run, event="workflow_dispatch"), dict(self.run, pull_requests=[]),
+                    dict(self.run, head_sha="c"*40), dict(self.run, workflow_id=77)):
+            with self.subTest(run=bad), self.assertRaises(reviews.InvalidReview):
+                self.select(bad)
+        for status in ("queued", "in_progress", "waiting"):
+            self.assertIsNone(self.select(dict(self.run, status=status), failed))
+        with self.assertRaises(reviews.InvalidReview):
+            self.select(failed, dict(self.run, id=68, run_number=10, updated_at="2026-01-02T00:00:00Z"))
+
+    def test_queue_uses_its_own_ref_sha_and_attempt(self):
+        target = dict(self.target, queue_ref=QUEUE_BRANCH, queue_sha="f" * 40)
+        queue = dict(self.run, event="merge_group", head_sha=target["queue_sha"], head_branch=QUEUE_BRANCH,
+                     pull_requests=[], conclusion="failure", run_attempt=2)
+        self.assertEqual(self.select(queue, target=target), queue)
+        with self.assertRaises(reviews.InvalidReview):
+            self.select(dict(queue, head_branch=QUEUE_BRANCH+"0"), target=target)
+        stamp = reviews.evaluation(target, self.request, 70, 2, {"complete": False})
+        self.assertTrue(reviews.pending_failure(queue, stamp, target, self.request))
+        for fields in (dict(run_attempt=1), dict(run_id=71), dict(target=self.target),
+                       dict(request_id="old"), dict(pending=False)):
+            self.assertFalse(reviews.pending_failure(queue, dict(stamp, **fields), target, self.request))
+        for fields in (dict(status="queued"), dict(conclusion="success"), dict(conclusion="cancelled")):
+            self.assertFalse(reviews.pending_failure(dict(queue, **fields), stamp, target, self.request))
+
+    def test_single_automatic_reservation_and_deliberate_retry(self):
+        def reserve(previous, target=self.target, retry=0):
+            return reviews.new_request(target, previous, "b"*40, "writer", retry, {})
+        self.assertIsNone(reserve(self.request))
+        retry = reserve(self.request, retry=9)
+        self.assertNotEqual(retry["request_id"], self.request["request_id"])
+        self.assertIsNone(reserve(retry, retry=9))
+        self.assertIsNone(reserve(retry, retry=8))
+        moved = reserve(retry, dict(self.target, head="d"*40))
+        self.assertNotEqual(moved["request_id"], retry["request_id"])
+        self.assertIsNone(reserve(moved))
+        with self.assertRaises(reviews.InvalidReview):
+            reserve(moved, dict(self.target, pr=15))
+
+    def test_refresh_is_bounded_and_dispatch_response_loss_is_not_retried(self):
+        saved, calls = [], []
+        save = lambda request: saved.append(json.loads(json.dumps(request)))
+        def lost(args):
+            calls.append(args)
+            raise subprocess.TimeoutExpired("gh", 30)
+        with patch.object(triage_sweep, "run_gh") as run:
+            for _ in range(3):
+                triage_sweep.refresh_review_gate("octo/repo", self.request, self.run, "digest", save)
+            run.assert_called_once_with(["run", "rerun", "70", "--repo", "octo/repo"], False)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            triage_sweep.dispatch_reserved("octo/repo", "main", self.request, save, lost)
+        self.assertEqual(saved[-1]["state"], "sending")
+        triage_sweep.dispatch_reserved("octo/repo", "main", saved[-1], save, lost)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("inputs[review_head]=" + self.target["head"], calls[0])
+        self.assertIn("writer", " ".join(calls[0]))
+
+    def test_permission_denied_does_not_fall_back_to_a_dispatch(self):
+        with patch.object(triage_sweep, "run_gh", side_effect=subprocess.CalledProcessError(1, "gh")) as run:
+            with self.assertRaises(subprocess.CalledProcessError):
+                triage_sweep.refresh_review_gate("octo/repo", self.request, self.run, "digest", lambda r: None)
+            self.assertEqual(run.call_count, 1)
+
+    def test_dispatch_binds_only_the_returned_run_and_initial_attempt(self):
+        triage_sweep.dispatch_reserved("octo/repo", "main", self.request, lambda r: None,
+                                       lambda args: '{"workflow_run_id": 79}')
+        self.assertTrue(reviews.reserved_attempt(self.request, 79, 1))
+        self.assertFalse(reviews.reserved_attempt(self.request, 79, 2))
+        self.assertFalse(reviews.reserved_attempt(self.request, 80, 1))
+
+    def test_failure_elsewhere_is_not_pending_gate_evidence(self):
+        run = dict(self.run, conclusion="failure")
+        job = dict(run, run_id=70, name="SDD gates", check_run_url="https://api.github.com/repos/o/r/check-runs/77",
+                   steps=[dict(name="Evaluate gates", conclusion="success"),
+                          dict(name="Record gate evaluation", conclusion="success")])
+        with patch.object(reviews, "entries", return_value=[job]), \
+                patch.object(reviews, "artifact", return_value={"pending": True}):
+            with self.assertRaises(reviews.InvalidReview):
+                reviews.check_evaluation(run)
+            job["steps"][0]["conclusion"] = "failure"
+            self.assertTrue(reviews.check_evaluation(run)["pending"])
 
 
 class SweepReplayTest(unittest.TestCase):

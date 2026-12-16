@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import zipfile
@@ -464,15 +465,113 @@ def live_target(pr: dict, repo_id: int) -> dict:
     return {"repository_id": repo_id, "pr": pr["number"], "branch": head["ref"], "head": head["sha"]}
 
 
-def reservation(target: dict) -> dict:
-    comments = entries(f"issues/{target['pr']}/comments")
+def new_request(target: dict, previous: dict | None, revision: str, actor: str, retry: int,
+                outstanding: dict) -> dict | None:
+    """Reserve once per head, except for a new explicit recovery event."""
+    seen = []
+    if previous:
+        if any(previous["target"][k] != target[k] for k in ("repository_id", "pr")):
+            raise InvalidReview("Foreign reservation")
+        seen = previous["heads"]
+        if target["head"] in seen and retry <= previous["retry"]:
+            return None
+        retry = max(retry, previous["retry"])
+    if not _text(actor) or not re.fullmatch("[0-9a-f]{40}", revision):
+        raise InvalidReview("Missing review authority or workflow revision")
+    return dict(target=target, request_id=secrets.token_hex(16), revision=revision, actor=actor,
+                state="pending", retry=retry, heads=list(dict.fromkeys([*seen, target["head"]])),
+                open=outstanding, refresh={})
+
+
+def scheduling_record(number: int) -> tuple[int | None, dict | None]:
+    comments = entries(f"issues/{number}/comments")
     records = [c for c in comments if _bot(c) and (c.get("body") or "").startswith(REQUEST_MARKER)]
+    if not records:
+        return None, None
     if len(records) != 1:
         raise InvalidReview("Expected one active review reservation")
     request = json.loads(records[0]["body"][len(REQUEST_MARKER):], object_pairs_hook=_unique_object)
-    if (request["target"] != target or not _text(request["request_id"]) or not isinstance(request["open"], dict)):
+    if (not _positive(records[0]["id"]) or not re.fullmatch("[0-9a-f]{32}", request["request_id"])
+            or request["state"] not in ("pending", "sending", "dispatched") or not isinstance(request["open"], dict)):
+        raise InvalidReview("Malformed review reservation")
+    return records[0]["id"], request
+
+
+def reservation(target: dict) -> dict:
+    _, request = scheduling_record(target["pr"])
+    if not request or request["target"] != target:
         raise InvalidReview("Stale review reservation")
     return request
+
+
+def reserved_attempt(request: dict, run_id: int, attempt: int) -> bool:
+    return (request["state"] == "dispatched" and request["run_id"] == run_id
+            and request["run_attempt"] == attempt == 1)
+
+
+def required_run(target: dict, runs: list[dict], workflow_id: int) -> dict | None:
+    """Select by run number, not delivery or rerun time. None means wait."""
+    queue = "queue_sha" in target
+    matching, other = [], []
+    for run in runs:
+        if (run["head_sha"] != target.get("queue_sha", target["head"])
+                or run["repository"]["id"] != target["repository_id"]
+                or run["workflow_id"] != workflow_id or run["path"] != ".github/workflows/sdd-gates.yml"):
+            continue
+        if queue:
+            if run["head_branch"] != target["queue_ref"] or run["event"] != "merge_group":
+                continue
+        elif run["event"] not in ("pull_request", "pull_request_review") or (
+                run["head_branch"] != target["branch"]
+                or [p["number"] for p in run["pull_requests"]] != [target["pr"]]):
+            other.append(run)
+            continue
+        if not all(_positive(run[k]) for k in ("id", "run_number", "run_attempt")):
+            raise InvalidReview("Malformed required check")
+        matching.append(run)
+    if not matching:
+        raise InvalidReview("Missing required SDD gates run")
+    current = max(matching, key=lambda r: r["run_number"])
+    if any(r["status"] != "completed" for r in matching + other):
+        return None
+    if (sum(r["run_number"] == current["run_number"] for r in matching) != 1
+            or any(r is not current and r["conclusion"] == "success" and r["updated_at"] >= current["updated_at"]
+                   for r in matching + other)):
+        raise InvalidReview("Competing SDD gates results")
+    return current
+
+
+def evaluation(target: dict, request: dict, run_id: int, attempt: int, snapshot: dict) -> dict:
+    return dict(target=target, request_id=request["request_id"], run_id=run_id, run_attempt=attempt,
+                pending=request["state"] == "pending", digest=digest(snapshot))
+
+
+def pending_failure(run: dict, stamp: dict, target: dict, request: dict) -> bool:
+    return (run["status"] == "completed" and run["conclusion"] == "failure"
+            and stamp.get("pending") is True and stamp.get("request_id") == request["request_id"]
+            and stamp.get("target") == target and stamp.get("run_id") == run["id"]
+            and stamp.get("run_attempt") == run["run_attempt"])
+
+
+def check_evaluation(run: dict) -> dict:
+    """Only an attempt's own SDD gates job may attest to its evaluation."""
+    run_id, attempt = run["id"], run["run_attempt"]
+    jobs = entries(f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
+    matching = [j for j in jobs if j["name"] == "SDD gates"]
+    if len(matching) != 1:
+        raise InvalidReview("Missing or ambiguous required job")
+    job = matching[0]
+    if (job["run_id"] != run_id or job["run_attempt"] != attempt or job["head_sha"] != run["head_sha"]
+            or job["status"] != "completed" or job["conclusion"] != run["conclusion"]
+            or not re.search(r"/check-runs/[1-9]\d*$", job["check_run_url"])):
+        raise InvalidReview("Wrong required job or attempt")
+    steps = {s["name"]: s["conclusion"] for s in job["steps"]}
+    if steps.get("Record gate evaluation") != "success":
+        return {}
+    stamp = artifact(run_id, attempt, "evaluation", entries(f"actions/runs/{run_id}/artifacts", "artifacts"))
+    if stamp.get("pending") and steps.get("Evaluate gates") != "failure":
+        raise InvalidReview("Unrelated failure cannot authorize a review")
+    return stamp
 
 
 def collect(pr: dict) -> dict:
@@ -559,7 +658,8 @@ def publish(stage: str) -> None:
     request = reservation(target)
     if (env["GITHUB_EVENT_NAME"] != "workflow_dispatch" or env["GITHUB_REF"] != "refs/heads/" + env["DEFAULT_BRANCH"]
             or request["request_id"] != env["REQUEST_ID"] or target["head"] != env["REVIEW_HEAD"]
-            or target["pr"] != pr or request["revision"] != env["GITHUB_SHA"]):
+            or target["pr"] != pr or request["revision"] != env["GITHUB_SHA"]
+            or not reserved_attempt(request, run_id, number)):
         raise InvalidReview("Stale publication request")
     attempt = {"request_id": request["request_id"], "run_id": run_id, "run_attempt": number,
                "revision": env["GITHUB_SHA"], "ref": env["GITHUB_REF"], "workflow": WORKFLOW,

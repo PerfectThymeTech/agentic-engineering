@@ -898,6 +898,36 @@ def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], l
     return NEEDS_INPUT not in labels and bool(review_thread_counts(threads, decides, locks)[1])
 
 
+def refresh_review_gate(repo: str, request: dict, run: dict, expected: str, save: Callable) -> None:
+    """Persist before POST. A lost response must not cause an endless rerun loop."""
+    key = str(run["id"])
+    if request["refresh"].get(key, {}).get("digest") == expected:
+        return
+    request["refresh"][key] = {"digest": expected, "attempt": run["run_attempt"]}
+    save(request)
+    run_gh(["run", "rerun", key, "--repo", repo], False)
+
+
+def dispatch_reserved(repo: str, ref: str, request: dict, save: Callable, send: Callable) -> None:
+    if request["state"] != "pending":
+        return
+    target = request["target"]
+    context = dict(item_type="pull_request", item_number=str(target["pr"]), repo=repo, pr_head_sha=target["head"],
+                   trigger_label="sdd:re-review", actor=request["actor"])
+    request["state"] = "sending"
+    save(request)
+    response = send(["api", f"repos/{repo}/actions/workflows/sdd-spec-review.lock.yml/dispatches",
+                     "-H", "X-GitHub-Api-Version: 2026-03-10", "-f", f"ref={ref}",
+                     "-f", f"inputs[item_number]={target['pr']}", "-f", f"inputs[review_head]={target['head']}",
+                     "-f", f"inputs[request_id]={request['request_id']}",
+                     "-f", f"inputs[aw_context]={json.dumps(context, separators=(',', ':'))}"])
+    run_id = json.loads(response)["workflow_run_id"]
+    if type(run_id) is not int or run_id <= 0:
+        raise ValueError("Missing dispatch identity")
+    request.update(state="dispatched", run_id=run_id, run_attempt=1)
+    save(request)
+
+
 def refresh_gates(repo: str, pr: dict, dry_run: bool) -> None:
     """Refresh stale gates once, using the run-selection policy of triage's finish job."""
     number, head_sha = pr["number"], pr["head"]["sha"]
