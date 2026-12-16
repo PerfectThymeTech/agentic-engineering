@@ -24,6 +24,10 @@ class InvalidReview(ValueError):
     """A fixed diagnostic safe to show in the required check."""
 
 
+class PendingReview(InvalidReview):
+    """The coordinator is waiting for an explicit failing gate."""
+
+
 def in_scope(*, enabled: bool, draft: bool, exempt: bool, owned: bool) -> bool:
     return enabled and owned and not draft and not exempt
 
@@ -253,6 +257,11 @@ def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, p
         raise InvalidReview("Unknown review scope")
     if not snapshot["same_repo"]:
         return False, []
+    if snapshot.get("pending") is True:
+        request_id = snapshot.get("request_id")
+        if not isinstance(request_id, str) or not re.fullmatch("[0-9a-f]{32}", request_id):
+            raise InvalidReview("Invalid pending reservation")
+        raise PendingReview(f"Independent review pending for reservation `{request_id}`")
     if snapshot.get("complete") is not True:
         raise InvalidReview("Required review evidence is unavailable or incomplete")
 
@@ -433,6 +442,7 @@ def verify_run(attempt: dict, repo_id: int, *, finished: bool) -> None:
     run = api(path)
     if (run["id"] != run_id or run["run_attempt"] != number or run["repository"]["id"] != repo_id
             or run["head_repository"]["id"] != repo_id or run["path"] != WORKFLOW
+            or (finished and (run["status"] != "completed" or run["conclusion"] != "success"))
             or run["event"] != "workflow_dispatch" or "refs/heads/" + run["head_branch"] != attempt["ref"]
             or run["head_sha"] != attempt["revision"] or not re.fullmatch("[0-9a-f]{40}", run["head_sha"])
             or attempt["workflow"] != WORKFLOW
@@ -463,6 +473,41 @@ def live_target(pr: dict, repo_id: int) -> dict:
             or not re.fullmatch("[0-9a-f]{40}", head["sha"]) or not _text(head["ref"])):
         raise InvalidReview("Ineligible pull request")
     return {"repository_id": repo_id, "pr": pr["number"], "branch": head["ref"], "head": head["sha"]}
+
+
+def queue_target(target: dict, base: str, entry: dict | None, refs: list) -> dict | None:
+    """A squash queue need not have the PR head as an ancestor."""
+    if entry is None and not refs:
+        return None
+    branch = f"gh-readonly-queue/{base}/pr-{target['pr']}-{target['head']}"
+    if (not entry or not _text(entry["id"]) or len(refs) != 1
+            or refs[0]["ref"] != "refs/heads/" + branch
+            or entry["pullRequest"] != {"number": target["pr"], "headRefOid": target["head"]}):
+        raise InvalidReview("Ambiguous merge queue membership")
+    sha = refs[0]["object"]["sha"]
+    if not re.fullmatch("[0-9a-f]{40}", sha) or entry["headCommit"]["oid"] != sha:
+        raise InvalidReview("Stale merge queue revision")
+    return dict(target, queue_ref=branch, queue_sha=sha, queue_entry=entry["id"])
+
+
+def active_queue(pr: dict, target: dict) -> dict | None:
+    owner, name = os.environ["GITHUB_REPOSITORY"].split("/")
+    query = """query($owner:String!, $name:String!, $number:Int!) {
+      repository(owner:$owner, name:$name) { pullRequest(number:$number) {
+        mergeQueueEntry { id headCommit { oid } pullRequest { number headRefOid } }
+      } }
+    }"""
+    result = subprocess.run(["gh", "api", "graphql", "-f", "query=" + query, "-f", f"owner={owner}",
+                             "-f", f"name={name}", "-F", f"number={target['pr']}"],
+                            capture_output=True, check=True, timeout=30)
+    data = json.loads(result.stdout)
+    if data.get("errors"):
+        raise InvalidReview("Cannot verify merge queue")
+    entry = data["data"]["repository"]["pullRequest"]["mergeQueueEntry"]
+    base = pr["base"]["ref"]
+    prefix = f"heads/gh-readonly-queue/{base}/pr-{target['pr']}-"
+    refs = entries("git/matching-refs/" + quote(prefix))
+    return queue_target(target, base, entry, refs)
 
 
 def new_request(target: dict, previous: dict | None, revision: str, actor: str, retry: int,
@@ -546,6 +591,46 @@ def evaluation(target: dict, request: dict, run_id: int, attempt: int, snapshot:
                 pending=request["state"] == "pending", digest=digest(snapshot))
 
 
+def require_fresh(original: dict, current: dict, run: dict) -> None:
+    target = current["target"]
+    if (original != current or current["pending"] or run["id"] != current["run_id"]
+            or run["run_attempt"] != current["run_attempt"] or run["status"] != "in_progress"
+            or run["head_sha"] != target.get("queue_sha", target["head"])):
+        raise InvalidReview("Stale evaluation")
+
+
+def gate_stamp(*, final: bool) -> None:
+    env = os.environ
+    tmp = Path(env["RUNNER_TEMP"])
+    output = tmp / "evaluation.json"
+    pr = json.loads((tmp / "pr.json").read_bytes())
+    source = live_target(pr, int(env["GITHUB_REPOSITORY_ID"]))
+    target = source
+    snapshot = json.loads(Path(env["SPEC_REVIEW_SNAPSHOT"]).read_bytes(), object_pairs_hook=_unique_object)
+    if env.get("QUEUE_REF"):
+        target = active_queue(pr, target)
+        if not target or "refs/heads/" + target["queue_ref"] != env["QUEUE_REF"]:
+            raise InvalidReview("Inactive queue ref")
+    if target.get("queue_sha", target["head"]) != env["HEAD_SHA"] or str(target["pr"]) != env["PR"]:
+        raise InvalidReview("Stale event revision")
+    if not snapshot.get("request_id") and not final and snapshot.get("complete") is False:
+        return  # No receipt or reservation: let the evaluator report the recovery path.
+    request = reservation(source)
+    if (request["request_id"] != snapshot["request_id"]
+            or (request["state"] == "pending") != snapshot.get("pending", False)):
+        raise InvalidReview("Reservation changed")
+    stamp = evaluation(target, request, int(env["GITHUB_RUN_ID"]), int(env["GITHUB_RUN_ATTEMPT"]), snapshot)
+    if final:
+        run = api(f"actions/runs/{stamp['run_id']}")
+        live = api(f"pulls/{source['pr']}")
+        if (live_target(live, source["repository_id"]) != source
+                or any(label["name"] == "sdd:review-triage" for label in live["labels"])):
+            raise InvalidReview("Pull request changed")
+        require_fresh(json.loads(output.read_bytes()), stamp, run)
+    else:
+        output.write_text(json.dumps(stamp), encoding="utf-8")
+
+
 def pending_failure(run: dict, stamp: dict, target: dict, request: dict) -> bool:
     return (run["status"] == "completed" and run["conclusion"] == "failure"
             and stamp.get("pending") is True and stamp.get("request_id") == request["request_id"]
@@ -579,6 +664,8 @@ def collect(pr: dict) -> dict:
     target = live_target(pr, int(os.environ["GITHUB_REPOSITORY_ID"]))
     number = target["pr"]
     request = reservation(target)
+    if request["state"] == "pending":
+        return dict(same_repo=True, complete=False, pending=True, target=target, request_id=request["request_id"])
     ref = "refs/heads/" + os.environ["DEFAULT_BRANCH"]
     repo_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
     pr_url = f"{repo_url}/pull/{number}"
@@ -632,7 +719,8 @@ def collect(pr: dict) -> dict:
                 raise InvalidReview("Missing or ambiguous publication")
             entry["review"] = matches[0]
             if attempt["request_id"] == request["request_id"]:
-                if bound != target or attempt["revision"] != request["revision"]:
+                if (bound != target or attempt["revision"] != request["revision"]
+                        or not reserved_attempt(request, run_id, ordinal)):
                     raise InvalidReview("Reserved review no longer matches the target")
                 active.append(entry)
             else:
@@ -683,7 +771,12 @@ def publish(stage: str) -> None:
 
 if __name__ == "__main__":
     try:
-        publish(sys.argv[1])
+        if sys.argv[1] in ("stamp", "verify"):
+            gate_stamp(final=sys.argv[1] == "verify")
+        else:
+            publish(sys.argv[1])
     except (InvalidReview, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError,
             zipfile.BadZipFile, RecursionError):
+        if sys.argv[1] in ("stamp", "verify"):
+            sys.exit("::error::Stale or ambiguous SDD evaluation. Request a fresh PR event or rebuild the merge queue.")
         sys.exit("Cannot verify spec publication. Request a fresh review with sdd:re-review.")

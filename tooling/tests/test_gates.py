@@ -497,6 +497,18 @@ class GateScriptsSourceTest(unittest.TestCase):
 
     WORKFLOW = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
 
+    def test_gate_stamps_the_checked_target_and_rechecks_after_notifications(self):
+        group = self.WORKFLOW.split("concurrency:", 1)[1].split("jobs:", 1)[0]
+        for value in ("merge_group.head_ref", "merge_group.head_sha", "pull_request.head.sha"):
+            self.assertIn(value, group)
+        self.assertIn("sdd-evaluation-${{ github.run_id }}-${{ github.run_attempt }}", self.WORKFLOW)
+        self.assertIn('spec_findings.py" stamp', self.WORKFLOW)
+        final = self.WORKFLOW.split("- name: Notify the people", 1)[1]
+        self.assertIn('spec_findings.py" verify', final)
+        self.assertIn('triage_sweep.py" --count-review-threads', final)
+        self.assertIn("steps.threads.outputs.review_harness", final)
+        self.assertIn("steps.eval.outcome == 'success'", final)
+
     def test_review_collection_uses_trusted_default_branch_and_passes_snapshot_to_gate(self):
         count = self.WORKFLOW.split("- name: Count review threads", 1)[1].split("- name: Evaluate gates", 1)[0]
         self.assertIn("refs/remotes/origin/${DEFAULT_BRANCH}", count)

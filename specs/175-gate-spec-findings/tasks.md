@@ -94,7 +94,7 @@ fake time. No earlier pass can authorize an unreviewed revision.
   `python3 -m unittest -v tooling.tests.test_sweep_replay`
   passes for matching successes, failures, active runs, missing permission,
   same-SHA different PR, lost responses and a bounded retry with no duplicate dispatch.
-- [ ] T007 [US2] Cover pre-publication invalidation, late completions and
+- [X] T007 [US2] Cover pre-publication invalidation, late completions and
   queue membership in `tooling/tests/test_gates.py` and `tooling/tests/test_spec_findings.py`.
   Update `.github/workflows/sdd-gates.yml`, `tooling/ci/sdd_gates.py` and
   `tooling/ci/spec_findings.py` for the final live comparison, isolated

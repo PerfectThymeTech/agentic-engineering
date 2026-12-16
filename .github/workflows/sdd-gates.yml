@@ -55,7 +55,7 @@ permissions:
 concurrency:
   # Queue builds get their own group (the queue branch), so they never cancel
   # a pull request's run or each other.
-  group: sdd-gates-${{ github.event.merge_group.head_ref || github.event.pull_request.number || inputs.pr }}
+  group: sdd-gates-${{ github.event.merge_group.head_ref || github.event.pull_request.number || inputs.pr }}-${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -198,6 +198,8 @@ jobs:
           AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
           CHANGED_FILES: ${{ steps.pr.outputs.changed_files }}
           EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
         run: |
           set -euo pipefail
           pr="${RUNNER_TEMP}/pr.json"
@@ -224,6 +226,9 @@ jobs:
             fi
           fi
           python3 "${HARNESS}/triage_sweep.py" --count-review-threads
+          if [[ -n "${SPEC_REVIEW_SNAPSHOT:-}" ]]; then
+            python3 "${HARNESS}/spec_findings.py" stamp
+          fi
           # Fail closed if the scripts didn't write the counts (a copy that
           # predates --count-review-threads ignores it).
           if ! grep -q '^escalated_ids=' "${GITHUB_OUTPUT}"; then
@@ -262,6 +267,16 @@ jobs:
           fi
           export BASE_SHA IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY
           python3 "${HARNESS}/sdd_gates.py"
+
+      - name: Record gate evaluation
+        if: >-
+          !cancelled() && steps.threads.outputs.review_harness != '' &&
+          (steps.eval.outcome == 'success' || steps.eval.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdd-evaluation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evaluation.json
+          if-no-files-found: ignore
 
       - name: Sync phase and needs-input labels
         # Not in the merge queue: the pull request's own runs keep its labels.
@@ -347,3 +362,22 @@ jobs:
           if [ "${AWAITING_HUMAN}" = "true" ]; then waiting+=(--awaiting-human); fi
           python3 "${HARNESS}/notify.py" waiting --number "${PR}" --label sdd:needs-input "${waiting[@]}" "${who[@]}"
           python3 "${HARNESS}/notify.py" ready --number "${PR}" "${who[@]}"
+
+      - name: Confirm the review is still current
+        if: success() && steps.eval.outcome == 'success' && steps.threads.outputs.review_harness != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HARNESS: ${{ steps.threads.outputs.review_harness }}
+          PR: ${{ steps.pr.outputs.number }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          SPEC_REVIEW_SNAPSHOT: ${{ runner.temp }}/spec-review.json
+        run: |
+          set -euo pipefail
+          pr="$RUNNER_TEMP/pr.json"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$pr"
+          jq -e '[.labels[].name] | index("sdd:review-triage") == null' "$pr" >/dev/null
+          python3 "${HARNESS}/triage_sweep.py" --count-review-threads
+          python3 "${HARNESS}/spec_findings.py" verify

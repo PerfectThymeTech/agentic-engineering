@@ -70,3 +70,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T006
 - 2026-12-16 — implement session: T006–T008 (Phase 4: US2 — protect the revision being merged (P1))
 - 2026-12-16 — T006: 95 scheduling, review and sweep tests passed. Offline replays verified PR and queue selection, competing success and active runs, unrelated failures, one rerun per input, denial and lost dispatch responses. Bound the publisher to the returned run and first attempt. No live dispatch.
+- 2026-12-16 — T007: 122 targeted tests, pinned actionlint and action pins passed. Offline queued CLI exited 1 naming the pending reservation and source head. Checked squash membership, revision-isolated concurrency, attempt-specific evaluation artifacts and final rejection on late lock, evidence, request, head or run changes. Live queue behavior still needs T013 evidence.

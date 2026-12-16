@@ -218,6 +218,7 @@ class PublicationTest(unittest.TestCase):
 
     def test_manifest_requires_the_trusted_run_attempt_and_successful_ordered_steps(self):
         run = {"id": 1081, "workflow_id": 74, "run_attempt": 1, "head_branch": "main", "event": "workflow_dispatch",
+               "status": "completed", "conclusion": "success",
                "repository": {"id": 42}, "head_repository": {"id": 42},
                "head_sha": "a" * 40, "path": spec_findings.WORKFLOW}
         steps = [{"name": name, "conclusion": "success"} for name in
@@ -251,7 +252,7 @@ class CollectionTest(unittest.TestCase):
         self.pr = {"number": 17, "state": "open", "draft": False, "labels": [],
                    "base": {"repo": {"id": 42}}, "head": {"sha": HEAD, "ref": "feature/login", "repo": {"id": 42}}}
         self.request = {"request_id": "request-81", "target": spec_findings.live_target(self.pr, 42),
-                        "open": {}, "revision": "a" * 40}
+                        "open": {}, "revision": "a" * 40, "state": "dispatched", "run_id": 1081, "run_attempt": 1}
         self.reviews, self.comments, self.artifacts = [], [], {}
 
     def add_review(self, review_id, findings):
@@ -306,7 +307,8 @@ class CollectionTest(unittest.TestCase):
 
     def test_missing_current_receipt_wrong_revision_or_edited_body_blocks(self):
         self.add_review(81, [])
-        for fields in ({"request_id": "pending"}, {"revision": "b" * 40}, {"open": {"R90F1": "missing"}}):
+        for fields in ({"request_id": "pending"}, {"revision": "b" * 40}, {"open": {"R90F1": "missing"}},
+                       {"run_id": 1080}, {"run_attempt": 2}):
             with patch.dict(self.request, fields), self.assertRaises(spec_findings.InvalidReview):
                 self.collect()
         self.reviews[0]["body"] = self.reviews[0]["body"].replace('"count":0', '"count":1')
@@ -355,6 +357,72 @@ class CollectionTest(unittest.TestCase):
                 else:
                     with self.assertRaises(spec_findings.InvalidReview):
                         spec_findings.artifact(1081, 1, "receipt", [meta])
+
+
+class GateFreshnessTest(unittest.TestCase):
+    def setUp(self):
+        self.target = review_snapshot(81, [])["target"]
+        self.request = dict(target=self.target, request_id="f"*32, state="pending")
+        self.ref = f"gh-readonly-queue/main/pr-17-{HEAD}"
+        self.queued = "d" * 40
+        self.entry = {"id": "entry", "headCommit": {"oid": self.queued},
+                      "pullRequest": {"number": 17, "headRefOid": HEAD}}
+        self.refs = [{"ref": f"refs/heads/{self.ref}", "object": {"sha": self.queued}}]
+
+    def test_squash_queue_binds_active_entry_and_exact_ref_not_parentage(self):
+        queue = spec_findings.queue_target(self.target, "main", self.entry, self.refs)
+        self.assertEqual(queue["head"], HEAD)
+        self.assertEqual(queue["queue_sha"], self.queued)
+        self.assertEqual(queue["queue_ref"], self.ref)
+        self.assertIsNone(spec_findings.queue_target(self.target, "main", None, []))
+        for entry, refs in ((None, self.refs), (self.entry, []), (self.entry, self.refs * 2),
+                            (dict(self.entry, headCommit={"oid": "e"*40}), self.refs),
+                            (dict(self.entry, pullRequest={"number": 18, "headRefOid": HEAD}), self.refs),
+                            (self.entry, [dict(self.refs[0], ref=self.refs[0]["ref"][:-1])])):
+            with self.subTest(entry=entry, refs=refs), self.assertRaises(spec_findings.InvalidReview):
+                spec_findings.queue_target(self.target, "main", entry, refs)
+
+    def test_final_comparison_rejects_late_changes_to_evidence_and_attempt(self):
+        snapshot = review_snapshot(81, [])
+        self.request.update(state="dispatched", request_id=snapshot["request_id"])
+        stamp = spec_findings.evaluation(self.target, self.request, 92, 2, snapshot)
+        run = dict(id=92, run_attempt=2, head_sha=HEAD, status="in_progress")
+        spec_findings.require_fresh(stamp, stamp, run)
+        for changes in (dict(target=dict(self.target, head=self.queued)), dict(request_id="old"),
+                        dict(digest="changed"), dict(pending=True)):
+            with self.assertRaises(spec_findings.InvalidReview):
+                spec_findings.require_fresh(stamp, dict(stamp, **changes), run)
+        for changes in (dict(id=91), dict(run_attempt=3), dict(head_sha=self.queued), dict(status="completed")):
+            with self.assertRaises(spec_findings.InvalidReview):
+                spec_findings.require_fresh(stamp, stamp, dict(run, **changes))
+
+    def test_gate_stamp_binds_reviewed_head_and_detects_changed_snapshot(self):
+        snapshot = review_snapshot(81, [])
+        pr = dict(number=17, state="open", draft=False, labels=[], base={"repo": {"id": 42}},
+                  head=dict(repo={"id": 42}, ref=self.target["branch"], sha=HEAD))
+        self.request.update(state="dispatched", request_id=snapshot["request_id"])
+        queue = spec_findings.queue_target(self.target, "main", self.entry, self.refs)
+        run = dict(id=92, run_attempt=2, head_sha=self.queued, status="in_progress")
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+                os.environ, RUNNER_TEMP=tmp, PR="17", HEAD_SHA=self.queued, QUEUE_REF="refs/heads/"+self.ref,
+                GITHUB_RUN_ID="92", GITHUB_RUN_ATTEMPT="2", GITHUB_REPOSITORY_ID="42",
+                SPEC_REVIEW_SNAPSHOT=str(Path(tmp, "snapshot.json"))), \
+                patch.object(spec_findings, "active_queue", return_value=queue), \
+                patch.object(spec_findings, "reservation", return_value=self.request), \
+                patch.object(spec_findings, "api", side_effect={"actions/runs/92": run, "pulls/17": pr}.__getitem__):
+            Path(tmp, "pr.json").write_text(json.dumps(pr))
+            path = Path(tmp, "snapshot.json")
+            path.write_text(json.dumps(snapshot))
+            spec_findings.gate_stamp(final=False)
+            stamp = json.loads(Path(tmp, "evaluation.json").read_bytes())
+            self.assertEqual(stamp["target"], queue)
+            self.assertNotIn("review", stamp)
+            spec_findings.gate_stamp(final=True)
+            with patch.dict(pr, labels=[{"name": "sdd:review-triage"}]), self.assertRaises(spec_findings.InvalidReview):
+                spec_findings.gate_stamp(final=True)
+            path.write_text(json.dumps(dict(snapshot, blocking_roots=[99])))
+            with self.assertRaises(spec_findings.InvalidReview):
+                spec_findings.gate_stamp(final=True)
 
 
 class ReviewPolicyTest(unittest.TestCase):
@@ -429,6 +497,15 @@ class SpecFindingsTest(unittest.TestCase):
                                 env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.stderr, "")
         return result.returncode, summary.read_text(encoding="utf-8")
+
+    def test_pending_reservation_overrides_clean_review_and_names_cause_on_queue(self):
+        snapshot = review_snapshot(80, [])
+        snapshot.update(pending=True, request_id="a"*32)
+        code, summary = self.gate(snapshot, APPROVAL_HISTORY=HEAD, HEAD_SHA="d"*40)
+        self.assertEqual(code, 1, summary)
+        self.assertIn("pending", summary)
+        self.assertIn("a"*32, summary)
+        self.assertIn(HEAD, summary)
 
     def test_same_head_body_only_changes_replace_prior_green_with_two_blockers(self):
         code, summary = self.gate(review_snapshot(80, []))

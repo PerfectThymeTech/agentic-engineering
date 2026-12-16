@@ -375,6 +375,10 @@ def snapshot_review(head: str) -> tuple[bool, list[str]]:
             unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
             pr_url=f"{server}/{os.environ['GITHUB_REPOSITORY']}/pull/{pr}",
         )
+    except spec_findings.PendingReview as exc:
+        revision = head if re.fullmatch("[0-9a-f]{40}", head) else "unknown"
+        return True, [f"1 blocker at `{revision}`: {exc}. Wait for the sweep. If it cannot verify "
+                      "the failed checks, request a fresh PR event or a maintainer queue rebuild.", ""]
     except spec_findings.InvalidReview as exc:
         reason = str(exc)
     except (OSError, KeyError, ValueError, RecursionError):
