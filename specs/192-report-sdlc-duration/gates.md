@@ -11,10 +11,10 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 1
-converge_gap_passes: 1
+converge_passes: 2
+converge_gap_passes: 2
 review_rounds: 0
 updated: 2026-12-16
 ---
@@ -87,3 +87,4 @@ on the human's behalf.
 - 2026-12-16 — T014: reproduced stale review timing across missing middle and final pushes and lost competing IDs. 79 report tests passed. Replay retained both candidate references without choosing a start, plus 3 min of independent triage; bounded and explicit requests remained measurable.
 - 2026-12-16 — T015: reproduced false 7 min durations for four nonterminal states. All 81 report tests passed. Replay retained both timestamps with a nonterminal state reference and ambiguous gap; sibling session, CI, delivery and missing-finish handling verified.
 - 2026-12-16 — implementation complete
+- 2026-12-16 — Convergence pass 2: 300 targeted tests passed. Additional offline replays found four HIGH partial gaps: a reply postdating its decision record timed as 53 min, a final push conflict erasing prior stages, and one conflicting job or foreign session hiding a verified sibling. Appended T016–T019 in Phase 8.

@@ -77,3 +77,14 @@ can run together: partial replies and requeues (US1), retries and sessions
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` does not time a review against the previous head when the final push is missing and the request has no explicit revision. Two plausible requests retain both IDs with an ambiguous gap. Keep independently linked triage measurable.
 - [X] T015 Test then handle contradictory session state and timestamps in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per FR-007 and FR-009 (partial).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` marks an in-progress session with a completion timestamp ambiguous instead of reporting 7 minutes. Keep its known start, other valid sessions and delivery; a missing finish remains incomplete.
+
+## Phase 8: Convergence
+
+- [ ] T016 Test then check reply chronology against the published decision record in `tooling/repo/sdlc_duration.py` per FR-003 and FR-009 (partial).
+  Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` marks a 10:05 reply already cited in a 09:40 snapshot ambiguous, not a 53-minute wait from 09:12. Keep valid partial replies and later rounds independent; never use processing time as the answer.
+- [ ] T017 Test then isolate conflicting push evidence in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per FR-004 and FR-009 (partial).
+  Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` retains 12 minutes to specification, the 4-minute first wait and the 09:40 implementation start when the final push ID has conflicting timestamps. Keep the finish ambiguous and do not infer a review head across the conflict.
+- [ ] T018 Test then isolate conflicting jobs within an attempt in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per FR-006 and FR-009 (partial).
+  Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` keeps job 101's 8-minute queue and 2-minute execution when two copies of job 103 disagree about its start. Flag ambiguity without timing the disputed job or losing the retry.
+- [ ] T019 Test then isolate conflicting session ownership within a linked task in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per FR-007 and FR-009 (partial).
+  Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` keeps the directly linked 7-minute session when a second distinct session in a complete two-session list names another repository. Flag ambiguous attribution without exposing the other session or relaxing task identity and completeness checks.
