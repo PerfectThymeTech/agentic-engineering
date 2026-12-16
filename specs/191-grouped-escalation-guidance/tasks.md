@@ -31,7 +31,7 @@ No setup changes, new dependencies or separate setup commit are needed.
 
 ## Phase 6: Maintainer guide and verification
 
-- [ ] T005 Update `docs/process.md` with current, mixed and fallback instructions, explicit selections, authorization, shared vs separate reasons and per-thread audit (FR-006–007, SC-004). Compare all examples with `contracts/notice.md` and captured posts; confirm no new decision or blocking rules.
+- [X] T005 Update `docs/process.md` with current, mixed and fallback instructions, explicit selections, authorization, shared vs separate reasons and per-thread audit (FR-006–007, SC-004). Compare all examples with `contracts/notice.md` and captured posts; confirm no new decision or blocking rules.
   Check: `python3 -m unittest discover -s tooling/tests -v` and `python3 tooling/ci/check_action_pins.py` (Harness checks in `.github/workflows/ci.yml`) pass in the CI environment. Record results in ledger history or the PR.
 
 ## Dependencies and implementation strategy

@@ -65,3 +65,6 @@ on the human's behalf.
 - 2026-12-16 — implement session: T004 (Phase 5: US3 — Deliver safe fallback and integrate all paths (P1))
 - 2026-12-16 — T004: offline CLI tests first reproduced missing grouped, thread and fallback guidance. Captured current, mixed and fallback posts preserved recipients, other reasons and markers; repeat rounds did not post again. All 11 notifier, 48 decision and 53 sweep tests passed, as did pinned actionlint for sdd-gates.yml and the action pin check.
 - 2026-12-16 — paused after T004: Phase 5 done
+- 2026-12-16 — resumed: T005
+- 2026-12-16 — implement session: T005 (Phase 6: Maintainer guide and verification)
+- 2026-12-16 — T005: compared current, mixed, missing-index and count-only CLI posts with the contract and maintainer guide. No change to authorization, audit or blocking rules. All 112 focused tests passed. After supplying the pinned PSScriptAnalyzer 1.24.0 missing locally, all 489 harness tests passed with the pinned dependency-review fixture. Action pins, pinned actionlint for sdd-gates.yml and git diff --check passed.
