@@ -200,6 +200,10 @@ class DecisionTest(unittest.TestCase):
                 for command in ("apply", "reject <reason>", "<instructions>", "explain <question>"):
                     self.assertIn(f"`triage: {command}`", text)
                 self.assertNotRegex(text, r"@|E33|github-actions|Recommended|Evidence")
+        only_handoff = self.guidance([], ["PRRT_22"], render=True)
+        self.assertIn("blocked fix · **Inline only** — reply `triage: apply` after the fix lands", only_handoff)
+        for command in ("apply", "reject <reason>", "<instructions>", "explain <question>"):
+            self.assertIn(f"`triage: {command}`", only_handoff.split("\n\n", 2)[-1])
 
     def test_notice_keeps_safe_root_details_without_echoing_comment_content(self):
         first, second, third = [t["comments"][0] for t in self.threads]
