@@ -2,15 +2,13 @@
 feature: 192-report-sdlc-duration
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Send the four choices to the coordinating project for the local session
-(`/speckit-agentic-start 192`). Use `Q1: …, Q2: …, Q3: …, Q4: …`.
-For each question, give a letter, `yes` or `recommended` to accept the
-recommendation, or a different short answer (five words or fewer).
+[Human answers](https://github.com/PerfectThymeTech/agentic-engineering/pull/195#issuecomment-7779906027):
+Q1: A, Q2: A, Q3: A, Q4: A. See [Clarifications](spec.md#clarifications).
 These decisions do not approve implementation.
 
 ## Q1: Reading the report

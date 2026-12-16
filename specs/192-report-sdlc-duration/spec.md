@@ -13,6 +13,17 @@ SDD change. The dashboard shows current work, not its history. As #170
 illustrates, waiting to start and running work can take very different
 amounts of time.
 
+## Clarifications
+
+### Session 2026-12-16
+
+[Round 1 decisions](https://github.com/PerfectThymeTech/agentic-engineering/pull/195#issuecomment-7779906027):
+
+- Q: How should readers see the breakdown? → A: Lead with delivery time, then a stage table by round with evidence and gaps, followed by CI attempts and agent sessions on the same time scale.
+- Q: When does the final merge wait start? → A: When all required checks and review conditions for the final revision become and remain satisfied through queue entry or direct merge.
+- Q: What bounds implementation? → A: First recorded start through final successful verification that no tasks remain, including pauses and follow-up work.
+- Q: Which reply ends a round's wait? → A: The reply supplying the last required decision. A missing decision leaves the round incomplete.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Trace one change from opening to merge (Priority: P1)
@@ -36,6 +47,15 @@ and a final wait for merge.
    I inspect the stages, **Then** I can verify each wait separately, locate
    the approval and implementation intervals, and follow each review and
    its corresponding triage through to the final merge wait.
+3. **Given** two questions posted at 09:12 with answers at 09:13 and 09:16,
+   **When** both decisions are required, **Then** the round lasts 4 minutes.
+   Without the second answer it remains incomplete.
+4. **Given** approval at 09:30, implementation starting at 09:40, a pause and
+   additional tasks verified complete at 10:30, **When** I inspect the
+   implementation row, **Then** it shows 50 minutes, not 60.
+5. **Given** readiness lost after an earlier success, restored at 11:35 and
+   maintained through queue entry at 11:50, **When** merge happens at 12:00,
+   **Then** the final wait is 25 minutes, including 10 minutes in the queue.
 
 ---
 
@@ -96,20 +116,28 @@ then repeat with an inaccessible source and an unmerged pull request.
 
 - **FR-001**: On demand, show a readable stage breakdown for one SDD issue
   and its linked pull request. Identify the change and flag missing or
-  conflicting links rather than combining unrelated histories.
+  conflicting links rather than combining unrelated histories. Lead with
+  opening-to-merge time or its gap. Follow with a stage table, one row per
+  stage occurrence or round, showing duration or gap and evidence. Show CI
+  attempts and agent sessions below it on the same time scale.
 - **FR-002**: For every measured interval, identify both events, their
   timestamps with time zones and checkable source references. Show the
   elapsed difference in explicit units, including zero for equal instants.
 - **FR-003**: Measure opening to first publication of the issue's specification.
   For each clarification, analysis decision and implementation approval,
   measure from the published request to the corresponding human decision.
-  [NEEDS CLARIFICATION: When several replies answer one round, which reply ends the wait?]
-- **FR-004**: Show elapsed implementation separately from waiting for approval.
-  [NEEDS CLARIFICATION: Which milestones bound implementation when work pauses or convergence adds tasks?]
+  End a round at the reply supplying its last required decision, not the
+  first partial reply or later processing. A missing decision leaves it incomplete.
+- **FR-004**: Measure from the first recorded implementation start through
+  final successful verification that no tasks remain. Include pauses and
+  follow-up work, but exclude the time between approval and starting work.
 - **FR-005**: Show each review request to submission and the linked review
   to triage outcome, retaining repeat rounds. Show the final wait from
   evidenced readiness on the merged revision to actual merge.
-  [NEEDS CLARIFICATION: What evidence establishes readiness to merge?]
+  Start at the point when all required checks and review conditions for
+  the final revision become and remain satisfied through the successful
+  queue entry or direct merge. Report a gap if that history is insufficient;
+  neither today's status nor readiness for review establishes this point.
 - **FR-006**: Separate queue entry to start from start to finish for each
   identified CI run or job attempt. Keep retries distinct. Do not substitute
   an earlier attempt's creation, a parent run's lifetime or a last update
