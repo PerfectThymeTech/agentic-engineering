@@ -4,8 +4,11 @@ import copy
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from support import ProjectCase, deliver_review, disposition_card, load_tool, review_and_pack, wb
@@ -88,7 +91,7 @@ class MediatedChecks(ProjectCase):
                 self.assertEqual(json.loads(check.stdout)["status"], "unsupported")
 
 
-class MediatedOnboarding(ProjectCase):
+class OnboardingCase(ProjectCase):
     stage = "onboarded"
 
     def setUp(self):
@@ -100,6 +103,8 @@ class MediatedOnboarding(ProjectCase):
     def prepare(self, **overrides):
         return wb.prepare_mediated_onboarding(self.project, {**self.target, **overrides})
 
+
+class MediatedOnboarding(OnboardingCase):
     def test_complete_rehearsal_inventory_is_bound_to_target_and_manifest_last(self):
         before = wb.package_files(self.root)
         result = self.prepare()
@@ -200,10 +205,81 @@ def listed_items(root):
     return items
 
 
+def exercise(request, candidate, edit=None, steps=None):
+    """Act as Cowork with an isolated, create/replace-conditional file store."""
+    items = {item["path"]: dict(item) for item in request["target"]["items"]}
+    flow = wb.rehearse_mediated_save(request, candidate)
+    with tempfile.TemporaryDirectory() as tmp:
+        store = Path(tmp)
+        command = next(flow)
+        while True:
+            if steps is not None:
+                steps.append(command)
+            response = {**command, "ok": True}
+            action = command["action"]
+            if action == "inventory":
+                response.update(complete=True, items=list(items.values()))
+            else:
+                rel = command["path"]
+                saved = store / rel
+                if action == "write":
+                    previous = items.get(rel)
+                    condition = {k: previous[k] for k in ("itemId", "version")} if previous else "absent"
+                    if command["condition"] != condition:
+                        raise AssertionError("unexpected create or replacement")
+                    item = {"path": rel, "kind": command["kind"], "version": "v2",
+                            "itemId": previous["itemId"] if previous else f"created-{len(items)}"}
+                    if item["kind"] == "folder":
+                        saved.mkdir(parents=True)
+                    else:
+                        saved.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(candidate.path(rel), saved)
+                        item.update(bytes=saved.stat().st_size, sha256=wb._digest(saved))
+                    items[rel] = item
+                    response.update(itemId=item["itemId"], version=item["version"])
+                elif action == "read":
+                    response.update(items[rel])
+                    response.update(fresh=True, versionBound=True)
+                    if items[rel]["kind"] == "file":
+                        response["download"] = saved
+                else:
+                    raise AssertionError(f"unexpected action {action}")
+            if edit is not None:
+                edit(command, response)
+            try:
+                command = flow.send(response)
+            except StopIteration as done:
+                return done.value
+
+
+class MediatedInitialReadback(OnboardingCase):
+    def test_onboarding_rehearsal_creates_each_item_once_and_never_reports_cloud_success(self):
+        request = self.prepare()
+        steps = []
+        result = exercise(request, self.project, steps=steps)
+        self.assertEqual(result["status"], "rehearsed")
+        self.assertFalse(result["cloudVerified"])
+        self.assertEqual([s["action"] for s in steps], ["write", "read"] * (len(request["entries"]) - 1)
+                         + ["inventory", "write", "read", "inventory"])
+        self.assertEqual(steps[-3]["path"], wb.MANIFEST)
+        self.assertEqual(len({s["nonce"] for s in steps}), len(steps))
+
+    def test_duplicate_item_or_early_manifest_is_not_an_onboarding_save(self):
+        request = self.prepare()
+        first = request["entries"][0]["path"]
+        for key, value in (("itemId", "created-0"), ("path", wb.MANIFEST)):
+            def substitute(step, response):
+                if step["action"] == "write" and step["path"] != first:
+                    response[key] = value
+            with self.subTest(key=key), self.assertRaises(wb.WorkbenchError):
+                exercise(request, self.project, substitute)
+
+
 class UpdateCase(ProjectCase):
     def setUp(self):
         super().setUp()
         self.work = self.start_cycle("Test Operator")
+        self.work.path("01-Evidence/snapshots/swatch.ppm").write_bytes(b"P6\n1 1\n255\n\x00\xff\x80")
         review_and_pack(self.work)
         self.target = {"driveId": "test-drive", "folderId": "record-folder", "revision": "rev-2",
                        "private": True, "exclusive": True, "complete": True, "items": listed_items(self.root)}
@@ -301,3 +377,107 @@ class MediatedUpdate(UpdateCase):
         self.work.path(wb.BRIEF).write_bytes(b"after review")
         with self.assertRaises(wb.WorkbenchError), self.prepare():
             self.fail("changed work must not publish")
+
+
+class MediatedReadback(UpdateCase):
+    def test_update_verifies_manifest_after_every_change_and_checks_final_inventory(self):
+        steps = []
+        with self.prepare() as (request, candidate):
+            result = exercise(request, candidate, steps=steps)
+            self.assertEqual(result["status"], "rehearsed")
+            self.assertFalse(result["cloudVerified"])
+            self.assertEqual(result["cycle"], "C001")
+            self.assertEqual([s["path"] for s in steps if s["action"] == "write"],
+                             [entry["path"] for entry in request["entries"]])
+            self.assertEqual([s["action"] for s in steps[-3:]], ["write", "read", "inventory"])
+            self.assertEqual(steps[-2]["path"], wb.MANIFEST)
+            self.assertTrue(any(s.get("path", "").endswith(".ppm") and s["action"] == "read" for s in steps))
+
+    def test_concurrent_change_after_readback_blocks_manifest_request(self):
+        def advance_version(step, response):
+            if step["action"] == "inventory":
+                next(i for i in response["items"] if i["path"].endswith(".ppm"))["version"] = "other"
+
+        steps = []
+        with self.prepare() as (request, candidate):
+            with self.assertRaises(wb.WorkbenchError):
+                exercise(request, candidate, advance_version, steps)
+        self.assertNotIn(wb.MANIFEST, [s.get("path") for s in steps])
+
+    def test_invalid_readback_stops_before_manifest(self):
+        with self.prepare() as (request, candidate):
+            for key, value in (("driveId", "wrong"), ("folderId", "wrong"), ("operationId", "old"),
+                               ("binding", "substituted"), ("nonce", "cached"), ("path", "other.md"),
+                               ("itemId", "another"), ("version", "old"), ("version", None),
+                               ("kind", "folder"), ("download", None), ("bytes", -1), ("sha256", "changed"),
+                               ("ok", False), ("fresh", False), ("versionBound", False)):
+                steps = []
+
+                def change(step, response):
+                    if step["action"] == "read" and "download" in response:
+                        response[key] = value
+
+                with self.subTest(key=key, value=value), self.assertRaises(wb.WorkbenchError):
+                    exercise(request, candidate, change, steps)
+                self.assertNotIn(wb.MANIFEST, [s.get("path") for s in steps])
+
+    def test_original_bytes_not_a_claim_digest_or_copied_source_are_needed(self):
+        with self.prepare() as (request, candidate):
+            for fault in ("corrupt", "source", "missing"):
+                def substitute(step, response):
+                    if "download" not in response:
+                        return
+                    if fault == "corrupt":
+                        response["download"].write_bytes(b"wrong bytes")
+                    elif fault == "source":
+                        response["download"] = candidate.path(step["path"])
+                    else:
+                        response.pop("download")
+
+                with self.subTest(fault=fault), self.assertRaises(wb.WorkbenchError):
+                    exercise(request, candidate, substitute)
+
+    def test_replacement_must_preserve_item_and_advance_expected_version(self):
+        with self.prepare() as (request, candidate):
+            for key, value in (("itemId", "different-file"), ("version", "v1"), ("condition", "absent")):
+                def conflict(step, response):
+                    if step["action"] == "write" and step["condition"] != "absent":
+                        response[key] = value
+
+                with self.subTest(key=key), self.assertRaises(wb.WorkbenchError):
+                    exercise(request, candidate, conflict)
+
+    def test_whole_record_is_checked_even_after_matching_manifest(self):
+        with self.prepare() as (request, candidate):
+            for fault in ("partial", "missing", "duplicate", "unexpected", "changed"):
+                def change_inventory(step, response):
+                    if step["action"] != "inventory" or step.get("phase") != "final":
+                        return
+                    items = response["items"]
+                    if fault == "partial":
+                        response["complete"] = False
+                    elif fault == "missing":
+                        items.pop()
+                    elif fault == "duplicate":
+                        items.append(items[0])
+                    elif fault == "unexpected":
+                        items.append({**items[0], "path": "other"})
+                    else:
+                        next(i for i in items if i["path"] == wb.MANIFEST)["version"] = "v3"
+
+                with self.subTest(fault=fault), self.assertRaises(wb.WorkbenchError):
+                    exercise(request, candidate, change_inventory)
+
+    def test_plan_substitution_or_changed_candidate_never_starts_a_write(self):
+        with self.prepare() as (request, candidate):
+            modified = copy.deepcopy(request)
+            modified["entries"].reverse()
+            steps = []
+            with self.assertRaises(wb.WorkbenchError):
+                exercise(modified, candidate, steps=steps)
+            manifest = candidate.require_manifest()
+            manifest["state"]["lock"]["heldBy"] = "Other Operator"
+            candidate.save_manifest(manifest)
+            with self.assertRaises(wb.WorkbenchError):
+                exercise(request, candidate, steps=steps)
+            self.assertEqual(steps, [])
