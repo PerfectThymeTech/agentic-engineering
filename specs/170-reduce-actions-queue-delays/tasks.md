@@ -68,3 +68,7 @@ discovery and continuation (US3), review and shutdown clocks (US4).
 US1 is the first testable increment, not a substitute for the other three.
 Respect the phase limit, re-read the ledger at each resume and converge only
 after all four stories and their evidence are complete.
+
+## Phase 8: Convergence
+
+- [ ] T009 Correct the upgrade instructions in `docs/setup.md` and the unreleased guidance in `CHANGELOG.md` per FR-008 / T008 (partial). After the upstream grouped-decision change, copying only the three named helpers omits `triage_decisions.py`, imported at startup. Direct operators to upgrade the matching `tooling/ci/` helpers together, including that module. Check: compare the guidance with the imports in `tooling/ci/triage_sweep.py` and run `python3 -m unittest discover -s tooling/tests -p 'test_sweep_replay.py' -v` (quickstart); the documented set must include all local imports and preserve the nine replay outcomes.

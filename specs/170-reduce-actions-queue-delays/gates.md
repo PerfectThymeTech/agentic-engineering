@@ -11,10 +11,10 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: pending
-converge_passes: 0
-converge_gap_passes: 0
+implement: in-progress
+converge: in-progress
+converge_passes: 1
+converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-16
 ---
@@ -72,3 +72,4 @@ on the human's behalf.
 - 2026-12-16 — T008: original vs net synthetic replay: 48 to 47 runs (2.1%, short of proposed 50%), 55 to 36 jobs, 9 to 1 redundant executions (88.9%, above proposed 75%), 920s to 320s held (65.2%); all 9 effects including 6 triage dispatches retained. No live latency inference. 104 focused tests passed. Full suite 277 passed, 1 skipped (PSScriptAnalyzer 1.24.0 unavailable); PSScriptAnalyzer 1.25.0 had no errors. ShellCheck, pins, actionlint and five gh-aw locks passed.
 - 2026-12-16 — Synced main 567bcd9 including #161 and #158; preserve single-use grouped decision IDs through the writer and recheck the live target before claiming. Combined 139 sweep, grouped-decision and continuation tests passed with unchanged replay totals.
 - 2026-12-16 — implementation complete
+- 2026-12-16 — Converge pass 1: 8 requirements, 5 success criteria, 13 scenarios, 4 design decisions, 8 tasks and 7 principles checked. One partial medium gap (T009): upgrade list needs the grouped-decision dependency introduced by main. Combined full suite: 336 passed and one PSScriptAnalyzer 1.24.0 fixture skipped; installed 1.25.0 reported one warning, no errors. Pins, ShellCheck, actionlint and all 5 lock validations passed.
