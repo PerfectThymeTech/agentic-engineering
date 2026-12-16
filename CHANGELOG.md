@@ -47,8 +47,9 @@ and how to upgrade a repository created from the template.
 
 - An early sweep now arranges a [bounded recheck](docs/setup.md#automatic-continuation)
   for an eligible paused Copilot session instead of relying on the next CI
-  result or scheduled sweep (#164). Upgrade both workflows and the three
-  continuation and sweep helpers together on the default branch.
+  result or scheduled sweep (#164). Upgrade both workflows and the matching
+  `tooling/ci/` helpers together on the default branch, including
+  `triage_decisions.py` for grouped review decisions.
 
 - New SDD PRs use `feat(scope): description` or `fix(scope): description`,
   start with `Closes #N` and keep a marked `Refs #N` after any Copilot

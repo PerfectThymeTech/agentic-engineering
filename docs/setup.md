@@ -998,11 +998,13 @@ and scheduled sweeps can still recover the PR. To recheck immediately, run
 about 20 minutes, check for a pending session, relay or human gate before
 commenting `@copilot continue` once. Don't re-run the wait to extend it.
 
-**Upgrading an existing repository.** Bring both `sdd-triage-sweep.yml`
-and `sdd-continuation-wait.yml` under `.github/workflows/` and all three
-helpers (`triage_sweep.py`, `auto_continue.py`, `continuation_wait.py` under
-`tooling/ci/`) onto the default branch together via the
+**Upgrading an existing repository.** Bring `sdd-triage-sweep.yml` and
+`sdd-continuation-wait.yml` under `.github/workflows/` onto the default
+branch together with the matching `tooling/ci/` helpers via the
 [template upgrade](versioning.md#upgrade-a-repository-created-from-the-template).
+`triage_sweep.py` imports `auto_continue.py`, `continuation_wait.py` and
+`triage_decisions.py` at startup, even when no grouped decision is pending.
+Keep `notify.py` in sync for continuation stop notices.
 Include the sweep tests and `.github/actionlint.yaml` with the upgrade.
 The pinned actionlint v1.7.12 predates `queue: max`; the configuration
 ignores only that key's diagnostic for the sweep. The replay tests check its

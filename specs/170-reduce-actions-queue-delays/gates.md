@@ -74,3 +74,6 @@ on the human's behalf.
 - 2026-12-16 — implementation complete
 - 2026-12-16 — Converge pass 1: 8 requirements, 5 success criteria, 13 scenarios, 4 design decisions, 8 tasks and 7 principles checked. One partial medium gap (T009): upgrade list needs the grouped-decision dependency introduced by main. Combined full suite: 336 passed and one PSScriptAnalyzer 1.24.0 fixture skipped; installed 1.25.0 reported one warning, no errors. Pins, ShellCheck, actionlint and all 5 lock validations passed.
 - 2026-12-16 — paused in converge after pass 1: T008 phase done; T009 is a fresh convergence phase
+- 2026-12-16 — resumed: T009 grouped-decision upgrade guidance
+- 2026-12-16 — implement session: T009 (Phase 8: Convergence)
+- 2026-12-16 — T009: compared local Python imports against the upgrade list, loaded the documented set in isolation, and verified all 9 replay outcomes and 34 grouped-decision tests.
