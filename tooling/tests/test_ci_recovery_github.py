@@ -579,7 +579,7 @@ class EvidenceTest(unittest.TestCase):
     def test_head_checkout_requires_the_original_merge_workflow_after_base_drift(self):
         self.workflow = replace(self.workflow, target="head")
         self.run["display_title"] = "sdd-ci-merge-" + self.original_merge
-        self.attempts[1] = dict(self.run, head_commit={"id": HEAD})
+        self.attempts[1] = dict(self.run, head_commit={"id": self.original_merge})
         self.rerun("failure")
         self.original_file["sha"] = "9" * 40
         with self.assertRaisesRegex(recovery.Ineligible, "original"):
@@ -589,6 +589,16 @@ class EvidenceTest(unittest.TestCase):
         self.original_parents["parents"][1]["sha"] = "8" * 40
         with self.assertRaises(recovery.Ineligible):
             self.evidence()
+
+    def test_forged_historical_title_without_matching_source_identity_fails_closed(self):
+        self.workflow = replace(self.workflow, target="head")
+        self.run["display_title"] = "sdd-ci-merge-" + self.original_merge
+        for head_commit in (None, {"id": None}, {"id": HEAD}, {"id": "7" * 40}):
+            self.attempts[1] = dict(self.run, head_commit=head_commit)
+            with self.subTest(head_commit=head_commit), self.assertRaises(recovery.Ineligible):
+                self.evidence()
+        self.attempts[1] = dict(self.run, head_commit={"id": self.original_merge})
+        self.assertEqual(self.evidence().revision, HEAD)
 
     def test_head_commit_equal_to_pr_head_is_not_source_proof(self):
         self.workflow = replace(self.workflow, target="head")

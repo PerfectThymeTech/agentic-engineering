@@ -305,13 +305,13 @@ class GitHub:
 
     def _original_source(self, original: dict, snapshot: recovery.Snapshot, path: str,
                          merge: str, trusted_oid: str, bound: bool) -> None:
-        # GitHub commonly reports the PR head as head_commit. It is not the workflow source.
+        # GitHub commonly reports the PR head as head_commit. It is not the workflow source, and a
+        # display title alone is workflow-controlled, so a bound title needs matching head_commit identity.
         source = (original.get("head_commit") or {}).get("id")
         if bound:
             title = re.fullmatch(r"sdd-ci-merge-([0-9a-f]{40})", original.get("display_title") or "")
-            if not title or source not in (None, snapshot.head, title[1]):
-                raise Ineligible("Conflicting original workflow revision; request fresh CI")
-            source = title[1]
+            if not title or source != title[1]:
+                raise Ineligible("Unverified original workflow revision; request fresh CI")
         if not source or source == snapshot.head or not re.fullmatch(r"[0-9a-f]{40}", source):
             raise Ineligible("Missing original workflow source; request fresh CI")
         if source == merge:

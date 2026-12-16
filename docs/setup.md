@@ -988,9 +988,11 @@ Pick one target per file:
   after base drift, get fresh PR CI instead of rerunning an old merge.
 - **`head`** only for a reviewed workflow that explicitly checks out and
   tests `github.event.pull_request.head.sha`. A matching run head alone
-  does not establish the workflow source. Use the same `run-name` line
-  above to identify the original test merge when GitHub's `head_commit`
-  only names the PR head. Recovery checks the original merge's head parent
+  does not establish the workflow source. With the same `run-name` line
+  above, the title must name the same original test merge as GitHub's
+  `head_commit`; a title alone is workflow-controlled, so a missing
+  `head_commit` or one that only names the PR head requires fresh CI.
+  Recovery checks the original merge's head parent
   and workflow blob, even if the base has since restored the reviewed file.
   A missing source, different blob or competing merge check blocks action.
 
