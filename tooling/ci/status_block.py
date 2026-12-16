@@ -151,8 +151,14 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
         action = "Comment `@copilot continue`"
     else:
         action = "Agent continues the current stage"
-    return "\n".join([f"- **Stage:** {stage}", f"- **Tasks:** {progress}", f"- **Next:** {action}",
-                      f"- **Changes:** {change_scope(ledger_dir, paths)}"])
+
+    rows = [("Stage", stage), ("Tasks", progress), ("Next", action), ("Changes", change_scope(ledger_dir, paths))]
+    lines = ["| Field | Status |", "| --- | --- |"]
+    for label, value in rows:
+        # Keep literal separators in the cell without escaping links or inline commands.
+        cell = " ".join(value.splitlines()).replace("\\", "&#92;").replace("|", "&#124;")
+        lines.append(f"| **{label}** | {cell} |")
+    return "\n".join(lines)
 
 
 def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) -> str:

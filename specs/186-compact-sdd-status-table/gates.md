@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -51,3 +51,5 @@ on the human's behalf.
 - 2026-12-16 — analyze pass 1: 6/6 requirements and 4/4 success criteria covered by T001-T004; all 16 checklist items checked; no findings or accepted risks
 - 2026-12-16 — analyze passed after 1 pass(es); waiting for approval
 - 2026-12-16 — approved for implementation by @marvinbuss (live approval of spec, plan and four tasks at 03d4136eb140ce774c05fc0331fc06f96b699467; no merge)
+- 2026-12-16 — implement session: T001–T002 (Phase 3: User Story 1 - Read the next action on a phone)
+- 2026-12-16 — T001: StatusBlockTest detected 13 failing assertions/subtests on the old bullets. All 20 tests pass with the table; both offline creation modes show Field/Status and four ordered rows.
