@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -91,3 +91,6 @@ on the human's behalf.
 - 2026-12-16 — Analyze passed after 3 passes; waiting for renewed approval of b4608a0. Pass 3: 14/14 requirements and success criteria mapped, 40/40 constrained fields cited, no unresolved findings or accepted risks, 0/16 unchecked checklist items. All three regression fixes remain to implement; live GitHub enforcement not verified.
 - 2026-12-16 — Approved for implementation by @marvinbuss in [comment 7788213836](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7788213836): analysis round 3 Q1 A, revised plan and tasks at b4608a0. Live GitHub enforcement not verified.
 - 2026-12-16 — implement session: T014–T013 (Phase 6: Rollout and verification)
+- 2026-12-16 — T013 at 977ab26: red then green for #187 queue membership (ce13e12), #190 publisher reference, receipt and collection (aa58641), and a second mock dispatch on queue loss (977ab26). Lost, changed, missing, stale or competing checks stop admission; matching failures dispatch once, and silent publication refreshes both checks. The ready-PR workflow step refused a PR-supplied reader when main lacked one.
+- 2026-12-16 — T013: 496 local tests passed. Gate replay: 2 → 2 → 1 → 0 blockers (exits 1, 1, 1, 0), actionable IDs and evidence links; withdrawing mirror evidence reopened one. [Hosted CI](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49924988727) attempt 1 at 977ab26 passed including [Harness checks](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49924988727/job/153873361187), full discovery, pinned lints and gh-aw validation with no generated drift. [Draft gates](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49924988654) passed. Live GitHub enforcement: **not verified**. Trusted staging remains separate.
+- 2026-12-16 — implementation complete

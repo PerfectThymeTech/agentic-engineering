@@ -194,7 +194,7 @@ verification. Keep T013's ID and execute in file order.
   `python3 -m unittest -v tooling.tests.test_gates.GateScriptsSourceTest`
   (quickstart step 2). With an eligible ready PR and no trusted reader,
   `.github/workflows/sdd-gates.yml` must fail without PR code fallback.
-- [ ] T013 Run [quickstart](quickstart.md) steps 1–4 after T014–T016.
+- [X] T013 Run [quickstart](quickstart.md) steps 1–4 after T014–T016.
   Replay 2 → 2 → 1 → 0 with gate
   exits, actionable instructions and bot silence. Verify normal hosted CI
   including `python3 -m unittest discover -s tooling/tests -v` and remaining
