@@ -60,3 +60,6 @@ on the human's behalf.
 - 2026-12-16 — implement session: T003 (Phase 4: User Story 2 - Keep the layout after refresh)
 - 2026-12-16 — T003: all 21 StatusBlockTest cases passed. Preview matched migration from bullets, both repeat refreshes wrote nothing, and automatic guidance replaced the manual pause while preserving author text. Missing, ambiguous and concurrently edited regions remained untouched.
 - 2026-12-16 — paused after T003: Phase 4 done
+- 2026-12-16 — resumed: T004 status reading guide
+- 2026-12-16 — implement session: T004 (Phase 5: Polish and cross-cutting concerns)
+- 2026-12-16 — T004: compared section 3 with --new feat, --new fix and the read-only #187 refresh preview. All three match the documented four rows, evidence before the closed disclosure and full gate ledger inside it.

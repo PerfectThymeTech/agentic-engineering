@@ -39,7 +39,7 @@ mocked CLI with identical and changed inputs.
 
 ## Phase 5: Polish and cross-cutting concerns
 
-- [ ] T004 Update section 3 of `docs/process.md` to explain the visible Field and Status table, the order of the four rows, evidence and questions below, and the initially collapsed Gate details (FR-006; SC-004).
+- [X] T004 Update section 3 of `docs/process.md` to explain the visible Field and Status table, the order of the four rows, evidence and questions below, and the initially collapsed Gate details (FR-006; SC-004).
   Check: compare the reading instructions with the quickstart creation and refresh previews. Expect the same order and disclosure, no obsolete four-line guidance and no instruction to edit generated content.
 
 ## Dependencies and execution order
