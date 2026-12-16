@@ -25,7 +25,7 @@ Record observations in ledger history or on the PR, never in this file.
 
 ## Phase 2: Foundation — evaluate review evidence
 
-- [ ] T002 Restore T001 by consuming the snapshot in `tooling/ci/sdd_gates.py`
+- [X] T002 Restore T001 by consuming the snapshot in `tooling/ci/sdd_gates.py`
   and implementing the pure scope, record and severity checks in
   `tooling/ci/spec_findings.py` (FR-001–005). Extend
   `tooling/tests/test_spec_findings.py` for all scope combinations, explicit
