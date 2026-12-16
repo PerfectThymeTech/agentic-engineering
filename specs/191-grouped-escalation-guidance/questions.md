@@ -2,15 +2,13 @@
 feature: 191-grouped-escalation-guidance
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Answer in one [PR #194 comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/194)
-starting with `@copilot`, or in a live session. To accept both recommendations,
-comment `@copilot Q1: A, Q2: A`. You can also use `yes` or `recommended`
-for either choice.
+[Answers on PR #194](https://github.com/PerfectThymeTech/agentic-engineering/pull/194#issuecomment-7779906989):
+Q1: A, Q2: A. Both choices are recorded in FR-003.
 
 ## Q1: Notice layout
 

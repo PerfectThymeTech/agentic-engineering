@@ -11,6 +11,13 @@
 **Input**: Help maintainers find grouped decisions from the escalation
 notice without losing the option to reply in each thread.
 
+## Clarifications
+
+### Session 2026-12-16
+
+- Q: How should the notice distinguish response paths? → A: Put usable grouped guidance first, then one compact list with a response label beside each thread.
+- Q: Whose name should appear beside each pending thread link? → A: Show the original reviewer as plain text without a mention. Leave the escalation author in the linked conversation.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Decide selected items together (Priority: P1)
@@ -48,9 +55,11 @@ requiring a recheck in the original thread.
 **Acceptance Scenarios**:
 
 1. **Given** both items and a usable index, **when** I read the notice,
-   **then** I see distinct thread links, attribution and status. Only the
-   undecided item offers a grouped choice. The blocked fix directs me to
-   reply `triage: apply` in its thread after the fix lands.
+   **then** the index link and instructions precede a single list labelled
+   “Grouped or inline” for the undecided item and “Inline only” for the
+   blocked fix. Each link shows the original reviewer and status without
+   pinging the reviewer. The blocked fix directs me to reply `triage: apply`
+   in its thread after the fix lands.
 2. **Given** additional index entries already waiting on triage, **when**
    the notice lists escalations, **then** it does not solicit another
    decision merely because those entries appear in the index.
@@ -102,10 +111,11 @@ previously used code. Find how to ask a question in the original thread.
   `reject` (append ` -- reason` shared by the selection). Never suggest
   blanket selection, preselect items or copy the live code,
   recommendations or evidence into the notice.
-- **FR-003**: The notice MUST retain the escalation count and identify each
-  pending thread with its direct link, attribution, status and available
-  path (grouped or inline, or inline only).
-  [NEEDS CLARIFICATION: Whose attribution should appear beside each thread link?]
+- **FR-003**: The notice MUST retain the escalation count, put the index
+  link and grouped instructions first when usable, then show one compact
+  list. Beside each pending thread's direct link, show the original
+  reviewer as plain text without a mention, the status and the label
+  “Grouped or inline” or “Inline only”.
 - **FR-004**: The notice MUST retain actionable inline alternatives:
   `triage: apply`, `triage: reject <reason>`, `triage: <instructions>` and
   `triage: explain <question>` for more detail without deciding. Respect
