@@ -1,40 +1,23 @@
 ---
 feature: 191-grouped-escalation-guidance
-gate: clarify
+gate: analyze
 round: 1
-status: answered
+status: open
 ---
 
-# Answered questions: clarify round 1
+# Open questions: implementation approval
 
-[Answers on PR #194](https://github.com/PerfectThymeTech/agentic-engineering/pull/194#issuecomment-7779906989):
-Q1: A, Q2: A. Both choices are recorded in FR-003.
+Review the [specification](spec.md), [plan](plan.md), [example notice](contracts/notice.md)
+and [five tasks](tasks.md). Analysis found no unresolved issues. The
+[requirements checklist](checklists/requirements.md) is complete (16/16).
 
-## Q1: Notice layout
+## Q1: Implementation approval
 
-**Question:** How should the notice show which threads can be answered together and which need an inline reply? (FR-003)
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: A maintainer should see the available action for each thread on a phone without opening the index first.
-
-**Recommended:** Option A - Put the index link and grouped instructions first when usable, then one compact list with the reply options beside each thread. This keeps the choice visible without duplicating the index.
-
-| Option | Description |
-| --- | --- |
-| A | One list. Label each link “Grouped or inline” or “Inline only” beside its attribution and status. |
-| B | Two sections, “Grouped or inline” and “Inline only”. Put the index link and guidance in the first section and omit empty sections. |
-| Short | Suggest a different layout in five words or fewer. |
-
-## Q2: Thread attribution
-
-**Question:** Whose name should appear beside each pending thread link? (FR-003)
-
-Why it matters: The reviewer who raised a finding and the account that escalated it can differ, and the current notice shows only a count.
-
-**Recommended:** Option A - Show the original reviewer as plain text. This identifies the source of each finding without sending extra mentions.
+Why it matters: Implementation starts automatically once you approve.
 
 | Option | Description |
 | --- | --- |
-| A | Name the original reviewer; leave the escalation author in the linked conversation. |
-| B | Name both the original reviewer and the escalation author, with their roles. |
-| C | Name only the escalation author; leave the reviewer in the linked conversation. |
-| Short | Specify another attribution in five words or fewer. |
+| A | Approve: comment `@copilot approve` on [PR #194](https://github.com/PerfectThymeTech/agentic-engineering/pull/194). |
+| B | Request changes: comment `@copilot` followed by the changes you want. |
