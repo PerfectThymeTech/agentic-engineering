@@ -1,9 +1,9 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: human
+awaiting: agent
 clarify: in-progress
-clarify_rounds: 0
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-16 — clarify round 1: 5 questions posted
+- 2026-12-16 — clarify round 1: 5 answered, 0 deferred (PR #185, comment 7776876135)

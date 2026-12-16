@@ -2,14 +2,13 @@
 feature: 175-gate-spec-findings
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Reply in one comment on [PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185)
-starting with `@copilot`, or answer in a live session. Use a letter per
-question, `yes` for its recommendation, or a short alternative (≤5 words).
+[Answers on PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7776876135):
+Q1: B, Q2: A, Q3: A, Q4: A, Q5: A.
 
 ## Q1: Review scope
 

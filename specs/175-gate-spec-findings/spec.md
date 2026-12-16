@@ -14,6 +14,18 @@ In the [reported example](https://github.com/PerfectThymeTech/agentic-engineerin
 the green check preceded the review. It does not establish a later pass,
 a merge, or identical framework versions.
 
+## Clarifications
+
+### Session 2026-12-16
+
+[Maintainer answers on PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7776876135)
+
+- Q: Which ready same-repository PRs require structured review? → A: Non-exempt SDD features and bugs, plus idea assessments.
+- Q: Is the record required when automated reviews are switched off? → A: No. Keep the existing manual review obligations.
+- Q: Which severities may be advisory? → A: Only severities below MAJOR. A request for change always blocks.
+- Q: Which findings can an authorized human dismiss with a reason? → A: Any severity, including BLOCKING, without waiving any other gate.
+- Q: What should the check show first? → A: Count and revision, then a short actionable list linked to the triage index, with advice separate.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See every required change once (Priority: P1)
@@ -31,13 +43,17 @@ the reported case. Observe the effective required check and its instructions.
 1. **Given** a ready SDD PR with a complete ledger, no open threads, no
    triage lock and a prior green result, **when** the trusted same-head
    `COMMENTED` review says **Changes requested** with two MAJOR changes
-   only in its body, **then** merge is blocked with two actionable items,
-   even if the bot publication starts no other workflow.
+   only in its body, **then** merge is blocked even if the bot publication
+   starts no other workflow. The check shows the count and revision first,
+   then two entries identifying who must do what next.
 2. **Given** those findings, **when** events repeat out of order and one
    finding also appears inline, **then** there are still two items with
    their sources linked. Disposing of one leaves exactly one blocker.
 3. **Given** a complete, consistent, advisory-only review, **when** all
    other checks pass, **then** the notes remain visible without blocking.
+4. **Given** a MAJOR or BLOCKING item marked advisory, **when** the gate
+   evaluates the review, **then** it requires a corrected review. A lower
+   severity item requesting change instead needs a disposition.
 
 ---
 
@@ -62,6 +78,13 @@ then repeat after a push and in the merge queue.
 3. **Given** a queued PR, **when** the queue evaluates a combined revision,
    **then** it checks the participating PR's reviewed head and current
    findings. Uncertain correspondence blocks with recovery steps.
+4. **Given** a ready idea assessment with an accepted verdict, **when**
+   its required assessment review reports a body-only change, **then** it
+   blocks like a feature finding. Acceptance of the verdict is not review
+   evidence, and the assessment needs no feature spec or tasks.
+5. **Given** a PR otherwise eligible for structured review, **when**
+   automation is off, **then** missing structured evidence adds no blocker.
+   With automation on, a failed, delayed or missing review still blocks.
 
 ---
 
@@ -86,6 +109,9 @@ finding and for an older review with no reliable record.
 3. **Given** an irreconcilable legacy review, **when** a maintainer follows
    the upgrade instructions, **then** a fresh trusted review can replace
    missing evidence even on the same head, without erasing known findings.
+4. **Given** a BLOCKING item, **when** an authorized person dismisses it
+   with a reason, **then** only that item clears. Without a reason it stays
+   open. Neither case waives a missing review or a failing CI check.
 
 ---
 
@@ -102,9 +128,12 @@ finding and for an older review with no reliable record.
 
 ### Functional Requirements
 
-- **FR-001**: Require current independent spec review for ready SDD feature
-  and bug PRs. Preserve draft progress checks and manual fork handling.
-  [NEEDS CLARIFICATION: Which other PRs and automation modes require this evidence?]
+- **FR-001**: Only where automated reviews are enabled, require current,
+  structured independent review for ready, non-exempt, same-repository SDD
+  features, bugs and idea assessments. Review assessments against their
+  own evidence and verdict. Preserve draft progress checks, exempt PR
+  checks and manual review for forks and repositories with automation off.
+  A review failure or delay does not disable the requirement.
 - **FR-002**: Publish a supported, structured record of the verdict and
   complete finding set, including an explicit empty set for a clean review.
   Verify its origin against the trusted workflow, repository, PR, reviewed
@@ -112,11 +141,15 @@ finding and for an older review with no reliable record.
   name nor copied text suffices.
 - **FR-003**: Give each finding a stable ID, severity, requirement or
   location, rationale, requested change or advisory intent, and disposition.
-  Match body and inline copies once by identity. Link unanchorable items
-  from the existing triage index with the next actor and an available action.
-- **FR-004**: Block on every required change, including BLOCKING and MAJOR
-  changes. Keep genuinely advisory notes visible and non-blocking.
-  [NEEDS CLARIFICATION: Which severities may be advisory?]
+  Match body and inline copies once by identity. Include unanchorable items
+  in the existing triage index. Start the required check with blocker count
+  and revision, then show each blocker's ID, next actor, action and link to
+  that index for evidence and decisions. Separate advisory notes. If the
+  index is unavailable, give recovery steps directly in the check.
+- **FR-004**: Block every request for change regardless of severity. Reserve
+  BLOCKING and MAJOR for required changes; marking either as advisory is
+  inconsistent and requires correction. Only explicit advice below MAJOR
+  is non-blocking and must remain visible.
 - **FR-005**: If required evidence is missing, malformed, incomplete,
   contradictory or unverifiable, withhold success and explain why and how
   to recover. Ignore unrelated or forged records as proof of any outcome.
@@ -133,10 +166,10 @@ finding and for an older review with no reliable record.
   passing verification for the exact head or matching patch. A push, request
   to apply, or unrelated green check is insufficient.
 - **FR-009**: Only an unblocked human with current write access may explicitly
-  dismiss an eligible item with a reason. Link the person's decision and
-  reason to each named finding in its current context. Reject blanket,
-  ambiguous, stale, edited, replayed or unauthorized decisions.
-  [NEEDS CLARIFICATION: Which required findings may a human dismiss?]
+  dismiss a finding of any severity, including BLOCKING. Require a reason
+  and link it and the person's decision to each named finding in its current
+  context. Reject blanket, ambiguous, stale, edited, replayed or unauthorized
+  decisions. Dismissal never waives the review itself, CI or another gate.
 - **FR-010**: Document severity and dismissal rules, upgrade order, how to
   diagnose a blocked result and how to obtain a fresh review when legacy
   evidence cannot be reconciled. Never infer approval during upgrade.
@@ -159,8 +192,9 @@ finding and for an older review with no reliable record.
   and clean reviews add zero blockers.
 - **SC-003**: Every closed required finding links to verification or an
   eligible person's reason. No invalid decision changes that count.
-- **SC-004**: A maintainer can identify the next actor and action for each
-  blocked case and recover a legacy review without bypassing any check.
+- **SC-004**: From the required check alone, a maintainer can identify
+  the count, revision, ID, next actor and action for every blocker, even
+  without the index, and recover a legacy review without bypassing checks.
 
 ## Assumptions
 
