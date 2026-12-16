@@ -1,10 +1,13 @@
 """Connector-mediated checks never authenticate a local file as a cloud save."""
 
 import hashlib
+import json
 import os
+import subprocess
+import sys
 from unittest.mock import patch
 
-from support import ProjectCase, wb
+from support import ProjectCase, load_tool, wb
 
 
 class MediatedChecks(ProjectCase):
@@ -61,6 +64,27 @@ class MediatedChecks(ProjectCase):
                 self.assertNotEqual(code, wb.EXIT_OK)
                 self.assertIn("error", result)
                 self.assertNotIn(str(self.tmp), str(result))
+
+    def test_both_packages_route_explicit_requests_before_the_default_fallback(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        packager.build_multi(self.tmp)
+        packager.build_single(self.tmp)
+        for package, reference in (("multi/arch-orchestrator", "commit-modes.md"),
+                                   ("single/arch-workbench", "references/arch-orchestrator-commit-modes.md")):
+            folder = self.tmp / package
+            with self.subTest(package=package):
+                self.assertEqual(packager.check_package(folder), [])
+                skill = (folder / "SKILL.md").read_text(encoding="utf-8")
+                modes = (folder / reference).read_text(encoding="utf-8")
+                self.assertLess(skill.index("agent-mediated"), skill.index("**draft mode**"))
+                self.assertLess(modes.index("draft-only or output-only"), modes.index("mediated check"))
+                self.assertLess(modes.index("mediated check"), modes.index("| Cowork can write"))
+                self.assertIn("never fall back", modes.lower())
+                self.assertIn("cloudVerified", modes)
+                check = subprocess.run([sys.executable, "-B", str(folder / "scripts/workbench.py"),
+                                        "mediated", "check"], capture_output=True, text=True)
+                self.assertEqual(check.returncode, wb.EXIT_FAIL, check.stderr)
+                self.assertEqual(json.loads(check.stdout)["status"], "unsupported")
 
 
 class MediatedOnboarding(ProjectCase):

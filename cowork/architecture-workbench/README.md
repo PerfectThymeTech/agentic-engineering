@@ -15,6 +15,11 @@ next customer meeting. SharePoint is the system of record. A commit requires
 a separate named confirmation, manifest last. Explicit output-only work
 never modifies the record or requests that confirmation.
 
+**Agent-mediated saves are opt-in and not enabled for publication.**
+`python tools/workbench.py mediated check` reports missing guarantees without
+touching a record. A separate sample comparison can check bytes, not prove
+a cloud save. See [connector eligibility](docs/operating-guide.md#agent-mediated-saves).
+
 The workbench is the tooling for the **Design** stage of this repository's
 [vision](../../docs/vision.md). It reuses the SDD harness's ideas (a
 deterministic helper, human gates, an independent reviewer with a round
