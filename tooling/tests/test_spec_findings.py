@@ -562,6 +562,16 @@ class GateFreshnessTest(unittest.TestCase):
                       "pullRequest": {"number": 17, "headRefOid": HEAD}}
         self.refs = [{"ref": f"refs/heads/{self.ref}", "object": {"sha": self.queued}}]
 
+    def test_queue_run_49839383725_has_distinct_pr_head_ref_suffix_and_queue_commit(self):
+        head = "2b43e02b46ec6ec837470bd5b58012181fd2ff56"
+        branch = "gh-readonly-queue/main/pr-187-5bd9a4ff2000ecc21c43d5ffb35f31d4c5676bba"
+        sha = "c89e01ed00810c512c81654e2fb883a2a914745d"
+        target = dict(self.target, pr=187, head=head)
+        entry = dict(id="entry", pullRequest=dict(number=187, headRefOid=head), headCommit=dict(oid=sha))
+        refs = [dict(ref="refs/heads/" + branch, object=dict(sha=sha))]
+        self.assertEqual(spec_findings.queue_target(target, "main", entry, refs),
+                         dict(target, queue_entry="entry", queue_ref=branch, queue_sha=sha))
+
     def test_squash_queue_binds_active_entry_and_exact_ref_not_parentage(self):
         queue = spec_findings.queue_target(self.target, "main", self.entry, self.refs)
         self.assertEqual(queue["head"], HEAD)
@@ -569,8 +579,13 @@ class GateFreshnessTest(unittest.TestCase):
         self.assertEqual(queue["queue_ref"], self.ref)
         self.assertIsNone(spec_findings.queue_target(self.target, "main", None, []))
         for entry, refs in ((None, self.refs), (self.entry, []), (self.entry, self.refs * 2),
+                            (dict(self.entry, id=""), self.refs),
+                            (dict(self.entry, pullRequest={"number": 17, "headRefOid": self.queued}), self.refs),
                             (dict(self.entry, headCommit={"oid": "e"*40}), self.refs),
                             (dict(self.entry, pullRequest={"number": 18, "headRefOid": HEAD}), self.refs),
+                            (self.entry, [dict(self.refs[0], ref=f"refs/heads/gh-readonly-queue/dev/pr-17-{HEAD}")]),
+                            (self.entry, [dict(self.refs[0], ref=f"refs/heads/gh-readonly-queue/main/pr-18-{HEAD}")]),
+                            (self.entry, [dict(self.refs[0], ref=self.refs[0]["ref"][:-1] + "z")]),
                             (self.entry, [dict(self.refs[0], ref=self.refs[0]["ref"][:-1])])):
             with self.subTest(entry=entry, refs=refs), self.assertRaises(spec_findings.InvalidReview):
                 spec_findings.queue_target(self.target, "main", entry, refs)

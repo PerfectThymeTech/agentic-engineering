@@ -165,7 +165,7 @@ with a reasoned human rejection. Verify the history and 2 → 1 → 0 count.
 The [follow-up regressions](research.md#regression-evidence) precede final
 verification. Keep T013's ID and execute in file order.
 
-- [ ] T014 [US2] First reproduce rejection of the #187 queue ref in
+- [X] T014 [US2] First reproduce rejection of the #187 queue ref in
   `tooling/tests/test_spec_findings.py`, then correct membership checks in
   `tooling/ci/spec_findings.py` (FR-007; `data-model.md` `Review target.full head SHA`,
   `Evaluation.queue ref and SHA if applicable`). Run quickstart step 1's

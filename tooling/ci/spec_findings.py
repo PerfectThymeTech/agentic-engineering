@@ -548,13 +548,14 @@ def queue_target(target: dict, base: str, entry: dict | None, refs: list) -> dic
     """A squash queue need not have the PR head as an ancestor."""
     if entry is None and not refs:
         return None
-    branch = f"gh-readonly-queue/{base}/pr-{target['pr']}-{target['head']}"
-    if (not entry or not _text(entry["id"]) or len(refs) != 1
-            or refs[0]["ref"] != "refs/heads/" + branch
-            or entry["pullRequest"] != {"number": target["pr"], "headRefOid": target["head"]}):
+    prefix = f"refs/heads/gh-readonly-queue/{base}/pr-{target['pr']}-"
+    if (not entry or not _text(entry.get("id")) or len(refs) != 1
+            or not re.fullmatch(re.escape(prefix) + "[0-9a-f]{40}", refs[0].get("ref") or "")
+            or entry.get("pullRequest") != {"number": target["pr"], "headRefOid": target["head"]}):
         raise InvalidReview("Ambiguous merge queue membership")
-    sha = refs[0]["object"]["sha"]
-    if not re.fullmatch("[0-9a-f]{40}", sha) or entry["headCommit"]["oid"] != sha:
+    branch = refs[0]["ref"].removeprefix("refs/heads/")
+    sha = (refs[0].get("object") or {}).get("sha")
+    if not re.fullmatch("[0-9a-f]{40}", sha or "") or (entry.get("headCommit") or {}).get("oid") != sha:
         raise InvalidReview("Stale merge queue revision")
     return dict(target, queue_ref=branch, queue_sha=sha, queue_entry=entry["id"])
 
