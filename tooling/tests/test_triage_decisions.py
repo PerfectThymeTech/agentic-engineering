@@ -18,7 +18,8 @@ BOT = {"__typename": "Bot", "login": "github-actions"}
 FOOTER = "\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-review-triage, run: x -->"
 HEAD = "a" * 40
 REPO = "octo/repo"
-PR = {"number": 14, "head": {"sha": HEAD, "ref": "feature", "repo": {"full_name": REPO}},
+PR = {"number": 14, "state": "open", "draft": False,
+      "head": {"sha": HEAD, "ref": "feature", "repo": {"full_name": REPO}},
       "base": {"repo": {"full_name": REPO}}, "labels": []}
 
 
@@ -262,7 +263,9 @@ class DecisionTest(unittest.TestCase):
                 patch.object(sweep, "fetch_threads", return_value=self.threads), \
                 patch.object(sweep, "permission_checker", return_value=self.writer), \
                 patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
-                patch.object(sweep, "fetch_dispatched_triage_runs", return_value=[]), \
+                patch.object(sweep, "fetch_dispatched_triage_runs", return_value=[
+                    {"id": 22, "display_title": "SDD review triage: PR #14", "created_at": at(1),
+                     "status": "completed", "conclusion": "success"}]), \
                 patch.object(sweep, "wait_until_dispatched", return_value=True), \
                 patch.object(sweep, "original_response", return_value=True), \
                 patch.object(sweep, "gh_text", return_value="main"), patch.object(sweep, "run_gh") as run, \
@@ -289,6 +292,22 @@ class DecisionTest(unittest.TestCase):
             self.assertNotIn(source["body"].split("@")[-1], fresh)
             self.assertIsNone(self.choose(comment(fresh, second=8), dict(source, id=999, created_at=at(9),
                                                                        updated_at=at(9))))
+
+    def test_queued_direct_sweep_never_claims_a_group_on_a_replaced_head(self):
+        events = list(self.published())
+        moved = dict(PR, head=dict(PR["head"], sha="b" * 40))
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14"}, clear=True), \
+                patch.object(sys, "argv", ["sweep", "--sweep-one"]), \
+                patch.object(sweep, "select_prs", side_effect=[[PR], [moved]]), \
+                patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
+                patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                patch.object(sweep, "permission_checker", return_value=self.writer), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(sweep, "fetch_dispatched_triage_runs", return_value=[]), \
+                patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "gh_text", return_value="main"), patch.object(sweep, "run_gh") as run:
+            self.assertEqual(sweep.main(), 0)
+            run.assert_not_called()
 
     def test_claim_is_invalidated_by_partial_publication_and_cannot_fall_back(self):
         index, source = self.published()

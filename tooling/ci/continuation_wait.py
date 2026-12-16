@@ -54,16 +54,16 @@ def wait(repo: str, number: int, key: str) -> str:
     deadline = time.monotonic() + WAIT_SECONDS
     trusted = continuation.comment_trust(continuation.write_checker(
         repo, os.environ.get("BLOCKED_USERS", ""), strict=True, deadline=deadline))
-    first = True
-    while time.monotonic() < deadline:
+    session = None
+    while (started := time.monotonic()) < deadline:
         pr = json.loads(continuation.gh_text(["api", f"repos/{repo}/pulls/{number}"], deadline=deadline))
         if reason := continuation.pr_skip_reason(repo, pr):
             return reason
-        sessions = continuation.agent_sessions(continuation.branch_runs(repo, pr["head"]["ref"], deadline=deadline))
-        if not sessions or continuation.handoff_key(pr, sessions[-1]) != key:
-            return "the paused revision or session changed or is unavailable"
-        session = sessions[-1]
-        if first:
+        if session is None:
+            sessions = continuation.agent_sessions(continuation.branch_runs(repo, pr["head"]["ref"], deadline=deadline))
+            if not sessions or continuation.handoff_key(pr, sessions[-1]) != key:
+                return "the paused revision or session changed or is unavailable"
+            session = sessions[-1]
             # Two sweeps can dispatch before Actions lists the first run. The workflow
             # serializes duplicates; only the earliest dispatch gets to poll.
             # Require positive proof of ownership: missing history doesn't make this run the first.
@@ -73,17 +73,23 @@ def wait(repo: str, number: int, key: str) -> str:
                 return "couldn't confirm this run owns the handoff; use the next sweep or resume manually"
             if min(ids) < run_id:
                 return "an earlier run owns this handoff"
-            first = False
         pages = continuation.gh_pages(f"repos/{repo}/issues/{number}/comments?per_page=100"
                                       f"&since={quote(session['created_at'])}", deadline=deadline)
         comments = [c for page in pages for c in page]
         if continuation.manual_resume(comments, trusted, session) or any(
                 r.get("after") == str(session["id"]) for r in continuation.relays(comments, trusted)):
             return "continuation already requested"
+        # Comment pagination and permission checks can outlast shutdown. Only
+        # the first poll needs an earlier session read to establish ownership.
+        sessions = continuation.agent_sessions(continuation.branch_runs(repo, pr["head"]["ref"], deadline=deadline))
+        if not sessions or continuation.handoff_key(pr, sessions[-1]) != key:
+            return "the paused revision or session changed or is unavailable"
         if all(run["status"] == "completed" for run in sessions):
             dispatch(repo, "sdd-triage-sweep.yml", number, key, deadline)
             return "session completed; requested a fresh sweep"
-        time.sleep(max(0, min(POLL_SECONDS, deadline - time.monotonic())))
+        delay = min(started + POLL_SECONDS, deadline) - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
     return "timed out after five minutes; use the next sweep or resume manually"
 
 
