@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 5
 converge_gap_passes: 1
-review_rounds: 11
+review_rounds: 12
 updated: 2026-12-16
 ---
 
@@ -108,3 +108,4 @@ on the human's behalf.
 - 2026-12-16 — converged after 5 passes: checked original run source, active review clock and authenticated grouped decisions. Offline checks passed: 118 recovery, 33 grouped decision, 42 sweep, 29 continuation and 12 waiter cases.
 - 2026-12-16 — review round 10: 3 applied, 0 rejected, 0 escalated
 - 2026-12-16 — review round 11: 0 applied, 0 rejected, 1 escalated (triage round limit reached; 4943208110 waits for a maintainer decision)
+- 2026-12-16 — review round 12: 0 applied, 0 rejected, 1 escalated (maintainer apply needs a workflow edit triage cannot push; original-branch handoff posted)
