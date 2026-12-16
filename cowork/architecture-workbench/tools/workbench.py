@@ -2913,7 +2913,25 @@ def undetected_findings(project: Project) -> list[str]:
             and _finding_key(f) not in current]
 
 
+def _current_sheet(project: Project, ref: str) -> bool:
+    if not ref.startswith("09-Meeting-Packs/") or not ref.endswith("/question-sheet.md"):
+        return False
+    pack = latest_meeting_pack(project)
+    return bool(pack and ref == (pack / "question-sheet.md").relative_to(project.root).as_posix())
+
+
 def _resolution_content(project: Project, identifier: str) -> dict:
+    if _current_sheet(project, identifier):
+        path = project.path(identifier)
+        if not path.is_file() or path.resolve() != project.root.resolve() / identifier:
+            raise WorkbenchError("missing or redirected resolving question sheet")
+        # Generated counts and prompts are checked separately; they cannot prove a prose fix.
+        authored = _authored_text(path.read_text(encoding="utf-8"))
+        rows = {}
+        for line in authored.splitlines():
+            question = re.search(r"\bQ-\d+\b", line)
+            rows.setdefault(question[0] if question else "other", []).append(line)
+        return rows
     if identifier == BRIEF:
         if not project.path(BRIEF).is_file():
             raise WorkbenchError("missing resolving architecture brief")
@@ -2935,7 +2953,7 @@ def _item_digest(project: Project, identifier: str) -> str:
 
 def _finding_inputs(project: Project, finding: dict) -> set[str]:
     return {ref for ref in finding["affectedArtifacts"] + finding["evidence"]
-            if ref == BRIEF or project.item(ref)}
+            if ref == BRIEF or _current_sheet(project, ref) or project.item(ref)}
 
 
 def _rechecks(project: Project, history: list[dict]) -> dict[str, list[str]]:
@@ -3041,7 +3059,7 @@ def settle_findings(project: Project) -> dict:
         finding["disposition"] = "resolved"
         finding["dispositionBy"] = AUTO_RESOLVER
         finding["dispositionNote"] = note
-        if refs and refs[0] != BRIEF:
+        if refs and project.item(refs[0]):
             finding["dispositionRef"] = refs[0]
         finding.setdefault("history", []).append({**history_entry(cycle, note, AUTO_RESOLVER),
                                                   "iteration": iteration, "reviewDigest": _digest(path)})
@@ -3903,6 +3921,10 @@ HANDOFF_END = "<!-- /workbench:state -->"
 OPTION_PAGE = "<!-- workbench:generated-option -->"
 
 
+def _authored_text(text: str) -> str:
+    return re.sub(re.escape(HANDOFF_START) + ".*?" + re.escape(HANDOFF_END), "", text, flags=re.S)
+
+
 def _managed_text(original: str, state: str, path: str) -> str:
     block = f"{HANDOFF_START}\n{state.strip()}\n{HANDOFF_END}"
     if HANDOFF_START not in original and HANDOFF_END not in original:
@@ -4194,8 +4216,7 @@ def check_handoff(project: Project) -> dict:
                 problems.append(f"{rel}: stale generated state; render handoff before review")
         except WorkbenchError as exc:
             problems.append(str(exc))
-        authored = re.sub(re.escape(HANDOFF_START) + ".*?" + re.escape(HANDOFF_END), "", text, flags=re.S)
-        problems.extend(_authored_problems(project, rel, authored))
+        problems.extend(_authored_problems(project, rel, _authored_text(text)))
     for adr in project.items("ADR"):
         if adr["status"] == "accepted" and project.path(adr["file"]).is_file():
             problems.extend(_link_problems(project, adr["file"], project.path(adr["file"]).read_text("utf-8")))
@@ -5676,6 +5697,10 @@ def _review_inputs(work: Project, disposition_risks: set[str] | frozenset = froz
                  and i["id"] not in disposition_risks]
         files[rel] = _fingerprint({**data, "items": items})
     files[FINDINGS] = _fingerprint([_reviewed_finding(f) for f in work.items("F")])
+    for finding in work.items("F"):
+        for ref in finding["affectedArtifacts"] + finding["evidence"]:
+            if ref not in files and _current_sheet(work, ref):
+                files[ref] = _item_digest(work, ref)
     return files
 
 
@@ -6509,7 +6534,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
             raise WorkbenchError(f"{finding_id} is a judgement finding: name what resolved it "
                                  f"(--no-longer-detected {finding_id}=Q-###,EVD-###), so nothing is hidden "
                                  "(design v3.1)", EXIT_USAGE)
-        missing = [r for r in given if r != BRIEF and not project.item(r)]
+        missing = [r for r in given if r != BRIEF and not _current_sheet(project, r) and not project.item(r)]
         if missing:
             raise WorkbenchError(f"{finding_id}: unknown resolving IDs {', '.join(missing)}", EXIT_USAGE)
     path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")

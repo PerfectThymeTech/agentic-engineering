@@ -130,6 +130,12 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    brief-only correction (including glossary wording), cite
    `00-Start-Here/architecture-brief.md` in the original finding and use
    `--no-longer-detected F-###=00-Start-Here/architecture-brief.md`.
+   For a question-sheet-only defect cite the exact active
+   `09-Meeting-Packs/<meeting-instance>/question-sheet.md` in the original
+   finding's `affectedArtifacts`. On re-review compare the authored wording
+   and cite that same full path after `--no-longer-detected F-###=`.
+   A generated refresh, an unrelated sheet or a rescheduled pack cannot
+   prove the fix. Keep the person's actual answer intact in the register.
    Never invent a register change. For an earlier correction that you
    verified again, pass its ID under `--rechecked`, not as a new settlement.
    The last review checks the actual base before advancing (use `--record

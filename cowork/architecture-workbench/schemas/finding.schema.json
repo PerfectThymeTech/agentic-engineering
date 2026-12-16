@@ -95,7 +95,8 @@
           "description": "For each judgement finding the reviewer reports as no longer detected: the IDs that resolve it (a question now asked or tracked, updated evidence, a changed artifact). Required for judgement findings (design v3.1).",
           "type": "object",
           "additionalProperties": { "type": "array", "items": { "anyOf": [
-            { "$ref": "common.schema.json#/$defs/anyId" }, { "const": "00-Start-Here/architecture-brief.md" }
+            { "$ref": "common.schema.json#/$defs/anyId" }, { "const": "00-Start-Here/architecture-brief.md" },
+            { "type": "string", "pattern": "^09-Meeting-Packs/[\\w-]+-C[0-9]{3,}-[0-9a-f]{12}/question-sheet\\.md$" }
           ] }, "minItems": 1, "uniqueItems": true }
         },
         "carriedForward": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } },

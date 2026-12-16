@@ -83,3 +83,4 @@ on the human's behalf.
 - 2026-12-16 — Convergence pass 2: three high partial gaps; appended T011-T014 for missing-response safety, revision evidence, baseline checks and repeat verification. No change to approved scope.
 - 2026-12-16 — implement session: T011-T014 (Phase 8: Convergence)
 - 2026-12-16 — T011: reproduced bare answer being saved as Skip. Now rejects silence without touching stored state, maps explicit standalone Skip to the pending card and documents ambiguous-picker recovery. 35 targeted tests, lint and package checks passed. Native behavior awaits fresh observation.
+- 2026-12-16 — T012: reproduced refusal of the resolving sheet path. Active-sheet authored wording now binds to review evidence and settlement. 18 focused checks and 3 repeated controls including actual import passed. Schema, skill and package checks passed.

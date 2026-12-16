@@ -603,6 +603,52 @@ class ReviewRevisions(ProjectCase):
         with self.assertRaises(wb.WorkbenchError):
             wb.summarize_cycle(self.project, work)
 
+    def test_current_sheet_only_correction_is_revision_bound(self):
+        work = self.start_cycle(PERSON)
+        qid = question(work)
+        pack = wb.meeting_pack(work)
+        sheet = pack / "question-sheet.md"
+        rel = sheet.relative_to(work.root).as_posix()
+        for name in ("agenda.md", "slide-outline.md"):
+            wb.write_text(pack / name, "Scope")
+        wb.write_text(sheet, f"{qid}: Surely the portal is best?\n")
+        fid = wb.add_item_with_rules(work, "F", {
+            "type": "QUESTION_QUALITY", "severity": "major", "dimension": "question",
+            "description": "Leading wording", "evidence": [qid], "affectedArtifacts": [rel],
+            "consequence": "Anchors the response"})["id"]
+        review(work)
+        original = sheet.read_text("utf-8")
+        untouched = work.path(wb.PREFIX_REGISTER["Q"]).read_bytes()
+        with self.assertRaisesRegex(wb.WorkbenchError, "verified change"):
+            review(work, "affected", [f"{fid}={rel}"])
+        corrected = original.replace("Surely the portal is best?", "Which channel?")
+        wb.write_text(sheet, corrected)
+        with self.assertRaises(wb.WorkbenchError):
+            review(work, "affected", [f"{fid}=09-Meeting-Packs/other/question-sheet.md"])
+        review(work, "affected", [f"{fid}={rel}"])
+        self.assertEqual(wb.settle_findings(work)["autoResolved"], [fid])
+        self.assertEqual(work.path(wb.PREFIX_REGISTER["Q"]).read_bytes(), untouched)
+        self.assertIn(rel, work.item(fid)["dispositionNote"])
+        self.assertIsNone(work.item(fid).get("dispositionRef"))
+        wb.render_handoff(work)
+        wb.summarize_cycle(self.project, work)
+        wb.write_text(sheet, original + "Different date\n")
+        with self.assertRaisesRegex(wb.WorkbenchError, "revert"):
+            review(work, "affected", rechecked=[fid])
+        wb.write_text(sheet, corrected + "Different date\n")
+        with self.assertRaisesRegex(wb.WorkbenchError, "recheck"):
+            review(work, "affected")
+        review(work, "affected", rechecked=[fid])
+        self.assertEqual(len(wb.summarize_cycle(self.project, work)["autoResolved"]), 1)
+        draft = self.tmp / "draft"
+        shutil.copytree(work.root, draft)
+        wb.discard_cycle(self.project, work, PERSON)
+        imported = wb.import_draft(self.project, draft, work, PERSON)
+        self.assertEqual(imported["reviewStatus"], "verified")
+        wb.write_text(sheet, corrected + "Unreviewed edit\n")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.summarize_cycle(self.project, wb.Project(work.root))
+
     def test_reverting_the_wording_cannot_hide_behind_a_changed_date(self):
         work, fixes, _ = self.corrections()
         work.item("Q-001")["title"] = "Scope?"
