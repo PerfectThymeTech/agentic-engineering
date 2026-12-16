@@ -29,6 +29,7 @@ class DoctorTest(unittest.TestCase):
         self.aw = "v1.4.8"
         self.specify = "1.4.7"
         self.calls = []
+        self.api = {}
         self.put("tooling/TEMPLATE_VERSION", "1.5.0")
         self.put("tooling/speckit/VERSION", self.specify)
         self.put(".specify/init-options.json", {"integration": "copilot", "speckit_version": self.specify,
@@ -89,8 +90,41 @@ class DoctorTest(unittest.TestCase):
             manifest = json.dumps({"agent_metadata": profiles})
             self.put(doctor.WF + name + ".lock.yml", f"# gh-aw-metadata: {meta}\n# gh-aw-manifest: {manifest}\n")
 
+    def github_fixture(self, checks, pages):
+        self.put("tooling/repo/rulesets/main.json", {
+            "target": "branch", "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+            "rules": [{"type": "required_status_checks", "parameters": {
+                "strict_required_status_checks_policy": False, "required_status_checks": checks}}],
+        })
+        self.api = {
+            "": "Organization",
+            "/actions/secrets": "COPILOT_GITHUB_TOKEN",
+            "/actions/organization-secrets": "GH_AW_AGENT_TOKEN",
+            "/contents/.github/workflows": "\n".join(n + ".lock.yml" for n in doctor.WORKFLOWS),
+            "/actions/permissions": "true",
+            "/actions/variables": "",
+            "/rules/branches/main?per_page=100": json.dumps(pages) if pages is not None else None,
+        }
+
     def probe(self, instance, *args, live=False):
         self.calls.append(args)
+        if args[:2] == ("gh", "api"):
+            self.assertTrue(live)
+            self.assertEqual(args[:7], ("gh", "api", "--method", "GET", "--hostname", "github.com", "--paginate"))
+            if args[7] == "--slurp":
+                path, = args[8:]
+            else:
+                path, flag, query = args[7:]
+                self.assertEqual(flag, "--jq")
+                if "secrets" in path:
+                    self.assertEqual(query, ".secrets[].name")
+            self.assertTrue(path.startswith("repos/" + REPO))
+            endpoint = path.removeprefix("repos/" + REPO)
+            self.assertIn(endpoint, self.api)
+            self.assertEqual(args[7] == "--slurp", endpoint.startswith("/rules/branches/"))
+            return self.api[endpoint]
+        self.assertFalse(live)
         if args == ("specify", "--version"):
             return "specify " + self.specify
         if args == ("gh", "aw", "version"):
@@ -280,31 +314,28 @@ class DoctorTest(unittest.TestCase):
                 self.assertTrue(failed, output)
                 self.assertIn("FAILED   network.allowed: node", output)
 
-    def test_github_reads_only_names_and_distinguishes_denied_from_missing(self):
-        def get(*args, live):
-            self.assertTrue(live)
-            self.assertEqual(args[:7], ("gh", "api", "--method", "GET", "--hostname", "github.com", "--paginate"))
-            endpoint = args[7].removeprefix("repos/" + REPO)
-            if "secrets" in endpoint:
-                self.assertEqual(args[-1], ".secrets[].name")
-            return answers[endpoint]
+    def test_ruleset_fixtures_do_not_enable_github(self):
+        self.github_fixture([{"context": "Build"}], [[]])
+        for args in ((), ("--repo", REPO), ("--compile", "--repo", REPO)):
+            with self.subTest(args=args):
+                code, output = self.diagnose(*args)
+                self.assertEqual(code, 0, output)
+                self.assertIn("UNKNOWN  remote activation metadata", output)
+                self.assertFalse(any(call[:2] == ("gh", "api") for call in self.calls))
 
-        answers = {"": "Organization", "/actions/secrets": "UNRELATED_REPO_NAME\nCOPILOT_GITHUB_TOKEN",
-                   "/contents/.github/workflows": "\n".join(n + ".lock.yml" for n in doctor.WORKFLOWS),
-                   "/actions/permissions": "true",
-                   "/actions/variables": "SDD_INTAKE_ASSIGN\tMANUAL\nSDD_DASHBOARD\tOff\nAGENTIC_WORKFLOWS\tyes"}
+    def test_github_reads_only_names_and_distinguishes_denied_from_missing(self):
+        self.github_fixture([{"context": "Build"}], [[]])
+        self.api["/actions/secrets"] = "UNRELATED_REPO_NAME\nCOPILOT_GITHUB_TOKEN"
+        self.api["/actions/variables"] = "SDD_INTAKE_ASSIGN\tMANUAL\nSDD_DASHBOARD\tOff\nAGENTIC_WORKFLOWS\tyes"
         for shared, expected in ((None, "UNKNOWN "), ("", "FAILED  "), ("GH_AW_AGENT_TOKEN", "VERIFIED")):
-            answers["/actions/organization-secrets"] = None if shared is None else "UNRELATED_ORG_NAME\n" + shared
-            output = StringIO()
-            instance = doctor.Doctor(self.root, self.root)
-            with patch.object(instance, "run", side_effect=get), redirect_stdout(output):
-                instance.github(REPO)
-            self.assertIn(expected + " GH_AW_AGENT_TOKEN name only", output.getvalue())
-            self.assertIn("VERIFIED COPILOT_GITHUB_TOKEN name only", output.getvalue())
-            self.assertNotIn("UNRELATED_", output.getvalue())
-            self.assertIn("VERIFIED SDD_INTAKE_ASSIGN: MANUAL", output.getvalue())
-            self.assertIn("VERIFIED SDD_DASHBOARD: Off", output.getvalue())
-            self.assertIn("FAILED   AGENTIC_WORKFLOWS: unknown", output.getvalue())
+            self.api["/actions/organization-secrets"] = None if shared is None else "UNRELATED_ORG_NAME\n" + shared
+            _, output = self.diagnose("--github", "--repo", REPO)
+            self.assertIn(expected + " GH_AW_AGENT_TOKEN name only", output)
+            self.assertIn("VERIFIED COPILOT_GITHUB_TOKEN name only", output)
+            self.assertNotIn("UNRELATED_", output)
+            self.assertIn("VERIFIED SDD_INTAKE_ASSIGN: MANUAL", output)
+            self.assertIn("VERIFIED SDD_DASHBOARD: Off", output)
+            self.assertIn("FAILED   AGENTIC_WORKFLOWS: unknown", output)
 
 
 if __name__ == "__main__":

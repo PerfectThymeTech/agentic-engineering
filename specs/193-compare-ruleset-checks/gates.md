@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-16 — tasks created or updated
 - 2026-12-16 — analyze passed after 1 pass(es); waiting for approval
 - 2026-12-16 — approved for implementation by @marvinbuss (PR #196 comment 7780564162, revision f76150d; 0 unchecked checklist items)
+- 2026-12-16 — implement session: T001–T001 (Phase 1: Setup)
+- 2026-12-16 — T001: all 13 doctor tests passed offline. Verified paged, empty, missing and failed mock responses and rejection of unexpected requests.

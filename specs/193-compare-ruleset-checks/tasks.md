@@ -6,7 +6,7 @@ One commit per task after approval. Use only offline fixtures for tests.
 
 ## Phase 1: Setup
 
-- [ ] T001 Extend the temporary checkout and mocked command dispatcher in `tooling/tests/test_doctor.py` with opt-in local and paged GitHub fixtures. Reuse the existing GitHub name-only test; keep unexpected commands fatal and assert no live requests in offline or compile-only mode (FR-001, FR-006).
+- [X] T001 Extend the temporary checkout and mocked command dispatcher in `tooling/tests/test_doctor.py` with opt-in local and paged GitHub fixtures. Reuse the existing GitHub name-only test; keep unexpected commands fatal and assert no live requests in offline or compile-only mode (FR-001, FR-006).
   Check: `python3 -m unittest tooling.tests.test_doctor -v` (quickstart) passes without installed tools, credentials or network.
 
 ## Phase 2: Foundations
