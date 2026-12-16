@@ -386,10 +386,13 @@ def published_body(review: dict, run_url: str, attempt: int) -> str | None:
     if not _bot(review) or review.get("state") != "COMMENTED" or len(body) > 65_000:
         return None
     content, _, footer = body.replace("\r\n", "\n").rpartition("<!-- gh-aw-agentic-workflow:")
-    marker, _, suffix = footer.partition("-->")
-    if (not re.search(r"(?:^|,)\s*workflow_id:\s*sdd-spec-review,", marker)
+    marker, end, suffix = footer.partition("-->")
+    if (not end or not re.search(r"(?:^|,)\s*workflow_id:\s*sdd-spec-review,", marker)
             or not re.search(r",\s*run:\s*" + re.escape(run_url) + r"\s*(?:,|$)", marker)):
         return None
+    repo = "/".join(run_url.rsplit("/actions/runs/", 1)[0].rsplit("/", 2)[-2:])
+    call_id = quote(f"{repo}/sdd-spec-review", safe="")
+    suffix = suffix.rstrip().removesuffix(f'\n[gh-aw-workflow-call-id]: # "{call_id}"')
     execution = re.fullmatch(r"\s*<!-- gh-aw-execution:\s*(\{.*\})\s*-->\s*", suffix)
     if execution:
         data = json.loads(execution[1], object_pairs_hook=_unique_object)

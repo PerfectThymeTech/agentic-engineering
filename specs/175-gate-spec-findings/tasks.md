@@ -173,7 +173,7 @@ verification. Keep T013's ID and execute in file order.
   passes with distinct head, parent and queue commit, independent of the
   current base SHA. Missing, ambiguous, malformed or mismatched live
   entry, PR head, ref or queue commit must block a queue evaluation.
-- [ ] T015 [US1] First reproduce missing receipt with #190's publisher
+- [X] T015 [US1] First reproduce missing receipt with #190's publisher
   reference in `tooling/tests/test_spec_findings.py`, then fix read-back
   and collection in `tooling/ci/spec_findings.py` (FR-002, FR-005;
   `data-model.md` `Publication.attempt`, `Publication.body digest`).

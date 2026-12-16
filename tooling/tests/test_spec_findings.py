@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HEAD = "4540a39" + "a" * 33
 PR_URL = "https://github.com/octo/example/pull/17"
 INDEX = f"{PR_URL}#issuecomment-900"
+CALL_ID = '[gh-aw-workflow-call-id]: # "octo%2Fexample%2Fsdd-spec-review"'
 CHANGE = {"id": "F1", "severity": "MINOR", "intent": "change", "disposition": "open",
           "location": "FR-001", "rationale": "Show the missing message."}
 ADVICE = dict(CHANGE, id="F2", intent="advice", disposition="advisory", rationale="Consider shorter copy.")
@@ -310,6 +311,26 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual(receipt["review_id"], 81)
         self.assertNotIn(CHANGE["rationale"], json.dumps([manifest, receipt]))
 
+    def test_publisher_call_reference_is_terminal_and_bound_to_the_run_repository(self):
+        manifest = self.manifest()
+        review = self.source["review"]
+        original = review["body"]
+        footer = original.partition("<!-- gh-aw-execution:")[0].rstrip()
+        for body in (footer, original):
+            review["body"] = body + "\n\n" + CALL_ID + "\n"
+            self.assertEqual(self.finish(manifest)["review_id"], 81)
+        for suffix in (CALL_ID * 2, CALL_ID + "\n" + CALL_ID, CALL_ID + "\nother", "other\n" + CALL_ID,
+                       CALL_ID.replace("octo", "foreign"), CALL_ID.replace("example", "other"),
+                       CALL_ID.replace("spec-review", "review-triage"), CALL_ID.replace("%2F", "/")):
+            review["body"] = footer + "\n\n" + suffix
+            with self.subTest(suffix=suffix), self.assertRaises(spec_findings.InvalidReview):
+                self.finish(manifest)
+        review["body"] = footer + "\n\n" + CALL_ID
+        with patch.dict(self.attempt, run_attempt=2), self.assertRaises(spec_findings.InvalidReview):
+            self.finish(self.manifest())
+        with patch.dict(review, user={"login": "other"}), self.assertRaises(spec_findings.InvalidReview):
+            self.finish(manifest)
+
     def test_no_receipt_for_missing_replayed_or_changed_proposal(self):
         manifest = self.manifest()
         for bad in (None, {}, dict(manifest, sha256="x"), dict(manifest, count=31),
@@ -454,6 +475,18 @@ class CollectionTest(unittest.TestCase):
             result = spec_findings.collect(self.pr)
             self.assertTrue(verify.called)
             return result
+
+    def test_collect_pinned_publisher_reference_on_current_and_prior_reviews(self):
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [])
+        for review in self.reviews:
+            review["body"] += "\r\n\r\n" + CALL_ID
+        snapshot = self.collect()
+        self.assertEqual(snapshot["receipt"]["review_id"], 81)
+        self.assertEqual(snapshot["history"][0]["receipt"]["review_id"], 80)
+        self.reviews[0]["body"] += "\nextra"
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.collect()
 
     def test_live_history_ignores_unrelated_copies_and_retains_outstanding_changes(self):
         self.add_review(81, [])
