@@ -52,3 +52,4 @@ on the human's behalf.
 - 2026-12-16 — approved for implementation by @marvinbuss (PR #196 comment 7780564162, revision f76150d; 0 unchecked checklist items)
 - 2026-12-16 — implement session: T001–T001 (Phase 1: Setup)
 - 2026-12-16 — T001: all 13 doctor tests passed offline. Verified paged, empty, missing and failed mock responses and rejection of unexpected requests.
+- 2026-12-16 — paused after T001: Phase 1: Setup done
