@@ -320,15 +320,46 @@ Moving the pull request out of draft starts the reviews:
    the ruleset requests it automatically on every push.
 3. **Checks.** On a pull request that isn't a draft, `SDD gates` requires
    every gate passed, every task checked, no open questions, every review
-   thread resolved, and no triage in progress. `CI` runs the harness tests
-   and your project's build and tests.
+   thread resolved, no outstanding required spec findings, and no triage
+   in progress. `CI` runs the harness tests and your project's build and tests.
+
+### Required spec findings
+
+With `AGENTIC_WORKFLOWS=on`, a ready, same-repository feature, bug or
+assessment PR without `sdd:exempt` needs a verified review of its current
+head. The sweep schedules one automatic review for the latest eligible
+revision, including after a push. Drafts, exempt PRs, forks and repositories
+with automation off keep their existing checks and manual review paths.
+
+Open **SDD gates** for the blocker count and revision. A GitHub **Comment**
+review can request changes even with **zero inline comments**. Read the
+`sdd-review-v1` list in its body: **BLOCKING** and **MAJOR** always require
+changes. **MINOR** also blocks unless explicitly marked advisory. A missing,
+pending, inconsistent or incomplete review blocks; neither a verdict label
+nor an earlier green check proves conformance.
+
+Follow the check's **Review decisions** link. `R81F2` means item `F2` of
+review `81`. Its verified inline copy counts once. A later review may carry
+an open item forward explicitly with `prior_id`; omitting it doesn't close
+it. Resolving a thread alone doesn't close the finding, and closing the
+finding doesn't resolve an open thread.
+
+- **Triage** acts first on clear in-scope fixes. Ambiguity, protected changes
+  and the three-round limit require a maintainer. For a missing index, add
+  `sdd:re-triage`. For missing review evidence, follow the
+  [fresh-review procedure](setup.md#upgrading-required-spec-reviews).
+- **Maintainer:** follow the handoff, make any manual fix on the original
+  branch and use the current index code to request verification. Only a
+  verified landed fix or an explicit, reasoned human dismissal clears the
+  item. The round summary links each ID to the decision or passing evidence;
+  triage also replies on real mirrors. Withdrawn evidence reopens the item.
 
 ### Automated review triage
 
-Every submitted review starts the **SDD review triage** agentic workflow.
-This covers people and the spec-conformance review (which starts triage
-itself when it finishes, because reviews posted with `GITHUB_TOKEN` don't
-trigger workflows). Copilot code review is the exception: GitHub holds the
+Human reviews trigger **SDD review triage**. The spec reviewer signals the
+**SDD triage sweep** on completion, even if publication fails, because bot
+reviews don't reliably trigger workflows. The sweep can dispatch triage for
+required findings without any threads. For Copilot code review, GitHub holds the
 runs that Copilot's review events trigger for approval (they show as
 *action_required* with no jobs, and can't be approved), so the **SDD triage
 sweep** starts triage for it. The sweep is a plain workflow with no AI. When
@@ -356,8 +387,8 @@ author or an assignee with write access). It also dispatches triage for a
 person's `triage:` reply that no triage reply followed, acting for that
 person, once no triage run for the pull request is still going. While the
 sweep waits for that run, it doesn't start another one for a newer Copilot review.
-Add `sdd:re-triage` to start triage right away. A deterministic pre-check runs first
-and starts the agent only when an unresolved thread has no triage reply yet,
+Add `sdd:re-triage` to request another round. For ordinary threads a
+pre-check starts the agent only when an unresolved thread has no triage reply yet,
 or a person with write access answered `triage: ...` and no triage reply
 followed (also in a resolved thread, unless the answer is a reject). The
 same check runs again at the start of the round, after the workflow takes the
@@ -368,15 +399,14 @@ rubric in [`.github/agents/review-triager.agent.md`](../.github/agents/review-tr
 | Decision | When | What happens |
 | --- | --- | --- |
 | ✅ **Apply** | The comment names a concrete defect, and the fix stays inside the approved spec, plan, and constitution | Triage commits the fix to the PR branch, replies with the commit, and resolves the thread |
-| ❎ **Reject** | Agent reviewers only. The comment is outdated, misreads the code, contradicts the references, or is a style preference | Triage replies with evidence (file and line) and resolves the thread |
+| ❎ **Reject** | Agent reviewers only, never a required spec finding. The comment is outdated, misreads the code, contradicts the references, or is a style preference | Triage replies with evidence (file and line) and resolves the thread |
 | 🙋 **Escalate** | Accepting would change requirements, scope, plan decisions, the constitution, or security posture; the comment is ambiguous; or a person wrote it and triage disagrees | The thread stays open with options and a recommendation; the PR gets `sdd:needs-input` |
 
 The references are the constitution plus the feature's spec, plan, and
 tasks. For `sdd:exempt` PRs, they are `docs/process.md`, the repository
 instructions, and `REVIEW.md`. Each round ends with one summary comment that
 lists every decision. In feature PRs, the round is also counted in `gates.md`
-(`review_rounds`). After fixing spec-conformance findings, triage adds
-`sdd:re-review` so that review runs again.
+(`review_rounds`). A pushed fix needs a fresh review of the new head.
 
 **Model tiers.** Each round runs on one of two models, chosen by fixed rules
 before the agent starts ([setup](setup.md#models-per-agent)). A round of up
@@ -400,7 +430,9 @@ anywhere else. Two limits remain:
 - Generated copies (`.specify/`, `.github/skills/speckit-*`) change only
   through their sources in `tooling/speckit/`.
 
-**Answering an escalation.** Reply in the thread with one of these:
+**Answering an escalation.** For a required spec finding, use the **Review
+decisions** comment below, even if there's a mirror. For an ordinary thread,
+reply in the thread with one of these:
 
 ```text
 triage: apply
@@ -428,28 +460,28 @@ change in their own words with `triage: <instructions>`.
 **Deciding several escalations on mobile.** Find the **Review decisions**
 comment on the PR. The sweep refreshes it in place, separately from the
 round reports. The count and head revision come first, with a single-use
-code and example when there are choices. Entries waiting on a person come
-before those waiting on triage. Each links to the original thread and shows
-the recommendation, evidence or limitation, decision and next actor.
-The ID stays with that thread even as other entries disappear.
+code and example when there are choices. Each entry identifies the next
+actor and links to the original review (`R…F…`) or thread (`E…`). For a
+mirrored finding use the single `R…F…` entry, not a second thread ID.
 
 Post **one new top-level PR comment** with one action, 1–30 distinct
 undecided IDs and the current code. These are alternatives, not three
 lines to submit together. Replace the example IDs and code:
 
 ```text
-triage: apply E101 E102 @0123456789ab
-triage: resolve E103 @0123456789ab
-triage: reject E104 E105 @0123456789ab -- the contract excludes this case
+triage: apply E101 R81F1 @0123456789ab
+triage: resolve R81F2 @0123456789ab
+triage: reject R81F3 E105 @0123456789ab -- the contract excludes this case
 ```
 
 `apply` requests a fix. `resolve` asks triage to verify a fix that already
 landed. That round never pushes, not even a ledger edit. Its record is in
 the thread replies and round summary; other work waits for the next batch.
-`reject` dismisses the selected
-findings with one shared reason. For different reasons, instructions or
-questions, reply in the individual threads instead. Triage replies under
-its own name on each selected thread and links to your original comment.
+`reject` dismisses only the named findings, even **BLOCKING**, with one
+shared reason. For different reasons, wait for the refreshed code between
+selections. Use individual threads for inline questions or instructions.
+For a body-only dismissal, look for the ID, author, original comment and
+reason in the round summary. Dismissal never waives review, CI or another gate.
 
 Only an unblocked person with current write access can decide. Don't edit
 a command, quote it, use a range or write `all`. An invalid ID, a new head
@@ -487,7 +519,7 @@ passed on **merge `131d081`**; the project job was still a placeholder.
 failed on **head `325b631`**. None of those results verified the later
 ledger push `1ac27ba` or explained all 11 failures.
 
-To close a thread as fixed, triage cites a landed change and a relevant
+To close a finding or thread as fixed, triage cites a landed change and a relevant
 passing check on that exact head or the identical patch. A local check
 counts only if the restored files couldn't affect it. Otherwise, triage
 needs matching remote head evidence or leaves the thread open with what
@@ -531,8 +563,9 @@ triage a shell command or URL in the round, the `denied` job, which runs
 only when threat detection passed, posts a 🔔 that names the fix for each
 command or host not yet announced on the pull request
 ([setup](setup.md#let-review-triage-run-your-checks-and-read-sources)).
-The last job also starts the
-spec-conformance review again when triage added `sdd:re-review`. For
+For [required spec reviews](#required-spec-findings), the last job signals
+the sweep to refresh the actual PR and active queue checks. Outside that
+path, it restarts spec review when triage added `sdd:re-review`. For
 `SDD gates`, it waits for active runs on the head to finish, then reruns the
 pull request's own failed or cancelled runs at most once each. The lock can
 cause these runs to fail during the round, and the merge box ignores
@@ -544,7 +577,9 @@ Rounds that the triage sweep starts act for the person who requested the
 Copilot review, so they can. The same applies to starting triage after
 a spec-conformance review that nobody started by hand: add `sdd:re-triage`.
 
-**Reply limit.** One round can publish at most 30 thread replies. Triage
+**Reply limit.** One round can publish at most 30 thread replies. A spec
+finding batch handles up to 30 IDs, reserving room for every real mirror.
+It doesn't mix in unselected work. For ordinary threads, triage
 reserves the complete grouped selection first, then takes the oldest human
 requests and fills any remaining slots with other findings. The run summary
 names pending overflow. Add `sdd:re-triage` to process the next batch; the
@@ -592,8 +627,9 @@ resolved. Your decision counts even before triage first replies in a thread:
 triage carries it out instead of deciding itself.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
-Copilot**). Triage acts on unresolved threads, and on resolved ones only to
-carry out a person's inline or grouped decision or answer a question.
+Copilot**). Triage acts on required findings and unresolved threads. On
+resolved threads it records mirrored outcomes, carries out a person's
+inline or grouped decision or answers a question.
 
 ### Post-convergence CI recovery
 
@@ -698,7 +734,7 @@ a new issue and a new feature directory.
 | `sdd:triage` → `sdd:ready` | New request → triaged; `sdd:ready` starts the SDD intake workflow |
 | `sdd:needs-info` | The intake workflow found missing information in the issue |
 | `sdd:specify` … `sdd:review` | Current phase. `SDD gates` mirrors it from `gates.md` onto the PR and the issue. |
-| `sdd:needs-input` | **Waiting on you**: open SDD questions, or review threads that triage escalated. Save the filter `is:open label:sdd:needs-input` in GitHub Mobile. |
+| `sdd:needs-input` | **Waiting on you**: open SDD questions, escalated threads or spec finding handoffs. Save the filter `is:open label:sdd:needs-input` in GitHub Mobile. |
 | `sdd:re-review` | Ask the spec-conformance reviewer to review again |
 | `sdd:review-triage` | Review triage round in progress (lock). `SDD gates` blocks merging while it's present. |
 | `sdd:ci-tracked` | A signed CI recovery history exists. Keep the label and its status comment, even after recovery stops. |
@@ -777,8 +813,9 @@ SDD gates) until that's resolved:
   conflicts`; for your own, merge `main` or select **Resolve conflicts**.
 
 Harness fixes reach open pull requests in two ways. `SDD gates` runs its
-scripts from `main`, so its fixes apply at once. Review triage, the
-spec-conformance review, and the triage sweep's waiter run from the pull
+scripts from `main`. Reserved reviews and finding triage are dispatched
+on the default branch. Review workflows triggered by PR events and the
+triage sweep's waiter run from the pull
 request's merge commit. GitHub rebuilds that when the branch changes, but not
 reliably when `main` moves (on #63 it stayed five hours old through two merges
 to `main`). So after a change to one of those on `main`, **SDD conflicts** asks once to select
@@ -827,7 +864,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | "No active feature found" | Run `/speckit-agentic-start <issue>`, or set `SPECIFY_FEATURE_DIRECTORY=specs/<feature>`. |
 | The session ended mid-task (Actions sessions stop at 59 minutes, setup steps included: the `timeout-minutes` in `copilot-setup-steps.yml`), or the status block shows ⏸️ **Paused** | Comment `@copilot continue` (with `SDD_AUTO_CONTINUE=on` the sweep does it, unless a 🔔 said it stopped). The agent pushes each task as it finishes and pauses before the limit, so the next session resumes from the ticked tasks; at most the task in progress is lost. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
-| Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
+| Spec-conformance review didn't run, or the check can't verify it | Check **SDD triage sweep** first. Follow [fresh-review recovery](setup.md#upgrading-required-spec-reviews) before retrying with `sdd:re-review`. |
 | `SDD gates` counts an escalated thread that I (or Copilot) resolved | Expected: an escalated thread needs a person's decision in the thread. Expand it and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the gate passes once its reply follows yours. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
 | A 🔔 says the pull request runs an older copy of the review automation | Select **Update branch** on the pull request (or merge `main` into it). While a Copilot session works on it, comment `@copilot merge main into this branch` instead, so you don't push under the session. Until then, triage and the spec-conformance review follow the rules from before the change (#63). |

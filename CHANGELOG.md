@@ -8,6 +8,15 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- `SDD gates` now requires a verified current spec review for ready,
+  non-exempt same-repository SDD and assessment PRs with automation on.
+  [Required findings](docs/process.md#required-spec-findings) block even
+  without inline comments; mirrored findings count once. New heads can
+  trigger paid reviews. [Upgrade and verify PR and queue checks](docs/setup.md#upgrading-required-spec-reviews)
+  before rollout; request fresh reviews for unverifiable legacy records (#175).
+
 ## [1.6.0] - 2026-12-16
 
 See the [upgrade notes from 1.5.0](docs/versioning.md#150-to-160).

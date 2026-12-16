@@ -156,7 +156,7 @@ with a reasoned human rejection. Verify the history and 2 → 1 → 0 count.
 
 ## Phase 6: Rollout and verification
 
-- [ ] T012 Document FR-010 in `docs/process.md`, `docs/setup.md`,
+- [X] T012 Document FR-010 in `docs/process.md`, `docs/setup.md`,
   `docs/assessment.md` and `CHANGELOG.md`. Walk through quickstart steps
   4–5 on paper: identify eligibility, required vs advisory policy, next
   actor, safe upgrade order, failed start and legacy re-review recovery

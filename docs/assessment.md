@@ -31,7 +31,7 @@ directly.
 | 3 | Assess | `idea-assessor` agent | `.specify/assessments/<NNN>-<slug>/`: `intake.md`, `research.md`, `problem.md`, `concept.md`, `decision.md`, `gates.md`; a draft PR | `decide` done |
 | 4 | Clarification rounds | Human ↔ agent | Refined artifacts and a revised verdict | Verdict is `go` or `kill`, or you park the idea |
 | 5 | Verdict acceptance | Human | `approval: approved` in `gates.md` | You accept, override, or park |
-| 6 | Review | Copilot code review, spec-conformance review, review triage, `SDD gates` | Reviews and triage decisions | Threads resolved; checks green |
+| 6 | Review | Copilot code review, spec-conformance review, review triage, `SDD gates` | Reviews and triage decisions | Required findings addressed; threads resolved; checks green |
 | 7 | Merge | Maintainer | Squash merge | — |
 | 8 | Outcome | **Assessment outcome** workflow | `go`: a new feature issue; `kill` or parked: the idea is closed | — |
 
@@ -132,13 +132,18 @@ Marking the pull request ready starts the same reviews as for features
   `go`, and the human acceptance in the ledger matches the comment that gave
   it.
 - **Copilot code review** reviews the Markdown.
-- **Review triage** applies or rejects suggestions as usual. A suggestion that
-  would change the verdict, or the evidence it rests on, is always escalated
-  to you.
+- **Review triage** handles clear in-scope fixes. A change to the verdict
+  or its supporting evidence always goes to a person. Use the **Review
+  decisions** comment for a finding without a thread. Only an unblocked
+  writer can dismiss a required finding, naming its ID and giving a reason.
 - **`SDD gates`** requires exactly one assessment directory and nothing else
   that changes behavior, a `Refs #<issue>` line for that idea, the required
   stages done, a verdict that matches `decision.md`, your acceptance, no open
-  questions, and no unresolved review threads.
+  questions, and no unresolved review threads. On eligible automated PRs
+  it also requires a [current spec review](process.md#required-spec-findings)
+  of the assessment itself, not a feature spec. Accepting the verdict
+  doesn't clear a body-only change request. Explicit MINOR advice doesn't
+  block. For an unverifiable review, [request a fresh one](setup.md#upgrading-required-spec-reviews).
 
 The pull request is titled `[#57] Assess: <title>` and its body references
 the idea (`Refs #57`). Cloud agent sessions also append `Fixes #57`, so GitHub
