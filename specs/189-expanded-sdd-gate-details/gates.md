@@ -1,9 +1,9 @@
 ---
 feature: 189-expanded-sdd-gate-details
 issue: 189
-awaiting: human
-clarify: in-progress
-clarify_rounds: 0
+awaiting: agent
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,5 @@ on the human's behalf.
 ## History
 
 - 2026-12-16 — clarify round 1: 1 question posted; confirm the expanded ledger interaction before planning
+- 2026-12-16 — clarify round 1: 1 answered, 0 deferred; live Q1: A, expanded with a collapse toggle directly below the summary
+- 2026-12-16 — clarify passed after 1 round; fresh scan found no remaining questions; checklist 16/16

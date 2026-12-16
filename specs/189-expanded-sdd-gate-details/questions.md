@@ -2,13 +2,12 @@
 feature: 189-expanded-sdd-gate-details
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Reply in the live session with `Q1: A` or `Q1: B`. If a pull request is
-open, a single comment such as `@copilot Q1: A` also works.
+**Live answer (2026-12-16):** Q1: A.
 
 ## Q1: Gate details at first glance
 

@@ -10,6 +10,12 @@
 
 **Input**: "Keep the compact summary and show the full gate table expanded below it."
 
+## Clarifications
+
+### Session 2026-12-16
+
+- Q: Should the full gate table start open with an option to collapse it, or stay visible without a toggle? → A: Option A. Put Gate details directly below the compact summary, expanded by default with a collapse toggle.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See the next action and every gate (Priority: P1)
@@ -31,6 +37,9 @@ progress, pending gates and open questions. Read both tables without clicking.
 2. **Given** a narrow screen, **When** I scroll down, **Then** I can read
    the state icons, labels and complete notes, including zero counts, and
    reach the evidence, artifacts and instructions for answering questions.
+3. **Given** the open ledger, **When** I collapse Gate details, **Then**
+   the summary and supporting information remain visible and I can reopen
+   the same ledger.
 
 ### User Story 2 - Keep the layout across refreshes (Priority: P1)
 
@@ -70,6 +79,8 @@ author text twice, then change the active gate and refresh again.
   Tasks, Next and Changes in that order, their values and their links.
 - **FR-002**: Gate details MUST follow immediately, separated only by its
   label and spacing. Both tables MUST be visible by default without a click.
+  Readers MUST be able to collapse and reopen Gate details independently
+  of the compact summary, evidence, artifact links and questions.
 - **FR-003**: The second table MUST retain Gate, State and Notes, and the
   rows Clarify loop, Plan, Tasks, Analyze loop, Approval to implement,
   Implement and Converge loop in order. Preserve all state icons and text,
@@ -93,7 +104,8 @@ author text twice, then change the active gate and refresh again.
   zero clicks, no clipped text and no horizontal page scrolling.
 - **SC-002**: In examples with zero and nonzero loop counts, all seven states
   and notes match the ledger. Every applicable supporting link, question and
-  instruction remains available below the tables.
+  instruction remains available below the tables even when Gate details is
+  collapsed. Reopening it restores all seven rows unchanged.
 - **SC-003**: Two consecutive refreshes with identical inputs yield identical
   descriptions with one of each table. A subsequent gate change updates both
   views without changing author content.
