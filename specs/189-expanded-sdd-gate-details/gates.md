@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 0
 accepted_risks: 0
@@ -47,3 +47,4 @@ on the human's behalf.
 - 2026-12-16 — clarify round 1: 1 answered, 0 deferred; live Q1: A, expanded with a collapse toggle directly below the summary
 - 2026-12-16 — clarify passed after 1 round; fresh scan found no remaining questions; checklist 16/16
 - 2026-12-16 — plan created: reuse the existing SDD ledger and shared renderer; no workflow or assessment changes
+- 2026-12-16 — tasks created: T001-T004 cover shared rendering, mobile and desktop interaction, repeated refresh, and guidance
