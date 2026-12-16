@@ -93,7 +93,7 @@ class GitHubTestCase(unittest.TestCase):
         ]
 
 
-class IdentityTest(GitHubTestCase):
+class ChangeFixture(GitHubTestCase):
     def setUp(self):
         super().setUp()
         self.args = ["--repo", "org/project", "--issue", "42", "--pr", "7"]
@@ -122,6 +122,8 @@ class IdentityTest(GitHubTestCase):
         pull = github.read_pull(args.repo, args.pr)
         return github.resolve_change(issue, pull)
 
+
+class IdentityTest(ChangeFixture):
     def test_bad_arguments_fail_safely_before_reads(self):
         invalid = [[], self.args[:-1], self.args + ["--private"], self.args + ["--issue", "1"]]
         for repo in ("https://github.com/org/project", "o/..", "../p", "o/p/../q", "-o/p",
@@ -212,6 +214,105 @@ class IdentityTest(GitHubTestCase):
         github.recheck(change)
         self.assertEqual(change.head, "a" * 40)
         self.assertEqual(change.pull.merged_at, "2026-12-16T12:00:00Z")
+
+
+def stamp(time):
+    return f"2026-12-16T{time}:00Z"
+
+
+class ReportFixture(ChangeFixture):
+    def setUp(self):
+        super().setUp()
+        self.shas = [c * 40 for c in "bcdefa"]
+        self.pr.update(head={"sha": self.shas[-1], "ref": "topic", "repo": self.repo},
+                       commits=5, merged=True, merged_at=stamp("12:00"))
+        self.commits = [{"sha": sha, "parents": [{"sha": prev}]} for prev, sha in
+                        zip(self.shas, self.shas[1:])]
+        self.pushes = [
+            {"type": "PushEvent", "id": str(i), "repo": self.repo, "created_at": stamp(time),
+             "payload": {"ref": "refs/heads/topic", "before": self.shas[i-1], "head": self.shas[i]}}
+            for i, time in enumerate(["09:12", "09:40", "10:00", "10:15", "10:30"], 1)]
+        self.snapshots = {self.shas[0]: dict.fromkeys(("spec", "gates", "tasks", "questions"))}
+        for sha, state in zip(self.shas[1:], ["pending", "in-progress", "done", "in-progress", "done"]):
+            finished = state == "done"
+            ledger = ("---\nfeature: 042-example\nissue: 42\n"
+                      f"implement: {state}\nconverge: {'converged' if finished else 'pending'}\n---\n")
+            self.snapshots[sha] = {"spec": {"oid": "1" * 40}, "gates": self.blob(ledger),
+                                   "tasks": self.blob("- [X] T001 task" if finished else "- [ ] T001 task"),
+                                   "questions": None}
+        self.rest = {"issues/42": self.issue, "pulls/7": self.pr, "pulls/7/files": self.files,
+                     "pulls/7/commits": self.commits, "events": self.pushes}
+        self.run.side_effect = self.request
+
+    @staticmethod
+    def blob(text):
+        return {"isTruncated": False, "text": text}
+
+    def query(self, query, variables):
+        if query == github.Query.CLOSING_ISSUES.value:
+            return self.links(self.link)
+        self.assertEqual(query, github.Query.ARTIFACTS.value)
+        sha = variables["spec"].split(":")[0]
+        for key in self.snapshots[sha]:
+            self.assertEqual(variables[key], f"{sha}:specs/042-example/{key}.md")
+        return {"data": {"repository": self.snapshots[sha]}}
+
+    def request(self, args, **options):
+        if "graphql" in args:
+            body = json.loads(options["input"])
+            response = self.query(body["query"], body["variables"])
+        else:
+            self.assertIn("GET", args)
+            path = args[-1].split("?")[0].removeprefix("repos/org/project/")
+            response = self.rest[path]
+        return subprocess.CompletedProcess(args, 0, json.dumps(response).encode())
+
+    def report(self):
+        output = StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(duration.main(self.args), 0)
+        return output.getvalue()
+
+    def row(self, report, label):
+        rows = [line for line in report.splitlines() if line.startswith(f"| {label} |")]
+        self.assertEqual(len(rows), 1, report)
+        return rows[0]
+
+
+class PublicationTest(ReportFixture):
+    def test_delivery_first_and_first_start_through_final_verification(self):
+        report = self.report()
+        self.assertLess(report.index("Delivery"), report.index("## Stages"))
+        self.assertIn("3 hours", self.row(report, "Delivery"))
+        self.assertIn("issue #42 created_at", report)
+        self.assertIn("PR #7 merged_at", report)
+        spec = self.row(report, "Specification")
+        self.assertIn("12 min", spec)
+        self.assertIn("push #1", spec)
+        implementation = self.row(report, "Implementation")
+        self.assertIn("50 min", implementation)
+        self.assertIn(self.shas[2], implementation)
+        self.assertIn(self.shas[5], implementation)
+
+    def test_missing_publication_and_reopened_work_leave_gaps(self):
+        self.pushes.pop(0)
+        self.snapshots[self.shas[-1]]["tasks"] = self.blob("- [ ] T002 follow-up")
+        report = self.report()
+        self.assertIn("unavailable", self.row(report, "Specification"))
+        self.assertNotIn("50 min", self.row(report, "Implementation"))
+        self.assertIn("3 hours", self.row(report, "Delivery"))
+        self.pushes.clear()
+        self.pr.update(merged=False, merged_at=None)
+        report = self.report()
+        self.assertIn("incomplete", self.row(report, "Delivery"))
+        self.assertIn("unavailable", self.row(report, "Implementation"))
+
+    def test_batch_push_publishes_only_final_tree_and_requires_correct_branch(self):
+        self.pushes[0]["payload"]["ref"] = "refs/heads/other"
+        self.pushes[1]["payload"]["before"] = self.shas[0]
+        self.assertIn("40 min", self.row(self.report(), "Specification"))
+        self.pushes.append(dict(self.pushes[-1], created_at=stamp("10:31")))
+        self.assertIn("ambiguous", self.row(self.report(), "Implementation"))
 
 
 class TransportTest(GitHubTestCase):

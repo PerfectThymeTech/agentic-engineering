@@ -4,7 +4,7 @@ import json
 import re
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from urllib.parse import urlencode
 
@@ -21,6 +21,15 @@ class Ambiguous(Exception):
 
 
 class Query(Enum):
+    ARTIFACTS = """query($owner:String!, $name:String!, $spec:String!, $gates:String!,
+                          $tasks:String!, $questions:String!) {
+      repository(owner:$owner, name:$name) {
+        spec:object(expression:$spec) { oid }
+        gates:object(expression:$gates) { ... on Blob { text isTruncated } }
+        tasks:object(expression:$tasks) { ... on Blob { text isTruncated } }
+        questions:object(expression:$questions) { ... on Blob { text isTruncated } }
+      }
+    }"""
     CLOSING_ISSUES = """query($owner:String!, $name:String!, $pr:Int!, $after:String) {
       repository(owner:$owner, name:$name) {
         id
@@ -158,6 +167,8 @@ class Pull:
     changed_files: int
     merged: bool
     merged_at: str | None
+    branch: str | None
+    commits: int | None
 
 
 @dataclass(frozen=True)
@@ -219,8 +230,15 @@ def read_pull(repo: str, number: int) -> Pull:
         raise Unavailable("Invalid PR merge state")
     if merged != (merged_at is not None):
         raise Ambiguous("Conflicting PR merge state")
+    source = record["head"]
+    branch = source.get("ref")
+    if (not isinstance(branch, str) or not branch or not isinstance(source.get("repo"), dict)
+            or source["repo"].get("id") != base.get("id")):
+        branch = None
+    commits = record.get("commits")
     return Pull(repo.lower(), _id(base.get("id")), _node_id(base), number, _id(record.get("id")),
-                _node_id(record), head, _count(record.get("changed_files"), None), merged, merged_at)
+                _node_id(record), head, _count(record.get("changed_files"), None), merged, merged_at,
+                branch, commits if type(commits) is int else None)
 
 
 def _feature_dir(pull: Pull, issue: int) -> str:
@@ -292,3 +310,81 @@ def recheck(change: Change) -> None:
     if read_pull(change.pull.repo, change.pull.number) != change.pull:
         raise Ambiguous("PR snapshot changed during collection")
     _check_link(change.issue, change.pull)
+
+
+@dataclass(frozen=True)
+class Revision:
+    sha: str
+    spec: bool
+    gates: str
+    tasks: str
+    questions: str
+    push_id: int | None = None
+    published: str | None = None
+
+
+def _revision(change: Change, sha: str) -> Revision:
+    owner, name = change.pull.repo.split("/")
+    refs = {key: f"{sha}:{change.feature_dir}/{key}.md" for key in ("spec", "gates", "tasks", "questions")}
+    data = _object(graphql(Query.ARTIFACTS, owner=owner, name=name, **refs).get("repository"))
+    if not refs.keys() <= data.keys():
+        raise Unavailable("Incomplete revision")
+
+    def text(key):
+        if data[key] is None:
+            return ""
+        blob = _object(data[key])
+        if blob.get("isTruncated") is not False or not isinstance(blob.get("text"), str):
+            raise Unavailable("Incomplete artifact")
+        return blob["text"]
+
+    if data["spec"] is not None and not _object(data["spec"]).get("oid"):
+        raise Unavailable("Invalid specification")
+    return Revision(sha, data["spec"] is not None, text("gates"), text("tasks"), text("questions"))
+
+
+def _sha(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{40}", value):
+        raise Unavailable("Invalid revision")
+    return value
+
+
+def revisions(change: Change) -> list[Revision]:
+    """Follow branch updates, not commit dates. A batch publishes only its final tree."""
+    pull = change.pull
+    commits = pages(f"repos/{pull.repo}/pulls/{pull.number}/commits")
+    if not commits or len(commits) != pull.commits or not pull.branch:
+        raise Unavailable("Incomplete branch history")
+    parents = _rows(commits[0].get("parents"))
+    if not parents:
+        raise Unavailable("Missing predecessor")
+    base = _sha(parents[0].get("sha"))
+    heads = [_sha(commit.get("sha")) for commit in commits]
+    if heads[-1] != pull.head or len(set(heads)) != len(heads):
+        raise Ambiguous("Inconsistent PR history")
+    pushes = {}
+    for event in pages(f"repos/{pull.repo}/events"):
+        if event.get("type") != "PushEvent":
+            continue
+        payload = _object(event.get("payload"))
+        if (payload.get("ref") != f"refs/heads/{pull.branch}" or payload.get("head") not in heads
+                or _id(_object(event.get("repo")).get("id")) != pull.repo_id):
+            continue
+        identifier = str(event.get("id"))
+        if not re.fullmatch("[1-9][0-9]{0,19}", identifier):
+            raise Unavailable("Invalid push ID")
+        fact = (payload["head"], _sha(payload.get("before")), event.get("created_at"))
+        if pushes.setdefault(int(identifier), fact) != fact:
+            raise Ambiguous("Conflicting push records")
+    by_head = {head: (before, key, date) for key, (head, before, date) in pushes.items()}
+    if len(by_head) != len(pushes):
+        raise Ambiguous("Repeated branch head")
+    result = [_revision(change, base)]
+    for head in heads:
+        if head not in by_head:
+            continue
+        before, key, date = by_head[head]
+        if before != result[-1].sha and not (len(result) == 1 and before == "0" * 40):
+            raise Unavailable("Missing branch updates")
+        result.append(replace(_revision(change, head), push_id=key, published=date))
+    return result

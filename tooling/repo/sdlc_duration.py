@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from enum import Enum
 
+from tooling.repo import sdlc_github as github
+
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
@@ -146,3 +148,119 @@ def mark_overlaps(rows: list[Interval]) -> list[Interval]:
         if longest is None or rows[i].end.instant > rows[longest].end.instant:
             longest = i
     return [replace(row, overlap=i in marked) for i, row in enumerate(rows)]
+
+
+def _fields(text: str) -> dict[str, str]:
+    match = re.match(r"---\n(.*?)\n---(?:\n|$)", text.replace("\r\n", "\n"), re.S)
+    if not match:
+        return {}
+    pairs = re.findall(r"^(\w+):[ \t]*(.*)$", match[1], re.M)
+    if len(dict(pairs)) != len(pairs):
+        raise github.Ambiguous("Conflicting artifact fields")
+    return dict(pairs)
+
+
+def _push(change, rev, kind):
+    return Event("push", rev.push_id, kind, change.pull.id, instant(rev.published), rev.sha)
+
+
+def publication_rows(change, opened, history, gap):
+    spec = start = finish = None
+    if history:
+        previous = history[0]
+        for rev in history[1:]:
+            if not spec and not previous.spec and rev.spec:
+                spec = _push(change, rev, "spec.md")
+            fields = _fields(rev.gates)
+            if rev.gates and (fields.get("feature") != change.feature_dir.split("/")[1]
+                              or fields.get("issue") != str(change.issue.number)):
+                raise github.Ambiguous("Conflicting ledger identity")
+            if (not start and fields.get("implement") == "in-progress"
+                    and _fields(previous.gates).get("implement") == "pending"):
+                start = _push(change, rev, "implement")
+            tasks = re.findall(r"^- \[([ xX])\] T\d+\b", rev.tasks, re.M)
+            if (fields.get("implement") == "done" and fields.get("converge") == "converged"
+                    and tasks and " " not in tasks):
+                finish = finish or _push(change, rev, "converge")
+            else:
+                finish = None
+            previous = rev
+        if previous.sha != change.head:
+            finish = None
+            gap = Gap.UNAVAILABLE
+    return [
+        interval("Specification", "", [opened], [spec] if spec else [],
+                 gap=None if spec else gap or Gap.UNAVAILABLE),
+        interval("Implementation", "", [start] if start else [], [finish] if finish else [], gap=gap),
+    ]
+
+
+def _elapsed(result: Decimal | Gap) -> str:
+    if isinstance(result, Gap):
+        return result.value
+    if result and result == int(result):
+        for unit, seconds in (("hour", 3600), ("min", 60)):
+            count, remainder = divmod(int(result), seconds)
+            if not remainder:
+                return f"{count} {unit}" + ("s" if unit == "hour" and count != 1 else "")
+    return f"{result:f} s"
+
+
+def _table(rows):
+    print("| Stage / occurrence | Start event (UTC) | End event (UTC) | Elapsed or gap | Overlap | Evidence |")
+    print("| --- | --- | --- | --- | --- | --- |")
+    for row in rows:
+        label = f"{row.stage} {row.occurrence}".rstrip()
+        times = [e.instant if e and e.instant else "—" for e in (row.start, row.end)]
+        refs = [e.reference for e in (row.start, row.end, *row.supporting) if e]
+        print(f"| {label} | {times[0]} | {times[1]} | {_elapsed(row.result)} | "
+              f"{'Yes' if row.overlap else 'No'} | {' → '.join(refs) or '—'} |")
+
+
+def _order(row):
+    first = next((e.instant for e in (row.start, row.end) if e and e.instant), None)
+    return first is None, first, row.stage, row.occurrence
+
+
+def stages(change, opened):
+    try:
+        history = github.revisions(change)
+        times = [instant(rev.published) for rev in history[1:]]
+        if any(t is None for t in times):
+            raise github.Unavailable("Missing push timestamp")
+        if times != sorted(times):
+            raise github.Ambiguous("Push order conflicts with timestamps")
+        return publication_rows(change, opened, history, None)
+    except (github.Unavailable, github.Ambiguous) as error:
+        gap = Gap.AMBIGUOUS if isinstance(error, github.Ambiguous) else Gap.UNAVAILABLE
+        return publication_rows(change, opened, [], gap)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    try:
+        issue = github.read_issue(args.repo, args.issue)
+        pull = github.read_pull(args.repo, args.pr)
+    except (github.Unavailable, github.Ambiguous):
+        print("Cannot verify the requested issue and PR.", file=sys.stderr)
+        return 1
+    opened = Event("issue", issue.number, "created_at", pull.id, instant(issue.created_at))
+    merged = Event("PR", pull.number, "merged_at", pull.id, instant(pull.merged_at))
+    print(f"# SDLC: {issue.repo} issue #{issue.number} · PR #{pull.number}\n")
+    try:
+        change = github.resolve_change(issue, pull)
+        rows = stages(change, opened)
+        github.recheck(change)
+    except (github.Unavailable, github.Ambiguous) as error:
+        gap = Gap.AMBIGUOUS if isinstance(error, github.Ambiguous) else Gap.UNAVAILABLE
+        print(f"Delivery: {gap.value} — change identity not established.")
+        return 0
+    _table([interval("Delivery", "", [opened], [merged] if pull.merged else [])])
+    print("\nElapsed time, not effort or savings. Overlapping rows do not add up to delivery.")
+    print("\n## Stages\n")
+    _table(sorted(mark_overlaps(rows), key=_order))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
