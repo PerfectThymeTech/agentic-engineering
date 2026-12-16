@@ -48,7 +48,7 @@ linked decision-first output and preserved notes, then inject stale views.
 ## Phase 7: Distribution and verification
 
 - [X] T009 Align all twelve `skills/` versions, `tools/workbench.py`, `tools/package-skills.py` as needed, `tests/golden.py`, `tests/run-golden.py`, `tests/evaluation-rubric.md`, `tests/README.md`, `README.md`, `docs/operating-guide.md`, repository `docs/architecture-workbench.md` and `CHANGELOG.md`; exercise all four pending handoffs, negative controls, full suite, schemas, lint and package layouts (FR-011, SC-001 through SC-006).
-- [ ] T010 Follow [quickstart.md](quickstart.md) on clean exports of the exact candidate: compare archive bytes and build identity, repeat controls and all four fresh packaged transfers. Separately observe live handoffs and native UX only with authorized installation and confirmed standard Opus 5.5 each time. Record pass/fail/blocked privately; leave live acceptance outstanding if blocked (SC-001 through SC-006).
+- [X] T010 Follow [quickstart.md](quickstart.md) on clean exports of the exact candidate: compare archive bytes and build identity, repeat controls and all four fresh packaged transfers. Separately observe live handoffs and native UX only with authorized installation and confirmed standard Opus 5.5 each time. Record pass/fail/blocked privately; leave live acceptance outstanding if blocked (SC-001 through SC-006).
 
 ## Dependencies and execution order
 
