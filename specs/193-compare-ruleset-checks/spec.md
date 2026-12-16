@@ -11,6 +11,16 @@
 **Input**: Show maintainers whether GitHub rulesets require the checks in
 their checkout. A successful run does not establish a requirement.
 
+## Clarifications
+
+### Session 2026-12-16
+
+[Round 1 answers](https://github.com/PerfectThymeTech/agentic-engineering/pull/196#issuecomment-7779906286)
+
+- Q: How should mixed differences appear? → A: One terminal line per outcome, including the branch, checks, providers and guidance where relevant.
+- Q: Which differences should cause exit 1? → A: Only missing coverage, including an unmet provider restriction.
+- Q: What if the checkout declares no required checks? → A: An absent rule or empty list means the baseline is unknown; ask the maintainer to verify the checkout.
+
 ## User Scenarios & Testing
 
 ### User Story 1 - Find missing coverage (Priority: P1)
@@ -56,6 +66,10 @@ the confirmed empty case above.
 2. **Given** denied access, a failed later page, malformed data or ambiguous
    provider evidence, **when** the report runs, **then** it explains the
    uncertainty without claiming a match or inferring absence from partial data.
+3. **Given** the checkout has no required-check rule or declares an empty list,
+   **when** the target requires zero or more checks, **then** the report says
+   `UNKNOWN`, asks the maintainer to verify the checkout and reports neither
+   a match nor differences.
 
 ---
 
@@ -73,13 +87,14 @@ for an otherwise identical check.
 **Acceptance Scenarios**:
 
 1. **Given** one expected check is missing, **when** an inherited rule also
-   requires `Legal review`, **then** the report names both differences separately.
+   requires `Legal review`, **then** the report names the missing check and
+   `Legal review` on separate lines for the same branch and exits 1.
 2. **Given** any provider is acceptable locally, **when** the target requires
    a specific provider, **then** the report identifies the stricter restriction,
-   not a missing check or exact match.
+   not a missing check or exact match, and exits 0 if nothing else fails.
 3. **Given** a specific provider is expected, **when** the target accepts
    any provider or requires a different one, **then** the report identifies
-   the unmet restriction and shows both sides, including any replacement.
+   the unmet restriction, shows both sides including any replacement, and exits 1.
 
 ### Edge Cases
 
@@ -107,8 +122,12 @@ for an otherwise identical check.
 - **FR-004**: The report MUST distinguish verified empty effective policy from
   unavailable, invalid, ambiguous or incomplete evidence. It MUST mark
   unsupported conclusions `UNKNOWN` and explain which input needs verification.
-- **FR-005**: The report MUST name the target branch, affected checks and
-  provider restrictions where known, give a concise reason and safe manual
+  An absent local check rule or empty local list MUST yield `UNKNOWN` with
+  checkout guidance. A verified empty target with a valid, nonempty baseline
+  MUST instead show every expected requirement as missing.
+- **FR-005**: The report MUST use one line per outcome (exact match, missing,
+  additional or stricter, unknown). Each line MUST name the target branch,
+  affected checks and provider restrictions where known, give a concise reason and safe manual
   verification step for differences or uncertainty, and omit sensitive data
   and raw responses.
 - **FR-006**: The preflight MUST remain read-only. It MUST NOT change settings,
@@ -118,7 +137,10 @@ for an otherwise identical check.
   MUST cover the scenarios above without live requests.
 - **FR-008**: The report MUST preserve the existing exit convention: any
   `FAILED` finding yields 1, otherwise 0, with 2 for invalid arguments.
-  [NEEDS CLARIFICATION: Which verified differences should count as failures?]
+  Only confirmed missing coverage (including unmet provider restrictions)
+  MUST count as `FAILED` for this comparison. Exact matches, additional
+  or stricter requirements and `UNKNOWN` MUST NOT cause failure or clear
+  failures from other checks.
 
 ### Key Entities
 

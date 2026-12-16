@@ -2,15 +2,13 @@
 feature: 193-compare-ruleset-checks
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Reply through the coordinating session with one choice per question.
-Use an option letter, `yes` or `recommended` for the recommendation, or
-a short alternative (five words or fewer). These answers clarify the
-[specification](spec.md); they do not approve implementation.
+[Q1: A, Q2: A, Q3: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/196#issuecomment-7779906286)
+clarify the [specification](spec.md#clarifications); they do not approve implementation.
 
 ## Q1: Terminal report
 
