@@ -52,3 +52,4 @@ on the human's behalf.
 - 2026-12-16 — approved for implementation by @marvinbuss (PR #195, comment 7780515250 on revision 83547fb)
 - 2026-12-16 — implement session: T001 (Phase 1: Setup)
 - 2026-12-16 — T001: tests first failed without the transport; 8 offline transport tests and 59 approval, ledger, gate and PR status tests passed. No live credentials used.
+- 2026-12-16 — paused after T001: Phase 1: Setup done
