@@ -2,10 +2,10 @@
 feature: 186-compact-sdd-status-table
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
-# Open question: approval to implement
+# Answered question: approval to implement
 
 The [confirmed layout](spec.md#clarifications) is recorded separately.
 Analysis found no outstanding issues. All 16 specification checklist
@@ -19,8 +19,9 @@ Why it matters: Approval starts implementation. The [plan](plan.md)
 and [four tasks](tasks.md) cover the shared formatter, regression tests,
 narrow rendering, repeated refresh and reading guidance.
 
-Reply on the draft PR with `@copilot approve` or describe the changes
-you want. A live session can also take the decision.
+**Answer:** A. On 2026-12-16, @marvinbuss approved implementation of
+the spec, plan and four tasks at `03d4136eb140ce774c05fc0331fc06f96b699467`
+in the live approval gate. This does not authorize merging.
 
 | Option | Description |
 | --- | --- |

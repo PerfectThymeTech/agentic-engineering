@@ -1,7 +1,7 @@
 ---
 feature: 186-compact-sdd-status-table
 issue: 186
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 1
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -50,3 +50,4 @@ on the human's behalf.
 - 2026-12-16 — tasks created or updated
 - 2026-12-16 — analyze pass 1: 6/6 requirements and 4/4 success criteria covered by T001-T004; all 16 checklist items checked; no findings or accepted risks
 - 2026-12-16 — analyze passed after 1 pass(es); waiting for approval
+- 2026-12-16 — approved for implementation by @marvinbuss (live approval of spec, plan and four tasks at 03d4136eb140ce774c05fc0331fc06f96b699467; no merge)
