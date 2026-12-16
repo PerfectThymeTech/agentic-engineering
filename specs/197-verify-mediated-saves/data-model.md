@@ -4,12 +4,12 @@ This is private operation state, not a migration of existing registers.
 
 | Entity | Binding and invariants |
 | --- | --- |
-| Target | Single authorized private test drive and folder identity. An absent record is not evidence of emptiness. Onboarding requires complete empty inventory under exclusive ownership; updates require the matching initialized test record. |
-| Request | Unique operation ID, target, record ID, base cycle and inventory revision, pending cycle, work ID, build, operator and ordered expected entries. Bind the request to the exact snapshot and keep unchanged across retries. |
-| Expected entry | Unique safe relative path, operation (create if absent or replace matching version), prior item identity and version for replacement, length, exact content digest and publication group. Reject absolute, aliased, colliding, escaping or linked paths. |
-| Decisions | For a design cycle: separate reviewer provenance, matching reviewed inputs, validated outcome and human dispositions, named human CP8 for the exact current summary. No caller-written label proves provenance. Onboarding uses its own explicit new-record authority, not a fictitious CP8. |
-| Observation | Complete fresh connector read associated with this operation and target, item identity, saved revision, path and original bytes. Must match the actual write result and expected inventory. Agent text, self-reported hashes and unbound metadata are not authoritative. |
-| Progress | Original request and confirmation binding, original owner, verified ordered prefix and outstanding write, if any. Reconcile with fresh observations, including final cycle/work markers, before retry. |
+| Target | `Target.identity` binds one authorized private test drive and folder. `Target.inventory` is complete and exclusively owned: empty for onboarding (absence is not proof), or the matching initialized test record for updates. |
+| Request | `Request.binding` fixes the unique operation ID, target, record ID, base cycle and inventory revision, pending cycle, work ID, build, operator and exact snapshot across retries. `Request.entries` is the complete ordered set of expected changes. |
+| Entry | `Entry.path` is unique and relative; reject absolute, aliased, colliding, escaping or linked paths. `Entry.condition` requires absence for creation or matching prior item identity and version for replacement. `Entry.content` binds length and exact digest. `Entry.group` follows publication order. |
+| Decisions | `Decisions.review` binds separate reviewer provenance, reviewed inputs, validated outcome and human dispositions. `Decisions.confirmation` binds named human CP8 to the exact current summary. No caller-written label proves provenance. Onboarding uses explicit new-record authority instead of a fictitious CP8. |
+| Observation | `Observation.binding` links fresh connector evidence to operation, target, path, item identity and saved revision from the write result. `Observation.contents` requires original bytes matching the expected entry. Agent text, self-reported hashes and unbound metadata are not authoritative. |
+| Progress | `Progress.binding` preserves original request, owner and confirmation. `Progress.prefix` is the verified ordered prefix. `Progress.outstanding` identifies any uncertain write. Reconcile with fresh observations, including final cycle/work markers, before retry. |
 
 ## Transitions
 
