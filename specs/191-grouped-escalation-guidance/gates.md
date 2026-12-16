@@ -53,3 +53,6 @@ on the human's behalf.
 - 2026-12-16 — implement session: T001 (Phase 2: Shared eligibility rules)
 - 2026-12-16 — T001: three new tests initially failed on the missing helpers. After extraction, all 37 grouped-decision and 53 TriageSweepTest tests passed offline.
 - 2026-12-16 — paused after T001: Phase 2 done
+- 2026-12-16 — resumed: T002
+- 2026-12-16 — implement session: T002 (Phase 3: US1 — Find a current grouped choice (P1))
+- 2026-12-16 — T002: initial guidance tests failed before implementation; duplicate thread IDs also reproduced an ambiguous offer. All 43 decision, 7 notifier and 53 sweep tests now pass offline. The example selected only E11 and E22; pending and ambiguous choices returned no offer. Delivery remains off until T004.

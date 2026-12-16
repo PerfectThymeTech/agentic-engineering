@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+import notify
 import triage_decisions as choices
 import triage_sweep as sweep
 
@@ -149,6 +150,95 @@ class DecisionTest(unittest.TestCase):
 
     def choose(self, *timeline, pr=PR):
         return self.view(timeline, pr).choose(list(timeline), self.writer)
+
+    def guidance(self, timeline, notified=("PRRT_11", "PRRT_22", "PRRT_33"), pr=PR, live=None, **changes):
+        index = timeline[0] if timeline else {}
+        node = {"isMinimized": False, "body": index.get("body"), "updatedAt": index.get("updated_at")}
+        node.update(changes)
+        with patch.object(sweep, "select_prs", side_effect=[[pr], [live or pr]]), \
+                patch.object(sweep, "permission_checker", return_value=self.writer), \
+                patch.dict(os.environ, {"BLOCKED_USERS": ""}), \
+                patch.object(notify, "gh", return_value=json.dumps({"data": {"node": node}})) as read, \
+                patch.object(sweep, "grouped_decision", side_effect=AssertionError("must not claim")), \
+                patch.object(sweep, "refresh_index", side_effect=AssertionError("must not publish")), \
+                patch.object(sweep, "run_gh", side_effect=AssertionError("must not write")):
+            result = notify.grouped_guidance(REPO, 14, list(notified), self.threads, timeline)
+            if read.called:
+                self.assertEqual(read.call_args.args[:2], ("api", "graphql"))
+                self.assertIn("id=IC_301", read.call_args.args)
+            return result
+
+    def test_notice_links_current_index_without_preselecting_or_copying_its_code(self):
+        with patch.object(choices.secrets, "token_hex", return_value="a" * 16):
+            index, response = self.published()
+        index["html_url"] = "https://wrong.example/"
+        text, eligible = self.guidance([index])
+        self.assertEqual(eligible, {"PRRT_11", "PRRT_22", "PRRT_33"})
+        self.assertIn("[Review decisions](https://github.com/octo/repo/pull/14#issuecomment-301)", text)
+        for instruction in ("one new top-level PR comment", "`triage:`", "one action",
+                            "1–30 distinct eligible IDs you choose", "current single-use code",
+                            "`apply` requests a fix", "`resolve` verifies a landed fix",
+                            "`reject`", "` -- reason`", "shared", "separate"):
+            self.assertIn(instruction, text)
+        self.assertNotRegex(text, r"E\d+|@|Recommended|Evidence|wrong\.example|\ball\b")
+        self.assertNotIn(self.view([index]).code, text)
+        self.assertEqual(self.choose(index, response).ids, ("E11", "E22"))
+        self.assertEqual(self.guidance([index], ["PRRT_22", "PRRT_11"])[1], {"PRRT_11", "PRRT_22"})
+        self.assertEqual(self.guidance([index], ["E11", "PRRT_99"]), ("", set()))
+
+    def test_notice_offers_a_fresh_index_but_not_a_pending_response_or_claim(self):
+        with patch.object(choices.secrets, "token_hex", side_effect=["a" * 16, "b" * 16]):
+            index, valid = self.published()
+            view = self.view([index])
+            for attempts in ([valid], [dict(valid, body="triage: apply all")], [valid, dict(valid, id=402)]):
+                self.assertEqual(self.guidance([index, *attempts]), ("", set()))
+            view.claim = valid["id"]
+            claimed = dict(index, body=view.render(), updated_at=at(5))
+            self.assertEqual(self.guidance([claimed, valid]), ("", set()))
+            view.rotate(True)
+        fresh = dict(index, body=view.render(), updated_at=at(6))
+        self.assertNotEqual(view.code, self.view([index]).code)
+        self.assertEqual(self.guidance([fresh, valid]), self.guidance([index]))
+        self.assertTrue(self.guidance([index, dict(valid, user={"type": "User", "login": "reader"})])[0])
+
+    def test_notice_checks_the_whole_view_and_rechecks_the_live_target(self):
+        index, _ = self.published()
+        moved = dict(PR, head=dict(PR["head"], sha="b" * 40))
+        for pr in (moved, dict(PR, draft=True), dict(PR, state="closed"),
+                   dict(PR, labels=[{"name": sweep.LOCK_LABEL}])):
+            self.assertEqual(self.guidance([index], pr=pr), ("", set()))
+        self.assertEqual(self.guidance([index], live=moved), ("", set()))
+        self.threads[-1]["comments"][0]["lastEditedAt"] = at(5)
+        self.assertEqual(self.guidance([index], ["PRRT_11"]), ("", set()))
+        self.threads[-1]["comments"][0]["databaseId"] = None
+        self.assertEqual(self.guidance([comment(self.view().render())]), ("", set()))
+
+    def test_notice_requires_unambiguous_thread_and_root_ids(self):
+        self.threads[-1]["id"] = "PRRT_11"
+        self.assertEqual(self.guidance([comment(self.view().render())]), ("", set()))
+        self.threads[-1]["id"] = "PRRT_33"
+        self.threads[-1]["comments"][0]["databaseId"] = -33
+        self.assertEqual(self.guidance([comment(self.view().render())]), ("", set()))
+
+    def test_notice_does_not_offer_an_unnotified_choice_or_guess_writer_access(self):
+        self.threads[0]["comments"].append(reply(99, "triage: apply", 4, {"__typename": "User", "login": "owner"}))
+        index = comment(self.view().render(), second=5)
+        self.assertEqual(self.guidance([index], ["PRRT_11"]), ("", set()))
+        self.assertEqual(self.guidance([index])[1], {"PRRT_22", "PRRT_33"})
+        with patch.object(self, "writer", side_effect=sweep.PermissionUnavailable):
+            self.assertEqual(self.guidance([index]), ("", set()))
+
+    def test_notice_requires_one_visible_intact_trusted_index(self):
+        index, _ = self.published()
+        self.assertEqual(self.guidance([]), ("", set()))
+        self.assertEqual(self.guidance([index, dict(index, id=302)]), ("", set()))
+        for changes in ({"user": {"login": "writer", "type": "User"}}, {"minimized": True},
+                        {"id": -1}, {"id": "301)"}, {"updated_at": ""}, {"updated_at": "invalid"}, {"updated_at": at(2)},
+                        {"body": index["body"] + "\nchanged"}):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.guidance([dict(index, **changes)]), ("", set()))
+        for changes in ({"isMinimized": True}, {"body": "changed"}, {"updatedAt": at(5)}):
+            self.assertEqual(self.guidance([index], **changes), ("", set()))
 
     def test_decision_checker_respects_blocks_and_distinguishes_unknown_permissions(self):
         permissions = ['{"permission":"read"}', '{"permission":"write"}', '{}']

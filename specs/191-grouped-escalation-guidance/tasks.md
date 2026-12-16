@@ -16,7 +16,7 @@ No setup changes, new dependencies or separate setup commit are needed.
 
 ## Phase 3: US1 — Find a current grouped choice (P1)
 
-- [ ] T002 [US1] Test a fixed current index and fresh replacement code in `tooling/tests/test_triage_decisions.py`, then add read-only eligibility and grouped guidance in `tooling/ci/notify.py` per [data-model.md](data-model.md) `View.entries`, `View.selectable`, `View.index` and `Waiting.threads` (FR-001–002, SC-001). Withhold the offer on a change to the head or any entry (even an unselected one), pending attempts, claims, incomplete or ambiguous views and empty intersections. Never invoke mutating sweep paths.
+- [X] T002 [US1] Test a fixed current index and fresh replacement code in `tooling/tests/test_triage_decisions.py`, then add read-only eligibility and grouped guidance in `tooling/ci/notify.py` per [data-model.md](data-model.md) `View.entries`, `View.selectable`, `View.index` and `Waiting.threads` (FR-001–002, SC-001). Withhold the offer on a change to the head or any entry (even an unselected one), pending attempts, claims, incomplete or ambiguous views and empty intersections. Never invoke mutating sweep paths.
   Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py -v` (quickstart) passes. Only usable examples link the index and explain choosing two of three IDs, all actions and the shared rejection reason without copying a code or selecting for the reader.
 
 ## Phase 4: US2 — Distinguish mixed next steps (P1)

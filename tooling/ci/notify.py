@@ -88,6 +88,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime
 from itertools import combinations
 from pathlib import Path
 from typing import Callable
@@ -236,6 +237,60 @@ def handled_reviewers(events: list[dict], reviews: list[dict], since: str) -> se
 
 
 # --- Messages ------------------------------------------------------------------
+
+def valid_comment_id(value: object) -> bool:
+    return type(value) is int and value > 0
+
+
+def visible_index(index: dict) -> bool:
+    """The REST timeline alone doesn't tell us whether the comment is minimized."""
+    query = """query($id: ID!) { node(id: $id) { ... on IssueComment { isMinimized updatedAt body } } }"""
+    data = json.loads(gh("api", "graphql", "-f", f"query={query}", "-f", f"id={index['node_id']}"))
+    node = data["data"]["node"]
+    return bool(node and node["isMinimized"] is False and node["updatedAt"] == index["updated_at"]
+                and node["body"] == index["body"])
+
+
+def grouped_guidance(repo: str, number: int, notified: list[str], threads: list[dict],
+                     timeline: list[dict]) -> tuple[str, set[str]]:
+    """Return the grouped instructions and the notified thread IDs they apply to. Never claim a response."""
+    import triage_sweep as sweep
+
+    unavailable = "", set()
+    try:
+        if not notified or len({thread["id"] for thread in threads}) != len(threads):
+            return unavailable
+        pr, = sweep.select_prs(repo, str(number), "")
+        if (sweep.precheck(pr) or pr["number"] != number or pr["state"] != "open"
+                or pr["head"]["repo"]["full_name"] != repo):
+            return unavailable
+        decides = sweep.decision_checker(repo)
+        # The code depends on every entry, including threads outside this notification.
+        checked = sweep.with_group_history(repo, number, threads, timeline, decides)
+        view = sweep.decision_view(repo, pr, checked, decides, timeline)
+        index = view.index
+        if (not view.complete or not index or view.claim or index.get("minimized")
+                or not valid_comment_id(index["id"]) or not index.get("node_id")
+                or any(not valid_comment_id(t["comments"][0]["databaseId"]) for t, _, _ in view.entries.values())
+                or not view.issued or view.render() != index["body"]):
+            return unavailable
+        timestamp = "%Y-%m-%dT%H:%M:%SZ"
+        if datetime.strptime(view.issued, timestamp) < datetime.strptime(index["created_at"], timestamp):
+            return unavailable
+        eligible = set(notified).intersection(view.entries[key][0]["id"] for key in view.selectable)
+        if (not eligible or sweep.has_response_attempt(view, timeline, decides)
+                or not visible_index(index) or sweep.target_blocker(repo, pr)):
+            return unavailable
+    except (sweep.PermissionUnavailable, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
+        # Duplicate indexes, malformed data and failed reads cannot establish a current choice.
+        return unavailable
+
+    return (f"Open [Review decisions]({view.url}#issuecomment-{index['id']}). "
+            "Post one new top-level PR comment with `triage:`, one action, 1–30 distinct eligible IDs you choose "
+            "and the current single-use code from the index. `apply` requests a fix; `resolve` verifies a landed fix; "
+            "`reject` requires ` -- reason` after the code, shared by those IDs. "
+            "Use separate inline replies for different rejection reasons.", eligible)
+
 
 def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info: bool,
                     docs: str = "", assign: str = "") -> list[str]:
