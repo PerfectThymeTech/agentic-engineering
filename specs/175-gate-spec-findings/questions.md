@@ -1,31 +1,30 @@
 ---
 feature: 175-gate-spec-findings
-gate: implement
-round: 1
-status: answered
+gate: analyze
+round: 3
+status: open
 ---
 
-# T013: Live verification before rollout
+# Renewed implementation approval
 
-## Q1: Required check evidence
+## Q1: Approve the revised verification and regression plan
 
-**Question:** Can you link a maintainer-authorized test PR and queue results showing the effective SDD gates transitions in quickstart step 4?
+**Question:** Do you approve the unchanged spec, revised plan and tasks at b4608a0 for implementation?
 
-**Answer:** [@marvinbuss on PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7787714832)
-directed offline integration replay and normal hosted CI for T013 and
-convergence. Live GitHub enforcement is **not verified**. Keep rollout
-separate and preserve runtime checks, independent review and human merge.
-This answer is not approval of the revised plan and tasks.
+The [maintainer's answer](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7787714832)
+changes the [verification plan](plan.md) and T013, so the [earlier approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7778636466)
+doesn't cover the revision. Analysis pass 3 found no unresolved design
+findings. All 16 checklist items are checked.
 
-## Previous implementation approval (analysis pass 2)
+Approval resumes [Phase 6](tasks.md#phase-6-rollout-and-verification):
+write failing regressions first, then fix queue membership (T014), the
+publisher suffix (T015) and lost reservation targets (T016). Verify the
+[spec](spec.md) with offline integration replay and hosted CI for T013
+and convergence. **Live GitHub enforcement is not verified.** Approval
+does not authorize [staged rollout](quickstart.md#separate-maintainer-rollout),
+settings changes, enqueue or merge.
 
-The [four decisions](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7778164813)
-are reflected in the [review contract](contracts/review.md), [model](data-model.md)
-and [tasks](tasks.md). Analysis pass 2 found no unresolved findings.
-All 16 requirements checklist items are complete.
-
-**Question:** Do you approve the spec, plan, and tasks for implementation?
-
-**Answer:** [Approved by @marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7778636466)
-on 2026-12-16 for the [spec](spec.md), [plan](plan.md) and [tasks](tasks.md)
-at `476c717`. This authorizes implementation, not merge.
+| Option | Comment on [PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185) |
+| --- | --- |
+| A | `@copilot approve` to start implementation |
+| B | `@copilot Q1: B` and describe the requested changes |
