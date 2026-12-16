@@ -66,3 +66,14 @@ verify partial coverage end to end. Run tasks in order: shared modules and
 the test file preclude independent parallel pushes. Read-only fixture checks
 can run together: partial replies and requeues (US1), retries and sessions
 (US2), denied access and hostile input (US3).
+
+## Phase 7: Convergence
+
+- [ ] T012 Test then track partial decisions across updates to the same open question set in `tooling/repo/sdlc_duration.py` per FR-003 and US1/AC3 (partial).
+  Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` shows one 4-minute wait when Q1 is recorded while Q2 remains open, ending at Q2's reply. Without Q2 it stays incomplete. Keep genuinely reopened or conflicting requests distinct.
+- [ ] T013 Test then retain independently verified publication and request evidence across gaps in branch history in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per FR-004 and FR-009 (partial).
+  Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` preserves the 12-minute specification, completed first wait and 09:40 implementation start when a later middle push is missing. Flag unavailable coverage without assuming transitions across the break.
+- [ ] T014 Test then require sufficient revision history for inferred review attribution and preserve competing request references in `tooling/repo/sdlc_duration.py` per FR-005 and FR-009 (partial).
+  Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` does not time a review against the previous head when the final push is missing and the request has no explicit revision. Two plausible requests retain both IDs with an ambiguous gap. Keep independently linked triage measurable.
+- [ ] T015 Test then handle contradictory session state and timestamps in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per FR-007 and FR-009 (partial).
+  Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` marks an in-progress session with a completion timestamp ambiguous instead of reporting 7 minutes. Keep its known start, other valid sessions and delivery; a missing finish remains incomplete.
