@@ -1352,15 +1352,21 @@ class TriageSweepTest(unittest.TestCase):
         self.assertNotIn("workflow_dispatch", starters)
         self.assertNotIn("pull_request", starters)
 
-    def test_recovery_is_a_separate_default_branch_job_after_triage(self):
+    @staticmethod
+    def recovery_job():
         workflow = (ROOT / ".github/workflows/sdd-triage-sweep.yml").read_text(encoding="utf-8")
         before, job = workflow.split("\n  recover:\n", 1)
-        self.assertNotIn("SDD_CI_STATE_KEY", before)
-        self.assertNotIn("SDD_CI_VARIABLES_TOKEN", before)
+        job, *after = re.split(r"\n  (?=\w[\w-]*:\n)", job, maxsplit=1)
+        return job, before + "".join(after)
+
+    def test_recovery_is_a_separate_default_branch_job_after_triage(self):
+        job, other_jobs = self.recovery_job()
+        self.assertNotIn("SDD_CI_STATE_KEY", other_jobs)
+        self.assertNotIn("SDD_CI_VARIABLES_TOKEN", other_jobs)
         self.assertIn("SDD_CI_VARIABLES_TOKEN: ${{ secrets.SDD_CI_VARIABLES_TOKEN }}", job)
         self.assertIn("!inputs.handoff", job)
         self.assertIn("statuses: read", job)
-        self.assertNotIn("--recover-ci", before)
+        self.assertNotIn("--recover-ci", other_jobs)
         for guard in ("needs: [resolve, sweep]", "needs.sweep.result == 'success'",
                       "vars.AGENTIC_WORKFLOWS == 'on'", "vars.SDD_AUTO_FIX_CI == 'on'",
                       "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
@@ -1372,6 +1378,22 @@ class TriageSweepTest(unittest.TestCase):
             self.assertIn(guard, job)
         self.assertNotIn("contents: write", job)
         self.assertNotIn("SDD_AUTO_CONTINUE", job)
+
+    def test_recovery_uses_discovery_or_a_single_direct_sweep_target(self):
+        job, _ = self.recovery_job()
+        admission = " ".join(job.split("    if: >-", 1)[1].split("    runs-on:", 1)[0].split())
+        self.assertIn("needs.resolve.result == 'success' && needs.resolve.outputs.prs && "
+                      "needs.resolve.outputs.prs != '[]'", admission)
+        direct = admission.split("needs.resolve.result == 'skipped' && !needs.resolve.outputs.prs && (", 1)[1]
+        self.assertIn("github.event_name == 'issue_comment' && github.event.issue.pull_request && "
+                      "github.event.issue.state == 'open' && github.event.comment.user.type == 'User' && "
+                      "github.event.issue.number > 0", direct)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.pr > 0", direct)
+        self.assertCountEqual(re.findall(r"github.event_name == '(\w+)'", direct),
+                              ["issue_comment", "workflow_dispatch"])
+        matrix = " ".join(job.split("      matrix:", 1)[1].split("    permissions:", 1)[0].split())
+        self.assertIn("fromJSON(needs.resolve.outputs.prs || format('[{0}]', "
+                      "toJSON(github.event.issue.number || inputs.pr)))", matrix)
 
     def test_recovery_default_off_never_enters_the_ordinary_sweep(self):
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "octo/repo", "PR": "14"}, clear=True), \
