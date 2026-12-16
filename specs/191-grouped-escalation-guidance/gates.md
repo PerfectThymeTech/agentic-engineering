@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 0
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-16
@@ -69,3 +69,4 @@ on the human's behalf.
 - 2026-12-16 — implement session: T005 (Phase 6: Maintainer guide and verification)
 - 2026-12-16 — T005: compared current, mixed, missing-index and count-only CLI posts with the contract and maintainer guide. No change to authorization, audit or blocking rules. All 112 focused tests passed. After supplying the pinned PSScriptAnalyzer 1.24.0 missing locally, all 489 harness tests passed with the pinned dependency-review fixture. Action pins, pinned actionlint for sdd-gates.yml and git diff --check passed.
 - 2026-12-16 — implementation complete
+- 2026-12-16 — converged after 1 pass(es); tests green. All 7 requirements, 4 success criteria, 6 scenarios and 5 tasks covered; no follow-ups. All 489 tests, action pins and actionlint for 8 ordinary workflows passed.
