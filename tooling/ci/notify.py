@@ -98,6 +98,8 @@ from urllib.parse import quote
 CODEOWNERS = Path(".github/CODEOWNERS")
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 NOTIFIER = "github-actions[bot]"
+COMMENT_LIMIT = 65536
+REVIEW_READ_ERRORS = (subprocess.SubprocessError, OSError, ValueError, LookupError, TypeError, AttributeError)
 NOT_PEOPLE = {"copilot", "copilot-swe-agent", "github-actions", "ghost"}
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 MARKER_RE = re.compile(r"<!-- sdd-notify:(?P<kind>\S+)(?P<attrs>(?: [a-z]+=\S*)*) -->")
@@ -300,7 +302,7 @@ def grouped_guidance(repo: str, number: int, notified: list[str], threads: list[
         eligible = set(notified).intersection(view.entries[key][0]["id"] for key in view.selectable)
         if not eligible or not visible_index(index) or sweep.target_blocker(repo, pr):
             return unavailable
-    except (sweep.PermissionUnavailable, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
+    except (sweep.PermissionUnavailable, *REVIEW_READ_ERRORS):
         # Malformed data and failed reads cannot establish a current choice.
         return unavailable
 
@@ -311,9 +313,13 @@ def grouped_guidance(repo: str, number: int, notified: list[str], threads: list[
             "Use separate inline replies for different rejection reasons.", eligible, states)
 
 
-def escalation_reason(repo: str, number: int, notified: list[str], threads: list[dict], timeline: list[dict]) -> str:
+def escalation_reason(repo: str, number: int, notified: list[str], threads: list[dict],
+                      timeline: list[dict] | None) -> str:
     """One waiting reason, in gate order, with links to the original review comments."""
-    guidance, eligible, states = grouped_guidance(repo, number, notified, threads, timeline)
+    if timeline is None:
+        guidance, eligible, states = "", set(), {}
+    else:
+        guidance, eligible, states = grouped_guidance(repo, number, notified, threads, timeline)
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
     by_id = {}
     root_counts = Counter()
@@ -381,7 +387,8 @@ def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info
         if phase in HINTS:
             reasons.append(HINTS[phase])
     if escalated:
-        reasons.append(f"{escalated} escalated review thread(s). Answer each in its thread with "
+        reasons.append(f"{escalated} escalated review thread(s). Open the PR's escalated conversations. "
+                       "For an undecided thread, reply inline with "
                        "`triage: apply`, `triage: reject <reason>`, or `triage: <instructions>` "
                        "(`triage: explain <question>` for more detail first)")
     return reasons
@@ -542,7 +549,25 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     if not people:
         print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
         return 0
-    post(repo, args.number, waiting_body(people, reasons, args.label, args.round, threads))
+    body = waiting_body(people, reasons, args.label, args.round, threads)
+    if threads:
+        import triage_sweep as sweep
+
+        # Only the last reason (escalations) is optional to enrich. Never retry or delay a due post.
+        try:
+            number = int(args.number)
+            reviews = sweep.fetch_threads(repo, number)
+            try:
+                timeline = sweep.fetch_timeline(repo, number)
+            except REVIEW_READ_ERRORS:
+                timeline = None  # Keep verified links and authors without guessing decision state.
+            reason = escalation_reason(repo, number, threads, reviews, timeline)
+            enriched = waiting_body(people, [*reasons[:-1], reason], args.label, args.round, threads)
+            if len(enriched.encode()) <= COMMENT_LIMIT:
+                body = enriched
+        except REVIEW_READ_ERRORS:
+            print("::warning::Review details unavailable; sending inline guidance.")
+    post(repo, args.number, body)
     print(f"Notified {', '.join(people)}.")
     return 0
 

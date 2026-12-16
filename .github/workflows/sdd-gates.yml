@@ -294,6 +294,7 @@ jobs:
           AWAITING_HUMAN: ${{ steps.eval.outputs.awaiting_human }}
           WAITING_ROUND: ${{ steps.eval.outputs.waiting_round }}
           ESCALATED_IDS: ${{ steps.threads.outputs.escalated_ids }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
           # The ready step reads PHASE and LEDGER_DIR from the environment
           # (not flags), so a branch that still has an older notify.py works.
           LEDGER_DIR: ${{ steps.eval.outputs.ledger_dir }}

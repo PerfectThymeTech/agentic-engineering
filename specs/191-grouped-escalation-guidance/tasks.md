@@ -26,7 +26,7 @@ No setup changes, new dependencies or separate setup commit are needed.
 
 ## Phase 5: US3 — Deliver safe fallback and integrate all paths (P1)
 
-- [ ] T004 [US3] Capture `cmd_waiting` posts offline in `tooling/tests/test_gates.py` (`NotifyTest`) before wiring `tooling/ci/notify.py` and the existing blocked-user setting in `.github/workflows/sdd-gates.yml` (FR-001–006, SC-001–004). Enrich due notices only, using [data-model.md](data-model.md) `Waiting.threads` and the full paginated view. Test current, mixed, missing, hidden, duplicate, forged, stale, claimed and consumed indexes, permission/read errors, oversize and count-only input. Preserve other reasons, recipients and suppression across repeats; no waits, new permissions or index writes.
+- [X] T004 [US3] Capture `cmd_waiting` posts offline in `tooling/tests/test_gates.py` (`NotifyTest`) before wiring `tooling/ci/notify.py` and the existing blocked-user setting in `.github/workflows/sdd-gates.yml` (FR-001–006, SC-001–004). Enrich due notices only, using [data-model.md](data-model.md) `Waiting.threads` and the full paginated view. Test current, mixed, missing, hidden, duplicate, forged, stale, claimed and consumed indexes, permission/read errors, oversize and count-only input. Preserve other reasons, recipients and suppression across repeats; no waits, new permissions or index writes.
   Check: `python3 -m unittest discover -s tooling/tests -p test_gates.py -k NotifyTest -v` (quickstart) passes: one safe post when due, including inline help on failure, none on repeat. Run the quickstart's pinned `actionlint` command for `.github/workflows/sdd-gates.yml`; expect no diagnostics.
 
 ## Phase 6: Maintainer guide and verification

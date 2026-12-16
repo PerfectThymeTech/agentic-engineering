@@ -39,6 +39,7 @@ outcome = load("assess_outcome", OUTCOME_PATH)
 author_gate = load("author_gate", AUTHOR_GATE_PATH)
 triage_sweep = load("triage_sweep", TRIAGE_SWEEP_PATH)
 notify = load("notify", NOTIFY_PATH)
+decisions = load("test_triage_decisions", ROOT / "tooling/tests/test_triage_decisions.py")
 
 PASSED = [
     "clarify=passed", "plan=done", "tasks=done", "analyze=passed",
@@ -2961,6 +2962,129 @@ class NotifyTest(unittest.TestCase):
     def comment(self, at, user=None, **marker):
         kind = marker.pop("kind", "waiting:sdd:needs-input")
         return {"user": user or self.BOT, "created_at": at, "body": f"🔔 @a\n\n{notify.marker(kind, **marker)}"}
+
+    def waiting_post(self, threads, timeline, ids="PRRT_11,PRRT_22", *, hidden=False, permission="write",
+                     blocked="", recipients=True):
+        """Capture a due post and replay its marker. A repeat must not even fetch the index."""
+        env = {"GITHUB_REPOSITORY": decisions.REPO, "GITHUB_SERVER_URL": "https://github.com",
+               "SDD_MAINTAINERS": "bob alice" if recipients else "github-actions", "BLOCKED_USERS": blocked}
+        args = ["waiting", "--number", "14", "--label", "sdd:needs-input", "--phase", "sdd:clarify",
+                "--awaiting-human", "--round", "round1", "--requester", "alice" if recipients else "",
+                "--threads", ids, "--escalated", "4"]
+        index = timeline[0] if isinstance(timeline, list) and timeline else {}
+        node = {"isMinimized": hidden, "body": index.get("body"), "updatedAt": index.get("updated_at")}
+        sweep = decisions.sweep
+        comments = []
+        with patch.dict(os.environ, env), redirect_stdout(StringIO()), \
+                patch.object(notify, "gh_list", side_effect=[[], comments, [], comments]), \
+                patch.object(notify, "gh", return_value=json.dumps({"data": {"node": node}})), \
+                patch.object(notify, "post") as post, patch.object(time, "sleep", side_effect=AssertionError), \
+                patch.object(sweep, "fetch_threads", side_effect=[threads]) as fetch, \
+                patch.object(sweep, "fetch_timeline", side_effect=[timeline]) as history, \
+                patch.object(sweep, "select_prs", return_value=[decisions.PR]), \
+                patch.object(sweep, "gh_text", return_value=json.dumps({"permission": permission})), \
+                patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "run_gh", side_effect=AssertionError("unexpected sweep write")):
+            self.assertEqual(notify.main(args), 0)
+            if not ids or not recipients:
+                fetch.assert_not_called()
+                history.assert_not_called()
+            if not recipients:
+                post.assert_not_called()
+                return
+            post.assert_called_once()
+            repo, number, body = post.call_args.args
+            self.assertEqual((repo, number), (decisions.REPO, "14"))
+            self.assertTrue(body.startswith("🔔 @alice @bob:"))
+            self.assertIn("The clarify questions", body)
+            self.assertTrue(body.endswith(notify.marker("waiting:sdd:needs-input", round="round1", threads=ids)))
+            comments.append({"user": self.BOT, "created_at": decisions.at(12), "body": body})
+            self.assertEqual(notify.main(args), 0)
+            post.assert_called_once()
+            return body
+
+    def test_waiting_posts_current_and_mixed_choices_only_when_due(self):
+        threads = [decisions.thread(i) for i in (11, 22, 33)]
+        view = decisions.sweep.decision_view(decisions.REPO, decisions.PR, threads, lambda _: True, [])
+        index = decisions.comment(view.render())
+        body = self.waiting_post(threads, [index], "PRRT_11,PRRT_22,PRRT_33")
+        self.assertIn("[Review decisions](https://github.com/octo/repo/pull/14#issuecomment-301)", body)
+        self.assertLess(body.index("[Review decisions]"), body.index("[E11]"))
+        self.assertEqual(body.count("**Grouped or inline**"), 3)
+        self.assertNotIn(view.code, body)
+        self.assertNotIn("Answer each", body)
+        self.waiting_post(threads, [index], recipients=False)
+
+        owner = {"__typename": "User", "login": "owner"}
+        threads[1]["comments"] += [
+            dict(decisions.reply(77, "triage: apply", 4, owner), url=view.url + "#discussion_r77"),
+            decisions.reply(302, decisions.blocked(root=22) + decisions.FOOTER, 6)]
+        mixed = decisions.sweep.decision_view(decisions.REPO, decisions.PR, threads, lambda _: True, [])
+        body = self.waiting_post(threads, [decisions.comment(mixed.render(), second=7)])
+        self.assertIn("2 escalated review threads. Open [Review decisions]", body)
+        self.assertIn("#discussion_r11) · reviewer · undecided · **Grouped or inline**", body)
+        self.assertIn("#discussion_r22) · reviewer · blocked fix · **Inline only**", body)
+        self.assertIn("reply `triage: apply` after the fix lands", body)
+        self.assertNotIn("E33", body)
+
+    def test_waiting_falls_back_without_losing_verified_links_or_other_reasons(self):
+        threads = [decisions.thread(i) for i in (11, 22)]
+        view = decisions.sweep.decision_view(decisions.REPO, decisions.PR, threads, lambda _: True, [])
+        index = decisions.comment(view.render())
+        response = decisions.comment(f"triage: apply E11 @{view.code}", 401, 4, "owner", "User")
+        claimed = decisions.sweep.decision_view(decisions.REPO, decisions.PR, threads, lambda _: True, [index])
+        claimed.response = claimed.choose([index, response], lambda _: True)
+        claimed.claim = claimed.response.id
+        for case, timeline, options in (
+            ("missing", [], {}), ("hidden", [index], {"hidden": True}),
+            ("duplicate", [index, dict(index, id=302)], {}),
+            ("forged", [decisions.comment(index["body"], login="owner", kind="User")], {}),
+            ("stale", [dict(index, body=index["body"] + "changed")], {}),
+            ("claimed", [dict(index, body=claimed.render(), updated_at=decisions.at(5)), response], {}),
+            ("consumed", [index, response], {}),
+            ("permissions", [index, response], {"permission": None}),
+            ("timeline", subprocess.CalledProcessError(1, ["gh"]), {}),
+        ):
+            with self.subTest(case=case):
+                body = self.waiting_post(threads, timeline, **options)
+                self.assertNotRegex(body, "Review decisions|Grouped or inline|single-use code")
+                self.assertIn("#discussion_r11) · reviewer", body)
+                self.assertIn("#discussion_r22) · reviewer", body)
+                self.assertIn("**Inline only**", body)
+                self.assertIn("`triage: explain <question>`", body)
+                if case in ("claimed", "consumed"):
+                    self.assertIn("awaiting triage · **No reply needed**", body)
+        body = self.waiting_post(threads, [index, response], blocked="OWNER")
+        self.assertIn("[Review decisions]", body)
+
+    def test_waiting_count_only_unreadable_and_oversized_threads_keep_inline_help(self):
+        many = [decisions.thread(i) for i in range(1, 651)]
+        for ids, threads, count in (("", [], 4), ("PRRT_11", subprocess.TimeoutExpired("gh", 1), 1),
+                                    (",".join(t["id"] for t in many), many, len(many))):
+            with self.subTest(count=count):
+                body = self.waiting_post(threads, [], ids)
+                self.assertLessEqual(len(body.encode()), 65536)
+                self.assertIn(f"{count} escalated review thread", body)
+                self.assertIn("escalated conversations", body)
+                self.assertIn("`triage: reject <reason>`", body)
+                self.assertNotRegex(body, "Review decisions|#discussion_r|Grouped or inline")
+
+    def test_waiting_only_review_reads_are_optional(self):
+        args = ["waiting", "--number", "14", "--label", "sdd:needs-input", "--requester", "alice",
+                "--threads", "PRRT_11"]
+        failure = subprocess.CalledProcessError(1, ["gh"])
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": decisions.REPO}), redirect_stdout(StringIO()), \
+                patch.object(notify, "gh_list", side_effect=[failure, [], []]), \
+                patch.object(decisions.sweep, "fetch_threads", side_effect=failure) as fetch, \
+                patch.object(notify, "post", side_effect=failure) as post:
+            with self.assertRaises(subprocess.CalledProcessError):
+                notify.main(args)
+            fetch.assert_not_called()
+            post.assert_not_called()
+            with self.assertRaises(subprocess.CalledProcessError):
+                notify.main(args)
+            post.assert_called_once()
+            self.assertIn("`triage: apply`", post.call_args.args[2])
 
     def test_maintainers_from_the_variable_or_codeowners(self):
         self.assertEqual(notify.maintainers("@alice, bob  org/team bob github-actions[bot]", ""), ["alice", "bob"])

@@ -61,3 +61,6 @@ on the human's behalf.
 - 2026-12-16 — implement session: T003 (Phase 4: US2 — Distinguish mixed next steps (P1))
 - 2026-12-16 — T003: tests first reproduced the missing list, a repeat prompt after resolution and ambiguous links. Offline previews retained gate order, original reviewers and blocked-fix help without the index. All 48 decision, 7 notifier and 53 sweep tests passed. Delivery remains unchanged until T004.
 - 2026-12-16 — paused after T003: Phase 4 done
+- 2026-12-16 — resumed: T004
+- 2026-12-16 — implement session: T004 (Phase 5: US3 — Deliver safe fallback and integrate all paths (P1))
+- 2026-12-16 — T004: offline CLI tests first reproduced missing grouped, thread and fallback guidance. Captured current, mixed and fallback posts preserved recipients, other reasons and markers; repeat rounds did not post again. All 11 notifier, 48 decision and 53 sweep tests passed, as did pinned actionlint for sdd-gates.yml and the action pin check.
