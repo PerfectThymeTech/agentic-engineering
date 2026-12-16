@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 0
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-16
@@ -64,3 +64,5 @@ on the human's behalf.
 - 2026-12-16 — implement session: T004 (Phase 5: Polish and cross-cutting concerns)
 - 2026-12-16 — T004: compared section 3 with --new feat, --new fix and the read-only #187 refresh preview. All three match the documented four rows, evidence before the closed disclosure and full gate ledger inside it.
 - 2026-12-16 — implementation complete
+- 2026-12-16 — Pass 1: 6 FRs, 4 success criteria, 6 acceptance scenarios, 4 tasks, all 3 planned touchpoints and 7 constitution principles checked; no gaps. StatusBlockTest: 21 passed. Action pins and diff checks passed. Linux CI run 49825808058 passed on a473738 including the full test harness and linters.
+- 2026-12-16 — converged after 1 pass(es); tests green
