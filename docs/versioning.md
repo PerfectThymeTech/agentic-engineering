@@ -45,7 +45,7 @@ before changing `tooling/TEMPLATE_VERSION` to keep that comparison meaningful.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v1.5.0
+   to=refs/template/tags/v1.6.0
    git diff "$from" "$to" -- .github tooling docs .specify REVIEW.md \
      ':(exclude).specify/assessments' | git apply --3way
    ```
@@ -79,22 +79,59 @@ before changing `tooling/TEMPLATE_VERSION` to keep that comparison meaningful.
 
 Upgrading across several releases? Follow every section from your version on.
 
-### Automatic CI recovery
+### 1.5.0 to 1.6.0
 
-This optional addition stays off on upgrade. Bring in
-`.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/` (including both
-`ci_recovery` modules), the matching tests, `tooling/repo/labels.txt` and
-the full `sdd-agents` instruction block together. Preserve any customized
-completion names and continuation changes. Add `sdd:ci-tracked` using the
-label inventory, not by applying it to PRs yourself. No existing ledger
-migration, release, new required check or automatic opt-in is needed.
+This minor release adds no required check or human gate. Keep existing
+ledgers, approvals and task lists. Only opting in to CI recovery needs
+new secrets.
 
-Before [opting in](setup.md#automatic-ci-recovery), review the workflow
-and policy on the default branch, the branch-restricted environment and
-its separate `SDD_CI_VARIABLES_TOKEN` (Variables read only). The shared
-relay needs no new scope. Update older PR branches so the
-implementing agent receives the repair instructions and merge CI has the
-reviewed revision binding. Test the fixtures without enabling a live run.
+The optional [preflight](setup.md#read-only-setup-and-upgrade-preflight)
+is new in 1.6.0. To check for local customizations **before** upgrading,
+fetch the template tags and run the reviewed 1.6.0 script from the root
+of your 1.5.0 checkout (`python3 -I /path/to/1.6.0/tooling/repo/doctor.py`,
+Python 3.10+). It reads your current `tooling/TEMPLATE_VERSION`. After
+the upgrade, run `python3 -I tooling/repo/doctor.py` from your own copy.
+
+- **Upgrade the sweep and its helpers together.** Bring in
+  `sdd-triage-sweep.yml`, the new `sdd-continuation-wait.yml`, all matching
+  `tooling/ci/` helpers and tests, and `.github/actionlint.yaml`. The sweep
+  imports `triage_decisions.py` even if you only use inline replies.
+  Check that your Actions host supports `queue: max`. Keep custom workflow
+  names in `workflow_run.workflows` and your existing `SDD_AUTO_CONTINUE`
+  setting. The [bounded recheck](setup.md#automatic-continuation) needs
+  no new secret. Update open branches still running an older review waiter
+  when prompted.
+- **Merge review and PR customizations.** Keep `checks: read` in
+  `sdd-gates.yml` for the [mobile summary](process.md#3-specify).
+  Older status-only PRs get a squash preview, not a rename or new footer.
+  Bring in the review triager profile, `sdd-review-triage.md` and its lock.
+  Preserve your project commands and allowed hosts, then recompile with
+  gh-aw v1.4.8. The [Review decisions comment](process.md#automated-review-triage)
+  lets you handle several escalations at once; inline replies still work.
+- **Refresh Spec Kit and agent rules.** Replace the marked `sdd-agents`
+  block as a unit. Bring in the `agentic` extension's PR command and the
+  `agentic-sdd` preset 1.4.1, including the tasks wrapper that replaces the
+  old append file. Run **Spec Kit sync** after merging even though the CLI
+  version is unchanged. [Check the generated skill hashes](../tooling/speckit/presets/agentic-sdd/README.md#install-or-update)
+  against the committed files. New tasks group edits that must pass project
+  checks together. For approved tasks, tick only the checkbox and record
+  results in ledger history, `research.md` or the PR, even if the task
+  asks for evidence in `tasks.md`.
+
+#### Automatic CI recovery
+
+Recovery stays off even if automatic continuation is on. To
+[opt in on GitHub.com](setup.md#automatic-ci-recovery), include both
+`ci_recovery` modules and add `sdd:ci-tracked` from `tooling/repo/labels.txt`;
+don't apply it to PRs yourself. Review `.github/sdd-ci-recovery.json` and
+the selected workflows on the default branch. Update older PR branches
+with the repair instructions and the revision binding for merge CI.
+Run the offline fixtures before enabling live retries.
+
+Restrict the `sdd-ci-recovery` environment to the default branch, with
+`SDD_CI_STATE_KEY` and a separate `SDD_CI_VARIABLES_TOKEN` (Variables
+read only). The shared relay needs no new scope. With `AGENTIC_WORKFLOWS=on`,
+set the repository variable `SDD_AUTO_FIX_CI=on` **last**.
 
 **Rollback:** Set `SDD_AUTO_FIX_CI=off` first. Check for pending retries,
 sessions and review requests before reverting the integration as a unit.
