@@ -88,6 +88,7 @@ import re
 import subprocess
 import sys
 import time
+from collections import Counter
 from datetime import datetime
 from itertools import combinations
 from pathlib import Path
@@ -252,24 +253,43 @@ def visible_index(index: dict) -> bool:
 
 
 def grouped_guidance(repo: str, number: int, notified: list[str], threads: list[dict],
-                     timeline: list[dict]) -> tuple[str, set[str]]:
-    """Return the grouped instructions and the notified thread IDs they apply to. Never claim a response."""
+                     timeline: list[dict]) -> tuple[str, set[str], dict[str, str]]:
+    """Return grouped instructions, eligible thread IDs and independently verified thread states."""
     import triage_sweep as sweep
 
-    unavailable = "", set()
+    states = {}
+    unavailable = "", set(), states
     try:
         if not notified or len({thread["id"] for thread in threads}) != len(threads):
             return unavailable
         pr, = sweep.select_prs(repo, str(number), "")
-        if (sweep.precheck(pr) or pr["number"] != number or pr["state"] != "open"
-                or pr["head"]["repo"]["full_name"] != repo):
-            return unavailable
         decides = sweep.decision_checker(repo)
         # The code depends on every entry, including threads outside this notification.
         checked = sweep.with_group_history(repo, number, threads, timeline, decides)
+        # Duplicate indexes prevent constructing a View. Keep lock events for inline status.
+        if len(sweep.triage_decisions.index_comments(timeline)) > 1:
+            timeline = [event for event in timeline if event.get("event") != "commented"]
         view = sweep.decision_view(repo, pr, checked, decides, timeline)
+        states.update((thread["id"], state) for thread, _, state in view.entries.values())
+        # A decision can finish between the gate count and the notice. Resolution alone isn't a decision.
+        if view.complete:
+            for thread in checked:
+                if thread["id"] not in states and any(
+                        sweep.is_triage_reply(c) and sweep.ESCALATION.match(c.get("body") or "")
+                        for c in thread["comments"][1:]):
+                    states[thread["id"]] = "decision recorded"
         index = view.index
-        if (not view.complete or not index or view.claim or index.get("minimized")
+        if not index:
+            return unavailable
+        if view.claim or sweep.has_response_attempt(view, timeline, decides):
+            selected = view.choose(timeline, decides)
+            if selected and sweep.original_response(timeline, selected):
+                for key in selected.ids:
+                    states[view.entries[key][0]["id"]] = "submitted"
+            return unavailable
+        if (sweep.precheck(pr) or pr["number"] != number or pr["state"] != "open"
+                or pr["head"]["repo"]["full_name"] != repo
+                or not view.complete or index.get("minimized")
                 or not valid_comment_id(index["id"]) or not index.get("node_id")
                 or any(not valid_comment_id(t["comments"][0]["databaseId"]) for t, _, _ in view.entries.values())
                 or not view.issued or view.render() != index["body"]):
@@ -278,18 +298,68 @@ def grouped_guidance(repo: str, number: int, notified: list[str], threads: list[
         if datetime.strptime(view.issued, timestamp) < datetime.strptime(index["created_at"], timestamp):
             return unavailable
         eligible = set(notified).intersection(view.entries[key][0]["id"] for key in view.selectable)
-        if (not eligible or sweep.has_response_attempt(view, timeline, decides)
-                or not visible_index(index) or sweep.target_blocker(repo, pr)):
+        if not eligible or not visible_index(index) or sweep.target_blocker(repo, pr):
             return unavailable
     except (sweep.PermissionUnavailable, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
-        # Duplicate indexes, malformed data and failed reads cannot establish a current choice.
+        # Malformed data and failed reads cannot establish a current choice.
         return unavailable
 
     return (f"Open [Review decisions]({view.url}#issuecomment-{index['id']}). "
             "Post one new top-level PR comment with `triage:`, one action, 1–30 distinct eligible IDs you choose "
             "and the current single-use code from the index. `apply` requests a fix; `resolve` verifies a landed fix; "
             "`reject` requires ` -- reason` after the code, shared by those IDs. "
-            "Use separate inline replies for different rejection reasons.", eligible)
+            "Use separate inline replies for different rejection reasons.", eligible, states)
+
+
+def escalation_reason(repo: str, number: int, notified: list[str], threads: list[dict], timeline: list[dict]) -> str:
+    """One waiting reason, in gate order, with links to the original review comments."""
+    guidance, eligible, states = grouped_guidance(repo, number, notified, threads, timeline)
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+    by_id = {}
+    root_counts = Counter()
+    for thread in threads:
+        key = thread.get("id")
+        root = (thread.get("comments") or [{}])[0]
+        if valid_comment_id(root.get("databaseId")):
+            root_counts[root["databaseId"]] += 1
+        by_id[key] = (root, thread.get("isResolved")) if key not in by_id else ({}, False)
+    if any(count > 1 for count in root_counts.values()):
+        guidance, eligible = "", set()
+
+    count = len(notified)
+    lines = [f"{count} escalated review thread{'s' if count != 1 else ''}."]
+    if guidance:
+        lines[0] += " " + guidance
+    lines.append("")
+    needs_help = False
+    for position, key in enumerate(notified, 1):
+        root, resolved = by_id.get(key, ({}, False))
+        root_id = root.get("databaseId")
+        target = f"Thread {position}"
+        if valid_comment_id(root_id) and root_counts[root_id] == 1:
+            target = f"[E{root_id}]({server}/{repo}/pull/{number}#discussion_r{root_id})"
+        login = (root.get("author") or {}).get("login")
+        if not isinstance(login, str) or not LOGIN_RE.fullmatch(login.removesuffix("[bot]")):
+            login = "unknown reviewer"
+
+        state = states.get(key)
+        if state == "handoff":
+            action = "blocked fix · **Inline only** — reply `triage: apply` after the fix lands"
+        elif state:
+            status = state if state in ("resolution pending", "decision recorded") else "awaiting triage"
+            action = f"{status} · **No reply needed**"
+        else:
+            status = "undecided" if state == "" else "check current status"
+            if resolved and state == "":
+                status = "resolved, still undecided"
+            options = "Grouped or inline" if key in eligible else "Inline only"
+            action = f"{status} · **{options}**"
+            needs_help = True
+        lines.append(f"  - {target} · {login} · {action}")
+    if needs_help:
+        lines += ["", "  For undecided threads, reply inline with `triage: apply`, `triage: reject <reason>` "
+                  "or `triage: <instructions>`. Ask `triage: explain <question>` for detail without deciding"]
+    return "\n".join(lines)
 
 
 def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info: bool,

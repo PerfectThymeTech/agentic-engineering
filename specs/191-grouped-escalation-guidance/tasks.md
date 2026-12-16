@@ -21,7 +21,7 @@ No setup changes, new dependencies or separate setup commit are needed.
 
 ## Phase 4: US2 — Distinguish mixed next steps (P1)
 
-- [ ] T003 [US2] Test and render one compact list in `tooling/tests/test_triage_decisions.py` and `tooling/ci/notify.py` per [data-model.md](data-model.md) `Thread.id`, `Thread.root`, `Thread.reviewer` and `View.entries` (FR-003–004, SC-002). Cover mixed handoffs, resolved-but-undecided threads, pending triage and resolution, missing authors and hostile text. Keep verified details independent of index availability.
+- [X] T003 [US2] Test and render one compact list in `tooling/tests/test_triage_decisions.py` and `tooling/ci/notify.py` per [data-model.md](data-model.md) `Thread.id`, `Thread.root`, `Thread.reviewer` and `View.entries` (FR-003–004, SC-002). Cover mixed handoffs, resolved-but-undecided threads, pending triage and resolution, missing authors and hostile text. Keep verified details independent of index availability.
   Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py -v` (quickstart) passes. Compare with `contracts/notice.md`: correct link, non-mention reviewer, status and label per item, inline commands and specific recheck guidance, no extra pings or repeated decisions.
 
 ## Phase 5: US3 — Deliver safe fallback and integrate all paths (P1)
