@@ -59,6 +59,7 @@ import shutil
 import sys
 import tempfile
 import time
+import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
 from contextlib import ExitStack, contextmanager, nullcontext
@@ -5486,7 +5487,11 @@ def _discard_cycle(record: Project, work: Project, user: str) -> dict:
 
 
 def _digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 DRAFT_SKIP = (MANIFEST, START_HERE, CURRENT_STATUS, CYCLE_LOG)
@@ -7033,6 +7038,85 @@ def _work_dir(args: argparse.Namespace) -> Path:
         return Path(args.work)
     record = Path(args.record).resolve()
     return record.parent / f"{record.name}-work"
+
+
+def mediated_path_key(rel: str) -> str:
+    """Use a portable collision key, even on case-sensitive rehearsal hosts."""
+    for part in rel.split("/"):
+        if (not part or part != part.strip() or part.startswith(".") or part.endswith((".", ".tmp-workbench"))
+                or re.search(r'[\\:*?"<>|\x00-\x1f]', part)
+                or re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", part, re.I)):
+            raise WorkbenchError("unsafe or temporary path in mediated inventory")
+    return unicodedata.normalize("NFC", rel).casefold()
+
+
+def _mediated_inventory(root: Path) -> tuple[list[str], dict[str, dict]]:
+    folders, files, seen = [], {}, set()
+    pending = [root]
+    try:
+        while pending:
+            path = pending.pop()
+            if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+                raise WorkbenchError("linked content in mediated inventory")
+            if path != root:
+                rel = path.relative_to(root).as_posix()
+                key = mediated_path_key(rel)
+                if key in seen:
+                    raise WorkbenchError("colliding paths in mediated inventory")
+                seen.add(key)
+                if path.is_file():
+                    info = path.stat()
+                    if info.st_nlink != 1:
+                        raise WorkbenchError("linked content in mediated inventory")
+                    files[rel] = {"bytes": info.st_size, "sha256": _digest(path)}
+                    continue
+                folders.append(rel)
+            if not path.is_dir():
+                raise WorkbenchError("expected a regular file or directory in mediated inventory")
+            pending.extend(path.iterdir())
+    except OSError as exc:
+        raise WorkbenchError("cannot read the complete mediated inventory") from exc
+    return sorted(folders), files
+
+
+def prepare_mediated_onboarding(project: Project, target: dict) -> dict:
+    """Bind a synthetic C000 candidate to an empty test target. Never authorizes a write."""
+    if (not isinstance(target, dict)
+            or not all(isinstance(target.get(k), str) and target[k].strip()
+                       for k in ("driveId", "folderId", "revision"))
+            or not all(target.get(k) is True for k in ("private", "exclusive", "complete"))
+            or target.get("items") != [] or not is_named_person(target.get("onboardingBy"))):
+        raise WorkbenchError("expected an authorized, private, exclusively held and completely empty test target")
+    project = Project(project.root)
+    folders, files = _mediated_inventory(project.root)
+    required = {MANIFEST, START_HERE, CURRENT_STATUS, BRIEF, RACI, CONTEXT_SUMMARY, QAS_MD, BACKLOG,
+                ICON_VERSION, *REGISTERS, "11-Cycle-History/C000/cycle.json",
+                "11-Cycle-History/C000/cycle-summary.md", "11-Cycle-History/C000/delta.md"}
+    if not required.issubset(files) or not validate_tree(project)["ok"]:
+        raise WorkbenchError("incomplete or invalid onboarding candidate")
+    manifest = _ready(project)
+    state = manifest["state"]
+    cycle = project.cycle_record("C000")
+    if (manifest["project"].get("testRecord") is not True or state["currentCycle"] != "C000"
+            or any(state["lock"].values()) or project.cycle_dirs() != ["C000"] or not cycle
+            or cycle.get("mode") != "onboarding" or cycle["commit"]["status"] != "committed"):
+        raise WorkbenchError("expected an idle onboarded C000 test record")
+    _compatible_build(manifest)
+    _compatible_build(cycle)
+    sources = {s["location"] for s in project.items("SRC") if is_project_path(s.get("location"))}
+    allowed_folders = set(FOLDERS) | {parent.as_posix() for rel in files for parent in Path(rel).parents}
+    if (set(files) != required | sources or set(folders) - allowed_folders
+            or any(not rel.startswith(SOURCE_FILES + "/") for rel in sources) or not lint_tree(project)["ok"]):
+        raise WorkbenchError("unexpected or missing onboarding content; check the source inventory")
+    if (folders, files) != _mediated_inventory(project.root):
+        raise WorkbenchError("candidate changed during onboarding checks")
+    entries = [{"path": rel, "group": "folders", "condition": "absent"} for rel in folders]
+    for group, paths in commit_groups(sorted(files), "C000").items():
+        entries.extend({"path": rel, "group": group, "condition": "absent", **files[rel]} for rel in paths)
+    request = {"operationId": uuid.uuid4().hex, "target": copy.deepcopy(target), **_identity(manifest),
+               "baseCycle": None, "cycle": "C000", "workId": uuid.uuid4().hex, "buildId": manifest["buildId"],
+               "operator": target["onboardingBy"], "snapshot": _fingerprint(entries), "entries": entries}
+    return {"status": "rehearsal-only", "cloudVerified": False, "binding": _fingerprint(request), **request}
 
 
 def compare_download(source: Path, download: Path) -> dict:
