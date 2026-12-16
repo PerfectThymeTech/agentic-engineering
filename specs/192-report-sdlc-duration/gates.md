@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 1
 converge_gap_passes: 1
@@ -86,3 +86,4 @@ on the human's behalf.
 - 2026-12-16 — T013: reproduced lost history and a false publication after a missing push. 76 report tests passed. Replay retained 12 min to spec, the first 4 min wait and 09:40 start without bridging the break; independent notices and final head still usable.
 - 2026-12-16 — T014: reproduced stale review timing across missing middle and final pushes and lost competing IDs. 79 report tests passed. Replay retained both candidate references without choosing a start, plus 3 min of independent triage; bounded and explicit requests remained measurable.
 - 2026-12-16 — T015: reproduced false 7 min durations for four nonterminal states. All 81 report tests passed. Replay retained both timestamps with a nonterminal state reference and ambiguous gap; sibling session, CI, delivery and missing-finish handling verified.
+- 2026-12-16 — implementation complete
