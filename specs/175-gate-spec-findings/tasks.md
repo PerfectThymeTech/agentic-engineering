@@ -54,7 +54,7 @@ Count two blockers both times; keep advisory notes separate.
   `python3 -m unittest -v tooling.tests.test_spec_findings` passes for legitimate
   body-only items, matched, unrelated and missing mirrors, conflicting IDs,
   stale, edited, forged and replayed sources, incomplete pages and expired receipts.
-- [ ] T004 [US1] In `tooling/tests/test_gates.py` and `tooling/tests/test_spec_findings.py`
+- [X] T004 [US1] In `tooling/tests/test_gates.py` and `tooling/tests/test_spec_findings.py`
   cover the proposed and actual review. Update `.github/workflows/sdd-spec-review.md`
   and `tooling/ci/spec_findings.py` for detected-output validation, bot COMMENT,
   anchor fallback and read-back. Revalidate `data-model.md` `Finding.prior_id`

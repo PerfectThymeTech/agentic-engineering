@@ -2038,6 +2038,23 @@ class ModelDocsTest(unittest.TestCase):
                                      job)
 
 
+class SpecPublicationWorkflowTest(unittest.TestCase):
+    def test_manifest_precedes_safe_outputs_and_receipt_follows_readback(self):
+        lock = (ROOT / ".github/workflows/sdd-spec-review.lock.yml").read_text(encoding="utf-8")
+        job = lock.split("\n  safe_outputs:\n", 1)[1].split("\n  start_triage:\n", 1)[0]
+        before, writes = job.split("- name: Process Safe Outputs", 1)
+        self.assertLess(before.index("id: setup-agent-output-env"), before.index("Validate spec proposal"))
+        self.assertLess(before.index("Validate spec proposal"), before.index("Upload spec manifest"))
+        self.assertIn("steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT", before)
+        self.assertIn("sdd-manifest-${{ github.run_id }}-${{ github.run_attempt }}", before)
+        self.assertNotIn("overwrite: true", before)
+        self.assertIn("github-token: ${{ secrets.GITHUB_TOKEN }}", writes)
+        finish = lock.split("\n  start_triage:\n", 1)[1]
+        self.assertLess(finish.index("Verify spec publication"), finish.index("Upload spec receipt"))
+        self.assertIn("sdd-receipt-${{ github.run_id }}-${{ github.run_attempt }}", finish)
+        self.assertIn("Start the SDD review triage", finish)
+
+
 class TriageWorkflowTest(unittest.TestCase):
     """The deterministic steps inline in .github/workflows/sdd-review-triage.md."""
 
