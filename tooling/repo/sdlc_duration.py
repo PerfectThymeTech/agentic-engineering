@@ -1,11 +1,41 @@
 """Report elapsed delivery time and waits for one SDD change."""
 
+import argparse
 import re
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from enum import Enum
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "Expected --repo OWNER/REPO --issue N --pr M\n")
+
+
+def _number(value: str) -> int:
+    digits = value.lstrip("0")
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", digits) or int(digits) > 2**31 - 1:
+        raise ValueError("Expected a positive GitHub number")
+    return int(digits)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = _Parser(prog="python3 -m tooling.repo.sdlc_duration", description=__doc__, allow_abbrev=False)
+    parser.add_argument("--repo", required=True, action="append", metavar="OWNER/REPO")
+    parser.add_argument("--issue", required=True, action="append", type=_number, metavar="N")
+    parser.add_argument("--pr", required=True, action="append", type=_number, metavar="M")
+    args = parser.parse_args(argv)
+    if any(len(values) != 1 for values in vars(args).values()):
+        parser.error("Duplicate argument")
+    repo = args.repo[0]
+    if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_.][a-zA-Z0-9_.-]*", repo)
+            or repo.split("/")[1] in (".", "..")):
+        parser.error("Invalid repository")
+    return argparse.Namespace(repo=repo, issue=args.issue[0], pr=args.pr[0])
 
 
 @dataclass(frozen=True, order=True)

@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import Enum
 from urllib.parse import urlencode
 
@@ -15,13 +16,18 @@ class Unavailable(Exception):
     """A source could not be read reliably. Messages must be safe to display."""
 
 
+class Ambiguous(Exception):
+    """The records cannot be attributed to one stable change."""
+
+
 class Query(Enum):
     CLOSING_ISSUES = """query($owner:String!, $name:String!, $pr:Int!, $after:String) {
       repository(owner:$owner, name:$name) {
+        id
         pullRequest(number:$pr) {
-          headRefOid
+          id headRefOid
           closingIssuesReferences(first:100, after:$after) {
-            totalCount nodes { id number repository { nameWithOwner } }
+            totalCount nodes { id number repository { id nameWithOwner } }
             pageInfo { hasNextPage endCursor }
           }
         }
@@ -129,3 +135,160 @@ def connection(load: Callable[[str | None], dict]) -> list[dict]:
             raise Unavailable("Invalid GitHub pagination")
         seen.add(cursor)
     raise Unavailable("GitHub page limit reached")
+
+
+@dataclass(frozen=True)
+class Issue:
+    repo: str
+    number: int
+    id: int
+    node_id: str
+    created_at: str | None
+
+
+@dataclass(frozen=True)
+class Pull:
+    repo: str
+    repo_id: int
+    repo_node_id: str
+    number: int
+    id: int
+    node_id: str
+    head: str
+    changed_files: int
+    merged: bool
+    merged_at: str | None
+
+
+@dataclass(frozen=True)
+class Change:
+    issue: Issue
+    pull: Pull
+    feature_dir: str
+
+    @property
+    def identity(self) -> tuple:
+        return (self.pull.repo_id, self.pull.repo, self.issue.number, self.issue.id,
+                self.pull.number, self.pull.id, self.feature_dir)
+
+    @property
+    def head(self) -> str:
+        return self.pull.head
+
+
+def _object(value: object) -> dict:
+    if not isinstance(value, dict):
+        raise Unavailable("Missing GitHub identity")
+    return value
+
+
+def _id(value: object) -> int:
+    if type(value) is not int or value <= 0:
+        raise Unavailable("Invalid GitHub ID")
+    return value
+
+
+def _node_id(record: dict) -> str:
+    value = record.get("node_id")
+    if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9_=-]+", value):
+        raise Unavailable("Invalid GitHub node ID")
+    return value
+
+
+def read_issue(repo: str, number: int) -> Issue:
+    record = get(f"repos/{repo}/issues/{number}")
+    if ("pull_request" in record or _id(record.get("number")) != number
+            or str(record.get("repository_url")).lower() != f"https://api.github.com/repos/{repo.lower()}"):
+        raise Ambiguous("Issue does not match the requested repository and number")
+    created = record.get("created_at")
+    return Issue(repo.lower(), number, _id(record.get("id")), _node_id(record),
+                 created if isinstance(created, str) else None)
+
+
+def read_pull(repo: str, number: int) -> Pull:
+    record = get(f"repos/{repo}/pulls/{number}")
+    base = _object(_object(record.get("base")).get("repo"))
+    if _id(record.get("number")) != number or str(base.get("full_name")).lower() != repo.lower():
+        raise Ambiguous("PR does not match the requested repository and number")
+    head = _object(record.get("head")).get("sha")
+    merged, merged_at = record.get("merged"), record.get("merged_at")
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
+        raise Unavailable("Invalid PR head")
+    if not isinstance(merged, bool) or "merged_at" not in record or (
+            merged_at is not None and not isinstance(merged_at, str)):
+        raise Unavailable("Invalid PR merge state")
+    if merged != (merged_at is not None):
+        raise Ambiguous("Conflicting PR merge state")
+    return Pull(repo.lower(), _id(base.get("id")), _node_id(base), number, _id(record.get("id")),
+                _node_id(record), head, _count(record.get("changed_files"), None), merged, merged_at)
+
+
+def _feature_dir(pull: Pull, issue: int) -> str:
+    files = pages(f"repos/{pull.repo}/pulls/{pull.number}/files")
+    paths = {}
+    features = set()
+    for item in files:
+        path = item.get("filename")
+        if not isinstance(path, str) or not path or path in paths:
+            raise Unavailable("Invalid PR file list")
+        paths[path] = item.get("status")
+        names = [path]
+        if item.get("status") == "renamed" or "previous_filename" in item:
+            previous = item.get("previous_filename")
+            if not isinstance(previous, str) or not previous:
+                raise Unavailable("Missing previous PR filename")
+            names.append(previous)
+        for name in names:
+            if name.startswith(".specify/assessments/"):
+                raise Ambiguous("PR includes an assessment")
+            if name.startswith("specs/") and name.count("/") >= 2:
+                features.add(name.split("/")[1])
+    if len(paths) != pull.changed_files:
+        raise Unavailable("Incomplete PR file list")
+    if len(features) != 1:
+        raise Ambiguous("Expected one SDD feature")
+    feature = features.pop()
+    if (not re.fullmatch(rf"{issue:03d}-[a-z0-9][a-z0-9-]*", feature)
+            or paths.get(f"specs/{feature}/gates.md") not in ("added", "modified", "renamed", "changed")):
+        raise Ambiguous("Feature ledger does not match the issue")
+    return f"specs/{feature}"
+
+
+def _check_link(issue: Issue, pull: Pull) -> None:
+    if issue.repo != pull.repo or issue.number == pull.number:
+        raise Ambiguous("Incompatible issue and PR")
+    owner, name = pull.repo.split("/")
+
+    def load(cursor):
+        data = graphql(Query.CLOSING_ISSUES, owner=owner, name=name, pr=pull.number, after=cursor)
+        repo = _object(data.get("repository"))
+        current = _object(repo.get("pullRequest"))
+        if (repo.get("id") != pull.repo_node_id or current.get("id") != pull.node_id
+                or current.get("headRefOid") != pull.head):
+            raise Ambiguous("PR identity or head changed")
+        page = _object(current.get("closingIssuesReferences"))
+        if "totalCount" not in page:
+            raise Unavailable("Missing closing issue count")
+        return page
+
+    links = connection(load)
+    if len(links) != 1:
+        raise Ambiguous("Expected one closing issue")
+    link = links[0]
+    repository = _object(link.get("repository"))
+    if (_id(link.get("number")) != issue.number or link.get("id") != issue.node_id
+            or repository.get("id") != pull.repo_node_id
+            or str(repository.get("nameWithOwner")).lower() != issue.repo):
+        raise Ambiguous("Closing issue does not match the target")
+
+
+def resolve_change(issue: Issue, pull: Pull) -> Change:
+    _check_link(issue, pull)
+    return Change(issue, pull, _feature_dir(pull, issue.number))
+
+
+def recheck(change: Change) -> None:
+    """Discard dependent measurements if the PR changed during collection."""
+    if read_pull(change.pull.repo, change.pull.number) != change.pull:
+        raise Ambiguous("PR snapshot changed during collection")
+    _check_link(change.issue, change.pull)

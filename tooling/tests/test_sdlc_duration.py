@@ -81,7 +81,7 @@ class IntervalTest(unittest.TestCase):
         self.assertEqual(marked[6].result, duration.Gap.AMBIGUOUS)
 
 
-class TransportTest(unittest.TestCase):
+class GitHubTestCase(unittest.TestCase):
     def setUp(self):
         runner = patch("tooling.repo.sdlc_github.subprocess.run")
         self.run = runner.start()
@@ -92,6 +92,129 @@ class TransportTest(unittest.TestCase):
             subprocess.CompletedProcess([], 0, json.dumps(page).encode()) for page in pages
         ]
 
+
+class IdentityTest(GitHubTestCase):
+    def setUp(self):
+        super().setUp()
+        self.args = ["--repo", "org/project", "--issue", "42", "--pr", "7"]
+        self.repo = {"full_name": "Org/Project", "id": 10, "node_id": "R_10"}
+        self.issue = {"number": 42, "id": 100, "node_id": "I_100",
+                      "repository_url": "https://api.github.com/repos/Org/Project",
+                      "created_at": "2026-12-16T09:00:00Z"}
+        self.pr = {"number": 7, "id": 200, "node_id": "PR_200", "base": {"repo": self.repo},
+                   "head": {"sha": "a" * 40}, "merge_commit_sha": "b" * 40,
+                   "changed_files": 2, "merged": False, "merged_at": None}
+        self.files = [{"filename": "specs/042-example/gates.md", "status": "added"},
+                      {"filename": "source.py", "status": "modified"}]
+        self.link = {"number": 42, "id": "I_100",
+                     "repository": {"nameWithOwner": "Org/Project", "id": "R_10"}}
+
+    def links(self, *nodes, head="a" * 40, pr_id="PR_200", more=False):
+        page = {"totalCount": len(nodes) + int(more), "nodes": nodes,
+                "pageInfo": {"hasNextPage": more, "endCursor": "next"}}
+        return {"data": {"repository": {"id": "R_10", "pullRequest": {
+            "id": pr_id, "headRefOid": head, "closingIssuesReferences": page}}}}
+
+    def resolve(self, *responses):
+        args = duration.parse_args(self.args)
+        self.respond(self.issue, self.pr, *responses)
+        issue = github.read_issue(args.repo, args.issue)
+        pull = github.read_pull(args.repo, args.pr)
+        return github.resolve_change(issue, pull)
+
+    def test_bad_arguments_fail_safely_before_reads(self):
+        invalid = [[], self.args[:-1], self.args + ["--private"], self.args + ["--issue", "1"]]
+        for repo in ("https://github.com/org/project", "o/..", "../p", "o/p/../q", "-o/p",
+                     "o/-p", "o/p\n", "o/p?token=private", "o/p\x00", "o/.", "o/%2e"):
+            invalid.append(["--repo", repo, *self.args[2:]])
+        for number in ("0", "٠١", "+7", "-1", "1\n", "1.1", "private", "9" * 5000):
+            invalid.extend([self.args[:-1] + [number], [*self.args[:3], number, *self.args[4:]]])
+        for argv in invalid:
+            output = StringIO()
+            with self.subTest(argv=argv), redirect_stderr(output), redirect_stdout(output):
+                with self.assertRaises(SystemExit) as error:
+                    duration.parse_args(argv)
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn("usage:", output.getvalue())
+                self.assertNotIn("private", output.getvalue())
+        self.run.assert_not_called()
+
+    def test_identifies_one_feature_and_pr_head_not_test_merge(self):
+        self.args[3] = "042"
+        change = self.resolve(self.links(self.link), self.files, self.pr, self.links(self.link))
+        self.assertEqual(change.identity, (10, "org/project", 42, 100, 7, 200, "specs/042-example"))
+        self.assertEqual(change.head, "a" * 40)
+        self.assertEqual(change.pull.node_id, "PR_200")
+        self.assertEqual(change.issue.created_at, self.issue["created_at"])
+        github.recheck(change)
+        calls = self.run.call_args_list
+        self.assertEqual([call.args[0][-1] for call in calls], [
+            "repos/org/project/issues/42", "repos/org/project/pulls/7", "-",
+            "repos/org/project/pulls/7/files?per_page=100&page=1", "repos/org/project/pulls/7", "-"])
+        self.assertEqual(json.loads(calls[2].kwargs["input"])["variables"],
+                         {"owner": "org", "name": "project", "pr": 7, "after": None})
+
+    def test_rejects_wrong_targets_and_malformed_ids(self):
+        for changes in ({"pull_request": {}}, {"number": 7}, {"id": True}, {"node_id": None},
+                        {"repository_url": "https://api.github.com/repos/another/project"}):
+            self.respond(dict(self.issue, **changes))
+            with self.subTest(changes=changes), self.assertRaises((github.Ambiguous, github.Unavailable)):
+                github.read_issue("org/project", 42)
+        for changes in ({"number": 42}, {"id": 0}, {"head": None}, {"head": {"sha": "../other"}},
+                        {"base": {"repo": dict(self.repo, full_name="org/other")}},
+                        {"changed_files": False}, {"merged": "false"}):
+            self.respond(dict(self.pr, **changes))
+            with self.subTest(changes=changes), self.assertRaises((github.Ambiguous, github.Unavailable)):
+                github.read_pull("org/project", 7)
+
+    def test_closing_reference_must_match_by_id_repository_and_number_on_same_head(self):
+        for page in (self.links(), self.links(self.link, self.link), self.links(self.link, head="b" * 40),
+                     self.links(self.link, pr_id="PR_201"), self.links(dict(self.link, number=43)),
+                     self.links(dict(self.link, id="I_101")),
+                     self.links(dict(self.link, repository=dict(self.link["repository"], id="R_11"))),
+                     self.links(dict(self.link, repository=dict(self.link["repository"], nameWithOwner="o/r")))):
+            with self.subTest(page=page), self.assertRaises(github.Ambiguous):
+                self.resolve(page)
+        with self.assertRaises(github.Ambiguous):
+            self.resolve(self.links(self.link, more=True), self.links(self.link, head="c" * 40))
+        with self.assertRaises(github.Unavailable):
+            self.resolve({"data": {"repository": None}})
+
+    def test_feature_ownership_includes_previous_paths_and_requires_complete_file_list(self):
+        with self.assertRaises(github.Ambiguous):
+            self.resolve(self.links(self.link), [dict(self.files[0], status="removed"), self.files[1]])
+        for path in ("specs/041-other/gates.md", "specs/042-other/gates.md", "specs/042-../gates.md",
+                     ".specify/assessments/042-example/intake.md"):
+            with self.subTest(path=path), self.assertRaises(github.Ambiguous):
+                self.resolve(self.links(self.link), [self.files[0], dict(self.files[1], status="renamed",
+                                                                         previous_filename=path)])
+        for path in ("specs/041-example/gates.md", "specs/042-example/spec.md", "specs/42-example/gates.md"):
+            with self.subTest(path=path), self.assertRaises(github.Ambiguous):
+                self.resolve(self.links(self.link), [dict(self.files[0], filename=path), self.files[1]])
+        for files in (self.files[:1], [self.files[0]] * 2, [self.files[0], {}]):
+            with self.assertRaises(github.Unavailable):
+                self.resolve(self.links(self.link), files)
+
+    def test_recheck_refuses_head_identity_or_merge_drift(self):
+        change = self.resolve(self.links(self.link), self.files, self.pr, self.links())
+        with self.assertRaises(github.Ambiguous):
+            github.recheck(change)
+        for changes in ({"head": {"sha": "c" * 40}}, {"id": 201},
+                        {"base": {"repo": dict(self.repo, id=11)}},
+                        {"merged": True, "merged_at": "2026-12-16T12:00:00Z"}):
+            change = self.resolve(self.links(self.link), self.files, dict(self.pr, **changes))
+            with self.subTest(changes=changes), self.assertRaises(github.Ambiguous):
+                github.recheck(change)
+
+    def test_merged_pull_keeps_head_and_actual_merge_time(self):
+        self.pr.update(merged=True, merged_at="2026-12-16T12:00:00Z")
+        change = self.resolve(self.links(self.link), self.files, self.pr, self.links(self.link))
+        github.recheck(change)
+        self.assertEqual(change.head, "a" * 40)
+        self.assertEqual(change.pull.merged_at, "2026-12-16T12:00:00Z")
+
+
+class TransportTest(GitHubTestCase):
     def test_rest_get_pins_host_and_encodes_parameters(self):
         self.respond({"id": 42})
         result = github.get("repos/org/project/issues/42", ref="topic&other=1")
