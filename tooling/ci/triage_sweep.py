@@ -76,6 +76,7 @@ to list the run.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -818,6 +819,7 @@ def finding_context(view: triage_decisions.View, snapshot: dict, automatic: list
                                            entry["review"]["commit_id"], reviews.digest(entry["review"]["body"])]
                     for entry in [snapshot, *snapshot["history"]]}
     context = dict(request=snapshot["request_id"], publications=publications, digest=view.digest,
+                   handoffs={k: row["handoff"] for k, row in view.findings.items() if "handoff" in row},
                    roots={k: row["roots"] for k, row in view.findings.items()}, automatic=automatic)
     encoded = json.dumps(context, separators=(",", ":"))
     if len(encoded) > 60000:
@@ -852,6 +854,8 @@ def live_findings(repo: str, pr: dict, context: dict) -> dict:
                 row = rows.setdefault(key, dict(sources=[], roots=context["roots"][key]))
                 row.update(item=item, review_id=int(rid))
                 row["sources"].append(review["html_url"])
+                if key in context["handoffs"]:
+                    row["handoff"] = context["handoffs"][key]
     return rows
 
 
@@ -959,13 +963,151 @@ def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
     return len(blocking), escalated
 
 
-def review_snapshot(pr: dict, blocking: list[dict], escalated: list[str], timeline: list[dict]) -> dict:
+def audit_run(body: str, base: str) -> int | None:
+    """Only the final workflow footer and its execution metadata identify this write."""
+    footer = body.rpartition("<!-- gh-aw-agentic-workflow:")[2]
+    marker, _, suffix = footer.partition("-->")
+    run = re.search(r",\s*run:\s*" + re.escape(base) + r"/actions/runs/([1-9][0-9]*)\s*(?:,|$)", marker)
+    execution = re.fullmatch(r"\s*<!-- gh-aw-execution:\s*(\{.*\})\s*-->\s*", suffix)
+    if run and TRIAGE_FOOTER.search(marker) and execution:
+        metadata = json.loads(execution[1])
+        if (str(metadata.get("run_attempt")) == "1" and str(metadata.get("run_id", run[1])) == run[1]
+                and metadata.get("publishing_job", {}).get("key", "safe_outputs") == "safe_outputs"):
+            return int(run[1])
+    return None
+
+
+def verified_fix(result: dict, landing: dict, head: str, detail: str) -> bool:
+    """Never inherit a check from the pre-push head or from a synthetic merge checkout."""
+    import spec_findings as reviews
+
+    if result["commit"] != head or landing["pushed"] != (head if result["pushed"] else ""):
+        return False
+    start = landing["start"]
+    if result["pushed"] != (head != start["head"]):
+        return False
+    tested = "on matching patch" if result["pushed"] else f"at `{head[:12]}`"
+    prefix = f"Applied in `{head}`. Evidence: passed {tested}: "
+    if not detail.startswith(prefix):
+        return False
+    proof = detail[len(prefix):]
+    if re.fullmatch(r"\S.+; unaffected by restored files: \S.+", proof):
+        return True
+    url, _, reason = proof.partition("; verifies: ")
+    base = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
+    match = re.fullmatch(re.escape(base) + r"/actions/runs/(\d+)/job/(\d+)", url)
+    if not match or not reason.strip() or result["pushed"]:
+        return False
+    for check in start["checks"]:
+        if (check["url"] == url and check["result"] == "success" and check["checkout"] == "head"
+                and check["tested"] == head and check["name"] != "SDD gates"):
+            run = reviews.api(f"actions/runs/{match[1]}")
+            job = reviews.api(f"actions/jobs/{match[2]}")
+            return (run["run_attempt"] == job["run_attempt"] == check["attempt"]
+                    and job["run_id"] == run["id"] == int(match[1]) and job["id"] == int(match[2])
+                    and job["head_sha"] == run["head_sha"] == head and job["conclusion"] == "success")
+    return False
+
+
+def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict], decides: Callable) -> None:
+    """Derive credit per published ID, never from the mutable index or a thread's resolution."""
+    import spec_findings as reviews
+    import zipfile
+
+    target = snapshot["target"]
+    base = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
+    url = f"{base}/pull/{target['pr']}"
+    snapshot["dispositions"] = []
+    findings, _ = reviews.reconcile(snapshot, url)
+    sources = {entry["attempt"]["request_id"]: entry for entry in [snapshot, *snapshot["history"]]}
+    by_root = {t["comments"][0]["databaseId"]: t for t in threads}
+    comments = {c["id"]: c for c in timeline if c.get("event") == "commented" and c.get("id")}
+    summaries = {}
+    for c in comments.values():
+        body = c.get("body") or ""
+        if ((c.get("user") or {}).get("login") == reviews.BOT and "### Review triage: round" in body
+                and "\nFinding R" in body and (run := audit_run(body, base))):
+            summaries.setdefault(run, []).append(c)
+
+    outcomes = {}
+    for run, copies in sorted(summaries.items()):
+        if len(copies) != 1:
+            continue
+        summary = copies[0]
+        try:
+            audit, landing = reviews.audit_artifacts(run, target)
+            entry = sources[audit["request"]]
+            start = landing["start"]
+            code = hashlib.sha256((audit["nonce"] + audit["snapshot"]).encode()).hexdigest()[:12]
+            if (entry["target"] != audit["target"] or entry["target"]["branch"] != start["branch"]
+                    or start["branch"] != target["branch"] or start["head"] != entry["target"]["head"]
+                    or code != audit["code"] or summary.get("minimized")):
+                continue
+            selected = None
+            if audit["source"] is not None:
+                selected = triage_decisions.parse(comments[audit["source"]])
+                if (not selected or selected.code != code or selected.created >= summary["created_at"]
+                        or not decides(selected.login) or not original_response(timeline, selected)):
+                    continue
+            if reviews.digest(selected) != audit["response"]:
+                continue
+            for key, result in audit["results"].items():
+                row = findings.get(key)
+                if (not row or row["item"]["intent"] != "change" or (selected and key not in selected.ids)
+                        or row["review_id"] != result["review_id"] or result["finding"] != reviews.digest(row)
+                        or row["review_id"] > entry["review"]["id"]):
+                    continue
+                lines = [s for s in summary["body"].splitlines() if s.startswith(f"Finding {key}: ")]
+                if len(lines) != 1 or hashlib.sha256(lines[0].encode()).hexdigest() != result["digest"]:
+                    continue
+                line = lines[0]
+                action = result["action"]
+                detail = line.split(" · ", 3)[-1]
+                outcome = dict(id=key, finding=result["finding"], run=run, summary=summary["id"],
+                               time=summary["created_at"], action=action, detail=detail)
+                if action == "dismissed":
+                    if (not selected or selected.action != "reject" or landing["pushed"]
+                            or detail != "Not applied: " + selected.reason):
+                        continue
+                    outcome.update(source=selected.id, actor=selected.login)
+                elif action == "fixed":
+                    if not verified_fix(result, landing, target["head"], detail):
+                        outcome["action"] = "escalated"
+                    else:
+                        outcome["commit"] = result["commit"]
+                elif action != "escalated":
+                    continue
+                mirrors = []
+                for root in row["roots"]:
+                    replies = [c for c in by_root.get(root, {}).get("comments", [])[1:]
+                               if is_triage_reply(c) and not c.get("lastEditedAt") and not c.get("isMinimized")
+                               and audit_run(c["body"], base) == run and line in c["body"].splitlines()]
+                    if len(replies) != 1:
+                        outcome["action"] = "escalated"
+                        break
+                    mirrors.append((by_root[root], replies[0]))
+                if selected and outcome["action"] != "escalated":
+                    for thread, reply in mirrors:
+                        thread.update(grouped_completed=selected.created, completed_action=selected.action,
+                                      completed_reply=reply["databaseId"])
+                outcomes[key] = outcome
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
+            # Missing or expired evidence reopens the item. Never treat a
+            # failed read as successful publication or repeat a branch push.
+            continue
+    snapshot["dispositions"] = [outcomes[k] for k in sorted(outcomes)]
+
+
+def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides: Callable) -> dict:
     # Only the trusted gate harness includes this module, not the isolated triage bundles.
     import spec_findings
     import zipfile
 
     try:
         snapshot = spec_findings.collect(pr)
+        if snapshot.get("complete"):
+            read_dispositions(snapshot, timeline, threads, decides)
+        blocking, escalated = blocking_threads(threads, decides, lock_times(timeline))
         snapshot["blocking_roots"] = [t["comments"][0]["databaseId"] for t in blocking]
         waiting = set(escalated)
         snapshot["escalated_roots"] = [t["comments"][0]["databaseId"] for t in blocking if t["id"] in waiting]
@@ -983,8 +1125,7 @@ def review_snapshot(pr: dict, blocking: list[dict], escalated: list[str], timeli
 def live_review_snapshot(repo: str, pr: dict, timeline: list[dict], decides: Callable) -> dict:
     number = pr["number"]
     threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
-    blocking, escalated = blocking_threads(threads, decides, lock_times(timeline))
-    return review_snapshot(pr, blocking, escalated, timeline)
+    return review_snapshot(pr, threads, timeline, decides)
 
 
 def finding_batch(repo: str, pr: dict, timeline: list[dict], threads: list[dict], decides: Callable):
@@ -993,8 +1134,7 @@ def finding_batch(repo: str, pr: dict, timeline: list[dict], threads: list[dict]
     if not any(c.get("event") == "commented" and (c.get("body") or "").startswith(reviews.REQUEST_MARKER)
                and (c.get("user") or {}).get("login") == reviews.BOT for c in timeline):
         return {}, {}
-    blocking, escalated = blocking_threads(threads, decides, lock_times(timeline))
-    snapshot = review_snapshot(pr, blocking, escalated, timeline)
+    snapshot = review_snapshot(pr, threads, timeline, decides)
     if not snapshot.get("complete"):
         return {}, {}
     url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{pr['number']}"
@@ -1431,11 +1571,11 @@ def main() -> int:
             return 1
         timeline = fetch_timeline(repo, int(only))
         checked = with_group_history(repo, int(only), fetch_threads(repo, int(only)), timeline, has_write)
-        blocking, escalated = blocking_threads(checked, has_write, lock_times(timeline))
         if path := os.environ.get("SPEC_REVIEW_SNAPSHOT"):
             pr = json.loads((Path(os.environ["RUNNER_TEMP"]) / "pr.json").read_text(encoding="utf-8"))
-            snapshot = review_snapshot(pr, blocking, escalated, timeline)
+            snapshot = review_snapshot(pr, checked, timeline, has_write)
             Path(path).write_text(json.dumps(snapshot), encoding="utf-8")
+        blocking, escalated = blocking_threads(checked, has_write, lock_times(timeline))
         write_output(f"unresolved={len(blocking)}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
@@ -1504,6 +1644,9 @@ def main() -> int:
                     since = max([submitted, *retries])
                     batch, capacity = [], 30
                     for key in sorted(view.selectable.intersection(findings)):
+                        if findings[key].get("handoff") or any(
+                                awaited_decision(t, has_write, locks) for t in view.mirrors[key]):
+                            continue
                         capacity -= max(1, len(view.mirrors[key]))
                         if capacity < 0:
                             break

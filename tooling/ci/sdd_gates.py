@@ -361,7 +361,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
     return result
 
 
-def snapshot_review(head: str) -> tuple[bool, list[str]]:
+def snapshot_review(head: str, handoffs: list[str]) -> tuple[bool, list[str]]:
     try:
         with open(os.environ["SPEC_REVIEW_SNAPSHOT"], encoding="utf-8") as f:
             raw = f.read(1_048_577)
@@ -372,7 +372,7 @@ def snapshot_review(head: str) -> tuple[bool, list[str]]:
         return spec_findings.evaluate(
             raw, repository_id=os.environ["GITHUB_REPOSITORY_ID"], pr=pr, head=head,
             branch=os.environ.get("REVIEW_BRANCH") or os.environ.get("GITHUB_HEAD_REF", ""),
-            unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
+            unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0), handoffs=handoffs,
             pr_url=f"{server}/{os.environ['GITHUB_REPOSITORY']}/pull/{pr}",
         )
     except spec_findings.PendingReview as exc:
@@ -407,9 +407,12 @@ def main() -> int:
     review = []
     if spec_findings.in_scope(enabled=os.environ.get("AGENTIC_WORKFLOWS") == "on", draft=draft,
                               exempt=exempt, owned=bool(result["features"] or result["assessments"])):
-        blocked, review = snapshot_review(os.environ.get("APPROVAL_HISTORY") or head)
+        handoffs = []
+        blocked, review = snapshot_review(os.environ.get("APPROVAL_HISTORY") or head, handoffs)
         if blocked:
             result["ok"] = False
+        if handoffs:
+            result["needs_input"] = True
 
     summary = ["## SDD gates", "", "✅ Passed" if result["ok"] else "❌ Failed", "", *review]
     if result["status_md"]:

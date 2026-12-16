@@ -143,7 +143,7 @@ with a reasoned human rejection. Verify the history and 2 → 1 → 0 count.
   passes: clear allowed fixes first; scope, protected changes, assessment
   verdict/evidence and exhausted limits escalate. No fabricated replies,
   autonomous dismissals or verification-only pushes.
-- [ ] T011 [US3] Test and reconcile actual outcomes in `tooling/tests/test_spec_findings.py`,
+- [X] T011 [US3] Test and reconcile actual outcomes in `tooling/tests/test_spec_findings.py`,
   `tooling/ci/spec_findings.py`, `tooling/ci/triage_sweep.py` and
   `tooling/ci/sdd_gates.py` per `data-model.md` `Disposition.finding`,
   `Disposition.reason or proof`, `Disposition.verified revision and time`

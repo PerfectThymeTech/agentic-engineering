@@ -14,7 +14,9 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from tooling.ci import spec_findings
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+import triage_sweep as sweep  # noqa: E402
+import spec_findings  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 HEAD = "4540a39" + "a" * 33
@@ -63,9 +65,62 @@ def with_mirror(snapshot, key="F1", root=501):
     return snapshot
 
 
+def triage_round(snapshot, key, action, run=120, pushed=""):
+    choices = sweep.triage_decisions
+    rows, _ = spec_findings.reconcile(snapshot, PR_URL)
+    pr = dict(number=17, head=dict(sha=HEAD, ref="feature/login"))
+    threads = [dict(id=f"T{c['id']}", isResolved=False, comments=[dict(databaseId=c["id"])])
+               for c in snapshot["threads"]]
+    view = choices.View("octo/example", pr, [], [], rows, threads)
+    events, source = [], None
+    if action == "dismissed":
+        source = dict(event="commented", user=dict(login="owner", type="User"), id=400,
+                      created_at="2026-12-16T10:58:00Z", updated_at="2026-12-16T10:58:00Z",
+                      body=f"triage: reject {key} @{view.code} -- obsolete requirement")
+        view.response = choices.parse(source)
+        events.append(source)
+        text = "Not applied: obsolete requirement"
+    elif action == "escalated":
+        text = "Escalated: unclear scope; Maintainer: clarify login; Verify: login test on original branch."
+    else:
+        evidence = "on matching patch" if pushed else f"at `{HEAD[:12]}`"
+        text = (f"Applied in `{pushed or HEAD}`. Evidence: passed {evidence}: "
+                "python3 -m unittest tests.test_login; unaffected by restored files: exercises only login")
+    line = choices.finding_prefix(view, key) + text
+    summary = dict(type="add_comment", body="### Review triage: round 1\n" + line)
+    outputs = [summary]
+    for mirror in view.mirrors[key]:
+        reply = dict(type="reply_to_pull_request_review_comment", comment_id=mirror["comments"][0]["databaseId"],
+                     output_id="reply", body=text.replace(". Evidence:", ".\nEvidence:") + "\n" + line)
+        outputs.extend([reply, {"type": "resolve_pull_request_review_thread", "thread_id": mirror["id"],
+                                "depends-on": "reply"}])
+    if pushed:
+        summary["depends-on"] = "push"
+        outputs.append(dict(type="push_to_pull_request_branch", output_id="push"))
+    results = choices.check_findings(view, [key], outputs, False)
+    manifest = dict(target=snapshot["target"], snapshot=view.digest, nonce=view.nonce, code=view.code,
+                    request=snapshot["request_id"], response=spec_findings.digest(view.response),
+                    source=400 if source else None, results=results)
+    landing = dict(pushed=pushed, start=dict(branch="feature/login", head=HEAD, checks=[]))
+    footer = (f"\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-review-triage, "
+              f"run: https://github.com/octo/example/actions/runs/{run} -->"
+              '\n<!-- gh-aw-execution: {"run_attempt":"1"} -->')
+    events.append(dict(event="commented", user=dict(login="github-actions[bot]", type="Bot"),
+                       id=run+500, body=summary["body"]+footer, created_at="2026-12-16T11:00:00Z"))
+    return events, (manifest, landing)
+
+
+def read_outcomes(snapshot, rounds, writer=True, original=True, threads=()):
+    timeline = [comment for events, _ in rounds.values() for comment in events]
+    with patch.dict(os.environ, GITHUB_SERVER_URL="https://github.com", GITHUB_REPOSITORY="octo/example",
+                    DEFAULT_BRANCH="main"), patch.object(sweep, "original_response", return_value=original), \
+            patch.object(spec_findings, "audit_artifacts", side_effect=lambda rid, target: rounds[rid][1]):
+        sweep.read_dispositions(snapshot, timeline, threads, lambda login: writer)
+
+
 class HistoryTest(unittest.TestCase):
-    def evaluate(self, snapshot):
-        return spec_findings.evaluate(json.dumps(snapshot), repository_id="42", pr="17", head=HEAD,
+    def evaluate(self, snapshot, head=HEAD):
+        return spec_findings.evaluate(json.dumps(snapshot), repository_id="42", pr="17", head=head,
                                       branch="feature/login", pr_url=PR_URL)
 
     def test_replay_and_carry_forward_preserve_original_identity_and_omissions(self):
@@ -124,6 +179,87 @@ class HistoryTest(unittest.TestCase):
         first["target"]["pr"] = 18
         with self.assertRaises(spec_findings.InvalidReview):
             self.evaluate(current)
+
+    def test_matching_patch_requires_actual_landing_and_withdrawal_reopens(self):
+        first = review_snapshot(81, [CHANGE])
+        landed = "c"*40
+        events, (manifest, result) = triage_round(first, "R81F1", "fixed", pushed=landed)
+        current = review_snapshot(82, [])
+        current["target"]["head"] = current["attempt"]["checkout"] = current["review"]["commit_id"] = landed
+        current["history"] = [first]
+        for pushed in ("", "d"*40, landed):
+            with self.subTest(pushed=pushed):
+                read_outcomes(current, {120: (events, (manifest, dict(result, pushed=pushed)))})
+                self.assertEqual(self.evaluate(current, landed)[0], pushed != landed)
+        events[-1]["body"] = events[-1]["body"].replace("tests.test_login", "unrelated")
+        read_outcomes(current, {120: (events, (manifest, result))})
+        self.assertTrue(self.evaluate(current, landed)[0])
+
+    def test_only_preclosure_links_keep_disposition_and_never_dismiss_recurrence(self):
+        first = review_snapshot(81, [CHANGE])
+        carried = review_snapshot(82, [dict(CHANGE, prior_id="R81F1")])
+        carried["history"] = [first]
+        rounds = {120: triage_round(carried, "R81F1", "dismissed")}
+        read_outcomes(carried, rounds)
+        self.assertFalse(self.evaluate(carried)[0])
+        for item in (CHANGE, dict(CHANGE, prior_id="R81F1")):
+            later = review_snapshot(83, [item])
+            later["history"] = [carried, first]
+            read_outcomes(later, rounds)
+            self.assertTrue(self.evaluate(later)[0])
+
+    def test_audit_attempt_and_summary_must_be_unique(self):
+        snapshot = review_snapshot(81, [CHANGE])
+        events, audit = triage_round(snapshot, "R81F1", "fixed")
+        comment = events[-1]
+        for copies in ([comment, dict(comment, id=700)], [dict(comment, body=comment["body"].replace(
+                '"run_attempt":"1"', '"run_attempt":"2"'))], [dict(comment, minimized=True)]):
+            read_outcomes(snapshot, {120: (copies, audit)})
+            self.assertTrue(self.evaluate(snapshot)[0])
+
+    def test_relevant_remote_proof_requires_the_live_job_and_actual_head_checkout(self):
+        url = "https://github.com/octo/example/actions/runs/10/job/77"
+        detail = f"Applied in `{HEAD}`. Evidence: passed at `{HEAD[:12]}`: {url}; verifies: login regression"
+        check = dict(name="Project checks", result="success", url=url, tested=HEAD, checkout="head", attempt=1)
+        run = dict(id=10, head_sha=HEAD, run_attempt=1)
+        job = dict(id=77, run_id=10, run_attempt=1, head_sha=HEAD, conclusion="success")
+        landing = dict(pushed="", start=dict(head=HEAD, checks=[check]))
+        with patch.dict(os.environ, GITHUB_SERVER_URL="https://github.com", GITHUB_REPOSITORY="octo/example"), \
+                patch.object(spec_findings, "api", side_effect={"actions/runs/10": run, "actions/jobs/77": job}.__getitem__):
+            def verify():
+                return sweep.verified_fix(dict(commit=HEAD, pushed=False), landing, HEAD, detail)
+            self.assertTrue(verify())
+            for record, change in ((run, dict(run_attempt=2)), (job, dict(conclusion="failure")),
+                                   (check, dict(checkout="merge")), (check, dict(tested="a"*40)),
+                                   (check, dict(name="SDD gates")), (check, dict(url=url+"0"))):
+                with patch.dict(record, change):
+                    self.assertFalse(verify())
+
+    def test_reasoned_dismissal_requires_original_live_writer_and_exact_item(self):
+        snapshot = review_snapshot(81, [dict(CHANGE, severity="BLOCKING")])
+        events, audit = triage_round(snapshot, "R81F1", "dismissed")
+        for writer, original in ((True, True), (True, False), (False, True)):
+            read_outcomes(snapshot, {120: (events, audit)}, writer, original)
+            self.assertEqual(self.evaluate(snapshot)[0], not (writer and original))
+        for change in (dict(body=events[0]["body"].split(" --")[0]), dict(body=events[0]["body"].replace("F1", "F2")),
+                       dict(updated_at="2026-12-16T11:01:00Z")):
+            read_outcomes(snapshot, {120: ([dict(events[0], **change), events[-1]], audit)})
+            self.assertTrue(self.evaluate(snapshot)[0])
+        for change in (dict(user={"type": "Bot", "login": "other"}), dict(body=events[-1]["body"] +
+                       "\n<!-- gh-aw-agentic-workflow: workflow_id: other -->")):
+            read_outcomes(snapshot, {120: ([events[0], dict(events[-1], **change)], audit)})
+            self.assertTrue(self.evaluate(snapshot)[0])
+
+    def test_handoff_and_unrelated_checks_never_close_a_finding(self):
+        snapshot = review_snapshot(81, [CHANGE])
+        read_outcomes(snapshot, {120: triage_round(snapshot, "R81F1", "escalated")})
+        blocked, lines = self.evaluate(snapshot)
+        self.assertTrue(blocked)
+        self.assertIn("Maintainer", lines[2])
+        self.assertIn("#issuecomment-620", lines[2])
+        snapshot["dispositions"] = [{"id": "R81F1", "action": "fixed", "verified": True}]
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.evaluate(snapshot)
 
     def test_invalid_source_is_not_evidence(self):
         for section, fields in [
@@ -255,6 +391,36 @@ class CollectionTest(unittest.TestCase):
                         "open": {}, "revision": "a" * 40, "state": "dispatched", "run_id": 1081, "run_attempt": 1}
         self.reviews, self.comments, self.artifacts = [], [], {}
 
+    def test_audit_artifacts_require_a_trusted_dispatch_and_both_ordered_jobs(self):
+        run = dict(id=120, run_attempt=1, head_sha="a"*40, head_branch="main", event="workflow_dispatch",
+                   repository={"id": 42}, head_repository={"id": 42}, actor={"login": spec_findings.BOT},
+                   path=spec_findings.TRIAGE, workflow_id=22, status="completed",
+                   display_title="SDD review triage: findings PR #17")
+        responses = {"actions/runs/120/attempts/1": run, "actions/workflows/sdd-review-triage.lock.yml": {"id": 22},
+                     f"compare/{'a'*40}...main?per_page=1": dict(status="ahead", merge_base_commit={"sha": "a"*40})}
+        jobs = [dict(name=name, conclusion="success", steps=[dict(name=s, conclusion="success") for s in steps])
+                for name, steps in (("safe_outputs", ["Verify live decisions and handoffs before publication",
+                                                      "Upload finding audit", "Process Safe Outputs"]),
+                                    ("finish", ["Record actual landing and starting checks", "Upload finding landing"]))]
+        with patch.object(spec_findings, "api", side_effect=responses.__getitem__), \
+                patch.object(spec_findings, "entries", return_value=jobs), \
+                patch.object(spec_findings, "artifact", side_effect=lambda r, n, k, a: k):
+            def read():
+                return spec_findings.audit_artifacts(120, self.request["target"])
+
+            self.assertEqual(read(), ("disposition", "landing"))
+            with patch.dict(jobs[0], conclusion="failure"), patch.dict(jobs[0]["steps"][-1], conclusion="failure"):
+                self.assertEqual(read(), ("disposition", "landing"))
+                with patch.dict(jobs[0]["steps"][1], conclusion="failure"), self.assertRaises(spec_findings.InvalidReview):
+                    read()
+            for bad in (dict(actor={"login": "other"}), dict(head_branch="topic"), dict(run_attempt=2),
+                        dict(path=spec_findings.WORKFLOW), dict(display_title="SDD review triage: findings PR #18")):
+                with patch.dict(run, bad), self.assertRaises(spec_findings.InvalidReview):
+                    read()
+            for job in jobs:
+                with patch.dict(job, steps=list(reversed(job["steps"]))), self.assertRaises(spec_findings.InvalidReview):
+                    read()
+
     def add_review(self, review_id, findings):
         source = review_snapshot(review_id, findings)
         if findings:
@@ -304,6 +470,33 @@ class CollectionTest(unittest.TestCase):
         self.assertIn("2 blockers", lines[0])
         self.assertIn("R80F1", lines[2])
         self.assertIn("#discussion_r901", "\n".join(lines))
+
+    def test_partial_round_credits_only_published_ids_in_both_gate_and_index(self):
+        self.add_review(81, [CHANGE, dict(CHANGE, id="F2")])
+        snapshot = self.collect()
+        events, (audit, landing) = triage_round(snapshot, "R81F1", "fixed")
+        second, (other, _) = triage_round(snapshot, "R81F2", "fixed")
+        audit["results"].update(other["results"])
+        line = second[0]["body"].splitlines()[1]
+        events[0]["body"] = events[0]["body"].replace("round 1\n", "round 1\n" + line + "\n")
+        events.append(dict(event="commented", id=500, user=dict(login=spec_findings.BOT),
+                           body=spec_findings.REQUEST_MARKER))
+        root = dict(id="T501", comments=[dict(databaseId=501)], isResolved=True)
+        with patch.object(spec_findings, "collect", side_effect=lambda pr: deepcopy(snapshot)), \
+                patch.object(spec_findings, "audit_artifacts", return_value=(audit, landing)):
+            current, rows = sweep.finding_batch("octo/example", self.pr, events, [root], lambda _: False)
+            self.assertEqual(list(rows), ["R81F1"])
+            self.assertEqual(rows["R81F1"]["handoff"], 620)
+            view = sweep.decision_view("octo/example", self.pr, [root], lambda _: False, events, rows)
+            self.assertIn("[handoff]", view.render())
+            self.assertIn("Next: maintainer", view.render())
+            self.assertNotIn("R81F2", view.render())
+            blocked, lines = spec_findings.evaluate(json.dumps(current), repository_id="42", pr="17",
+                                                    head=HEAD, branch="feature/login", pr_url=PR_URL)
+            self.assertTrue(blocked)
+            self.assertIn("1 blocker", lines[0])
+            self.assertIn("Maintainer", lines[2])
+            self.assertIn("`R81F2` fixed", "\n".join(lines))
 
     def test_missing_current_receipt_wrong_revision_or_edited_body_blocks(self):
         self.add_review(81, [])
@@ -531,6 +724,46 @@ class SpecFindingsTest(unittest.TestCase):
             self.assertIn("triage", rows[0].lower())
             self.assertRegex(rows[0], r"(?i)\b(fix|apply)\b")
             self.assertIn(INDEX, rows[0])
+
+    def test_effective_gate_replays_two_two_one_zero_and_independent_blockers(self):
+        snapshot = review_snapshot(81, [dict(CHANGE, severity="MAJOR"), dict(CHANGE, id="F2", severity="MAJOR")])
+        def check(count, **env):
+            status, text = self.gate(snapshot, **env)
+            self.assertEqual(status, int(count > 0), text)
+            self.assertIn(f"{count} blocker", text)
+            return text
+
+        check(2)
+        with_mirror(snapshot)
+        snapshot["blocking_roots"] = [501]
+        check(2, UNRESOLVED_THREADS="1")
+        first = triage_round(snapshot, "R81F1", "fixed")
+        audit = first[0][-1]["body"]
+        thread = dict(id="T", isResolved=False, comments=[dict(databaseId=501), dict(
+            author={"__typename": "Bot", "login": "github-actions"}, body=audit, databaseId=502)])
+        read_outcomes(snapshot, {120: first}, threads=[thread])
+        self.assertIn("E501", check(2, UNRESOLVED_THREADS="1"))
+        thread["isResolved"] = True
+        snapshot["blocking_roots"] = []
+        self.assertIn("R81F2", check(1))
+        second = triage_round(snapshot, "R81F2", "dismissed", run=121)
+        read_outcomes(snapshot, {121: second, 120: first}, threads=[thread])
+        text = check(0)
+        self.assertIn("#issuecomment-400", text)
+        self.assertIn("obsolete requirement", text)
+        self.assertIn("#issuecomment-620", text)
+        self.assertEqual(self.gate(snapshot, TRIAGE_RUNNING="true")[0], 1)
+        read_outcomes(snapshot, {121: second, 120: first}, threads=[])
+        check(1)
+
+    def test_handoff_sets_needs_input_without_claiming_a_missing_thread(self):
+        snapshot = review_snapshot(81, [CHANGE])
+        read_outcomes(snapshot, {120: triage_round(snapshot, "R81F1", "escalated")})
+        code, text = self.gate(snapshot, GITHUB_OUTPUT=str(self.root / "outputs"))
+        self.assertEqual(code, 1)
+        self.assertIn("needs_input=true", (self.root / "outputs").read_text())
+        self.assertIn("#issuecomment-620", text)
+        self.assertNotIn("unresolved review thread", text)
 
     def test_excluded_targets_keep_their_existing_checks(self):
         snapshot = review_snapshot(81, [CHANGE])

@@ -106,15 +106,17 @@ class DecisionTest(unittest.TestCase):
     def test_threadless_audit_requires_proof_and_never_invents_a_reply(self):
         view = sweep.decision_view(REPO, PR, [], self.writer, [], {"R81F1": finding()})
         prefix = choices.finding_prefix(view, "R81F1")
-        proof = f"Applied in `{HEAD}`. Evidence: passed at `{HEAD[:12]}`: python3 -m unittest regression"
+        proof = (f"Applied in `{HEAD}`. Evidence: passed at `{HEAD[:12]}`: python3 -m unittest regression"
+                 "; unaffected by restored files: exercises only the parser")
         def check(text, *extra, limit=False):
             items = [dict(type="add_comment", body="### Review triage: round 1\n" + prefix + text), *extra]
             return choices.check_findings(view, ["R81F1"], items, limit)
 
         self.assertEqual(check(proof)["R81F1"]["action"], "fixed")
-        self.assertEqual(check("Escalated: protected workflow; maintainer must update it.", limit=True)
+        self.assertEqual(check("Escalated: protected workflow; Maintainer: update it; Verify: actionlint", limit=True)
                          ["R81F1"]["action"], "escalated")
-        for text in ("Not applied: unnecessary", "Applied in fix", proof.replace(HEAD[:12], "b"*12),
+        for text in ("Not applied: unnecessary", "Applied in fix", "Escalated: unclear", proof.split(";")[0],
+                     proof.replace(HEAD[:12], "b"*12),
                      proof + "\n" + prefix + proof):
             with self.assertRaises(ValueError):
                 check(text)
@@ -182,7 +184,7 @@ class DecisionTest(unittest.TestCase):
                 sweep.validate_live_decisions(REPO, 14, self.writer)
             prefix = json.loads(data.read_text())["findings"]["R81F1"]["audit_prefix"]
             data.write_text(json.dumps({"items": [dict(type="add_comment", body="### Review triage: round 1\n"
-                                                        + prefix + "Escalated: clarify scope on feature first.")]}))
+                                                        + prefix + "Escalated: scope; Maintainer: clarify; Verify: spec")]}))
             os.environ["GH_AW_AGENT_OUTPUT"] = str(data)
             sweep.validate_live_decisions(REPO, 14, self.writer)
             audit = json.loads(Path(tmp, "disposition.json").read_text())

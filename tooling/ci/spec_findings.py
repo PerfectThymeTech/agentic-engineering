@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 FINDING_FIELDS = {"id", "severity", "intent", "disposition", "location", "requirement", "rationale", "prior_id"}
 WORKFLOW = ".github/workflows/sdd-spec-review.lock.yml"
+TRIAGE = ".github/workflows/sdd-review-triage.lock.yml"
 BOT = "github-actions[bot]"
 REQUEST_MARKER = "<!-- sdd-spec-request-v1 -->\n"
 
@@ -246,11 +247,31 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset()) -> tuple[dict,
             finding["sources"].append(entry["review"]["html_url"])
             if key in actual:
                 finding["roots"].append(actual[key]["root"])
+    outcomes = snapshot.get("dispositions", [])
+    if not isinstance(outcomes, list):
+        raise InvalidReview("Invalid disposition history")
+    for outcome in outcomes:
+        if not isinstance(outcome, dict):
+            raise InvalidReview("Invalid disposition")
+        key = outcome.get("id")
+        row = findings.get(key) if isinstance(key, str) else None
+        if (not row or row["item"]["intent"] != "change" or outcome.get("finding") != digest(row)
+                or not _positive(outcome.get("summary")) or not _positive(outcome.get("run"))
+                or not _text(outcome.get("time")) or not _text(outcome.get("detail"))
+                or outcome.get("action") not in ("fixed", "dismissed", "escalated")
+                or (outcome["action"] == "dismissed" and
+                    (not _positive(outcome.get("source")) or not _text(outcome.get("actor"))))
+                or (outcome["action"] == "fixed" and outcome.get("commit") != target["head"])):
+            raise InvalidReview("Missing or inconsistent disposition evidence")
+        if outcome["action"] == "escalated":
+            row["handoff"] = outcome["summary"]
+        else:
+            del findings[key]
     return {k: v for k, v in findings.items() if k not in closed}, partial
 
 
 def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, pr_url: str,
-             unresolved: int | None = None) -> tuple[bool, list[str]]:
+             unresolved: int | None = None, handoffs: list[str] | None = None) -> tuple[bool, list[str]]:
     """Return whether the review blocks, and the check summary. Only an explicit fork is excluded."""
     snapshot = json.loads(raw, object_pairs_hook=_unique_object)
     if not isinstance(snapshot, dict) or type(snapshot.get("same_repo")) is not bool:
@@ -304,7 +325,14 @@ def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, p
                f"{_excerpt(location)} — {_excerpt(item['rationale'])}")
         if item["intent"] == "change":
             outstanding.difference_update(finding["roots"])
-            blockers.append(f"{row} — {next_action(finding['roots'])}")
+            if "handoff" in finding:
+                if handoffs is not None:
+                    handoffs.append(stable)
+                handoff = f"{pr_url}#issuecomment-{finding['handoff']}"
+                blockers.append(f"{row} — Maintainer: verify on the original branch "
+                                f"([handoff]({handoff})); {action}.")
+            else:
+                blockers.append(f"{row} — {next_action(finding['roots'])}")
         else:
             advice.append(row)
     for root in sorted(outstanding):
@@ -315,6 +343,13 @@ def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, p
     lines = [f"{count} blocker{'s' if count != 1 else ''} at `{head}`", ""]
     if blockers:
         lines += [*blockers, ""]
+    for outcome in snapshot.get("dispositions", []):
+        if outcome["action"] == "escalated":
+            continue
+        evidence = f"[audit]({pr_url}#issuecomment-{outcome['summary']})"
+        if outcome["action"] == "dismissed":
+            evidence += f" by [{_excerpt(outcome['actor'])}]({pr_url}#issuecomment-{outcome['source']})"
+        lines.append(f"- `{outcome['id']}` {outcome['action']} — {evidence}: {_excerpt(outcome['detail'])}")
     if advice:
         lines += ["Advisory notes:", "", *advice, ""]
     return bool(blockers), lines
@@ -434,35 +469,69 @@ def artifact(run_id: int, number: int, kind: str, artifacts: list) -> dict:
         return json.loads(archive.read(kind + ".json"), object_pairs_hook=_unique_object)
 
 
-def verify_run(attempt: dict, repo_id: int, *, finished: bool) -> None:
-    run_id, number = attempt["run_id"], attempt["run_attempt"]
+def _workflow_run(run_id: int, number: int, repo_id: int, workflow: str, ref: str, revision: str | None = None) -> dict:
     if not _positive(run_id) or not _positive(number):
         raise InvalidReview("Invalid run identity")
     path = f"actions/runs/{run_id}/attempts/{number}"
     run = api(path)
     if (run["id"] != run_id or run["run_attempt"] != number or run["repository"]["id"] != repo_id
-            or run["head_repository"]["id"] != repo_id or run["path"] != WORKFLOW
-            or (finished and (run["status"] != "completed" or run["conclusion"] != "success"))
-            or run["event"] != "workflow_dispatch" or "refs/heads/" + run["head_branch"] != attempt["ref"]
-            or run["head_sha"] != attempt["revision"] or not re.fullmatch("[0-9a-f]{40}", run["head_sha"])
-            or attempt["workflow"] != WORKFLOW
-            or run["workflow_id"] != api(f"actions/workflows/{Path(WORKFLOW).name}")["id"]):
+            or run["head_repository"]["id"] != repo_id or run["path"] != workflow
+            or run["event"] != "workflow_dispatch" or "refs/heads/" + run["head_branch"] != ref
+            or (revision is not None and run["head_sha"] != revision)
+            or not re.fullmatch("[0-9a-f]{40}", run["head_sha"])
+            or run["workflow_id"] != api(f"actions/workflows/{Path(workflow).name}")["id"]):
         raise InvalidReview("Wrong workflow revision or attempt")
     comparison = api(f"compare/{run['head_sha']}...{quote(run['head_branch'], safe='')}?per_page=1")
     if (comparison["status"] not in ("identical", "ahead")
             or comparison["merge_base_commit"]["sha"] != run["head_sha"]):
         raise InvalidReview("Workflow revision is not on the trusted branch")
-    jobs = entries(path + "/jobs", "jobs")
+    return run
+
+
+def verify_run(attempt: dict, repo_id: int, *, finished: bool) -> None:
+    run_id, number = attempt["run_id"], attempt["run_attempt"]
+    run = _workflow_run(run_id, number, repo_id, WORKFLOW, attempt["ref"], attempt["revision"])
+    if (not attempt["revision"] or attempt["workflow"] != WORKFLOW
+            or (finished and (run["status"] != "completed" or run["conclusion"] != "success"))):
+        raise InvalidReview("Wrong workflow revision or attempt")
     expected = {"safe_outputs": ["Validate spec proposal", "Upload spec manifest", "Process Safe Outputs"]}
     if finished:
         expected["start_triage"] = ["Verify spec publication", "Upload spec receipt"]
+    _verify_steps(run_id, number, expected)
+
+
+def _verify_steps(run_id: int, number: int, expected: dict, *, partial_writes: bool = False) -> None:
+    jobs = entries(f"actions/runs/{run_id}/attempts/{number}/jobs", "jobs")
     for name, steps in expected.items():
         matches = [job for job in jobs if job["name"] == name]
-        if len(matches) != 1 or matches[0]["conclusion"] != "success":
+        if len(matches) != 1:
+            raise InvalidReview("Missing or ambiguous publication job")
+        # Safe outputs can fail after posting some IDs. Only the actual writes
+        # matching the successful guard and both uploads can receive credit.
+        partial = partial_writes and name == "safe_outputs" and matches[0]["conclusion"] == "failure"
+        if not partial and matches[0]["conclusion"] != "success":
             raise InvalidReview("Required publication job did not succeed")
-        completed = [s["name"] for s in matches[0]["steps"] if s["conclusion"] == "success" and s["name"] in steps]
+        completed = [s["name"] for s in matches[0]["steps"] if s["name"] in steps and
+                     (s["conclusion"] == "success" or
+                      (partial and s["name"] == "Process Safe Outputs" and s["conclusion"] == "failure"))]
         if completed != steps:
             raise InvalidReview("Missing publication steps")
+
+
+def audit_artifacts(run_id: int, target: dict) -> tuple[dict, dict]:
+    """Authenticate the pre-write audit and the separate post-write push output."""
+    ref = "refs/heads/" + os.environ["DEFAULT_BRANCH"]
+    run = _workflow_run(run_id, 1, target["repository_id"], TRIAGE, ref)
+    if (run["status"] != "completed" or run["actor"]["login"] != BOT
+            or run["display_title"] != f"SDD review triage: findings PR #{target['pr']}"):
+        raise InvalidReview("Not a completed finding dispatch")
+    _verify_steps(run_id, 1, {
+        "safe_outputs": ["Verify live decisions and handoffs before publication", "Upload finding audit",
+                         "Process Safe Outputs"],
+        "finish": ["Record actual landing and starting checks", "Upload finding landing"],
+    }, partial_writes=True)
+    artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
+    return artifact(run_id, 1, "disposition", artifacts), artifact(run_id, 1, "landing", artifacts)
 
 
 def live_target(pr: dict, repo_id: int) -> dict:
@@ -735,6 +804,7 @@ def collect(pr: dict) -> dict:
     snapshot = dict(active[0], history=history, complete=True, same_repo=True, default_ref=ref,
                     request_id=request["request_id"], threads=roots)
     findings, _ = reconcile(snapshot, pr_url)
+    _validate_links(parse_record(snapshot["review"]["body"]), request["open"])
     for key, expected in request["open"].items():
         if key not in findings or change_digest(findings[key]["item"]) != expected:
             raise InvalidReview("Missing previously open finding")

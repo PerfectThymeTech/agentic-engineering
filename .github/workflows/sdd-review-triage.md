@@ -1521,11 +1521,13 @@ How this workflow carries out your decisions:
   In the single `### Review triage: round` summary, copy each `audit_prefix`
   exactly at the beginning of a separate line, followed immediately by:
   - `Not applied: <exact grouped.reason>` only for grouped `reject`;
-  - ``Applied in `<full 40-hex landed commit>`. Evidence: passed at `<first 12 hex of evidence.head>`: <relevant check and command or link>``
+  - ``Applied in `<full 40-hex landed commit>`. Evidence: passed at `<first 12 hex of evidence.head>`: <passing command>; unaffected by restored files: <why>``
     for a verified existing fix (use the full starting head as commit);
-  - ``Applied in `<full 40-hex final commit>`. Evidence: passed on matching patch: <passing command and why restoration cannot affect it>``
+    for relevant remote evidence replace everything after the last hash
+    and colon with `<exact head-tested job URL>; verifies: <what it tests>`;
+  - ``Applied in `<full 40-hex final commit>`. Evidence: passed on matching patch: <passing command>; unaffected by restored files: <why>``
     for a tested push. Make the summary depend on the push's `output_id`;
-  - `Escalated: <blocker, recommended action, responsible person and verification needed on the original branch>`
+  - `Escalated: <blocker>; Maintainer: <recommended action on original branch>; Verify: <required verification>`
     otherwise. Never credit an unverified fix. Include the same complete
     finding line in each real mirror reply, alongside the usual thread
     evidence and ordered writes. Never reply or resolve for an empty `roots`.

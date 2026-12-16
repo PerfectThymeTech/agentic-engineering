@@ -197,12 +197,15 @@ def check_findings(view: View, keys: list[str], items: list[dict], limit: bool) 
         line = matches[0]
         text = line[len(prefix):]
         row = view.findings[key]
-        result = {"digest": hashlib.sha256(line.encode()).hexdigest(), "review_id": row["review_id"]}
+        identity = {k: row[k] for k in ("sources", "roots", "review_id", "item")}
+        encoded = json.dumps(identity, sort_keys=True, separators=(",", ":"))
+        result = {"digest": hashlib.sha256(line.encode()).hexdigest(), "review_id": row["review_id"],
+                  "finding": hashlib.sha256(encoded.encode()).hexdigest()}
         if action == "reject":
             if text != "Not applied: " + view.response.reason:
                 raise ValueError("Dismissal requires the original reason.")
             result["action"] = "dismissed"
-        elif re.fullmatch(r"Escalated: \S.+", text):
+        elif re.fullmatch(r"Escalated: \S.+; Maintainer: \S.+; Verify: \S.+", text):
             result["action"] = "escalated"
         else:
             proof = re.fullmatch(r"Applied in `([0-9a-f]{40})`\. Evidence: passed "
@@ -210,6 +213,8 @@ def check_findings(view: View, keys: list[str], items: list[dict], limit: bool) 
             protected = re.search(r"(?:^|[\s`])(?:\.github/|\.agents/|AGENTS\.md\b|\.specify/assessments/)",
                                   row["item"].get("location", ""))
             if (not proof or (not view.response and (limit or protected))
+                    or not re.fullmatch(r"(?:\S.+; unaffected by restored files: \S.+|"
+                                        r"https://\S+/actions/runs/\d+/job/\d+; verifies: \S.+)", proof[3])
                     or (pushes and (proof[1] == view.head or proof[2] != "on matching patch"))
                     or (not pushes and (proof[1] != view.head or proof[2] != f"at `{view.head[:12]}`"))):
                 raise ValueError(f"{key} needs relevant passing evidence or an original-branch handoff.")
@@ -405,7 +410,9 @@ class View:
         for key, row in sorted(self.findings.items()):
             item = row["item"]
             links = " ".join(f"[inline]({self.url}#discussion_r{root})" for root in row["roots"])
-            state = "Next: maintainer" if key in self.selectable else "Next: triage"
+            state = "Next: triage"
+            if row.get("handoff"):
+                state = f"[handoff]({self.url}#issuecomment-{row['handoff']}) · Next: maintainer"
             if key in claimed:
                 state = f"{self.response.action} requested · Next: triage"
             location = item.get("location") or item["requirement"]
