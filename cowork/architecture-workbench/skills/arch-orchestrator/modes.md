@@ -4,6 +4,20 @@ The mode says what this cycle should achieve. `workbench.py assess --root
 <work>` computes it; this file explains the rules so you can apply them by
 hand when the helper can't run (design §9.3, §12.3, §8.12).
 
+## Before updating an existing design
+
+Read `baselineChecks` from `cycle start` (including `--draft-only`).
+On a follow-up, inspect the unchanged registers before context, discovery,
+assigning owners, refreshing pages or drawing views. If any baseline checks
+are listed, run `arch-review` on that untouched private copy as round one.
+Record the checks, routes, report and receipt before applying any fixes.
+Use the original base for `review outcome --write --record <base>` if
+the working marker is unavailable. Never repair silently, backdate a
+finding, or use an exclusion to conceal a repair. Re-review corrections
+and run `finding settle` before handoff. This uses the normal three-round
+budget, not a preliminary fourth review. With no helper, preserve the
+original for an unverified baseline review and do not claim transfer.
+
 ## Mode selection (evaluated in order; the first match wins)
 
 | # | Condition | Mode | What the cycle does |

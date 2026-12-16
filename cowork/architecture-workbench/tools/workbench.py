@@ -2578,7 +2578,7 @@ def _finding(check: str, ftype: str, severity: str, dimension: str, description:
             "consequence": consequence, "suggestedRoute": ROUTES[ftype][0], "suggestedQuestion": question}
 
 
-def deterministic_checks(project: Project) -> list[dict]:
+def deterministic_checks(project: Project, *, registers_only: bool = False) -> list[dict]:
     """The review checks a script can decide (§18.3). The reviewer adds the
     judgement checks (wording, neutrality, narrative consistency) itself."""
     found: list[dict] = []
@@ -2704,6 +2704,8 @@ def deterministic_checks(project: Project) -> list[dict]:
                                   f"Open conflict {conflict['id']} has no resolution question.",
                                   [conflict["id"], *conflict.get("evidence", [])], [conflict["id"]],
                                   "Conflicts are never auto-resolved; a person must choose."))
+    if registers_only:
+        return found
     pack = latest_meeting_pack(project)
     if pack:
         agenda = pack / "agenda.md"
@@ -2859,6 +2861,42 @@ DETERMINISTIC_CHECKS = frozenset("EV-01 EV-03 EV-04 EV-05 EV-06 CV-01 CV-02 CV-0
 
 def _candidate_id(candidate: dict) -> str:
     return candidate["checkId"] + ":" + ",".join(candidate["evidence"])
+
+
+def _baseline_checks(base: Project) -> dict[str, dict]:
+    """Check committed registers before discovery can repair them, without reading source documents."""
+    if base.require_manifest()["state"]["currentCycle"] == "C000":
+        return {}
+    disposed = {_finding_key(f) for f in base.items("F") if f.get("origin") == "deterministic"
+                and f["disposition"] not in ("open", "resolved")}
+    return {_candidate_id(f): f for f in deterministic_checks(base, registers_only=True)
+            if f["severity"] in ROUTABLE_SEVERITIES and _finding_key(f) not in disposed}
+
+
+def _check_baseline(base: Project, work: Project, first: dict, *, final: bool = False) -> None:
+    required = _baseline_checks(base)
+    if not required:
+        return
+    detected = {key: fid for fid, key in first.get("detected", {}).items() if fid in first["findings"]}
+    current = {_finding_key(f) for f in deterministic_checks(work, registers_only=True)}
+    settled = {s["id"] for s in auto_resolutions(work, first["cycle"])} if final else set()
+    for key, candidate in required.items():
+        if first.get("exclusions", {}).get(key, "").strip():
+            continue
+        fid = detected.get(key)
+        finding = work.item(fid) if fid else None
+        if (not finding or finding.get("origin") != "deterministic"
+                or _finding_key(finding) != _finding_key(candidate)
+                or any(finding[k] != candidate[k] for k in ("type", "severity", "suggestedRoute"))):
+            raise WorkbenchError(f"baseline finding {key} missing from round one; review the original "
+                                 "registers before repairs, never backfill a reviewed round")
+        if candidate["checkId"] == "QQ-01":
+            ref = candidate["evidence"][0]
+            if first.get("items", {}).get(ref) != _item_digest(base, ref):
+                raise WorkbenchError(f"baseline question {key} changed before the first review")
+        if (final and candidate["severity"] != "blocking" and _finding_key(candidate) not in current
+                and finding["disposition"] in ("open", "resolved") and fid not in settled):
+            raise WorkbenchError(f"baseline finding {key} needs re-review and settlement after repair")
 
 
 def record_checks(project: Project, found: list[dict], exclude: list[str] | None = None) -> dict:
@@ -5395,6 +5433,7 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
     mode = select_mode(record)
     build = build_info()
     open_ids = [f["id"] for f in open_findings(record)]
+    baseline = sorted(_baseline_checks(record))
     record_entry = {
         "id": cycle, "startedAt": iso(now_utc()), "committedAt": None, "startedBy": user, "lockHolder": user,
         **_identity(record_manifest), "baseCycle": record_manifest["state"]["currentCycle"],
@@ -5409,7 +5448,8 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
         "commit": {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}}
     with _stage(record, work, user, take_over, cycle) as staged:
         staged.save_cycle_record(record_entry)
-    return {"cycle": cycle, "resumed": False, "work": str(work.root), "record": str(record.root), **mode}
+    return {"cycle": cycle, "resumed": False, "work": str(work.root), "record": str(record.root),
+            "baselineChecks": baseline, **mode}
 
 
 def discard_cycle(record: Project, work: Project, user: str) -> dict:
@@ -6111,6 +6151,14 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     lint = lint_tree(work)
     if not lint["ok"]:
         raise WorkbenchError("cycle lint failed; nothing committed", EXIT_FAIL, lint["problems"])
+    if entry["reviewIterations"]:
+        outcome = latest_review(work)
+        if outcome and outcome.get("cycle") == cycle:
+            errors = schemas().validate(outcome, "finding", "review")
+            if errors:
+                raise WorkbenchError("invalid review history", EXIT_FAIL, errors)
+            _check_baseline(record, work, (outcome.get("priorReviews") or [outcome])[0],
+                            final=not stage_only and not before_review)
     if stage_only:
         return lint
     pack = latest_meeting_pack(work)
@@ -6571,6 +6619,9 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     excluded = path.with_name("exclusions.json")
     tracked = {r for f in project.items("F") if f.get("origin") != "deterministic"
                and (f["id"] in open_ids or f["id"] in raised) for r in _finding_inputs(project, f)}
+    if not previous:
+        tracked.update(ref for f in findings if f.get("origin") == "deterministic" and f.get("checkId") == "QQ-01"
+                       for ref in f["evidence"])
     tracked.update(r for values in refs.values() for r in values)
     tracked.update(ref for revision in prior for values in revision.get("resolutionRefs", {}).values() for ref in values)
     contents = {r: _resolution_content(project, r) for r in sorted(tracked)}
@@ -6600,6 +6651,12 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     errors = schemas().validate(record, "finding", "review")
     if errors:
         raise WorkbenchError("review.json doesn't match its schema", EXIT_USAGE, errors)
+    if not previous and current_entry.get("baseCycle") not in (None, "C000"):
+        if base is None and marker.get("record"):
+            base = Project(marker["record"])
+        if not base:
+            raise WorkbenchError("provide --record with the original follow-up base before the first review")
+        _check_baseline(base, project, record)
     for fid in gone:
         _check_resolution(project, record, fid, hits)
     _check_settlements(project, prior + [record], hits)
@@ -6985,6 +7042,7 @@ def cmd_cycle(args: argparse.Namespace) -> int:
             raise WorkbenchError("record is busy; do not start or take over", EXIT_LOCKED)
         emit({"mode": "draft-only", **_identity(manifest), "baseCycle": manifest["state"]["currentCycle"],
               **build_info(), "baseDigest": _base_digest(record),
+              "baselineChecks": sorted(_baseline_checks(record)),
               "nextCycle": next_id(record, "C"), "assessment": select_mode(record),
               "next": "Write only to a private task output folder. No probe, lock, import, approval or commit."})
         return EXIT_OK

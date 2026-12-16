@@ -40,6 +40,8 @@ write the record:
    holds the lock, tell the person and stop unless they confirm the lock is
    stale; the PC import checks it again.
    When allowed, run `cycle start --draft-only --record "<record>"` read-only.
+   Check `baselineChecks` immediately. If nonempty, the first review must
+   precede discovery or repair (`modes.md`). It counts toward the cap.
    For a helper-created draft retain the returned top-level `buildId`,
    twelve `skillVersions` and `baseDigest` from the actual base, not a
    version string, summary, nested object or `checkedByBuild`. Work on an

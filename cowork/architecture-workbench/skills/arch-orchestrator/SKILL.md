@@ -37,9 +37,7 @@ There is no separate audit or checklist mode. Work through the cycle:
 - **Gates aren't questions.** Checkpoints (CP1–CP8) are decisions and
   permissions a person gives; information questions are answers. Keep them
   apart (`checkpoints.md`).
-- **Progress automatically.** Don't ask "continue?", "next batch?", or
-  "shall I run the review?". Run the next step. Stop for a checkpoint, a
-  blocking question, or a failure.
+- **Progress automatically.** Stop only for a checkpoint, blocking question or failure.
 - **Keep the conversation short.** Logs, IDs, envelopes, check results, and
   evidence tables live in the artifacts. In the conversation, show only the
   summary in "What the person sees" below.
@@ -158,7 +156,9 @@ OneDrive; real projects never do (readiness R5).
    - On resume follow `phase`, `pendingCard` and `next`. Never replay a
      saved handoff. For `review`, route open blockers
      first (step 7); never fall through to design.
-3. **Collect.** Run **`arch-context`**. CP1 (which sources to include) is
+3. **Collect.** Nonempty `baselineChecks`: run step 7 on the untouched
+   copy first, including report and receipt. Only then repair or enrich
+   the record. See `modes.md`. Run **`arch-context`**. CP1 (which sources to include) is
    asked only for sources nobody authorized yet: sources the person named or
    attached in this request, and sources an earlier cycle included, are
    recorded without asking (`checkpoints.md`). Then, if any topic has no

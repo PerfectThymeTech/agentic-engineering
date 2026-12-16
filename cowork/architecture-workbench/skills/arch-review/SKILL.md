@@ -87,7 +87,12 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
    resolving revision and the current text or diagram. Confirm the actual
    correction still holds, not just that the file changed. If it no longer
    holds, return it for correction; never attest to a failed recheck.
-2. **Deterministic checks.** `workbench.py review checks --root <work>`
+2. **Deterministic checks.** For an existing design with `baselineChecks`,
+   inspect the untouched private copy first. Record the original defects
+   before the orchestrator repairs them (including missing question owners
+   or meetings). Keep this round's report and receipt. Verify each repair
+   against that original round, not a reconstructed history.
+   `workbench.py review checks --root <work>`
    returns candidate findings for the checks a script can decide (EV-01,
    EV-03, EV-04, EV-05, EV-06, CV-01, CV-02, CV-03, CS-02, CS-03, DQ-01, DQ-03,
    DQ-04, QQ-01, QQ-03, MP-01, PR-01, PR-02). Review each candidate: keep it, or

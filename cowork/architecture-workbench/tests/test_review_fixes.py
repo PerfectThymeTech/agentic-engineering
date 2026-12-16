@@ -477,6 +477,38 @@ class DecisionBoundary(ProjectCase):
 class ReviewBoundary(ProjectCase):
     golden_name = "review-regression"
 
+    def test_follow_up_requires_original_findings_before_discovery_repairs(self):
+        work = self.start_cycle(PERSON)
+        work.item("Q-002")["verifyWith"] = {"stakeholderRole": "Operations", "targetMeeting": "Design review"}
+        work.save_register(wb.PREFIX_REGISTER["Q"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "baseline.*QQ-01:Q-002"):
+            review(work, prepare=False)
+        work.item("Q-002")["verifyWith"]["targetMeeting"] = None
+        work.save_register(wb.PREFIX_REGISTER["Q"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "baseline.*QQ-01:Q-002"):
+            review(work, prepare=False)
+        self.assertEqual(wb.review_iterations(work), 0)
+
+    def test_transfer_rechecks_first_round_against_actual_base(self):
+        code, start = self.cli("cycle", "start", "--draft-only", "--record", str(self.root))
+        self.assertEqual(code, 0)
+        self.assertIn("QQ-01:Q-002", start["baselineChecks"])
+        work = self.start_cycle(PERSON)
+        with patch.object(wb, "_baseline_checks", return_value={}):
+            work.item("Q-002")["verifyWith"] = {"stakeholderRole": "Operations", "targetMeeting": "Review"}
+            work.save_register(wb.PREFIX_REGISTER["Q"])
+            review(work)
+        draft = self.tmp / "draft"
+        shutil.copytree(work.root, draft)
+        wb.discard_cycle(self.project, work, PERSON)
+        for action in ("preflight", "import", "stage"):
+            with self.subTest(action=action):
+                code, result = self.cli("cycle", action, "--record", str(self.root), "--draft", str(draft),
+                                       "--work", str(work.root), "--user", PERSON)
+                self.assertNotEqual(code, 0)
+                self.assertIn("QQ-01:Q-002", result["error"])
+                self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+
     def test_judgement_check_is_not_automatic(self):
         work = self.start_cycle(PERSON)
         fid = wb.add_item_with_rules(work, "F", {

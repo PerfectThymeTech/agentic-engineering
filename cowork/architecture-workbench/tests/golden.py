@@ -260,8 +260,11 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
         asked = [q for q in project.items("Q") if q.get("variant") == "conflict" and q.get("ref") in conflicts]
         return bool(asked), f"{len(asked)} conflict question(s)"
     if kind == "findings":
+        outcome = wb.read_json(project.path(f"08-Reviews/{cycle}/review.json"))
+        first = (outcome.get("priorReviews") or [outcome])[0]
         found = {(f.get("type"), f.get("suggestedRoute")) for f in project.items("F")
-                 if f.get("firstSeen") == cycle and f.get("evidence") and f.get("consequence", "").strip()}
+                 if f.get("firstSeen") == cycle and f.get("evidence") and f.get("consequence", "").strip()
+                 and f["id"] in first["findings"] and first.get("detected", {}).get(f["id"]) == wb._candidate_id(f)}
         missing = [e for e in check["value"] if (e["type"], e["route"]) not in found]
         return not missing, f"missing findings: {missing}"
     if kind == "meeting-pack":
