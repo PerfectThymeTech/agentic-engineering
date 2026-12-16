@@ -4,7 +4,7 @@ issue: 197
 awaiting: agent
 clarify: passed
 clarify_rounds: 1
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 0
@@ -45,3 +45,4 @@ on the human's behalf.
 
 - 2026-12-16 — clarify round 1: 2 answered, 0 deferred (live operator: status first; new and existing test records; separate synthetic sample allowed)
 - 2026-12-16 — clarify passed after 1 round(s); fresh scan found no remaining questions
+- 2026-12-16 — plan created or updated: caller-mediated observations, fail-closed live boundary and controlled rehearsals
