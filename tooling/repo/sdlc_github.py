@@ -8,6 +8,8 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from urllib.parse import urlencode
 
+from tooling.ci.triage_sweep import COPILOT_REVIEWERS, GH_AW_FOOTER, is_triage_reply
+
 MAX_PAGES = 100
 PAGE_SIZE = 100
 
@@ -409,3 +411,42 @@ def unique(records: list[dict]) -> list[dict]:
         if indexed.setdefault(key, record) != record:
             raise Ambiguous("Conflicting GitHub records")
     return list(indexed.values())
+
+
+def timeline(change: Change) -> list[dict]:
+    records = pages(f"repos/{change.pull.repo}/issues/{change.pull.number}/timeline")
+    return unique([r for r in records if r.get("event") in (
+        "review_requested", "review_request_removed", "review_dismissed", "head_ref_force_pushed",
+        "converted_to_draft", "ready_for_review")])
+
+
+def reviews(change: Change) -> list[dict]:
+    return unique(pages(f"repos/{change.pull.repo}/pulls/{change.pull.number}/reviews"))
+
+
+def review_comments(change: Change) -> list[dict]:
+    return unique(pages(f"repos/{change.pull.repo}/pulls/{change.pull.number}/comments"))
+
+
+def reviewer(actor: object) -> int | str | None:
+    if not isinstance(actor, dict):
+        return None
+    login = actor.get("login")
+    if isinstance(login, str) and login in COPILOT_REVIEWERS:
+        return "Copilot"
+    key = actor.get("id")
+    return key if type(key) is int and key > 0 else None
+
+
+def triage_round(record: dict) -> str | None:
+    user, body = record.get("user"), record.get("body")
+    if not isinstance(user, dict) or not isinstance(body, str) or not isinstance(user.get("login"), str):
+        return None
+    author = {"login": user["login"], "__typename": user.get("type")}
+    if not is_triage_reply({"author": author, "body": body}):
+        return None
+    run = re.search(r"/runs/([1-9][0-9]*)\b", GH_AW_FOOTER.findall(body)[-1])
+    attempt = re.search(r'<!--\s*gh-aw-execution:[^>]*"run_attempt"\s*:\s*"?([0-9]+)', body)
+    if not run:
+        return "unknown"
+    return run[1] + (f".{attempt[1]}" if attempt else "")

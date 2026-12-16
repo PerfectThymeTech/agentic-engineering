@@ -315,6 +315,111 @@ def human_rows(change, history, comments):
     return rows or [interval("Human decisions", "", [], [], gap=Gap.UNAVAILABLE)]
 
 
+def _triage(change, submission, threads, comments):
+    review = submission.identifier
+    if threads is None:
+        return [interval("Triage", str(review), [submission], [], gap=Gap.UNAVAILABLE)]
+    roots = {c["id"] for c in threads if c.get("pull_request_review_id") == review
+             and not c.get("in_reply_to_id")}
+    rounds = {}
+    for reply in threads:
+        parent = reply.get("in_reply_to_id")
+        if type(parent) is not int or parent not in roots:
+            continue
+        key = github.triage_round(reply)
+        if key:
+            event = Event("reply", reply["id"], "created_at", change.pull.id, instant(reply.get("created_at")))
+            rounds.setdefault(key, []).append((parent, event))
+    url = f"https://github.com/{change.pull.repo}/pull/{change.pull.number}#pullrequestreview-{review}"
+    for comment in comments or []:
+        key = github.triage_round(comment)
+        if (key and "### Review triage: round" in comment["body"]
+                and re.search(re.escape(url) + r"\b", comment["body"], re.I)):
+            rounds.setdefault(key, []).append((None, _comment(change, comment, "summary")))
+    rows = []
+    for key, results in rounds.items():
+        parents = {parent for parent, _ in results}
+        known = sorted((e for _, e in results if e.instant), key=lambda e: e.instant)
+        gap = None
+        if len(known) != len(results) or (None not in parents and not roots <= parents):
+            gap = Gap.INCOMPLETE
+        if key == "unknown" or (known and submission.instant and known[0].instant < submission.instant):
+            gap = Gap.AMBIGUOUS
+        end = [known.pop()] if known and not gap else []
+        rows.append(interval("Triage", f"{review} / {key}", [submission], end,
+                             supporting=tuple(known), gap=gap))
+    return rows or [interval("Triage", str(review), [submission], [],
+                             gap=Gap.UNAVAILABLE if comments is None else None)]
+
+
+def _requested_head(record, when, history):
+    sha = record.get("commit_id")
+    if sha is not None:
+        return github._sha(sha)
+    published = [rev for rev in history if rev.push_id and instant(rev.published) <= when]
+    return published[-1].sha if published else None
+
+
+def review_rows(change, history, timeline, reviews, threads, comments):
+    actions = []
+    rows = []
+    for record in timeline or []:
+        kind = record["event"]
+        if kind not in ("review_requested", "review_request_removed"):
+            continue
+        when = instant(record.get("created_at"))
+        if not when:
+            raise github.Unavailable("Missing review request timestamp")
+        actions.append((when, kind, record))
+    for review in reviews or []:
+        if review.get("state") == "PENDING":
+            continue
+        when = instant(review.get("submitted_at"))
+        if not when:
+            rows.append(interval("Review", str(review["id"]), [], [], gap=Gap.INCOMPLETE))
+            continue
+        actions.append((when, "submitted", review))
+
+    pending = {}
+    unmatched = []
+    for when, kind, record in sorted(actions, key=lambda action: action[:2]):
+        key = record["id"]
+        if kind != "submitted":
+            actor = github.reviewer(record.get("requested_reviewer"))
+            if kind == "review_request_removed":
+                if actor:
+                    unmatched.extend(pending.pop(actor, []))
+                continue
+            request = Event("timeline", key, kind, change.pull.id, when, _requested_head(record, when, history))
+            if actor:
+                pending.setdefault(actor, []).append(request)
+            else:
+                unmatched.append(request)
+            continue
+        actor = github.reviewer(record.get("user"))
+        revision = github._sha(record.get("commit_id"))
+        submission = Event("review", key, "submitted_at", change.pull.id, when, revision)
+        candidates = pending.pop(actor, [])
+        gap = Gap.UNAVAILABLE if timeline is None else None
+        if not actor or any(e.revision != revision for e in candidates):
+            gap = Gap.AMBIGUOUS
+        rows.append(interval("Review", str(key), candidates, [submission], gap=gap))
+        rows.extend(_triage(change, submission, threads, comments))
+    for requests in pending.values():
+        unmatched.extend(requests)
+    for request in unmatched:
+        rows.append(interval("Review request", str(request.identifier), [request], [],
+                             gap=Gap.UNAVAILABLE if reviews is None else None))
+    return rows or [interval("Review and triage", "", [], [], gap=Gap.UNAVAILABLE)]
+
+
+def _read(source, change):
+    try:
+        return source(change)
+    except github.Unavailable:
+        return None
+
+
 def stages(change, opened):
     history = []
     try:
@@ -329,11 +434,19 @@ def stages(change, opened):
     except (github.Unavailable, github.Ambiguous) as error:
         history = []
         rows = publication_rows(change, opened, [], _gap(error))
+    comments = None
     try:
         comments = github.unique(github.comments(change))
         rows.extend(human_rows(change, history, comments))
     except (github.Unavailable, github.Ambiguous) as error:
         rows.append(interval("Human decisions", "", [], [], gap=_gap(error)))
+    try:
+        timeline = _read(github.timeline, change)
+        reviews = _read(github.reviews, change)
+        threads = _read(github.review_comments, change)
+        rows.extend(review_rows(change, history, timeline, reviews, threads, comments))
+    except (github.Unavailable, github.Ambiguous) as error:
+        rows.append(interval("Review and triage", "", [], [], gap=_gap(error)))
     return rows
 
 

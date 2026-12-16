@@ -241,7 +241,8 @@ class ReportFixture(ChangeFixture):
                                    "tasks": self.blob("- [X] T001 task" if finished else "- [ ] T001 task"),
                                    "questions": None}
         self.rest = {"issues/42": self.issue, "pulls/7": self.pr, "pulls/7/files": self.files,
-                     "pulls/7/commits": self.commits, "events": self.pushes, "issues/7/comments": []}
+                     "pulls/7/commits": self.commits, "events": self.pushes, "issues/7/comments": [],
+                     "issues/7/timeline": [], "pulls/7/reviews": [], "pulls/7/comments": []}
         self.run.side_effect = self.request
 
     @staticmethod
@@ -371,6 +372,69 @@ class HumanWaitTest(ReportFixture):
         self.assertIn("7 min", self.row(report, "Approval 1"))
         self.comments[-1]["body"] = "looks good"
         self.assertIn("incomplete", self.row(self.report(), "Approval 1"))
+
+
+class ReviewTest(ReportFixture):
+    def setUp(self):
+        super().setUp()
+        self.timeline = self.rest["issues/7/timeline"]
+        self.reviews = self.rest["pulls/7/reviews"]
+        self.threads = self.rest["pulls/7/comments"]
+        self.footer = "<!-- gh-aw-agentic-workflow: workflow_id: sdd-review-triage, run: /runs/41 -->"
+        for i, minute in enumerate((30, 40), 1):
+            self.timeline.append({"event": "review_requested", "id": i,
+                                  "requested_reviewer": {"id": 8, "login": "reviewer"},
+                                  "created_at": stamp(f"10:{minute}")})
+            self.reviews.append({"id": i + 10, "user": {"id": 8, "login": "reviewer"},
+                                 "submitted_at": stamp(f"10:{minute+2}"), "state": "COMMENTED",
+                                 "commit_id": self.shas[-1]})
+        self.threads.extend([dict(comment(21, "10:32", "private"), pull_request_review_id=11),
+                             dict(comment(22, "10:32", "private"), pull_request_review_id=11),
+                             dict(comment(23, "10:33", self.footer, True), in_reply_to_id=21),
+                             dict(comment(24, "10:35", self.footer, True), in_reply_to_id=22)])
+        self.rest["issues/7/comments"].append(comment(
+            25, "10:46", "### Review triage: round 2\nhttps://github.com/org/project/pull/7"
+                         "#pullrequestreview-12\n" + self.footer, True))
+
+    def test_two_cycles_and_last_required_thread_outcome(self):
+        report = self.report()
+        for review in (11, 12):
+            self.assertIn("2 min", self.row(report, f"Review {review}"))
+        self.assertIn("3 min", self.row(report, "Triage 11 / 41"))
+        self.assertIn("4 min", self.row(report, "Triage 12 / 41"))
+        self.assertNotIn("private", report)
+
+    def test_imitations_and_quoted_footers_are_not_outcomes(self):
+        self.threads[-1]["user"]["type"] = "User"
+        self.rest["issues/7/comments"][0]["body"] += self.footer.replace("sdd-review-triage", "other")
+        report = self.report()
+        self.assertIn("incomplete", self.row(report, "Triage 11 / 41"))
+        self.assertIn("incomplete", self.row(report, "Triage 12"))
+
+    def test_repeated_triage_runs_and_unordered_replies(self):
+        self.threads.insert(0, dict(comment(26, "10:36", self.footer, True), in_reply_to_id=22))
+        for parent in (21, 22):
+            self.threads.append(dict(comment(parent + 10, "10:37", self.footer.replace("41", "42"), True),
+                                     in_reply_to_id=parent))
+        report = self.report()
+        self.assertIn("4 min", self.row(report, "Triage 11 / 41"))
+        self.assertIn("5 min", self.row(report, "Triage 11 / 42"))
+
+    def test_ambiguous_unrequested_and_unanswered_reviews(self):
+        self.timeline.append(dict(self.timeline[0], id=3, created_at=stamp("10:31")))
+        self.timeline[1]["requested_reviewer"] = {"id": 7}
+        report = self.report()
+        self.assertIn("ambiguous", self.row(report, "Review 11"))
+        self.assertIn("incomplete", self.row(report, "Review 12"))
+        self.assertIn("incomplete", self.row(report, "Review request 2"))
+
+    def test_removed_request_and_different_revision_are_not_matched(self):
+        self.timeline.append(dict(self.timeline[0], event="review_request_removed", id=4,
+                                  created_at=stamp("10:31")))
+        self.reviews[-1]["commit_id"] = self.shas[2]
+        report = self.report()
+        self.assertIn("incomplete", self.row(report, "Review 11"))
+        self.assertNotIn("2 min", self.row(report, "Review 12"))
 
 
 class TransportTest(GitHubTestCase):
