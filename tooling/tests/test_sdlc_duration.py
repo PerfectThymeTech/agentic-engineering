@@ -917,6 +917,19 @@ class AttemptTest(ConcurrentFixture):
         self.assertIn("incomplete", self.row(report, "Execution run 60 / attempt 2 / job 102"))
         self.assertLess(report.index("Queue run 60 / attempt 2"), report.index("Execution run 60 / attempt 2"))
 
+    def test_conflicting_job_does_not_hide_valid_sibling_or_retry(self):
+        other = dict(self.first, id=103)
+        for conflict in (dict(other, started_at=stamp("10:01")), dict(other, run_id=61),
+                         dict(other, run_attempt=2), dict(other, head_sha=self.shas[-1])):
+            with self.subTest(conflict=conflict):
+                self.jobs(60, 1, other, self.first, conflict, other, dict(self.first))
+                report = self.report()
+                self.assertIn("ambiguous", self.row(report, "CI run 60 / attempt 1"))
+                self.assertNotIn("job 103", report)
+                self.assertIn("8 min", self.row(report, "Queue run 60 / attempt 1 / job 101"))
+                self.assertIn("2 min", self.row(report, "Execution run 60 / attempt 1 / job 101"))
+                self.assertIn("3 min", self.row(report, "Execution run 60 / attempt 2 / job 102"))
+
     def test_conflicting_job_copies_are_not_measured(self):
         self.jobs(60, 1, self.first, dict(self.first, started_at=stamp("10:01")))
         report = self.report()

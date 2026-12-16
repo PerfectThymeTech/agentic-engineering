@@ -608,15 +608,19 @@ def linked_attempts(pull: Pull, sha: str, run: dict) -> range:
     return range(1, attempts + 1)
 
 
-def attempt_jobs(pull: Pull, sha: str, run: int, attempt: int) -> list[dict]:
+def attempt_jobs(pull: Pull, sha: str, run: int, attempt: int) -> tuple[list[dict], bool]:
     jobs = pages(f"repos/{pull.repo}/actions/runs/{run}/attempts/{attempt}/jobs", key="jobs")
     if not jobs:
         raise Unavailable("No observed jobs")
+    indexed = {}
+    disputed = set()
     for job in jobs:
+        key = _id(job.get("id"))
+        prior = indexed.setdefault(key, job)
         if (_id(job.get("run_id")) != run or _id(job.get("run_attempt")) != attempt
-                or job.get("head_sha") != sha):
-            raise Ambiguous("Job does not match this revision and attempt")
-    return unique(jobs)
+                or job.get("head_sha") != sha or prior != job):
+            disputed.add(key)
+    return [job for key, job in indexed.items() if key not in disputed], bool(disputed)
 
 
 def agent_tasks(pull: Pull, archived: bool) -> list[dict]:

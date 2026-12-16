@@ -762,10 +762,12 @@ def ci_rows(pull, heads):
             for attempt in attempts:
                 occurrence = f"run {run} / attempt {attempt}"
                 try:
-                    jobs = github.attempt_jobs(pull, sha, run, attempt)
+                    jobs, disputed = github.attempt_jobs(pull, sha, run, attempt)
                 except (github.Unavailable, github.Ambiguous) as error:
                     rows.append(interval("CI", occurrence, [], [], gap=_gap(error)))
                     continue
+                if disputed:
+                    rows.append(interval("CI", occurrence, [], [], gap=Gap.AMBIGUOUS))
                 for job in jobs:
                     rows.extend(_job_rows(pull, sha, occurrence, job))
     return rows
