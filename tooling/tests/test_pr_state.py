@@ -775,12 +775,48 @@ and record lower-severity findings as risks.
             self.assertTrue(moved.endswith(footer))
             self.assertIn("New note", moved)
 
+    def test_refresh_migrates_bullets_once_and_updates_continuation_in_place(self):
+        prefix = "Closes #3\n\nKeep these notes.\n\n" + status_block.START + "\n"
+        bullets = ("### SDD status\n\n- **Stage:** Implement\n- **Tasks:** 1/2\n"
+                   "- **Next:** Comment `@copilot continue`\n- **Changes:** No changed paths")
+        suffix = "\n" + status_block.END + "\n\n- [x] Author checklist\n\n<!-- sdd-refs -->\nRefs #3"
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            (d / "tasks.md").write_text("- [x] T001 Done\n- [ ] T002 Next\n", encoding="utf-8")
+            for command, args in (("set", ["clarify=passed", "plan=done", "tasks=done", "analyze=passed",
+                                           "approval=approved", "approved_by=alice", "implement=in-progress"]),
+                                  ("log", ["paused after T001: session time budget"])):
+                subprocess.run([sys.executable, str(GATES), command, "--feature-dir", str(d), *args],
+                               check=True, capture_output=True)
+            old = {"body": prefix + bullets + suffix}
+            preview = self.refresh(d, first=old, preview=True)
+            paused, = self.refresh(d, first=old)
+            self.assertEqual(paused, preview["body"])
+            self.assertIn("| **Next** | Comment `@copilot continue` |", paused)
+            self.assertIn(status_block.auto_continue.MANUAL_HINT, paused)
+            self.assertEqual(self.refresh(d, first={"body": paused}), [])
+
+            note = status_block.auto_continue.CONTINUES_MARK
+            automatic, = self.refresh(d, first={"body": paused}, note=note)
+            self.assertIn("| **Next** | Agent continues automatically |", automatic)
+            self.assertNotIn("Comment `@copilot continue`", automatic)
+            self.assertNotIn(status_block.auto_continue.MANUAL_HINT, automatic)
+            self.assertIn(note, automatic.split("<summary>Gate details</summary>")[1])
+            self.assertEqual(self.refresh(d, first={"body": automatic}, note=note), [])
+            for body in (paused, automatic):
+                self.assertTrue(body.startswith(prefix) and body.endswith(suffix))
+                self.assertEqual(body.count("| Field | Status |"), 1)
+                self.assertIn("| **Stage** | Implement |", body)
+                self.assertIn("| **Tasks** | 1/2 |", body)
+                self.assertNotIn("- **Stage:**", body)
+
     def test_legacy_title_gets_a_preview_only_and_unsafe_footers_are_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")
             legacy = {"title": "[#3] Spec", "body": f"Closes #3\n{status_block.START}\nold\n{status_block.END}\nTail"}
             proposal = self.refresh(d, first=legacy, preview=True)
             self.assertEqual(proposal["title"], legacy["title"])
+            self.assertIn("| Field | Status |", proposal["body"])
             self.assertIn("Squash preview", proposal["body"])
             self.assertIn("feat(x): Spec", proposal["body"])
             self.assertNotIn("`feat(x): Spec`", proposal["body"], "entities don't render in code spans")
@@ -799,6 +835,8 @@ and record lower-severity findings as risks.
                 with self.subTest(change=change):
                     self.assertEqual(self.refresh(d, second=change), [])
             for change in ({"state": "closed"}, {"head": pull(repo="other/fork")["head"]},
+                           {"body": "Closes #3\n\n| Field | Status |\n| --- | --- |\n| Mine | Keep |"},
+                           {"body": f"Closes #3\n{status_block.START}\n{status_block.START}\n{status_block.END}"},
                            {"body": f"Closes #42\n{status_block.START}\nold\n{status_block.END}"}):
                 with self.subTest(change=change):
                     self.assertEqual(self.refresh(d, first=change), [])

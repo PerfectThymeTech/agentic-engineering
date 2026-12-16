@@ -34,7 +34,7 @@ rendered table with Gate details closed.
 **Independent test**: Replay a managed bullet description through the
 mocked CLI with identical and changed inputs.
 
-- [ ] T003 [US2] Extend `StatusBlockTest.refresh` scenarios in `tooling/tests/test_pr_state.py` for preview and automatic refresh from old bullets, repeated table refresh and a change from paused to automatic continuation. Exercise custom text and checklists, legacy boundaries, missing or ambiguous markers and concurrent edits. If needed, fix only table formatting in `tooling/ci/status_block.py` after reproducing a failure (FR-001, FR-004, FR-005; SC-002, SC-003).
+- [X] T003 [US2] Extend `StatusBlockTest.refresh` scenarios in `tooling/tests/test_pr_state.py` for preview and automatic refresh from old bullets, repeated table refresh and a change from paused to automatic continuation. Exercise custom text and checklists, legacy boundaries, missing or ambiguous markers and concurrent edits. If needed, fix only table formatting in `tooling/ci/status_block.py` after reproducing a failure (FR-001, FR-004, FR-005; SC-002, SC-003).
   Check: `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest` (quickstart) passes; preview matches the first update, one table replaces the bullets, identical input causes no second write, changed guidance replaces the stale command, author text survives and unsafe edits produce no writes.
 
 ## Phase 5: Polish and cross-cutting concerns

@@ -56,3 +56,6 @@ on the human's behalf.
 - 2026-12-16 — T002: GitHub Markdown API HTML with github-markdown-css 5.9.0 in headless Edge at 320 and 1280 CSS px. Seven table scenarios per width (review, long action, escapes, feature, bug, question, pause): 2 columns, 4 data rows, 0 px horizontal overflow or clipping. Tables measured 288/288 px client/scroll on mobile and 436-596 px with matching scroll widths on desktop. Commands, discussion link, punctuation and question remained readable. One expansion showed the ledger; #172 at 75f15df retained identical evidence links and gate text in the session-only comparison.
 - 2026-12-16 — T002: SDD gates run 49823069968 refreshed draft #187 automatically at 06795fb with one Field/Status table; harness checks passed.
 - 2026-12-16 — paused after T002: Phase 3 done
+- 2026-12-16 — resumed: T003 repeated refresh and continuation
+- 2026-12-16 — implement session: T003 (Phase 4: User Story 2 - Keep the layout after refresh)
+- 2026-12-16 — T003: all 21 StatusBlockTest cases passed. Preview matched migration from bullets, both repeat refreshes wrote nothing, and automatic guidance replaced the manual pause while preserving author text. Missing, ambiguous and concurrently edited regions remained untouched.
