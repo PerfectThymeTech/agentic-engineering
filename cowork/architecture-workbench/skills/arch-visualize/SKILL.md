@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.0
+  version: 1.3.1
 ---
 
 # Architecture visualization
@@ -161,7 +161,7 @@ choice. No checkpoint.
 ```json
 {
   "skill": "arch-visualize",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "cycle": "C001",
   "status": "ok",
   "summary": "DIA-001 provisional context diagram (4 elements: 1 assumed, 2 unresolved, 1 external); source only, no renderer.",

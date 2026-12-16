@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.0
+  version: 1.3.1
 ---
 
 # Architecture discovery
@@ -122,7 +122,7 @@ instead of asking yourself.
 ```json
 {
   "skill": "arch-discovery",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "cycle": "C001",
   "status": "ok",
   "summary": "Sparse context: 6 topics at L0, 2 at L1; 3 drivers; no quality scenario measurable yet. Must-cover: TOP-business, TOP-users, TOP-integration.",

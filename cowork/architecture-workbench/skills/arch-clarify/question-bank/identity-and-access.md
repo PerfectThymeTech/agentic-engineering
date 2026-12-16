@@ -3,7 +3,7 @@
 - **Topics:** `TOP-identity` (Identity & access)
 - **Practices:** Zero Trust, Azure Well-Architected Framework (Security), Microsoft Cloud Adoption Framework (identity and access management design area), STRIDE (spoofing, elevation of privilege), quality attribute scenarios
 - **Typically answered by:** Identity architect, Security / compliance officer, Enterprise architect, Platform / infrastructure owner
-- **Version:** 1.3.0
+- **Version:** 1.3.1
 
 `arch-clarify` uses these questions as starting points. It picks questions for
 the topic's allowed depth (current level + 1; an L3 question only when it blocks a

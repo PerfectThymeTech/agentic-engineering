@@ -14,6 +14,17 @@ supersedes: "implementation-design.md v3.1 (see change log); v2 in implementatio
 
 ---
 
+## Workbench 1.3.1 stabilization (design v3.2)
+
+The [stabilization specification](../../../specs/169-stabilize-cowork-handoff/spec.md)
+and [operator guide](operating-guide.md) refine the contracts below. The PC
+overlay, original base fingerprint and receipt chain determine whether a
+draft transfers. A scripted response does not authorize a disposition.
+Skip is an explicit event, silence leaves a pending card, and a later
+recheck never overwrites the earlier resolution. For an uncommitted cycle
+use the decision-first pending summary, not the base record's entry pages.
+Verify editable sources and current image evidence separately.
+
 ## Workbench 1.3.0 contracts (design v3.2)
 
 These rules take precedence over earlier examples. They apply to both

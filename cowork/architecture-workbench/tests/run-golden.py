@@ -6,6 +6,7 @@ Usage:
   run-golden.py prepare NAME --to DIR [--stage onboarded|seeded] [--work PRIVATE_DIR]
   run-golden.py expect NAME --root ARCHITECTURE      # beforeCycle: what workbench.py computes
   run-golden.py evaluate NAME --root ARCHITECTURE [--cycle C001]
+  run-golden.py evaluate NAME --root IDLE_BASE --draft OUTPUT --user NAME
 
 prepare   builds tests/golden-projects/NAME as DIR/<slug>/Architecture. Use
           --stage onboarded (sources only) to run a real cycle with the skills,
@@ -15,6 +16,8 @@ expect    compares workbench.py's mode, maturity, readiness, allowed depth, and
 evaluate  runs expected.json's afterCycle checks on a tree after a real cycle (the
           skills ran in Cowork, Copilot CLI, or VS Code). It checks the
           deterministic outcomes; score the quality with tests/evaluation-rubric.md.
+          With --draft, replace the commit check by PC preflight and a disposable
+          import. A pending tree alone is not a verified transfer.
 
 Exit code 0 when every check passes, 1 otherwise.
 """
@@ -113,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--root", required=True)
         if command == "evaluate":
             p.add_argument("--cycle")
+            p.add_argument("--draft", help="exact draft output to evaluate against the idle --root test base")
+            p.add_argument("--user", help="named operator for private draft evaluation")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -133,7 +138,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "expect":
         result = expect(args.name, Path(args.root))
+    elif args.draft:
+        if args.cycle or not args.user:
+            parser.error("--draft requires --user and resolves its own cycle; omit --cycle")
+        result = golden.evaluate_draft(args.name, Path(args.root), Path(args.draft), args.user)
     else:
+        if args.user:
+            parser.error("--user is only for --draft")
         result = golden.evaluate(args.name, Path(args.root), args.cycle)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0 if result["ok"] else 1

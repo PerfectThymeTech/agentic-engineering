@@ -7,6 +7,26 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Workbench 1.3.1 candidate
+
+- Check the actual draft against its original base and build before
+  transfer. Distinguish pending import, private unverified staging and
+  publication. Preserve immutable review reports and receipts, recheck
+  changed corrections, and enforce the three-round limit.
+- Enforce selection and acceptance dependencies, separate advice from
+  effective choices and bind blocking dispositions to their actual
+  prompted answer and review. A scripted route grants no approval.
+- Serialize local writers around manifest replacement. Rehearse private
+  staging before copying a synthetic record to a synced test location.
+  This does not guarantee cross-device exclusion.
+- Present five named answers plus native free text. Persist Skip, repeat
+  Explain without consuming another slot, preserve conflicts and resume
+  the saved card. Reconcile handoff pages, scores and maturity-specific
+  view sources while protecting authored notes and accepted decisions.
+- Align all twelve role versions and both layouts. Exercise pending PC
+  transfer separately from committed goldens. Live Cowork behavior and
+  rendered-image quality require separate observation.
+
 ### Workbench 1.3.0 candidate
 
 - Bind CP3 to the visible option and reviewed criteria. Render all conditional

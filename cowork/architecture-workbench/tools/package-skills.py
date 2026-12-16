@@ -143,6 +143,10 @@ def check_skill(folder: Path, bundled: int = 2 + len(SHARED_FILES)) -> list[str]
     version = (meta.get("metadata") or {}).get("version", "") if isinstance(meta.get("metadata"), dict) else ""
     if not re.match(r"^\d+\.\d+\.\d+$", version):
         problems.append("metadata.version must be MAJOR.MINOR.PATCH")
+    elif version != wb.VERSION:
+        problems.append(f"metadata.version must match the helper ({wb.VERSION})")
+    if any(v != version for v in re.findall(r'"version"\s*:\s*"(\d+\.\d+\.\d+)"', text)):
+        problems.append("sample result envelope version must match metadata.version")
     if len(text) > MAX_SKILL_MD_CHARS:
         problems.append(f"SKILL.md has {len(text)} characters (max {MAX_SKILL_MD_CHARS})")
     files = [p for p in folder.rglob("*") if p.is_file()]
@@ -174,12 +178,10 @@ def check_skill(folder: Path, bundled: int = 2 + len(SHARED_FILES)) -> list[str]
 
 def check_all() -> dict[str, list[str]]:
     results = {folder.name: check_skill(folder) for folder in skill_folders()}
-    expected = {"arch-orchestrator", "arch-onboarding", "arch-context", "arch-discovery", "arch-clarify",
-                "arch-options", "arch-visualize", "arch-adr", "arch-spike", "arch-review", "arch-demo",
-                "arch-meeting"}
-    missing = expected - set(results)
-    if missing:
-        results["(catalog)"] = [f"missing skill(s): {', '.join(sorted(missing))}"]
+    expected = set(wb.SKILLS)
+    mismatch = expected.symmetric_difference(results)
+    if mismatch:
+        results["(catalog)"] = [f"missing or unexpected skills: {', '.join(sorted(mismatch))}"]
     return {k: v for k, v in results.items() if v}
 
 
@@ -304,6 +306,7 @@ def check_package(folder: Path) -> list[str]:
         problems.append(f"{folder.name}: {len(files) - 1} companion files (max {MAX_COMPANIONS})")
     if sum(p.stat().st_size for p in files) > MAX_SKILL_BYTES:
         problems.append(f"{folder.name}: larger than 10 MB")
+    problems.extend(f"{p.name}: larger than 5 MB" for p in files if p.stat().st_size > MAX_FILE_BYTES)
     skill_md = (folder / "SKILL.md").read_text(encoding="utf-8")
     if len(skill_md) > MAX_SKILL_MD_CHARS:
         problems.append(f"{folder.name}: SKILL.md over {MAX_SKILL_MD_CHARS} characters")
@@ -317,8 +320,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args(argv)
     problems = check_all()
-    if not problems and set(wb.skill_versions().values()) != {wb.VERSION}:
-        problems["(catalog)"] = ["align all skill and helper versions before packaging"]
     if problems or args.check_only:
         print(json.dumps({"ok": not problems, "problems": problems}, indent=2))
         return 1 if problems else 0

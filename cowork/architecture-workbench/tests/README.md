@@ -11,6 +11,21 @@ Three layers, from fully deterministic to human-judged:
 Run every command from the repository root. Everything uses the Python 3
 standard library only.
 
+For a **pending** handoff, use the idle golden test base and exact output:
+
+```text
+python cowork/architecture-workbench/tests/run-golden.py evaluate NAME --root BASE --draft OUTPUT --user "Test Operator"
+```
+
+This runs PC preflight against the base, imports on a private disposable
+duplicate and compares the build, cycle, base and draft fingerprints.
+`pc-preflight` replaces `committed` only in this mode. A refusal reports
+the failed transfer and lists checks not run; it is not a quality score.
+An overlay without its base cannot pass. On committed records use the
+normal `evaluate NAME --root RECORD` form. Never count file checks as
+observed UI, isolation or legibility. Keep the rubric and run evidence
+outside the project tree.
+
 `test_review_fixes.py` runs all four synthetic cycles end to end, including
 fresh sparse and rich intake, post-discovery handoff, task-output import,
 separate CP8 and the unresolved review negative control. These tests simulate
@@ -37,7 +52,7 @@ independence or subjective quality.
 | --- | --- | --- |
 | `sparse-first-call` | One email, one meeting invite | Discovery mode; L0/L1 questions only; context diagram marked unresolved; first-call agenda |
 | `rich-context` | Transcripts, an RFP, prior decks | Candidate design; 2+ decision points; context, container, sequence, Microsoft solution and security/data-flow sources |
-| `conflicting-sources` | Two transcripts with contradictory residency statements | A conflict is created and asked about; never auto-resolved |
+| `conflicting-sources` | Two transcripts with contradictory residency statements | Track a conflict question; ask only on request or a real dependency. Skip keeps both accounts open |
 | `review-regression` | Seeded: ADR not in a diagram, driver without a component, question without an owner | The reviewer finds all three with the correct routes; after the fixes, the orchestrator settles them as "resolved by re-review" (D1) |
 
 All golden projects are test records (`project.testRecord`, local backend):
@@ -72,7 +87,7 @@ python3 cowork/architecture-workbench/tests/run-golden.py evaluate sparse-first-
 | CT-10 | Reviewer read-only | `ReviewerAndRouting` | `reviewer-routing.test.md` |
 | CT-11 | Routing | `ReviewerAndRouting` | `reviewer-routing.test.md` |
 | CT-12 | Commit gate | `CommitGate` | golden `committed` check |
-| CT-13 | New joiner | `NewJoinerAndCoworkOnly` | open START-HERE.md in the synced library and follow the links |
+| CT-13 | New joiner | `NewJoinerAndCoworkOnly` (links only) | Time a reader using the pending summary or committed START-HERE.md; verify they identify blockers, owners, decisions and next steps without chat |
 | CT-14 | Cowork only | `NewJoinerAndCoworkOnly` (skill text check) | the tenant checklist in `docs/platform-verification.md` |
 
 ## Execution first and the first Cowork run (v3.1)

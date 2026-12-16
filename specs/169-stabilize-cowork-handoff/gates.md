@@ -73,3 +73,6 @@ on the human's behalf.
 - 2026-12-16 — T007: 35 focused tests passed plus the expanded authored-conflict check. Verified idempotent decision-first refresh, preserved manual bytes, linked conditions, scoring and attribution refusals. Skill lint and package checks passed.
 - 2026-12-16 — T008: 207 tests passed; schema self-check, skill lint, package limits and renderer shell syntax passed. Both interim layouts transferred four synthetic scenarios pending with matching draft fingerprints and intact notes. Rejected corrupted sources and distinguished unavailable from failed renderer; no visual or live claim.
 - 2026-12-16 — paused after T008: Phase 6 done; next T009 and T010, distribution and independent clean-export verification
+- 2026-12-16 — resumed: T009 candidate distribution and final validation
+- 2026-12-16 — implement session: T009–T010 (Phase 7: Distribution and verification)
+- 2026-12-16 — T009: 209 tests passed; 11 evaluator and golden checks repeated after guarding explicit cycle selection. All four fresh simulations transferred pending. Schema, lint, both layouts and three-cycle replay passed. No live or visual claim.

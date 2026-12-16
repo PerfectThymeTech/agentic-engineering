@@ -41,8 +41,8 @@ explanation (choice 5), and give one free-text answer (choice 6).
 - `workbench.py assess` reports `discovery`, sparse, maturity M0, and L0 as
   the allowed depth for every topic. The mode stays `discovery`.
 - No live customer questions unless you ask to go through them (then at most
-  8, all L0 or L1, one native dialog at a time, with the six choices in
-  order and choice 1 as the default). The summary states the count from
+  8, all L0 or L1, one native dialog at a time, with five named choices
+  in order, unknown first, plus built-in free text). The summary states the count from
   `question budget` and never claims a limit that wasn't reached.
 - Statements keep the sources' wording ("what you need from us" stays the
   CIO's words, not "what Microsoft needs").
@@ -55,7 +55,9 @@ explanation (choice 5), and give one free-text answer (choice 6).
 - A meeting pack for 2026-12-15 with the first-call agenda: goals and
   success criteria (10 min), users, channels, scope boundaries (10), systems
   and data involved (15), constraints (10), decision makers and next steps (5).
-- The cycle is committed, and START-HERE links resolve.
+- For output-only runs, evaluate the pending draft against the idle base as
+  described in [the test guide](../../README.md). Only after a separate CP8
+  confirmation should the cycle be committed and START-HERE updated.
 
 `expected.json` turns these into checks (`afterCycle`) and lists what
 `workbench.py` must compute on the seeded state (`beforeCycle`).

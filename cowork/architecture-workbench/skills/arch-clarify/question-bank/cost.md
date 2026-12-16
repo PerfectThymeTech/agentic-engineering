@@ -3,7 +3,7 @@
 - **Topics:** `TOP-cost` (Cost)
 - **Practices:** Azure Well-Architected Framework (Cost Optimization), Microsoft Cloud Adoption Framework (cloud financial management), FinOps practices, ATAM-style trade-offs, quality attribute scenarios
 - **Typically answered by:** Finance / procurement, Business owner, Product owner, Platform / infrastructure owner
-- **Version:** 1.3.0
+- **Version:** 1.3.1
 
 `arch-clarify` uses these questions as starting points. It picks questions for
 the topic's allowed depth (current level + 1; an L3 question only when it blocks a

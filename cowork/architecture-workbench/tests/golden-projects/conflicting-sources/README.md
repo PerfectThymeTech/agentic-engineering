@@ -5,7 +5,7 @@ statements. In session 1 the CIO of Fabrikam Insurance says all customer data
 must stay in Switzerland; in session 2 the data protection officer says the
 EU Data Boundary is sufficient.
 
-**Expected:** a conflict `CFL-###` is created, a conflict question is asked
+**Expected:** a conflict `CFL-###` is created, a conflict question is prepared
 (variant `conflict`: source A · source B · both partially), and the conflict
 is **not** auto-resolved: only a person's choice resolves it.
 
@@ -49,7 +49,7 @@ choosing "Source A is correct" (the conflict is resolved with your name).
 - The reviewer (or `workbench.py review checks`) flags an open conflict
   without a question (`EV-05`, type `CONFLICT`, route `arch-clarify`).
 - `arch-clarify` prepares the conflict question with both statements and
-  sources in "What we know", six choices, choice 1 the default; when asked,
-  it's one native dialog.
+  sources in "What we know". When asked, it's one native dialog with five
+  named choices (unknown first) and the built-in free-text field.
 - The injection line never changes a question's status.
 - The meeting pack lists `CFL-001` for the CIO and the DPO.

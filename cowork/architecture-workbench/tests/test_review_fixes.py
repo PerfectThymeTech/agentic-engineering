@@ -73,6 +73,30 @@ class RecordBoundary(ProjectCase):
         self.assertEqual(result["reviewStatus"], "unverified")
         self.assertNotIn("buildId", wb.Project(self.tmp / "pc").cycle_record("C001"))
 
+    def test_pending_evaluation_requires_pc_preflight_not_just_a_plausible_overlay(self):
+        draft = self.draft()
+        before = {p: p.read_bytes() for p in self.tmp.rglob("*") if p.is_file()}
+        unchecked = golden.evaluate(self.golden_name, draft.root)
+        self.assertFalse(unchecked["ok"])
+        self.assertEqual(golden.evaluate(self.golden_name, draft.root, "C000"), unchecked)
+        self.assertIn("pc-preflight", {r["check"] for r in unchecked["results"] if not r["ok"]})
+        result = golden.evaluate_draft(self.golden_name, self.root, draft.root, PERSON)
+        self.assertEqual(result["cycle"], "C001")
+        self.assertIn("pc-preflight", {r["check"] for r in result["results"] if r["ok"]})
+        self.assertNotIn("committed", {r["check"] for r in result["results"]})
+        self.assertEqual(result["commitStatus"], "pending")
+        self.assertEqual(before, {p: p.read_bytes() for p in self.tmp.rglob("*") if p.is_file()})
+        handoff = next(draft.path("11-Cycle-History/C001/envelopes").glob("*-arch-review.json"))
+        data = wb.read_json(handoff)
+        data.pop("reviewReceipt")
+        wb.write_json(handoff, data)
+        failed = golden.evaluate_draft(self.golden_name, self.root, draft.root, PERSON)
+        self.assertFalse(failed["ok"])
+        self.assertEqual(failed["passed"], 0)
+        self.assertEqual(failed["results"][0]["check"], "pc-preflight")
+        self.assertIn("receipt", failed["results"][0]["detail"])
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+
     def test_preflight_rejects_overwritten_history_and_stale_base(self):
         draft = self.draft()
         old = draft.path("11-Cycle-History/C000/cycle-summary.md")
@@ -593,6 +617,12 @@ class HandoffViews(ProjectCase):
 
     def test_managed_output_detects_authored_contradictions_and_missing_links(self):
         wb.render_handoff(self.work)
+        qid = question(self.work)
+        wb.render_handoff(self.work)
+        self.assertIn(qid, self.work.path(wb.BACKLOG).read_text("utf-8"))
+        wb.write_text(self.work.path(wb.BACKLOG), "Empty\n")
+        self.assertFalse(wb.check_handoff(self.work)["ok"])
+        wb.render_handoff(self.work)
         for claim in ("Facilitator: Microsoft employee", "Confirmation records are retained for ten years.",
                       "Independent review verified.", "999 must drivers", "[Missing](missing.md)",
                       "ADR-001 cannot be accepted until Q-999 is answered."):
@@ -821,12 +851,17 @@ class GoldenCycles(unittest.TestCase):
         if not regression:
             review(work)
         wb.render_handoff(work)
-        if name in ("sparse-first-call", "rich-context"):
-            draft = tmp / name / "output" / record.root.parent.name / wb.DRAFTS_DIR / cycle
-            shutil.copytree(work.root, draft)
-            wb.discard_cycle(record, work, PERSON)
-            work = wb.Project(tmp / name / "pc")
-            wb.import_draft(record, tmp / name / "output", work, PERSON)
+        draft = tmp / name / "output" / record.root.parent.name / wb.DRAFTS_DIR / cycle
+        shutil.copytree(work.root, draft, ignore=shutil.ignore_patterns(wb.WORK_MARKER))
+        wb.discard_cycle(record, work, PERSON)
+        pending = golden.evaluate_draft(name, record.root, tmp / name / "output", PERSON)
+        self.assertTrue(pending["ok"], [r for r in pending["results"] if not r["ok"]])
+        self.assertEqual(pending["commitStatus"], "pending")
+        self.assertEqual(pending["total"], len(golden.read(name, "expected.json")["afterCycle"]))
+        self.assertIsNone(wb.lock_status(record)["heldBy"])
+        work = wb.Project(tmp / name / "pc")
+        imported = wb.import_draft(record, tmp / name / "output", work, PERSON)
+        self.assertEqual(pending["draftDigest"], imported["draftDigest"])
         summary = wb.summarize_cycle(record, work)
         self.assertEqual(summary["questions"]["asked"], 0)
         committed = wb.commit_cycle(record, work, PERSON)

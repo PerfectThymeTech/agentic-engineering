@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -563,6 +564,19 @@ class ReviewLoop(ProjectCase):
 
 
 class Tools(unittest.TestCase):
+    def test_catalog_checks_reject_missing_or_inconsistent_role_versions(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            skills = Path(tmp) / "skills"
+            shutil.copytree(packager.SKILLS_DIR, skills)
+            role = skills / "arch-review" / "SKILL.md"
+            original = role.read_text(encoding="utf-8")
+            role.write_text(original.replace(f"version: {wb.VERSION}", "version: 0.0.1"), encoding="utf-8")
+            with patch.object(packager, "SKILLS_DIR", skills):
+                self.assertIn("arch-review", packager.check_all())
+                role.write_text(original.replace(f'"version": "{wb.VERSION}"', '"version": "0.0.1"'), encoding="utf-8")
+                self.assertIn("arch-review", packager.check_all())
+
     def test_install_targets_and_refuses_this_repository(self):
         installer = load_tool("install_skills", "install-skills.py")
         self.assertEqual(installer.target_dir("personal", None), Path.home() / ".copilot" / "skills")

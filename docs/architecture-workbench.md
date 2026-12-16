@@ -21,7 +21,7 @@ stage earlier.
 - [Test in Cowork](#test-in-cowork)
 - [Troubleshooting](#troubleshooting)
 
-> **Workbench 1.3.0 candidate, design v3.2.** Verify the exact content
+> **Workbench 1.3.1 candidate, design v3.2.** Verify the exact content
 > fingerprint with `workbench.py build-info`; a version label alone
 > doesn't identify the installed bytes. Local checks don't establish
 > Workspace privacy, UI behavior or independent reviewer context. Start with the
@@ -437,8 +437,9 @@ export PUPPETEER_EXECUTABLE_PATH="/path/to/chrome-or-edge"
 MMDC=~/tools/mmdc/node_modules/.bin/mmdc bash cowork/architecture-workbench/tools/render-diagrams.sh $ROOT C001
 ```
 
-Exit code 3 means no renderer was found: the diagrams stay source only, which
-is valid.
+Exit code 3 means a renderer was unavailable or an export failed. Check
+the warning, then run `diagrams sync` and `diagrams check --root <work>`.
+A valid source without a verified image is source-only, not visual proof.
 
 ## Test in Cowork
 
@@ -488,7 +489,7 @@ single-choice question produced a real dialog: five named options in order,
 a separate "Describe another option" free-text field, and **Skip**. Free
 text came back correctly; six and twelve options also rendered (so no
 maximum is established); nothing was preselected; and the full question
-became the dialog's title. The 1.3.0 candidate uses that pattern
+became the dialog's title. The 1.3.1 candidate uses that pattern
 (`interaction-standard.md`); verify the actual runtime separately. The C001
 test run used the 1.1.0 skills in a standalone Cowork task (not a named
 Workspace) and got plain numbered text instead of the dialog.
@@ -533,7 +534,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    ```powershell
    python cowork\architecture-workbench\tools\install-skills.py --target $SK --force
    Get-ChildItem $SK -Directory -Filter "arch-*" | ForEach-Object {
-     "{0}: {1}" -f $_.Name, ((Select-String "$($_.FullName)\SKILL.md" -Pattern '^  version:').Line.Trim()) }   # all 1.3.0
+     "{0}: {1}" -f $_.Name, ((Select-String "$($_.FullName)\SKILL.md" -Pattern '^  version:').Line.Trim()) }   # all 1.3.1
    python "$SK\arch-orchestrator\scripts\workbench.py" build-info
    Test-Path "$SK\arch-orchestrator\interaction-standard.md"                                        # True
    ```
@@ -576,9 +577,11 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 4. **Give Cowork the folder, from a named Workspace (A6).** To test the
    Workspace path, create a Copilot Workspace, add the
    `contoso-servicing-assistant` folder from step 3 as a reference, and start
-   Cowork from it. For the requested run select **GPT-6.3 Astra**, **High**
-   effort in the session controls and verify both. If unavailable, report
-   that limitation; skills can't switch the runtime or verify its identity.
+   Cowork from it. For the 1.3.1 evaluation, use only a separately authorized
+   candidate environment and synthetic sources. Explicitly select **standard
+   Claude Opus 5.5** for every task. Check and record the visible model before
+   submitting and on every resume. Stop on Auto, Fast, missing or reverted
+   selection. Never infer the model from an answer.
    Without Workspaces, open a **new** Cowork conversation and
    choose **Attach cloud files and folders** for the same folder.
 5. **Run a cycle.** Say (naming the sources authorizes them, so CP1 isn't
@@ -631,9 +634,14 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    with the same record, work path and operator, then `cycle summary`.
    Do not run import as well. No stage, resume or CP8 for output-only tests.
 
-   **Verified draft only:**
+   **Verified draft only:** Run `render handoff` on the private working
+   draft before review and after final changes. Keep each review report,
+   outcome and logged receipt. Require successful final preflight against
+   the exact output; never repair an exported draft on the receiving PC.
 
    ```powershell
+   python $WB cycle preflight --record $REC --draft $DRAFT --work $WORK --user $OPERATOR
+   if ($LASTEXITCODE) { throw "Preflight refused; do not import" }
    python $WB cycle import --record $REC --draft $DRAFT --work $WORK --user $OPERATOR
    if ($LASTEXITCODE) { throw "Import refused; inspect the error before continuing" }
    python $WB cycle summary --record $REC --work $WORK
@@ -642,7 +650,8 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    `cycle import` names the draft it found and the pending status, lists what
    it took and what it skipped (the manifest, START-HERE, current-status, the
    cycle log, anything outside the numbered folders). The draft must copy
-   `projectId`, `recordId`, `baseCycle` from the manifest and record the
+   `projectId`, `recordId`, `baseCycle` from the manifest, retain the
+   creating helper's `buildId`, `skillVersions` and `baseDigest`, and record the
    effective `mode` and Boolean `sparse` after discovery. Invalid imports
    fail without replacing work. Correct the draft first. Review EV-06
    warnings against the actual text: lexical checks can't prove meaning or
@@ -683,9 +692,9 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 
    `cowork/architecture-workbench/dist/` (ignored by Git) then holds one zip
    per skill (`multi/arch-*.zip`, each with `interaction-standard.md`), all twelve in
-   `arch-workbench-skills-1.3.0.zip` (**transport only**, not a Cowork
+   `arch-workbench-skills-1.3.1.zip` (**transport only**, not a Cowork
    upload: no root `SKILL.md`), and the single-skill fallback
-   `arch-workbench-single-1.3.0.zip`.
+   `arch-workbench-single-1.3.1.zip`.
 3. **Upload** in Cowork: **Plugins > Add > Upload**, one zip per skill (each
    has `SKILL.md` at its root, as Cowork requires). Or copy the folders as in
    the OneDrive walkthrough above. Skills load at the start of a session:
@@ -693,7 +702,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 4. **Check composition (A2).** Say "Run architecture design for
    contoso-servicing-assistant" and watch the skill chips. If only
    `arch-orchestrator` appears and the sub-skills never do, remove the twelve
-   skills and upload `arch-workbench-single-1.3.0.zip`: one skill whose
+   skills and upload `arch-workbench-single-1.3.1.zip`: one skill whose
    orchestrator reads the sub-skills as reference files.
 5. **Give Cowork a record.** Put the golden project folder in a test
    SharePoint library (or use your synced test library from step 4 of the
@@ -726,7 +735,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 | Lint says a text claims "the question limit was reached" | Fewer live questions were asked than the limit. Replace the sentence with the `statement` from `workbench.py question budget`, and record the real reason with `question stop` |
 | Lint or the review flags EV-06 ("says X, which SRC-### doesn't say") | The statement adds a name or term its source never used (C001: "what you need from us" became "what Microsoft needs"). Keep the source's words in the statement and `quote`; record an interpretation as a separate inferred item at low confidence |
 | An envelope "lists errors with status ok" | Non-fatal conditions belong in `warnings`; `errors` are failures. A missing diagram renderer is the `renderer-unavailable` warning |
-| Questions show as a numbered list in Cowork, not a dialog | The skill should say the dialog isn't available. Check `build-info` against the reviewed 1.3.0 build and record the result as A5 |
+| Questions show as a numbered list in Cowork, not a dialog | The skill should say the dialog isn't available. Check `build-info` against the reviewed 1.3.1 build and record the result as A5 |
 | A finding was resolved without you | A re-review no longer detected it and it isn't blocking: the orchestrator settled it as "resolved by re-review" (listed at CP8). If it comes back, it's reopened automatically |
 | A demo or spike is refused | Enable it in the manifest's `capabilities` and answer the demo or spike question yourself; the gates explain what's missing |
 | `render-diagrams.sh` exits 3 | No Mermaid or draw.io renderer was found: a warning, not an error. Run `workbench.py diagrams sync --root <root> --cycle <cycle>`; the diagrams are recorded as source only |

@@ -1,6 +1,6 @@
 # Cowork Architecture Design Workbench
 
-**1.3.0 candidate.** Workbench versioning is independent of the surrounding
+**1.3.1 candidate.** Workbench versioning is independent of the surrounding
 framework. `python tools/workbench.py build-info` from this directory, or
 `python scripts/workbench.py build-info` inside a package, reports the
 content ID and twelve role versions. Verify these against the reviewed
@@ -80,9 +80,17 @@ root with `python3` (or `python`).
 
 ## Tests
 
-Check the exact output before PC import with `cycle preflight --record BASE
---draft OUTPUT --user "Operator Name"`. See the [operating guide](docs/operating-guide.md)
-for private staging, the pre-review check and local writer limits.
+Refresh only the private working draft with `render handoff --root WORK`.
+Run `diagrams check --root WORK` and check the exact output before PC
+import with `cycle preflight --record BASE --draft OUTPUT --user "Operator Name"`.
+See the [operating guide](docs/operating-guide.md) for private `cycle stage`,
+the pre-review check and local writer limits. Receipt integrity is not proof
+of independent review. A pending import is not a commit.
+
+For a disposable golden draft use `tests/run-golden.py evaluate NAME
+--root BASE --draft OUTPUT --user "Test Operator"`. This tests transfer
+without modifying the base. Score native presentation, visual quality and
+runtime separation separately; see [tests](tests/README.md).
 
 ```bash
 python3 -m unittest discover -s cowork/architecture-workbench/tests -v

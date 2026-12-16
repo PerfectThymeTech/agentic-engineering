@@ -26,16 +26,26 @@ to every run:
 
 ## Scoring sheet
 
-Copy this table into the run's notes (for example
-`11-Cycle-History/<cycle>/evaluation.md` in a test project, never in a
-customer record).
+Keep the scoring sheet privately outside the test record. Copy the actual
+`passed` and `total` from the evaluator as a fraction. Record whether the
+check was `pc-preflight` on a pending output or `committed`. A blocked
+preflight is a transfer failure; do not treat the omitted checks as passes.
+Record extra reviewer findings with supporting evidence and consequence;
+matching the seeds is a recall check, not proof of precision.
+
+For live 1.3.1 tests explicitly select **standard Claude Opus 5.5**. Verify
+and record the visible model before every submission and resume, per task.
+Stop on missing, ambiguous or reverted selection; never substitute Auto or
+Fast. Distinguish observed vs simulated results and mark unobserved criteria
+unverified. Inspect the real picker, rendered images, reviewer context and
+elapsed onboarding separately; source checks cannot establish them.
 
 | Golden project | Run date | Model and surface | Question relevance | Option distinctness | Evidence grounding | Diagram correctness | Reviewer precision | Unknown handling | Meeting pack | New joiner | Deterministic checks passed |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| sparse-first-call | | | | n/a | | | | | | | /16 |
-| rich-context | | | | | | | | | | | /13 |
-| conflicting-sources | | | | n/a | | | | | | | /11 |
-| review-regression | | | n/a | n/a | | | | | | | /8 |
+| sparse-first-call | | | | n/a | | | | | | | |
+| rich-context | | | | | | | | | | | |
+| conflicting-sources | | | | n/a | | | | | | | |
+| review-regression | | | | | | | | | | | |
 
 ## Targets
 

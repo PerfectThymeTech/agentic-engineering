@@ -169,6 +169,16 @@ cycle or reschedule. Check the date and title, not directory order.
 
 ## Upgrading and resuming
 
+**1.3.1 candidate:** verify `build-info` from the packaged helper and
+compare all twelve role versions and the build ID with the reviewed export.
+Do not install or replace active skills as part of local verification.
+An authorized live test needs a separate, verified candidate environment,
+fresh private synthetic tasks and no access to real project sources.
+Visibly select standard **Claude Opus 5.5** for each live test. Record
+the displayed selection before submitting and again on every resume.
+Stop if absent, unclear, reverted, Auto or Fast. A model's answer is not
+evidence of its identity.
+
 Finish pending work with its original build or recover the complete base,
 then back up the idle record and skills. Compare `build-info` in both
 locations. A historical decision stays on record, but reselect on a fresh

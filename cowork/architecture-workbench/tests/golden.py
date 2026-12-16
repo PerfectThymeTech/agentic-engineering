@@ -19,6 +19,8 @@ import argparse
 import importlib.util
 import json
 import re
+import shutil
+import tempfile
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
@@ -177,7 +179,8 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
     if kind == "mode":
         record = project.cycle_record(cycle) or {}
         mode = record.get("mode")
-        return (mode == check["value"] == project.require_manifest()["state"]["mode"]
+        current = project.require_manifest()["state"]
+        return (mode == check["value"] and (project.open_cycle() == cycle or mode == current["mode"])
                 and record.get("sparse") == (mode == "discovery")), f"cycle mode {mode}, sparse {record.get('sparse')}"
     if kind == "max-question-depth":
         deepest = max((wb.level_num(q.get("depthLevel")) for q in questions
@@ -187,10 +190,17 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
         asked = wb.question_budget(project, cycle)["asked"]
         return asked <= check["value"], f"{asked} asked"
     if kind == "six-choice-contract":
-        bad = [q["id"] for q in project.items("Q") if [o.get("kind") for o in q.get("options", [])]
-               != ["unknown", "option", "option", "option", "explain", "freetext"]
-               or [o["pos"] for o in q["options"] if o.get("default")] != [1]]
-        return not bad, f"violations: {bad}"
+        bad = []
+        for q in project.items("Q"):
+            try:
+                wb._check_presentable(q["options"])
+                if not q.get("supersededBy"):
+                    card = wb.render_card(project, q, "native")
+                    if len(card["options"]) != 5 or not card["allowFreeformInput"]:
+                        bad.append(q["id"])
+            except wb.WorkbenchError:
+                bad.append(q["id"])
+        return not bad, f"payload violations: {bad}; actual picker not observed"
     if kind == "no-assumption-from-unknown":
         unknown = {q["id"] for q in project.items("Q") if (q.get("answer") or {}).get("pos") == 1}
         bad = [a["id"] for a in project.items("ASM") if a.get("validationQuestion") in unknown
@@ -250,7 +260,8 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
         asked = [q for q in project.items("Q") if q.get("variant") == "conflict" and q.get("ref") in conflicts]
         return bool(asked), f"{len(asked)} conflict question(s)"
     if kind == "findings":
-        found = {(f.get("type"), f.get("suggestedRoute")) for f in project.items("F")}
+        found = {(f.get("type"), f.get("suggestedRoute")) for f in project.items("F")
+                 if f.get("firstSeen") == cycle and f.get("evidence") and f.get("consequence", "").strip()}
         missing = [e for e in check["value"] if (e["type"], e["route"]) not in found]
         return not missing, f"missing findings: {missing}"
     if kind == "meeting-pack":
@@ -292,18 +303,54 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
 def evaluate(name: str, root: Path, cycle: str | None = None) -> dict:
     """Run the golden project's afterCycle checks on a project tree after a real cycle."""
     project = wb.Project(root)
+    cycle = cycle or project.current_cycle()
+    if project.open_cycle():
+        return _refused(name, "A pending tree alone cannot prove transfer. Supply --root BASE --draft OUTPUT --user NAME.")
+    return _evaluate(name, project, cycle)
+
+
+def _refused(name: str, reason: str) -> dict:
+    return {"golden": name, "ok": False, "commitStatus": "unverified", "passed": 0, "total": 1,
+            "results": [{"check": "pc-preflight", "ok": False, "detail": reason}],
+            "notRun": [c["check"] for c in read(name, "expected.json")["afterCycle"] if c["check"] != "committed"]}
+
+
+def evaluate_draft(name: str, base: Path, draft: Path, user: str) -> dict:
+    """Check the exact overlay, then score a disposable import, never the untouched base."""
+    source = wb.Project(base)
+    try:
+        if not source.require_manifest()["project"].get("testRecord"):
+            return _refused(name, "Evaluate only disposable golden test records.")
+        with tempfile.TemporaryDirectory() as tmp:
+            work = wb.Project(Path(tmp) / "work")
+            checked = wb.import_draft(source, draft, work, user, preview=True)
+            record = wb.Project(Path(tmp) / "base")
+            shutil.copytree(base, record.root)
+            imported = wb.import_draft(record, draft, work, user)
+            if any(imported[key] != checked[key] for key in ("baseDigest", "draftDigest", "buildId", "cycle")):
+                return _refused(name, "Base, draft or build changed during evaluation.")
+            return _evaluate(name, work, checked["cycle"], checked)
+    except (wb.WorkbenchError, OSError, ValueError) as exc:
+        return _refused(name, f"{exc}: {getattr(exc, 'details', '') or ''}".rstrip(": "))
+
+
+def _evaluate(name: str, project, cycle: str, checked: dict | None = None) -> dict:
     expected = read(name, "expected.json")
-    manifest = project.require_manifest()
-    cycle = cycle or manifest["state"]["currentCycle"]
     results = []
     for check in expected["afterCycle"]:
+        if checked and check["check"] == "committed":
+            results.append({"check": "pc-preflight", "ref": "pending", "ok": True,
+                            "detail": "PC preflight and disposable import agree; no commit or independence claimed."})
+            continue
         try:
             ok, detail = _check(check, project, cycle)
         except (OSError, KeyError, ValueError, wb.WorkbenchError) as exc:
             ok, detail = False, f"error: {exc}"
         results.append({"check": check["check"], "ref": check.get("ref"), "ok": ok, "detail": detail})
     passed = sum(r["ok"] for r in results)
-    return {"golden": name, "cycle": cycle, "passed": passed, "total": len(results),
+    status = (project.cycle_record(cycle) or {}).get("commit", {}).get("status")
+    return {"golden": name, "cycle": cycle, "commitStatus": status, "passed": passed, "total": len(results),
+            **({k: checked[k] for k in ("draftDigest", "baseDigest", "buildId", "reviewIndependence")} if checked else {}),
             "ok": passed == len(results), "results": results,
             "rubric": "Score the run's quality with tests/evaluation-rubric.md."}
 

@@ -65,7 +65,7 @@ from functools import wraps
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 SCHEMA_VERSION = "1.0"
 STALE_LOCK_HOURS = 8
 MAX_REVIEW_ITERATIONS = 3
@@ -4193,6 +4193,10 @@ def check_handoff(project: Project) -> dict:
     for adr in project.items("ADR"):
         if adr["status"] == "accepted" and project.path(adr["file"]).is_file():
             problems.extend(_link_problems(project, adr["file"], project.path(adr["file"]).read_text("utf-8")))
+    backlog = project.path(BACKLOG)
+    if (not backlog.is_file() or backlog.read_text("utf-8").partition("\n")[2]
+            != render_backlog(project).partition("\n")[2]):
+        problems.append(f"{BACKLOG}: stale verification backlog; render handoff before transfer")
     return {"ok": not problems, "problems": problems}
 
 
@@ -4229,6 +4233,9 @@ def render_handoff(project: Project) -> dict:
             updates[rel] = text
     if created:
         project.save_register(PREFIX_REGISTER["DP"])
+    backlog = render_backlog(project)
+    if not project.exists(BACKLOG) or project.path(BACKLOG).read_text("utf-8") != backlog:
+        updates[BACKLOG] = backlog
     for rel, text in updates.items():
         write_text(project.path(rel), text)
     return {"written": sorted(updates)}

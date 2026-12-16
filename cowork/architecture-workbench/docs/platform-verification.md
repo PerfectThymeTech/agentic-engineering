@@ -23,7 +23,7 @@ re-run the checklist after Message Center notices.
 | A2 | A skill can hand off to another skill | **verify in tenant** | The orchestrator names each sub-skill; the single-skill package (sub-skills as `references/`) is the fallback |
 | A3 | Cowork reads Microsoft 365 content | **documented** (mail, calendar, files, Teams, meetings); **verify in tenant** (transcripts); **fallback** (recordings) | `arch-context` asks the person to attach what it can't read |
 | A4 | Cowork creates and updates files in SharePoint | **verify in tenant** (Office files and folders documented; Markdown and JSON in a named library not documented) | Without writes, draft mode (design §21.3): Cowork drafts the cycle and the PC commits it to the OneDrive-synced record with `cycle import` and `cycle commit` |
-| A5 | Structured user choices | **documented** (choice lists, Submit and Skip); **observed in one tenant** (2026-12-14: `ask_user` single-select dialog, free-text field, 5/6/12 options, no preselection); not yet observed with the 1.2.0 skills | Every question is one native single-select request (`interaction-standard.md`, `question card --format native`); the short numbered text card is an explicit fallback that keeps all six choices |
+| A5 | Structured user choices | **documented** (choice lists, Submit and Skip); **observed in one tenant** (2026-12-14: `ask_user` single-select dialog, free-text field, 5/6/12 options, no preselection); verify each candidate independently | Every question is one native single-select request (`interaction-standard.md`, `question card --format native`); the short numbered text card is an explicit fallback that keeps all six choices |
 | A6 | Shared Workspaces | **verify in tenant** (the C001 run was a standalone Cowork task, not a named Workspace) | `START-HERE.md` in SharePoint is always the entry point |
 | A7 | MCP servers for Cowork | **documented** (remote MCP connectors in plugins); **verify in tenant** (each server) | MCP is optional acceleration; every skill works with attached content |
 | A8 | Copilot Code for spikes and prototypes, and a script runtime for `workbench.py` | **verify in tenant** (Frontier preview; Cowork's script runtime not documented) | Spikes run through an interface: Copilot Code, a repository with GitHub Copilot, or a developer. Without the helper in Cowork, draft mode: every deterministic check runs on the PC at import and commit |
@@ -161,22 +161,23 @@ them afterwards); check where they land and whether approvals appear.
   maximum. Asking for free text off still showed the field. No option was
   preselected. The full question in `question` became the dialog's visible
   title.
-- The 1.3.0 candidate requires its own runtime verification.
+- The 1.3.1 candidate needs its own runtime verification. For that
+  evaluation select standard Claude Opus 5.5 and verify the displayed
+  model per task before submitting and on each resume. Stop if uncertain,
+  unavailable, switched to Auto or switched to Fast.
 
 **What the workbench does:** every question and approval is one native
 single-select request (`skills/_shared/interaction-standard.md`, packaged
 into every skill; `workbench.py question card --format native` builds it):
 the full question as `question`, five options in contract order, and free
-text as choice 6, with no duplicate "Other". "Default" means what Skip or no
-reply does (choice 1 for a question; nothing approved for a gate), not a
-preselection. **Fallback, explicit:** if the dialog isn't available, the
-skill says so and shows `question card --format text` with all six numbered
-choices, ending "Reply with a number from 1 to 6. No reply means 1: nothing
-is assumed." `question answer` without `--choice` applies choice 1. Skip is
-never an approval.
+text as choice 6, with no duplicate "Other". Skip is recorded with
+`question answer --skip` (choice 1 for a question; nothing approved for a
+gate). Silence leaves the card pending. **Fallback, explicit:** if the
+dialog isn't available the skill says so and shows `question card --format
+text` with all six numbered choices. Do not count this as native UI proof.
 
 **Tenant check:** run `contract-tests/six-choice-order.test.md` and
-`default-unknown.test.md` with the 1.3.0 skills: one dialog per question,
+`default-unknown.test.md` with the verified 1.3.1 skills: one dialog per question,
 five options plus the free-text field, the same dialog after "Explain", Skip
 recorded as choice 1 (questions) or pending (gates).
 

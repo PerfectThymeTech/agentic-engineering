@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.0
+  version: 1.3.1
 ---
 
 # Architecture reviewer
@@ -205,7 +205,7 @@ orchestrator asks the finding-disposition question for blocking findings
 ```json
 {
   "skill": "arch-review",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "cycle": "C004",
   "status": "ok",
   "summary": "Iteration 1/3, outcome return-to-stage: 1 blocking, 2 major, 1 minor.",
