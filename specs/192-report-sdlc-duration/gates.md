@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-16 — tasks created or updated
 - 2026-12-16 — analyze passed after 1 pass; 11 requirements and 4 success criteria covered by 11 tasks, no findings or accepted risks; waiting for approval
 - 2026-12-16 — approved for implementation by @marvinbuss (PR #195, comment 7780515250 on revision 83547fb)
+- 2026-12-16 — implement session: T001 (Phase 1: Setup)
+- 2026-12-16 — T001: tests first failed without the transport; 8 offline transport tests and 59 approval, ledger, gate and PR status tests passed. No live credentials used.

@@ -11,7 +11,7 @@ history or the PR.
 
 ## Phase 1: Setup
 
-- [ ] T001 Test then implement the read-only `gh` transport in `tooling/repo/sdlc_github.py` with a recording fake in `tooling/tests/test_sdlc_duration.py` (FR-010, SC-004).
+- [X] T001 Test then implement the read-only `gh` transport in `tooling/repo/sdlc_github.py` with a recording fake in `tooling/tests/test_sdlc_duration.py` (FR-010, SC-004).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) passes for fixed-host GETs and static queries, paging, timeouts and sanitized failures with no mutations.
 
 ## Phase 2: Foundational prerequisites
