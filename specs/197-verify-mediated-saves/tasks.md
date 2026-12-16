@@ -45,7 +45,7 @@ or saved observation at a time. No rehearsal is a cloud result.
 test**: Reload progress after every simulated write and after a lost
 response; check no duplicate publication or confirmation.
 
-- [ ] T006 [US3] Test first in `tests/test_mediated.py`, then implement restart reconciliation in `tools/workbench.py` and document recovery in `docs/operating-guide.md` (FR-005, FR-007, FR-008). Use [data-model.md](data-model.md) `Progress.binding`, `Progress.prefix` and `Progress.outstanding`. Reject changed bases, competing writers, lost evidence, conflicting versions and unrelated same-numbered publications. Preserve partial state and return only safe remaining work or an already-completed rehearsal.
+- [X] T006 [US3] Test first in `tests/test_mediated.py`, then implement restart reconciliation in `tools/workbench.py` and document recovery in `docs/operating-guide.md` (FR-005, FR-007, FR-008). Use [data-model.md](data-model.md) `Progress.binding`, `Progress.prefix` and `Progress.outstanding`. Reject changed bases, competing writers, lost evidence, conflicting versions and unrelated same-numbered publications. Preserve partial state and return only safe remaining work or an already-completed rehearsal.
   Check: `python -m unittest discover -s cowork/architecture-workbench/tests` and `git diff --check` (quickstart) pass, including restart at every boundary and unchanged existing mode coverage.
 
 ## Phase 6: Cross-cutting verification
