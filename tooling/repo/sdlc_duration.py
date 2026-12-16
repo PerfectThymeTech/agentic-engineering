@@ -699,6 +699,48 @@ def ci_rows(pull, heads):
     return rows
 
 
+def session_rows(pull):
+    rows = []
+    tasks = {}
+    for archived in (False, True):
+        try:
+            summaries = github.agent_tasks(pull, archived)
+        except github.Unavailable:
+            rows.append(interval("Archived tasks" if archived else "Active tasks", "", [], [],
+                                 gap=Gap.UNAVAILABLE))
+            continue
+        for summary in summaries:
+            try:
+                key = github.linked_task(pull, summary)
+                if not key:
+                    continue
+                if tasks.setdefault(key, summary) != summary:
+                    tasks[key] = None
+            except (github.Unavailable, github.Ambiguous) as error:
+                rows.append(interval("Task attribution", "", [], [], gap=_gap(error)))
+    observed = {}
+    for key, summary in tasks.items():
+        try:
+            if summary is None:
+                raise github.Ambiguous("Conflicting task records")
+            sessions = github.agent_sessions(pull, key, summary)
+        except (github.Unavailable, github.Ambiguous) as error:
+            rows.append(interval("Task", key, [], [], gap=_gap(error)))
+            continue
+        for session in sessions:
+            if observed.setdefault(session.id, session) != session:
+                observed[session.id] = None
+    for key, session in observed.items():
+        if session is None:
+            rows.append(interval("Session", key, [], [], gap=Gap.AMBIGUOUS))
+            continue
+        label = f"{key} / task {session.task_id}"
+        start = Event("session", key, "created_at", pull.id, instant(session.created_at), occurrence=label)
+        end = Event("session", key, "completed_at", pull.id, instant(session.completed_at), occurrence=label)
+        rows.append(interval("Session", label, [start], [end]))
+    return rows or [interval("Sessions", "", [], [], gap=Gap.UNAVAILABLE)]
+
+
 def stages(change, opened, merged):
     history = []
     heads = [change.head]
@@ -753,6 +795,7 @@ def main(argv=None) -> int:
     try:
         change = github.resolve_change(issue, pull)
         rows, attempts = stages(change, opened, merged)
+        sessions = session_rows(pull)
         github.recheck(change)
     except (github.Unavailable, github.Ambiguous) as error:
         gap = _gap(error)
@@ -760,11 +803,12 @@ def main(argv=None) -> int:
         return 0
     _table([interval("Delivery", "", [opened], [merged] if pull.merged else [])])
     print("\nElapsed time, not effort or savings. Overlapping rows do not add up to delivery.")
-    components = mark_overlaps(rows + attempts)
-    print("\n## Stages\n")
-    _table(sorted(components[:len(rows)], key=_order))
-    print("\n## CI attempts\n")
-    _table(sorted(components[len(rows):], key=_order))
+    components = mark_overlaps(rows + attempts + sessions)
+    offset = 0
+    for heading, section in (("Stages", rows), ("CI attempts", attempts), ("Agent sessions", sessions)):
+        print(f"\n## {heading}\n")
+        _table(sorted(components[offset:offset + len(section)], key=_order))
+        offset += len(section)
     return 0
 
 

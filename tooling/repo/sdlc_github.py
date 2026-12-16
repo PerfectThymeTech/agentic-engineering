@@ -112,7 +112,7 @@ def _count(value: object, previous: int | None) -> int:
     return value
 
 
-def pages(path: str, *, key: str | None = None, **params) -> list[dict]:
+def pages(path: str, *, key: str | None = None, count_key: str = "total_count", **params) -> list[dict]:
     """Read numbered REST pages without following URLs supplied by a response."""
     rows = []
     total = None
@@ -121,7 +121,7 @@ def pages(path: str, *, key: str | None = None, **params) -> list[dict]:
         if key is not None:
             if not isinstance(result, dict):
                 raise Unavailable("Missing GitHub page")
-            total = _count(result.get("total_count"), total)
+            total = _count(result.get(count_key), total)
             result = result.get(key)
         batch = _rows(result)
         if len(batch) > PAGE_SIZE or (batch and rows[-len(batch):] == batch):
@@ -588,3 +588,60 @@ def attempt_jobs(pull: Pull, sha: str, run: int, attempt: int) -> list[dict]:
                 or job.get("head_sha") != sha):
             raise Ambiguous("Job does not match this revision and attempt")
     return unique(jobs)
+
+
+def agent_tasks(pull: Pull, archived: bool) -> list[dict]:
+    return pages(f"agents/repos/{pull.repo}/tasks", key="tasks",
+                 count_key="total_archived_count" if archived else "total_active_count",
+                 is_archived="true" if archived else "false", sort="created_at")
+
+
+def _agent_id(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", value, re.I):
+        raise Unavailable("Invalid agent identifier")
+    return value
+
+
+def linked_task(pull: Pull, task: dict) -> str | None:
+    artifacts = [a for a in _rows(task.get("artifacts", []))
+                 if a.get("type") == "pull" and a.get("provider") == "github"]
+    links = [_object(a.get("data")) for a in artifacts]
+    if not any(data.get("id") == pull.id or data.get("global_id") == pull.node_id for data in links):
+        return None
+    if len(links) != 1 or _id(_object(task.get("repository")).get("id")) != pull.repo_id:
+        raise Ambiguous("Conflicting agent task ownership")
+    data = links[0]
+    if (("id" in data and _id(data["id"]) != pull.id)
+            or ("global_id" in data and data["global_id"] != pull.node_id)):
+        raise Ambiguous("Conflicting pull artifact")
+    return _agent_id(task.get("id"))
+
+
+@dataclass(frozen=True)
+class Session:
+    id: str
+    task_id: str
+    created_at: str | None
+    completed_at: str | None
+
+
+def agent_sessions(pull: Pull, task_id: str, summary: dict) -> list[Session]:
+    detail = get(f"agents/repos/{pull.repo}/tasks/{_agent_id(task_id)}")
+    if linked_task(pull, detail) != task_id:
+        raise Ambiguous("Changed agent task identity")
+    expected = _count(summary.get("session_count"), None)
+    sessions = _rows(detail.get("sessions"))
+    if not sessions or _count(detail.get("session_count"), expected) != len(sessions):
+        raise Unavailable("Incomplete agent session list")
+    result = {}
+    for item in sessions:
+        if item.get("task_id") != task_id or _id(_object(item.get("repository")).get("id")) != pull.repo_id:
+            raise Ambiguous("Conflicting session ownership")
+        key = _agent_id(item.get("id"))
+        session = Session(key, task_id, item.get("created_at"), item.get("completed_at"))
+        if result.setdefault(key, session) != session:
+            raise Ambiguous("Conflicting session timestamps")
+    if len(result) != expected:
+        raise Unavailable("Incomplete agent session list")
+    return list(result.values())

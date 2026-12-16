@@ -68,3 +68,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T008
 - 2026-12-16 — implement session: T008–T009 (Phase 4: User Story 2 — Compare concurrent work)
 - 2026-12-16 — T008: reproduced missing attempts and a conflicting run hiding valid jobs. 45 offline report and 107 CI recovery tests passed. Manual replay: 8 min queue, 2 min execution, separate retry with observed zero queue and unchanged 3-hour delivery.
+- 2026-12-16 — T009: tests first exposed missing session rows and conflicting task ownership. 53 offline report tests and 59 gate/status regressions passed. Manual replay: 7 min session overlaps CI; delivery remains 3 hours. Verified archived paging, missing completion, denied access and no branch-only attribution.

@@ -42,7 +42,7 @@ without human decisions. Delivery does not increase (SC-002).
 
 - [X] T008 [US2] Test then collect linked Actions runs and all job attempts in `tooling/repo/sdlc_github.py` and render separate queue and execution rows in `tooling/repo/sdlc_duration.py` per [data-model.md](data-model.md#pairing-rules) `Interval.occurrence` (FR-006, FR-008).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) preserves the 8-minute queue, 2-minute execution, retry and overlap, excluding unrelated jobs and fabricated times for held triggers.
-- [ ] T009 [US2] Test then validate pull artifacts and session metadata in `tooling/repo/sdlc_github.py` and add session rows below CI on the common time scale in `tooling/repo/sdlc_duration.py` per [data-model.md](data-model.md#pairing-rules) `Interval.occurrence` (FR-007, FR-008).
+- [X] T009 [US2] Test then validate pull artifacts and session metadata in `tooling/repo/sdlc_github.py` and add session rows below CI on the common time scale in `tooling/repo/sdlc_duration.py` per [data-model.md](data-model.md#pairing-rules) `Interval.occurrence` (FR-007, FR-008).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) shows a 7-minute overlapping session, unchanged 3-hour delivery and no duration from a branch match, commit, inaccessible task or missing completion.
 
 ## Phase 5: User Story 3 — Explain gaps safely (P2)

@@ -245,6 +245,7 @@ class ReportFixture(ChangeFixture):
                      "pulls/7/commits": self.commits, "events": self.pushes, "issues/7/comments": [],
                      "issues/7/timeline": [], "pulls/7/reviews": [], "pulls/7/comments": []}
         self.runs = {}
+        self.tasks = {"false": [], "true": []}
         self.run.side_effect = self.request
 
     @staticmethod
@@ -271,7 +272,12 @@ class ReportFixture(ChangeFixture):
             url = urlsplit(args[-1])
             path = url.path.removeprefix("repos/org/project/")
             params = parse_qs(url.query)
-            if path == "actions/runs":
+            if path == "agents/repos/org/project/tasks":
+                archived, = params["is_archived"]
+                response = {"total_active_count": len(self.tasks["false"]),
+                            "total_archived_count": len(self.tasks["true"]),
+                            "tasks": self.tasks[archived]}
+            elif path == "actions/runs":
                 sha, = params["head_sha"]
                 self.assertIn(sha, self.shas[1:])
                 runs = self.runs.get(sha, [])
@@ -672,6 +678,127 @@ class AttemptTest(ConcurrentFixture):
         report = self.report()
         self.assertIn("ambiguous", self.row(report, "CI run 60 / attempt 1"))
         self.assertNotIn("job 101", report)
+
+
+class SessionTest(ConcurrentFixture):
+    def setUp(self):
+        super().setUp()
+        self.task_id = "12345678-abcd-4abc-9111-123456789012"
+        self.session_id = "22345678-abcd-4abc-9111-123456789012"
+        self.artifact = {"provider": "github", "type": "pull", "data": {"id": 200, "global_id": "PR_200"}}
+        self.task = {"id": self.task_id, "repository": {"id": 10}, "artifacts": [self.artifact],
+                     "name": "private task", "session_count": 1, "state": "completed",
+                     "created_at": stamp("09:25"), "updated_at": stamp("10:20")}
+        self.session = {"id": self.session_id, "repository": {"id": 10}, "task_id": self.task_id,
+                        "state": "completed", "created_at": stamp("10:05"), "completed_at": stamp("10:12"),
+                        "prompt": "private prompt", "error": {"message": "private error"}}
+        self.tasks["false"].append(self.task)
+        self.detail = dict(self.task, sessions=[self.session])
+        self.path = f"agents/repos/org/project/tasks/{self.task_id}"
+        self.rest[self.path] = self.detail
+
+    def test_session_overlaps_attempts_without_changing_delivery(self):
+        self.pushes.clear()
+        report = self.report()
+        self.assertLess(report.index("## CI attempts"), report.index("## Agent sessions"))
+        self.assertIn("3 hours", self.row(report, "Delivery"))
+        self.assertIn("8 min | Yes", self.row(report, "Queue run 60 / attempt 1 / job 101"))
+        self.assertIn("2 min | Yes", self.row(report, "Execution run 60 / attempt 1 / job 101"))
+        row = self.row(report, f"Session {self.session_id} / task {self.task_id}")
+        self.assertIn("7 min | Yes", row)
+        self.assertIn("10:05:00Z", row)
+        self.assertIn("10:12:00Z", row)
+        self.assertNotIn("private", report)
+        reads = [c.args[0][-1] for c in self.run.call_args_list if c.args[0][-1].startswith("agents/")]
+        self.assertEqual([path for path in reads if "?" not in path], [self.path])
+
+    def test_archived_and_node_only_artifact_and_missing_completion(self):
+        self.tasks["true"].append(self.tasks["false"].pop())
+        self.artifact["data"] = {"global_id": "PR_200"}
+        self.session.pop("completed_at")
+        self.session.update(state="in_progress", updated_at=stamp("10:12"))
+        row = self.row(self.report(), f"Session {self.session_id} / task {self.task_id}")
+        self.assertIn("incomplete", row)
+        self.assertIn("10:05:00Z", row)
+        self.assertNotIn("7 min", row)
+
+    def test_never_fetch_details_for_branch_only_or_conflicting_artifacts(self):
+        branch = {"provider": "github", "type": "branch", "data": {"head_ref": "topic", "base_ref": "main"}}
+        for changes in ({"artifacts": [branch]}, {"artifacts": [dict(self.artifact, data={"id": 7})]},
+                        {"artifacts": [dict(self.artifact, data={"id": 200, "global_id": "PR_201"})]},
+                        {"repository": {"id": 11}}, {"id": "../private"}, {"id": "private"}):
+            with self.subTest(changes=changes):
+                self.tasks["false"] = [dict(self.task, **changes)]
+                report = self.report().split("## Agent sessions")[1]
+                self.assertNotIn(self.session_id, report)
+                self.assertNotIn("private", report)
+                self.assertNotIn("7 min", report)
+        self.assertFalse(any("/tasks/" in c.args[0][-1] for c in self.run.call_args_list))
+
+    def test_denied_truncated_or_mismatched_details_are_not_durations(self):
+        for detail in ({"message": "private denial"}, dict(self.detail, session_count=2),
+                       dict(self.detail, artifacts=[]), dict(self.detail, repository={"id": 11}),
+                       dict(self.detail, sessions=[dict(self.session, task_id="other")]),
+                       dict(self.detail, sessions=[dict(self.session, repository={"id": 11})])):
+            with self.subTest(fields=list(detail)):
+                self.rest[self.path] = detail
+                report = self.report()
+                self.assertIn("3 hours", self.row(report, "Delivery"))
+                section = report.split("## Agent sessions")[1]
+                self.assertRegex(section, "ambiguous|unavailable")
+                self.assertNotIn("7 min", section)
+                self.assertNotIn("private", report)
+
+    def test_distinct_sessions_and_conflicting_copies(self):
+        other = dict(self.session, id="32345678-abcd-4abc-9111-123456789012",
+                     created_at=stamp("10:12"), completed_at=stamp("10:12"))
+        self.task["session_count"] = self.detail["session_count"] = 2
+        self.detail["sessions"].append(other)
+        section = self.report().split("## Agent sessions")[1]
+        self.assertIn("7 min", section)
+        self.assertIn("0 s | No", section)
+        other["id"] = self.session_id
+        section = self.report().split("## Agent sessions")[1]
+        self.assertIn("ambiguous", section)
+        self.assertNotIn("7 min", section)
+
+    def test_same_session_claimed_by_different_tasks_is_ambiguous(self):
+        other = "42345678-abcd-4abc-9111-123456789012"
+        self.tasks["true"].append(dict(self.task, id=other))
+        self.rest[f"agents/repos/org/project/tasks/{other}"] = dict(
+            self.detail, id=other, sessions=[dict(self.session, task_id=other)])
+        section = self.report().split("## Agent sessions")[1]
+        self.assertIn("ambiguous", section)
+        self.assertNotIn("7 min", section)
+
+    def test_unavailable_archive_keeps_independent_active_sessions(self):
+        def request(args, **options):
+            if "is_archived=true" in args[-1]:
+                raise subprocess.CalledProcessError(1, args, stderr=b"private error")
+            return self.request(args, **options)
+
+        self.run.side_effect = request
+        section = self.report().split("## Agent sessions")[1]
+        self.assertIn("7 min", section)
+        self.assertIn("unavailable", self.row(section, "Archived tasks"))
+        self.assertNotIn("private", section)
+
+    def test_agent_task_paging_checks_archive_count_and_progress(self):
+        self.tasks["false"].clear()
+        self.tasks["true"].extend(dict(self.task, id=f"52345678-abcd-4abc-9111-{i:012}", artifacts=[])
+                                  for i in range(100))
+        self.tasks["true"].append(self.task)
+
+        def request(args, **options):
+            if "is_archived=true" in args[-1]:
+                page = int(parse_qs(urlsplit(args[-1]).query)["page"][0])
+                result = {"tasks": self.tasks["true"][(page - 1) * 100:page * 100],
+                          "total_active_count": 0, "total_archived_count": 101}
+                return subprocess.CompletedProcess(args, 0, json.dumps(result).encode())
+            return self.request(args, **options)
+
+        self.run.side_effect = request
+        self.assertIn("7 min", self.report().split("## Agent sessions")[1])
 
 
 class TransportTest(GitHubTestCase):
