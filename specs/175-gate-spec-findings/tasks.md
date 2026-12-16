@@ -1,0 +1,156 @@
+# Tasks: Enforce spec findings without inline threads
+
+**Input**: [Spec](spec.md), [plan](plan.md), [model](data-model.md),
+[contract](contracts/review.md), [research](research.md) and [quickstart](quickstart.md).
+
+Each checkbox is one pushed commit. Write the test first within each
+implementation task. T001 is the only intentional red commit. Paths are
+repository-relative. Test commands below come from quickstart steps 1–3.
+For each workflow change also run the applicable Harness checks from
+`.github/workflows/ci.yml`: actionlint on non-lock workflows and
+`python3 tooling/ci/check_action_pins.py` must pass. For each gh-aw source
+change run `gh aw compile`, commit its generated `.lock.yml` alongside it
+and confirm `gh aw compile --validate --no-check-update` leaves it unchanged.
+Record observations in ledger history or on the PR, never in this file.
+
+## Phase 1: Setup — reproduce #175
+
+- [ ] T001 Add `tooling/tests/test_spec_findings.py` using the existing
+  `tooling/ci/sdd_gates.py` CLI with an offline complete ready ledger, no
+  unresolved threads or lock, prior green, and a review snapshot file
+  (`SPEC_REVIEW_SNAPSHOT`) for two same-head trusted body-only MAJOR items.
+  `python3 -m unittest -v tooling.tests.test_spec_findings` must fail because
+  the gate returns success instead of two actionable blockers, not because
+  setup or imports fail. T002 restores green with this exact check.
+
+## Phase 2: Foundation — evaluate review evidence
+
+- [ ] T002 Restore T001 by consuming the snapshot in `tooling/ci/sdd_gates.py`
+  and implementing the pure scope, record and severity checks in
+  `tooling/ci/spec_findings.py` (FR-001–005). Extend
+  `tooling/tests/test_spec_findings.py` for all scope combinations, explicit
+  empty sets, lower-severity advice vs change, contradictory verdicts,
+  duplicate keys, truncation and hostile text. Follow `data-model.md`
+  `Review target.eligibility`, `Review target.full head SHA`, `Publication.verdict`,
+  `Publication.count` and `Finding.intent`, `Finding.severity`, `Finding.rationale`.
+  `python3 -m unittest -v tooling.tests.test_spec_findings` passes: two distinct
+  rows, invalid evidence blocked, clean and excluded cases unchanged.
+
+## Phase 3: US1 — see every change once (P1, MVP)
+
+**Independent test:** Replay the published review with and without one mirror.
+Count two blockers both times; keep advisory notes separate.
+
+- [ ] T003 [US1] Test then implement the v1 reader and history reconciliation
+  in `tooling/tests/test_spec_findings.py` and `tooling/ci/spec_findings.py`.
+  Follow `data-model.md` `Publication.GitHub review ID`, `Publication.body digest`,
+  `Publication.published inline IDs`, `Finding.PR-local stable ID`,
+  `Finding.requirement or location` and `Finding.optional thread root`.
+  `python3 -m unittest -v tooling.tests.test_spec_findings` passes for legitimate
+  body-only items, matched, unrelated and missing mirrors, conflicting IDs,
+  stale, edited, forged and replayed sources, incomplete pages and expired receipts.
+- [ ] T004 [US1] In `tooling/tests/test_gates.py` and `tooling/tests/test_spec_findings.py`
+  cover the proposed and actual review. Update `.github/workflows/sdd-spec-review.md`
+  and `tooling/ci/spec_findings.py` for detected-output validation, bot COMMENT,
+  anchor fallback, read-back and trusted attempt receipt per contract; keep
+  Copilot review independent. `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings`
+  passes: only a complete matching publication is usable, including overflow
+  beyond 30 inline slots. Inspect the compiled review schema and step order.
+- [ ] T005 [US1] Test and wire live paginated collection to the gate in
+  `tooling/ci/triage_sweep.py`, `tooling/ci/sdd_gates.py` and
+  `.github/workflows/sdd-gates.yml` with `tooling/tests/test_gates.py` and
+  `tooling/tests/test_spec_findings.py` (FR-001–005). Validate origin with
+  trusted code, require the snapshot for eligible PRs and preserve thread
+  and lock checks. `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings`
+  passes with count and revision first, safe ID/actor/action/index rows,
+  fallback instructions and no double counting or skipped evidence.
+
+## Phase 4: US2 — protect the revision being merged (P1)
+
+**Independent test:** Replay overlapping push, review and queue events with
+fake time. No earlier pass can authorize an unreviewed revision.
+
+- [ ] T006 [US2] Test and implement attempt reservation and required-run
+  selection in `tooling/tests/test_sweep_replay.py`, `tooling/ci/triage_sweep.py`
+  and `tooling/ci/spec_findings.py`. Follow `data-model.md`
+  `Review attempt.request ID`, `Review attempt.trusted workflow ID`,
+  `Review attempt.run ID and attempt`, `Review attempt.expected checkout`
+  and `Evaluation.required run and attempt`. `python3 -m unittest -v tooling.tests.test_sweep_replay`
+  passes for matching successes, failures, active runs, missing permission,
+  same-SHA different PR, lost responses and a bounded retry with no duplicate dispatch.
+- [ ] T007 [US2] Cover pre-publication invalidation, late completions and
+  queue membership in `tooling/tests/test_gates.py` and `tooling/tests/test_spec_findings.py`.
+  Update `.github/workflows/sdd-gates.yml`, `tooling/ci/sdd_gates.py` and
+  `tooling/ci/spec_findings.py` for the final live comparison, isolated
+  concurrency and queued ledger vs reviewed PR head (FR-006–007;
+  `data-model.md` `Evaluation.queue ref and SHA`, `Evaluation.snapshot digest`).
+  `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings`
+  passes: stale, pending and ambiguous evidence cannot pass, including squash groups.
+- [ ] T008 [US2] Exercise `tooling/tests/test_sweep_replay.py` and
+  `tooling/tests/test_gates.py` before wiring the serialized coordinator in
+  `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py`,
+  `.github/workflows/sdd-spec-review.md` and `.github/workflows/sdd-review-triage.md`.
+  Route ready, push, explicit recovery and bot completion through the scheduling
+  contract; retain fork, actor, round, token and protected-path constraints.
+  `python3 -m unittest -v tooling.tests.test_sweep_replay tooling.tests.test_gates`
+  passes: one automatic review on the latest eligible head, no duplicate
+  after triage or delayed events, no review before confirmed non-success,
+  effective rerun after publication and manual instructions on failure.
+
+## Phase 5: US3 — act on findings without anchors (P1)
+
+**Independent test:** Close one item with verified remediation and another
+with a reasoned human rejection. Verify the history and 2 → 1 → 0 count.
+
+- [ ] T009 [US3] Add mixed thread/finding snapshot tests to
+  `tooling/tests/test_triage_decisions.py`, then extend `tooling/ci/triage_decisions.py`
+  and `tooling/ci/triage_sweep.py` for one index, stable IDs and the existing
+  grouped command grammar (FR-003, FR-009; `data-model.md` `Disposition.actor`,
+  `Disposition.action`, `Disposition.source snapshot`, `Disposition.source link`).
+  `python3 -m unittest -v tooling.tests.test_triage_decisions` passes: stale,
+  edited, unauthorized, ambiguous, blanket, replayed or reasonless selections
+  authorize nothing; a valid named rejection works even for BLOCKING.
+- [ ] T010 [US3] Test triage-first handling in `tooling/tests/test_gates.py`
+  and `tooling/tests/test_triage_decisions.py`; update `tooling/ci/triage_sweep.py`,
+  `tooling/ci/triage_decisions.py` and `.github/workflows/sdd-review-triage.md`
+  for threadless pre-check, lock, snapshot, routing, guarded safe outputs and
+  keyed summary audit (FR-008–009). `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_triage_decisions`
+  passes: clear allowed fixes first; scope, protected changes, assessment
+  verdict/evidence and exhausted limits escalate. No fabricated replies,
+  autonomous dismissals or verification-only pushes.
+- [ ] T011 [US3] Test and reconcile actual outcomes in `tooling/tests/test_spec_findings.py`,
+  `tooling/ci/spec_findings.py`, `tooling/ci/triage_sweep.py` and
+  `tooling/ci/sdd_gates.py` per `data-model.md` `Disposition.reason or proof`
+  and `Disposition.verified revision and time`. `python3 -m unittest -v tooling.tests.test_spec_findings`
+  passes for the full count sequence, matching-patch proof, handoff,
+  withdrawal, invalid dismissal, partial publication, mirrored open threads,
+  independent checks and same-head legacy recovery without erasing open items.
+
+## Phase 6: Rollout and verification
+
+- [ ] T012 Document FR-010 in `docs/process.md`, `docs/setup.md`,
+  `docs/assessment.md` and `CHANGELOG.md`. Walk through quickstart steps
+  4–5 on paper: identify eligibility, required vs advisory policy, next
+  actor, safe upgrade order, failed start and legacy re-review recovery
+  without any extra permission or ruleset edit.
+- [ ] T013 Run the offline matrix in `specs/175-gate-spec-findings/quickstart.md`
+  and `python3 -m unittest discover -s tooling/tests -v` plus Harness checks
+  from `.github/workflows/ci.yml`; expect green and no generated drift.
+  Record results and maintainer-authorized PR/queue evidence for step 4
+  in ledger history or the PR. If effective transitions cannot be confirmed,
+  report the limitation and stop rollout; never enqueue or merge to test.
+
+## Dependencies and execution order
+
+T001 → T002 → US1 (T003–T005) → US2 (T006–T008) → US3 (T009–T011)
+→ T012 → T013. Keep task order within stories. US1 is the offline MVP,
+not a deployable intermediate state. US2 uses its verified snapshots;
+US3 needs both the identity and refresh paths.
+
+## Parallel opportunities and implementation strategy
+
+No independent `[P]` pushes: validators, workflows and fixtures overlap.
+Within each story, run independent checks concurrently: US1 schema and
+mirror cases, US2 scheduling and queue replays, US3 decision and evidence
+cases. Validate each increment before the next. Release only the complete
+contract with its compiled workflows, operator guidance and verified checks.
