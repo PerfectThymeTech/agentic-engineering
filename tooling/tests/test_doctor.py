@@ -491,6 +491,52 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(r'FAILED   "release/\"v2\"": missing required checks: "Build" (providers 7, 42)', output)
 
+    def test_github_reports_missing_and_inherited_checks_on_separate_lines(self):
+        inherited = check_rule([{"context": "Legal review", "integration_id": 42}])
+        inherited["ruleset_source_type"] = "Organization"
+        self.github_fixture([{"context": "Dependency review"}], [[{"type": "deletion"}], [inherited]])
+        code, output = self.diagnose("--github", "--repo", REPO)
+        self.assertEqual(code, 1, output)
+        self.assertEqual([line for line in output.splitlines() if " main:" in line], [
+            'FAILED   main: missing required checks: "Dependency review" (any provider)'
+            ' - verify default-branch rules in Settings > Rules > Rulesets',
+            'VERIFIED main: additional or stricter requirements: "Legal review" (provider 42)'
+            ' - confirm inherited policy with the organization owner'])
+
+    def test_github_reports_both_directions_of_a_provider_replacement(self):
+        expected = [{"context": "Build", "integration_id": i} for i in (42, 7)]
+        actual = [{"context": "Build", "integration_id": i} for i in (99, 7, 11, 99)]
+        self.github_fixture(expected, [[check_rule(actual)]])
+        code, output = self.diagnose("--github", "--repo", REPO)
+        self.assertEqual(code, 1, output)
+        self.assertEqual([line.split(" - ")[0] for line in output.splitlines() if " main:" in line], [
+            'FAILED   main: missing provider restriction: "Build" (expected 7, 42, actual 7, 11, 99; missing 42)',
+            'VERIFIED main: additional or stricter requirements: "Build" (additional providers 11, 99)'])
+
+    def test_github_reports_only_new_providers_when_all_expected_pins_remain(self):
+        build = {"context": "Build", "integration_id": 7}
+        self.github_fixture([build], [[check_rule([build])], [check_rule([build | {"integration_id": 42}])]])
+        code, output = self.diagnose("--github", "--repo", REPO)
+        self.assertEqual(code, 0, output)
+        self.assertEqual([line.split(" - ")[0] for line in output.splitlines() if " main:" in line], [
+            'VERIFIED main: additional or stricter requirements: "Build" (expected 7, actual 7, 42; additional 42)'])
+
+    def test_github_groups_extra_checks_and_preserves_unrelated_failures(self):
+        build = {"context": "Build"}
+        extra = [{"context": "Review", "integration_id": i} for i in (42, 7, 42)]
+        self.github_fixture([build], [[check_rule(extra)], [check_rule([build, {"context": "Audit"}])]])
+        for status in (0, 1):
+            with self.subTest(status=status):
+                if status:
+                    self.api["/actions/secrets"] = ""
+                code, output = self.diagnose("--github", "--repo", REPO)
+                self.assertEqual(code, status, output)
+                self.assertEqual([line for line in output.splitlines() if " main:" in line], [
+                    'VERIFIED main: additional or stricter requirements: "Audit" (any provider),'
+                    ' "Review" (providers 7, 42) - confirm inherited policy with the organization owner'])
+                if status:
+                    self.assertIn("FAILED   COPILOT_GITHUB_TOKEN name only", output)
+
     def test_github_distinguishes_missing_and_stronger_provider_restrictions(self):
         check = {"context": 'Build "release"'}
         pinned = check | {"integration_id": 42}
@@ -505,6 +551,9 @@ class DoctorTest(unittest.TestCase):
                 self.assertNotIn("match exactly", output)
                 if status:
                     self.assertIn(r'"Build \"release\"" (expected 42, actual any)', output)
+                    self.assertNotIn("additional or stricter", output)
+                else:
+                    self.assertIn(r'"Build \"release\"" (expected any, actual 42)', output)
 
     def test_github_never_reports_a_match_from_incomplete_evidence(self):
         checks = [{"context": "Build"}]

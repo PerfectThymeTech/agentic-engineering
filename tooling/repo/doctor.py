@@ -122,15 +122,29 @@ def provider_ids(providers):
     return ", ".join(map(str, sorted(providers))) or "any"
 
 
-def missing_check(name, expected, effective):
-    providers = expected[name]
-    if name in effective:
-        detail = f"expected {provider_ids(providers)}, actual {provider_ids(effective[name])}"
-    elif providers:
-        prefix = "provider" if len(providers) == 1 else "providers"
-        detail = f"{prefix} {provider_ids(providers)}"
+def provider_label(providers):
+    if not providers:
+        return "any provider"
+    prefix = "provider" if len(providers) == 1 else "providers"
+    return f"{prefix} {provider_ids(providers)}"
+
+
+def check_detail(name, expected, effective, *, additional=False):
+    wanted, actual = expected.get(name), effective.get(name)
+    if wanted is None:
+        detail = provider_label(actual)
+    elif actual is None:
+        detail = provider_label(wanted)
+    elif additional and wanted - actual:
+        # The missing line already shows both sets for a replacement.
+        detail = "additional " + provider_label(actual - wanted)
     else:
-        detail = "any provider"
+        detail = f"expected {provider_ids(wanted)}, actual {provider_ids(actual)}"
+        if wanted and actual:
+            if additional:
+                detail += "; additional " + provider_ids(actual - wanted)
+            else:
+                detail += "; missing " + provider_ids(wanted - actual)
     return f"{json.dumps(name)} ({detail})"
 
 
@@ -607,12 +621,12 @@ class Doctor:
                 reason = "missing provider restriction"
             elif any(name in effective for name in missing):
                 reason = "missing required checks and provider restrictions"
-            gaps = ", ".join(missing_check(name, expected, effective) for name in missing)
+            gaps = ", ".join(check_detail(name, expected, effective) for name in missing)
             self.check(False, f"{label}: {reason}: {gaps}",
                        "verify default-branch rules in Settings > Rules > Rulesets")
         if additional:
-            names = ", ".join(json.dumps(name) for name in additional)
-            self.check(True, f"{label}: additional or stricter requirements: {names}"
+            extras = ", ".join(check_detail(name, expected, effective, additional=True) for name in additional)
+            self.check(True, f"{label}: additional or stricter requirements: {extras}"
                        " - confirm inherited policy with the organization owner", "")
 
     def github(self, repo):

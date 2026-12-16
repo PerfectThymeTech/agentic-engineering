@@ -37,7 +37,7 @@ bad evidence with a complete empty target.
 Distinguish stronger policy from unmet requirements. Independently vary
 provider constraints and extra inherited checks.
 
-- [ ] T006 [US3] Test mixed outcomes first in `tooling/tests/test_doctor.py`, then render grouped additional or stricter requirements and explicit provider differences in `tooling/repo/doctor.py` per [report contract](contracts/report.md). Include both sides of replacements, deterministic ordering and non-destructive guidance (FR-003, FR-005, FR-008).
+- [X] T006 [US3] Test mixed outcomes first in `tooling/tests/test_doctor.py`, then render grouped additional or stricter requirements and explicit provider differences in `tooling/repo/doctor.py` per [report contract](contracts/report.md). Include both sides of replacements, deterministic ordering and non-destructive guidance (FR-003, FR-005, FR-008).
   Check: `python3 -m unittest tooling.tests.test_doctor -v` (quickstart) passes: extras or stronger pins alone exit 0, weakened pins fail, replacements and simultaneous gaps/additions show both lines and exit 1, unrelated failures remain failures.
 
 ## Phase 6: Documentation and compatibility

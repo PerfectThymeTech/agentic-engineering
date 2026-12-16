@@ -66,3 +66,6 @@ on the human's behalf.
 - 2026-12-16 — implement session: T005–T005 (Phase 4: US2 — Distinguish uncertainty from absence (P1))
 - 2026-12-16 — T005: 31 offline doctor tests passed. Invalid local, branch, provider and paged inputs produced a single UNKNOWN with guidance and no raw markers. Verified UNKNOWN alone exits 0, an earlier failure still exits 1, and mixed empty/nonempty local lists skip the rules GET in either order.
 - 2026-12-16 — paused after T005: Phase 4: US2 — Distinguish uncertainty from absence (P1) done
+- 2026-12-16 — resumed: T006 recognize additional policy
+- 2026-12-16 — implement session: T006–T006 (Phase 5: US3 — Recognize additional policy (P2))
+- 2026-12-16 — T006: 35 offline doctor tests passed. Verified extras and stronger pins exit 0 without clearing earlier failures. Mixed gaps and additions produced two lines and exit 1; changing providers from 7, 42 to 7, 11, 99 identified 42 missing and only 11, 99 additional.
