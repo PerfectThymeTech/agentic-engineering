@@ -205,45 +205,62 @@ def listed_items(root):
     return items
 
 
-def exercise(request, candidate, edit=None, steps=None):
+class RehearsalStore:
     """Act as Cowork with an isolated, create/replace-conditional file store."""
-    items = {item["path"]: dict(item) for item in request["target"]["items"]}
+
+    def __init__(self, request, candidate, store):
+        self.candidate, self.store = candidate, store
+        self.items = {item["path"]: dict(item) for item in request["target"]["items"]}
+        self.owner = request["operator"]
+        self.base = request["target"]["revision"]
+        self.receipt = None
+        self.writes = []
+
+    def respond(self, command):
+        response = {**command, "ok": True}
+        action = command["action"]
+        if action == "inventory":
+            response.update(complete=True, items=copy.deepcopy(list(self.items.values())), private=True,
+                            exclusive=True, owner=self.owner, baseRevision=self.base, receipt=self.receipt)
+            return response
+        rel = command["path"]
+        saved = self.store / rel
+        if action == "write":
+            previous = self.items.get(rel)
+            condition = {k: previous[k] for k in ("itemId", "version")} if previous else "absent"
+            if command["condition"] != condition:
+                raise AssertionError("unexpected create or replacement")
+            item = {"path": rel, "kind": command["kind"], "version": "v2",
+                    "itemId": previous["itemId"] if previous else f"created-{len(self.items)}"}
+            if item["kind"] == "folder":
+                saved.mkdir(parents=True)
+            else:
+                saved.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(self.candidate.path(rel), saved)
+                item.update(bytes=saved.stat().st_size, sha256=wb._digest(saved))
+            self.items[rel] = item
+            self.writes.append(rel)
+            response.update(itemId=item["itemId"], version=item["version"])
+            self.receipt = response
+        elif action == "read":
+            response.update(self.items[rel])
+            response.update(fresh=True, versionBound=True)
+            if self.items[rel]["kind"] == "file":
+                response["download"] = saved
+        else:
+            raise AssertionError(f"unexpected action {action}")
+        return response
+
+
+def exercise(request, candidate, edit=None, steps=None):
     flow = wb.rehearse_mediated_save(request, candidate)
     with tempfile.TemporaryDirectory() as tmp:
-        store = Path(tmp)
+        store = RehearsalStore(request, candidate, Path(tmp))
         command = next(flow)
         while True:
             if steps is not None:
                 steps.append(command)
-            response = {**command, "ok": True}
-            action = command["action"]
-            if action == "inventory":
-                response.update(complete=True, items=list(items.values()))
-            else:
-                rel = command["path"]
-                saved = store / rel
-                if action == "write":
-                    previous = items.get(rel)
-                    condition = {k: previous[k] for k in ("itemId", "version")} if previous else "absent"
-                    if command["condition"] != condition:
-                        raise AssertionError("unexpected create or replacement")
-                    item = {"path": rel, "kind": command["kind"], "version": "v2",
-                            "itemId": previous["itemId"] if previous else f"created-{len(items)}"}
-                    if item["kind"] == "folder":
-                        saved.mkdir(parents=True)
-                    else:
-                        saved.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copyfile(candidate.path(rel), saved)
-                        item.update(bytes=saved.stat().st_size, sha256=wb._digest(saved))
-                    items[rel] = item
-                    response.update(itemId=item["itemId"], version=item["version"])
-                elif action == "read":
-                    response.update(items[rel])
-                    response.update(fresh=True, versionBound=True)
-                    if items[rel]["kind"] == "file":
-                        response["download"] = saved
-                else:
-                    raise AssertionError(f"unexpected action {action}")
+            response = store.respond(command)
             if edit is not None:
                 edit(command, response)
             try:
@@ -259,7 +276,7 @@ class MediatedInitialReadback(OnboardingCase):
         result = exercise(request, self.project, steps=steps)
         self.assertEqual(result["status"], "rehearsed")
         self.assertFalse(result["cloudVerified"])
-        self.assertEqual([s["action"] for s in steps], ["write", "read"] * (len(request["entries"]) - 1)
+        self.assertEqual([s["action"] for s in steps], ["inventory"] + ["write", "read"] * (len(request["entries"]) - 1)
                          + ["inventory", "write", "read", "inventory"])
         self.assertEqual(steps[-3]["path"], wb.MANIFEST)
         self.assertEqual(len({s["nonce"] for s in steps}), len(steps))
@@ -395,7 +412,7 @@ class MediatedReadback(UpdateCase):
 
     def test_concurrent_change_after_readback_blocks_manifest_request(self):
         def advance_version(step, response):
-            if step["action"] == "inventory":
+            if step.get("phase") == "before-manifest":
                 next(i for i in response["items"] if i["path"].endswith(".ppm"))["version"] = "other"
 
         steps = []
@@ -481,3 +498,158 @@ class MediatedReadback(UpdateCase):
             with self.assertRaises(wb.WorkbenchError):
                 exercise(request, candidate, steps=steps)
             self.assertEqual(steps, [])
+
+
+class MediatedRecovery(UpdateCase):
+    def setUp(self):
+        super().setUp()
+        with self.prepare() as (request, candidate):
+            wb.write_json(self.tmp / "request.json", request)
+            shutil.copytree(candidate.root, self.tmp / "candidate")
+        self.candidate = wb.Project(self.tmp / "candidate")
+        self.request = wb.read_json(self.tmp / "request.json")
+        self.journal = self.tmp / "progress.json"
+        self.store = RehearsalStore(self.request, self.candidate, self.tmp / "store")
+
+    def flow(self, *, resume=False, operator="Test Operator", progress=None):
+        options = {}
+        if resume:
+            options.update(operator=operator, progress=wb.read_json(self.journal) if progress is None else progress)
+        return wb.rehearse_mediated_save(wb.read_json(self.tmp / "request.json"), wb.Project(self.candidate.root),
+                                         checkpoint=lambda state: wb.write_json(self.journal, state), **options)
+
+    def advance(self, flow, until=None):
+        action = next(flow)
+        while True:
+            if until and until(action):
+                return action
+            try:
+                action = flow.send(self.store.respond(action))
+            except StopIteration as done:
+                return done.value
+
+    def test_lost_reply_at_every_write_reloads_original_work_and_never_duplicates(self):
+        flow = self.flow()
+        paths = [entry["path"] for entry in self.request["entries"]]
+        for rel in paths:
+            action = self.advance(flow, lambda c: c["action"] == "write")
+            self.assertEqual(action["path"], rel)
+            self.assertEqual(wb.read_json(self.journal)["outstanding"]["nonce"], action["nonce"])
+            self.store.respond(action)
+            flow.close()
+            flow = self.flow(resume=True)
+        result = self.advance(flow)
+        self.assertTrue(result["alreadyCompleted"])
+        self.assertEqual(result["status"], "rehearsed")
+        self.assertFalse(result["cloudVerified"])
+        self.assertEqual(len(wb.read_json(self.journal)["prefix"]), len(paths))
+        self.assertTrue(self.advance(self.flow(resume=True))["alreadyCompleted"])
+        self.assertEqual(self.store.writes, paths)
+
+    def test_interruption_before_dispatch_needs_evidence_of_non_delivery(self):
+        action = self.advance(self.flow(), lambda c: c["action"] == "write")
+        saved = self.journal.read_bytes()
+        for receipt in (None, {**action, "ok": False}, {**action, "nonce": "other", "notApplied": True}):
+            self.store.receipt = receipt
+            with self.assertRaises(wb.WorkbenchError):
+                self.advance(self.flow(resume=True))
+            self.assertEqual(self.journal.read_bytes(), saved)
+            self.assertEqual(self.store.writes, [])
+        # Interrupt before each dispatch and retry only that definitely unissued operation.
+        for entry in self.request["entries"]:
+            self.assertEqual(action["path"], entry["path"])
+            self.store.receipt = {**action, "ok": False, "notApplied": True}
+            flow = self.flow(resume=True)
+            retry = self.advance(flow, lambda c: c["action"] == "write")
+            self.assertEqual(retry["path"], action["path"])
+            self.assertNotEqual(retry["nonce"], action["nonce"])
+            read = flow.send(self.store.respond(retry))
+            self.assertEqual(read["action"], "read")
+            try:
+                action = flow.send(self.store.respond(read))
+                while action["action"] == "inventory":
+                    action = flow.send(self.store.respond(action))
+            except StopIteration as done:
+                result = done.value
+                break
+            flow.close()
+        self.assertEqual(result["status"], "rehearsed")
+        self.assertEqual(self.store.writes, [e["path"] for e in self.request["entries"]])
+
+    def test_failed_checkpoint_stops_before_dispatch(self):
+        def fail(_state):
+            raise OSError("journal unavailable")
+
+        with self.assertRaisesRegex(wb.WorkbenchError, "checkpoint"):
+            self.advance(wb.rehearse_mediated_save(self.request, self.candidate, checkpoint=fail))
+        self.assertEqual(self.store.writes, [])
+
+    def test_resume_after_acknowledgment_requires_the_same_saved_version(self):
+        self.advance(self.flow(), lambda c: c["action"] == "read")
+        saved = self.journal.read_bytes()
+        original = self.store.receipt
+        self.store.receipt = {**original, "version": "v3"}
+        with self.assertRaises(wb.WorkbenchError):
+            self.advance(self.flow(resume=True))
+        self.assertEqual(self.journal.read_bytes(), saved)
+        self.store.receipt = original
+        self.assertEqual(self.advance(self.flow(resume=True))["status"], "rehearsed")
+        self.assertEqual(self.store.writes, [e["path"] for e in self.request["entries"]])
+
+    def test_resume_refuses_lost_or_mismatched_state_and_competing_writer(self):
+        self.advance(self.flow(), lambda c: c["action"] == "read")
+        saved = self.journal.read_bytes()
+        progress = wb.read_json(self.journal)
+        for change in ({}, {**progress, "binding": "other"}, {**progress, "outstanding": None},
+                       {**progress, "prefix": ["not verified"]}):
+            with self.assertRaises(wb.WorkbenchError):
+                next(self.flow(resume=True, progress=change))
+        with self.assertRaises(wb.WorkbenchError):
+            next(self.flow(resume=True, operator="Other Operator"))
+        for prop, value in (("owner", "Other Operator"), ("base", "different-revision")):
+            with patch.object(self.store, prop, value), self.assertRaises(wb.WorkbenchError):
+                self.advance(self.flow(resume=True))
+        self.assertEqual(self.journal.read_bytes(), saved)
+        self.assertEqual(len(self.store.writes), 1)
+
+    def test_contradictory_acknowledgment_preserves_last_verified_boundary(self):
+        flow = self.flow()
+        write = self.advance(flow, lambda c: c["action"] == "write" and len(self.store.writes) == 1)
+        response = self.store.respond(write)
+        with self.assertRaises(wb.WorkbenchError):
+            flow.send({**response, "notApplied": True})
+        state = wb.read_json(self.journal)
+        self.assertEqual(len(state["prefix"]), 1)
+        self.assertEqual(state["outstanding"]["nonce"], write["nonce"])
+        self.assertNotIn("itemId", state["outstanding"])
+
+    def test_read_back_verified_prefix_again_before_any_new_writes(self):
+        def pause(command):
+            return command["action"] == "write" and any(rel.endswith(".ppm") for rel in self.store.writes)
+        pending = self.advance(self.flow(), pause)
+        self.store.receipt = {**pending, "ok": False, "notApplied": True}
+        count = len(self.store.writes)
+        saved = self.journal.read_bytes()
+        path = next(p for p in self.store.writes if p.endswith(".ppm"))
+        (self.store.store / path).write_bytes(b"corrupted despite matching metadata")
+        with self.assertRaises(wb.WorkbenchError):
+            self.advance(self.flow(resume=True))
+        self.assertEqual(len(self.store.writes), count)
+        self.assertEqual(self.journal.read_bytes(), saved)
+
+    def test_already_published_same_number_different_work_never_counts(self):
+        self.advance(self.flow())
+        before = self.store.writes.copy()
+        cycle = self.store.store / "11-Cycle-History/C001/cycle.json"
+        wb.write_json(cycle, {**wb.read_json(cycle), "publishedWorkId": "different"})
+        with self.assertRaises(wb.WorkbenchError):
+            self.advance(self.flow(resume=True))
+        self.assertEqual(self.store.writes, before)
+
+    def test_initial_inventory_prevents_start_over_partial_work(self):
+        self.advance(self.flow(), lambda c: c["action"] == "read")
+        saved = self.journal.read_bytes()
+        with self.assertRaises(wb.WorkbenchError):
+            self.advance(self.flow())
+        self.assertEqual(self.journal.read_bytes(), saved)
+        self.assertEqual(len(self.store.writes), 1)

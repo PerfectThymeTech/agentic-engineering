@@ -60,3 +60,6 @@ on the human's behalf.
 - 2026-12-17 — T004: 18 focused tests pass after initial missing API failure. Controlled C001 uses an isolated mirror; changed base, reviewer, summary and simulated CP6 or CP8 decisions do not authorize publication. No live action.
 - 2026-12-17 — T005: all 27 mediated tests and skill lint pass. Controlled C000 and C001 verify separate reads and complete inventories before and after the manifest. A reproduced intervening revision now stops before advancing the marker. CLI remains unsupported for live saves.
 - 2026-12-17 — paused after T005: Phase 4 exact publication done
+- 2026-12-17 — resumed: T006 recovery and convergence
+- 2026-12-17 — implement session: T006 (Phase 5: User Story 3 - Reconcile interruptions)
+- 2026-12-17 — T006: controlled restarts before dispatch and after lost replies at every C001 write, failed journals, conflicting owners and changed evidence exercised. 250 Workbench tests passed. Skill lint, schema checks and 13 extracted helper checks passed; no live installation or record commit.

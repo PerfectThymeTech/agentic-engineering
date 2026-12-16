@@ -68,6 +68,32 @@ and version evidence, conditional changes, exclusive ownership, durable
 restart state, independent review and the person's separate confirmation
 of the exact summary. Never infer those from task scratch or pasted text.
 
+### Recovering an interrupted mediated rehearsal
+
+Only the controlled test driver can exercise this protocol. It saves the
+original request, exact generated candidate and a separate checkpoint. The
+checkpoint binds the original operator and confirmation to the request,
+the entries already verified in order, and any write awaiting proof.
+Save it before dispatch, after acknowledgment and after checking the bytes.
+If saving fails, stop. Never rebuild the candidate from a later summary.
+
+1. Reopen the same request and candidate as the original operator. Check
+   the private target, base revision and exclusive ownership against a fresh
+   complete listing. A missing checkpoint, changed owner, competing edit or
+   conflicting identity means **interrupted**, not permission to start over.
+2. Match an uncertain write to its original operation receipt. Only explicit
+   proof of non-delivery and an unchanged destination allow another attempt.
+   Otherwise verify the saved identity and revision, or stop for recovery.
+   Never infer non-delivery from a timeout or missing file alone.
+3. Recheck the original bytes of the verified entries and any recovered
+   write. Continue only with the remaining changes. A complete match,
+   including the final manifest, released lock and exact published work,
+   returns `alreadyCompleted` without another write or CP8 decision.
+
+Keep the original evidence on any failure. A checkpoint checksum detects
+accidental changes, not the identity of its author. The result remains
+`rehearsed` with `cloudVerified: false`; no live recovery path is enabled.
+
 ## Run a cycle
 
 **Output-only means no probe, lock, import, CP8 or record write.** Say this
