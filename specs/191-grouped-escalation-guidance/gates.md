@@ -52,3 +52,4 @@ on the human's behalf.
 - 2026-12-16 — approved for implementation by @marvinbuss (PR #194 comment 7780524573; 16/16 checklist items checked)
 - 2026-12-16 — implement session: T001 (Phase 2: Shared eligibility rules)
 - 2026-12-16 — T001: three new tests initially failed on the missing helpers. After extraction, all 37 grouped-decision and 53 TriageSweepTest tests passed offline.
+- 2026-12-16 — paused after T001: Phase 2 done
