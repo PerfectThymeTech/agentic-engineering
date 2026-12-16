@@ -2,10 +2,10 @@
 feature: 191-grouped-escalation-guidance
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: implementation approval
+# Answered questions: implementation approval
 
 Review the [specification](spec.md), [plan](plan.md), [example notice](contracts/notice.md)
 and [five tasks](tasks.md). Analysis found no unresolved issues. The
@@ -15,9 +15,5 @@ and [five tasks](tasks.md). Analysis found no unresolved issues. The
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: Implementation starts automatically once you approve.
-
-| Option | Description |
-| --- | --- |
-| A | Approve: comment `@copilot approve` on [PR #194](https://github.com/PerfectThymeTech/agentic-engineering/pull/194). |
-| B | Request changes: comment `@copilot` followed by the changes you want. |
+**Answer:** Approved by @marvinbuss on 2026-12-16 in
+[PR #194](https://github.com/PerfectThymeTech/agentic-engineering/pull/194#issuecomment-7780524573).
