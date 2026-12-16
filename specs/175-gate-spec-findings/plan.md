@@ -18,10 +18,12 @@ for alternatives.
   Keep gh-aw for independent review and triage, not for the merge decision.
 - **Storage:** GitHub reviews, threads, comments and run artifacts. No
   database, committed state, new dependency, permission, secret or ruleset.
-- **Verification:** Python `unittest`, action pin checks, actionlint,
+- **Verification:** Per the [maintainer's direction](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7787714832),
+  use offline integration replay and normal hosted CI for implementation
+  and convergence. Keep Python `unittest`, action pin checks, actionlint,
   ShellCheck, PSScriptAnalyzer and pinned gh-aw compilation as in
-  `.github/workflows/ci.yml`. See [quickstart](quickstart.md).
-
+  `.github/workflows/ci.yml`. [Quickstart](quickstart.md) separates this
+  evidence from deployment. Live GitHub enforcement is **not verified**.
 - **Scale:** one live PR snapshot per evaluation, paginated to completion;
   deduplicate by key, not pairwise text matching. Bound payloads, retries
   and wait time. One automatic paid review per eligible head, not per event.
@@ -44,12 +46,17 @@ replacement before rollout, not just a successful dispatch.
    Gate the new policy only for enabled, same-repo, non-exempt, ready SDD
    features, bugs and assessments. Determine scope from live PR and owned
    paths, not a conformance label. Keep existing eligibility and manual
-   paths elsewhere. Never classify lookup errors as exclusions.
+   paths elsewhere. Never classify lookup errors as exclusions. Test the
+   pinned publisher's exact trailing reference through receipt creation
+   and collection; reject unknown suffixes without relaxing provenance.
 2. **FR-006–007:** Use the [scheduling contract](contracts/review.md#scheduling-and-refresh).
    Make missing evidence non-green from the first eligible evaluation.
    Integrate with the serialized sweep, reviewer completion and triage finish.
    Recheck live state after status and notification work. Reconcile queue
-   and PR results separately. Never dispatch paid work from the queue.
+   and PR results separately. Validate queue membership independently
+   of the ref suffix. Persist required targets at reservation and compare
+   them throughout polling and at admission; a vanished queue target is
+   not permission to proceed. Never dispatch paid work from the queue.
 3. **FR-003, FR-008–009:** Feed unmatched findings through existing triage
    pre-check, lock, snapshot, output guard, audit and recovery. Preserve
    decision checks and the three-round limit. A verification-only round
@@ -58,6 +65,9 @@ replacement before rollout, not just a successful dispatch.
    switching publishers, then enforce only after verifying the end-to-end
    path. No partial version may count an unrecognized record as clean.
    Keep legacy recovery and deployment checks in the operator documentation.
+   A ready PR cannot install its own trusted validator. Treat the
+   [default-branch bootstrap](research.md#default-branch-bootstrap) as a
+   separate maintainer rollout prerequisite, not a reason to bypass checks.
 
 ## Project Structure
 

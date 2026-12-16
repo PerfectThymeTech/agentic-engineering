@@ -54,7 +54,12 @@
 4. After submission, `start_triage` verifies the manifest's trusted producer,
    successful upload step, owning workflow run and attempt, live reservation
    and target. Read back the unique bot review, final gh-aw workflow/run
-   footer, actual commit, review ID, body and mirrors. Verify the expected
+   footer, actual commit, review ID, body and mirrors. Allow the pinned
+   publisher's single terminal `[gh-aw-workflow-call-id]: # "…"` reference
+   only for the exact encoded trusted `owner/repo/sdd-spec-review` identity.
+   Preserve existing attempt checks, including when execution metadata is
+   absent. Reject duplicate, foreign, malformed or extra trailing content.
+   The reference never authenticates a review. Verify the expected
    head and compare the record digest, count and exact mirror set and digests
    to the manifest. Missing, ambiguous, replayed or mismatched manifests,
    edits or head movement mean no receipt. Never trust agent-supplied
@@ -91,7 +96,12 @@
   against a floating checkout different from the requested head.
 - Gate missing, running, failed, malformed or outstanding evidence from
   the first eligible check. For a replacement on a previously green head,
-  persist the pending request first. Rerun the actual latest applicable
+  persist the pending request first, including the required PR target and
+  each active queue target (entry ID, ref and queue SHA). Retain this set
+  across retries of the same reservation and coordinator restarts. Never
+  infer a PR-only reservation from missing data. On any added, lost or
+  changed target during polling or final admission, stop for reconciliation
+  rather than shrinking or rewriting the reservation. Rerun the actual latest applicable
   `sdd-gates.yml` PR check and each affected active queue check. While the
   reservation is pending, each gate must fail and identify the reservation
   and target in its evaluation. **Before starting a replacement review**,
@@ -109,8 +119,11 @@
   only stale matching checks. Do not loop on unchanged blockers. Recheck
   live PR, attempt and digest immediately before a successful return.
   Isolate concurrency by check target so stale work cannot cancel a new head.
-- For `merge_group`, verify the queue ref and active entry against the
-  live PR head and queued revision. Evaluate the PR's own paths and review
+- For `merge_group`, verify the active entry's ID, PR number and live PR
+  head. Require one exact `gh-readonly-queue/<base>/pr-<number>-<40 hex>`
+  ref; its suffix is not proof of the PR head or current base. Bind the ref
+  object to the entry's queue commit and match the event/run ref and SHA.
+  Evaluate the PR's own paths and review
   using that head; keep the queued ledger and separate approval history.
   Preserve the queue's per-entry required checks. Do not equate a synthetic
   SHA to the PR or use it to start reviews. Ambiguous membership blocks.

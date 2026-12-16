@@ -3,7 +3,7 @@
 | Entity | Key and facts | Invariant |
 | --- | --- | --- |
 | Review target | repository ID, PR number, source branch, full head SHA, eligibility | Two PRs sharing a commit are not the same target. A queue SHA is a check target, not a reviewed head. |
-| Review attempt | target, request ID, trusted workflow ID, run ID and attempt, expected checkout | One automatic request per target. Explicit recovery creates a new request. Delivery order cannot choose the winner. |
+| Review attempt | target, request ID, trusted workflow ID, run ID and attempt, expected checkout, reserved check targets | One automatic request per target. Bind the PR and any active queue entry ID, ref and commit at reservation. Explicit recovery creates a new request. Delivery order cannot choose the winner. |
 | Publication | attempt, GitHub review ID and URL, body digest, verdict, count, finding list, published inline IDs | Only a complete, verified publication for the active request satisfies review. A clean review lists zero findings. |
 | Finding | PR-local stable ID, source review and local key, prior_id, severity, intent, requirement or location, rationale, optional thread root | Body and inline sources describe one item. Same text alone never merges items. |
 | Disposition | finding, source snapshot, action, actor, source link, reason or proof, verified revision and time | History is append-only. Current status is derived, not supplied by the reviewer. |
@@ -15,9 +15,10 @@
   review → scheduled → running → published and verified, or blocked pending
   recovery. Missing data is not an empty list. A failed automatic attempt
   requires deliberate recovery, not another dispatch on every sweep.
-- A replacement on a previously green head stays pending until the current
-  required PR check and each active queue check have completed with failure
-  for that reservation and no competing success remains.
+- A replacement stays pending until the live targets match the reserved
+  set and every required check has completed with failure for that
+  reservation with no competing success. Lost or changed targets require
+  reconciliation, not a smaller set reconstructed on a later sweep.
 - A new head invalidates the old pass, unused selection codes and pending
   authorizations. Retain prior open items until specifically disposed.
   A verified dismissal remains historical for that exact item, not a grant

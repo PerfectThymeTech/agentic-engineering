@@ -46,8 +46,52 @@ accepts a run ID, not a fresh SHA. Recheck the live association and attempt.
 adding a paid `synchronize` trigger alone duplicates existing requests and
 misses suppressed events. `pull_request_target`, a new required check and
 new token permissions are not options. Reruns are asynchronous and may be
-unavailable. Confirm actual merge-box behavior on a controlled branch;
-offline scheduling tests alone cannot prove GitHub's transition timing.
+unavailable. Offline scheduling tests and ordinary CI cannot prove GitHub's
+merge-box timing. Verify it separately before rollout, not as a condition
+for implementing or converging this branch.
+
+## Regression evidence
+
+These are format fixtures and offline observations at `857e71f`, not proof
+of live enforcement:
+
+- [PR #187, queue run 49839383725](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49839383725)
+  ran on `gh-readonly-queue/main/pr-187-5bd9a4ff2000ecc21c43d5ffb35f31d4c5676bba`.
+  `git show -s --format='%H %P' c89e01e` identifies that suffix as the
+  parent of `c89e01ed00810c512c81654e2fb883a2a914745d`. The PR head was
+  `2b43e02b46ec6ec837470bd5b58012181fd2ff56`. With a matching simulated
+  entry, `queue_target` rejected membership because it built the ref from
+  the PR head. Neither that head nor today's base identifies the suffix.
+- [PR #190, review 6376211948](https://github.com/PerfectThymeTech/agentic-engineering/pull/190#pullrequestreview-6376211948)
+  ends after the workflow footer with
+  `[gh-aw-workflow-call-id]: # "PerfectThymeTech%2Fagentic-engineering%2Fsdd-spec-review"`.
+  Appending the equivalent reference for the fixture repository to a valid
+  synthetic publication prevented a receipt for review 81: “Expected one
+  matching bot publication”. Use only the publisher format, not the legacy
+  review as structured evidence.
+- In the offline `CoordinatorTest` fixture, the first sweep requested
+  reruns of PR run 70 and queue run 71. After removing the queue and confirming
+  only 70, the next sweep made one mock dispatch. Comparing two recent
+  observations misses a target lost before both; retain the original set.
+
+## Default-branch bootstrap
+
+At `d9373d3`, `main` has no `tooling/ci/spec_findings.py`. The eligible
+path in `.github/workflows/sdd-gates.yml` extracts `tooling/ci` from the
+default branch and stops before evaluation without that reader, even if
+the general harness uses PR scripts. `trusted_gate_definitions` in
+`tooling/ci/triage_sweep.py` also requires matching gate workflow blobs
+on the trusted revision and checked targets. Installing only the reader,
+relabeling or rerunning this PR cannot solve both conditions.
+
+**Decision:** Keep the ready path blocked. A maintainer must separately
+stage the compatible reader, coordinator, triage and compiled publisher
+on the trusted branch and arrange a matching gate definition before
+activation. Plan that deployment under independent review and existing
+required checks; refresh open branches afterwards. This branch neither
+performs that staging nor establishes live readiness. A PR-supplied
+validator, temporary exemption or relaxed workflow comparison would
+let the change authorize itself.
 
 ## Decisions with no thread
 
