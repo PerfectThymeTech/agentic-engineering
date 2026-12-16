@@ -241,7 +241,7 @@ def _comment(change, record, kind):
     return Event("comment", record["id"], kind, change.pull.id, instant(record.get("created_at")))
 
 
-def _wait(change, request, answered, key, comments, gap):
+def _wait(change, request, references, key, comments, gap):
     stage, number = key
     questions = re.findall(r"^##+ (Q[0-9]+)\b", request.questions, re.M)
     outstanding = set(questions)
@@ -249,8 +249,6 @@ def _wait(change, request, answered, key, comments, gap):
     replies = []
     if not outstanding or len(outstanding) != len(questions):
         gap = Gap.AMBIGUOUS
-    prefix = f"https://github.com/{change.pull.repo}/pull/{change.pull.number}#issuecomment-"
-    references = set(re.findall(re.escape(prefix) + r"([0-9]+)\b", answered.lower()))
     notice = re.compile(r"<!-- sdd-notify:waiting:sdd:" + stage.lower()
                         + r" round=sdd:" + stage.lower() + r"\|[^ >]*\|"
                         + ("clarify" if stage == "Clarify" else "analyze") + rf"\|{number}(?: |-->)")
@@ -294,6 +292,8 @@ def _wait(change, request, answered, key, comments, gap):
 
 
 def human_rows(change, history, comments, comment_gap):
+    prefix = f"https://github.com/{change.pull.repo}/pull/{change.pull.number}#issuecomment-"
+    reference = re.compile(re.escape(prefix) + r"([0-9]+)\b", re.I)
     requests = []
     current = None
     rows = []
@@ -318,20 +318,25 @@ def human_rows(change, history, comments, comment_gap):
             r"^#+ (?:Implementation approval|Q\d+: Approval to implement)\b", rev.questions, re.M | re.I)
         key = ("Approval" if approval else gate.capitalize(), number)
         if fields.get("status") == "open":
-            if current is None or current[0] != key or current[1].questions != rev.questions:
-                current = (key, rev)
-                requests.append((key, rev, ""))
+            # Recording a partial answer changes the file, not the published questions.
+            prompts = re.findall(r"^(?:##+ Q[0-9]+\b|\*\*Question:\*\*).*", rev.questions, re.M)
+            if current != (key, prompts):
+                current = (key, prompts)
+                requests.append((key, rev, set()))
+            elif rev.questions != requests[-1][1].questions:
+                requests[-1][2].update(reference.findall(rev.questions))
         else:
             if current and current[0] == key and fields.get("status") == "answered":
-                requests[-1] = (key, current[1], rev.questions)
+                requests[-1][2].update(reference.findall(rev.questions))
             current = None
     keys = [key for key, _, _ in requests]
-    for key, request, answered in requests:
+    for key, request, references in requests:
         if keys.count(key) > 1:
-            rows.append(interval(key[0], f"{key[1]} at {request.sha}", [], [], gap=Gap.AMBIGUOUS))
+            starts = [_push(change, request, "questions.md")] if request.push_id else []
+            rows.append(interval(key[0], f"{key[1]} at {request.sha}", starts, [], gap=Gap.AMBIGUOUS))
         else:
             gap = comment_gap or (history_gap if current and current[0] == key else None)
-            rows.append(_wait(change, request, answered, key, comments, gap))
+            rows.append(_wait(change, request, references, key, comments, gap))
     return rows or [interval("Human decisions", "", [], [], gap=Gap.UNAVAILABLE)]
 
 

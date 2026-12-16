@@ -80,3 +80,6 @@ on the human's behalf.
 - 2026-12-16 — implementation complete
 - 2026-12-16 — Convergence pass 1: offline replays exposed duplicate waits on partial updates, lost verified endpoints across a missing push, uncertain review pairing and conflicting session state. Appended T012–T015 within the approved scope.
 - 2026-12-16 — paused in converge after pass 1: T012–T015 await a fresh implementation session after Phase 6
+- 2026-12-16 — resumed: T012
+- 2026-12-16 — implement session: T012–T015 (Phase 7: Convergence)
+- 2026-12-16 — T012: reproduced duplicate partial rounds and missing publication references. All 72 report tests passed. Replayed one 09:12–09:16 wait retaining both replies, with missing Q2 incomplete and reused or changed requests distinct.

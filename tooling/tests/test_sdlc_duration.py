@@ -384,6 +384,32 @@ class HumanWaitTest(ReportFixture):
                               comment(11, "09:13", "@copilot Q1: A"), comment(12, "09:16", "@copilot Q2: B"),
                               comment(13, "10:07", "@copilot Q1: C, Q2: yes")])
 
+    def test_partial_record_keeps_original_request_and_each_answer_reference(self):
+        self.pushes[1]["created_at"] = stamp("09:14")
+        prefix = "https://github.com/org/project/pull/7#issuecomment-"
+        partial = self.questions + f"Q1 answered: {prefix}11\n"
+        self.snapshots[self.shas[2]]["questions"] = self.blob(partial)
+        final = self.questions.replace("status: open", "status: answered") + f"{prefix}12\n"
+        self.snapshots[self.shas[3]]["questions"] = self.blob(final)
+        row = self.row(self.report(), "Clarify 1")
+        for value in ("4 min", "09:12:00Z", "09:16:00Z", "push #1", "comment #11", "comment #12"):
+            self.assertIn(value, row)
+        self.snapshots[self.shas[3]]["questions"] = self.blob(partial)
+        row = self.row(self.report(), "Clarify 1")
+        self.assertIn("incomplete", row)
+        self.assertIn("comment #11", row)
+
+    def test_reopened_or_changed_questions_do_not_merge_with_original_request(self):
+        for index, text in ((3, self.questions), (2, self.questions.replace("another", "revised"))):
+            with self.subTest(index=index):
+                self.snapshots[self.shas[index]]["questions"] = self.blob(text)
+                report = self.report()
+                for i in (1, index):
+                    row = self.row(report, f"Clarify 1 at {self.shas[i]}")
+                    self.assertIn("ambiguous", row)
+                    self.assertIn(f"push #{i}", row)
+                self.snapshots[self.shas[index]]["questions"] = None
+
     def test_denied_comments_preserve_published_requests(self):
         self.rest["issues/7/comments"] = {"message": "private denial"}
         report = self.report()
