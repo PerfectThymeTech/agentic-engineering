@@ -165,6 +165,75 @@ def check_inline_outputs(guards: list[dict], items: list[dict], *, grouped: tupl
             check_resolution(key, answer, closures, guard["resolved"])
 
 
+def finding_prefix(view: View, key: str) -> str:
+    link = view.findings[key]["sources"][-1]
+    source = audit_line(view.url, key, view.response) if view.response else "triage"
+    return f"Finding {key}: [review]({link}) · `{view.branch}` at `{view.head}` · {source} · "
+
+
+def check_findings(view: View, keys: list[str], items: list[dict], limit: bool) -> dict:
+    """Commit to keyed lines before safe outputs. Publication and landing are checked separately."""
+    summaries = [i for i in items if i["type"] == "add_comment"]
+    pushes = [i for i in items if i["type"] == "push_to_pull_request_branch"]
+    if len(summaries) != 1 or len(pushes) > 1 or "### Review triage: round" not in summaries[0]["body"]:
+        raise ValueError("Expected one triage round summary.")
+    summary = summaries[0]
+    lines = [line for line in summary["body"].splitlines() if line.startswith("Finding R")]
+    if len(lines) != len(keys) or not 1 <= len(keys) <= 30:
+        raise ValueError("Expected one audit per selected finding.")
+    action = view.response.action if view.response else "review"
+    if pushes and (action in ("resolve", "reject") or (not view.response and limit)
+                   or not pushes[0].get("output_id") or summary.get("depends-on") != pushes[0]["output_id"]):
+        raise ValueError("A verification-only round cannot push; a fix must land before its audit.")
+    if not view.response:
+        check_inline_outputs([], items, grouped=tuple((str(t["comments"][0]["databaseId"]), t["id"])
+                                                     for key in keys for t in view.mirrors[key]))
+    outcomes = {}
+    for key in keys:
+        prefix = finding_prefix(view, key)
+        matches = [line for line in lines if line.startswith(prefix)]
+        if len(matches) != 1:
+            raise ValueError(f"{key} needs one linked summary entry.")
+        line = matches[0]
+        text = line[len(prefix):]
+        row = view.findings[key]
+        result = {"digest": hashlib.sha256(line.encode()).hexdigest(), "review_id": row["review_id"]}
+        if action == "reject":
+            if text != "Not applied: " + view.response.reason:
+                raise ValueError("Dismissal requires the original reason.")
+            result["action"] = "dismissed"
+        elif re.fullmatch(r"Escalated: \S.+", text):
+            result["action"] = "escalated"
+        else:
+            proof = re.fullmatch(r"Applied in `([0-9a-f]{40})`\. Evidence: passed "
+                                 r"(at `[0-9a-f]{12}`|on matching patch): (\S.+)", text)
+            protected = re.search(r"(?:^|[\s`])(?:\.github/|\.agents/|AGENTS\.md\b|\.specify/assessments/)",
+                                  row["item"].get("location", ""))
+            if (not proof or (not view.response and (limit or protected))
+                    or (pushes and (proof[1] == view.head or proof[2] != "on matching patch"))
+                    or (not pushes and (proof[1] != view.head or proof[2] != f"at `{view.head[:12]}`"))):
+                raise ValueError(f"{key} needs relevant passing evidence or an original-branch handoff.")
+            result.update(action="fixed", commit=proof[1], pushed=bool(pushes))
+        for thread in view.mirrors[key]:
+            root = thread["comments"][0]["databaseId"]
+            replies = [i for i in items if i["type"] == "reply_to_pull_request_review_comment"
+                       and str(i.get("comment_id")) == str(root)]
+            resolves = [i for i in items if i["type"] == "resolve_pull_request_review_thread"
+                        and i.get("thread_id") == thread["id"]]
+            if len(replies) != 1 or len(resolves) > 1 or line not in replies[0]["body"].splitlines():
+                raise ValueError(f"{key} needs a matching audit in the real thread.")
+            if result["action"] == "escalated":
+                if resolves or not replies[0]["body"].startswith("🙋 **Escalated:**"):
+                    raise ValueError("An escalation cannot resolve its mirror.")
+            else:
+                check_completion(key, "reject" if action == "reject" else "apply", view.head,
+                                 replies[0], pushes, resolves, thread["isResolved"])
+        outcomes[key] = result
+    if pushes and not any(r["action"] == "fixed" for r in outcomes.values()):
+        raise ValueError("An escalation-only round cannot push.")
+    return outcomes
+
+
 def check_outputs(view: View, selected: Response, items: list[dict], guards: list[dict] | None = None) -> None:
     """Require a source-linked safe-output reply before resolving any grouped thread."""
     replies = [i for i in items if i["type"] == "reply_to_pull_request_review_comment"]
@@ -174,7 +243,8 @@ def check_outputs(view: View, selected: Response, items: list[dict], guards: lis
         raise ValueError("Round exceeds the review safe-output limit.")
     if selected.action == "resolve" and (pushes or guards):
         raise ValueError("Grouped resolve verifies the existing head; it cannot share edits or push.")
-    targets = tuple((key[1:], view.entries[key][0]["id"]) for key in selected.ids)
+    targets = tuple((str(t["comments"][0]["databaseId"]), t["id"]) for key in selected.ids
+                    for t in (view.mirrors[key] if key in view.findings else [view.entries[key][0]]))
     check_inline_outputs(guards or [], items, grouped=targets)
     for key, (thread, _, pending) in view.entries.items():
         answers = [i for i in replies if str(i.get("comment_id")) == key[1:]]

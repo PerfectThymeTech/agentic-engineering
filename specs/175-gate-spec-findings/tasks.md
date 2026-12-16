@@ -133,7 +133,7 @@ with a reasoned human rejection. Verify the history and 2 → 1 → 0 count.
   `python3 -m unittest -v tooling.tests.test_triage_decisions` passes: stale,
   edited, unauthorized, ambiguous, blanket, replayed or reasonless selections
   authorize nothing; a valid named rejection works even for BLOCKING.
-- [ ] T010 [US3] Test triage-first handling in `tooling/tests/test_gates.py`
+- [X] T010 [US3] Test triage-first handling in `tooling/tests/test_gates.py`
   and `tooling/tests/test_triage_decisions.py`; update `tooling/ci/triage_sweep.py`,
   `tooling/ci/triage_decisions.py` and `.github/workflows/sdd-review-triage.md`
   for threadless pre-check, lock, snapshot, routing, guarded safe outputs and

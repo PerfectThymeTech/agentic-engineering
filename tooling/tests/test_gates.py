@@ -2406,6 +2406,21 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertNotIn("continue-on-error: true", guard)
         self.assertNotIn("if: always()", writes.split("uses:", 1)[0])
 
+    def test_threadless_spec_dispatch_requires_a_guarded_strong_round(self):
+        payload = {"inputs": {"item_number": "14", "finding_context": "{}"}}
+        self.assertEqual(self.precheck("workflow_dispatch", payload)["needs_triage"], "true")
+        with patch.dict(os.environ, FINDING_CONTEXT="{}"):
+            data = self.snapshot([], rounds=3, evidence={"head": "a"*40, "branch": "feature"})
+        self.assertEqual(self.outputs["run_agent"], "true")
+        self.assertEqual(self.outputs["tier"], "strong")
+        self.assertTrue(data["round_limit_reached"])
+        self.assertFalse(data["unresolved_threads"])
+        lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text()
+        before = lock.split("\n  safe_outputs:\n")[1].split("- name: Process Safe Outputs")[0]
+        self.assertIn("inputs.finding_context", before)
+        self.assertLess(before.index("--verify-decisions"), before.index("Upload finding audit"))
+        self.assertIn("sdd-disposition-${{ github.run_id }}-${{ github.run_attempt }}", before)
+
     def test_only_a_verified_receipt_for_this_handoff_recheck_prevents_replay(self):
         url = "https://github.com/octo/repo/pull/14#discussion_r"
         msg = dict(self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply"), url=url + "3")
@@ -2771,7 +2786,7 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertIn('if [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then', frontmatter)
         self.assertIn("      attempt: ${{ github.run_attempt }}\n", jobs.split("  lock:\n", 1)[1].split("    steps:", 1)[0])
         self.assertIn("  safe_outputs:\n    needs: [lock]\n    if: needs.lock.outputs.attempt == github.run_attempt && "
-                      "((!inputs.decision_id && !needs.lock.outputs.inline_guards) || needs.agent.result == 'success')\n", jobs)
+                      "((!inputs.decision_id && !inputs.finding_context && !needs.lock.outputs.inline_guards) || needs.agent.result == 'success')\n", jobs)
         partial = jobs.split("      - name: Fail a partial rerun visibly\n", 1)[1]
         self.assertIn('if [ -n "${SNAPSHOT_ATTEMPT}" ] && [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then', partial)
         # A failed snapshot (or cancelled lock job) still releases the lock label.
@@ -2937,7 +2952,8 @@ const github = {
     timelineItems: { nodes: fixtures.locks.map(t => ({ createdAt: t, label: { name: "sdd:review-triage" } })) },
     reviewThreads: { pageInfo: { hasNextPage: false }, nodes: fixtures.threads } } } }),
 };
-const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { owner: "octo", repo: "repo" } };
+const context = { eventName: fixtures.event, payload: fixtures.payload, actor: "github-actions[bot]",
+                  repo: { owner: "octo", repo: "repo" } };
 (async () => {
 %s
 })().then(() => console.log(JSON.stringify(out)));

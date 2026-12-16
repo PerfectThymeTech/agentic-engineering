@@ -510,7 +510,8 @@ def copilot_plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list
     return "ask", f"{pending} Copilot thread(s) wait for triage; nobody with write access to act for", ""
 
 
-def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str, decision_id: int | None = None) -> list[str]:
+def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str, decision_id: int | None = None,
+                     finding_context: str = "") -> list[str]:
     # gh-aw reads item_number in aw_context as a string.
     context = {"item_type": "pull_request", "item_number": str(number), "repo": repo, "pr_head_sha": head_sha,
                "trigger_label": "sdd:re-triage", "actor": actor}
@@ -518,6 +519,8 @@ def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str
                "-f", f"item_number={number}", "-f", f"aw_context={json.dumps(context, separators=(',', ':'))}"]
     if decision_id:
         command += ["-f", f"decision_id={decision_id}"]
+    if finding_context:
+        command += ["-f", f"finding_context={finding_context}"]
     return command
 
 
@@ -807,21 +810,91 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
     snapshot["explain_only"] = False
 
 
+def finding_context(view: triage_decisions.View, snapshot: dict, automatic: list[str]) -> str:
+    """Pass only locators and hashes from the artifact-reading sweep to the read-only agent."""
+    import spec_findings as reviews
+
+    publications = {entry["review"]["id"]: [entry["attempt"]["run_id"], entry["attempt"]["run_attempt"],
+                                           entry["review"]["commit_id"], reviews.digest(entry["review"]["body"])]
+                    for entry in [snapshot, *snapshot["history"]]}
+    context = dict(request=snapshot["request_id"], publications=publications, digest=view.digest,
+                   roots={k: row["roots"] for k, row in view.findings.items()}, automatic=automatic)
+    encoded = json.dumps(context, separators=(",", ":"))
+    if len(encoded) > 60000:
+        raise ValueError("Review context too large; request a maintainer review.")
+    return encoded
+
+
+def live_findings(repo: str, pr: dict, context: dict) -> dict:
+    """Neither the agent nor safe outputs can read Actions artifacts. Re-read the exact bot publications."""
+    import spec_findings as reviews
+
+    env = os.environ
+    target = reviews.live_target(pr, int(env["GITHUB_REPOSITORY_ID"]))
+    request = reviews.reservation(target)
+    if (env["GITHUB_ACTOR"] != reviews.BOT or env["GITHUB_RUN_ATTEMPT"] != "1"
+            or env["GITHUB_EVENT_NAME"] != "workflow_dispatch" or env["GITHUB_REF"] != "refs/heads/" + env["TRUSTED_BRANCH"]
+            or request["request_id"] != context["request"] or request["state"] != "dispatched"):
+        raise ValueError("Stale finding dispatch.")
+    base = f"{env['GITHUB_SERVER_URL']}/{repo}"
+    rows = {}
+    published = {r["id"]: r for r in reviews.entries(f"pulls/{pr['number']}/reviews")}
+    for rid in sorted(context["publications"], key=int):
+        run, attempt, head, expected = context["publications"][rid]
+        review = published[int(rid)]
+        body = reviews.published_body(review, f"{base}/actions/runs/{run}", attempt)
+        if (not body or reviews.digest(body) != expected or review["commit_id"] != head
+                or review["html_url"] != f"{base}/pull/{pr['number']}#pullrequestreview-{rid}"):
+            raise ValueError("Review changed since dispatch.")
+        for item in reviews.parse_record(body)["findings"]:
+            key = item.get("prior_id", f"R{rid}{item['id']}")
+            if key in context["roots"] and item["intent"] == "change":
+                row = rows.setdefault(key, dict(sources=[], roots=context["roots"][key]))
+                row.update(item=item, review_id=int(rid))
+                row["sources"].append(review["html_url"])
+    return rows
+
+
+def prepare_findings(view: triage_decisions.View, keys: list[str], snapshot: dict) -> None:
+    if snapshot["evidence"]["head"] != view.head:
+        raise ValueError("The finding checkout changed.")
+    selected = set()
+    for key in keys:
+        row = snapshot.setdefault("findings", {}).setdefault(key, dict(view.findings[key], decision="review"))
+        row["audit_prefix"] = triage_decisions.finding_prefix(view, key)
+        row["original_branch"] = view.branch
+        selected.update(row["roots"])
+    for thread in snapshot["unresolved_threads"] + snapshot["resolved_threads"]:
+        if "grouped" not in thread:
+            thread["needs_action"] = thread["reply_to_comment_id"] in selected
+    snapshot["explain_only"] = False
+
+
 def validate_live_decisions(repo: str, number: int, decides: Callable[[str], bool]) -> None:
     locator = os.environ.get("DECISION_ID")
+    context = json.loads(os.environ.get("FINDING_CONTEXT") or "null")
     guards = json.loads(os.environ.get("INLINE_GUARDS") or "[]")
     pr = select_prs(repo, str(number), "")[0]
     if (pr["state"] != "open" or pr["draft"] or pr["head"]["repo"]["full_name"] != repo
-            or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or not (locator or guards)
+            or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or not (locator or guards or context)
             or (locator and os.environ["GITHUB_RUN_ATTEMPT"] != "1")):
         raise ValueError("Decisions require the original locked round on an open same-repository PR.")
     timeline = fetch_timeline(repo, number)
     threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
     path = Path(os.environ["THREADS_JSON"]) if "--prepare-group" in sys.argv else None
     snapshot = json.loads(path.read_text(encoding="utf-8")) if path else None
+    if locator or context:
+        findings = live_findings(repo, pr, context) if context else None
+        view = decision_view(repo, pr, threads, decides, timeline, findings)
     if locator:
-        view = decision_view(repo, pr, threads, decides, timeline)
         validate_group(view, timeline, decides, int(locator), snapshot)
+    if context:
+        keys = [k for k in view.response.ids if k in findings] if locator else context["automatic"]
+        if (not view.complete or context["digest"] != view.digest or (not locator and
+                (not keys or view.claim or view.choose(timeline, decides) or not view.selectable.issuperset(keys)))):
+            raise ValueError("The finding selection changed after dispatch.")
+        if path:
+            prepare_findings(view, keys, snapshot)
     if path:
         path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
         return
@@ -845,8 +918,16 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
             raise ValueError("The inline decision changed before publication.")
     if locator:
         triage_decisions.check_outputs(view, view.response, items, guards)
-    else:
+    elif not context:
         triage_decisions.check_inline_outputs(guards, items)
+    if context:
+        import spec_findings as reviews
+
+        results = triage_decisions.check_findings(view, keys, items, os.environ["ROUND_LIMIT"] != "false") if keys else {}
+        manifest = dict(target=reviews.live_target(pr, int(os.environ["GITHUB_REPOSITORY_ID"])),
+                        request=context["request"], snapshot=view.digest, code=view.code, nonce=view.nonce,
+                        source=int(locator) if locator else None, response=reviews.digest(view.response), results=results)
+        (Path(os.environ["RUNNER_TEMP"]) / "disposition.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
@@ -904,6 +985,21 @@ def live_review_snapshot(repo: str, pr: dict, timeline: list[dict], decides: Cal
     threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
     blocking, escalated = blocking_threads(threads, decides, lock_times(timeline))
     return review_snapshot(pr, blocking, escalated, timeline)
+
+
+def finding_batch(repo: str, pr: dict, timeline: list[dict], threads: list[dict], decides: Callable):
+    import spec_findings as reviews
+
+    if not any(c.get("event") == "commented" and (c.get("body") or "").startswith(reviews.REQUEST_MARKER)
+               and (c.get("user") or {}).get("login") == reviews.BOT for c in timeline):
+        return {}, {}
+    blocking, escalated = blocking_threads(threads, decides, lock_times(timeline))
+    snapshot = review_snapshot(pr, blocking, escalated, timeline)
+    if not snapshot.get("complete"):
+        return {}, {}
+    url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{pr['number']}"
+    findings, _ = reviews.reconcile(snapshot, url)
+    return snapshot, {k: row for k, row in findings.items() if row["item"]["intent"] == "change"}
 
 
 def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], locks: list[str]) -> bool:
@@ -1366,6 +1462,7 @@ def main() -> int:
 
         action, reason, actor = "skip", precheck(pr), ""
         grouped = None
+        context = ""
         waiting_for_input = False
         if not reason:
             timeline = fetch_timeline(repo, number)
@@ -1382,12 +1479,13 @@ def main() -> int:
             action, reason, actor = plan(pr, timeline, load_threads, load_runs, has_write,
                                          lambda since: fetch_recent_triage_runs(repo, since))
             indexes = triage_decisions.index_comments(timeline)
+            review, findings = finding_batch(repo, pr, timeline, load_threads(), has_write)
             if len(indexes) > 1:
                 print(f"::warning::PR #{number}: multiple decision indexes; use inline replies until reconciled.")
-            elif indexes or any(
+            elif findings or indexes or any(
                     is_triage_reply(c) and ESCALATION.match(c.get("body") or "")
                     for t in load_threads() for c in t["comments"][1:]):
-                view = decision_view(repo, pr, load_threads(), has_write, timeline)
+                view = decision_view(repo, pr, load_threads(), has_write, timeline, findings)
                 # Maintaining an existing index can itself write to the PR.
                 if blocker := target_blocker(repo, pr):
                     print(f"PR #{number}: skip: {blocker}.")
@@ -1396,6 +1494,26 @@ def main() -> int:
                 grouped = grouped_decision(view, timeline, has_write, dry_run)
                 if grouped:
                     action, reason, actor = "dispatch", f"grouped response {grouped.id}", grouped.login
+                    if findings:
+                        context = finding_context(view, review, [])
+                elif findings and view.complete and not view.claim and action != "dispatch":
+                    submitted = review["review"]["submitted_at"]
+                    retries = [e["created_at"] for e in timeline if e.get("event") == "labeled"
+                               and e["label"]["name"] == "sdd:re-triage" and _is_person(e.get("actor"))
+                               and has_write(e["actor"]["login"])]
+                    since = max([submitted, *retries])
+                    batch, capacity = [], 30
+                    for key in sorted(view.selectable.intersection(findings)):
+                        capacity -= max(1, len(view.mirrors[key]))
+                        if capacity < 0:
+                            break
+                        batch.append(key)
+                    runs = [r for r in load_runs() if "triage: findings PR #" in r.get("display_title", "")]
+                    if batch and not dispatched_since(runs, number, since, "the spec review"):
+                        writer, _ = review_authority(pr, timeline, has_write)
+                        if writer:
+                            context = finding_context(view, review, batch)
+                            action, reason, actor = "dispatch", "required spec findings", writer
             if start_waiter:
                 try:
                     requested = needs_waiter(timeline, number, lambda since: fetch_sweep_runs(repo, since),
@@ -1431,7 +1549,7 @@ def main() -> int:
             blocker = publication_blocker(repo, pr, snapshot)
             # Grouped responses have their own one-use claim. A completed
             # dispatch for another decision is not evidence of that claim.
-            if not blocker and snapshot and not grouped:
+            if not blocker and snapshot and not grouped and not context:
                 # A newly visible dispatch may already cover this decision, but a
                 # completed run before the decision must not suppress a later one.
                 decided_at, _ = pending_decision(load_threads(), timeline, has_write)
@@ -1447,7 +1565,8 @@ def main() -> int:
             # we attempt dispatch, the claim must survive even a lost receipt.
             if grouped:
                 refresh_index(view, dry_run)
-            run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor, grouped.id if grouped else None), dry_run)
+            run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor,
+                                    grouped.id if grouped else None, context), dry_run)
             # Hold this pull request's slot until the run is listed: the next queued sweep job for it reads
             # the same list and would otherwise start triage again (#99 got two runs 9 seconds apart).
             if not dry_run and not wait_until_dispatched(lambda: fetch_dispatched_triage_runs(repo, since),

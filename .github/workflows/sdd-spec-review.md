@@ -308,7 +308,8 @@ jobs:
           path: ${{ runner.temp }}/receipt.json
           if-no-files-found: error
       - name: Start the SDD review triage
-        if: needs.safe_outputs.result == 'success'
+        # Reserved reviews go through the sweep below with verified finding identities.
+        if: inputs.request_id == '' && needs.safe_outputs.result == 'success'
         run: |
           set -euo pipefail
           repo="${GITHUB_REPOSITORY}"

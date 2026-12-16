@@ -6,12 +6,14 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import triage_decisions as choices
 import triage_sweep as sweep
+import spec_findings as reviews
 
 
 BOT = {"__typename": "Bot", "login": "github-actions"}
@@ -100,6 +102,94 @@ class DecisionTest(unittest.TestCase):
         self.threads[0]["isResolved"] = False
         rows["R81F1"]["item"]["rationale"] = "changed"
         self.assertIsNone(current().choose(events, self.writer))
+
+    def test_threadless_audit_requires_proof_and_never_invents_a_reply(self):
+        view = sweep.decision_view(REPO, PR, [], self.writer, [], {"R81F1": finding()})
+        prefix = choices.finding_prefix(view, "R81F1")
+        proof = f"Applied in `{HEAD}`. Evidence: passed at `{HEAD[:12]}`: python3 -m unittest regression"
+        def check(text, *extra, limit=False):
+            items = [dict(type="add_comment", body="### Review triage: round 1\n" + prefix + text), *extra]
+            return choices.check_findings(view, ["R81F1"], items, limit)
+
+        self.assertEqual(check(proof)["R81F1"]["action"], "fixed")
+        self.assertEqual(check("Escalated: protected workflow; maintainer must update it.", limit=True)
+                         ["R81F1"]["action"], "escalated")
+        for text in ("Not applied: unnecessary", "Applied in fix", proof.replace(HEAD[:12], "b"*12),
+                     proof + "\n" + prefix + proof):
+            with self.assertRaises(ValueError):
+                check(text)
+        with self.assertRaises(ValueError):
+            check(proof, limit=True)
+        for location in (".github/workflows/ci.yml", ".specify/assessments/014-a/decision.md"):
+            with patch.dict(view.findings["R81F1"]["item"], location=location), self.assertRaises(ValueError):
+                check(proof)
+        with self.assertRaises(ValueError):
+            check(proof, dict(type="reply_to_pull_request_review_comment", comment_id=11))
+        view.response = choices.Response(401, "writer", at(4), "resolve", ("R81F1",), view.code, "")
+        prefix = choices.finding_prefix(view, "R81F1")
+        with self.assertRaises(ValueError):
+            check(proof, dict(type="push_to_pull_request_branch", output_id="push"))
+        view.response = view.response._replace(action="reject", reason="obsolete")
+        prefix = choices.finding_prefix(view, "R81F1")
+        self.assertIn("#issuecomment-401", prefix)
+        self.assertEqual(check("Not applied: obsolete")["R81F1"]["action"], "dismissed")
+        with self.assertRaises(ValueError):
+            check("Not applied: different reason")
+
+    def test_finding_dispatch_binds_the_live_claim_and_omits_agent_text(self):
+        view = sweep.decision_view(REPO, PR, [], self.writer, [], {"R81F1": finding()})
+        review = dict(review={"id": 81, "commit_id": HEAD, "body": "untrusted"},
+                      attempt={"run_id": 71, "run_attempt": 1}, history=[], request_id="c"*32)
+        context = sweep.finding_context(view, review, ["R81F1"])
+        self.assertNotIn("untrusted", context)
+        self.assertNotIn("Missing @owner", context)
+        self.assertIn("finding_context=" + context, sweep.dispatch_command(REPO, "main", 14, HEAD, "writer",
+                                                                          finding_context=context))
+        self.assertFalse(sweep.DECISION.search("triage: reject R81F1 @abc -- reason"))
+
+    def test_sweep_to_locked_finding_and_publication_without_any_threads(self):
+        pr = dict(PR, head=dict(PR["head"], repo=dict(id=42, full_name=REPO)),
+                  base={"repo": dict(id=42, full_name=REPO)}, user=dict(type="User", login="writer"))
+        row = finding()
+        row["item"].update(id="F1", disposition="open")
+        body = "**Changes requested**\n\n```sdd-review-v1\n" + json.dumps(dict(
+            version=1, verdict="changes-requested", count=1, findings=[row["item"]])) + "\n```"
+        review = dict(id=81, commit_id=HEAD, body=body, submitted_at=at(1),
+                      user=dict(login=reviews.BOT), state="COMMENTED", html_url=row["sources"][0])
+        publication = dict(review=review, attempt=dict(run_id=71, run_attempt=1), history=[], request_id="c"*32)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GITHUB_REPOSITORY=REPO,
+                GITHUB_REPOSITORY_ID="42", PR="14", DRY_RUN="true", GITHUB_ACTOR=reviews.BOT,
+                GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main", TRUSTED_BRANCH="main",
+                GITHUB_RUN_ATTEMPT="1", RUNNER_TEMP=tmp, ROUND_LIMIT="false"), \
+                patch.object(sweep, "select_prs", return_value=[pr]), patch.object(sweep, "fetch_threads", return_value=[]), \
+                patch.object(sweep, "fetch_timeline", return_value=[]), patch.object(sweep, "fetch_triage_runs", return_value=[]), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), patch.object(sweep, "gh_text", return_value="main"), \
+                patch.object(sweep, "permission_checker", return_value=self.writer), patch.object(sweep, "run_gh") as send, \
+                patch.object(sweep, "finding_batch", return_value=(publication, {"R81F1": row})), \
+                patch.object(reviews, "reservation", return_value=dict(state="dispatched", request_id="c"*32)), \
+                patch.object(reviews, "entries", return_value=[review]):
+            with patch.object(sys, "argv", ["sweep", "--sweep-one"]):
+                sweep.main()
+            args = send.call_args.args[0]
+            os.environ["FINDING_CONTEXT"] = next(arg.split("=", 1)[1] for arg in args if arg.startswith("finding_context="))
+            review["body"] += ("\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, "
+                               "run: https://github.com/octo/repo/actions/runs/71 -->")
+            pr["labels"] = [{"name": sweep.LOCK_LABEL}]
+            data = Path(tmp, "threads.json")
+            data.write_text(json.dumps(dict(evidence=dict(head=HEAD), unresolved_threads=[], resolved_threads=[])))
+            os.environ["THREADS_JSON"] = str(data)
+            with patch.object(sys, "argv", ["sweep", "--prepare-group"]):
+                sweep.validate_live_decisions(REPO, 14, self.writer)
+            prefix = json.loads(data.read_text())["findings"]["R81F1"]["audit_prefix"]
+            data.write_text(json.dumps({"items": [dict(type="add_comment", body="### Review triage: round 1\n"
+                                                        + prefix + "Escalated: clarify scope on feature first.")]}))
+            os.environ["GH_AW_AGENT_OUTPUT"] = str(data)
+            sweep.validate_live_decisions(REPO, 14, self.writer)
+            audit = json.loads(Path(tmp, "disposition.json").read_text())
+            self.assertEqual(audit["results"]["R81F1"]["action"], "escalated")
+            review["body"] = review["body"].replace("FR-001", "FR-002")
+            with self.assertRaises(ValueError):
+                sweep.validate_live_decisions(REPO, 14, self.writer)
 
     def test_body_only_claim_is_single_use_and_does_not_invent_a_thread(self):
         rows = {"R81F1": finding()}

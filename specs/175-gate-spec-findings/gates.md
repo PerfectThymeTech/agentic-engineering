@@ -76,3 +76,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T009
 - 2026-12-16 — implement session: T009–T011 (Phase 5: US3 — act on findings without anchors (P1))
 - 2026-12-16 — T009: 114 decision, sweep and replay tests passed. Mixed selections bind the complete finding and mirror context; a named BLOCKING rejection preserves the writer, reason and original comment without inventing a thread. Invalid, conflicting and reused selections fail closed.
+- 2026-12-16 — T010: 181 targeted tests passed. Exercised a zero-thread sweep through preparation and the detected-output guard, rejecting changed review text, invented replies, autonomous dismissal, protected or exhausted autonomous fixes and verification-only pushes. Reserved reviewer completion routes through the sweep rather than dispatching a competing round. Both locks compiled reproducibly, pins passed and job permissions were unchanged; compiler could not check engine release age.
