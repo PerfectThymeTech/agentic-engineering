@@ -6,6 +6,30 @@ locks, imports or commits on the supplied record. No CP8. Work only in private
 task output. Read the manifest or stop. `cycle start --draft-only` is an
 optional read-only identity check, never required when even a probe is excluded.
 
+**Agent-mediated saves (explicit opt-in only).** If combined with draft-only
+or output-only, stop without probing or choosing a mode. Otherwise use this
+route only for one private synthetic test record. Before onboarding, locking,
+or writing, run `python3 scripts/workbench.py mediated check`. If unavailable,
+unsupported or uncertain, stop here; never fall back to direct or draft.
+This build has no trusted connector binding. Do not use the table below
+for a mediated request or treat a local rehearsal as a real save.
+
+Start with **Unsupported: not saved**, give concise evidence and one next
+action. Name the missing guarantees, not private paths or identifiers.
+Show at most one native decision card, and only for a real decision.
+Do not ask for CP8 to resolve missing capabilities.
+
+Only for a separately authorized sample outside both record and work trees:
+prepare synthetic bytes, have Cowork use its approved connector for a
+create-only upload and a fresh original download, then compare separate
+files with `mediated compare --source FILE --download FILE`. Wait for any
+required user action. Never overwrite or retry an uncertain upload.
+`bytes-match` and `cloudVerified: false` mean content comparison only.
+Never transcribe a version from chat as evidence. A cached download,
+separate metadata lookup or successful upload cannot verify a cycle.
+
+**Normal direct and draft requests only:**
+
 You, the orchestrator, decide the commit mode once per cycle, before you
 start the cycle (`SKILL.md`, step 2), and tell the person which one applies.
 

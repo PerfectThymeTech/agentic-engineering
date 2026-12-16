@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Gate ledger: 197-verify-mediated-saves
@@ -53,3 +53,4 @@ on the human's behalf.
 - 2026-12-16 — implement session: T001–T003 (Phase 3: User Story 1 - Check eligibility)
 - 2026-12-16 — T001: 4 focused tests failed before and pass after. One synthetic sample matched source and synced bytes. A repeated connector read reused a copy; separate metadata is not version-bound. No cycle publication.
 - 2026-12-16 — T002: generated onboarding inventory with manifest last; 11 focused cases pass including changed candidate, conflict, alias and unexpected directory. Rehearsal only.
+- 2026-12-17 — T003: packaged opt-in routing checks failed before changes and pass in both layouts; all 226 Workbench tests and skill lint passed. Candidate not installed. Cloud cycle remains unsupported.

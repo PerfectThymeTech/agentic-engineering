@@ -30,6 +30,44 @@ attesting R8 with the verifier's name and evidence.
 3. Fix every blocking readiness check (R1, R2, R3, R5, R6, R9, R10). The
    project is ready, or ready with exceptions, when the summary says so.
 
+## Agent-mediated saves
+
+Ask explicitly for an agent-mediated save only for a private synthetic test
+record. Cowork would call an approved connector; the helper would validate
+the intended files and the results. This is separate from native direct
+mode and never falls back to a draft. Do not combine it with output-only
+or draft-only instructions. Ordinary direct and draft behavior is unchanged.
+
+From `cowork/architecture-workbench`, run `python tools/workbench.py mediated check`.
+This build reports `unsupported` (exit 1) before any record write. The list
+names guarantees the helper cannot establish, **not** a live inspection of
+tenant settings. A visible folder and a successful upload are insufficient.
+Stop rather than starting a cycle, changing permissions or seeking confirmation.
+
+For an explicitly authorized sample only, keep the new file outside both
+the record and working copy. Use create-if-absent, never replace an existing
+item, and check the destination before retrying an uncertain operation.
+Cowork may require a person to approve the upload. The sample can remain
+until the owner removes it. Compare the generated file with a separate
+original download, not a preview:
+
+```text
+python tools/workbench.py mediated compare --source original.md --download downloaded.md
+```
+
+`bytes-match` (exit 0) reports byte count and SHA-256 with `cloudVerified`
+false. Different contents fail (exit 1); invalid or aliased inputs fail
+(exit 2). A controlled sample matched byte for byte, but a repeat download
+reused a cached copy. The version was available separately, not bound to
+the downloaded bytes. A matching metadata pair is not a version-pinned read.
+
+The local onboarding rehearsal inventories a ready C000 test tree against
+an explicitly empty simulated target, with the manifest last. It does not
+authorize any upload. A real cycle additionally needs authenticated item
+and version evidence, conditional changes, exclusive ownership, durable
+restart state, independent review and the person's separate confirmation
+of the exact summary. Never infer those from task scratch or pasted text.
+
 ## Run a cycle
 
 **Output-only means no probe, lock, import, CP8 or record write.** Say this
