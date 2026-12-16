@@ -60,3 +60,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T003
 - 2026-12-16 — implement session: T003 (Phase 4: US2 — Distinguish mixed next steps (P1))
 - 2026-12-16 — T003: tests first reproduced the missing list, a repeat prompt after resolution and ambiguous links. Offline previews retained gate order, original reviewers and blocked-fix help without the index. All 48 decision, 7 notifier and 53 sweep tests passed. Delivery remains unchanged until T004.
+- 2026-12-16 — paused after T003: Phase 4 done
