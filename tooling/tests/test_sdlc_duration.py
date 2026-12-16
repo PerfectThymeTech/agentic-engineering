@@ -815,6 +815,13 @@ class ReadinessTest(ReportFixture):
         self.assertIn("check #54", row)
         self.assertIn("check #53", row)
 
+    def test_zero_duration_required_check_establishes_readiness(self):
+        self.checks[-1]["completed_at"] = self.checks[-1]["started_at"]
+        self.assertIn("30 min", self.row(self.report(), "Ready to merge"))
+        self.checks.append(self.check(54, "11:30", "11:30", "failure"))
+        self.rest[f"commits/{self.shas[-1]}/check-runs"]["total_count"] += 1
+        self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
+
     def test_new_draft_invalidates_readiness_until_ready_again(self):
         self.rest["issues/7/timeline"] = [
             {"id": 71, "event": "converted_to_draft", "created_at": stamp("11:38")},

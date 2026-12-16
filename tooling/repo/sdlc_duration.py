@@ -682,7 +682,7 @@ def _ready(pull, history, timeline, reviews, threads, merged, admission):
     for when, batch in groupby(changes, key=lambda change: change[0].instant):
         if when > boundary:
             break
-        seen = set()
+        seen = {}
         for event, condition, ok in batch:
             if event.source == "check":
                 if event.kind == "started_at":
@@ -691,9 +691,12 @@ def _ready(pull, history, timeline, reviews, threads, merged, admission):
                     running.add(condition)
                 else:
                     running.discard(condition)
-            if condition in seen:
+            prior = seen.get(condition)
+            # A zero-duration check starts and completes at one instant.
+            if prior and not (event.source == prior.source == "check" and event.identifier == prior.identifier
+                              and (prior.kind, event.kind) == ("started_at", "completed_at")):
                 raise github.Ambiguous("Unresolved readiness ordering")
-            seen.add(condition)
+            seen[condition] = event
             if condition in ("draft", "published") or isinstance(condition, tuple):
                 passing[condition] = event if ok else None
             elif ok is None:
