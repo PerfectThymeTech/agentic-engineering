@@ -895,6 +895,34 @@ class SessionTest(ConcurrentFixture):
         reads = [c.args[0][-1] for c in self.run.call_args_list if c.args[0][-1].startswith("agents/")]
         self.assertEqual([path for path in reads if "?" not in path], [self.path])
 
+    def test_nonterminal_session_with_completion_is_ambiguous_only_for_that_session(self):
+        other = dict(self.session, id="32345678-abcd-4abc-9111-123456789012",
+                     created_at=stamp("10:12"), completed_at=stamp("10:15"))
+        self.task["session_count"] = self.detail["session_count"] = 2
+        self.detail["sessions"].append(other)
+        for state in ("in_progress", "queued", "pending", "running"):
+            with self.subTest(state=state):
+                self.session["state"] = state
+                report = self.report()
+                row = self.row(report, f"Session {self.session_id} / task {self.task_id}")
+                self.assertIn("ambiguous", row)
+                self.assertIn("nonterminal_state", row)
+                self.assertIn("10:05:00Z", row)
+                self.assertNotIn("7 min", row)
+                self.assertIn("3 min", self.row(report, f"Session {other['id']} / task {self.task_id}"))
+                self.assertIn("8 min", self.row(report, "Queue run 60 / attempt 1 / job 101"))
+                self.assertIn("3 hours", self.row(report, "Delivery"))
+                self.assertNotIn("private", report)
+
+    def test_session_timestamps_do_not_require_a_success_state(self):
+        self.session.pop("state")
+        label = f"Session {self.session_id} / task {self.task_id}"
+        self.assertIn("7 min", self.row(self.report(), label))
+        self.session["state"] = "failed"
+        self.assertIn("7 min", self.row(self.report(), label))
+        self.session["completed_at"] = None
+        self.assertIn("incomplete", self.row(self.report(), label))
+
     def test_archived_and_node_only_artifact_and_missing_completion(self):
         self.tasks["true"].append(self.tasks["false"].pop())
         self.artifact["data"] = {"global_id": "PR_200"}

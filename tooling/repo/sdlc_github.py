@@ -643,6 +643,7 @@ class Session:
     task_id: str
     created_at: str | None
     completed_at: str | None
+    nonterminal: bool
 
 
 def agent_sessions(pull: Pull, task_id: str, summary: dict) -> list[Session]:
@@ -658,7 +659,9 @@ def agent_sessions(pull: Pull, task_id: str, summary: dict) -> list[Session]:
         if item.get("task_id") != task_id or _id(_object(item.get("repository")).get("id")) != pull.repo_id:
             raise Ambiguous("Conflicting session ownership")
         key = _agent_id(item.get("id"))
-        session = Session(key, task_id, item.get("created_at"), item.get("completed_at"))
+        state = item.get("state")
+        nonterminal = isinstance(state, str) and state.lower() in ("queued", "pending", "in_progress", "running")
+        session = Session(key, task_id, item.get("created_at"), item.get("completed_at"), nonterminal)
         if result.setdefault(key, session) != session:
             raise Ambiguous("Conflicting session timestamps")
     if len(result) != expected:

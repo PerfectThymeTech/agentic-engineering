@@ -793,7 +793,11 @@ def session_rows(pull):
         label = f"{key} / task {session.task_id}"
         start = Event("session", key, "created_at", pull.id, instant(session.created_at), occurrence=label)
         end = Event("session", key, "completed_at", pull.id, instant(session.completed_at), occurrence=label)
-        rows.append(interval("Session", label, [start], [end]))
+        conflict = ()
+        if session.nonterminal and end.instant is not None:
+            conflict = (Event("session", key, "nonterminal_state", pull.id, None),)
+        rows.append(interval("Session", label, [start], [end], supporting=conflict,
+                             gap=Gap.AMBIGUOUS if conflict else None))
     return rows or [interval("Sessions", "", [], [], gap=Gap.UNAVAILABLE)]
 
 
