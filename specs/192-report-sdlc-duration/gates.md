@@ -57,3 +57,4 @@ on the human's behalf.
 - 2026-12-16 — implement session: T002–T003 (Phase 2: Foundational prerequisites)
 - 2026-12-16 — T002: new tests failed before the interval module existed; 12 offline tests passed including fractional UTC instants, gaps, conflicting evidence and overlaps. Manual offset example: 09:00Z to 13:00+01:00 = 10800 seconds.
 - 2026-12-16 — T003: tests first failed without argument parsing, then exposed removed-ledger and changed-link cases. 19 offline report tests and 59 related regressions passed. Manual parser check accepted #192/#195 and rejected a traversal path with sanitized usage and exit 2.
+- 2026-12-16 — paused after T003: Phase 2: Foundational prerequisites done
