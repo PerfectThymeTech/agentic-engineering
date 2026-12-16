@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-16 — tasks created: T001-T004 cover shared rendering, mobile and desktop interaction, repeated refresh, and guidance
 - 2026-12-16 — analyze passed after 1 pass; all 6 requirements and 4 success criteria covered by 4 tasks, no findings or accepted risks, checklist 16/16; waiting for implementation approval
 - 2026-12-16 — approved for implementation by @marvinbuss: live approval of spec, plan and T001-T004 at cc84c0ce2fcfd85d6afc4b9b390fdb51bae10ea8, checklist 16/16; keep PR draft
+- 2026-12-16 — implement session: T001–T002 (Phase 3: See the next action and every gate)
+- 2026-12-16 — T001: StatusBlockTest reproduced the old order in mobile refresh and both proposal kinds; all 21 tests passed after moving and opening Gate details. Offline feat and fix proposals both put evidence after the ledger.

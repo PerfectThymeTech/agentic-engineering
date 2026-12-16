@@ -727,6 +727,7 @@ and record lower-severity findings as risks.
     def test_new_feature_and_bug_proposals_use_scoped_titles_and_squash_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")
+            ledger = status_block.gate_status(d).strip()
             (d / "spec.md").write_text("# Feature Specification: Keep albums private\n\n# Not the title\n",
                                        encoding="utf-8")
             env = {"GITHUB_REPOSITORY": "o/r", "BASE_SHA": "f" * 40}
@@ -747,6 +748,9 @@ and record lower-severity findings as risks.
                     self.assertIn("### SDD status\n\n| Field | Status |\n| --- | --- |\n"
                                   "| **Stage** | Clarify |\n| **Tasks** | No tasks listed |\n"
                                   "| **Next** | Agent continues the current stage |\n| **Changes** |", body)
+                    self.assertIn(f"<details open>\n<summary>Gate details</summary>\n\n{ledger}\n\n"
+                                  "</details>\n\nRevision:", body)
+                    self.assertEqual(body.count("| Gate | State | Notes |"), 1)
                     self.assertIn("## Checklist", body)
                     self.assertTrue(all(call.args[:1] == ("api",) and "--method" not in call.args
                                         for call in gh.call_args_list))
@@ -801,7 +805,7 @@ and record lower-severity findings as risks.
             self.assertIn("| **Next** | Agent continues automatically |", automatic)
             self.assertNotIn("Comment `@copilot continue`", automatic)
             self.assertNotIn(status_block.auto_continue.MANUAL_HINT, automatic)
-            self.assertIn(note, automatic.split("<summary>Gate details</summary>")[1])
+            self.assertIn(note, automatic.split("<summary>Gate details</summary>")[1].split("</details>")[0])
             self.assertEqual(self.refresh(d, first={"body": automatic}, note=note), [])
             for body in (paused, automatic):
                 self.assertTrue(body.startswith(prefix) and body.endswith(suffix))
@@ -845,17 +849,24 @@ and record lower-severity findings as risks.
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, self.QUESTIONS.replace("analyze", "clarify") +
                             "\n**Question:** Keep [link](https://bad.invalid) @all Closes #23 <b>?\n")
+            subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d),
+                            "clarify=in-progress", "clarify_rounds=1", "review_rounds=2"],
+                           check=True, capture_output=True)
             (d / "tasks.md").write_text("- [x] T001 Done\n- [ ] T002 Next\n- [ ] Not a task\n", encoding="utf-8")
             body, = self.refresh(d, paths=["specs/003-x/spec.md"])
             self.assertIn("### SDD status\n\n| Field | Status |\n| --- | --- |\n"
                           "| **Stage** | Clarify · round 2 |\n| **Tasks** | 1/2 |\n"
                           "| **Next** | Answer 1 open question |\n"
-                          "| **Changes** | Feature artifacts only (1) |\n\nRevision:", body)
-            visible, details = body.split("<details>\n<summary>Gate details</summary>\n\n")
-            self.assertLess(visible.index("Revision:"), visible.index("Artifacts:"))
-            self.assertLess(visible.index("Artifacts:"), visible.index("**Q1**"))
-            self.assertNotIn("| Gate |", visible)
-            self.assertLess(details.index("| Gate |"), details.index("</details>"))
+                          "| **Changes** | Feature artifacts only (1) |\n\n<details open>\n"
+                          "<summary>Gate details</summary>\n\n", body)
+            details, supporting = body.split("\n\n</details>\n\n")
+            self.assertTrue(details.endswith(status_block.gate_status(d).strip()))
+            self.assertTrue(supporting.startswith("Revision:"))
+            self.assertLess(supporting.index("Checks unavailable"), supporting.index("Artifacts:"))
+            self.assertLess(supporting.index("Artifacts:"), supporting.index("**Q1**"))
+            self.assertIn("Answer in one pull request comment", supporting)
+            self.assertLess(supporting.index("**Q1**"), supporting.index("Squash preview"))
+            self.assertNotIn("| Gate |", supporting)
             for text in ("[link](", "@all", "Closes #23", "<b>"):
                 self.assertNotIn(text, body)
             self.assertTrue(body.endswith("- [x] Author checklist"))
@@ -985,6 +996,7 @@ and record lower-severity findings as risks.
             self.assertTrue(body.startswith("Refs #3\n"))
             self.assertIn("**Assessment**", body)
             self.assertNotIn("| Field | Status |", body)
+            self.assertNotIn("Gate details", body)
             self.assertNotIn("Closes", body)
             self.assertNotIn("Squash preview", body)
             self.assertNotIn("sdd-refs", body)
