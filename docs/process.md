@@ -115,13 +115,18 @@ is `<NNN>-<slug>`; cloud agent sessions keep their `copilot/*` branch.
 
 The author writes a short **Summary** of what the change is for, not a
 snapshot of the stage. `/speckit-agentic-pr` and the `SDD gates` workflow
-maintain the `sdd-status` block. On mobile, read the first four lines for
-the stage and round, task progress, next action and change scope. Follow the
-revision and check links to see actual results; the block never copies a
-pass/fail snapshot. It shows up to four matching check links and calls out
-partial or unavailable evidence. Open questions and artifact links precede
-the expandable gate details. The agent pushes after each task and round of
-answers, so the block can catch up even if a session stops early.
+maintain the `sdd-status` block. On mobile, start with the **Field** and
+**Status** table. Its four rows show **Stage** (including the round or
+pass), **Tasks** (progress), **Next** (who acts and what to do) and
+**Changes** (scope).
+
+Below the table, follow the revision and check links to see actual results;
+the block never copies a pass/fail snapshot. It shows up to four matching
+check links and calls out partial or unavailable evidence. Artifact links
+and any open questions appear above **Gate details**. Expand it to see the
+full gate ledger, which is collapsed by default. The agent pushes after
+each task and round of answers, so the block can catch up even if a session
+stops early.
 
 Keep your notes and checklist outside the block. Refresh preserves custom
 titles and only moves an explicitly marked final issue reference past an
