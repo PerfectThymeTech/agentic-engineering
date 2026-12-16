@@ -32,7 +32,7 @@ reproduce every stage from its references (SC-001).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) keeps 4- and 7-minute waits separate from analysis and approval, ignores duplicate notices and leaves unanswered decisions incomplete.
 - [X] T006 [US1] Test then pair review requests, submissions and trusted triage outcomes in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per [data-model.md](data-model.md#pairing-rules) `Interval.occurrence` (FR-005).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) preserves two cycles, rejects imitation bot replies and flags ambiguous or unpaired events.
-- [ ] T007 [US1] Test then replay historical rules, checks, reviews, invalidations and queue events for final readiness in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` (FR-005, FR-009).
+- [X] T007 [US1] Test then replay historical rules, checks, reviews, invalidations and queue events for final readiness in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` (FR-005, FR-009).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` (plan) yields 25 minutes including queue time, handles direct merge, requeue and new heads, and refuses to infer readiness from current state or incomplete history.
 
 ## Phase 4: User Story 2 — Compare concurrent work (P1)

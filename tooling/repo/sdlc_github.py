@@ -23,6 +23,21 @@ class Ambiguous(Exception):
 
 
 class Query(Enum):
+    QUEUE = """query($owner:String!, $name:String!, $pr:Int!, $after:String) {
+      repository(owner:$owner, name:$name) {
+        pullRequest(number:$pr) {
+          id headRefOid
+          timelineItems(first:100, after:$after) {
+            totalCount pageInfo { hasNextPage endCursor }
+            nodes {
+              __typename
+              ... on AddedToMergeQueueEvent { id createdAt }
+              ... on RemovedFromMergeQueueEvent { id createdAt }
+            }
+          }
+        }
+      }
+    }"""
     ARTIFACTS = """query($owner:String!, $name:String!, $spec:String!, $gates:String!,
                           $tasks:String!, $questions:String!) {
       repository(owner:$owner, name:$name) {
@@ -171,6 +186,9 @@ class Pull:
     merged_at: str | None
     branch: str | None
     commits: int | None
+    base: str | None
+    merge_sha: str | None
+    created_at: str | None
 
 
 @dataclass(frozen=True)
@@ -240,7 +258,8 @@ def read_pull(repo: str, number: int) -> Pull:
     commits = record.get("commits")
     return Pull(repo.lower(), _id(base.get("id")), _node_id(base), number, _id(record.get("id")),
                 _node_id(record), head, _count(record.get("changed_files"), None), merged, merged_at,
-                branch, commits if type(commits) is int else None)
+                branch, commits if type(commits) is int else None, record["base"].get("ref"),
+                record.get("merge_commit_sha") if merged else None, record.get("created_at"))
 
 
 def _feature_dir(pull: Pull, issue: int) -> str:
@@ -450,3 +469,83 @@ def triage_round(record: dict) -> str | None:
     if not run:
         return "unknown"
     return run[1] + (f".{attempt[1]}" if attempt else "")
+
+
+def queue_events(pull: Pull) -> list[dict]:
+    owner, name = pull.repo.split("/")
+
+    def load(cursor):
+        data = graphql(Query.QUEUE, owner=owner, name=name, pr=pull.number, after=cursor)
+        pr = _object(_object(data.get("repository")).get("pullRequest"))
+        if pr.get("id") != pull.node_id or pr.get("headRefOid") != pull.head:
+            raise Ambiguous("Queue history belongs to another revision")
+        page = _object(pr.get("timelineItems"))
+        if "totalCount" not in page:
+            raise Unavailable("Missing queue event count")
+        return page
+
+    # PR timeline totalCount can include types excluded by an itemTypes filter.
+    return [item for item in connection(load) if item.get("__typename") in
+            ("AddedToMergeQueueEvent", "RemovedFromMergeQueueEvent")]
+
+
+def merge_rules(pull: Pull) -> tuple[int, dict[int, list[dict]], set[int]]:
+    """Identify applied rules from the merge evaluation, not today's branch settings."""
+    if not isinstance(pull.base, str) or not pull.base:
+        raise Unavailable("Missing merge ref")
+    ref = f"refs/heads/{pull.base}"
+    sha = _sha(pull.merge_sha)
+    path = f"repos/{pull.repo}/rulesets/rule-suites"
+    suites = [s for s in pages(path, ref=ref, time_period="month", evaluate_status="active")
+              if s.get("ref") == ref and s.get("after_sha") == sha and s.get("result") == "pass"]
+    if not suites:
+        raise Unavailable("Missing merge rule suite")
+    if len(suites) != 1:
+        raise Ambiguous("Multiple merge evaluations")
+    key = _id(suites[0].get("id"))
+    suite = get(f"{path}/{key}", include_metadata="true")
+    if (suite.get("ref") != ref or suite.get("after_sha") != sha or suite.get("result") != "pass"
+            or suite.get("repository_id") != pull.repo_id or suite.get("id") != key):
+        raise Ambiguous("Mismatched rule suite")
+    sources = {}
+    approvals = set()
+    for rule in _rows(suite.get("rule_evaluations")):
+        if rule.get("enforcement") == "evaluate":
+            continue
+        source = _object(rule.get("rule_source"))
+        if (rule.get("enforcement") != "active" or rule.get("result") != "pass"
+                or str(source.get("type")).lower() != "ruleset"):
+            raise Unavailable("Unsupported protection history")
+        sources.setdefault(_id(source.get("id")), []).append(rule)
+        if rule.get("rule_type") == "pull_request" and rule.get("metadata"):
+            pr = _object(_object(rule["metadata"]).get("pull_request"))
+            if pr.get("id") != pull.id or pr.get("number") != pull.number:
+                raise Ambiguous("Mismatched PR rule evaluation")
+            for review in _rows(pr.get("reviews")):
+                if str(review.get("state")).upper() == "APPROVED":
+                    approvals.add(_id(review.get("id")))
+    if not sources:
+        raise Unavailable("No applied ruleset")
+    return key, sources, approvals
+
+
+def rule_history(pull: Pull, key: int) -> list[dict]:
+    return pages(f"repos/{pull.repo}/rulesets/{key}/history")
+
+
+def rules_at(pull: Pull, key: int, version: dict) -> list[dict]:
+    number = _id(version.get("version_id"))
+    result = get(f"repos/{pull.repo}/rulesets/{key}/history/{number}")
+    state = _object(result.get("state"))
+    if (result.get("version_id") != number or result.get("updated_at") != version.get("updated_at")
+            or state.get("id") != key or state.get("target") != "branch"
+            or state.get("enforcement") != "active" or state.get("source_type") != "Repository"
+            or str(state.get("source")).lower() != pull.repo):
+        raise Ambiguous("Mismatched historical ruleset")
+    return _rows(state.get("rules"))
+
+
+def checks(pull: Pull) -> tuple[list[dict], list[dict]]:
+    path = f"repos/{pull.repo}/commits/{pull.head}"
+    runs = pages(f"{path}/check-runs", key="check_runs", filter="all")
+    return unique(runs), unique(pages(f"{path}/statuses"))

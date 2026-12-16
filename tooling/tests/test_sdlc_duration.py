@@ -252,6 +252,8 @@ class ReportFixture(ChangeFixture):
     def query(self, query, variables):
         if query == github.Query.CLOSING_ISSUES.value:
             return self.links(self.link)
+        if query == github.Query.QUEUE.value:
+            return {"data": {"repository": None}}
         self.assertEqual(query, github.Query.ARTIFACTS.value)
         sha = variables["spec"].split(":")[0]
         for key in self.snapshots[sha]:
@@ -435,6 +437,136 @@ class ReviewTest(ReportFixture):
         report = self.report()
         self.assertIn("incomplete", self.row(report, "Review 11"))
         self.assertNotIn("2 min", self.row(report, "Review 12"))
+
+
+class ReadinessTest(ReportFixture):
+    def setUp(self):
+        super().setUp()
+        self.pr["base"]["ref"] = "main"
+        self.pr["created_at"] = stamp("09:12")
+        self.queue = [self.queue_event("Added", "11:50")]
+        self.rules = [
+            {"type": "required_status_checks", "parameters": {
+                "strict_required_status_checks_policy": False,
+                "required_status_checks": [{"context": "test", "integration_id": 7}]}},
+            {"type": "pull_request", "parameters": {
+                "required_approving_review_count": 1, "required_review_thread_resolution": True,
+                "require_code_owner_review": False, "require_last_push_approval": False,
+                "dismiss_stale_reviews_on_push": True}},
+        ]
+        self.suite = {"id": 80, "repository_id": 10, "ref": "refs/heads/main", "result": "pass",
+                      "after_sha": self.pr["merge_commit_sha"], "pushed_at": stamp("12:00"),
+                      "rule_evaluations": [
+                          {"rule_source": {"type": "ruleset", "id": 81}, "enforcement": "active",
+                           "rule_type": rule["type"], "result": "pass"} for rule in self.rules]}
+        self.suite["rule_evaluations"][1]["metadata"] = {"pull_request": {
+            "id": 200, "number": 7, "reviews": [{"id": 91, "state": "APPROVED"}]}}
+        version = {"version_id": 1, "updated_at": stamp("08:00")}
+        self.checks = [self.check(51, "10:50", "11:00"), self.check(52, "11:10", "11:20", "failure"),
+                       self.check(53, "11:30", "11:35")]
+        self.rest.update({
+            "rulesets/rule-suites": [self.suite], "rulesets/rule-suites/80": self.suite,
+            "rulesets/81/history": [version],
+            "rulesets/81/history/1": dict(version, state={"id": 81, "target": "branch",
+                "source_type": "Repository", "source": "org/project", "enforcement": "active",
+                "rules": self.rules}),
+            f"commits/{self.shas[-1]}/check-runs": {"check_runs": self.checks, "total_count": 3},
+            f"commits/{self.shas[-1]}/statuses": [],
+            "pulls/7/reviews": [{"id": 91, "user": {"id": 9}, "submitted_at": stamp("10:55"),
+                                 "state": "APPROVED", "commit_id": self.shas[-1]}],
+        })
+
+    @staticmethod
+    def queue_event(action, time):
+        return {"__typename": action + ("To" if action == "Added" else "From") + "MergeQueueEvent",
+                "id": "Q_" + time.replace(":", ""), "createdAt": stamp(time)}
+
+    def check(self, key, start, end, conclusion="success"):
+        return {"id": key, "name": "test", "app": {"id": 7}, "head_sha": self.shas[-1],
+                "started_at": stamp(start), "completed_at": stamp(end), "conclusion": conclusion}
+
+    def query(self, query, variables):
+        if query == github.Query.QUEUE.value:
+            return {"data": {"repository": {"pullRequest": {
+                "id": "PR_200", "headRefOid": self.shas[-1], "timelineItems": {
+                    "totalCount": len(self.queue), "nodes": self.queue, "pageInfo": {"hasNextPage": False}}}}}}
+        return super().query(query, variables)
+
+    def test_last_sustained_readiness_includes_queue_and_ignores_later_build(self):
+        self.checks.append(self.check(54, "11:51", "11:59", "failure"))
+        self.rest[f"commits/{self.shas[-1]}/check-runs"]["total_count"] += 1
+        report = self.report()
+        row = self.row(report, "Ready to merge")
+        self.assertIn("25 min", row)
+        for ref in ("check #53", "ruleset #81", "review #91", "PR #7 merged_at"):
+            self.assertIn(ref, row)
+        self.assertIn("10 min", self.row(report, "Merge queue"))
+        self.assertNotIn("check #54", row)
+
+    def test_direct_merge_requeue_and_review_dismissal(self):
+        self.queue.clear()
+        self.assertIn("25 min", self.row(self.report(), "Ready to merge"))
+        self.queue.extend([self.queue_event("Added", "11:02"), self.queue_event("Removed", "11:12"),
+                           self.queue_event("Added", "11:50")])
+        self.assertIn("25 min", self.row(self.report(), "Ready to merge"))
+        self.rest["issues/7/timeline"].append({"event": "review_dismissed", "id": 92,
+            "created_at": stamp("11:38"), "dismissed_review": {"review_id": 91, "state": "approved"}})
+        self.rest["pulls/7/reviews"][0]["state"] = "DISMISSED"
+        self.assertNotIn("25 min", self.row(self.report(), "Ready to merge"))
+        self.rest["pulls/7/reviews"].append({"id": 93, "user": {"id": 9}, "state": "APPROVED",
+            "commit_id": self.shas[-1], "submitted_at": stamp("11:40")})
+        self.suite["rule_evaluations"][1]["metadata"]["pull_request"]["reviews"] = [
+            {"id": 93, "state": "APPROVED"}]
+        self.assertIn("20 min", self.row(self.report(), "Ready to merge"))
+
+    def test_no_guess_from_merge_or_current_state(self):
+        self.rest["rulesets/81/history"].clear()
+        report = self.report()
+        self.assertIn("unavailable", self.row(report, "Ready to merge"))
+        self.assertIn("10 min", self.row(report, "Merge queue"))
+        self.assertIn("3 hours", self.row(report, "Delivery"))
+
+    def test_undated_thread_resolution_or_foreign_head_blocks_readiness(self):
+        self.rest["pulls/7/comments"] = [dict(comment(101, "11:00", "private"), pull_request_review_id=91)]
+        self.assertIn("unavailable", self.row(self.report(), "Ready to merge"))
+        self.rest["pulls/7/comments"].clear()
+        self.checks[-1]["head_sha"] = self.shas[-2]
+        self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
+
+    def test_earlier_admission_and_unfinished_retry_cannot_date_final_readiness(self):
+        self.queue[:] = [self.queue_event("Added", "10:20")]
+        self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
+        self.queue[:] = [self.queue_event("Added", "11:50")]
+        self.checks.append(dict(self.check(54, "11:40", "11:52"), completed_at=None, conclusion=None))
+        self.rest[f"commits/{self.shas[-1]}/check-runs"]["total_count"] += 1
+        self.assertIn("unavailable", self.row(self.report(), "Ready to merge"))
+
+    def test_parallel_required_checks_may_finish_together(self):
+        self.rules[0]["parameters"]["required_status_checks"].append({"context": "build"})
+        self.checks.append(dict(self.check(54, "11:30", "11:35"), name="build"))
+        self.rest[f"commits/{self.shas[-1]}/check-runs"]["total_count"] += 1
+        row = self.row(self.report(), "Ready to merge")
+        self.assertIn("25 min", row)
+        self.assertIn("check #54", row)
+        self.assertIn("check #53", row)
+
+    def test_new_draft_invalidates_readiness_until_ready_again(self):
+        self.rest["issues/7/timeline"] = [
+            {"id": 71, "event": "converted_to_draft", "created_at": stamp("11:38")},
+            {"id": 72, "event": "ready_for_review", "created_at": stamp("11:43")}]
+        self.assertIn("17 min", self.row(self.report(), "Ready to merge"))
+        self.rest["issues/7/timeline"].pop(0)
+        self.assertIn("17 min", self.row(self.report(), "Ready to merge"))
+
+    def test_only_demonstrably_counted_approval_establishes_readiness(self):
+        self.rest["pulls/7/reviews"][0]["submitted_at"] = stamp("11:41")
+        self.rest["pulls/7/reviews"].append({"id": 94, "user": {"id": 10}, "state": "APPROVED",
+            "commit_id": self.shas[-1], "submitted_at": stamp("11:10")})
+        self.assertIn("19 min", self.row(self.report(), "Ready to merge"))
+
+    def test_overlapping_attempts_on_one_context_do_not_prove_readiness(self):
+        self.checks[1]["completed_at"] = stamp("11:38")
+        self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
 
 
 class TransportTest(GitHubTestCase):

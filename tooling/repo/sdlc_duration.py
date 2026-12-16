@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from enum import Enum
+from itertools import groupby
 
 from tooling.repo import sdlc_github as github
 
@@ -420,7 +421,240 @@ def _read(source, change):
         return None
 
 
-def stages(change, opened):
+def _time(value):
+    when = instant(value)
+    if not when:
+        raise github.Unavailable("Missing historical timestamp")
+    return when
+
+
+def _admission(pull, merged):
+    admitted = previous = None
+    for record in github.queue_events(pull):
+        key = record.get("id")
+        when = _time(record.get("createdAt"))
+        if not isinstance(key, str) or not re.fullmatch("[a-zA-Z0-9_-]+", key):
+            raise github.Unavailable("Missing queue event ID")
+        if when > merged.instant or (previous and when <= previous):
+            raise github.Ambiguous("Uncertain queue ordering")
+        if record.get("__typename") == "AddedToMergeQueueEvent" and not admitted:
+            admitted = Event("queue", key, "admitted", pull.id, when)
+        elif record.get("__typename") == "RemovedFromMergeQueueEvent" and admitted:
+            admitted = None
+        else:
+            raise github.Ambiguous("Unpaired queue transition")
+        previous = when
+    return admitted
+
+
+def _policy(pull, head, merged, threads):
+    suite, sources, approvals = github.merge_rules(pull)
+    evidence = [Event("suite", suite, "merge", pull.id, merged.instant, pull.merge_sha)]
+    checks = {}
+    required = 0
+    for key, evaluations in sources.items():
+        history = github.rule_history(pull, key)
+        versions = [v for v in history if _time(v.get("updated_at")) <= merged.instant]
+        if not versions:
+            raise github.Unavailable("Missing policy history")
+        version = max(versions, key=lambda v: _time(v["updated_at"]))
+        updated = _time(version["updated_at"])
+        if updated > head.instant or sum(_time(v["updated_at"]) == updated for v in versions) != 1:
+            raise github.Unavailable("Policy changed during the final revision")
+        rules = github.rules_at(pull, key, version)
+        evidence.append(Event("ruleset", key, f"version-{version['version_id']}", pull.id, updated))
+        for rule in rules:
+            kind = rule.get("type")
+            if kind in ("deletion", "non_fast_forward", "merge_queue", "copilot_code_review"):
+                continue
+            params = rule.get("parameters")
+            if not isinstance(params, dict) or not any(r.get("rule_type") == kind for r in evaluations):
+                raise github.Unavailable("Incomplete policy evidence")
+            if kind == "required_status_checks":
+                if params.get("strict_required_status_checks_policy") is not False:
+                    raise github.Unavailable("Missing base freshness history")
+                for check in github._rows(params.get("required_status_checks")):
+                    context, app = check.get("context"), check.get("integration_id")
+                    if not isinstance(context, str) or not context or (app is not None and type(app) is not int):
+                        raise github.Unavailable("Invalid required check")
+                    if context in checks and checks[context] != app:
+                        raise github.Ambiguous("Conflicting check providers")
+                    checks[context] = app
+            elif kind == "pull_request":
+                count = params.get("required_approving_review_count")
+                if (type(count) is not int or count < 0 or params.get("require_code_owner_review") is not False
+                        or params.get("require_last_push_approval") is not False
+                        or params.get("required_review_thread_resolution") not in (True, False)
+                        or (params["required_review_thread_resolution"] and threads != [])):
+                    raise github.Unavailable("Missing historical review or thread conditions")
+                required = max(required, count)
+            else:
+                raise github.Unavailable("Unsupported historical rule")
+    if not checks and not required:
+        raise github.Unavailable("Missing historical readiness conditions")
+    return checks, required, approvals, evidence
+
+
+def _check_changes(pull, required, boundary):
+    if not required:
+        return []
+    runs, statuses = github.checks(pull)
+    changes = []
+    providers = {}
+    for run in runs:
+        name = run.get("name")
+        if not isinstance(name, str) or name not in required:
+            continue
+        if run.get("head_sha") != pull.head:
+            raise github.Ambiguous("Check on different head")
+        app = github._id(github._object(run.get("app")).get("id"))
+        if required[name] not in (None, -1, app):
+            continue
+        start = _time(run.get("started_at"))
+        if start > boundary:
+            continue
+        if providers.setdefault(name, app) != app:
+            raise github.Ambiguous("Multiple providers for required context")
+        key = run["id"]
+        changes.append((Event("check", key, "started_at", pull.id, start, pull.head), name, False))
+        if run.get("completed_at"):
+            end = _time(run["completed_at"])
+            if end < start:
+                raise github.Ambiguous("Reversed check timestamps")
+            passed = run.get("conclusion") in ("success", "neutral", "skipped")
+            changes.append((Event("check", key, "completed_at", pull.id, end, pull.head), name, passed))
+    for status in statuses:
+        name = status.get("context")
+        if not isinstance(name, str) or name not in required:
+            continue
+        when = _time(status.get("created_at"))
+        if when > boundary:
+            continue
+        if required[name] not in (None, -1) or providers.setdefault(name, "status") != "status":
+            raise github.Ambiguous("Uncertain status provider")
+        event = Event("status", status["id"], "created_at", pull.id, when, pull.head)
+        changes.append((event, name, status.get("state") == "success"))
+    return changes
+
+
+def _review_changes(pull, timeline, reviews, head, boundary):
+    changes = []
+    dismissals = {}
+    for item in timeline:
+        kind = item["event"]
+        if kind in ("review_requested", "review_request_removed"):
+            continue
+        when = _time(item.get("created_at"))
+        if when > boundary:
+            continue
+        event = Event("timeline", item["id"], kind, pull.id, when)
+        if kind == "review_dismissed":
+            dismissed = github._object(item.get("dismissed_review"))
+            dismissals[github._id(dismissed.get("review_id"))] = (event, str(dismissed.get("state")).upper())
+        elif kind == "head_ref_force_pushed":
+            if when >= head.instant:
+                raise github.Ambiguous("Uncertain final revision")
+        else:
+            changes.append((event, "draft", kind == "ready_for_review"))
+    for review in reviews:
+        state = review.get("state")
+        if state in ("COMMENTED", "PENDING"):
+            continue
+        when = _time(review.get("submitted_at"))
+        if when > boundary:
+            continue
+        key = review["id"]
+        actor = github.reviewer(review.get("user"))
+        if not actor or review.get("commit_id") != pull.head or when < head.instant:
+            raise github.Unavailable("Uncertain review applicability")
+        if state == "DISMISSED":
+            if key not in dismissals:
+                raise github.Unavailable("Missing dismissal history")
+            dismissal, state = dismissals.pop(key)
+            if dismissal.instant <= when:
+                raise github.Ambiguous("Uncertain dismissal order")
+            changes.append((dismissal, actor, None))
+        if state not in ("APPROVED", "CHANGES_REQUESTED"):
+            raise github.Unavailable("Unknown review state")
+        event = Event("review", key, "submitted_at", pull.id, when, pull.head)
+        changes.append((event, actor, state == "APPROVED"))
+    if dismissals:
+        raise github.Unavailable("Missing dismissed review")
+    return changes
+
+
+def _ready(pull, history, timeline, reviews, threads, merged, admission):
+    boundary = (admission or merged).instant
+    if (not history or history[-1].sha != pull.head or not history[-1].push_id
+            or timeline is None or reviews is None):
+        raise github.Unavailable("Missing final revision or review history")
+    head = Event("push", history[-1].push_id, "head", pull.id, _time(history[-1].published), pull.head)
+    created = Event("PR", pull.number, "created_at", pull.id, _time(pull.created_at))
+    floor = max((head, created), key=lambda e: e.instant)
+    if floor.instant > boundary:
+        raise github.Ambiguous("Admission predates final revision")
+    checks, required, approvals, evidence = _policy(pull, head, merged, threads)
+    evidence.extend([head, created])
+    changes = [(floor, "published", True)]
+    changes.extend((event, ("check", name), ok) for event, name, ok in _check_changes(pull, checks, boundary))
+    changes.extend(_review_changes(pull, timeline, reviews, head, boundary))
+    passing, votes = {}, {}
+    candidate = None
+    changes.sort(key=lambda change: change[0].instant)
+    first_draft = next((ok for _, condition, ok in changes if condition == "draft"), None)
+    if first_draft is True:
+        passing["draft"] = None
+    running = set()
+    for when, batch in groupby(changes, key=lambda change: change[0].instant):
+        if when > boundary:
+            break
+        seen = set()
+        for event, condition, ok in batch:
+            if event.source == "check":
+                if event.kind == "started_at":
+                    if condition in running:
+                        raise github.Ambiguous("Overlapping checks for one required context")
+                    running.add(condition)
+                else:
+                    running.discard(condition)
+            if condition in seen:
+                raise github.Ambiguous("Unresolved readiness ordering")
+            seen.add(condition)
+            if condition in ("draft", "published") or isinstance(condition, tuple):
+                passing[condition] = event if ok else None
+            elif ok is None:
+                votes.pop(condition, None)
+            else:
+                votes[condition] = event if ok else None
+        ready = (passing.get("published") and passing.get("draft", True)
+                 and all(passing.get(("check", name)) for name in checks)
+                 and all(votes.values()) and sum(v.identifier in approvals for v in votes.values()) >= required)
+        candidate = (candidate or event) if ready else None
+    if not candidate:
+        raise github.Unavailable("No sustained readiness evidence")
+    evidence.extend(passing.values())
+    evidence.extend(votes.values())
+    if admission:
+        evidence.append(admission)
+    return interval("Ready to merge", "", [candidate], [merged],
+                    supporting=tuple(dict.fromkeys(e for e in evidence if e != candidate)))
+
+
+def readiness_rows(pull, history, timeline, reviews, threads, merged):
+    if not merged.instant:
+        return [interval("Ready to merge", "", [], [], gap=Gap.INCOMPLETE)]
+    rows = []
+    try:
+        admission = _admission(pull, merged)
+        if admission:
+            rows.append(interval("Merge queue", "", [admission], [merged]))
+        rows.append(_ready(pull, history, timeline, reviews, threads, merged, admission))
+    except (github.Unavailable, github.Ambiguous) as error:
+        rows.append(interval("Ready to merge", "", [], [merged], gap=_gap(error)))
+    return rows
+
+
+def stages(change, opened, merged):
     history = []
     try:
         history = github.revisions(change)
@@ -440,6 +674,7 @@ def stages(change, opened):
         rows.extend(human_rows(change, history, comments))
     except (github.Unavailable, github.Ambiguous) as error:
         rows.append(interval("Human decisions", "", [], [], gap=_gap(error)))
+    timeline = reviews = threads = None
     try:
         timeline = _read(github.timeline, change)
         reviews = _read(github.reviews, change)
@@ -447,6 +682,7 @@ def stages(change, opened):
         rows.extend(review_rows(change, history, timeline, reviews, threads, comments))
     except (github.Unavailable, github.Ambiguous) as error:
         rows.append(interval("Review and triage", "", [], [], gap=_gap(error)))
+    rows.extend(readiness_rows(change.pull, history, timeline, reviews, threads, merged))
     return rows
 
 
@@ -463,7 +699,7 @@ def main(argv=None) -> int:
     print(f"# SDLC: {issue.repo} issue #{issue.number} · PR #{pull.number}\n")
     try:
         change = github.resolve_change(issue, pull)
-        rows = stages(change, opened)
+        rows = stages(change, opened, merged)
         github.recheck(change)
     except (github.Unavailable, github.Ambiguous) as error:
         gap = _gap(error)
