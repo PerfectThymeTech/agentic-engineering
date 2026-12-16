@@ -2,10 +2,10 @@
 feature: 189-expanded-sdd-gate-details
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: implementation approval
+# Answered questions: implementation approval
 
 The [specification](spec.md) records the confirmed layout. The [plan](plan.md)
 and [four tasks](tasks.md) cover shared generation and refresh, mobile and
@@ -24,5 +24,6 @@ confirmed the layout only.
 | A | Approve and start implementation. |
 | B | Request changes and describe them. |
 
-Reply `approve` in the live session or describe the changes you want.
-If a pull request is open, a comment starting with `@copilot approve` also works.
+**Live answer (2026-12-16):** @marvinbuss approved the specification,
+plan and four tasks at `cc84c0ce2fcfd85d6afc4b9b390fdb51bae10ea8`
+for implementation. Keep the pull request in draft.
