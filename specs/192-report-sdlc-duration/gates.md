@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 2
 converge_gap_passes: 2
@@ -95,3 +95,4 @@ on the human's behalf.
 - 2026-12-16 — T017: reproduced lost history on disputed IDs, repeated heads and reversed times. All 87 report tests passed. Replay retained 12 min to spec, 4 and 7 min waits and 09:40 start with an ambiguous finish. No review head inferred across a dispute.
 - 2026-12-16 — T018: reproduced four conflicts hiding valid job 101. 88 report tests passed. Replay retained its 8 min queue and 2 min execution, plus retry queue 0 s and execution 3 min; disputed job 103 contributed no duration.
 - 2026-12-16 — T019: reproduced lost session timing with both foreign task and repository links. 90 report tests passed. Replay retained the verified 7 min session and flagged ambiguity at task level without exposing foreign details. Duplicate IDs and incomplete counts still block timing.
+- 2026-12-16 — implementation complete
