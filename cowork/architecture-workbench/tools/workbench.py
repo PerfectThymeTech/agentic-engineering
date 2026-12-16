@@ -3978,7 +3978,9 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     budget = question_budget(project, cycle)
     legacy = entry.get("legacyRecommendations", {})
     points = project.items("DP")
-    facts = [f"{_must_count(project)} must drivers; {budget['openInformation']} open information questions; "
+    must, remaining = _must_count(project), budget["openInformation"]
+    facts = [f"{must} must driver{'s' if must != 1 else ''}; "
+             f"{remaining} open information question{'s' if remaining != 1 else ''}; "
              f"{budget['meetingItems']} for the meeting.", budget["statement"]]
     caveats = []
     for item in project.items("EVD"):
@@ -4004,7 +4006,11 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
             if len(sides) < 2:
                 raise WorkbenchError(f"{conflict['id']}: retain both source statements")
-            conflicts.append(f"- {conflict['id']} unresolved: " + " / ".join(map(_cell, sides)))
+            verifiers = [f"{_cell(role)} ({q['id']})" for role, _, q in questions
+                         if q["id"] == conflict.get("question")
+                         or (q.get("variant") == "conflict" and q.get("ref") == conflict["id"])]
+            owner = ", ".join(verifiers) or UNASSIGNED_ROLE
+            conflicts.append(f"- {conflict['id']} unresolved; verify with {owner}: " + " / ".join(map(_cell, sides)))
 
     def decisions(rel):
         return [line for dp in points for line in _choice_lines(project, dp, rel, dp["id"] in legacy)]

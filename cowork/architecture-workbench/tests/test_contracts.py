@@ -231,6 +231,14 @@ class NativeInteractions(ProjectCase):
         self.assertEqual(wb.next_batch(saved)["pending"], [])
         self.assertEqual(saved.items("ASM"), [])
         self.assertEqual(saved.cycle_record("C001")["approvals"], [])
+        pack = wb.meeting_pack(saved)
+        wb.render_handoff(saved)
+        for page in (pack / "agenda.md", saved.path("11-Cycle-History/C001/cycle-summary.md")):
+            text = page.read_text(encoding="utf-8")
+            self.assertIn(f"{fid} unresolved; verify with Business owner ({qid})", text)
+            self.assertIn("1 open information question;", text)
+            for ref in saved.item(fid)["evidence"]:
+                self.assertIn(saved.item(ref)["statement"], text)
 
     def test_pending_conflict_cannot_silently_change_on_explain(self):
         fid = wb._add_item(self.work, "CFL", {"topics": ["TOP-data"], "evidence": ["EVD-001", "EVD-002"],
