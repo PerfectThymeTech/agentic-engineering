@@ -65,3 +65,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T005 distinguish uncertainty from absence
 - 2026-12-16 — implement session: T005–T005 (Phase 4: US2 — Distinguish uncertainty from absence (P1))
 - 2026-12-16 — T005: 31 offline doctor tests passed. Invalid local, branch, provider and paged inputs produced a single UNKNOWN with guidance and no raw markers. Verified UNKNOWN alone exits 0, an earlier failure still exits 1, and mixed empty/nonempty local lists skip the rules GET in either order.
+- 2026-12-16 — paused after T005: Phase 4: US2 — Distinguish uncertainty from absence (P1) done
