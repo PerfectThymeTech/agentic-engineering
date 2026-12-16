@@ -12,6 +12,13 @@
 record and let Workbench verify the actual saved results without a manual
 handoff, a new service or an unsupported claim of success.
 
+## Clarifications
+
+### Session 2026-12-16
+
+- Q: What should the operator see first when Cowork checks or saves a cycle? → A: One status line, then concise evidence and the next action; show one native decision card only when needed.
+- Q: Which starting records should the first connector-mediated release support? → A: Both a new empty test record and later updates. A separate synthetic sample file may be used to check connectivity, never as a record commit.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Know whether a save is possible (Priority: P1)
@@ -34,6 +41,10 @@ controlled example. Check the first missing operation and the next action.
    the result is unsupported, not ready to save.
 3. **Given** an existing direct or draft request, **When** the new mode is
    not selected, **Then** it follows its previous rules without connector work.
+4. **Given** an explicitly new, empty private test destination, **When**
+   onboarding is requested and all required capabilities are established,
+   **Then** the initial record is created once and verified before the first
+   cycle. Existing records are validated and resumed, never reinitialized.
 
 ---
 
@@ -105,7 +116,9 @@ publication boundary, then resume with unchanged and conflicting evidence.
 ### Functional Requirements
 
 - **FR-001**: Require explicit selection of the new mode for one private,
-  synthetic test record. Preserve existing direct and draft behavior.
+  synthetic test record, both for first-time onboarding in an empty
+  destination and subsequent cycles. Never initialize over existing content.
+  Preserve existing direct and draft behavior.
   Never fall back automatically, expand permissions or access other records.
 - **FR-002**: Before any write, establish destination identity, privacy,
   complete inventory, safe creation and replacement, exclusive ownership,
@@ -130,7 +143,8 @@ publication boundary, then resume with unchanged and conflicting evidence.
 - **FR-007**: Preserve progress across interruptions. Reconcile actual
   saved state before any retry. Resume only the original confirmed work
   with the original confirmer; otherwise stop without takeover or cleanup.
-- **FR-008**: Use existing status and checkpoint interactions. Distinguish
+- **FR-008**: Lead with one status line, then concise evidence and one
+  next action. Show one native decision card only when needed. Distinguish
   unsupported, awaiting a decision, interrupted, locally rehearsed and
   verified cloud results. Document the required evidence, limitations
   and recovery actions without exposing private identifiers or content.
@@ -169,3 +183,5 @@ publication boundary, then resume with unchanged and conflicting evidence.
 - The simulation uses invented material only. It does not authorize
   production records, new permissions, sharing, deployments or replacing
   installed skills. No new application interface is required.
+- An expressly authorized sample outside the record and working folders can
+  establish individual connector capabilities, never a verified cycle.
