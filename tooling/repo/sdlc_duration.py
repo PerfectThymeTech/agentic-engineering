@@ -256,6 +256,7 @@ def _wait(change, request, references, key, comments, gap):
     conflicts = []
     if not outstanding or len(outstanding) != len(questions):
         gap = Gap.AMBIGUOUS
+    approving = {o.upper() for o in re.findall(r"^\|\s*([A-Z])\s*\|\s*Approve\b", request.questions, re.M | re.I)}
     notice = re.compile(r"<!-- sdd-notify:waiting:sdd:needs-input round=sdd:" + stage.lower() + r"\|[^ >]*\|"
                         + ("clarify" if stage == "Clarify" else "analyze") + rf"\|{number}(?: |-->)")
     for record in comments or []:
@@ -280,7 +281,9 @@ def _wait(change, request, references, key, comments, gap):
         if not command:
             continue
         if stage == "Approval":
-            ids = set(questions) if command[1].strip().lower() == "approve" else set()
+            ids = set(questions) if command[1].strip().lower() == "approve" else {
+                q for q, option in re.findall(r"\b(Q[0-9]+):\s*([A-Z])\b", command[1].upper())
+                if option in approving}
         else:
             ids = set(re.findall(r"\b(Q[0-9]+):\s*(?=[^\s,])", command[1].upper()))
         if ids & set(questions):

@@ -534,12 +534,17 @@ class HumanWaitTest(ReportFixture):
             text = blob["text"].replace("clarify", "analyze")
             if i > 2:
                 text = text.replace("round: 2", "round: 1").replace("private question", "Approval to implement")
-                text = text.replace("## Q2: another", "")
+                text = text.replace("## Q2: another", "| A | Approve: start implementation |\n"
+                                    "| B | Request changes (describe them) |")
             blob["text"] = text
         self.comments[-1]["body"] = "@copilot+model:high approve"
         report = self.report()
         self.assertIn("4 min", self.row(report, "Analyze 1"))
         self.assertIn("7 min", self.row(report, "Approval 1"))
+        self.comments[-1]["body"] = "@copilot Q1: A"
+        self.assertIn("7 min", self.row(self.report(), "Approval 1"))
+        self.comments[-1]["body"] = "@copilot Q1: B"
+        self.assertIn("incomplete", self.row(self.report(), "Approval 1"))
         self.comments[-1]["body"] = "looks good"
         self.assertIn("incomplete", self.row(self.report(), "Approval 1"))
 
