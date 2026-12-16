@@ -1,0 +1,86 @@
+# Implementation Plan: Enforce spec findings without inline threads
+
+**Branch**: `copilot/fix-sdd-gates-green-status` | **Date**: 2026-12-16 | **Spec**: [#175](spec.md)
+
+**Input**: Issue #175 and both [clarification rounds](spec.md#clarifications).
+
+## Summary
+
+Make the independent review and each required finding inputs to the existing
+`SDD gates` result. Share one reconciler across the gate, review scheduler
+and triage so counts, actions and eligibility agree. See [research](research.md)
+for alternatives.
+
+## Technical Context
+
+- **Runtime:** existing Python 3 standard library for deterministic policy,
+  Bash, `gh` and `jq` for Actions integration on GitHub-hosted Linux.
+  Keep gh-aw for independent review and triage, not for the merge decision.
+- **Storage:** GitHub reviews, threads, comments and run artifacts. No
+  database, committed state, new dependency, permission, secret or ruleset.
+- **Verification:** Python `unittest`, action pin checks, actionlint,
+  ShellCheck, PSScriptAnalyzer and pinned gh-aw compilation as in
+  `.github/workflows/ci.yml`. See [quickstart](quickstart.md).
+
+- **Scale:** one live PR snapshot per evaluation, paginated to completion;
+  deduplicate by key, not pairwise text matching. Bound payloads, retries
+  and wait time. One automatic paid review per eligible head, not per event.
+
+## Constitution Check
+
+Before and after design: I–II and IV — dedicated #175 harness PR, human
+answers recorded, no implementation before analysis and approval.
+III — first task reproduces the reported failure offline. V — no reviewer
+self-approval, autonomous dismissal, queue admission or merge; retain
+Copilot review, required checks and assessment acceptance. VI–VII —
+validate untrusted input, use existing privileges, pin actions and document
+alternatives. No exceptions requested. Require evidence of effective check
+replacement before rollout, not just a successful dispatch.
+
+## Integration sequence
+
+1. **FR-001–005:** Write the failing replay, then implement the
+   [publication contract](contracts/review.md) and [state model](data-model.md).
+   Gate the new policy only for enabled, same-repo, non-exempt, ready SDD
+   features, bugs and assessments. Determine scope from live PR and owned
+   paths, not a conformance label. Keep existing eligibility and manual
+   paths elsewhere. Never classify lookup errors as exclusions.
+2. **FR-006–007:** Use the [scheduling contract](contracts/review.md#scheduling-and-refresh).
+   Make missing evidence non-green from the first eligible evaluation.
+   Integrate with the serialized sweep, reviewer completion and triage finish.
+   Recheck live state after status and notification work. Reconcile queue
+   and PR results separately. Never dispatch paid work from the queue.
+3. **FR-003, FR-008–009:** Feed unmatched findings through existing triage
+   pre-check, lock, snapshot, output guard, audit and recovery. Preserve
+   decision checks and the three-round limit. A verification-only round
+   never pushes. Show the same next actor in the check and decision index.
+4. **FR-010:** Ship compatible readers and decision support before
+   switching publishers, then enforce only after verifying the end-to-end
+   path. No partial version may count an unrecognized record as clean.
+   Keep legacy recovery and deployment checks in the operator documentation.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/175-gate-spec-findings/
+├── plan.md              # This file (/speckit-plan command output)
+├── research.md          # Phase 0 output (/speckit-plan command)
+├── data-model.md        # Phase 1 output (/speckit-plan command)
+├── quickstart.md        # Phase 1 output (/speckit-plan command)
+├── contracts/review.md  # Publication, scheduling and disposition contract
+└── tasks.md             # Regression-first task list
+```
+
+### Source Code (repository root)
+
+- `tooling/ci/spec_findings.py` (new): pure validation and reconciliation;
+  `sdd_gates.py` consumes results, `triage_sweep.py` coordinates live reads,
+  dispatch and reruns, `triage_decisions.py` extends #154.
+- `.github/workflows/`: `sdd-gates.yml`, `sdd-triage-sweep.yml`,
+  `sdd-spec-review.md`, `sdd-review-triage.md` and their compiled locks.
+  Keep write-capable jobs on trusted code; no PR-supplied validator.
+- `tooling/tests/`: offline fixtures, policy, event replay and workflow
+  integration. `docs/process.md`, `docs/setup.md`, `docs/assessment.md`
+  and `CHANGELOG.md`: policy, recovery and upgrade order.

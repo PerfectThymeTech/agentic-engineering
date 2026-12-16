@@ -4,7 +4,7 @@ issue: 175
 awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 0
@@ -48,3 +48,4 @@ on the human's behalf.
 - 2026-12-16 — clarify round 2: 2 questions posted (review after a push and who acts first on body-only findings)
 - 2026-12-16 — clarify round 2: 2 answered, 0 deferred (PR #185, comment 7777255218)
 - 2026-12-16 — clarify passed after 2 rounds; fresh scan found no remaining questions
+- 2026-12-16 — plan created or updated

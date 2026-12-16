@@ -1,0 +1,34 @@
+# Review state for #175
+
+| Entity | Key and facts | Invariant |
+| --- | --- | --- |
+| Review target | repository ID, PR number, source branch, full head SHA, eligibility | Two PRs sharing a commit are not the same target. A queue SHA is a check target, not a reviewed head. |
+| Review attempt | target, request ID, trusted workflow ID, run ID and attempt, expected checkout | One automatic request per target. Explicit recovery creates a new request. Delivery order cannot choose the winner. |
+| Publication | attempt, GitHub review ID and URL, body digest, verdict, count, finding list, published inline IDs | Only a complete, verified publication for the active request satisfies review. A clean review lists zero findings. |
+| Finding | PR-local stable ID, source review and local key, severity, intent, requirement or location, rationale, optional thread root | Body and inline sources describe one item. Same text alone never merges items. |
+| Disposition | finding, source snapshot, action, actor, source link, reason or proof, verified revision and time | History is append-only. Current status is derived, not supplied by the reviewer. |
+| Evaluation | target, required run and attempt, queue ref and SHA if applicable, snapshot digest, blockers, advice, recovery | Success requires a complete unchanged snapshot and all pre-existing checks. |
+
+## Transitions
+
+- **Outside scope** → existing gate policy. **Eligible** → awaiting current
+  review → scheduled → running → published and verified, or blocked pending
+  recovery. Missing data is not an empty list. A failed automatic attempt
+  requires deliberate recovery, not another dispatch on every sweep.
+- A new head invalidates the old pass, unused selection codes and pending
+  authorizations. Retain prior open items until specifically disposed.
+  A verified dismissal remains historical for that exact item, not a grant
+  for a new occurrence. Do not transfer verification to a changed patch.
+- A later verified review can supersede an incomplete publication for
+  readiness, not erase its known findings. Require explicit source IDs to
+  carry findings forward; contradictory identity or an ambiguous match
+  requires correction. Repeated identical input has no side effects.
+- **Required** → awaiting triage → fix awaiting verification, or awaiting
+  human → verified fixed or dismissed with reason. An explanation,
+  escalation, failed publication, thread resolution or label alone never
+  closes a finding. If proof is withdrawn or contradicted, block and
+  reconcile again. **Advisory** never enters the action queue.
+- Preserve ordinary thread obligations. Count the union of open findings
+  and outstanding threads, identifying a mirrored pair by the verified
+  root. Show one row with all outstanding actions for a pair. A closed
+  finding cannot hide a still-open thread, or vice versa.
