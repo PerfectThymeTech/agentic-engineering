@@ -7,6 +7,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from tooling.repo import sdlc_duration as duration, sdlc_github as github
 
@@ -243,6 +244,7 @@ class ReportFixture(ChangeFixture):
         self.rest = {"issues/42": self.issue, "pulls/7": self.pr, "pulls/7/files": self.files,
                      "pulls/7/commits": self.commits, "events": self.pushes, "issues/7/comments": [],
                      "issues/7/timeline": [], "pulls/7/reviews": [], "pulls/7/comments": []}
+        self.runs = {}
         self.run.side_effect = self.request
 
     @staticmethod
@@ -266,8 +268,16 @@ class ReportFixture(ChangeFixture):
             response = self.query(body["query"], body["variables"])
         else:
             self.assertIn("GET", args)
-            path = args[-1].split("?")[0].removeprefix("repos/org/project/")
-            response = self.rest[path]
+            url = urlsplit(args[-1])
+            path = url.path.removeprefix("repos/org/project/")
+            params = parse_qs(url.query)
+            if path == "actions/runs":
+                sha, = params["head_sha"]
+                self.assertIn(sha, self.shas[1:])
+                runs = self.runs.get(sha, [])
+                response = {"total_count": len(runs), "workflow_runs": runs}
+            else:
+                response = self.rest[path]
         return subprocess.CompletedProcess(args, 0, json.dumps(response).encode())
 
     def report(self):
@@ -567,6 +577,101 @@ class ReadinessTest(ReportFixture):
     def test_overlapping_attempts_on_one_context_do_not_prove_readiness(self):
         self.checks[1]["completed_at"] = stamp("11:38")
         self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
+
+
+class ConcurrentFixture(ReportFixture):
+    def setUp(self):
+        super().setUp()
+        self.sha = self.shas[3]
+        self.linked = {"id": 200, "number": 7, "head": {"sha": self.sha},
+                       "base": {"repo": self.repo}}
+        self.workflow = {"id": 60, "run_attempt": 2, "repository": self.repo, "head_sha": self.sha,
+                         "pull_requests": [self.linked], "name": "private workflow",
+                         "created_at": stamp("10:00"), "updated_at": stamp("10:59")}
+        self.runs[self.sha] = [self.workflow]
+        self.first = {"id": 101, "run_id": 60, "run_attempt": 1, "head_sha": self.sha,
+                      "name": "private job", "status": "completed", "conclusion": "failure",
+                      "created_at": stamp("10:00"), "started_at": stamp("10:08"),
+                      "completed_at": stamp("10:10")}
+        self.retry = dict(self.first, id=102, run_attempt=2, created_at=stamp("10:11"),
+                          started_at=stamp("10:11"), completed_at=stamp("10:14"), conclusion="success")
+        self.jobs(60, 1, self.first)
+        self.jobs(60, 2, self.retry)
+
+    def jobs(self, run, attempt, *jobs):
+        self.rest[f"actions/runs/{run}/attempts/{attempt}/jobs"] = {"jobs": jobs, "total_count": len(jobs)}
+
+
+class AttemptTest(ConcurrentFixture):
+    def test_each_attempt_uses_its_own_job_times_and_overlaps(self):
+        other = dict(self.first, id=103, created_at=stamp("10:07"), completed_at=stamp("10:09"))
+        self.jobs(60, 1, self.first, other)
+        report = self.report()
+        self.assertLess(report.index("## Stages"), report.index("## CI attempts"))
+        self.assertIn("3 hours", self.row(report, "Delivery"))
+        queue = self.row(report, "Queue run 60 / attempt 1 / job 101")
+        self.assertIn("8 min | Yes", queue)
+        self.assertIn("job #101 created_at", queue)
+        self.assertIn("job #101 started_at", queue)
+        self.assertIn(self.sha, queue)
+        self.assertIn("2 min | Yes", self.row(report, "Execution run 60 / attempt 1 / job 101"))
+        self.assertIn("1 min | Yes", self.row(report, "Execution run 60 / attempt 1 / job 103"))
+        self.assertIn("0 s | No", self.row(report, "Queue run 60 / attempt 2 / job 102"))
+        self.assertIn("3 min", self.row(report, "Execution run 60 / attempt 2 / job 102"))
+        self.assertNotIn("private", report)
+        self.assertEqual(sum("pulls/7/commits?" in c.args[0][-1] for c in self.run.call_args_list), 1)
+
+    def test_shared_revision_or_branch_is_not_a_link(self):
+        self.runs[self.sha].extend([dict(self.workflow, id=61, head_branch="topic", pull_requests=[]),
+                                    dict(self.workflow, id=62, pull_requests=[dict(self.linked, number=8, id=201)])])
+        report = self.report()
+        self.assertNotIn("run 61", report)
+        self.assertNotIn("run 62", report)
+        self.assertIn("job 101", report)
+        for changes in ({"repository": {"id": 11}}, {"head_sha": self.shas[-1]},
+                        {"pull_requests": [dict(self.linked, id=201)]},
+                        {"pull_requests": [dict(self.linked, head={"sha": self.shas[-1]})]}):
+            self.runs[self.sha] = [dict(self.workflow, **changes)]
+            with self.subTest(changes=changes):
+                report = self.report().split("## CI attempts")[1]
+                self.assertNotIn("job 101", report)
+                self.assertIn("ambiguous", report)
+
+    def test_held_skipped_and_pending_are_not_zero_execution(self):
+        self.runs[self.sha].append(dict(self.workflow, id=63, run_attempt=1, conclusion="action_required"))
+        self.jobs(63, 1)
+        self.first.update(conclusion="skipped", started_at=stamp("10:00"), completed_at=stamp("10:00"))
+        self.retry.update(conclusion=None, status="queued", completed_at=None)
+        report = self.report()
+        self.assertIn("unavailable", self.row(report, "CI run 63 / attempt 1"))
+        self.assertIn("incomplete", self.row(report, "Execution run 60 / attempt 1 / job 101"))
+        self.assertIn("incomplete", self.row(report, "Queue run 60 / attempt 2 / job 102"))
+        self.assertNotIn("0 s", report.split("## CI attempts")[1])
+
+    def test_bad_or_missing_retry_does_not_erase_first_attempt(self):
+        for wrong in ({"run_id": 63}, {"run_attempt": 1}, {"head_sha": self.shas[-1]}):
+            self.jobs(60, 2, dict(self.retry, **wrong))
+            report = self.report()
+            self.assertIn("ambiguous", self.row(report, "CI run 60 / attempt 2"))
+            self.assertNotIn("job 102", report)
+            self.assertIn("8 min", self.row(report, "Queue run 60 / attempt 1 / job 101"))
+        self.rest["actions/runs/60/attempts/2/jobs"] = {"total_count": 1, "jobs": []}
+        self.assertIn("unavailable", self.row(self.report(), "CI run 60 / attempt 2"))
+
+    def test_independent_runs_survive_a_conflicting_link_and_partial_job(self):
+        self.runs[self.sha].append(dict(self.workflow, id=61, repository={"id": 11}))
+        self.retry.update(status="in_progress", conclusion=None, completed_at=None)
+        report = self.report()
+        self.assertIn("ambiguous", self.row(report, "CI run 61"))
+        self.assertIn("8 min", self.row(report, "Queue run 60 / attempt 1 / job 101"))
+        self.assertIn("incomplete", self.row(report, "Execution run 60 / attempt 2 / job 102"))
+        self.assertLess(report.index("Queue run 60 / attempt 2"), report.index("Execution run 60 / attempt 2"))
+
+    def test_conflicting_job_copies_are_not_measured(self):
+        self.jobs(60, 1, self.first, dict(self.first, started_at=stamp("10:01")))
+        report = self.report()
+        self.assertIn("ambiguous", self.row(report, "CI run 60 / attempt 1"))
+        self.assertNotIn("job 101", report)
 
 
 class TransportTest(GitHubTestCase):

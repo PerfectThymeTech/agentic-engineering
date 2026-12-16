@@ -370,11 +370,9 @@ def _sha(value: object) -> str:
     return value
 
 
-def revisions(change: Change) -> list[Revision]:
-    """Follow branch updates, not commit dates. A batch publishes only its final tree."""
-    pull = change.pull
+def commit_history(pull: Pull) -> tuple[str, list[str]]:
     commits = pages(f"repos/{pull.repo}/pulls/{pull.number}/commits")
-    if not commits or len(commits) != pull.commits or not pull.branch:
+    if not commits or len(commits) != pull.commits:
         raise Unavailable("Incomplete branch history")
     parents = _rows(commits[0].get("parents"))
     if not parents:
@@ -383,6 +381,14 @@ def revisions(change: Change) -> list[Revision]:
     heads = [_sha(commit.get("sha")) for commit in commits]
     if heads[-1] != pull.head or len(set(heads)) != len(heads):
         raise Ambiguous("Inconsistent PR history")
+    return base, heads
+
+
+def revisions(change: Change, base: str, heads: list[str]) -> list[Revision]:
+    """Follow branch updates, not commit dates. A batch publishes only its final tree."""
+    pull = change.pull
+    if not pull.branch:
+        raise Unavailable("Missing branch identity")
     pushes = {}
     try:
         events = pages(f"repos/{pull.repo}/events")
@@ -549,3 +555,36 @@ def checks(pull: Pull) -> tuple[list[dict], list[dict]]:
     path = f"repos/{pull.repo}/commits/{pull.head}"
     runs = pages(f"{path}/check-runs", key="check_runs", filter="all")
     return unique(runs), unique(pages(f"{path}/statuses"))
+
+
+def workflow_runs(pull: Pull, sha: str) -> list[dict]:
+    return unique(pages(f"repos/{pull.repo}/actions/runs", key="workflow_runs", head_sha=sha,
+                        exclude_pull_requests="false"))
+
+
+def linked_attempts(pull: Pull, sha: str, run: dict) -> range:
+    """The revision narrows the search; only an explicit PR link establishes ownership."""
+    refs = _rows(run.get("pull_requests"))
+    if not any(ref.get("number") == pull.number or ref.get("id") == pull.id for ref in refs):
+        return range(0)
+    if (len(refs) != 1 or _id(refs[0].get("number")) != pull.number
+            or _id(refs[0].get("id")) != pull.id
+            or _id(_object(_object(refs[0].get("base")).get("repo")).get("id")) != pull.repo_id
+            or _id(_object(run.get("repository")).get("id")) != pull.repo_id
+            or _object(refs[0].get("head")).get("sha") != sha or run.get("head_sha") != sha):
+        raise Ambiguous("Conflicting workflow association")
+    attempts = _id(run.get("run_attempt"))
+    if attempts > 51:
+        raise Unavailable("Invalid attempt count")
+    return range(1, attempts + 1)
+
+
+def attempt_jobs(pull: Pull, sha: str, run: int, attempt: int) -> list[dict]:
+    jobs = pages(f"repos/{pull.repo}/actions/runs/{run}/attempts/{attempt}/jobs", key="jobs")
+    if not jobs:
+        raise Unavailable("No observed jobs")
+    for job in jobs:
+        if (_id(job.get("run_id")) != run or _id(job.get("run_attempt")) != attempt
+                or job.get("head_sha") != sha):
+            raise Ambiguous("Job does not match this revision and attempt")
+    return unique(jobs)

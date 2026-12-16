@@ -65,3 +65,6 @@ on the human's behalf.
 - 2026-12-16 — T006: reproduced missing review rows and a reply-order error before fixes. 30 report tests and 53 triage sweep regressions passed, including repeated rounds, last required outcomes, imitation replies and ambiguous or removed requests.
 - 2026-12-16 — T007: tests failed before queue collection, then exposed simultaneous checks, draft and approval eligibility edge cases. 39 offline report tests and 112 related regressions passed. Manual replay measured 25 min to merge including 10 min queued; removing policy history preserved merge evidence without dating readiness.
 - 2026-12-16 — paused after T007: Phase 3: User Story 1 — Trace one change (P1, MVP) done
+- 2026-12-16 — resumed: T008
+- 2026-12-16 — implement session: T008–T009 (Phase 4: User Story 2 — Compare concurrent work)
+- 2026-12-16 — T008: reproduced missing attempts and a conflicting run hiding valid jobs. 45 offline report and 107 CI recovery tests passed. Manual replay: 8 min queue, 2 min execution, separate retry with observed zero queue and unchanged 3-hour delivery.

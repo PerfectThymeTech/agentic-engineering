@@ -220,7 +220,7 @@ def _table(rows):
 
 def _order(row):
     first = next((e.instant for e in (row.start, row.end) if e and e.instant), None)
-    return first is None, first, row.stage, row.occurrence
+    return first is None, first, row.occurrence, row.stage == "Execution", row.stage
 
 
 def _gap(error):
@@ -654,10 +654,62 @@ def readiness_rows(pull, history, timeline, reviews, threads, merged):
     return rows
 
 
+def _job_rows(pull, sha, occurrence, job):
+    label = f"{occurrence} / job {job['id']}"
+
+    def endpoint(field):
+        return Event("job", job["id"], field, pull.id, instant(job.get(field)), sha, label)
+
+    created = endpoint("created_at")
+    started = []
+    finished = []
+    if (job.get("status") in ("in_progress", "completed")
+            and job.get("conclusion") not in ("skipped", "action_required")):
+        started = [endpoint("started_at")]
+        if job["status"] == "completed":
+            finished = [endpoint("completed_at")]
+    return [interval("Queue", label, [created], started),
+            interval("Execution", label, started, finished)]
+
+
+def ci_rows(pull, heads):
+    rows = []
+    for sha in heads:
+        try:
+            runs = github.workflow_runs(pull, sha)
+        except (github.Unavailable, github.Ambiguous) as error:
+            rows.append(interval("CI revision", sha, [], [], gap=_gap(error)))
+            continue
+        for record in runs:
+            run = record["id"]
+            try:
+                attempts = github.linked_attempts(pull, sha, record)
+            except (github.Unavailable, github.Ambiguous) as error:
+                rows.append(interval("CI run", str(run), [], [], gap=_gap(error)))
+                continue
+            for attempt in attempts:
+                occurrence = f"run {run} / attempt {attempt}"
+                try:
+                    jobs = github.attempt_jobs(pull, sha, run, attempt)
+                except (github.Unavailable, github.Ambiguous) as error:
+                    rows.append(interval("CI", occurrence, [], [], gap=_gap(error)))
+                    continue
+                for job in jobs:
+                    rows.extend(_job_rows(pull, sha, occurrence, job))
+    return rows
+
+
 def stages(change, opened, merged):
     history = []
+    heads = [change.head]
+    coverage = []
     try:
-        history = github.revisions(change)
+        try:
+            base, heads = github.commit_history(change.pull)
+        except (github.Unavailable, github.Ambiguous) as error:
+            coverage.append(interval("CI history", "", [], [], gap=_gap(error)))
+            raise
+        history = github.revisions(change, base, heads)
         published = [rev for rev in history if rev.push_id]
         times = [instant(rev.published) for rev in published]
         if any(t is None for t in times):
@@ -683,7 +735,8 @@ def stages(change, opened, merged):
     except (github.Unavailable, github.Ambiguous) as error:
         rows.append(interval("Review and triage", "", [], [], gap=_gap(error)))
     rows.extend(readiness_rows(change.pull, history, timeline, reviews, threads, merged))
-    return rows
+    attempts = coverage + ci_rows(change.pull, heads)
+    return rows, attempts or [interval("CI", "", [], [], gap=Gap.UNAVAILABLE)]
 
 
 def main(argv=None) -> int:
@@ -699,7 +752,7 @@ def main(argv=None) -> int:
     print(f"# SDLC: {issue.repo} issue #{issue.number} · PR #{pull.number}\n")
     try:
         change = github.resolve_change(issue, pull)
-        rows = stages(change, opened, merged)
+        rows, attempts = stages(change, opened, merged)
         github.recheck(change)
     except (github.Unavailable, github.Ambiguous) as error:
         gap = _gap(error)
@@ -707,8 +760,11 @@ def main(argv=None) -> int:
         return 0
     _table([interval("Delivery", "", [opened], [merged] if pull.merged else [])])
     print("\nElapsed time, not effort or savings. Overlapping rows do not add up to delivery.")
+    components = mark_overlaps(rows + attempts)
     print("\n## Stages\n")
-    _table(sorted(mark_overlaps(rows), key=_order))
+    _table(sorted(components[:len(rows)], key=_order))
+    print("\n## CI attempts\n")
+    _table(sorted(components[len(rows):], key=_order))
     return 0
 
 
