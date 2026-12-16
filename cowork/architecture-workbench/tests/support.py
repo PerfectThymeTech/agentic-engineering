@@ -46,22 +46,31 @@ def _drawio(title, nodes, flow, security):
                       attrib={"as": "geometry"})
 
     vertex("title", title, 10, 10, 900, 40)
-    vertex("legend", "Legend: confirmed / proposed / external / unresolved", 10, 700, 900, 40)
+    vertex("legend", "Legend: confirmed / proposed / external / unresolved", 10, 1000, 900, 40)
     lanes = (["Trust boundary: channel", "Trust boundary: service"] if security else
              ["Users & channels", "Experience", "Orchestration", "Tools", "Applications", "Data", "Foundation"])
     for i, name in enumerate(lanes):
-        vertex(f"lane{i}", name, 15 + 265*i, 70, 250, 590, style="swimlane;dashed=1;" if security else "swimlane;")
+        vertex(f"lane{i}", name, 15 + 265*i, 70, 250, 900, style="swimlane;dashed=1;" if security else "swimlane;")
     for i, (alias, item) in enumerate(nodes.items()):
         lane = int(i >= 2) if security else {"users-and-channels": 0, "experience": 1, "orchestration": 2,
                                               "applications-and-apis": 4}.get(item.get("layer"), i)
         label = f"{item.get('product') or item['name']} [{item['id']}] {item['status']}"
-        vertex(alias, label, 10, 40 + i*125, 225, 80, f"lane{lane}", "rounded=1;")
+        vertex(alias, label, 10, 45 + i*245, 225, 80, f"lane{lane}", "rounded=1;")
     aliases = {c["id"]: key for key, c in nodes.items()}
+    rows = {ref: i for i, ref in enumerate(aliases)}
+    pairs = {(step["from"], step["to"]) for step in flow["steps"]}
     for step in flow["steps"]:
         edge = ET.SubElement(root, "mxCell", id=f"edge-{step['n']}", parent="1", edge="1",
                              value=_flow_label(flow, step), source=aliases[step["from"]], target=aliases[step["to"]],
-                             style="endArrow=block;" + ("" if step["sync"] else "dashed=1;"))
-        ET.SubElement(edge, "mxGeometry", relative="1", attrib={"as": "geometry"})
+                             style="endArrow=block;html=1;whiteSpace=wrap;labelWidth=190;labelBackgroundColor=#ffffff;"
+                             + ("" if step["sync"] else "dashed=1;"))
+        # Keep reciprocal confirmation labels apart and clear of the intervening actor.
+        position = "0"
+        if (step["to"], step["from"]) in pairs:
+            position = "-0.45"
+        elif abs(rows[step["from"]] - rows[step["to"]]) > 1:
+            position = "0.55"
+        ET.SubElement(edge, "mxGeometry", relative="1", x=position, attrib={"as": "geometry"})
     return ET.tostring(document, encoding="unicode")
 
 
@@ -98,7 +107,7 @@ def supply_views(work):
             text = "\n".join(lines)
         else:
             lines.append("flowchart LR")
-            lines += [f'    {key}["{c["name"]}"]:::{c["status"]}' for key, c in nodes.items()]
+            lines += [f'    {key}["{c["name"]}<br/>{c["status"]}"]:::{c["status"]}' for key, c in nodes.items()]
             if flow:
                 lines += [f'    {aliases[s["from"]]} -- "{s["interaction"]}" --> {aliases[s["to"]]}'
                           for s in flow["steps"]]
