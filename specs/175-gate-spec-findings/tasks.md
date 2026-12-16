@@ -181,7 +181,7 @@ verification. Keep T013's ID and execute in file order.
   a matching structured fixture gets a verified receipt; reject arbitrary,
   foreign or repeated suffixes and incorrect bot, run, attempt, target
   or manifest. Preserve valid existing footer formats.
-- [ ] T016 [US2] First reproduce PR-only dispatch after queue entry and ref
+- [X] T016 [US2] First reproduce PR-only dispatch after queue entry and ref
   disappear in `tooling/tests/test_sweep_replay.py`. Persist and revalidate
   `data-model.md` `Review attempt.reserved check targets` in
   `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py` (FR-006–007).

@@ -583,6 +583,13 @@ def active_queue(pr: dict, target: dict) -> dict | None:
     return queue_target(target, base, entry, refs)
 
 
+def check_targets(pr: dict, target: dict) -> list[dict]:
+    if live_target(pr, target["repository_id"]) != target:
+        raise InvalidReview("Review target changed")
+    queue = active_queue(pr, target)
+    return [target, queue] if queue else [target]
+
+
 def new_request(target: dict, previous: dict | None, revision: str, actor: str, retry: int,
                 outstanding: dict) -> dict | None:
     """Reserve once per head, except for a new explicit recovery event."""
@@ -638,6 +645,7 @@ def required_run(target: dict, runs: list[dict], workflow_id: int) -> dict | Non
             continue
         if queue:
             if run["head_branch"] != target["queue_ref"] or run["event"] != "merge_group":
+                other.append(run)
                 continue
         elif run["event"] not in ("pull_request", "pull_request_review") or (
                 run["head_branch"] != target["branch"]

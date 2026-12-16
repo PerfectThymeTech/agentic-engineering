@@ -1192,13 +1192,15 @@ def save_reservation(number: int, comment: int | None, request: dict) -> int:
     return json.loads(result)["id"]
 
 
-def review_checks(pr: dict, target: dict) -> list:
+def review_checks(pr: dict, request: dict) -> list:
     import spec_findings as reviews
 
-    queue = reviews.active_queue(pr, target)
+    targets = reviews.check_targets(pr, request["target"])
+    if request["state"] == "pending" and request.get("check_targets") != targets:
+        raise reviews.InvalidReview("Reserved SDD gates targets missing or changed")
     workflow = reviews.api("actions/workflows/sdd-gates.yml")["id"]
     checks = []
-    for checked in ([target, queue] if queue else [target]):
+    for checked in targets:
         sha = checked.get("queue_sha", checked["head"])
         runs = reviews.entries(f"actions/workflows/sdd-gates.yml/runs?head_sha={sha}", "workflow_runs")
         run = reviews.required_run(checked, runs, workflow)
@@ -1286,6 +1288,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                     findings, _ = reviews.reconcile(snapshot, url)
                     request["open"] = {key: reviews.change_digest(row["item"]) for key, row in findings.items()
                                        if row["item"]["intent"] == "change"}
+            request["check_targets"] = reviews.check_targets(pr, target)
             save(request)
         else:
             request = previous
@@ -1305,7 +1308,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         snapshot = live_review_snapshot(repo, pr, timeline, decides)
         expected = reviews.digest(snapshot)
         while True:
-            checks = review_checks(pr, target)
+            checks = review_checks(pr, request)
             stale = not checks
             for checked, run, stamp in checks:
                 prior = request["refresh"].get(str(run["id"]), {})
@@ -1323,6 +1326,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             if time.monotonic() >= deadline or (checks and not pending):
                 return "Waiting for completed SDD gates attempts. If they do not appear: " + recovery
             time.sleep(DISPATCH_POLL_SECONDS)
+            pr = reviews.api(f"pulls/{number}")
         if not pending:
             return "Review checks current." if snapshot.get("complete") else recovery
 
@@ -1333,7 +1337,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         if (reviews.live_target(live, repo_id) != target or request["revision"] != revision
                 or not decides(request["actor"]) or reviews.scheduling_record(number) != (comment, request)
                 or live_review_snapshot(repo, live, fetch_timeline(repo, number), decides) != snapshot
-                or review_checks(live, target) != checks):
+                or review_checks(live, request) != checks):
             return recovery
         dispatch_reserved(repo, ref, request, save, lambda args: gh_text(args, timeout=30))
         return "Dispatched the reserved independent review."

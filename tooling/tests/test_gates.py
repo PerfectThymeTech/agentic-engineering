@@ -519,6 +519,29 @@ class GateScriptsSourceTest(unittest.TestCase):
         self.assertIn("steps.pr.outputs.number", gate)
         self.assertNotIn("GH_TOKEN:", gate)
 
+    def test_ready_pr_cannot_supply_missing_default_branch_reader(self):
+        step = self.WORKFLOW.split("- name: Count review threads", 1)[1].split("- name: Evaluate gates", 1)[0]
+        script = step.split("        run: |\n", 1)[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            harness = root / "tooling/ci"
+            harness.mkdir(parents=True)
+            (harness / "triage_sweep.py").write_text("raise SystemExit('unexpected collection')\n")
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            subprocess.run(["git", "add", "tooling"], cwd=tmp, check=True)
+            tree = subprocess.check_output(["git", "write-tree"], cwd=tmp, text=True).strip()
+            subprocess.run(["git", "update-ref", "refs/remotes/origin/main", tree], cwd=tmp, check=True)
+            (harness / "spec_findings.py").write_text("raise SystemExit('unexpected PR reader')\n")
+            pr = dict(draft=False, labels=[], base={"repo": {"id": 42}}, head={"repo": {"id": 42}})
+            (root / "pr.json").write_text(json.dumps(pr))
+            (root / "paths").write_text("specs/014-feature/spec.md\ntooling/ci/spec_findings.py\n")
+            env = dict(os.environ, DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", CHANGED_FILES="paths",
+                       RUNNER_TEMP=".", HARNESS="tooling/ci", GITHUB_OUTPUT="out.txt")
+            result = subprocess.run(["bash", "-c", script], cwd=tmp, env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("Install the trusted review reader on the default branch", result.stdout)
+            self.assertFalse((root / "out.txt").exists())
+
     def test_every_gate_script_runs_from_the_picked_directory(self):
         calls = re.findall(r"python3 (\S+)", self.WORKFLOW)
         self.assertTrue(calls)

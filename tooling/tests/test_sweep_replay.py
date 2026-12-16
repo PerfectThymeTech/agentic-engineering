@@ -452,6 +452,7 @@ class CoordinatorTest(unittest.TestCase):
         self.calls, self.reruns = [], []
         self.queue = None
         self.runs = {}
+        self.competing = []
         self.stamps = {}
         self.snapshot = {"complete": False, "same_repo": True}
         self.clock = 0
@@ -493,7 +494,8 @@ class CoordinatorTest(unittest.TestCase):
         if path == "pulls/14/files":
             return [{"filename": "specs/014-feature/spec.md"}]
         if path.startswith("actions/workflows/sdd-gates.yml/runs?head_sha="):
-            return [self.runs[path.split("=")[1]]] if self.runs else []
+            sha = path.split("=")[1]
+            return [run for run in [*self.runs.values(), *self.competing] if run["head_sha"] == sha]
         self.fail(path)
 
     def tick(self, timeline=(), authorized=True):
@@ -523,9 +525,93 @@ class CoordinatorTest(unittest.TestCase):
                 patch.object(triage_sweep.time, "sleep", side_effect=advance):
             return triage_sweep.coordinate_review("octo/repo", 14, lambda actor: authorized)
 
-    def test_requires_new_failures_on_both_targets_and_refreshes_after_silent_publication(self):
+    def add_queue(self):
         self.queue = dict(reviews.live_target(self.pr, 42), queue_sha="f"*40, queue_ref=QUEUE_BRANCH, queue_entry="1")
         self.new_run("f"*40, 71)
+
+    def lose_queue_and_fail_pr(self):
+        del self.runs[self.queue["queue_sha"]]
+        self.queue = None
+        self.observe_failure()
+
+    def test_replacement_cannot_forget_queue_between_sweeps(self):
+        self.after_sleep = self.observe_failure
+        self.tick()
+        self.assertEqual(len(self.calls), 1)
+        self.add_queue()
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        event = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"])
+        self.tick([event])
+        reserved = deepcopy(self.request)
+        self.lose_queue_and_fail_pr()
+        result = self.tick([event])
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("queue rebuild", result)
+        self.assertEqual(self.request, reserved)
+
+    def test_queue_loss_during_polling_requires_reconciliation(self):
+        self.add_queue()
+        self.after_sleep = self.lose_queue_and_fail_pr
+        self.assertIn("queue rebuild", self.tick())
+        self.assertFalse(self.calls)
+
+    def test_queue_rebuilt_at_final_admission_stops_dispatch(self):
+        self.add_queue()
+        self.tick()
+        self.observe_failure()
+
+        def rebuild(checks, revision):
+            self.assertEqual(len(checks), 2)
+            self.queue = dict(self.queue, queue_entry="replacement")
+            return True
+
+        with patch.object(triage_sweep, "trusted_gate_definitions", rebuild):
+            self.assertIn("queue rebuild", self.tick())
+        self.assertFalse(self.calls)
+
+    def test_changed_queue_identity_cannot_authorize_the_original_request(self):
+        self.add_queue()
+        self.tick()
+        reserved = deepcopy(self.request)
+        for change in (dict(queue_entry="2"), dict(queue_ref=QUEUE_BRANCH+"0"), dict(queue_sha="e"*40)):
+            with self.subTest(change=change), patch.dict(self.queue, change), patch.dict(self.runs):
+                self.new_run(self.queue["queue_sha"], 71)
+                self.observe_failure()
+                self.assertIn("queue rebuild", self.tick())
+                self.assertEqual(self.request, reserved)
+                self.assertFalse(self.calls)
+
+    def test_pr_only_reservation_rejects_new_queue_or_missing_target_record(self):
+        self.tick()
+        self.add_queue()
+        self.observe_failure()
+        self.assertIn("queue rebuild", self.tick())
+        self.lose_queue_and_fail_pr()
+        self.request.pop("check_targets", None)
+        self.assertIn("fresh PR event", self.tick())
+        self.assertFalse(self.calls)
+
+    def test_missing_stale_or_competing_queue_results_prevent_dispatch(self):
+        self.add_queue()
+        self.tick()
+        self.observe_failure()
+        queue = self.runs.pop("f"*40)
+        self.assertIn("fresh PR event", self.tick())
+        self.runs["f"*40] = queue
+        for change in (dict(run_attempt=3), dict(status="queued"), dict(conclusion="cancelled")):
+            with self.subTest(change=change), patch.dict(queue, change):
+                self.assertIn("fresh PR event", self.tick())
+        for change in (dict(run_number=71), dict(run_number=69, conclusion="success"),
+                       dict(run_number=69, conclusion="success", head_branch="other")):
+            self.competing = [dict(queue, id=72, **change)]
+            self.assertIn("fresh PR event", self.tick())
+        self.assertFalse(self.calls)
+        self.competing.clear()
+        self.tick()
+        self.assertEqual(len(self.calls), 1)
+
+    def test_requires_new_failures_on_both_targets_and_refreshes_after_silent_publication(self):
+        self.add_queue()
         self.tick()
         self.assertCountEqual(self.reruns, ["70", "71"])
         self.assertEqual(self.calls, [])
