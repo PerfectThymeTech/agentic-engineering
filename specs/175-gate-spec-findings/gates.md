@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -82,3 +82,6 @@ on the human's behalf.
 - 2026-12-16 — resumed: T012
 - 2026-12-16 — implement session: T012–T013 (Phase 6: Rollout and verification)
 - 2026-12-16 — T012: Walked through quickstart 4–5 on paper for an eligible ready PR, two body-only MAJOR findings, a mirrored item, advisory MINOR, assessment handoff, failed admission and same-head legacy recovery. Checked the two recovery labels, rollout stop conditions, upgrade order and documentation links. All 31 targeted documentation, decision and gate tests passed; no permissions or rulesets changed. This is not live evidence.
+- 2026-12-16 — T013 offline at 3c9bd80: 413 local tests passed, including gate exits for 2 → 2 → 1 → 0 blockers, reopening after mirror withdrawal, pending PR/queue admission, duplicate requests and bot silence. ShellCheck, action pins (18 files) and CI-pinned actionlint passed. Local PSScriptAnalyzer 1.25.0: zero errors, one existing empty-catch warning in resolve-feature.ps1:86.
+- 2026-12-16 — T013: [Harness checks](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49882748579/job/153722483222) at 3c9bd80, attempt 1, passed 19:21 UTC, including full unittest discovery, pinned lint and gh-aw compilation with no generated drift. CI passed. All 29 local continuation tests passed; the status preview shows one open question.
+- 2026-12-16 — Blocked on T013, quickstart step 4: rollout stopped. Draft PR #185 gate 49882748569 is not ready-PR evidence. Latest queue gate 49859118877 covered #190 (d9373d3), and dispatched spec review 49607770608 used 4a882c4; neither exercised these workflows. No authorized test PR or corresponding queue transitions supplied. Awaiting maintainer evidence in Q1; no enqueue, merge or paid dispatch.
