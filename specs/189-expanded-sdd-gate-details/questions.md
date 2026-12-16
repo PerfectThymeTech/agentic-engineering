@@ -1,25 +1,28 @@
 ---
 feature: 189-expanded-sdd-gate-details
-gate: clarify
+gate: analyze
 round: 1
-status: answered
+status: open
 ---
 
-# Answered questions: clarify round 1
+# Open questions: implementation approval
 
-**Live answer (2026-12-16):** Q1: A.
+The [specification](spec.md) records the confirmed layout. The [plan](plan.md)
+and [four tasks](tasks.md) cover shared generation and refresh, mobile and
+desktop rendering, and documentation. Analysis found no unresolved issues.
+All 16 specification checklist items are complete.
 
-## Q1: Gate details at first glance
+## Q1: Approval to implement
 
-**Question:** Directly below the compact summary, should the full gate table start open with an option to collapse it, or stay visible without a toggle? (FR-002)
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: Both layouts show all seven gates before evidence, links and questions without a click, but only the first lets phone readers fold the table away afterward.
-
-**Recommended:** Option A - Keep the existing Gate details control, open by default. Readers see the next action first and every gate immediately below it, and can still shorten the page.
+Why it matters: Implementation starts on approval. The earlier answer
+confirmed the layout only.
 
 | Option | Description |
 | --- | --- |
-| A | Compact summary, then Gate details open by default and collapsible. |
-| B | Compact summary, then a fixed Gate details heading and always-visible table. |
+| A | Approve and start implementation. |
+| B | Request changes and describe them. |
 
-This choice confirms the layout only. It does not approve implementation.
+Reply `approve` in the live session or describe the changes you want.
+If a pull request is open, a comment starting with `@copilot approve` also works.

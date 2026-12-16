@@ -1,13 +1,13 @@
 ---
 feature: 189-expanded-sdd-gate-details
 issue: 189
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: passed
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,4 @@ on the human's behalf.
 - 2026-12-16 — clarify passed after 1 round; fresh scan found no remaining questions; checklist 16/16
 - 2026-12-16 — plan created: reuse the existing SDD ledger and shared renderer; no workflow or assessment changes
 - 2026-12-16 — tasks created: T001-T004 cover shared rendering, mobile and desktop interaction, repeated refresh, and guidance
+- 2026-12-16 — analyze passed after 1 pass; all 6 requirements and 4 success criteria covered by 4 tasks, no findings or accepted risks, checklist 16/16; waiting for implementation approval
