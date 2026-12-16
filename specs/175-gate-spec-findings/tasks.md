@@ -15,7 +15,7 @@ Record observations in ledger history or on the PR, never in this file.
 
 ## Phase 1: Setup — reproduce #175
 
-- [ ] T001 Add `tooling/tests/test_spec_findings.py` using the existing
+- [X] T001 Add `tooling/tests/test_spec_findings.py` using the existing
   `tooling/ci/sdd_gates.py` CLI with an offline complete ready ledger, no
   unresolved threads or lock, prior green, and a review snapshot file
   (`SPEC_REVIEW_SNAPSHOT`) for two same-head trusted body-only MAJOR items.

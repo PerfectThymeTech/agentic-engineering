@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -54,3 +54,5 @@ on the human's behalf.
 - 2026-12-16 — analyze pass 1: @marvinbuss answered Q1–Q4 A in [PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7778164813). U1: require completed failures for the reservation with no competing success; U2: verify prior_id; U3: compare the trusted attempt manifest; C1: cite exact model fields. Task wording updated; analysis reopened and approval remains pending.
 - 2026-12-16 — analyze passed after 2 passes; waiting for approval. All 4 answered findings resolved in 7fe84b6; 14/14 requirements and success criteria mapped, 39/39 fields cited, 0 accepted risks and 0 unchecked checklist items.
 - 2026-12-16 — approved for implementation by @marvinbuss on [PR #185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7778636466) at 476c717; 0 unchecked checklist items
+- 2026-12-16 — implement session: T001 (Phase 1: Setup — reproduce #175)
+- 2026-12-16 — T001: python3 -m unittest -v tooling.tests.test_spec_findings reproduced #175 offline. The clean review passed; on the same head with two body-only MAJOR changes, zero threads and no lock the CLI still reported Passed (exit 0, expected 1). One intended assertion failure, no setup errors. All 20 existing SddGatesTest and test_reapproval tests passed. T002 restores the same check.
