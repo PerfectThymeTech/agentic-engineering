@@ -73,3 +73,4 @@ on the human's behalf.
 - 2026-12-16 — Synced main 567bcd9 including #161 and #158; preserve single-use grouped decision IDs through the writer and recheck the live target before claiming. Combined 139 sweep, grouped-decision and continuation tests passed with unchanged replay totals.
 - 2026-12-16 — implementation complete
 - 2026-12-16 — Converge pass 1: 8 requirements, 5 success criteria, 13 scenarios, 4 design decisions, 8 tasks and 7 principles checked. One partial medium gap (T009): upgrade list needs the grouped-decision dependency introduced by main. Combined full suite: 336 passed and one PSScriptAnalyzer 1.24.0 fixture skipped; installed 1.25.0 reported one warning, no errors. Pins, ShellCheck, actionlint and all 5 lock validations passed.
+- 2026-12-16 — paused in converge after pass 1: T008 phase done; T009 is a fresh convergence phase
