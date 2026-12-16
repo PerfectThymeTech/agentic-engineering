@@ -42,7 +42,7 @@ provider constraints and extra inherited checks.
 
 ## Phase 6: Documentation and compatibility
 
-- [ ] T007 Document invocation, all outcomes, exit codes, limitations and manual verification in `docs/setup.md` and link this guidance from the before/after upgrade steps in `docs/versioning.md` (FR-007). Extend `tooling/tests/test_doctor.py` with combined-mode, invalid-argument and unchanged-checkout regression cases.
+- [X] T007 Document invocation, all outcomes, exit codes, limitations and manual verification in `docs/setup.md` and link this guidance from the before/after upgrade steps in `docs/versioning.md` (FR-007). Extend `tooling/tests/test_doctor.py` with combined-mode, invalid-argument and unchanged-checkout regression cases.
   Check: `python3 -m unittest tooling.tests.test_doctor -v` and `git diff --check` (plan) pass, including usage exit 2 and unchanged compile behavior. Follow the upgrade link manually and compare setup examples with [quickstart.md](quickstart.md) for SC-001–004.
 
 ## Dependencies and implementation strategy

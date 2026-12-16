@@ -1,6 +1,6 @@
 """Run the preflight without executing tools, workflows or GitHub requests."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import os
@@ -158,6 +158,9 @@ class DoctorTest(unittest.TestCase):
     def compile_copy(self, scratch):
         self.assertTrue((scratch / ".github/agents/sdd-developer.agent.md").is_file())
 
+    def checkout_snapshot(self):
+        return {p: p.read_bytes() if p.is_file() else None for p in self.root.rglob("*")}
+
     def diagnose(self, *args):
         output = StringIO()
         with patch("sys.argv", ["doctor", *args]), patch.object(Path, "cwd", return_value=self.root), \
@@ -194,7 +197,7 @@ class DoctorTest(unittest.TestCase):
         path = ".github/workflows/sdd-intake.md"
         source = (self.root / path).read_text(encoding="utf-8") + "\nLocal edit\n"
         (self.root / path).write_text(source, encoding="utf-8")
-        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        before = self.checkout_snapshot()
 
         def drift(copy):
             self.assertEqual((copy / path).read_text(encoding="utf-8"), source)
@@ -211,7 +214,7 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("sdd-intake.lock.yml", output)
         self.assertIn(doctor.ACTION_LOCK, output)
         self.assertFalse(self.copy.exists())
-        self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+        self.assertEqual(before, self.checkout_snapshot())
 
     def test_custom_import_is_not_resolved(self):
         path = self.root / ".github/workflows/sdd-spec-review.md"
@@ -637,6 +640,48 @@ class DoctorTest(unittest.TestCase):
                 self.assertEqual(code, 0, output)
                 self.assertIn("UNKNOWN  remote activation metadata", output)
                 self.assertFalse(any(call[:2] == ("gh", "api") for call in self.calls))
+
+    def test_github_and_combined_reports_leave_checkout_unchanged(self):
+        self.github_fixture([{"context": "Build"}], [[]])
+        before = self.checkout_snapshot()
+        for flags in ((), ("--compile",)):
+            with self.subTest(flags=flags):
+                self.calls.clear()
+                code, output = self.diagnose("--github", "--repo", REPO, *flags)
+                self.assertEqual(code, 1, output)
+                self.assertIn('FAILED   main: missing required checks: "Build"', output)
+                self.assertEqual(sum("--slurp" in call for call in self.calls), 1)
+                compiles = sum(call[:3] == ("gh", "aw", "compile") for call in self.calls)
+                self.assertEqual(compiles, 1 if flags else 0)
+                if flags:
+                    self.assertIn("VERIFIED generated locks for " + REPO, output)
+                self.assertEqual(before, self.checkout_snapshot())
+
+    def test_matching_rules_do_not_mask_compile_drift(self):
+        checks = [{"context": "Build"}]
+        self.github_fixture(checks, [[check_rule(checks)]])
+        before = self.checkout_snapshot()
+
+        def drift(copy):
+            self.assertFalse((copy / RULESET).exists())
+            (copy / doctor.ACTION_LOCK).write_text("{}")
+
+        self.compile_copy = drift
+        code, output = self.diagnose("--compile", "--github", "--repo", REPO)
+        self.assertEqual(code, 1, output)
+        self.assertIn("FAILED   generated locks for " + REPO, output)
+        self.assertIn("VERIFIED main: required checks match exactly", output)
+        self.assertEqual(before, self.checkout_snapshot())
+
+    def test_invalid_github_arguments_exit_before_running_tools(self):
+        for args in (("--github",), ("--compile", "--github"), ("--github", "--repo", "owner"),
+                     ("--github", "--repo", "owner/.."), ("--github", "--repo", "owner/repo/extra")):
+            with self.subTest(args=args), redirect_stderr(StringIO()) as errors:
+                with self.assertRaises(SystemExit) as raised:
+                    self.diagnose(*args)
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn("usage:", errors.getvalue())
+                self.assertEqual(self.calls, [])
 
     def test_github_reads_only_names_and_distinguishes_denied_from_missing(self):
         self.github_fixture([{"context": "Build"}], [[]])
