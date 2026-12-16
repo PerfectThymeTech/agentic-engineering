@@ -61,3 +61,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T004 find missing coverage
 - 2026-12-16 — implement session: T004–T004 (Phase 3: US1 — Find missing coverage (P1, MVP))
 - 2026-12-16 — T004: 27 offline doctor tests passed. The #188 fixture identified only Dependency review (exit 1); split inherited rules matched on release/current (0), an empty policy listed all four gaps once (1), and a malformed later page gave UNKNOWN (0). Verified both directions for 25 provider combinations.
+- 2026-12-16 — paused after T004: Phase 3: US1 — Find missing coverage (P1, MVP) done
