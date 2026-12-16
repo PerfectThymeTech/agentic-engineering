@@ -4,10 +4,10 @@ These are in-memory views of existing data, not new stored records.
 
 | Input | Meaning and checks |
 | --- | --- |
-| Waiting request | Repository, PR number, ordered gate thread IDs, count, recipients and other reasons. These IDs, not index entries, determine the list and deduplication marker. |
-| Thread | Join by review thread ID. The first comment supplies the positive numeric root ID (`E` plus that ID) and original author login, including bot reviewers. Never substitute the escalation author. |
-| Decision view | Rebuild with the live PR head and branch, all pages of threads and timeline, verified grouped history, lock times and the sweep's blocked-user and permission rules. Key entries by stable `E` ID and confirm the matching thread ID. |
-| Published index | A single visible `github-actions[bot]` index on this PR with valid comment ID, header and issue time. The entire body must equal the current complete view's rendering, not just its head or code. |
+| `Waiting.threads` | Ordered gate thread IDs for the repository and PR. These IDs, not index entries, determine the list and deduplication marker. Preserve count, recipients and other reasons. |
+| `Thread.id`, `Thread.root`, `Thread.reviewer` | Join by review thread ID. The first comment supplies the positive numeric root ID (`E` plus that ID) and original author login, including bot reviewers. Never substitute the escalation author. |
+| `View.entries`, `View.selectable` | Rebuild with the live PR head and branch, all pages of threads and timeline, verified grouped history, lock times and the sweep's blocked-user and permission rules. Key entries by stable `E` ID and confirm the matching thread ID. |
+| `View.index` | A single visible `github-actions[bot]` index on this PR with valid comment ID, header and issue time. The entire body must equal the current complete view's rendering, not just its head or code. |
 
 ## Derivation on each due notice
 
