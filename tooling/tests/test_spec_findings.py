@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 from tooling.ci import spec_findings
@@ -30,7 +31,8 @@ def review_snapshot(review_id, findings, **overrides):
     payload = json.dumps(record, sort_keys=True, separators=(",", ":"))
     title = "Changes requested" if record["verdict"] == "changes-requested" else "Conformant"
     return {
-        "target": target, "same_repo": True, "index_url": INDEX,
+        "target": target, "same_repo": True, "index_url": INDEX, "complete": True,
+        "default_ref": "refs/heads/main", "history": [], "request_id": f"request-{review_id}",
         "attempt": {
             "request_id": f"request-{review_id}", "workflow": ".github/workflows/sdd-spec-review.lock.yml",
             "ref": "refs/heads/main", "run_id": 1000 + review_id, "run_attempt": 1, "checkout": HEAD,
@@ -47,6 +49,96 @@ def review_snapshot(review_id, findings, **overrides):
         },
         "threads": [], "dispositions": [],
     }
+
+
+def with_mirror(snapshot, key="F1", root=501):
+    comment = {"id": root, "pull_request_review_id": snapshot["review"]["id"],
+               "user": {"login": "github-actions[bot]"}, "body": f"{key}: Show the missing message.",
+               "path": "login.py", "line": 8, "side": "RIGHT"}
+    snapshot["threads"].append(comment)
+    snapshot["receipt"]["mirrors"][key] = {"root": root, "sha256": spec_findings.mirror_digest(comment)}
+    return snapshot
+
+
+class HistoryTest(unittest.TestCase):
+    def evaluate(self, snapshot):
+        return spec_findings.evaluate(json.dumps(snapshot), repository_id="42", pr="17", head=HEAD,
+                                      branch="feature/login", pr_url=PR_URL)
+
+    def test_replay_and_carry_forward_preserve_original_identity_and_omissions(self):
+        first = with_mirror(review_snapshot(81, [CHANGE, dict(CHANGE, id="F2")]))
+        repeat = review_snapshot(82, [dict(CHANGE, id="F3", prior_id="R81F1")])
+        clean = review_snapshot(83, [])
+        clean["history"] = [repeat, first, first]
+        clean["threads"] = first["threads"]
+        blocked, lines = self.evaluate(clean)
+        self.assertTrue(blocked)
+        self.assertIn("2 blockers", lines[0])
+        rows = [row for row in lines if "R81F1" in row]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("#discussion_r501", rows[0])
+        self.assertIn("#pullrequestreview-82", rows[0])
+        self.assertIn("R81F2", "\n".join(lines))
+        clean["history"] = [first, repeat]
+        self.assertEqual(self.evaluate(clean), (blocked, lines))
+        clean["history"] = [first]
+        first["target"]["head"] = first["attempt"]["checkout"] = first["review"]["commit_id"] = "e" * 40
+        self.assertTrue(self.evaluate(clean)[0])
+
+    def test_mirror_requires_exact_readback_but_missing_mirror_keeps_body_actionable(self):
+        original = with_mirror(review_snapshot(81, [CHANGE, dict(CHANGE, id="F2")]))
+        original["threads"].append({"id": 99, "pull_request_review_id": 1})
+        blocked, lines = self.evaluate(original)
+        self.assertTrue(blocked)
+        self.assertIn("2 blockers", lines[0])
+        self.assertNotIn("sdd:re-review", "\n".join(lines))
+        for fields in (None, {"id": 502}, {"body": "F2: other"}, {"line": 10},
+                       {"user": {"login": "other"}}, {"pull_request_review_id": 90}):
+            snapshot = deepcopy(original)
+            if fields:
+                snapshot["threads"][0].update(fields)
+            else:
+                snapshot["threads"].pop(0)
+            with self.subTest(fields=fields):
+                blocked, lines = self.evaluate(snapshot)
+                self.assertTrue(blocked)
+                self.assertIn("R81F1", "\n".join(lines))
+                self.assertIn("sdd:re-review", "\n".join(lines))
+
+    def test_invalid_prior_links_never_collapse_changes(self):
+        first = review_snapshot(81, [CHANGE, ADVICE])
+        linked = dict(CHANGE, prior_id="R81F1")
+        for findings in ([dict(linked, prior_id="R80F1")], [dict(linked, prior_id="R81F2")],
+                         [dict(linked, location="FR-002")], [linked, dict(linked, id="F3")]):
+            current = review_snapshot(82, findings)
+            current["history"] = [first]
+            with self.subTest(findings=findings), self.assertRaises(spec_findings.InvalidReview):
+                self.evaluate(current)
+        current = review_snapshot(82, [linked])
+        current["history"] = [first]
+        with self.assertRaises(spec_findings.InvalidReview):
+            spec_findings.reconcile(current, PR_URL, closed={"R81F1"})
+        first["target"]["pr"] = 18
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.evaluate(current)
+
+    def test_invalid_source_is_not_evidence(self):
+        for section, fields in [
+            (None, {"complete": False}), (None, {"request_id": "other"}), (None, {"history": None}),
+            ("receipt", {"expired": True}), ("receipt", {"sha256": "0" * 64}), ("receipt", {"review_id": 82}),
+            ("review", {"user": {"login": "lookalike"}}), ("review", {"state": "DISMISSED"}),
+            ("review", {"commit_id": "f" * 40}), ("attempt", {"workflow": "other.yml"}),
+            ("attempt", {"ref": "refs/heads/topic"}), ("attempt", {"run_attempt": 0}),
+        ]:
+            snapshot = review_snapshot(81, [])
+            (snapshot[section] if section else snapshot).update(fields)
+            with self.subTest(section=section, fields=fields), self.assertRaises(spec_findings.InvalidReview):
+                self.evaluate(snapshot)
+        snapshot = review_snapshot(81, [])
+        for other in (review_snapshot(81, [CHANGE]), review_snapshot(82, [])):
+            snapshot["history"] = [other]
+            with self.assertRaises(spec_findings.InvalidReview):
+                self.evaluate(snapshot)
 
 
 class ReviewPolicyTest(unittest.TestCase):

@@ -43,7 +43,7 @@ Record observations in ledger history or on the PR, never in this file.
 **Independent test:** Replay the published review with and without one mirror.
 Count two blockers both times; keep advisory notes separate.
 
-- [ ] T003 [US1] Test then implement the v1 reader and history reconciliation
+- [X] T003 [US1] Test then implement the v1 reader and history reconciliation
   in `tooling/tests/test_spec_findings.py` and `tooling/ci/spec_findings.py`.
   Follow `data-model.md` `Publication.attempt`, `Publication.GitHub review ID and URL`,
   `Publication.body digest`, `Publication.finding list`,
