@@ -1022,6 +1022,12 @@ when there are no review threads. It only considers ready, same-repository
 SDD feature. It yields to human gates, manual work, active sessions and
 review triage. It never makes a PR ready, merges or deploys it.
 
+After a successful sweep on the default branch, recovery checks the same
+PRs as discovery. When discovery was skipped, only a person's comment on
+an open PR or a numbered manual sweep can supply one direct target.
+Review waits, continuation handoffs and failed or empty lookups never use
+that fallback. Recovery remains a separate protected job.
+
 **Choose the checks first.** Review `.github/sdd-ci-recovery.json` on the
 default branch. This example is a policy, not a workflow to run:
 

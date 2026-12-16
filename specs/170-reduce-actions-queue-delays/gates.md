@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 2
+converge_passes: 3
 converge_gap_passes: 1
 review_rounds: 1
 updated: 2026-12-16
@@ -80,3 +80,5 @@ on the human's behalf.
 - 2026-12-16 — implementation complete
 - 2026-12-16 — converged after 2 pass(es); tests green (336 passed, 1 local skip: pinned PSScriptAnalyzer 1.24.0 unavailable; 1.25.0 tooling lint passed with one existing warning). 8 requirements, 5 success criteria, 13 scenarios, 4 design decisions, 9 tasks and 7 principles checked; no remaining findings. Action pins, actionlint, ShellCheck and 5 gh-aw lock validations passed.
 - 2026-12-16 — Review round 1: applied Copilot thread 4939245866 within FR-005/T003. A competing run visible in the final snapshot now leaves the human response unclaimed; a clear sweep records it immediately before one matching dispatch. Reproduced on 1d5c890, verified with 140 focused tests on the candidate patch and a real-selection fixture.
+- 2026-12-16 — FR-003/004/005 integration following #167 (main 84dd8b0): preserve one protected recovery target for open human PR comments and numbered dispatches after a successful direct sweep. No new permissions, opt-in or resolver. 38 offline routing scenarios and 5 invalid lookup controls passed; duplicate signals shared one simulated retry, no relay. All 269 focused tests and nine replay outcomes passed.
+- 2026-12-16 — Converged after 3 passes; no gaps after integration. Full local suite 467 passed, one unavailable PSScriptAnalyzer 1.24.0 fixture skipped. Installed 1.25.0 had one existing warning and no errors. ShellCheck, pins, actionlint and all 5 compiled locks passed.

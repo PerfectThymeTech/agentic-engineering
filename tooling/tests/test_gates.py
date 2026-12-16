@@ -1438,13 +1438,22 @@ class TriageSweepTest(unittest.TestCase):
         self.assertNotIn("contents: write", job)
         self.assertNotIn("SDD_AUTO_CONTINUE", job)
 
-    def test_recovery_uses_only_successfully_discovered_prs(self):
+    def test_recovery_uses_discovery_or_a_single_direct_sweep_target(self):
         job, _ = self.recovery_job()
         admission = " ".join(job.split("    if: >-", 1)[1].split("    runs-on:", 1)[0].split())
+        self.assertIn("!inputs.wait && !inputs.handoff && !inputs.requested_at", admission)
         self.assertIn("needs.resolve.result == 'success' && needs.resolve.outputs.prs && "
                       "needs.resolve.outputs.prs != '[]'", admission)
-        self.assertNotIn("needs.resolve.result == 'skipped'", admission)
-        self.assertIn("pr: ${{ fromJSON(needs.resolve.outputs.prs) }}", job)
+        direct = admission.split("needs.resolve.result == 'skipped' && !needs.resolve.outputs.prs && (", 1)[1]
+        self.assertIn("github.event_name == 'issue_comment' && github.event.issue.pull_request && "
+                      "github.event.issue.state == 'open' && github.event.comment.user.type == 'User' && "
+                      "github.event.issue.number > 0", direct)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.pr > 0", direct)
+        self.assertCountEqual(re.findall(r"github.event_name == '(\w+)'", direct),
+                              ["issue_comment", "workflow_dispatch"])
+        matrix = " ".join(job.split("      matrix:", 1)[1].split("    permissions:", 1)[0].split())
+        self.assertIn("fromJSON(needs.resolve.outputs.prs || format('[{0}]', "
+                      "toJSON(inputs.pr || github.event.issue.number)))", matrix)
 
     def test_recovery_default_off_never_enters_the_ordinary_sweep(self):
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "octo/repo", "PR": "14"}, clear=True), \
