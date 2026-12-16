@@ -17,9 +17,27 @@ and how to upgrade a repository created from the template.
 - Optional [read-only setup and upgrade preflight](docs/setup.md#read-only-setup-and-upgrade-preflight):
   check local tools, workflow locks, agent settings, hooks and project
   checks, with opt-in disposable compilation and GitHub metadata checks.
+- Optional automatic CI recovery for converged SDD pull requests (#165),
+  off by default. After the triage sweep, a protected default-branch job
+  retries failed required checks within configured limits, then asks the
+  implementing agent for a bounded repair and verifies fresh CI and
+  independent reviews before reporting recovery. It
+  adds the `sdd:ci-tracked` label, an `sdd-ci-recovery` environment and a
+  separate Variables-read-only `SDD_CI_VARIABLES_TOKEN` for that environment.
+  The shared relay needs no new permissions. See
+  [setup](docs/setup.md#automatic-ci-recovery) and the
+  [upgrade notes](docs/versioning.md#automatic-ci-recovery).
 
 ### Changed
 
+- [SDD triage sweeps](docs/setup.md#reading-sweep-results) coalesce repeated
+  activity before runner allocation, exclude synthetic merge-queue completions
+  and skip discovery for known PRs. Recovery waits no longer replace native
+  review waits. A verified early review avoids waiting out the timeout, and
+  continuation rechecks shutdown after reading comments (#170).
+  [Upgrade the workflows, helpers and lint configuration together](docs/setup.md#automatic-continuation).
+  The [offline replay](docs/setup.md#offline-sweep-replay) used 36 instead
+  of 55 jobs but created 47 instead of 48 runs; live queue latency wasn't measured.
 - `/speckit-tasks` uses project checks to group dependent edits in one
   push and describe how to verify it. Tests go first within that task
   unless a bug reproducer or an explicit requirement calls for a separate
@@ -39,8 +57,9 @@ and how to upgrade a repository created from the template.
 
 - An early sweep now arranges a [bounded recheck](docs/setup.md#automatic-continuation)
   for an eligible paused Copilot session instead of relying on the next CI
-  result or scheduled sweep (#164). Upgrade both workflows and the three
-  continuation and sweep helpers together on the default branch.
+  result or scheduled sweep (#164). Upgrade both workflows and the matching
+  `tooling/ci/` helpers together on the default branch, including
+  `triage_decisions.py` for grouped review decisions.
 
 - New SDD PRs use `feat(scope): description` or `fix(scope): description`,
   start with `Closes #N` and keep a marked `Refs #N` after any Copilot

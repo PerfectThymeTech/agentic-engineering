@@ -900,7 +900,7 @@ class TriageSweepTest(unittest.TestCase):
         repo = {"full_name": "octo/repo"}
         pr = {"number": 14, "state": "open", "draft": False, "labels": [], "assignees": [],
               "user": {"login": "maintainer", "type": "User"},
-              "head": {"repo": repo, "sha": "abc123"}, "base": {"repo": repo}}
+              "head": {"repo": repo, "sha": "abc123", "ref": "feature/x"}, "base": {"repo": repo}}
         pr.update(extra)
         return pr
 
@@ -1164,7 +1164,7 @@ class TriageSweepTest(unittest.TestCase):
                 if dispatched:
                     dispatch.assert_called_once_with(
                         triage_sweep.dispatch_command("octo/repo", "main", 14, "abc123", "maintainer"), False)
-                    recent.assert_called_once_with("octo/repo", "2026-12-05T22:00:00Z")
+                    recent.assert_any_call("octo/repo", "2026-12-05T22:00:00Z")
 
     def escalation(self, at="2026-12-05T21:50:00Z"):
         return self.triaged(at, "🙋 **Escalated:** needs a person.")
@@ -1227,7 +1227,7 @@ class TriageSweepTest(unittest.TestCase):
 
     def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None,
                    gates_pages=None, live_head="abc123", failed_read=None, sweep_runs=(), dispatched=None,
-                   triage_runs=()):
+                   triage_runs=(), live_changes=None, recent=()):
         calls = []
         runs_api = "repos/octo/repo/actions/workflows/sdd-gates.yml/runs?head_sha=abc123&per_page=100"
         pr_api = "repos/octo/repo/pulls/14"
@@ -1243,7 +1243,14 @@ class TriageSweepTest(unittest.TestCase):
             ("api", "repos/octo/repo/collaborators/maintainer/permission"): '{"permission":"admin"}',
         }
 
+        pr_reads = 0
+
         def gh_text(args, **kwargs):
+            nonlocal pr_reads
+            if args == ["api", pr_api]:
+                pr_reads += 1
+                if pr_reads > 1 and live_changes is not None:
+                    return json.dumps(self.pr(**live_changes))
             if failed_read and args[-1] == {"head": ".head.sha", "runs": runs_api}[failed_read]:
                 raise subprocess.CalledProcessError(1, args, stderr=f"HTTP 502: {failed_read} read failed")
             return responses[tuple(args)]
@@ -1265,11 +1272,11 @@ class TriageSweepTest(unittest.TestCase):
                 redirect_stdout(StringIO()) as out, \
                 patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
                 patch.object(triage_sweep, "fetch_threads", return_value=threads), \
-                patch.object(triage_sweep, "refresh_index"), \
+                patch.object(triage_sweep, "refresh_index") as refresh_index, \
                 patch.object(triage_sweep, "fetch_timeline",
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=list(triage_runs)), \
-                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=list(recent)), \
                 patch.object(triage_sweep, "fetch_sweep_runs", return_value=list(sweep_runs)), \
                 patch.object(triage_sweep, "fetch_dispatched_triage_runs",
                              side_effect=AssertionError("unexpected run listing") if dispatched is None
@@ -1279,7 +1286,59 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "run_gh", side_effect=run_gh):
             self.assertEqual(triage_sweep.main(), 0)
         self.waited = clock[0]
+        self.index_writes = refresh_index.call_count
         return calls, out.getvalue()
+
+    def test_late_competing_run_leaves_the_grouped_response_available_for_the_next_sweep(self):
+        response = triage_sweep.triage_decisions.Response(
+            401, "maintainer", "2026-12-05T22:00:00Z", "apply", ("E11",), "a" * 12, "")
+        competitor = {"id": 7, "display_title": "SDD review triage: PR #14", "status": "queued",
+                      "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        threads = [self.resolved_escalation()]
+        with patch.object(triage_sweep.triage_decisions.View, "choose", return_value=response), \
+                patch.object(triage_sweep, "original_response", return_value=True):
+            calls, _ = self.run_reopen([], threads, labels=["sdd:needs-input"], dispatched=[[competitor]])
+            self.assertEqual((self.index_writes, calls, self.waited), (0, [], 0))
+
+            listed = dict(competitor, id=8, created_at="2099-01-01T00:00:00Z")
+            calls, _ = self.run_reopen([], threads, labels=["sdd:needs-input"], dispatched=[[], [listed]])
+            self.assertEqual((self.index_writes, len(calls)), (1, 1))
+            self.assertIn("decision_id=401", calls[0])
+
+    def test_rechecks_live_target_and_active_triage_before_dispatch_or_notice(self):
+        timeline = self.timeline()
+        timeline[0]["actor"]["login"] = "maintainer"
+        head = self.pr()["head"]
+        busy = {"display_title": "SDD review triage: PR #14", "status": "queued"}
+        for blocked, expected in (("", "workflow"), ("maintainer", "pr")):
+            def publish(**kwargs):
+                return self.run_reopen([], [self.thread()], {"BLOCKED_USERS": blocked},
+                                       timeline=timeline, dispatched=[[]], **kwargs)
+
+            calls, _ = publish()
+            self.assertEqual([c[0] for c in calls], [expected])
+            for change in ({"head": dict(head, sha="def456")}, {"head": dict(head, ref="renamed")},
+                           {"head": dict(head, repo={"full_name": "fork/repo"})}, {"state": "closed"},
+                           {"draft": True}, {"labels": [{"name": "sdd:review-triage"}]}):
+                with self.subTest(blocked=blocked, change=change):
+                    calls, out = publish(live_changes=change)
+                    self.assertEqual(calls, [])
+                    self.assertIn("PR #14: skip:", out)
+                    self.assertEqual(self.waited, 0)
+            self.assertEqual(publish(recent=[busy])[0], [])
+            self.assertEqual(len(publish(recent=[dict(busy, display_title="PR #15")])[0]), 1)
+
+    def test_dispatch_appearing_in_the_final_snapshot_prevents_a_second_start(self):
+        requested = dict(self.timeline()[0], actor={"login": "maintainer", "type": "User"})
+        run = {"id": 7, "display_title": "SDD review triage: PR #14", "status": "queued",
+               "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        for listed in (run, dict(run, status="completed", conclusion="success")):
+            with self.subTest(status=listed["status"]):
+                calls, out = self.run_reopen([], [self.thread()], timeline=[requested, self.timeline()[1]],
+                                             dispatched=[[listed]])
+                self.assertEqual(calls, [])
+                self.assertIn("PR #14: skip:", out)
+                self.assertEqual(self.waited, 0)
 
     def test_a_dispatch_holds_the_slot_until_the_triage_run_is_listed(self):
         # Two sweep jobs for #99 started triage 9 seconds apart: the second didn't list the first's run yet.
@@ -1352,6 +1411,58 @@ class TriageSweepTest(unittest.TestCase):
         self.assertNotIn("workflow_dispatch", starters)
         self.assertNotIn("pull_request", starters)
 
+    @staticmethod
+    def recovery_job():
+        workflow = (ROOT / ".github/workflows/sdd-triage-sweep.yml").read_text(encoding="utf-8")
+        before, job = workflow.split("\n  recover:\n", 1)
+        job, *after = re.split(r"\n  (?=\w[\w-]*:\n)", job, maxsplit=1)
+        return job, before + "".join(after)
+
+    def test_recovery_is_a_separate_default_branch_job_after_triage(self):
+        job, other_jobs = self.recovery_job()
+        self.assertNotIn("SDD_CI_STATE_KEY", other_jobs)
+        self.assertNotIn("SDD_CI_VARIABLES_TOKEN", other_jobs)
+        self.assertIn("SDD_CI_VARIABLES_TOKEN: ${{ secrets.SDD_CI_VARIABLES_TOKEN }}", job)
+        self.assertIn("!inputs.handoff", job)
+        self.assertIn("statuses: read", job)
+        self.assertNotIn("--recover-ci", other_jobs)
+        for guard in ("needs: [resolve, sweep]", "needs.sweep.result == 'success'",
+                      "vars.AGENTIC_WORKFLOWS == 'on'", "vars.SDD_AUTO_FIX_CI == 'on'",
+                      "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
+                      "github.event_name != 'pull_request'", "!inputs.wait",
+                      "group: sdd-ci-recovery-pr-${{ matrix.pr }}", "cancel-in-progress: false",
+                      "name: sdd-ci-recovery", "deployment: false", "persist-credentials: false",
+                      "ref: ${{ github.sha }}", "SDD_CI_STATE_KEY: ${{ secrets.SDD_CI_STATE_KEY }}",
+                      "python3 tooling/ci/triage_sweep.py --recover-ci"):
+            self.assertIn(guard, job)
+        self.assertNotIn("contents: write", job)
+        self.assertNotIn("SDD_AUTO_CONTINUE", job)
+
+    def test_recovery_uses_discovery_or_a_single_direct_sweep_target(self):
+        job, _ = self.recovery_job()
+        admission = " ".join(job.split("    if: >-", 1)[1].split("    runs-on:", 1)[0].split())
+        self.assertIn("!inputs.wait && !inputs.handoff && !inputs.requested_at", admission)
+        self.assertIn("needs.resolve.result == 'success' && needs.resolve.outputs.prs && "
+                      "needs.resolve.outputs.prs != '[]'", admission)
+        direct = admission.split("needs.resolve.result == 'skipped' && !needs.resolve.outputs.prs && (", 1)[1]
+        self.assertIn("github.event_name == 'issue_comment' && github.event.issue.pull_request && "
+                      "github.event.issue.state == 'open' && github.event.comment.user.type == 'User' && "
+                      "github.event.issue.number > 0", direct)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.pr > 0", direct)
+        self.assertCountEqual(re.findall(r"github.event_name == '(\w+)'", direct),
+                              ["issue_comment", "workflow_dispatch"])
+        matrix = " ".join(job.split("      matrix:", 1)[1].split("    permissions:", 1)[0].split())
+        self.assertIn("fromJSON(needs.resolve.outputs.prs || format('[{0}]', "
+                      "toJSON(inputs.pr || github.event.issue.number)))", matrix)
+
+    def test_recovery_default_off_never_enters_the_ordinary_sweep(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "octo/repo", "PR": "14"}, clear=True), \
+                patch.object(sys, "argv", ["triage_sweep.py", "--recover-ci"]), \
+                patch.dict(sys.modules, {"triage_sweep": triage_sweep}), \
+                patch.object(subprocess, "run", side_effect=AssertionError("unexpected live command")), \
+                redirect_stdout(StringIO()):
+            self.assertEqual(triage_sweep.main(), 0)
+
     def test_a_review_request_without_a_waiting_run_needs_one(self):
         now = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc)
         timeline = self.timeline(self.copilot_request(now - timedelta(minutes=5)))
@@ -1364,6 +1475,11 @@ class TriageSweepTest(unittest.TestCase):
         # A waiting run for this pull request since the request covers it; one for another pull request, or
         # one from before the request, doesn't.
         self.assertEqual(needs(runs=[self.waiting_run(14, "2026-12-09T14:55:02Z")]), "")
+        delayed = self.waiting_run(14, "2026-12-09T14:59:00Z")
+        for hint, expected in (("2026-12-09T14:50:00Z", requested), (requested, ""), ("malformed", requested)):
+            with self.subTest(hint=hint):
+                run = dict(delayed, display_title=f"{delayed['display_title']} requested {hint}")
+                self.assertEqual(needs(runs=[run]), expected)
         self.assertEqual(needs(runs=[self.waiting_run(15, "2026-12-09T14:55:02Z"),
                                      self.waiting_run(14, "2026-12-09T14:50:00Z"),
                                      {"display_title": "Fix the parser", "created_at": "2026-12-09T14:55:02Z"}]),
@@ -1380,7 +1496,7 @@ class TriageSweepTest(unittest.TestCase):
         # review_requested run while the pull request still counted as conflicted.
         timeline = self.timeline(self.copilot_request(datetime.now(timezone.utc) - timedelta(minutes=3)))
         wait = ["workflow", "run", "sdd-triage-sweep.yml", "--repo", "octo/repo", "--ref", "main",
-                "-f", "pr=14", "-f", "wait=true"]
+                "-f", "pr=14", "-f", "wait=true", "-f", f"requested_at={timeline[-1]['created_at']}"]
         calls, out = self.run_reopen([], [], env={"START_WAITER": "true"}, timeline=timeline)
         self.assertEqual(calls, [wait])
         self.assertIn("started a run that waits for the requested Copilot review", out)
@@ -1585,15 +1701,54 @@ class TriageSweepTest(unittest.TestCase):
                "conclusion": None}
         self.assertEqual(self.plan(runs=[run])[0], "skip")
 
+    def test_writer_requires_a_single_canonical_pr_before_any_lookup(self):
+        for value in ("", "#", " ", "0", "00", "-1", "1e2", "012", "#14", "14 ", "14,15", "14\n15", "１４"):
+            with self.subTest(value=value), patch.dict(os.environ, {"GITHUB_REPOSITORY": "octo/repo", "PR": value},
+                                                       clear=True), redirect_stdout(StringIO()) as out, \
+                    patch.object(sys, "argv", ["triage_sweep.py", "--sweep-one"]), \
+                    patch.object(triage_sweep, "gh_text", side_effect=AssertionError("unexpected discovery")):
+                self.assertEqual(triage_sweep.main(), 1)
+                self.assertIn("::error::", out.getvalue())
+
+    def test_resolver_normalizes_legacy_numbers_and_rejects_unscoped_targets(self):
+        for value, event, expected in ((" #014 ", "workflow_dispatch", "prs=[14]"),
+                                       ("0014", "workflow_dispatch", "prs=[14]"),
+                                       ("#", "workflow_dispatch", ""), (" ", "workflow_dispatch", ""),
+                                       ("0", "workflow_dispatch", ""), ("", "workflow_run", ""),
+                                       ("", "check_run", ""), ("", "issue_comment", "")):
+            env = {"GITHUB_REPOSITORY": "octo/repo", "PR": value, "GITHUB_EVENT_NAME": event}
+            with self.subTest(value=value, event=event), patch.dict(os.environ, env, clear=True), \
+                    patch.object(sys, "argv", ["triage_sweep.py", "--resolve"]), redirect_stdout(StringIO()) as out, \
+                    patch.object(triage_sweep, "gh_text", side_effect=AssertionError("unexpected broad lookup")):
+                self.assertEqual(triage_sweep.main(), 0 if expected else 1)
+                self.assertTrue(out.getvalue().startswith(expected or "::error::"))
+
+    def test_shared_revision_discovers_all_pages_including_drafts_but_no_forks_or_old_heads(self):
+        sha = "b" * 40
+        head = dict(self.pr()["head"], sha=sha)
+        first = self.pr(head=head)
+        pages = [[first, self.pr(number=15, head=dict(head, repo={"full_name": "fork/repo"}))],
+                 [self.pr(number=16), first, self.pr(number=17, head=head, draft=True),
+                  self.pr(number=18, head=head, state="closed")]]
+        env = {"GITHUB_REPOSITORY": "octo/repo", "HEAD_SHA": sha, "GITHUB_EVENT_NAME": "check_run"}
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["triage_sweep.py", "--resolve"]), \
+                patch.object(triage_sweep, "gh_text", return_value=json.dumps(pages)) as gh, \
+                redirect_stdout(StringIO()) as out:
+            self.assertEqual(triage_sweep.main(), 0)
+            gh.assert_called_once_with(["api", "--paginate", "--slurp", f"repos/octo/repo/commits/{sha}/pulls?per_page=100"],
+                                       timeout=None)
+            self.assertEqual(out.getvalue().strip(), "prs=[14, 17]")
+
     def test_head_completion_routes_only_eligible_prs_and_skips_visible_dispatch(self):
         sha = "a" * 40
-        head = {"repo": {"full_name": "octo/repo"}, "sha": sha}
+        head = {"repo": {"full_name": "octo/repo"}, "sha": sha, "ref": "feature/x"}
         prs = [self.pr(head=head), self.pr(number=15, draft=True, head=head),
                self.pr(number=16, head=dict(head, repo={"full_name": "stranger/repo"})),
                self.pr(number=17, state="closed", head=head), self.pr(number=18)]
         responses = {
             ("api", "--paginate", "--slurp", f"repos/octo/repo/commits/{sha}/pulls?per_page=100"):
                 json.dumps([prs]),
+            ("api", "repos/octo/repo/pulls/14"): json.dumps(prs[0]),
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
             ("api", "repos/octo/repo/collaborators/requester/permission"): '{"permission":"write"}',
         }
@@ -1604,6 +1759,7 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_timeline", return_value=self.timeline()) as timeline, \
                 patch.object(triage_sweep, "fetch_threads", return_value=[self.thread()]) as threads, \
                 patch.object(triage_sweep, "fetch_triage_runs", side_effect=lambda repo: list(runs)), \
+                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
                 patch.object(triage_sweep, "fetch_dispatched_triage_runs", return_value=[]), \
                 patch.object(triage_sweep, "wait_until_dispatched", return_value=True), \
                 patch.object(triage_sweep, "run_gh") as dispatch:
@@ -1675,7 +1831,7 @@ class TriageSweepTest(unittest.TestCase):
         self.assertEqual(sleep.call_count, 2)
         with patch.object(triage_sweep, "gh_text", return_value=f"{created}\n") as gh:
             self.assertEqual(triage_sweep.run_created("octo/repo", "99"), created)
-        gh.assert_called_once_with(["api", "repos/octo/repo/actions/runs/99", "--jq", ".created_at"])
+        gh.assert_called_once_with(["api", "repos/octo/repo/actions/runs/99", "--jq", ".created_at"], timeout=None)
         self.assertEqual(triage_sweep.run_created("octo/repo", ""), "")
 
     def test_wait_deadline_includes_timeline_reads_and_caps_the_last_sleep(self):
@@ -1694,10 +1850,80 @@ class TriageSweepTest(unittest.TestCase):
             now += seconds
 
         with patch.object(triage_sweep.time, "monotonic", side_effect=lambda: now):
-            self.assertFalse(triage_sweep.wait_for_review(load, sleep, timeout=60, interval=20))
-        self.assertEqual(budgets, [60, 34, 8])
-        self.assertEqual(sleeps, [20, 20, 2])
-        self.assertEqual(now, 160)
+            self.assertFalse(triage_sweep.wait_for_review(load, sleep, timeout=55, interval=20))
+        self.assertEqual(budgets, [55, 35, 15])
+        self.assertEqual(sleeps, [14, 14, 9])
+        self.assertEqual(now, 155)
+
+    def test_pre_run_review_needs_an_exact_request_and_live_confirmation(self):
+        requested = self.timeline()[0]["created_at"]
+        newer = dict(self.timeline()[0], created_at="2026-12-05T21:30:00Z")
+        clear = self.pr(requested_reviewers=[])
+        for hint, timeline, live, expected in (
+            (requested, self.timeline(), clear, True),
+            ("", self.timeline(), clear, False),
+            ("2026-12-05T21:26:00Z", self.timeline(), clear, False),
+            (requested, self.timeline(newer), clear, False),
+            (requested, self.timeline(), self.pr(), False),
+            (requested, self.timeline(), self.pr(requested_reviewers=[self.COPILOT]), False),
+            (requested, self.timeline(), self.pr(requested_reviewers=[{}]), False),
+            (requested, [self.timeline()[0], dict(self.timeline()[1], user={"login": "person"})], clear, False),
+        ):
+            with self.subTest(hint=hint, timeline=timeline, live=live):
+                clock = [0]
+                with patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
+                    landed = triage_sweep.wait_for_review(
+                        lambda remaining: timeline, lambda s: clock.__setitem__(0, clock[0] + s),
+                        timeout=40, not_before="2026-12-05T21:31:00Z",
+                        requested_at=hint, load_pr=lambda remaining: live)
+                self.assertIs(landed, expected)
+                self.assertEqual(clock[0], 0 if expected else 40)
+
+    def test_review_wait_stops_for_a_closed_or_draft_pr_without_using_the_publication_lock(self):
+        for pr in (self.pr(state="closed"), self.pr(draft=True)):
+            with self.subTest(pr=pr):
+                result = triage_sweep.wait_for_review(lambda remaining: [], self.fail, load_pr=lambda remaining: pr)
+                self.assertIsNone(result)
+
+    def test_review_wait_rechecks_eligibility_after_a_transition_not_every_poll(self):
+        clock = [0]
+        reads = []
+
+        def live(remaining):
+            reads.append(remaining)
+            return self.pr(draft=clock[0] >= 40)
+
+        with patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
+            result = triage_sweep.wait_for_review(
+                lambda remaining: [] if clock[0] < 40 else [{"event": "converted_to_draft"}],
+                lambda s: clock.__setitem__(0, clock[0] + s), timeout=60, load_pr=live)
+        self.assertIsNone(result)
+        self.assertEqual(reads, [60, 20])
+
+    def test_recovery_cli_charges_all_reads_to_deadline_and_checks_live_reviewers(self):
+        clock = [0]
+        calls = []
+
+        def read(args, *, timeout):
+            calls.append((args, timeout))
+            clock[0] += 2
+            return {"repos/octo/repo/actions/runs/99": "2026-12-05T21:31:00Z",
+                    "repos/octo/repo/issues/14/timeline?per_page=100": json.dumps([self.timeline()]),
+                    "repos/octo/repo/pulls/14": json.dumps(self.pr(requested_reviewers=[]))}[
+                        next(arg for arg in args if arg.startswith("repos/"))]
+
+        env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "GITHUB_RUN_ID": "99",
+               "REQUESTED_AT": self.timeline()[0]["created_at"], "WAIT_SECONDS": "900"}
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep", "--wait-review"]), \
+                patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(triage_sweep.time, "sleep", side_effect=AssertionError("unnecessary sleep")), \
+                patch.object(triage_sweep, "gh_text", side_effect=read), redirect_stdout(StringIO()) as out:
+            self.assertEqual(triage_sweep.main(), 0)
+            self.assertIn("landed=true", out.getvalue())
+            self.assertEqual([timeout for _, timeout in calls], [600, 598, 596])
+            os.environ["REQUESTED_AT"] = "2026-13-01T10:00:00Z"
+            self.assertEqual(triage_sweep.main(), 1)
+            self.assertEqual(len(calls), 3)
 
     def test_wait_review_reports_whether_the_review_landed_and_writes_nothing(self):
         budgets = []
