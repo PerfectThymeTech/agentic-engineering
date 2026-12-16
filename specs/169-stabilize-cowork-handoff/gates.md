@@ -1,7 +1,7 @@
 ---
 feature: 169-stabilize-cowork-handoff
 issue: 169
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -85,3 +85,4 @@ on the human's behalf.
 - 2026-12-16 — T011: reproduced bare answer being saved as Skip. Now rejects silence without touching stored state, maps explicit standalone Skip to the pending card and documents ambiguous-picker recovery. 35 targeted tests, lint and package checks passed. Native behavior awaits fresh observation.
 - 2026-12-16 — T012: reproduced refusal of the resolving sheet path. Active-sheet authored wording now binds to review evidence and settlement. 18 focused checks and 3 repeated controls including actual import passed. Schema, skill and package checks passed.
 - 2026-12-16 — T013: reproduced complete and partial repairs hidden from round one. Follow-up start now reports register-only baseline checks. Verification enforces original detection, unchanged question evidence and settlement on transfer. 30 targeted checks, lint and packaging passed.
+- 2026-12-16 — T014 paused: 214 tests on both clean revisions, 58/58 packaged checks, repeated archive comparisons and 30 checks after sync passed. Renderers exercised and images inspected. One corrected live handoff verified after explicit Skip recovery; three stopped at the monthly service credit limit. Resume only after credits return; timed reader and isolation evidence outstanding. No final acceptance or deployment to production.
