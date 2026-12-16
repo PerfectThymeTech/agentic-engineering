@@ -73,3 +73,4 @@ on the human's behalf.
 - 2026-12-16 — resumed: T010
 - 2026-12-16 — implement session: T010–T010 (Phase 5: User Story 3 — Explain gaps safely (P2))
 - 2026-12-16 — T010: reproduced lost endpoints under truncation, denial and conflicting evidence, and invalid ref encoding failure. 70 offline report tests and 219 related regressions passed. Verified exits 0/1/2, read-only calls and sanitized streams. Manual replay kept unlinked facts separate, preserved a known implementation start and distinguished zero queue from unfinished execution.
+- 2026-12-16 — paused after T010: Phase 5: User Story 3 — Explain gaps safely (P2) done
