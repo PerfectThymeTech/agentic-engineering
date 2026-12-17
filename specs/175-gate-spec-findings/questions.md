@@ -2,12 +2,12 @@
 feature: 175-gate-spec-findings
 gate: implement
 round: 1
-status: open
+status: answered
 ---
 
 # Review-history analysis
 
-## Open Q1: Provenance when the receipt is lost
+## Answered Q1: Provenance when the receipt is lost
 
 The approved recovery contract requires a verified publication receipt for
 each outstanding finding, but also allows attributed human reconciliation
@@ -23,6 +23,13 @@ evidence may establish that finding's provenance?
 
 No option permits a fresh review alone to erase findings or authorizes
 activation, settings changes, a live queue exercise, or merge.
+
+**Answer:** A — [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7807383454)
+requires independent coordinator verification of the complete set from
+surviving GitHub evidence, including original review and source, workflow
+run and attempt, finding content and later dispositions. Persist and verify
+the recovered record before re-review; incomplete or conflicting evidence
+blocks. This design decision is not implementation approval.
 
 ### Answered Q1 (analysis pass 5): Recovery without a complete authenticated record
 

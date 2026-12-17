@@ -1,18 +1,18 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: passed
+analyze: pending
 analyze_passes: 6
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
-converge: in-progress
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 5
 converge_gap_passes: 1
 review_rounds: 3
@@ -133,3 +133,4 @@ on the human's behalf.
 - 2026-12-17 — paused in converge after pass 5: T023 was appended after this session had already implemented Phase 8 tasks; a fresh session must implement T023 before the next convergence pass.
 - 2026-12-17 — implementation paused at T023: human decision required on provenance when both receipt and authenticated reservation are unavailable; verified-history restoration and grouped review fixes pushed, recovery remains fail-closed
 - 2026-12-17 — review round 3: 1 applied, 2 rejected, 7 escalated
+- 2026-12-17 — Integrated @marvinbuss Q1:A: independently verify surviving recovery provenance; plan and T023 revised, T024 added; reopen analysis, implementation approval and convergence.

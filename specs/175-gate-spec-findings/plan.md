@@ -78,11 +78,13 @@ replacement before rollout, not just a successful dispatch.
    records fail closed with actionable recovery. When no complete
    authenticated reservation record is available, first restore the complete
    outstanding set from verifiable publication history. If that cannot
-   establish completeness, allow recovery only through explicit, attributed
-   reconciliation of the complete known set by an authorized human using
-   #154 triage. The trusted coordinator must persist and verify that complete
-   reconciled record before a fresh review can replace unavailable history;
-   otherwise remain blocked. Add regression-first coverage for publication
+   establish completeness, allow explicit, attributed #154 reconciliation
+   only when the coordinator independently verifies the complete inventory,
+   original publications and all subsequent dispositions under the
+   [recovery contract](contracts/review.md#recovery-without-a-receipt-and-reservation).
+   Persist and read back both the coordinator's immutable attestation and
+   complete reservation record before re-review; uncertain coverage blocks.
+   Add regression-first coverage for publication
    history restoration, artifact loss between reservations, explicit human
    reconciliation, expired manifests, and failed or partial publications
    with complete and incomplete history.
@@ -137,8 +139,13 @@ coverage. Missing or incomplete history never means no findings. The
 recovery order is to restore complete history from verifiable publication
 evidence first. If that fails, an authorized human may explicitly reconcile
 the complete known set through the existing attributed #154 triage process.
-The trusted coordinator must persist and verify that reconciled set before a
-fresh review can replace unavailable history; if completeness remains
-uncertain, the gate stays blocked. The regression-first work is planned in
-Phase 8 of `tasks.md`; implementation and convergence remain blocked on fresh
-analysis and explicit approval.
+The [later provenance decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7807383454)
+requires independent verification of surviving GitHub evidence for the
+complete inventory, original publications and all later dispositions, not
+merely the human's assertion. Persist and verify the coordinator's immutable
+recovery attestation and bounded reservation record before a fresh review;
+if evidence cannot prove completeness, stay blocked. This may leave legacy
+cases blocked when suitable evidence no longer exists. Reuse existing
+permissions and #154; do not activate enforcement. T023 and its follow-up in
+`tasks.md` require fresh analysis and explicit approval before implementation
+or convergence resumes.

@@ -74,8 +74,9 @@ to verify that artifact loss between reservations preserves every known open
 finding. When the reservation record is unavailable, first restore the
 complete set from verifiable publication history. If that cannot establish
 completeness, reject a clean replacement until an authorized human explicitly
-reconciles the complete known set through attributed #154 triage and the
-trusted coordinator persists it. Unauthorized, unattributed or partial
+requests reconciliation through attributed #154 triage, the trusted
+coordinator independently verifies the complete evidence and persists and
+reads back both its attestation and the reservation. Unauthorized, unattributed or partial
 reconciliation remains blocked, as do missing, incomplete, untrusted or
 over-capacity records that cannot be recovered. Expired manifests and failed
 or partial earlier publications may be superseded only after complete
@@ -89,11 +90,14 @@ verified**.
 1. Restore the complete outstanding finding set from verifiable publication
    evidence first. Check that the trusted coordinator persisted the complete
    set in the bot-owned reservation before dispatching a fresh review.
-2. If that evidence cannot establish completeness, have an authorized
-   maintainer explicitly reconcile the complete known set through the
-   existing attributed #154 triage process. Confirm that the trusted
-   coordinator persisted and verified the reconciled record before a fresh
-   review can replace unavailable history.
+2. If that evidence cannot establish completeness, an authorized maintainer
+   may request reconciliation through the existing attributed #154 triage
+   process. The trusted coordinator independently verifies the complete
+   inventory, source reviews and workflow attempts, finding contents and
+   subsequent dispositions using the
+   [recovery contract](contracts/review.md#recovery-without-a-receipt-and-reservation).
+   Confirm it persisted and verified both its immutable attestation and the
+   reservation before a fresh review can replace unavailable history.
 3. If any finding is unaccounted for, the record is malformed or too large,
    or persistence cannot be verified, keep the gate blocked and provide
    recovery instructions. A clean review, missing metadata, or a new request
@@ -105,3 +109,18 @@ the replacement carries every unresolved item forward or verifies its
 disposition. Live GitHub enforcement remains **not verified**; this procedure
 does not authorize activation, settings changes, a live queue exercise, or
 merge.
+
+## Receipt-loss design cases
+
+These are design-level expected outcomes, not evidence that the path is
+implemented or that the required GitHub evidence exists in a live repository.
+T023 turns them into offline regression tests after approval.
+
+| Surviving evidence | Expected result |
+| --- | --- |
+| Receipt and reservation absent; complete authenticated coverage, original review and run association, finding content and all dispositions independently verified; valid #154 request | Persist and read back attestation and complete record, then permit re-review; each still-open finding remains a blocker. |
+| Manifest and live review agree, but publication association or inventory coverage is missing | Block; neither matching content nor an unedited bot review establishes completeness. |
+| A deleted review, expired artifact, missing page, conflicting source, altered review, or unauthenticated checkpoint leaves a gap | Block; a fresh clean review or maintainer assertion cannot fill the gap. |
+| A previously dismissed finding's decision or audit is withdrawn or unverifiable | Reopen that finding or block; do not silently discard its history. |
+| Wrong workflow, run, attempt, source revision, finding ID or mirror; stale or unauthorized #154 request | Block without persisting an accepted record or dispatching a review. |
+| Coordinator attestation upload or read-back fails, record exceeds the limit, or the head or decision changes | Block and retry reconciliation against a fresh snapshot; no partial state authorizes dispatch. |

@@ -334,14 +334,33 @@ contract with its compiled workflows, operator guidance and verified checks.
 
 ## Phase 9: Convergence
 
-- [ ] T023 [US3] Add regression-first support for explicit, authorized
-  reconciliation through the existing attributed #154 triage process when
-  verified publication evidence cannot establish the complete outstanding
-  set. Require the trusted coordinator to persist and verify a complete
-  authenticated reservation record before dispatching a fresh review; reject
-  unauthorized, unattributed, partial or conflicting reconciliation and
-  remain blocked when completeness cannot be established. Test the positive
-  and fail-closed recovery cases in `tooling/tests/test_spec_findings.py` and
-  `tooling/tests/test_sweep_replay.py`, then run
-  `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay`
+T023 supersedes the earlier recovery wording in completed T020–T022; those
+tasks document work under the previous design, not approval of this revision.
+
+- [ ] T023 [US3] Test then implement explicit, authorized #154 reconciliation
+  only after verified-history restoration fails, following
+  `contracts/review.md`'s recovery contract and `data-model.md`'s Recovery
+  attestation and Outstanding-finding record. Independently validate the
+  bounded complete inventory, original review, source and revision, trusted
+  workflow/run/attempt and run-to-review association, finding content and
+  identities, mirrors, and all later dispositions; retain closure evidence.
+  Persist and independently read back a trusted coordinator attestation and
+  complete reservation before re-review. Test receipt and reservation loss,
+  valid surviving evidence, edited or conflicting reviews, forged association,
+  deleted or incomplete history, withdrawn dispositions, unauthorized or
+  stale decisions, persistence failure, replay and over-capacity in
+  `tooling/tests/test_spec_findings.py`, `tooling/tests/test_sweep_replay.py`
+  and `tooling/tests/test_triage_decisions.py`. Update
+  `tooling/ci/spec_findings.py`, `tooling/ci/triage_sweep.py`,
+  `tooling/ci/triage_decisions.py` and `.github/workflows/sdd-triage-sweep.yml`
+  as needed for evidence validation, authorized selection and attestation;
+  uncertain evidence must block and no clean review may erase history. Run
+  `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay tooling.tests.test_triage_decisions`
   and record the result in ledger history. (US3/AC3, FR-005; partial)
+
+- [ ] T024 [US3] Update `docs/setup.md` for the verified receipt-loss recovery
+  contract after T023. Describe the required evidence, attributed #154 request,
+  coordinator read-back, failure and escalation paths, and retention limits;
+  never direct a maintainer to activate enforcement or infer completeness.
+  Check its recovery procedure against `contracts/review.md` and
+  `quickstart.md`: unavailable or unverifiable evidence stays blocked.

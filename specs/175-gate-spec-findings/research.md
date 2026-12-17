@@ -160,3 +160,17 @@ triage may seed recovery. The trusted coordinator persists and verifies the
 complete reconciled record before a fresh review; otherwise the gate remains
 blocked with recovery instructions. A fresh review alone cannot establish
 completeness.
+
+**Receipt-loss provenance:** [Q1:A](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7807383454)
+narrows that recovery: the #154 decision requests reconciliation, while the
+coordinator must independently verify a complete inventory and each source,
+publication attempt and later disposition. The
+[contract](contracts/review.md#recovery-without-a-receipt-and-reservation)
+requires a trusted coverage boundary and a run-to-review association; neither
+is inferred from a live list or footer. A surviving immutable manifest can
+verify content but cannot alone prove publication or completeness. GitHub
+artifacts can expire or be deleted, so some histories will remain blocked;
+see [GitHub's artifact retention documentation](https://docs.github.com/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/removing-workflow-artifacts).
+Reject a fresh clean review, a human assertion, an editable bot comment or an
+unkeyed digest as alternative proof. Persist the verified reconstruction in
+an immutable coordinator-produced artifact and verify it on later reads.
