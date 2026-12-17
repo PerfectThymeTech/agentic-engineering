@@ -56,3 +56,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T002
 - 2026-12-17 — implement session: T002–T003 (Phase 4: US2 — Authorize a limited comparison)
 - 2026-12-17 — T002: tests failed before the workflow and probe existed; all 8 tests, action pins and pinned actionlint passed. Simulated success and denied reads produced the same three lists; denial failed the probe. No dispatch or live PR read.
+- 2026-12-17 — T003: collector tests failed before implementation; 17 benchmark and 168 related tests passed. Mocked reads verified attempt-specific links, absent jobs, expired logs, checkout failures, rerun isolation and rejection of malformed identities. Action pins and pinned actionlint passed; no live sampling.

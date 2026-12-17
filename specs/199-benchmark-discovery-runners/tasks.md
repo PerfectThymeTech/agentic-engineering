@@ -43,7 +43,7 @@ paired job records using synthetic inputs, without GitHub calls.
   `python3 -m unittest discover -s tooling/tests -p 'test_discovery_benchmark.py' -v`,
   `python3 tooling/ci/check_action_pins.py` and pinned `go run` actionlint
   command must pass. Verify no downstream trigger, grant or production change.
-- [ ] T003 [US2] Test mocked run, attempt, job and log reads in `tooling/tests/test_discovery_benchmark.py`, then implement local `collect` in `tooling/ci/discovery_benchmark.py` (FR-004, FR-007, SC-002).
+- [X] T003 [US2] Test mocked run, attempt, job and log reads in `tooling/tests/test_discovery_benchmark.py`, then implement local `collect` in `tooling/ci/discovery_benchmark.py` (FR-004, FR-007, SC-002).
   Enforce [data-model.md](data-model.md#records) `Request.identity`,
   `Request.slots`, `Job.identity`, `Job.times`, `Job.outcome`, `Job.probe`
   and the contract's read bounds. Check:
