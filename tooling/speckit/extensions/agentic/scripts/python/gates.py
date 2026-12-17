@@ -152,11 +152,6 @@ SCHEMAS = {
     },
 }
 
-# Backwards-compatible aliases for the SDD schema.
-ALLOWED = SCHEMAS["sdd"]["allowed"]
-DEFAULTS = SCHEMAS["sdd"]["defaults"]
-PHASE_LABELS = SCHEMAS["sdd"]["labels"]
-
 FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*?)\s*$")
 VERDICT_RE = re.compile(r"^\s*[-*]\s*\*\*Verdict\*\*\s*:\s*`?([a-z-]+)`?\s*$", re.MULTILINE)
@@ -703,7 +698,7 @@ def cmd_converge_limit(args: argparse.Namespace) -> int:
         print("error: converge-limit requires an SDD ledger", file=sys.stderr)
         return 2
     key = "converge_gap_passes"
-    value = data.get(key, DEFAULTS[key])
+    value = data.get(key, _schema(data)["defaults"][key])
     if not value.isdecimal():
         print(f"error: {key}={value!r} must be a non-negative integer", file=sys.stderr)
         return 2
