@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
@@ -375,9 +375,8 @@ class GatesLedgerTest(unittest.TestCase):
 
 class SddGatesTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.cwd = os.getcwd()
-        os.chdir(self.tmp.name)
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(chdir(directory))
         target = Path(".specify/extensions/agentic/scripts/python")
         target.mkdir(parents=True)
         (target / "gates.py").write_bytes(GATES_PATH.read_bytes())
@@ -386,10 +385,6 @@ class SddGatesTest(unittest.TestCase):
         (self.feature / "spec.md").write_text("# Spec\n", encoding="utf-8")
         subprocess.run([sys.executable, str(target / "gates.py"), "init", "--feature-dir", str(self.feature)],
                        check=True, capture_output=True)
-
-    def tearDown(self):
-        os.chdir(self.cwd)
-        self.tmp.cleanup()
 
     def test_behavior_change_without_spec_fails_unless_exempt(self):
         self.assertFalse(sdd_gates.evaluate(["src/app.py"], draft=False, exempt=False)["ok"])
@@ -404,10 +399,12 @@ class SddGatesTest(unittest.TestCase):
         self.assertEqual(sdd_gates.evaluate(paths, draft=True, exempt=False)["waiting_round"], "")
         set_ledger("awaiting=human", "clarify=in-progress", "clarify_rounds=1")
         (self.feature / "questions.md").write_text("---\ngate: clarify\nround: 2\nstatus: open\n---\n", encoding="utf-8")
-        first = sdd_gates.evaluate(paths, draft=True, exempt=False)
+        with patch.object(sdd_gates, "run_gates", wraps=sdd_gates.run_gates) as calls:
+            first = sdd_gates.evaluate(paths, draft=True, exempt=False)
+        self.assertEqual(sum(call.args[0] == "get" for call in calls.call_args_list), 1)
         self.assertTrue(first["awaiting_human"])
-        self.assertTrue(first["waiting_round"].startswith("sdd:clarify|1|"))
-        self.assertTrue(first["waiting_round"].endswith("|clarify|2"))
+        self.assertEqual(first["waiting_round"], "sdd:clarify|1|0|pending||clarify|2")
+        self.assertEqual(first["issue"], "7")
         set_ledger("clarify_rounds=2")
         (self.feature / "questions.md").write_text("---\ngate: clarify\nround: 3\nstatus: open\n---\n", encoding="utf-8")
         self.assertNotEqual(sdd_gates.evaluate(paths, draft=True, exempt=False)["waiting_round"], first["waiting_round"])
@@ -418,6 +415,18 @@ class SddGatesTest(unittest.TestCase):
         self.assertTrue(draft["ok"])
         self.assertEqual((draft["label"], draft["issue"]), ("sdd:clarify", "7"))
         self.assertFalse(sdd_gates.evaluate(paths, draft=False, exempt=False)["ok"])
+
+    def test_unreadable_gate_metadata_cannot_confirm_issue_ownership(self):
+        read = sdd_gates.run_gates
+
+        def without_metadata(command, *args):
+            return (1, "unavailable") if command == "get" else read(command, *args)
+
+        with patch.object(sdd_gates, "run_gates", side_effect=without_metadata):
+            result = sdd_gates.evaluate(["specs/007-login/spec.md"], draft=True, exempt=False)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["issue"], "")
+        self.assertIn("Cannot read gate metadata", "\n".join(result["messages"]))
 
     def test_one_pull_request_owns_one_feature(self):
         other = Path("specs/008-other")
@@ -492,6 +501,14 @@ class SddGatesTest(unittest.TestCase):
                                             existed_before=lambda d: True)["ok"])
         self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references={42},
                                            existed_before=lambda d: True)["ok"])
+
+    def test_waiting_round_uses_assessment_fields_and_defaults(self):
+        directory = self.make_assessment()
+        Path(directory, "gates.md").write_text(
+            "---\nkind: assess\nissue: 42\nawaiting: human\nverdict: go\n---\n", encoding="utf-8")
+        result = sdd_gates.evaluate([f"{directory}/decision.md"], draft=True, exempt=False, references={42})
+        self.assertEqual(result["issue"], "42")
+        self.assertEqual(result["waiting_round"], "assess:running|0||pending|go||")
 
 
 class GateScriptsSourceTest(unittest.TestCase):
@@ -1666,6 +1683,7 @@ class TriageSweepTest(unittest.TestCase):
         calls, out = self.run_reopen(["--count-review-threads"], threads)
         self.assertEqual(calls, [])
         self.assertIn("unresolved=2\nescalated=1\nescalated_ids=T9\n", out)
+
     def test_selects_the_pull_requests_an_event_concerns(self):
         other = self.pr(number=15, head={"repo": {"full_name": "octo/repo"}, "sha": "def456"})
         closed = self.pr(number=16, state="closed")
@@ -1725,21 +1743,27 @@ class TriageSweepTest(unittest.TestCase):
                 self.assertEqual(triage_sweep.main(), 0 if expected else 1)
                 self.assertTrue(out.getvalue().startswith(expected or "::error::"))
 
-    def test_shared_revision_discovers_all_pages_including_drafts_but_no_forks_or_old_heads(self):
+    def test_revision_discovery_returns_sorted_unique_open_prs_including_drafts(self):
         sha = "b" * 40
         head = dict(self.pr()["head"], sha=sha)
         first = self.pr(head=head)
-        pages = [[first, self.pr(number=15, head=dict(head, repo={"full_name": "fork/repo"}))],
-                 [self.pr(number=16), first, self.pr(number=17, head=head, draft=True),
-                  self.pr(number=18, head=head, state="closed")]]
+        draft = self.pr(number=17, head=head, draft=True)
+        excluded = [self.pr(number=15, head=dict(head, repo={"full_name": "fork/repo"})),
+                    self.pr(number=16), self.pr(number=18, head=head, state="closed")]
         env = {"GITHUB_REPOSITORY": "octo/repo", "HEAD_SHA": sha, "GITHUB_EVENT_NAME": "check_run"}
-        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["triage_sweep.py", "--resolve"]), \
-                patch.object(triage_sweep, "gh_text", return_value=json.dumps(pages)) as gh, \
-                redirect_stdout(StringIO()) as out:
-            self.assertEqual(triage_sweep.main(), 0)
-            gh.assert_called_once_with(["api", "--paginate", "--slurp", f"repos/octo/repo/commits/{sha}/pulls?per_page=100"],
-                                       timeout=None)
-            self.assertEqual(out.getvalue().strip(), "prs=[14, 17]")
+        for pages, expected in (
+            ([[]], []),
+            ([[first, *excluded]], [14]),
+            ([[draft, *excluded], [first, draft]], [14, 17]),
+        ):
+            with self.subTest(expected=expected), patch.dict(os.environ, env, clear=True), \
+                    patch.object(sys, "argv", ["triage_sweep.py", "--resolve"]), \
+                    patch.object(triage_sweep, "gh_text", return_value=json.dumps(pages)) as gh, \
+                    redirect_stdout(StringIO()) as out:
+                self.assertEqual(triage_sweep.main(), 0)
+                gh.assert_called_once_with(["api", "--paginate", "--slurp",
+                                            f"repos/octo/repo/commits/{sha}/pulls?per_page=100"], timeout=None)
+                self.assertEqual(out.getvalue(), f"prs={json.dumps(expected)}\n")
 
     def test_head_completion_routes_only_eligible_prs_and_skips_visible_dispatch(self):
         sha = "a" * 40
