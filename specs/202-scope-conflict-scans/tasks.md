@@ -61,8 +61,8 @@ branch signal and recover separately by default push and manual dispatch.
 T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008 → T009 → T010 →
 T011 → T012 → T013 → T014.
 Historical implementation phases are complete. T010 establishes actual
-baseline workloads and screens the boundary; T011 depends on a safe boundary
-and renewed human approval. T012 follows the workflow change, T013 verifies
+replay inputs and screens the boundary after renewed implementation approval.
+T011 depends on that screen. T012 follows the guarded change, T013 verifies
 the complete candidate, and T014 requires explicit maintainer authorization
 for live activation. No tasks are parallel because they share workflow,
 replay, evidence or recovery dependencies.
@@ -78,14 +78,16 @@ replay, evidence or recovery dependencies.
 **Purpose**: Test the conservative eligibility boundary and establish the
 actual baseline workloads before proposing any workflow change.
 
-- [ ] T010 [US3] Extend `tooling/tests/test_conflict_replay.py` with documented single-pending workflow replacement semantics and the proposed lowercase simple-ref plus single-segment lowercase `copilot/<slug>` eligibility boundary. Include actual redundant `main` and `copilot/*` event sequences separately, case-colliding refs, `main`↔`Main` role changes, numeric defaults, active writers, exact notification oracles, full reconciliation and freshness reminders. Check: `python3 -m unittest -v tooling.tests.test_conflict_replay` verifies no ineligible event replaces pending work and reports modeled starts separately from actual GitHub run/job records. Record available baseline run/job IDs, missing evidence and model outcomes in `research.md` and `gates.py` history; do not claim candidate savings from the model.
+- [ ] T010 [US3] Extend `tooling/tests/test_conflict_replay.py` to compare `d071f5d` job replacement with the proposed single-pending caller using the [two recorded traces](research.md#pass-4-replay-inputs) separately and identical runner availability per pair. Include case collisions, `main`↔`Main` role changes, numeric defaults, active writers, exact notification oracles, full reconciliation and freshness reminders. Use `data-model.md`: `Replay.events`, `Replay.expected_notices`, `Replay.observations`.
+  Check: `python3 -m unittest -v tooling.tests.test_conflict_replay` verifies coverage and no ineligible replacements. Report modeled starts, regressions, actual records and gaps separately in `research.md` and ledger history. If no eligible trace saves at least one start, stop before T011 for human analysis; a model cannot prove live savings.
 
 ## Phase 9: US3 — Apply an approved bounded route
 
 **Independent test**: For every push, observe exactly one applicable scan
 route, with ambiguous refs non-replacing and still fully scannable.
 
-- [ ] T011 [US3] First add routing, case-filter and event-role transition assertions in `tooling/tests/test_conflict_replay.py`, then update `.github/workflows/sdd-conflicts-push.yml` and `.github/workflows/sdd-conflicts.yml` only for the approved bounded eligibility rule. Keep exact branch scope, full reconciliation, freshness, active writers and all non-replacing fallback paths. Check: `python3 -m unittest -v tooling.tests.test_conflict_replay`, `python3 tooling/ci/check_action_pins.py` and pinned actionlint from `quickstart.md` pass; no case-colliding or role-ambiguous event can replace pending work, and no ref is omitted from scans. If case-sensitive admission cannot be verified, keep all candidate refs ineligible and return to the human gate.
+- [ ] T011 [US3] First test the [default-off guard](contracts/conflict-scan.md#admission), complementary filters and role transitions in `tooling/tests/test_conflict_replay.py`, then update `.github/workflows/sdd-conflicts-push.yml` and `.github/workflows/sdd-conflicts.yml` together. Implement `data-model.md`: `Run.push_ref`, `Run.default_branch`, `Run.replacement_eligibility`, `Run.concurrency_group`. Test absent, empty, stale and wrong-repository opt-ins, and simulate enabled isolation for ambiguous metadata, exact/case-fold defaults and distinct refs. Replace the historical numeric-default savings expectation with non-replacement and full/freshness coverage.
+  Check: `python3 -m unittest -v tooling.tests.test_conflict_replay`, `python3 tooling/ci/check_action_pins.py` and pinned actionlint from `quickstart.md` pass. Verify the opt-in is absent before pushing or stop. Every eligible scan still runs while off, no pending work is replaced and no active writer is cancelled.
 - [ ] T012 [US3] Update `docs/setup.md` and `docs/process.md` for the bounded replacement subset, all-ref scan fallback, known `main`/excluded-ref regressions, live evidence limits, recovery, upgrade and paired rollback. Check: manually trace every admission and recovery case in `quickstart.md` against both documents; maintainers can distinguish ineligible, skipped, failed and replaced work without canceling writers.
 
 ## Phase 10: Cross-cutting verification
@@ -97,7 +99,8 @@ route, with ambiguous refs non-replacing and still fully scannable.
 **Purpose**: Verify actual GitHub job starts and admission behavior; a
 deterministic replay alone cannot complete SC-005.
 
-- [ ] T014 [US3] After the maintainer authorizes a controlled activation of the approved workflow boundary, compare actual GitHub workflow/job records against `d071f5d` for the same `main` and `copilot/*` push sequences and runner availability. Check: run records prove which exact refs entered the replacement route, report starts/skips/pre-start cancellations separately, and show zero missed, duplicate, stale or ineligible notices with full/freshness coverage; report all regressions and missing evidence in `research.md` and `gates.py` history. Do not claim SC-005 savings or mark this task complete without the live records.
+- [ ] T014 [US3] Obtain separate written authorization per `plan.md` and verify the maintainer's [isolated pre-merge trial](quickstart.md#pre-merge-trial). Require off-state admission evidence before any opt-in, paired `d071f5d` and candidate runs with matched availability, and rollback even on failure.
+  Check: actual GitHub run/job records show at least one fewer eligible start, no lost or duplicate coverage, no stale or ineligible notices, intact active writers, full reconciliation, freshness and successful repeat recovery. Record all metrics, `main` and excluded-ref regressions, authorization, rollback and evidence gaps in `research.md` and ledger history. On missing proof or failed checks leave T014 open, keep production off and return to human analysis.
 
 Historical implementation tasks T001–T009 are complete. T010–T014 are
 reopened design and validation work. Do not implement or activate the proposed

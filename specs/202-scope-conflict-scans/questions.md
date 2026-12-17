@@ -2,10 +2,14 @@
 feature: 202-scope-conflict-scans
 gate: analyze
 round: 4
-status: open
+status: answered
 ---
 
-# Open questions: analyze round 4
+# Answered questions: analyze round 4
+
+[@marvinbuss chose A/A](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7803725313):
+retain the provisional boundary and plan a reversible pre-merge trial.
+Neither implementation nor activation was authorized.
 
 ## Q1: Proposed replacement boundary
 
@@ -52,6 +56,3 @@ post-merge results as completed pre-merge evidence.
 | B | Provide another GitHub-native method that proves the live scheduler behavior without activating the unapproved production route. |
 | C | Confirm no gate-compatible live evidence path exists and propose a design or scope change for review; do not implement or merge this candidate. |
 | Short | Provide another resolution (five words or fewer). |
-
-Answer both in one PR comment, for example `@copilot Q1: A, Q2: C`.
-This is an analysis gate, not implementation approval.

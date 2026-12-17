@@ -88,13 +88,30 @@ assume that pending replacement alone proves fewer starts.
 | Restrict branch creation or scanning to the eligible subset | Explicitly rejected by the maintainer; only replacement eligibility may be bounded. |
 | Count API-read savings as runner savings | Rejected; SC-005 measures started jobs. |
 
-**Conclusion.** The bounded route is a candidate for planning only, not a
-validated design. It may preserve exact coverage while reducing starts for
-some lowercase `copilot/*` pushes, but leaves default `main` without the
-requested savings. Test ref admission and role transitions, replay the real
-workloads, and present this residual trade-off for human analysis before
-implementation approval. Prior replay measurements below remain historical
-evidence; they do not prove this candidate's behavior or live savings.
+**Pass 4 decision.** [A/A](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7803725313)
+retains this candidate and the disclosed `main` regression for evaluation,
+not activation. Require a reversible pre-merge trial; previous measurements
+do not prove this candidate's behavior or live savings.
+
+## Pass 4 replay inputs
+
+Use attempt 1 of these push runs on 2026-12-17. Offsets are from workflow
+creation (UTC), not runner pickup. Preserve both traces, including cancellations.
+
+| Ref | UTC | Offset | Actions run | Conflict / freshness job IDs |
+| --- | --- | --- | --- | --- |
+| `main` | 10:32:35 | 0 s | [50032420651](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50032420651) | 154233335826 / 154233335562 |
+| `main` | 10:34:20 | 105 s | [50032734471](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50032734471) | 154234409925 / 154234409441 |
+| `copilot/feature-sdd-conflict-scans` | 10:44:57 | 0 s | [50034607834](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50034607834) | 154240857950 / 154240860007 |
+| `copilot/feature-sdd-conflict-scans` | 10:46:35 | 98 s | [50034898895](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50034898895) | 154241853832 / 154241856508 |
+| `copilot/feature-sdd-conflict-scans` | 10:47:37 | 160 s | [50035081100](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50035081100) | 154242480783 / 154242483402 |
+
+The `main` pair has three confirmed starts; the PR trace has two and three
+freshness skips. Each has one cancelled conflict job with `started_at` but
+no runner or steps in the response. Allocation is unknown for those jobs.
+The PR runs used the current design, **not** `d071f5d`. Neither series
+records unused runner capacity. Equal labels or similar pickup times do
+not establish matched availability.
 
 ## Historical design and replay evidence
 

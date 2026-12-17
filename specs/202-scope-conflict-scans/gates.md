@@ -1,7 +1,7 @@
 ---
 feature: 202-scope-conflict-scans
 issue: 202
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -101,3 +101,5 @@ on the human's behalf.
 - 2026-12-17 — plan revised for bounded replacement eligibility; default-role ambiguity and branch-filter evidence remain explicit trade-offs
 - 2026-12-17 — bounded replacement design and tasks updated; analyze reset
 - 2026-12-17 — analyze pass 4: 2 findings posted as questions
+- 2026-12-17 — PR #211 comment 7803725313: @marvinbuss answered analyze pass 4 Q1 A (retain the provisional lowercase subset, exclude defaults and disclose the main regression) and Q2 A (plan reversible, separately authorized pre-merge validation). Reopen tasks and downstream gates for the plan revision; no implementation or activation approval.
+- 2026-12-17 — Pass 4 remediation: revised plan, contract and T010–T014 for default-off admission, isolated paired traces and mandatory recovery. Historical T001–T009 unchanged. Actual runner availability and savings remain unverified.

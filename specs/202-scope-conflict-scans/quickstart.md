@@ -46,7 +46,59 @@ live comments or credentials. No separate build. Check these outcomes:
    If the eligible subset cannot demonstrate the SC-005 goal, stop for a
    maintainer decision rather than relaxing FR-008 or claiming read savings.
 
-For rollout, update both workflows, notifier and lint configuration together.
+## Pre-merge trial
+
+This is a proposed maintainer procedure, **not authorization**. Use only an
+existing, isolated GitHub test repository with the same Actions permissions,
+no production recipients or unrelated automation, and existing credentials.
+Obtain the [T014 authorization](plan.md#validation-gates) before any test
+push. If isolation or matched runner windows cannot be established, stop.
+
+1. Save the original refs, default, variables and workflow revisions. With
+   replacement off, prepare fresh local PRs for each arm with consenting
+   participants. Drain setup jobs before the first measured push. Make that
+   push introduce a persistent conflict into the tested base and, for
+   `main`, a watched change that leaves another PR mergeable but outdated.
+   Predeclare expected PR/head pairs, recipients and reminders; discard
+   fixtures with prior markers. Keep subsequent pushes redundant.
+2. On the candidate SHA with the opt-in absent, push `fix`, `Fix`,
+   `copilot/feature-sdd-conflict-scans`, `Copilot/feature-sdd-conflict-scans`,
+   `copilot/Feature-sdd-conflict-scans` and `copilot/a/b`. Match push SHA,
+   exact ref and workflow path:
+   only the two lowercase candidates enter the caller, all others go direct,
+   every push scans once and none replaces another. Check `main` as default,
+   then `Main` and `2026` as defaults with pending full work across each
+   switch. Verify both directions, including numeric and case-only matches.
+   Restore `main` as default and drain these probes before measurement.
+   Missing, overlapping or unexpected routes block opt-in.
+3. In separate drained windows, run the `d071f5d` workflow and helper, then
+   the candidate with `SDD_CONFLICT_REPLACEMENT=202-v1:<test repository ID>`
+   only for the approved window. Use actual pushes (not dispatches or
+   reruns), identical fixture changes and the [recorded offsets](research.md#pass-4-replay-inputs)
+   for each ref separately. Confirm observed offsets and independent runner
+   availability records match across arms. Repeat collision and role probes
+   with pending work and an active writer. Exercise default and manual
+   recovery independently, then repeat to detect duplicate notices.
+4. Capture run/attempt/job IDs, revisions, refs, routes and the metrics in
+   step 4 above for both arms. Count all allocations including empty lookups;
+   verify starts by runner assignment and executed steps. Keep ambiguous
+   cancellations unknown. Require at least one fewer eligible start, zero
+   notification errors and intact full/freshness coverage. Report `main`,
+   distinct refs and excluded refs separately, including regressions.
+5. **Always roll back**, including on timeout, mismatch or missing evidence:
+   stop test pushes, clear the opt-in, let queued and active writers finish,
+   restore the saved default, refs, workflow/helper versions and configuration.
+   Dispatch full recovery on the restored default twice. Confirm both jobs
+   succeed and the second adds no duplicate. Record results and gaps in
+   `research.md` and ledger history. Leave production untouched; on any
+   failed check stop for human analysis, not a post-merge experiment.
+
+## Subsequent production rollout
+
+Only after review, human merge and explicit rollout authorization, update
+both workflows, notifier and lint configuration together. Verify admission
+with replacement off before setting the repository-specific opt-in. Clear
+it first on rollback.
 Drain legacy pending jobs and update active branches; stale copies can still
 run the old policy. After transition, overflow, or absent push events, run
 **SDD conflicts** manually on the default branch; confirm the conflict and

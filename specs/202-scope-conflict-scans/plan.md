@@ -2,9 +2,8 @@
 
 **Branch**: `copilot/feature-sdd-conflict-scans` | **Date**: 2026-12-17 | **Spec**: [#202](spec.md)
 
-**Input**: Issue #202 and @marvinbuss's Q1: B answer on PR #211, which
-limits pending-run replacement to a provably safe subset without restricting
-branch creation or scanning.
+**Input**: Issue #202, the bounded-ref clarification and
+[analysis pass 4, A/A](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7803725313).
 
 ## Summary
 
@@ -16,7 +15,7 @@ workflow syntax documents branch patterns but not their case sensitivity, so
 these refs are not eligible unless a live check proves that case variants do
 not enter the replaceable route. Candidate events equal or case-fold-equal to
 the configured default, or failing the role guard, remain non-replacing.
-Every other ref still enters the full scanner; eligibility affects queue
+Other feature refs still get exact head/base scans; eligibility affects queue
 replacement, not branch creation or scan scope.
 
 If the filter's case behavior is verified, this boundary could coalesce
@@ -47,7 +46,7 @@ planning revision.
   must count actual job starts, not just workflow creations, pending
   replacements or API reads, and disclose any workload that is ineligible or
   regresses.
-- **Unresolved trade-off**: Native groups are case-insensitive, and expression
+- **Retained trade-off**: Native groups are case-insensitive, and expression
   comparisons cannot prove exact role for every possible default ref. The
   conservative boundary avoids those collisions by routing ambiguous refs
   through non-replacing execution; it may therefore fail the main-workload
@@ -69,7 +68,7 @@ planning revision.
 - IV–V: Changes stay in this feature; separate reviews and human merge remain.
 - VI: No permission expansion, secret, active-writer cancellation or
   untrusted-ref interpolation.
-- VII: Alternatives and the unresolved trade-off are recorded in
+- VII: Alternatives and the retained trade-off are recorded in
   [research](research.md). No exception requested.
 
 ## Proposed Boundary and Decision Gate
@@ -99,12 +98,11 @@ case-sensitive admission, all candidate refs remain ineligible. Keep the
 existing independent writer and freshness queues and never cancel an active
 writer.
 
-The approach is not approved for implementation. Fresh analysis must decide
-whether limiting replacement this way is compatible with the eligible-ref
-criterion and whether the disclosed `main` regression is acceptable. If a
-safe route or sufficient actual scheduler evidence cannot be established,
-return that trade-off to the maintainer rather than relaxing exact coverage
-or representing a deterministic replay as live proof.
+Q1 retains this boundary for evaluation, not as proof of savings. Q2 requires
+a reversible pre-merge trial. A push uses the workflow at the pushed commit:
+this PR can supply live evidence for its own ref but cannot reproduce a
+default `main` push. Neither implementation approval nor a PR push authorizes
+replacement.
 
 ## Project Structure
 
@@ -123,7 +121,7 @@ specs/202-scope-conflict-scans/
    replay for `main`, `copilot/*`, mixed pushes and case-colliding refs.
 2. `.github/workflows/sdd-conflicts.yml` and
    `.github/workflows/sdd-conflicts-push.yml`: admission and concurrency only
-   if the replay proves signal coverage and start savings.
+   after the replay screens for coverage and plausible savings.
 3. `tooling/ci/notify.py` and `tooling/tests/test_pr_state.py`: change only if
    the approved queue design requires notifier behavior changes.
 4. `docs/setup.md` and `docs/process.md`: update measured costs and recovery
@@ -142,25 +140,25 @@ specs/202-scope-conflict-scans/
 
 ## Validation Gates
 
-1. Before implementation approval, settle the proposed subset and model
-   event-time role changes, default/case-fold collisions, numeric names and
-   the `copilot/<slug>` route. GitHub's published filter documentation does
-   not establish case-sensitive admission; treat the route as unproven and
-   all candidate refs as ineligible until actual workflow records validate
-   it. Every excluded ref must still enter a non-replacing scan path.
-2. Use actual GitHub run/job records to define separate redundant `main` and
-   `copilot/*` event sequences, then replay baseline and candidate models
-   under identical event times and runner availability. Include exact
-   notification oracles, full reconciliation, freshness, active writers,
-   starts, skips, cancellations, reads and delays. Report ineligible
-   workloads and regressions rather than dropping them.
-3. After fresh analysis and separate implementation approval, implement only
-   the approved boundary without activating it. A maintainer-authorized
-   activation is required to validate candidate admission and scheduling
-   against actual GitHub workflow/job records; the PR branch cannot provide
-   that evidence. Do not claim SC-005 savings or proceed to rollout without
-   the live evidence.
-4. If the proposed safe subset cannot satisfy the eligible-workload goal, or
-   no live candidate preserves exact coverage, stop and ask the maintainer
-   which requirement or constraint may change. Do not implement or activate
-   an unsafe candidate.
+1. **T010, after implementation approval:** replay the [recorded sequences](research.md#pass-4-replay-inputs)
+   against `d071f5d` and the candidate with identical runner windows. Model
+   the baseline's own single pending conflict slot, not just the current
+   branch's `queue: max`. If no eligible trace saves a start while preserving
+   coverage, stop for redesign before changing workflows.
+2. **T011–T013, replacement off:** test the [admission guard](contracts/conflict-scan.md#admission)
+   before the first workflow push. Check that the opt-in is absent, including
+   inherited variables; stop if uncertain. Ship complementary filters and
+   the guard together. All candidate calls, including simple refs, use unique
+   per-run groups while off. The two independent job queues still run.
+3. **T014, pre-merge only:** require separate written maintainer authorization
+   naming the tested SHA, isolated GitHub test repository, refs, time window,
+   runner evidence and rollback owner. The maintainer performs the
+   [paired trial and recovery](quickstart.md#pre-merge-trial); no production
+   pushes, settings changes or merge for the experiment. First verify
+   admission with replacement off, then test replacement only in isolation.
+4. **Stop conditions:** no suitable environment, unverifiable admission or
+   runner availability, fewer than one saved eligible start, lost coverage or
+   failed recovery leaves T014 incomplete. Return to human analysis; never
+   substitute simulation, read savings or post-merge evidence. Even success
+   leaves production off pending convergence, independent reviews, human
+   merge and a separate rollout decision.

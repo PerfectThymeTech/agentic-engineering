@@ -16,8 +16,17 @@
   set is eligible until live workflow records prove case variants do not
   enter the replaceable path. All other pushes must remain scannable through
   the non-replacing route; branch creation and scan scope are unrestricted.
-- **Queue redesign is unapproved.** Replace only when event metadata is
-  consistent and the full ref is case-insensitively unequal to the configured
+- **Default off from the first workflow push.** At workflow concurrency,
+  require the repository variable `SDD_CONFLICT_REPLACEMENT` to equal
+  `202-v1:<github.repository_id>` (format the expected string, not a
+  numeric comparison). Missing, empty, stale or wrong-repository values
+  select a unique `sdd-conflicts-isolated-<run_id>` group, not a skipped
+  scan. Use the same isolation for every failed eligibility check. A job
+  step is too late. Keep caller filters and direct-route exclusions paired.
+- **Only after live admission proof and explicit opt-in:** replace pending
+  work in a dedicated group keyed by the complete prefixed ref, never a
+  running workflow (`cancel-in-progress: false`). Require consistent event
+  metadata and a full ref case-insensitively unequal to the configured
   default. Isolate exact defaults and case-fold-equivalent refs, including
   default-role transitions. This leaves default `main` without replacement
   savings. If route admission or role safety cannot be proven, do not enable
