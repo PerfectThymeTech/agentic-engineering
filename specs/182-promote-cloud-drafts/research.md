@@ -47,8 +47,8 @@ future post-ready checks (#179). No assumption that #175 or #179 has shipped.
 
 **Decision:** Keep native independent reviews. For verified cloud PRs only,
 use the existing full `ci.yml` dispatch on the verified head branch once
-if no equivalent post-ready CI exists. As in `sdd-review-triage.md`'s
-fallback, verify the run afterwards. Match actual work, including the
+if no equivalent post-ready CI exists. Bind the run to the dispatch
+reservation before verifying it. Match actual work, including the
 [Copilot reviewer job](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50078858132/job/154393804726)
 (`dynamic/agents/copilot-pull-request-reviewer`, distinct from the
 implementer), the spec workflow's agent job rather than its prechecks,
@@ -59,7 +59,13 @@ under the agentic workflow policy. `ci.yml` currently relies on default
 PR activities, which omit readiness. Its dependency review explicitly
 resolves one open PR for the dispatched SHA. `sdd-gates.yml` already
 handles readiness.
-An existing draft result for the same SHA is not proof of a new run.
+The [workflow dispatch API](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
+documents a `200` response with `workflow_run_id` (API `2026-03-10`).
+The response identifies the run, not its PR round or execution. Verify the
+reserved event against the live timeline and independently fetch the run,
+latest attempt and jobs. An empty response or timeout cannot be repaired
+by matching the SHA: a concurrent dispatch could share it. Never redispatch
+an uncertain request.
 
 **Rejected:** Adding a global ready trigger also starts CI on local and
 assessment PRs. Skipping required jobs there risks misleading check results.
@@ -91,3 +97,11 @@ ready-triggered workflows. `clientMutationId` is correlation, not a lock.
 On an ambiguous result, neither a blind retry nor automatically converting
 back to draft is safe. Reconcile first; a race during GitHub's write
 cannot be prevented atomically with this interface.
+
+**Recovery precedent:** `tooling/ci/ci_recovery_github.py` checks label
+history, bot ownership and comment edits before reading or initializing
+recovery state. Use a separate readiness marker, not recovery's label or
+the maintainer hold. Reserving the label first makes a crash before comment
+creation distinguishable from untouched state. Both that gap and deletion
+require manual recovery. Preserve disputed results so later sweeps cannot
+mistake a racing transition for a verified handoff.

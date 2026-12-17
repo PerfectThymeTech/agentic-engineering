@@ -27,7 +27,31 @@
 - `sdd:hold-ready` blocks promotion. Verify label history and maintainer
   removal; an unverified removal is not a release. Treat any return to
   draft as an independent hold while draft, including after a lost response.
-  No automatic conversion in either direction for a held PR.
+  No automatic conversion in either direction for a held PR. Identify the
+  initial round by PR creation and each later round by its latest conversion
+  ID, even if the head never changed.
+
+## Tracking and reservations
+
+Under the per-PR queue, verify current labels, complete timeline, comments
+and edit history before reserving a notice or operation. Use the existing
+job identity, not the relay, for tracking.
+
+1. Only a pristine history (no tracking event, label or record) permits
+   initialization. Reserve first by applying `sdd:ready-tracked`, never
+   `sdd:hold-ready`. Read back exactly one application by the Actions bot
+   and no conflicting record. Only that uninterrupted initializer may
+   create the comment. Verify the returned ID and bot ownership on reread.
+2. Keep the marker across pushes and rounds. Require the same unique bot
+   application and comment, matching repository, PR, ID, ordered bot-only
+   edits and intact prior reservations. Update the round notice in place.
+   Persist and read back each [operation key and attempt](../data-model.md)
+   before making the call. A reservation left by a crash is not permission
+   to send the request.
+3. A tracking label without its comment on restart, an orphaned comment,
+   removal, conflicting ownership, incomplete history or uncertain creation
+   requires manual recovery in the check summary. Never recreate a record,
+   reset a budget, repeat a notice or treat tracking as a hold release.
 
 ## Current revision proof and write
 
@@ -45,18 +69,24 @@
    Recollect **all** eligibility inputs after reservation, ending with live
    head, draft and holds immediately before the write. Stop on disagreement.
    Use the PR node ID. Re-read GitHub after success, failure or timeout.
-   Check actor and ordered timeline, not just the draft flag. If the head
-   or human intent changed during the call, report actual state and require
-   manual reconciliation. Do not certify the new head or reverse a person.
-3. Never repeat a refusal. Permit one reserved retry only for a transient
+   Compare the observed head, actor and ordered events since the last check,
+   not just the draft flag or current labels. A push, hold or conversion
+   during the call makes the result **disputed**, even after apparent
+   success. Persist the dispute, show actual draft/ready state and head,
+   and alert the maintainer to inspect the timeline. Preserve human returns.
+   No retry, automatic reversal, downstream dispatch or verification claim
+   for the disputed revision. Check this stop before the already-ready path
+   on every sweep. If readback fails, report unknown state and require
+   reconciliation rather than guessing.
+3. Never repeat a refusal. Permit one reserved **ready** retry only for a transient
    uncertain result with affirmative evidence of the unchanged draft and
-   no intervening transition, after a fresh full eligibility check. Unknown
+   no intervening change or dispute, after a fresh full eligibility check. Unknown
    history, an unresolved reservation or an uncertain second result stops
    automation. Never retry a lost notice blindly.
 
 ## Handoff and output
 
-Observe both manual and automatic readiness, including no new commit.
+Observe undisputed manual and automatic readiness, including no new commit.
 Require matching repository, PR, revision, attempt and evidence from the
 current ready round. Distinguish execution from both request and success.
 
@@ -64,22 +94,34 @@ current ready round. Distinguish execution from both request and success.
 | --- | --- | --- |
 | Code review | Copilot reviewer dynamic job processing the request or a verified current Copilot review | Request Copilot review if none is active |
 | Spec review | `sdd-spec-review.lock.yml` agent executing Copilot or its verified current review | Check workflow policy and apply `sdd:re-review` if idle |
-| Full validation | Matching full CI run with Harness, Dependency review and Project work started, plus ready SDD gates execution | Inspect missing job; use full CI on the verified PR branch or refresh gates as appropriate |
+| Full validation | Receipt-bound CI run with Harness, Dependency review and Project work started, plus separate ready SDD gates execution | Inspect the reserved run and missing jobs or refresh gates; reconcile uncertain requests manually, never resend them |
 
-Before any CI dispatch, reconcile existing runs including queued work,
-require one matching open PR, the same ready event and head, an unchanged
-trusted CI workflow with validated dispatch support and no active equivalent.
-Reserve once per ready event/head and use the existing job token to dispatch
-only `ci.yml` on that verified branch. Reconcile the actual run and jobs;
-ambiguous dispatch, changed revision or unsupported workflow → manual
-verification, not another dispatch. Never infer start from a request, a
-pre-ready run, an unrelated dispatch, a skipped job or a draft-only tier.
+1. Reconcile existing runs including queued work. Require one matching open
+   PR, the same ready event and head, an unchanged trusted CI workflow with
+   receipt support and no active equivalent. Existing unbound work may
+   prevent a duplicate but cannot prove this handoff started.
+2. Reserve once per PR, round, ready event and head. Recheck that identity
+   and dispatch only `ci.yml` on that verified branch with the job token.
+   Bind the returned `workflow_run_id` to that exact reservation and verify
+   persistence. A timeout, missing or conflicting ID, or lost receipt after
+   restart leaves the attempt consumed. Never redispatch or select a nearby
+   run by SHA, timestamp or name. Show uncertainty and manual reconciliation.
+3. Independently fetch the run by ID from the expected repository. Verify
+   ID, workflow source, `workflow_dispatch`, branch and SHA. Re-resolve
+   the unique open PR for the SHA and reread its timeline: the reserved
+   ready event must still be current and precede execution. Verify actual
+   job IDs and starts on that run's latest attempt, then recheck the attempt,
+   head and round before publishing. Reject superseded, queued, skipped,
+   draft-only or mixed-attempt evidence. A receipt alone proves no start.
+
 No automated review retry or change to final checks, findings or queue.
 
 Show **state · revision · next actor · action** first in #155's compact
 summary, then separate linked starts and recovery. Use the existing
 status-region ownership, issue, head and concurrent edit checks. A gates
-refresh must not discard matching handoff data or carry it to a new head.
+refresh must not discard matching handoff data or carry it to a new head
+or round. A disputed handoff shows manual action with actual state instead
+of a verified handoff, even when native events fire independently.
 Use one existing-style notice with reason and action; edit rather than
 mentioning repeatedly. Held means no prompt to bypass. Waiting names the
 missing evidence. Manual fallback names the authorized person and **Ready

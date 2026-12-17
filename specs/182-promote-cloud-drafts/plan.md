@@ -2,7 +2,7 @@
 
 **Branch**: `copilot/feature-automatically-mark-cloud-drafts-ready` | **Date**: 2026-12-17 | **Spec**: [#182](spec.md)
 
-**Input**: [Round 1 decisions](spec.md#clarifications). Design only; not authorization to run or activate the change.
+**Input**: [Clarification and analysis decisions](spec.md#clarifications). Design only; not authorization to run or activate the change.
 
 ## Summary
 
@@ -17,9 +17,9 @@ See [research](research.md) for evidence and rejected alternatives.
 - **Stack:** Python 3 standard library, `gh` and GitHub Actions on hosted
   Linux, matching the existing sweep, harness and available permissions.
   No application framework, new dependency, runner or dispatch service.
-- **Storage:** GitHub timeline, Actions runs/jobs and one updatable
-  Actions-bot handoff comment per draft round for receipts and notification.
-  No database; the PR description is presentation only.
+- **Storage:** GitHub timeline, Actions runs/jobs and a bot tracking label
+  reserved before one verified PR comment holding per-round notices and
+  receipts. No database; the PR description is presentation only.
 - **Scope and timing:** One open cloud feature PR per serialized writer.
   Bound paginated reads by a shared deadline within the existing five-minute
   job; defer on partial data. No sleep waiting for reviews. Evaluate the
@@ -58,8 +58,12 @@ Implementation and rollout remain separate from this planning session.
    manual. Reject ambiguous identity, stale checks and unresolved holds.
 2. **Prepare the entire handoff before wiring it (FR-005–009).** Publish
    through `status_block.py` and `notify.py`. Serialize reservations,
-   eligibility rechecks, one ready operation and reconciliation. Confirm
-   native review starts and scoped full CI even for manual readiness.
+   eligibility rechecks, one ready operation and reconciliation. Block any
+   detected change before the call. An in-flight push or hold requires a
+   maintainer alert with actual state, not retry, reversal, dispatch or
+   verification of the disputed revision. For undisputed handoffs, including
+   manual readiness, confirm native reviews and read back full CI by the
+   exact dispatch reservation's returned run ID, current attempt and jobs.
    Never infer review success, change findings or grant merge authority.
 3. **Connect once.** In `.github/workflows/sdd-triage-sweep.yml`, run
    the helper inside the existing per-PR queue on trusted default-branch
@@ -73,7 +77,20 @@ Implementation and rollout remain separate from this planning session.
    draft prompts while the sweep owns the handoff. When unavailable, retain
    manual guidance and check summaries including read-only forks. Keep
    non-cloud, assessment, local and merge-group paths unchanged.
-5. **Adoption.** Ship the removable label in `tooling/repo/labels.txt`,
+5. **Adoption.** Ship `sdd:hold-ready` and the distinct `sdd:ready-tracked`
+   label in `tooling/repo/labels.txt`,
    the policy, operator guidance in `docs/setup.md` and `docs/process.md`
    and cloud-only wording in the `tooling/speckit` PR command source.
    Leave generated copies to Spec Kit sync. Test in `tooling/tests/`.
+
+## Trade-offs from analysis
+
+- Waiting for an atomic ready operation would leave GitHub manual: it has
+  no expected-head or hold condition. Reconcile instead, preserving returns.
+- A comment alone loses its attempt history on deletion. Sweep logs can
+  expire. Verify the independent label history and comment together or stop.
+- Matching by SHA or time can select another round's run. GitHub returns
+  a run ID, so no new CI inputs or changes to other dispatch callers are
+  needed. An uncertain dispatch is never repeated.
+- Grouped record descriptions obscured which fields each task enforces.
+  Use the [named fields](data-model.md) directly rather than inferred aliases.
