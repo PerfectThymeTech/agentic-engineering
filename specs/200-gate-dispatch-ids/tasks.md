@@ -27,7 +27,7 @@ the returned ID is watched and linked. An earlier green result is never inferred
 **Independent test:** Lose the response to an accepted dispatch. Even with
 an unchanged head and another matching run, skip the agent and release the lock.
 
-- [ ] T003 [US2] In `tooling/tests/test_gates.py` exercise legacy/empty responses, unavailable PR associations, transport errors, moved heads before and after dispatch, replaced attempts, cancellation and watch timeout. Assert source and lock routing, safe summary text, no blind retry and normal cleanup. First expose any missing handling, then complete the contract in `.github/workflows/sdd-review-triage.md` and regenerate `.github/workflows/sdd-review-triage.lock.yml` for any source change (FR-002–FR-005, SC-003).
+- [X] T003 [US2] In `tooling/tests/test_gates.py` exercise legacy/empty responses, unavailable PR associations, transport errors, moved heads before and after dispatch, replaced attempts, cancellation and watch timeout. Assert source and lock routing, safe summary text, no blind retry and normal cleanup. First expose any missing handling, then complete the contract in `.github/workflows/sdd-review-triage.md` and regenerate `.github/workflows/sdd-review-triage.lock.yml` for any source change (FR-002–FR-005, SC-003).
   Check: `gh aw compile --validate --no-check-update` (CI pin) and `python3 -m unittest tooling.tests.test_gates.TriageWorkflowTest -v` (quickstart) pass. Identical observations are harmless; missing optional associations alone do not block. Unprovable runs never emit [data-model.md](data-model.md) `Decision.verified=true`; recovery names the current checks and active runs to inspect before a new round.
 
 ## Phase 5: Cross-cutting validation

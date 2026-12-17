@@ -712,9 +712,10 @@ jobs:
               if "inputs" in data:
                   require(data["inputs"]["pr"] == str(pr))
               # Associations can be empty on dispatch. They cannot replace the submitted input.
-              pulls = data.get("pull_requests", [])
-              require(isinstance(pulls, list))
-              require(not pulls or any(type(p["number"]) is int and p["number"] == pr for p in pulls))
+              pulls = data.get("pull_requests")
+              if pulls is not None:
+                  require(isinstance(pulls, list))
+                  require(not pulls or any(type(p["number"]) is int and p["number"] == pr for p in pulls))
 
           def run_link(attempt):
               if attempt:
@@ -747,7 +748,8 @@ jobs:
               path = f"actions/runs/{run_id}"
               first = api(path)
               check_identity(first)
-              attempt = first.get("run_attempt", receipt.get("run_attempt"))
+              attempt = first.get("run_attempt")
+              require("run_attempt" not in receipt or attempt == receipt["run_attempt"])
               link = run_link(attempt)
               reason = "Completion wait interrupted."
               subprocess.run(["gh", "run", "watch", str(run_id), "--repo", repo],
