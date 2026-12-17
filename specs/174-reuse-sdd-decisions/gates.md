@@ -58,3 +58,6 @@ on the human's behalf.
 - 2026-12-17 — T001 validation: initial tests failed without the module. Both quickstart commands passed (31 + 73 tests). Separate CLI runs retained F1/F2 links and rejected missing F2. A 60-finding scan retained all 60 dispositions; omitting F60 stopped the pass with no output view. The loops remain disconnected until T006.
 - 2026-12-17 — T001 independent review: reproduced and fixed duplicate current Q IDs and invalid HTTPS ports. Both quickstart commands passed again (32 + 73). No shared gate or status changes; recheck #221 and #223 before integration.
 - 2026-12-17 — paused after T001: Phase 2: Foundation — record integrity done
+- 2026-12-17 — resumed: T002
+- 2026-12-17 — implement session: T002–T003 (Phase 3: US1 — answer related questions once)
+- 2026-12-17 — T002: five initial grouping tests failed before implementation. All 21 decision tests passed after independent review fixes for collisions, dependent aliases, ambiguous short answers, option text and reordered evidence. CLI replay: Q2/Q6 settled once, four ready and Q7 blocked. Eleven analyze items answerable together. For T006 project the canonical decision label and the previous ready list with presented gate, revision and status; reload all attributed replies for that presentation.

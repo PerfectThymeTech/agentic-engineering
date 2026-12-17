@@ -35,7 +35,7 @@ revision before continuing; do not hand-edit generated copies.
 **Independent test:** Group equivalent choices, answer across display groups,
 restart after a partial reply and inspect the remaining list.
 
-- [ ] T002 [US1] Test and implement stable choice matching and grouped reply handling in `tooling/tests/test_sdd_decisions.py` and `tooling/speckit/extensions/agentic/scripts/python/decisions.py` (FR-001–003, FR-007).
+- [X] T002 [US1] Test and implement stable choice matching and grouped reply handling in `tooling/tests/test_sdd_decisions.py` and `tooling/speckit/extensions/agentic/scripts/python/decisions.py` (FR-001–003, FR-007).
   Preserve all requirement and finding links, allocate above historical
   IDs, handle legacy collisions conservatively and apply only named,
   independent answers against the presented options. Preserve omissions
