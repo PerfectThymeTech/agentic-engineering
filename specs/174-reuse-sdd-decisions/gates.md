@@ -78,3 +78,6 @@ on the human's behalf.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — Convergence pass 1: two HIGH partial gaps. T008: changing a uniquely identifiable Q1 premise beside a same-label Q2 yielded Q5 and superseded only Q3/Q4. T009: equivalent choices citing identical F1/F2 records failed with multiple dispositions for F1. Appended Phase 7 under existing approval.
 - 2026-12-17 — paused in converge after pass 1: Phase 6 complete; Phase 7 T008–T009 require a fresh implement session
+- 2026-12-17 — resumed: T008
+- 2026-12-17 — implement session: T008–T009 (Phase 7: Convergence)
+- 2026-12-17 — T008: reproduced Q9 instead of Q1 in both scan orders and a contested historical ID. Reserved exact matches and required unique coverage for variant recovery. Verified Q1/Q3/Q4 retirement, Q2 preservation and ambiguity handling. All 85 decision and status tests passed.

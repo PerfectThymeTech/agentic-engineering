@@ -129,7 +129,7 @@ and human cases (US2), and continuous and restarted runs (US3).
 
 ## Phase 7: Convergence
 
-- [ ] T008 Preserve an unambiguous reopened choice ID beside a same-label variant per FR-001 and FR-008 (partial).
+- [X] T008 Preserve an unambiguous reopened choice ID beside a same-label variant per FR-001 and FR-008 (partial).
   Add a restart regression in `tooling/tests/test_sdd_decisions.py` before
   correcting matching in `tooling/speckit/extensions/agentic/scripts/python/decisions.py`.
   Give Q1 and Q2 the same label, scope and consequences but distinct

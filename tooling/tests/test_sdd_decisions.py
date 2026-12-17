@@ -173,6 +173,28 @@ class GroupedReplyTest(unittest.TestCase):
         self.assertEqual([q["id"] for q in view["settled"]], ["Q1"])
         self.assertEqual([q["id"] for q in view["ready"]], ["Q2"])
 
+    def test_variant_links_must_identify_one_choice_on_both_sides(self):
+        data = clarify()
+        data["previous"] = [choice(), dict(choice("Q2"), premises=["Other importer"])]
+        data["candidates"] = [dict(choice("Q1"), premises=["New importer"]),
+                              dict(choice("Q2"), premises=["Another importer"])]
+        for shared in (data["previous"], data["candidates"]):
+            with self.subTest(shared=shared):
+                shared[1]["requirements"] = ["spec.md#fr-002"]
+                view = decisions.reconcile(data)
+                self.assertEqual([q["id"] for q in view["ready"]], ["Q3", "Q4"])
+                shared[1]["requirements"] = ["spec.md#fr-001"]
+
+    def test_link_matches_cannot_take_an_exact_or_contested_id(self):
+        data = clarify()
+        data["previous"] = [choice()]
+        data["candidates"] = [dict(choice("Q7"), premises=["Different importer"]),
+                              dict(choice("Q8"), requirements=["spec.md#fr-002"])]
+        self.assertEqual([q["id"] for q in decisions.reconcile(data)["ready"]], ["Q7", "Q1"])
+        data["previous"].append(dict(choice(), requirements=["spec.md#fr-002"]))
+        data["candidates"][1]["premises"] = ["Another importer"]
+        self.assertEqual([q["id"] for q in decisions.reconcile(data)["ready"]], ["Q7", "Q8"])
+
     def test_legacy_collision_gets_one_stable_replacement(self):
         data = clarify()
         data["previous"] = [choice(), dict(choice(), scope="legacy")]
@@ -489,6 +511,29 @@ class TransitionTest(unittest.TestCase):
             self.assertEqual({item["id"] for item in view["superseded"]}, {"Q1", "Q3", "Q4"})
             self.assertTrue(all(not item["evidence"] for item in view["ready"] + view["blocked"]))
             self.assertIn(SOURCE, {item["evidence"][0]["source"] for item in view["superseded"]})
+
+    def test_reopened_variant_keeps_its_id_and_dependency_chain_after_restart(self):
+        data = self.chain()
+        for sibling in (data["previous"][1], data["candidates"][-2]):
+            sibling.update(question=choice()["question"], requirements=["spec.md#fr-002"],
+                           premises=["Second importer"])
+            sibling["evidence"][0]["premises"] = sibling["premises"]
+        self.assertEqual(len(decisions.reconcile(data)["settled"]), 4)
+        data["candidates"][-1].update(id="Q9", premises=["Updated importer"])
+        data["candidates"][1]["prerequisites"] = ["Q9"]
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                if reverse:
+                    data["candidates"].reverse()
+                result = run_cli(json.dumps(data))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                view = json.loads(result.stdout)
+                self.assertEqual([q["id"] for q in view["ready"]], ["Q1"])
+                self.assertFalse(view["ready"][0]["evidence"])
+                self.assertEqual([q["id"] for q in view["settled"]], ["Q2"])
+                self.assertEqual({q["id"]: q["prerequisites"] for q in view["blocked"]},
+                                 {"Q3": ["Q1"], "Q4": ["Q3"]})
+                self.assertEqual({q["id"] for q in view["superseded"]}, {"Q1", "Q3", "Q4"})
 
     def test_explicit_verified_replacement_preserves_history_and_reopens_dependents(self):
         data = self.chain()
