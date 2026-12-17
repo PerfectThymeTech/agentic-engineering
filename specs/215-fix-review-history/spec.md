@@ -15,6 +15,12 @@ Restores [FR-006 and FR-008 of #154](../154-review-evidence-decisions/spec.md#fu
 honor the newest eligible decision, preserve resolved-thread rules and
 block when the evidence needed to decide is incomplete.
 
+## Clarifications
+
+### Session 2026-12-17
+
+- Q: When is a history that reports a clean end sufficient? → A: [Q1 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/223#issuecomment-7805948959). Gates and triage must independently confirm coverage of relevant round starts only when they determine whether a resolved thread needs action. Missing, contradictory or incomplete decisive evidence blocks with a recovery step. Neither counts nor resolution prove acknowledgment.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Recognize completed work (Priority: P1)
@@ -63,6 +69,13 @@ round histories for the same observation.
 2. **Given** the missing evidence is restored, **when** the same review is
    assessed again, **then** the actual work determines the result, with
    unrelated merge requirements still enforced.
+3. **Given** a history reporting a clean end at 600 events, **when** a
+   resolved thread's outcome depends on a round start, **then** both
+   readers require independent confirmation of the relevant history.
+   A confirmed 600-event history is valid; a silently shortened one blocks.
+4. **Given** an eligible instruction newer than every triage reply,
+   **when** either reader checks the resolved thread, **then** it remains
+   pending without an independent round-history check.
 
 ### Edge Cases
 
@@ -90,9 +103,13 @@ round histories for the same observation.
   locks, identifying unavailable values as unknown. Distinguish all events
   from filtered events. Record the first demonstrated difference without
   disclosing private history or treating a replay as proof of a hosted cause.
-- **FR-004**: If relevant history, ordering or author eligibility cannot be
-  established, both paths MUST block visibly before acting on provisional
-  counts. Identify the affected evidence and a recovery step such as
+- **FR-004**: Gates and triage MUST independently confirm coverage of
+  relevant round starts if and only if they determine whether a resolved
+  thread still needs action. Neither a clean end nor any page or event
+  count proves coverage. If decisive evidence is missing, contradictory
+  or incomplete, or ordering or author eligibility cannot be established,
+  both paths MUST block visibly before acting on provisional counts.
+  Identify the affected evidence and a recovery step such as
   restoring read access or refreshing the check against a stable revision.
   Do not substitute retries, another triage round or a zero count.
 - **FR-005**: The correction MUST address the demonstrated discrepancy
@@ -117,14 +134,16 @@ round histories for the same observation.
 - **SC-002**: The full replay starts zero agents. The outstanding instruction
   control yields exactly one pending thread in both paths; the unanswered
   escalation control yields one human blocker and no pending instruction.
-- **SC-003**: Every known partial or contradictory case blocks with a
-  recovery action, zero misleading triage requests and no raw history.
+- **SC-003**: Every gap or contradiction in decisive evidence blocks with
+  a recovery action, zero misleading triage requests and no raw history.
+  Both readers independently confirm every decisive resolved-thread case
+  and perform zero such checks for outcomes unaffected by round starts.
 - **SC-004**: A maintainer can compare the two observations and locate the
   first differing evidence or see exactly what could not be observed.
 
 ## Assumptions
 
 - The offline case models the reported counts and ordering, not private
-  discussions. A page count alone does not prove completeness.
+  discussions. Event and page counts are diagnostic, not proof of coverage.
 - Coordinate shared review-state changes with #185. Body-only finding
   policy and the upgrade preflight in #213 are outside this bug.
