@@ -917,6 +917,23 @@ class CollectionTest(unittest.TestCase):
         with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
             self.collect()
 
+    def test_covered_receipt_loss_is_not_a_new_partial_publication(self):
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [])
+        record = persisted(self.collect())["outstanding_record"]
+        self.request.update(outstanding_record=record, open=spec_findings.outstanding_open(record))
+        for run in (1080, 1081):
+            for expired in (False, True):
+                with self.subTest(run=run, expired=expired), patch.dict(self.artifacts):
+                    if expired:
+                        self.expired_artifacts.add((run, "receipt"))
+                    else:
+                        del self.artifacts[run, "receipt"]
+                    with self.assertRaises(spec_findings.IncompleteHistory):
+                        self.collect()
+                self.expired_artifacts.clear()
+        self.assertIn("R80F1", spec_findings.reconcile(self.collect(), PR_URL)[0])
+
     def test_collection_rejects_a_recomputed_record_that_drops_a_verified_finding(self):
         source = with_mirror(review_snapshot(80, [CHANGE]), root=500)
         record = spec_findings.restore_outstanding_record(source, "request-80", PR_URL)
@@ -1397,11 +1414,21 @@ class SpecFindingsTest(unittest.TestCase):
         head = "e"*40
         pr = dict(number=17, state="open", draft=False, labels=[], base={"repo": {"id": 42}},
                   head={"repo": {"id": 42}, "ref": "feature/login", "sha": head})
-        with patch.dict(os.environ, GITHUB_REPOSITORY_ID="42", DEFAULT_BRANCH="main",
-                        GITHUB_REPOSITORY="octo/example", GITHUB_SERVER_URL="https://github.com"), \
-                patch.object(spec_findings, "scheduling_record", return_value=(123, request)), \
-                patch.object(spec_findings, "entries", return_value=[]):
-            snapshot = sweep.review_snapshot(pr, [], [], lambda _: False)
+        review = prior["review"]
+        review["body"] += ("\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, "
+                           "run: https://github.com/octo/example/actions/runs/1081 -->")
+        origin = dict(id=1081, workflow_id=1081, repository={"id": 42}, path=spec_findings.WORKFLOW)
+        for reviews in ([], [review]):
+            with self.subTest(source_present=bool(reviews)), \
+                    patch.dict(os.environ, GITHUB_REPOSITORY_ID="42", DEFAULT_BRANCH="main",
+                               GITHUB_REPOSITORY="octo/example", GITHUB_SERVER_URL="https://github.com"), \
+                    patch.object(spec_findings, "scheduling_record", return_value=(123, request)), \
+                    patch.object(spec_findings, "api", return_value=origin), \
+                    patch.object(spec_findings, "entries", side_effect=[
+                        reviews, [], [{"name": "sdd-manifest-1081-1", "expired": False}]]):
+                self.assert_history_blocked(sweep.review_snapshot(pr, [], [], lambda _: False), head)
+
+    def assert_history_blocked(self, snapshot, head):
         self.assertFalse(snapshot["complete"])
         self.assertNotIn("request_id", snapshot)
         for env in (dict(HEAD_SHA=head), dict(HEAD_SHA="d"*40, APPROVAL_HISTORY=head)):

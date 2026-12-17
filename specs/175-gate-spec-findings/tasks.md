@@ -487,7 +487,7 @@ off and follow the workflow and lock checks above.
 
 ## Phase 12: Convergence
 
-- [ ] T034 [US3] Replay loss or expiry of a previously verified, covered
+- [X] T034 [US3] Replay loss or expiry of a previously verified, covered
   receipt while its manifest remains readable in `tooling/tests/test_spec_findings.py`
   and `tooling/tests/test_sweep_replay.py`. In `tooling/ci/spec_findings.py`
   and `tooling/ci/triage_sweep.py`, distinguish this loss from a new partial

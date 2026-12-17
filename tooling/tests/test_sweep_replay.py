@@ -752,6 +752,41 @@ class CoordinatorTest(unittest.TestCase):
         self.assertEqual(self.request, original)
         self.assertFalse(self.calls)
 
+    def test_lost_covered_receipt_blocks_retry_and_push(self):
+        source = self.finding_snapshot()
+        source["attempt"]["run_id"] = 91
+        record = reviews.restore_outstanding_record(source, source["request_id"], "https://github.com/octo/repo/pull/14")
+        self.request = dict(target=source["target"], request_id=source["request_id"], state="dispatched",
+                            run_id=91, run_attempt=1, retry=0, heads=[source["target"]["head"]], refresh={},
+                            outstanding_record=record, open=reviews.outstanding_open(record))
+        source["review"]["body"] += ("\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, "
+                                     "run: https://github.com/octo/repo/actions/runs/91 -->")
+        origin = dict(id=91, workflow_id=91, repository={"id": 42}, path=reviews.WORKFLOW)
+        with patch.dict(os.environ, GITHUB_SERVER_URL="https://github.com"), \
+                patch.object(reviews, "scheduling_record", return_value=(123, self.request)), \
+                patch.object(reviews, "api", return_value=origin), \
+                patch.object(reviews, "entries", side_effect=[
+                    [source["review"]], [], [{"name": "sdd-manifest-91-1", "expired": False},
+                                             {"name": "sdd-receipt-91-1", "expired": True}]]):
+            self.snapshot = triage_sweep.review_snapshot(self.pr, [], [], lambda _: False)
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        event = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"])
+        self.assertTrue(self.snapshot.get("history_incomplete"))
+        for head in ("a"*40, "e"*40):
+            self.pr["head"]["sha"] = head
+            result = self.tick([event])
+            self.assertIn(head, result)
+            self.assertIn("restore original authenticated", result)
+            self.assertEqual(self.request["outstanding_record"], record)
+            self.assertEqual(self.request["request_id"], source["request_id"])
+            self.assertFalse(self.calls)
+        # Even if a read failed before the collector could classify the loss,
+        # the covered run was not a failed start.
+        del self.snapshot["history_incomplete"]
+        self.assertIn("restore original authenticated", self.tick([event]))
+        self.assertEqual(self.request["request_id"], source["request_id"])
+        self.assertFalse(self.calls)
+
     def test_legacy_history_blocks_retry_without_replacing_known_findings(self):
         source = self.finding_snapshot()
         target = source["target"]

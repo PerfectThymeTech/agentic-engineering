@@ -1281,11 +1281,14 @@ def _collect_reserved(target: dict, request: dict) -> dict:
 
     active, history = [], []
 
+    def covered_receipt(run_id: int, ordinal: int, artifacts: list) -> dict:
+        try:
+            return artifact(run_id, ordinal, "receipt", artifacts)
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+            raise IncompleteHistory() from exc
+
     def restore_covered(run_id: int, row: dict, artifacts: list) -> dict:
-        if not any(meta["name"] == f"sdd-receipt-{run_id}-{row['attempt']}" and meta.get("expired") is False
-                   for meta in artifacts):
-            raise IncompleteHistory()
-        receipt = artifact(run_id, row["attempt"], "receipt", artifacts)
+        receipt = covered_receipt(run_id, row["attempt"], artifacts)
         attempt = receipt.get("attempt")
         receipt_target = receipt.get("target")
         if (not isinstance(attempt, dict) or attempt.get("run_id") != run_id
@@ -1324,16 +1327,6 @@ def _collect_reserved(target: dict, request: dict) -> dict:
         manifests = [meta for meta in artifacts
                      if re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])]
         expired_manifests = [meta for meta in manifests if meta.get("expired") is True]
-        if not manifests or len(expired_manifests) == len(manifests):
-            retained = [record for record in (request.get("link_record"), request.get("outstanding_record"))
-                        if isinstance(record, dict)]
-            covered = { (row["run"], row["attempt"]): row
-                       for record in retained for row in record.get("coverage", []) if row["run"] == run_id }
-            if not covered or {row["review"] for row in covered.values()} != {review["id"] for review in runs[run_id]}:
-                raise IncompleteHistory()
-            for row in covered.values():
-                history.append(restore_covered(run_id, row, artifacts))
-            continue
         covered = {
             (row["run"], row["attempt"]): row
             for record in (request.get("link_record"), request.get("outstanding_record"))
@@ -1341,6 +1334,17 @@ def _collect_reserved(target: dict, request: dict) -> dict:
             for row in record.get("coverage", [])
             if row["run"] == run_id
         }
+        # A manifest can describe a new partial publication, not replace a lost receipt.
+        for row in covered.values():
+            receipts = [meta for meta in artifacts if meta["name"] == f"sdd-receipt-{run_id}-{row['attempt']}"]
+            if len(receipts) != 1 or receipts[0].get("expired") is not False:
+                raise IncompleteHistory()
+        if not manifests or len(expired_manifests) == len(manifests):
+            if not covered or {row["review"] for row in covered.values()} != {review["id"] for review in runs[run_id]}:
+                raise IncompleteHistory()
+            for row in covered.values():
+                history.append(restore_covered(run_id, row, artifacts))
+            continue
         represented = set()
         for meta in manifests:
             match = re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])
@@ -1365,7 +1369,8 @@ def _collect_reserved(target: dict, request: dict) -> dict:
             candidates = runs[run_id]
             entry = {"target": bound, "attempt": attempt}
             if finished:
-                receipt = artifact(run_id, ordinal, "receipt", artifacts)
+                receipt = (covered_receipt(run_id, ordinal, artifacts) if (run_id, ordinal) in covered
+                           else artifact(run_id, ordinal, "receipt", artifacts))
                 candidates = [r for r in candidates if r["id"] == receipt["review_id"]]
                 expected = {"target": receipt["target"], "attempt": receipt["attempt"],
                             "sha256": receipt["sha256"], "count": receipt["count"],

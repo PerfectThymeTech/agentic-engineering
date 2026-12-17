@@ -1545,6 +1545,10 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             prior = previous["target"]
             old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
             snapshot = live_review_snapshot(repo, old_pr, timeline, decides)
+            covered = any(row["run"] == previous.get("run_id") and row["attempt"] == previous.get("run_attempt")
+                          for row in previous.get("outstanding_record", {}).get("coverage", []))
+            if covered and not snapshot.get("complete") and not snapshot.get("history_incomplete"):
+                return history_recovery
             if snapshot.get("history_incomplete"):
                 # Keep the existing reservation and refresh its stale checks, not the review.
                 if prior != target or previous["state"] != "dispatched":
@@ -1557,6 +1561,8 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                         reviews, snapshot, target, request["request_id"],
                         request.get("outstanding_record"), previous.get("open", {}), url, prior)
                 except reviews.InvalidReview:
+                    if covered:
+                        return history_recovery
                     if "outstanding_record" not in request:
                         return recovery
                 else:
