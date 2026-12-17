@@ -64,3 +64,9 @@ US2 protects competing writers. Keep pushes sequential because the tasks
 share code or depend on verified behavior. Within US1, run head and base
 fixtures independently; within US2, test notice and admission cases in
 parallel; within US3, compare the three independent replay workloads.
+
+## Phase 7: Convergence
+
+- [ ] T009 Prevent a branch-only push from replacing a pending full scan across a case-only default change per FR-005 (partial).
+  First extend `tooling/tests/test_conflict_replay.py` to vary the payload default per event and exercise the caller's case-insensitive group and both exact job guards. With an active run and a pending default `main` push, another `main` push after the default becomes `Main` must not evict full conflict or freshness coverage. Check the reverse and an ordinary default change too.
+  Correct admission in `.github/workflows/sdd-conflicts-push.yml` within the approved contract: isolate uncertain roles, keep exact feature scope, no active cancellation or extra runner, and retain savings for equivalent work. Check `python3 -m unittest -v tooling.tests.test_conflict_replay` and the quickstart pin and actionlint checks pass, with no missed or duplicate notices and fewer redundant starts. Record results in ledger history.
