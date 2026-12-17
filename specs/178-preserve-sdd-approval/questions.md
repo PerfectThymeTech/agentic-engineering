@@ -2,15 +2,13 @@
 feature: 178-preserve-sdd-approval
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Reply in one comment on [PR #224](https://github.com/PerfectThymeTech/agentic-engineering/pull/224)
-starting with `@copilot`. Give each question a letter, `recommended`, or a
-different answer in five words or fewer. These answers clarify the design;
-they do not approve implementation.
+[Human answers at `8bcfdd8d`](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7809947494):
+Q1 A, Q2 A, Q3 B, Q4 A, Q5 B. These clarify the design only.
 
 ## Q1: Evidence of approval
 

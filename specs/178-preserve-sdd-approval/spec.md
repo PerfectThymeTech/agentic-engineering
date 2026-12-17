@@ -12,6 +12,18 @@
 to approve the same design twice. Maintainers must still see and decide
 every change to what was approved.
 
+## Clarifications
+
+### Session 2026-12-17
+
+[Round 1 answers on PR #224](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7809947494) at `8bcfdd8d`:
+
+- Q: What identifies the approved revision? → A: Match an explicit human reply to one unambiguous request naming the exact revision. Uncertain attribution or linkage requires review.
+- Q: Which new tasks qualify? → A: Only fixed instructions to complete, correct or test an exact approved obligation with its source and no extra scope. Review other wording.
+- Q: Which documents are covered? → A: The specification, plan, tasks, all feature contracts and the data model.
+- Q: How should the report read? → A: Lead with decision, approved revision and next action; show locations, changes and rules below. Separate validation.
+- Q: Which typography qualifies? → A: Only within-word apostrophes and matching double-quote pairs around unchanged text in unambiguous ordinary prose. Exclude commands, code, identifiers, measurements and other protected or ambiguous content.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Retain the original decision (Priority: P1)
@@ -30,9 +42,11 @@ and inspect the decision before and after a second reflow.
    replaces the space after “records” with a soft line break, **then** the
    comparison names the original revision and the prose wrapping rule, retains
    approval and requests no new decision.
-2. **Given** another edit limited to permitted typography, **when** checked
-   again, **then** the original approver and revision still apply, and current
-   validation and independent review are still required.
+2. **Given** an explicit human reply to one request naming the approved
+   revision, **when** ordinary prose changes from `don't` to `don’t` and
+   `"keep records"` to `“keep records”`, **then** the report leads with
+   retained approval, that revision and no approval action. It lists both
+   changes and rules below; validation and independent review remain separate.
 3. **Given** a pending or withdrawn approval, **when** the same edits occur,
    **then** the design remains unapproved.
 
@@ -59,6 +73,12 @@ removed negation. Check each result against the original decision.
 3. **Given** a merge group, **when** the originating approval cannot be
    verified, **then** the check requests review rather than treating the
    combined revision as approved.
+4. **Given** an unchanged plan, **when** a separate contract changes an
+   allowed response or the data model makes an optional field mandatory,
+   **then** the report locates the difference and reopens design review.
+5. **Given** two plausible requests or an unverifiable author, **when** the
+   ledger claims approval, **then** neither the ledger nor a matching name
+   suffices. Require review before relying on the decision.
 
 ---
 
@@ -75,8 +95,9 @@ approved outcome and adding an unrelated outcome under the same reference.
 **Acceptance Scenarios**:
 
 1. **Given** approved tasks, **when** only completion boxes change or a
-   proven in-scope convergence task is appended, **then** approval stands
-   but unfinished tasks still block completion.
+   fixed test instruction is appended with the source and exact approved
+   retention obligation, **then** approval stands but unfinished tasks
+   still block completion.
 2. **Given** approval for retention only, **when** a new task also introduces
    export, **then** even a valid retention requirement reference cannot
    authorize it. The owner must approve the expanded design.
@@ -88,6 +109,8 @@ approved outcome and adding an unrelated outcome under the same reference.
 
 - A paragraph split, an intentional hard break or changed indentation
   inside an example is not a soft wrap.
+- Changing only one quote, changing the quoted words, replacing the inch
+  mark in `12"` or changing quotes in a command never qualifies.
 - A missing artifact, conflicting approval records, duplicate task IDs or an
   uncertain prose boundary must never produce a retained decision.
 - A harmless spec edit cannot mask a changed plan constraint. Multiple
@@ -101,33 +124,41 @@ approved outcome and adding an unrelated outcome under the same reference.
   revision covered by the current explicit human approval for this feature.
   Never substitute the latest text, a previous comparison or a merge-group
   snapshot. Only a new human approval may establish a new baseline.
-  [NEEDS CLARIFICATION: What evidence binds a human approval to a revision?]
+  Match the explicit human reply to exactly one approval request naming
+  that revision. Require review if attribution or linkage is uncertain.
+  Include the specification, plan, tasks, data model and every feature
+  contract, including additions, removals and renames.
 - **FR-002**: Retain that approval automatically only if every difference is
   covered by a documented rule. In an ordinary prose paragraph allow a single
   interword space and a soft line break to replace one another without changing
-  words, order or structure. Enumerate permitted typography substitutions.
-  [NEEDS CLARIFICATION: Which typography substitutions qualify initially?]
+  words, order or structure. In unambiguous ordinary prose only, allow
+  straight and curly apostrophes between letters within a word and matched
+  pairs of straight and curly double quotes around unchanged text. No
+  other punctuation substitution qualifies.
 - **FR-003**: Never apply prose rules to code, identifiers, commands, tables,
-  semantic examples or meaningful whitespace. Treat changes to intent,
+  measurements, semantic examples or meaningful whitespace. Treat changes to intent,
   negations, limits, requirements, constraints, contracts, risks and acceptance
   criteria as material, including within otherwise editorial changes.
 - **FR-004**: Allow task completion ticks and only proven in-scope convergence
   additions. An added task, phase heading or cited requirement alone is not
   proof. Protect task identity, meaning, order and attached instructions.
-  [NEEDS CLARIFICATION: What proves an appended task stays within scope?]
+  Require a fixed instruction to complete, correct or test one exact
+  approved obligation with its source and no additional scope. Send other
+  wording for review.
 - **FR-005**: For material changes reopen clarification and later gates for
   a changed specification or expanded scope, task generation and later gates
-  for a changed plan, and analysis and approval for changed tasks. Clear active
+  for changes to the plan or its design outputs (contracts and data model),
+  and analysis and approval for changed tasks. Clear active
   approval attribution and reopen implementation and convergence if started.
   Preserve the decision history. Block work and merge on stale approval.
 - **FR-006**: Require human review if provenance is missing, a comparison is
   ambiguous or a difference is not covered. Never create, restore or extend
   an approval by inference. Independent checks must block even if the agent
   failed to reset the ledger.
-- **FR-007**: Show the approved revision (or why unavailable), affected
-  artifact and location, relevant change, exact rule or reason, decision and
-  next human action, including when none is needed. Distinguish retaining a
-  decision from fresh validation.
+- **FR-007**: Lead with the decision, approved revision (or why unavailable)
+  and next human action, including when none is needed. Below, show each
+  affected artifact and location, relevant change and exact rule or reason.
+  Show current validation separately from approval.
 - **FR-008**: Generated commands, agent reset decisions, pull request checks
   and merge-group checks must apply the same deterministic rules to the same
   positive and negative cases, evaluating the actual candidate in each context.
@@ -138,7 +169,8 @@ approved outcome and adding an unrelated outcome under the same reference.
 ### Key Entities
 
 - **Approval baseline**: The feature, human decision, approver and exact
-  specification, plan and ordered tasks that decision covered.
+  request, reply and revision of the specification, plan, ordered tasks,
+  contracts and data model that decision covered.
 - **Comparison result**: The candidate's differences from that baseline,
   their classification and the resulting gate actions.
 

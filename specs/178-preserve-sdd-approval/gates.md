@@ -1,9 +1,9 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: human
-clarify: in-progress
-clarify_rounds: 0
+awaiting: agent
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,5 @@ on the human's behalf.
 ## History
 
 - 2026-12-17 — clarify round 1: 5 question(s) posted
+- 2026-12-17 — clarify round 1: 5 answered, 0 deferred (PR #224, comment 7809947494 at 8bcfdd8d; A/A/B/A/B; not implementation approval)
+- 2026-12-17 — clarify passed after 1 round; fresh scan found no remaining questions; requirements checklist 16/16
