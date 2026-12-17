@@ -815,6 +815,60 @@ Idea assessments have their own ledger with `kind: assess`
 | `/speckit-constitution` | Amend the constitution (in its own PR with the `constitution` label) |
 | `/speckit-assess-intake`, `/speckit-assess-research`, `/speckit-assess-define`, `/speckit-assess-shape`, `/speckit-assess-decide` | The individual assessment stages from Spec Kit's `assess` extension; `/speckit-agentic-assess` runs them for you |
 
+### Report delivery time and waits
+
+To trace one SDD change, run this from the root of a trusted checkout with
+Python 3.10+ and the GitHub CLI (`gh`) already authenticated to GitHub.com.
+Replace the repository, issue and PR numbers with yours:
+
+```sh
+python3 -m tooling.repo.sdlc_duration --repo PerfectThymeTech/agentic-engineering --issue 192 --pr 195
+```
+
+The command prints Markdown to stdout. It uses your existing read access,
+doesn't change GitHub or SDD files, and doesn't print conversations or logs.
+The PR must close the issue and own its feature directory. If the link or
+PR revision can't be verified, you'll see a gap instead of a combined history.
+
+Read **Delivery** first: issue creation to actual merge, including pauses,
+nights and weekends. The remaining tables show stages, CI attempts and agent
+sessions in UTC. Use the event IDs, fields and revisions in **Evidence** to
+check each interval. **Overlap** marks concurrent intervals across tables.
+Don't add the rows: they measure elapsed time, not effort or savings.
+
+| Row | Start → end |
+| --- | --- |
+| Specification | Issue creation → first push publishing the feature's spec |
+| Clarify, analyze, approval | Published request or matching notice → last required human reply for that round. Approval is a separate decision. |
+| Implementation | First published `implement: in-progress` → final successful convergence with implementation done and all tasks checked. Includes pauses and reopened work. |
+| Review, triage | Request → matching submission, then submission → last required trusted triage outcome for that round |
+| Ready to merge | Start of the final period when all required checks and review conditions stayed satisfied through successful queue entry or direct merge → actual merge |
+| CI queue, execution | Each linked job's creation → start, then start → completion. Retries have separate rows. Queue time alone doesn't explain the delay. |
+| Agent session | Session creation → completion for a repository task directly linked to the PR. A branch name or nearby commit isn't evidence of a session. |
+
+**Worked example** (synthetic, same day UTC). An issue opens at 09:00 and
+merges at 12:00: **3 hours**. The spec appears at 09:12 (12 min). A request
+at 09:12 needs both the 09:13 and 09:16 replies (4 min). A second round
+runs 09:17–09:24 (7 min). Approval requested at 09:25 arrives at 09:30;
+implementation runs 09:40–10:30 (50 min). Reviews at 10:30–10:32 and
+10:40–10:42 have separate triage rounds ending at 10:35 and 10:46.
+Readiness is restored at 11:35 and holds through queue entry at 11:50.
+The 25 min to merge already include 10 min in the merge queue.
+
+During implementation, job `101` waits 10:00–10:08 (8 min) and runs
+10:08–10:10 (2 min). Its retry starts immediately at 10:11 and ends at
+10:14. A parallel job runs 10:08–10:09 and an agent session spans
+10:05–10:12 (7 min). Delivery is still **3 hours**.
+
+Only equal observed timestamps give `0 s`. A missing endpoint (no merge,
+final reply or job finish) is `incomplete`. An absent or unreadable source
+is `unavailable`: push events can expire, historical rules may be missing,
+and Actions or Agent tasks read access may be restricted. Today's green
+checks can't establish past readiness. Conflicting events or uncertain
+attribution are `ambiguous`. Exit `0` includes partial reports; `1` means
+the client or a target couldn't be read, and `2` means invalid arguments.
+To replay the examples offline, see the [verification steps](../specs/192-report-sdlc-duration/quickstart.md).
+
 ## Working in parallel
 
 Many people and agents can build features at the same time because:
