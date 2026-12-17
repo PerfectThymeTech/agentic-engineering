@@ -169,17 +169,22 @@ approve, merge or enqueue the PR as part of a repair.
   closes only with human answers.
 - Implement only after the ledger shows `approval: approved`. Converge until
   the result is `Converged`.
-- Changing an approved design reopens its gates. Use
-  `gates.py set --feature-dir <dir> ...` and log the reason with
-  `gates.py log`:
-  - A `spec.md` change sets `clarify=pending` and every later gate to
-    `pending` (with `approved_by=`).
-  - A `plan.md` change sets `tasks`, `analyze`, and `approval` to `pending`
-    and clears `approved_by`.
-  - Removing or rewording a task sets `analyze` and `approval` to `pending`.
-  - After implementation started, also set
-    `implement=pending converge=pending`.
-  - Ticking off or adding tasks reopens nothing. `SDD gates` fails otherwise.
+- Follow `/speckit-analyze` to publish the question on the clean design
+  revision and verify the actual human reply before recording `approved_by`,
+  `approval_request` and `approval_reply` with `gates.py set --feature-dir <dir>`.
+  Never infer approval from the ledger, a continuation or a check result.
+- For recorded approval, on resume, before each task or convergence pass,
+  after design edits and before handoff run
+  `python3 tooling/ci/approval.py --feature-dir <dir> --pr <PR> --apply`.
+  Use fresh authenticated GitHub reads (see `docs/process.md`, stage 6).
+  Only `retained` permits continued work, never skipping current checks.
+  For `review required`, stop for a human. For `reopened`, follow the
+  reported gate: clarification for spec/scope, task generation for plan,
+  `data-model.md` or contracts, analysis for task changes. The guard resets
+  downstream gates including `implement=pending converge=pending`.
+  Do not reset by filename or assume a new task is in scope. Only generate
+  convergence tasks with the approved obligation and its unique verbatim
+  inline `Check:` and expected outcome, as `/speckit-converge` specifies.
 - Never put implementation evidence in `tasks.md`, even if an approved task
   asks for notes beside or under it. Do the work and record observed results,
   allocations and other evidence in ledger history (`gates.py log`), the
@@ -235,7 +240,7 @@ comments yourself, follow the same rubric and reply format, and also:
 
 1. Fix the code, or explain in a reply why a comment doesn't apply.
 2. If the fix changes behavior, update `spec.md`, `plan.md`, or `tasks.md`
-   first. That reopens gates as described above.
+   first. Run the approval guard as described above.
 3. Run `/speckit-converge` again before finishing.
 
 #### Finish every session with

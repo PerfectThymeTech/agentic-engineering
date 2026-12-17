@@ -23,6 +23,34 @@ def wrapper(command):
     return before, after
 
 
+class ApprovalGuidanceTest(unittest.TestCase):
+    def test_each_command_uses_the_shared_guard_for_approved_designs(self):
+        for command in ("specify", "clarify", "plan", "tasks", "analyze", "implement", "converge"):
+            with self.subTest(command=command):
+                source, = (PRESET / "commands").glob(f"speckit.{command}.*.md")
+                text = " ".join(source.read_text(encoding="utf-8").split())
+                self.assertIn("python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply", text)
+                self.assertIn("retained", text)
+                self.assertIn("stop", text.lower())
+
+    def test_analysis_publishes_before_verifying_and_recording(self):
+        text = " ".join(wrapper("analyze")[0].split())
+        question = text.index("Approve the spec, plan, tasks, data model and contracts at <D>?")
+        verify = text.index("--verify-reply <id>")
+        self.assertLess(question, verify)
+        self.assertLess(verify, text.index("gates.py set approval=approved"))
+        for term in ("@copilot approve <R>", "approval_request=<R>", "approval_reply=<id>",
+                     "PR <owner/repo>#<PR>, issue #<issue>, <FEATURE_DIR>, pass <n>"):
+            self.assertIn(term, text)
+
+    def test_convergence_replaces_free_form_append_before_handoff(self):
+        text = " ".join(wrapper("converge")[0].split())
+        for term in ("TaskPlan", "followup", "Check:", "verbatim", "unique", "extra", "human review",
+                     "before handoff", "before each pass"):
+            self.assertIn(term, text)
+        self.assertIn("before each task", " ".join(wrapper("implement")[0].split()))
+
+
 class TaskGenerationTest(unittest.TestCase):
     def test_each_generator_names_evidence_destinations_before_writing_tasks(self):
         for command in ("tasks", "converge"):

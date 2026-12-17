@@ -115,6 +115,14 @@ Decide once, at the start, and reuse the answer for every gate in this session:
      `gates.py log "resumed: <next task, round, or pass>"` and continue
      where it stopped (`gates.py progress` names the next tasks).
 
+   On resume with `approval=approved`, before work and after any design edit,
+   run `python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`
+   with fresh authenticated reads (see `docs/process.md`, stage 6).
+   Only `retained` permits continuing under that approval. For `reopened`
+   re-read the ledger and route to the earliest pending gate. For `review required`
+   or unavailable evidence, stop for human review. Never treat a continuation
+   as approval or skip other checks or open questions.
+
 4. **Ingest pending answers.** If `questions.md` has `status: open` and answers
    are available (live chat, or a pull request comment such as
    `@copilot Q1: B, Q2: yes`), hand them to the command named by its `gate:`

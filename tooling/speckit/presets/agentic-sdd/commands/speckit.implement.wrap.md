@@ -16,9 +16,11 @@ In this section, `gates.py <subcommand>` means
    answer yet, stop.
 1. The ledger must show `analyze=passed` and `approval=approved`. Otherwise,
    **stop**: implementation needs a clean analyze loop and human approval.
-   Point to `__SPECKIT_COMMAND_ANALYZE__`. The only exception is a converge
-   loop that sends you here to implement appended Convergence tasks; that
-   exception requires approval too.
+   Point to `__SPECKIT_COMMAND_ANALYZE__`. On entry, before each task,
+   after design edits and before handoff, including Convergence work, run
+   `python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`
+   with fresh authenticated evidence. Only `retained` permits work. Otherwise
+   stop for the reported reset or human review. Retention never replaces tests.
 2. Run `gates.py set implement=in-progress awaiting=agent`.
 3. **Checklist gate (core step 2).** The human's approval in the analyze loop
    listed any unchecked checklist items, so `approval: approved` is the answer
