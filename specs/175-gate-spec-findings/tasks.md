@@ -457,7 +457,7 @@ off and follow the workflow and lock checks above.
   `tooling/tests/test_spec_findings.py`: preserve verified history, reopen
   for verification without current proof, and never credit withdrawn evidence
   or an unrelated green check. (FR-007–008, T023; partial)
-- [ ] T030 [US3] Reconstruct verified mirror completions consistently in
+- [X] T030 [US3] Reconstruct verified mirror completions consistently in
   `tooling/ci/triage_sweep.py` during dispatch, preparation and output checks.
   In `tooling/tests/test_sweep_replay.py`, dismiss an escalated mirrored
   finding then process a second finding: unchanged evidence must preserve

@@ -916,6 +916,7 @@ def finding_context(view: triage_decisions.View, snapshot: dict, automatic: list
                                            entry["review"]["commit_id"], reviews.digest(entry["review"]["body"])]
                     for entry in [snapshot, *snapshot["history"]]}
     context = dict(request=snapshot["request_id"], publications=publications, digest=view.digest,
+                   completions=snapshot.get("mirror_completions", []),
                    handoffs={k: row["handoff"] for k, row in view.findings.items() if "handoff" in row},
                    roots={k: row["roots"] for k, row in view.findings.items()}, automatic=automatic)
     encoded = json.dumps(context, separators=(",", ":"))
@@ -985,6 +986,35 @@ def live_findings(repo: str, pr: dict, context: dict) -> dict:
     return rows
 
 
+def mirror_completion(thread: dict, reply: dict, summary: dict, selected: triage_decisions.Response) -> dict:
+    import spec_findings as reviews
+
+    root = thread["comments"][0]
+    return dict(root=root["databaseId"], reply=reply["databaseId"], summary=summary["id"], source=selected.id,
+                digest=reviews.digest([selected, root.get("body"), reply["body"], summary["body"]]))
+
+
+def restore_mirror_completions(context: dict, threads: list, timeline: list, decides: Callable) -> None:
+    """Recheck the artifact-reading sweep's commitments before rebuilding the mixed selection."""
+    import spec_findings as reviews
+
+    comments = {c["id"]: c for c in timeline if c.get("event") == "commented" and c.get("id")}
+    by_root = {t["comments"][0]["databaseId"]: t for t in threads}
+    for proof in context.get("completions", []):
+        thread = by_root.get(proof["root"])
+        selected = triage_decisions.parse(comments.get(proof["source"], {}))
+        summary = comments.get(proof["summary"])
+        replies = [c for c in thread["comments"][1:] if c["databaseId"] == proof["reply"]] if thread else []
+        if (not selected or not decides(selected.login) or not original_response(timeline, selected)
+                or not summary or summary.get("minimized") or summary["user"]["login"] != reviews.BOT
+                or len(replies) != 1 or not is_triage_reply(replies[0])
+                or replies[0].get("lastEditedAt") or replies[0].get("isMinimized")
+                or mirror_completion(thread, replies[0], summary, selected) != proof):
+            raise ValueError("Mirror disposition changed after dispatch.")
+        thread.update(grouped_completed=selected.created, completed_action=selected.action,
+                      completed_reply=proof["reply"])
+
+
 def prepare_findings(view: triage_decisions.View, keys: list[str], snapshot: dict) -> None:
     if snapshot["evidence"]["head"] != view.head:
         raise ValueError("The finding checkout changed.")
@@ -1020,6 +1050,8 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
     snapshot = json.loads(path.read_text(encoding="utf-8")) if path else None
     if locator or context:
         findings = live_findings(repo, pr, context) if context else None
+        if context:
+            restore_mirror_completions(context, threads, timeline, decides)
         view = decision_view(repo, pr, threads, decides, timeline, findings)
     if locator:
         validate_group(view, timeline, decides, int(locator), snapshot)
@@ -1168,6 +1200,7 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
     url = f"{base}/pull/{target['pr']}"
     snapshot["dispositions"] = []
     snapshot["verified_closures"] = []
+    snapshot["mirror_completions"] = []
     findings, _ = reviews.reconcile(snapshot, url)
     sources = {entry["attempt"]["request_id"]: entry for entry in [snapshot, *snapshot["history"]]}
     by_root = {t["comments"][0]["databaseId"]: t for t in threads}
@@ -1248,6 +1281,7 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
                     del outcome["commit"]
                 if selected and outcome["action"] != "escalated":
                     for thread, reply in mirrors:
+                        snapshot["mirror_completions"].append(mirror_completion(thread, reply, summary, selected))
                         thread.update(grouped_completed=selected.created, completed_action=selected.action,
                                       completed_reply=reply["databaseId"])
                 outcomes[key] = outcome

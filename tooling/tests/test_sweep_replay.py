@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from copy import deepcopy
 from collections import Counter, defaultdict
@@ -825,6 +826,43 @@ class CoordinatorTest(unittest.TestCase):
 
 
 class SweepReplayTest(unittest.TestCase):
+    def test_dismissed_mirror_does_not_change_next_finding_selection(self):
+        from tooling.tests.test_spec_findings import CHANGE, PR_URL, read_outcomes, review_snapshot, triage_round, with_mirror
+
+        snapshot = with_mirror(review_snapshot(81, [CHANGE, dict(CHANGE, id="F2")]))
+        events, audit = triage_round(snapshot, "R81F1", "dismissed")
+        bot = {"__typename": "Bot", "login": "github-actions"}
+        footer = events[-1]["body"].split("\n", 2)[2]
+        thread = dict(id="T501", isResolved=True, comments=[
+            dict(databaseId=501, body="F1: change", createdAt="2026-12-16T10:00:00Z"),
+            dict(databaseId=502, body="🙋 **Escalated**\n" + footer, author=bot, createdAt="2026-12-16T10:01:00Z"),
+            dict(databaseId=503, body=events[-1]["body"], author=bot, createdAt="2026-12-16T11:00:00Z")])
+        fresh = deepcopy(thread)
+        read_outcomes(snapshot, {120: (events, audit)}, threads=[thread])
+        rows, _ = reviews.reconcile(snapshot, PR_URL)
+        self.assertEqual(list(rows), ["R81F2"])
+        pr = dict(number=17, state="open", draft=False, labels=[{"name": triage_sweep.LOCK_LABEL}],
+                  head=dict(sha=snapshot["target"]["head"], ref="feature/login", repo={"full_name": "octo/example"}))
+        view = triage_sweep.decision_view("octo/example", pr, [thread], lambda _: True, events, rows)
+        context = triage_sweep.finding_context(view, snapshot, ["R81F2"])
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+                os.environ, FINDING_CONTEXT=context, THREADS_JSON=str(Path(tmp, "threads.json")),
+                AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on", GITHUB_SERVER_URL="https://github.com"), \
+                patch.object(sys, "argv", ["sweep", "--prepare-group"]), \
+                patch.object(triage_sweep, "select_prs", return_value=[pr]), \
+                patch.object(triage_sweep, "live_findings", return_value=rows), \
+                patch.object(triage_sweep, "original_response", return_value=True), \
+                patch.object(triage_sweep, "verified_review_history", side_effect=lambda *a, **kw: (events, [deepcopy(fresh)])):
+            path = Path(os.environ["THREADS_JSON"])
+            path.write_text(json.dumps(dict(evidence={"head": view.head}, resolved_threads=[], unresolved_threads=[])))
+            triage_sweep.validate_live_decisions("octo/example", 17, lambda _: True)
+            self.assertEqual(list(json.loads(path.read_text())["findings"]), ["R81F2"])
+            for comment in (fresh["comments"][-1], events[0], events[-1]):
+                with patch.dict(comment, body="changed"), self.assertRaises(ValueError):
+                    triage_sweep.validate_live_decisions("octo/example", 17, lambda _: True)
+            with self.assertRaises(ValueError):
+                triage_sweep.validate_live_decisions("octo/example", 17, lambda _: False)
+
     def test_live_findings_preserves_lineage_from_both_retained_records(self):
         from tooling.tests.test_spec_findings import CHANGE, PR_URL
 
