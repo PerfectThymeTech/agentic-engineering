@@ -2,16 +2,13 @@
 feature: 182-promote-cloud-drafts
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Answer in one comment on [PR #225](https://github.com/PerfectThymeTech/agentic-engineering/pull/225)
-starting with `@copilot`, or in a live session. To accept all recommendations:
-`@copilot Q1: A, Q2: A, Q3: A, Q4: A, Q5: A`.
-For each question you can give a letter, say `yes` or `recommended`, or
-provide a different answer in five words or fewer.
+[Answered on PR #225](https://github.com/PerfectThymeTech/agentic-engineering/pull/225#issuecomment-7809947355):
+Q1: A, Q2: A, Q3: A, Q4: A, Q5: B. See [Clarifications](spec.md#clarifications).
 
 ## Q1: Eligible authors
 

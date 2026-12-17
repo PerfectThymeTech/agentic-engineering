@@ -1,9 +1,9 @@
 ---
 feature: 182-promote-cloud-drafts
 issue: 182
-awaiting: human
-clarify: in-progress
-clarify_rounds: 0
+awaiting: agent
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,5 @@ on the human's behalf.
 ## History
 
 - 2026-12-17 — clarify round 1: 5 question(s) posted
+- 2026-12-17 — clarify round 1: 5 answered, 0 deferred (PR #225 comment 7809947355 at f48140f7: A, A, A, A, B; no implementation, activation or merge approval)
+- 2026-12-17 — clarify passed after 1 round(s); fresh scan found no remaining questions; 16/16 checklist items pass

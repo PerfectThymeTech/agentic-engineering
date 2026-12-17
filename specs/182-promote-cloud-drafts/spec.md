@@ -11,6 +11,18 @@
 **Input**: Remove the routine **Ready for review** click for verified cloud
 SDD feature drafts while preserving human control over readiness and merge.
 
+## Clarifications
+
+### Session 2026-12-17
+
+[Round 1 answers on PR #225](https://github.com/PerfectThymeTech/agentic-engineering/pull/225#issuecomment-7809947355) at `f48140f7`:
+
+- Q: Which authors qualify? → A: Copilot or humans with write access or higher, with verified Copilot involvement, completed session, policy and permission.
+- Q: How are holds released? → A: Maintainers can remove the hold label. Only a person selecting **Ready for review** releases a human return to draft.
+- Q: What should readers see first? → A: State, revision, next actor and action; show three separate starts below and give the reason and next step in manual notices.
+- Q: Which checks count? → A: Successful draft SDD gates and all mandatory pre-ready checks on the exact head, not advisory or post-ready checks.
+- Q: When is recovery due? → A: Immediately for known suppression; otherwise at the first recheck at or after five minutes. Reconcile before retrying.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Start review without a click (Priority: P1)
@@ -25,12 +37,16 @@ repeat the completion event without pushing.
 
 **Acceptance Scenarios**:
 
-1. **Given** an approved, complete and converged revision, **When** the
-   author finishes and all applicable draft checks pass in either order,
+1. **Given** an approved, complete and converged revision by either eligible
+   author type, **When** the cloud session completes and all mandatory
+   draft checks pass on that revision in either order,
    **Then** the draft becomes ready without opt-in, a push or a manual prompt.
 2. **Given** concurrent or repeated events, **When** another actor already
    marked the PR ready, **Then** no second transition or duplicate notice
    occurs and the current review starts are still checked.
+3. **Given** a required check passed only on a previous head, **When** the
+   new head is evaluated, **Then** it waits for its own result. An advisory
+   failure or an absent post-ready check alone does not block promotion.
 
 ---
 
@@ -52,6 +68,9 @@ return a ready PR to draft and deliver old and new completion events.
 2. **Given** an earlier eligible decision, **When** the head changes, the
    author resumes work, approval lapses or a question opens before promotion,
    **Then** the stale decision is discarded and the PR stays draft.
+3. **Given** a maintainer removes the hold label, **When** eligibility is
+   rechecked, **Then** automatic promotion may resume only if there is no
+   outstanding human return to draft.
 
 ---
 
@@ -94,10 +113,11 @@ start in turn and compare the status with a complete handoff.
 1. **Given** a newly ready revision, **When** independent code review,
    spec review and full validation start, **Then** each shows its own
    evidence, not a claim of success based on readiness.
-2. **Given** a suppressed start or only a request, skipped run or earlier
-   draft result, **When** the start cannot be confirmed, **Then** the
-   missing work, next actor and recovery action are visible. Later evidence
-   updates that item without repeating the transition.
+2. **Given** only a request or earlier draft result, **When** rechecked
+   4:59 after readiness, **Then** the start remains pending. The first
+   recheck at 5:00 or later shows the missing work, next actor and recovery
+   action. Known suppression shows recovery immediately. Later evidence
+   updates only the affected item without repeating the transition.
 
 ### Edge Cases
 
@@ -114,8 +134,9 @@ start in turn and compare the status with a complete handoff.
 
 - **FR-001**: Automatically mark an eligible open, same-repository cloud
   SDD feature draft ready by default. Keep local, assessment and unrelated
-  PR behavior unchanged. A branch name alone is not proof of eligibility.
-  [NEEDS CLARIFICATION: Which cloud PR authors qualify?]
+  PR behavior unchanged. Require a supported branch, verified Copilot
+  involvement and a completed cloud session. The author must be Copilot
+  or a human with repository write access or higher.
 - **FR-002**: Document how maintainers verify supported authorship, the
   acting account's existing authority, repository policy and available
   review and validation routes before automatic use. Respect manual-only
@@ -123,16 +144,20 @@ start in turn and compare the status with a complete handoff.
 - **FR-003**: Immediately before each attempt, verify the live PR, head,
   author, acting account, policy, holds and author inactivity. Require
   current human approval of the design, passed clarification and analysis,
-  completed plan, implementation and tasks, convergence, no open questions
-  and passing applicable pre-ready checks for that revision. Re-evaluate
-  when outstanding evidence arrives. Do not require post-ready work.
-- **FR-004**: Honor explicit holds and human returns to draft across pushes,
-  reruns and delayed events until a person releases them.
-  [NEEDS CLARIFICATION: How should maintainers place and release holds?]
+  completed plan, implementation and tasks, convergence, no open questions,
+  successful draft SDD gates and all mandatory pre-ready checks passing on
+  the exact current revision. Re-evaluate when outstanding evidence arrives.
+  Exclude advisory and post-ready checks without relaxing final requirements.
+- **FR-004**: Maintain two independent holds across pushes, reruns and
+  delayed events. Maintainers can add or remove a hold label. Only a
+  person selecting **Ready for review** releases a human return to draft;
+  removing the label never releases it.
 - **FR-005**: Leave ineligible or unverified drafts intact. Use the existing
   revision status and manual notification to distinguish **held**, **waiting
-  for evidence**, **manual action required** and **ready**. Show revision,
-  reason, next actor and action, including prerequisites before an authorized
+  for evidence**, **manual action required** and **ready**. Lead the compact
+  summary with state, revision, next actor and action. Show code review,
+  spec review and full validation starts separately below. Include the
+  reason and next action in manual notices, with prerequisites before an authorized
   person selects **Ready for review**. Where posting is denied, surface the
   same guidance in the available check result.
 - **FR-006**: Duplicate or concurrent events MUST produce at most one
@@ -146,10 +171,11 @@ start in turn and compare the status with a complete handoff.
   validation separately against this PR, revision and readiness event,
   including without a new push. Requests, draft-only results and stale or
   skipped attempts do not prove a start. Distinguish starts from outcomes.
-- **FR-008**: Show unconfirmed starts as pending, identify suppression or
-  missing work and provide a supported recovery step for each. Update the
-  status when evidence arrives.
-  [NEEDS CLARIFICATION: When should a missing start require human intervention?]
+- **FR-008**: Show recovery immediately for known suppression. Otherwise
+  show unconfirmed starts as pending until the first recheck at or after
+  five minutes from readiness, then give a recovery step for each missing
+  start. Reconcile current evidence before any retry to avoid duplicate
+  requests. Update status when evidence arrives.
 - **FR-009**: Preserve independent review, finding enforcement, required
   checks, queue validation and human merge authority. Readiness MUST NOT
   approve, dismiss findings, enqueue, merge, enable auto-merge or deploy.
