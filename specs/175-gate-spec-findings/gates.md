@@ -4,19 +4,19 @@ issue: 175
 awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Gate ledger: 175-gate-spec-findings
@@ -95,3 +95,5 @@ on the human's behalf.
 - 2026-12-16 — T013: 496 local tests passed. Gate replay: 2 → 2 → 1 → 0 blockers (exits 1, 1, 1, 0), actionable IDs and evidence links; withdrawing mirror evidence reopened one. [Hosted CI](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49924988727) attempt 1 at 977ab26 passed including [Harness checks](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49924988727/job/153873361187), full discovery, pinned lints and gh-aw validation with no generated drift. [Draft gates](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49924988654) passed. Live GitHub enforcement: **not verified**. Trusted staging remains separate.
 - 2026-12-16 — implementation complete
 - 2026-12-16 — Converged after 1 pass; tests green. Checked 10 FRs, 4 SCs, 15 acceptance scenarios, 4 integration steps, 16 tasks and 7 principles; no gaps. Replayed 496 local tests and lint checks; the implementation and workflows match hosted CI 49924988727 at 977ab26. Live GitHub enforcement: **not verified**. Separate trusted staging, independent reviews, required checks and human merge remain necessary.
+- 2026-12-17 — Scope reopened after convergence: [maintainer decision 7789738983](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7789738983) separates installation from activation. Reopened clarify through convergence and cleared the previous approver. Prior approvals, 16 completed tasks and CI 49928309776 at 777ba5e cover the previous design only; live enforcement not verified.
+- 2026-12-17 — Clarify passed after 2 prior question rounds and the explicit installation decision in 7789738983. Fresh scan: no remaining questions or deferrals, 16/16 checklist items unchanged. FR-001, FR-010–011 and SC-005 distinguish inactive compatibility from active fail-closed review.

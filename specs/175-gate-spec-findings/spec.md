@@ -31,7 +31,14 @@ a merge, or identical framework versions.
 - Q: Who starts review after an otherwise unreviewed push? → A: Automatically start one review for the latest eligible revision. If it cannot start, block merge and show how to request it manually.
 - Q: May triage act first without an inline thread? → A: Yes for clear, in-scope fixes within the round limit. Escalate everything else; never dismiss autonomously.
 
+### Session 2026-12-17
+
+- Q: Does installing the change activate structured enforcement? → A: [No, opt in separately after merge](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7789738983). Preserve existing protections until both automation and structured enforcement are enabled. Once active, missing prerequisites block rather than restoring the old behavior.
+
 ## User Scenarios & Testing *(mandatory)*
+
+Unless testing installation or exclusions, the scenarios assume the
+repository has explicitly activated structured enforcement with automation on.
 
 ### User Story 1 - See every required change once (Priority: P1)
 
@@ -89,12 +96,24 @@ then repeat after a push and in the merge queue.
    evidence, and the assessment needs no feature spec or tasks.
 5. **Given** a PR otherwise eligible for structured review, **when**
    automation is off, **then** missing structured evidence adds no blocker.
-   With automation on, a failed, delayed or missing review still blocks.
+   Opting in alone must not start automation.
 6. **Given** an eligible ready PR, **when** pushes arrive close together
    and notifications repeat, **then** automatically start one review for
    the latest revision unless already scheduled, running or reviewed.
    If it cannot start, keep merge blocked and tell the maintainer to
    request a fresh review with `sdd:re-review`.
+7. **Given** automation is on but enforcement is unset or off, **when**
+   the installation PR is ready or enters the queue before the new review
+   components exist on the default branch, **then** the same checks pass
+   or block as before installation. Both independent reviews, ordinary
+   triage and notices still run as before; an open thread still blocks.
+8. **Given** both are on, **when** a trusted component is missing, stale
+   or incompatible, **then** neither the ready PR nor its merge group can
+   pass. The check identifies the repair; the PR cannot validate itself.
+9. **Given** open PRs during activation or rollback, **when** maintainers
+   follow the rollout instructions, **then** they refresh each branch and
+   its required checks and can account for every outstanding finding.
+   Neither a mode change nor an earlier green result settles a finding.
 
 ---
 
@@ -143,12 +162,15 @@ finding and for an older review with no reliable record.
 
 ### Functional Requirements
 
-- **FR-001**: Only where automated reviews are enabled, require current,
+- **FR-001**: Only with automated reviews enabled and a separate, explicit
+  repository opt-in (off by default), require current,
   structured independent review for ready, non-exempt, same-repository SDD
   features, bugs and idea assessments. Review assessments against their
   own evidence and verdict. Preserve draft progress checks, exempt PR
   checks and manual review for forks and repositories with automation off.
-  A review failure or delay does not disable the requirement.
+  In this scope a failed, delayed or missing review or unavailable, stale
+  or incompatible trusted component must block, never disable the requirement.
+  Never accept the PR's own validator as trusted.
 - **FR-002**: Publish a supported, structured record of the verdict and
   complete finding set, including an explicit empty set for a clean review.
   Verify its origin against the trusted workflow, repository, PR, reviewed
@@ -195,7 +217,14 @@ finding and for an older review with no reliable record.
   decisions. Dismissal never waives the review itself, CI or another gate.
 - **FR-010**: Document severity and dismissal rules, upgrade order, how to
   diagnose a blocked result and how to obtain a fresh review when legacy
-  evidence cannot be reconciled. Never infer approval during upgrade.
+  evidence cannot be reconciled. Separate installation from post-merge
+  activation. Explain how to refresh open branches and checks, preserve
+  unresolved findings and roll back without inferring approval.
+- **FR-011**: Without activation, preserve the pre-installation PR and
+  merge-group checks, independent spec and code review triggers, thread
+  triage, notices, escalation and lock handling. Require neither new
+  trusted components nor matching new workflow definitions. Do not start
+  structured review, paid push reviews or body-only triage in this mode.
 
 ### Key Entities
 
@@ -218,6 +247,10 @@ finding and for an older review with no reliable record.
 - **SC-004**: From the required check alone, a maintainer can identify
   the count, revision, ID, next actor and action for every blocker, even
   without the index, and recover a legacy review without bypassing checks.
+- **SC-005**: For both ready PRs and merge groups, all unset and off cases
+  match the pre-installation results, including independent blockers, with
+  zero structured requests. With both switches on, no missing or incompatible
+  prerequisite passes; compatible installations satisfy SC-001–004.
 
 ## Assumptions
 
