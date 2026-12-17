@@ -66,3 +66,5 @@ on the human's behalf.
 - 2026-12-17 — paused after T005: Phase 3 done
 - 2026-12-17 — resumed: T006
 - 2026-12-17 — implement session: T006–T007 (Phase 4: US2 — Recover from a confirmed checkpoint)
+- 2026-12-17 — Phase 4: T006 (1775bf1) and T007 (2f25ba1) published separately. 20 replay tests and 133 related regressions passed. Base already current. Next: T008 progress evidence; T009 wires trusted snapshots into the CLI and relay.
+- 2026-12-17 — paused after T007: Phase 4 done
