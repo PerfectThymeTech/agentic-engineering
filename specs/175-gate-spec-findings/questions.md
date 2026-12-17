@@ -7,7 +7,7 @@ status: open
 
 # Review-history analysis
 
-## Q1: Renewed implementation approval
+## Answered Q1: Renewed implementation approval (analysis pass 9)
 
 **Question:** Do you approve the revised spec, plan, and tasks for implementation?
 
@@ -240,24 +240,9 @@ settings changes, a live test PR, enqueue or merge.
 
 ## Analyze pass 10: T026 legacy recovery evidence
 
-### A1 (HIGH): No current verifier establishes the legacy boundary
+## Q1: Legacy recovery evidence
 
-T026 and the recovery contract require authenticated evidence that a specific
-pre-structured workflow revision published a legacy review, plus a complete
-history boundary proving no later structured publication or known finding is
-discarded. The current collector authenticates structured review records and
-their receipts in `tooling/ci/spec_findings.py`; it has no verifier for a
-legacy publication or the completeness of its unstructured findings. The
-pre-structured workflow at `ed08b2a^` publishes a free-form review without
-the current structured manifest/receipt path. A positive recovery path based
-only on bot authorship, a workflow footer, timestamps, a body digest, a clean
-review, or a complete-looking current listing would violate the approved
-fail-closed boundary.
-
-**Question:** What existing authenticated GitHub evidence and deterministic
-verification rule should T026 use to prove the exact legacy workflow revision
-and publication, complete relevant history, and every known finding before a
-fresh review?
+**Question:** What existing authenticated GitHub evidence and deterministic verification rule should T026 use to prove the exact legacy workflow revision and publication, complete relevant history, and every known finding before a fresh review?
 
 Why it matters: Without that evidence, implementation cannot distinguish
 demonstrable legacy state from lost or incomplete structured history without
@@ -271,3 +256,15 @@ can establish each binding and completeness requirement. Otherwise choose B.
 | A | Identify the existing evidence source and deterministic verifier; update T026/design as needed, rerun analysis, and obtain renewed approval before implementation resumes. |
 | B | Revise FR-010/SC-004 and the recovery contract/tasks so irreconcilable legacy reviews remain blocked until original authenticated evidence is restored; a fresh review cannot replace missing history. |
 | Short | Provide another evidence-backed, fail-closed boundary. |
+
+T026 and the recovery contract require authenticated evidence that a specific
+pre-structured workflow revision published a legacy review, plus a complete
+history boundary proving no later structured publication or known finding is
+discarded. The current collector authenticates structured review records and
+their receipts in `tooling/ci/spec_findings.py`; it has no verifier for a
+legacy publication or the completeness of its unstructured findings. The
+pre-structured workflow at `ed08b2a^` publishes a free-form review without
+the current structured manifest/receipt path. A positive recovery path based
+only on bot authorship, a workflow footer, timestamps, a body digest, a clean
+review, or a complete-looking current listing would violate the approved
+fail-closed boundary.
