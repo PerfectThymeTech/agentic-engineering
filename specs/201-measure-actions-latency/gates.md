@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 2
+converge_passes: 3
 converge_gap_passes: 1
 review_rounds: 4
 updated: 2026-12-17
@@ -96,3 +96,6 @@ on the human's behalf.
 - 2026-12-17 — review round 2: 1 applied, 0 rejected, 1 escalated
 - 2026-12-17 — review round 3: 4 applied, 0 rejected, 0 escalated (follow-up rounds after human input reported as ambiguous follow-up per @marvinbuss option 2; PR discovery cutoff; case-insensitive dispatch link; explicit zero runner for cancelled before start). 94 actions_latency tests pass.
 - 2026-12-17 — review round 4: 1 applied, 0 rejected, 2 escalated (option 2 decision verified as already landed in 5edbdb0; run-state cutoff and per-thread dispatch obligation escalated at the triage round limit)
+- 2026-12-17 — review follow-up (PR #208, issuecomment-7805914831, @marvinbuss decisions in discussion_r4961566686, discussion_r4961566635 and the request for discussion_r4961583152): run state now follows its latest attempt's jobs at the observation cutoff (running/queued job -> outstanding run; partial or inconclusive jobs -> unknown); a later triage run serving only other threads of the same review is an ambiguous batch gap, while a run repeating a thread stays a duplicate; spec-conformance reviews from github-actions[bot] with a final sdd-spec-review footer and their root threads are eligible. 3 new regressions failed before the fix; all 97 actions_latency tests pass. Quickstart replay output is byte-identical to 796e234.
+- 2026-12-17 — Convergence pass 3: all 14 tasks and FR-001/003/006/007 rechecked after the review follow-up; no tasks appended. 614 harness tests ran: 612 passed, 2 test_supply_chain failures need CI-only DEPENDENCY_REVIEW_ACTION and PSScriptAnalyzer 1.24.0 (unchanged area). git diff --check clean.
+- 2026-12-17 — converged after 3 passes; tests green

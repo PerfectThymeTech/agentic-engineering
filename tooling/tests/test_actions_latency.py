@@ -271,6 +271,26 @@ class EvidenceTest(unittest.TestCase):
                     self.assertEqual(result.samples["pickup"][0][1], 30)
                     self.assertEqual(result.samples["execution"][0][1], "incomplete")
 
+    def test_run_state_follows_its_jobs_at_the_observation_cutoff(self):
+        later = "2024-02-29T11:45:00Z"
+        final = dict(RUN, run_attempt=1, status="completed", conclusion="success")
+        done = dict(EXECUTED, status="completed", conclusion="success")
+        running = dict(done, id=89, completed_at=later)
+        queued = dict(WAIT, id=90, status="queued")
+        for jobs, state in (([done, running], "running"), ([done, queued], "queued"),
+                            ([done, dict(done, id=91, started_at=later, completed_at=later)], "unknown"),
+                            ([done, dict(done, conclusion="failure")], "unknown"), ([done], "completed")):
+            with self.subTest(state=state, jobs=jobs):
+                evidence = self.load(dict(REPLAY, runs=[final], jobs=jobs))
+                counts = actions_latency.count_runs(evidence.runs)
+                self.assertEqual(counts[state], 1)
+                self.assertEqual(counts["outstanding"], int(state in ("running", "queued")))
+                if state != "completed":
+                    self.assertIsNone(evidence.runs[0].get("conclusion"))
+                    self.assertEqual(counts["completed"], 0)
+        evidence = self.load(dict(REPLAY, runs=[final], jobs=[running]))
+        self.assertEqual(evidence.jobs[0]["started_at"], EXECUTED["started_at"])
+
     def test_supplement_preserves_live_facts_and_can_link_to_live_triggers(self):
         live = {"events": [REVIEW], "coverage": [dict(COVERAGE, complete=False)]}
         data = {"repo": REPO, "events": [dict(REVIEW, eligible=False)],
@@ -1015,6 +1035,57 @@ class LiveHandoffTest(unittest.TestCase):
         result = self.collect()
         self.assertEqual(len(result.actions), 4)
         self.assertEqual(actions_latency.measure_handoffs(result, self.args.window).counts["duplicates"], 2)
+
+    def test_disjoint_overflow_batches_are_ambiguous_but_repeated_threads_are_duplicates(self):
+        runs = {34: DISPATCH, 35: dict(DISPATCH, id=35, created_at="2024-02-29T10:20:00Z")}
+        self.get.side_effect = lambda endpoint: (runs[int(endpoint.rsplit("/", 1)[1])], None)
+        second = dict(ROOT, id=25)
+        batch = dict(REPLY, id=26, in_reply_to_id=25, created_at="2024-02-29T10:25:00Z",
+                     body=FOOTER.replace("/34", "/35"))
+        for comments in ([ROOT, second, REPLY, batch], [batch, REPLY, second, ROOT]):
+            with self.subTest(order=[c["id"] for c in comments]):
+                self.pages["pulls/7/comments"] = comments
+                result = self.collect()
+                self.assertEqual(sorted((a["kind"], a["id"]) for a in result.actions),
+                                 [("dispatch", "34"), ("outcome", "22"), ("outcome", "26")])
+                self.assertIn(("actions", (7, "review", "12", "batch"), "ambiguous batch"), result.gaps)
+                counts = actions_latency.measure_handoffs(result, self.args.window).counts
+                self.assertEqual((counts["duplicates"], counts["actionable"]), (0, 2))
+        repeat = dict(batch, id=27, in_reply_to_id=21, created_at="2024-02-29T10:26:00Z")
+        self.pages["pulls/7/comments"] = [ROOT, second, REPLY, batch, repeat]
+        result = self.collect()
+        self.assertEqual(sorted((a["kind"], a["id"]) for a in result.actions if a["kind"] == "dispatch"),
+                         [("dispatch", "34"), ("dispatch", "35")])
+        self.assertFalse([gap for gap in result.gaps if gap[-1] == "ambiguous batch"])
+        counts = actions_latency.measure_handoffs(result, self.args.window).counts
+        self.assertEqual((counts["duplicates"], counts["actionable"]), (2, 2))
+
+    def test_verified_spec_review_threads_are_timed_but_other_bot_comments_are_not(self):
+        bot = {"login": "github-actions[bot]", "type": "Bot"}
+        footer = "<!-- gh-aw-agentic-workflow: SDD spec review, workflow_id: sdd-spec-review, run: x -->"
+        review = dict(SUBMISSION, user=bot, body="PRIVATE\n" + footer)
+        self.pages["pulls/7/comments"] = [REPLY, dict(ROOT, user=bot, body="PRIVATE\n" + footer)]
+        self.pages["pulls/7/reviews"] = [review]
+        result = self.collect()
+        self.assertEqual(result.events, [dict(REVIEW, origin="live")])
+        self.assertEqual(sorted(a["kind"] for a in result.actions), ["dispatch", "outcome"])
+        self.assertFalse(result.gaps)
+        samples = actions_latency.measure_handoffs(result, self.args.window).samples
+        self.assertEqual((samples["dispatch"][0][1], samples["outcome"][0][1]), (180, 480))
+        other = "<!-- gh-aw-agentic-workflow: workflow_id: sdd-review-triage -->"
+        for change in ({"user": dict(bot, type="User")}, {"user": dict(bot, login="other[bot]")},
+                       {"body": footer + "\n" + other}, {"body": footer.replace("spec-review", "spec-reviewer")},
+                       {"body": None}):
+            with self.subTest(change=change):
+                self.pages["pulls/7/reviews"] = [dict(review, **change)]
+                result = self.collect()
+                self.assertFalse(result.events[0]["eligible"])
+                self.assertFalse(result.actions)
+                self.assertIn(("outcome", (7,), "unlinked"), result.gaps)
+        self.pages["pulls/7/reviews"] = [review]
+        for reply in (dict(REPLY, user=COPILOT), dict(REPLY, body=footer)):
+            self.pages["pulls/7/comments"] = [reply, dict(ROOT, user=bot)]
+            self.assertFalse(self.collect().actions)
 
     def test_dispatch_link_ignores_repository_capitalization(self):
         footer = FOOTER.replace(REPO, REPO.upper())

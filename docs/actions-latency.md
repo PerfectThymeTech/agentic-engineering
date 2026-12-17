@@ -77,16 +77,21 @@ to execution. Queued, skipped, held and cancelled-before-start jobs supply
 no runner time. A started cancellation counts as both started and cancelled.
 A cancellation counts as before start only with an explicit zero runner ID
 and no steps; missing runner metadata leaves it `cancelled unknown`.
-A running job can have pickup evidence without a finish. A held review
+A running job can have pickup evidence without a finish. A run's final
+state can postdate the observation: a run whose retained jobs were queued
+or running then counts as outstanding, and one whose job evidence is
+partial or inconclusive counts as unknown, never as a later completion. A held review
 trigger with no jobs is distinct from a later [sweep dispatch](setup.md#copilot-code-reviews-and-the-triage-sweep).
 
 Read each handoff interval from its **trigger**, not from the previous
 stage:
 
 - **Review submission → dispatch / published outcome.** The example shows
-  180 s and 480 s. Live publication requires a reply on the original Copilot
+  180 s and 480 s. Live publication requires a reply on the original review
   thread from the Actions bot whose final workflow footer identifies SDD
-  review triage. Dispatch uses the referenced dispatched run's creation.
+  review triage. Eligible reviews are Copilot's, and spec-conformance reviews
+  that the Actions bot submitted with a final `sdd-spec-review` footer.
+  Dispatch uses the referenced dispatched run's creation.
 - **Eligible pause → continuation request / next session start.** The
   example shows 60 s and 300 s. The live collector checks the unedited
   relay, its author's write access and the named session job's finish.
@@ -96,7 +101,11 @@ Repeated delivery of the same record is not a duplicate action. Separate
 threads can each need a reply. An extra distinct action for the same
 obligation counts as a duplicate. A later triage reply in a thread after a
 person's reply may answer a new request, so the live collector reports it
-as an `ambiguous follow-up` gap, neither duplicate nor actionable.
+as an `ambiguous follow-up` gap, neither duplicate nor actionable. A later
+triage run that replies only in other threads of the same review may be an
+overflow batch, so it is an `ambiguous batch` gap rather than a duplicate
+dispatch. A run that replies again in a thread an earlier run answered is a
+duplicate.
 Success alone proves neither an actionable
 result nor a no-op. A miss requires an explicit final record of nonfulfillment;
 otherwise unresolved work is outstanding or unknown.

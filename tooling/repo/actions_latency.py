@@ -452,6 +452,7 @@ def load_evidence(args, *, live=None, defer_links=False) -> Evidence:
     coverage = facts("coverage", ("kind", "start", "end"))
     actions = facts("actions", ("kind", "id"))
     evidence = Evidence(observed_at, runs, linked, events, actions, coverage, gaps)
+    _runs_as_of(evidence)
     if not defer_links:
         _link_actions(evidence)
     return evidence
@@ -520,6 +521,7 @@ def collect_history(args, *, job_cache=None, defer_links=False):
     jobs = []
     if evidence.runs and any(reason == "rate limited" for _, _, reason in gaps):
         gaps.append(("jobs", (), "rate limited"))
+        _runs_as_of(evidence)
         return evidence
     rate_limited = False
     for run in evidence.runs:
@@ -551,6 +553,7 @@ def collect_history(args, *, job_cache=None, defer_links=False):
                 rate_limited = True
                 break
     evidence.jobs = _distinct("jobs", jobs, ("run_id", "run_attempt", "id"), gaps)
+    _runs_as_of(evidence)
     return evidence
 
 
@@ -570,17 +573,30 @@ def _copilot(row):
         "Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]")
 
 
-def _triage_footer(comment):
-    user = _user(comment)
-    if user.get("type") != "Bot" or user.get("login") != "github-actions[bot]":
+def _actions_bot(row):
+    user = _user(row)
+    return user.get("type") == "Bot" and user.get("login") == "github-actions[bot]"
+
+
+def _workflow_footer(row, workflow):
+    """Return the final gh-aw footer when the Actions bot posted it for `workflow`."""
+    if not _actions_bot(row):
         return None
-    body = comment.get("body")
+    body = row.get("body")
     if not isinstance(body, str):
         return None
     footers = re.findall(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->", body)
-    if footers and re.search(r"(?:^|[\s,])workflow_id:\s*sdd-review-triage[\s,]", footers[-1] + " "):
+    if footers and re.search(r"(?:^|[\s,])workflow_id:\s*" + re.escape(workflow) + r"[\s,]", footers[-1] + " "):
         return footers[-1]
     return None
+
+
+def _triage_footer(comment):
+    return _workflow_footer(comment, "sdd-review-triage")
+
+
+def _spec_review(review):
+    return _workflow_footer(review, "sdd-spec-review") is not None
 
 
 class HandoffReader:
@@ -672,22 +688,24 @@ class HandoffReader:
 
     def _review_facts(self, pr):
         comments = self._pages(f"pulls/{pr}/comments", "review comments", pr)
+        reviews = [r for r in self._pages(f"pulls/{pr}/reviews", "reviews", pr) if r.get("state") != "PENDING"]
+        # Spec-conformance reviews come from the Actions bot with a final sdd-spec-review footer.
+        spec = {r["id"] for r in reviews if positive_int(r.get("id")) and _spec_review(r)}
         roots = {c["id"]: c["pull_request_review_id"] for c in comments
-                 if not c.get("in_reply_to_id") and _copilot(c) and positive_int(c.get("pull_request_review_id"))
+                 if not c.get("in_reply_to_id") and positive_int(c.get("pull_request_review_id"))
+                 and (_copilot(c) or (_actions_bot(c) and c["pull_request_review_id"] in spec))
                  and self._time(c.get("created_at"), "review comments", pr, allow_earlier=True)}
         eligible = set(roots.values())
         events, actions = [], []
-        for review in self._pages(f"pulls/{pr}/reviews", "reviews", pr):
-            if review.get("state") == "PENDING":
-                continue
+        for review in reviews:
             # Earlier submissions stay linkable; window filters exclude them from measurements.
             at = self._time(review.get("submitted_at"), "reviews", pr, allow_earlier=True)
             if at:
                 rid = review["id"]
                 events.append(dict(kind="review", id=str(rid), pr=pr, at=at, origin="live",
-                                   eligible=rid in eligible and _copilot(review),
+                                   eligible=rid in eligible and (_copilot(review) or rid in spec),
                                    source=f"{self.base}/pull/{pr}#pullrequestreview-{rid}"))
-        first_reply, human = {}, {}
+        first_reply, human, served = {}, {}, {}
         for reply in comments:
             thread = reply.get("in_reply_to_id")
             if positive_int(thread):
@@ -734,8 +752,20 @@ class HandoffReader:
                     or not run.get("created_at") or utc_instant(run["created_at"]) > utc_instant(at)):
                 self._gap("dispatch", pr, "unverified")
                 continue
-            actions.append(dict(common, kind="dispatch", id=str(run_id), at=run["created_at"],
-                                obligation="triage", source=f"{self.base}/actions/runs/{run_id}"))
+            dispatch = served.setdefault((trigger, run_id), (dict(
+                common, kind="dispatch", id=str(run_id), at=run["created_at"], obligation="triage",
+                source=f"{self.base}/actions/runs/{run_id}"), set()))
+            dispatch[1].add(thread)
+        # A later run that serves only other threads may be an overflow batch, not repeated work.
+        handled = {}
+        for (trigger, run_id), (dispatch, threads) in sorted(
+                served.items(), key=lambda item: (utc_instant(item[1][0]["at"]), item[0][1])):
+            earlier = handled.setdefault(trigger, set())
+            if earlier and not threads & earlier:
+                self.gaps.append(("actions", (pr, "review", trigger, "batch"), "ambiguous batch"))
+            else:
+                actions.append(dispatch)
+            earlier |= threads
         return events, actions
 
     def _writer(self, user):
@@ -885,6 +915,39 @@ def _state(record):
     if status == "in_progress":
         return "running"
     return "unknown"
+
+
+def _runs_as_of(evidence):
+    """Reconcile each run's latest attempt with its jobs at the observation cutoff."""
+    partial, everything = set(), False
+    for stream, identity, reason in evidence.gaps:
+        if stream != "jobs" or isinstance(identity, _DatedGap):
+            continue
+        if not identity or reason == "rate limited":
+            everything = True
+        else:
+            partial.add(identity[:2] if len(identity) > 1 else (identity[0], None))
+    attempts = {}
+    for job in evidence.jobs:
+        attempts.setdefault((job["run_id"], job["run_attempt"]), set()).add(_state(job))
+    for run in evidence.runs:
+        if _state(run) not in ("completed", "cancelled", "skipped"):
+            continue
+        key = (run["id"], run.get("run_attempt"))
+        states = attempts.get(key, set())
+        # The final run state can postdate the cutoff; retained jobs show what was still outstanding.
+        if "running" in states:
+            status = "in_progress"
+        elif "queued" in states:
+            status = "queued"
+        elif everything or key in partial or (run["id"], None) in partial or "unknown" in states:
+            status = None
+        else:
+            continue
+        run.pop("conclusion", None)
+        run.pop("status", None)
+        if status:
+            run["status"] = status
 
 
 def count_runs(runs):
