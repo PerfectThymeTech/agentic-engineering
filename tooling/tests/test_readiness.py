@@ -14,6 +14,7 @@ import ci_recovery as recovery  # noqa: E402
 import ci_recovery_github as github  # noqa: E402
 import readiness  # noqa: E402
 import readiness_github  # noqa: E402
+import status_block  # noqa: E402
 import triage_sweep  # noqa: E402
 
 
@@ -595,7 +596,7 @@ class PromotionFixture(DraftFixture):
             "pullRequest": {"id": "PR_7", "isDraft": False, "headRefOid": HEAD}}}})
 
 
-class TrackingTest(PromotionFixture):
+class TrackingFixture(PromotionFixture):
     def setUp(self):
         super().setUp()
         self.edits = []
@@ -637,6 +638,8 @@ class TrackingTest(PromotionFixture):
         return readiness_github.promote_tracked(self.store, root=self.root, checkout_sha=BASE,
                                                 run_id=123, run_attempt=2)
 
+
+class TrackingTest(TrackingFixture):
     def test_label_first_one_comment_per_pr_and_notice_per_round(self):
         state = self.store.open()
         self.assertEqual(self.calls[:2], [("POST", "issues/7/labels"), ("POST", "issues/7/comments")])
@@ -795,6 +798,181 @@ class TrackingTest(PromotionFixture):
         with self.assertRaises(recovery.Ineligible):
             self.store.open().require_undisputed(BASE)
         self.assertEqual(len(self.writes), 1)
+
+
+class HandoffFixture(TrackingFixture):
+    def setUp(self):
+        super().setUp()
+        self.timeline.append({"event": "committed", "sha": HEAD})
+        self.ready = self.event("ready_for_review")
+        self.reviews = []
+        self.registered = {}
+        self.runs = {}
+        self.jobs = {}
+        self.stamp = "2026-12-10T11:00:15Z"
+        self.now = "2026-12-10T11:04:59Z"
+        self.add_run(10, "dynamic/agents/copilot-pull-request-reviewer",
+                     {"copilot-pull-request-reviewer": "Processing Request (Linux)"})
+        self.add_run(20, ".github/workflows/sdd-spec-review.lock.yml", {"agent": "Execute GitHub Copilot CLI"})
+        self.add_run(30, ".github/workflows/sdd-gates.yml", {"SDD gates": "Evaluate gates"})
+        self.source = self.enterContext(patch.object(self.api, "_revision", return_value=(HEAD, BASE, "e" * 40, False)))
+
+    def add_run(self, workflow, path, steps):
+        run = workflow + 1
+        self.registered[path.split("/")[-1]] = {"id": workflow, "path": path, "state": "active"}
+        self.runs[run] = {
+            "id": run, "workflow_id": workflow, "run_attempt": 2, "path": path, "head_sha": HEAD,
+            "head_branch": BRANCH, "event": "dynamic" if workflow == 10 else "pull_request",
+            "head_repository": {"id": 18}, "repository": {"id": 18}, "created_at": "2026-12-10T11:00:05Z",
+            "pull_requests": [{"number": 7, "head": {"sha": HEAD, "ref": BRANCH}}],
+            "status": "completed", "conclusion": "failure",
+        }
+        self.jobs[run] = [
+            {"id": run * 10 + i, "run_id": run, "run_attempt": 2, "head_sha": HEAD, "name": name,
+             "status": "completed", "conclusion": "failure", "started_at": "2026-12-10T11:00:10Z",
+             "steps": [{"name": step, "status": "completed", "conclusion": "failure", "started_at": self.stamp}]}
+            for i, (name, step) in enumerate(steps.items())]
+
+    def request(self, args, *, timeout):
+        path = args[-1].removeprefix(f"repos/{REPO}/").split("?")[0]
+        if path == "pulls/7/reviews":
+            return json.dumps([self.reviews])
+        if path.startswith("actions/workflows/") and not path.endswith("/runs"):
+            return json.dumps(self.registered[path.split("/")[-1]])
+        if path == "actions/runs":
+            rows = [run for run in self.runs.values() if run["event"] == "dynamic"]
+            key = "workflow_runs"
+        elif path.startswith("actions/workflows/") and path.endswith("/runs"):
+            rows = [run for run in self.runs.values() if run["workflow_id"] == int(path.split("/")[2])]
+            key = "workflow_runs"
+        elif path.startswith("actions/runs/"):
+            run = int(path.split("/")[2])
+            if not path.endswith("/jobs"):
+                return json.dumps(self.runs[run])
+            self.assertIn(f"/attempts/{self.runs[run]['run_attempt']}/jobs", path)
+            rows, key = self.jobs[run], "jobs"
+        else:
+            return super().request(args, timeout=timeout)
+        return json.dumps([{key: page, "total_count": len(rows)} for page in (rows[:1], rows[1:])])
+
+    def read_event(self):
+        return readiness_github.ready_handoff(self.store)
+
+    def observe(self, **kwargs):
+        return readiness_github.observe_starts(self.store, self.read_event(), now=self.now, **kwargs)
+
+
+class StartTest(HandoffFixture):
+    def test_no_push_failed_execution_counts_but_not_success(self):
+        event = self.read_event()
+        self.assertEqual((event.head, event.event.id, event.event.actor_id), (HEAD, self.ready["id"], 41))
+        starts = self.observe()
+        self.assertEqual([row.state for row in starts], ["started", "started", "pending"])
+        self.assertEqual(starts[0].proofs[0].attempt, 2)
+        self.assertEqual(starts[1].proofs[0].started_at, self.stamp)
+        item = status_block.start_notice(event, starts)
+        text = status_block.notify.handoff_body(item)
+        for fragment in ("Code review", "Spec review", "Full validation", "/actions/runs/11/job/110"):
+            self.assertIn(fragment, text)
+        self.assertNotIn("success", text.lower())
+        self.store.notice(event.round_id, text)
+        with patch.object(triage_sweep, "gh_text", self.request):
+            self.assertEqual(status_block.tracked_notice(REPO, self.pr), item)
+
+    def test_five_minute_clock_suppression_and_late_proof(self):
+        self.runs.clear()
+        self.pr["requested_reviewers"] = [{"login": "Copilot"}]
+        self.assertEqual([s.state for s in self.observe()], ["pending"] * 3)
+        self.registered["sdd-spec-review.lock.yml"]["state"] = "disabled_manually"
+        rows = self.observe()
+        self.assertEqual([s.state for s in rows], ["pending", "suppressed", "pending"])
+        self.assertIn("sdd:re-review", status_block.notify.handoff_body(status_block.start_notice(self.read_event(), rows)))
+        for self.now in ("2026-12-10T11:05:00Z", "2026-12-10T12:00:00Z"):
+            rows = self.observe()
+            self.assertEqual([s.state for s in rows], ["missing", "suppressed", "missing"])
+        self.reviews.append({"id": 70, "commit_id": HEAD, "state": "COMMENTED", "submitted_at": self.now,
+                             "user": {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}})
+        late = self.observe()
+        self.assertEqual(late[1:], rows[1:])
+        self.assertEqual(late[0].proofs[0].review_id, 70)
+        self.assertFalse(self.calls)
+
+    def test_review_identity_commit_time_and_last_footer_required(self):
+        self.runs.clear()
+        review = {"id": 77, "user": self.bot, "submitted_at": self.stamp, "state": "CHANGES_REQUESTED",
+                  "commit_id": HEAD, "body": "<!-- gh-aw-agentic-workflow: workflow_id: sdd-spec-review -->"}
+        self.reviews.append(review)
+        self.assertEqual(self.observe()[1].state, "started")
+        for changes in ({"user": {"type": "User", "login": "Copilot"}}, {"commit_id": BASE},
+                        {"submitted_at": "2026-12-10T10:59:59Z"}, {"state": "PENDING"},
+                        {"body": review["body"] + "<!-- gh-aw-agentic-workflow: workflow_id: other -->"}):
+            with self.subTest(changes=changes), patch.dict(review, changes):
+                self.assertEqual([s.state for s in self.observe()], ["pending"] * 3)
+
+    def test_no_starts_from_queued_skipped_prechecks_or_draft_runs(self):
+        for run in (11, 21):
+            job = self.jobs[run][0]
+            for obj, changes in ((job, {"status": "queued"}), (job, {"conclusion": "skipped"}),
+                                 (job["steps"][0], {"name": "Set up job"}), (job["steps"][0], {"conclusion": "skipped"}),
+                                 (job, {"run_attempt": 1}), (self.runs[run], {"head_sha": BASE}),
+                                 (self.runs[run], {"created_at": "2026-12-10T10:59:59Z"}),
+                                 (self.runs[run], {"pull_requests": [{"number": 8}]})):
+                with self.subTest(run=run, changes=changes), patch.dict(obj, changes):
+                    self.assertNotEqual(self.observe()[0 if run == 11 else 1].state, "started")
+
+    def test_validation_needs_same_event_ci_and_executing_ready_gates(self):
+        event = self.read_event()
+        ci = readiness.Execution(event, "ci", self.stamp, 41, 2, (410, 411, 412))
+        self.assertEqual(self.observe(ci=ci)[2].state, "started")
+        self.jobs[31][0]["steps"][0]["status"] = "queued"
+        self.assertEqual(self.observe(ci=ci)[2].state, "pending")
+        self.jobs[31][0]["steps"][0]["status"] = "completed"
+        self.event("converted_to_draft")["created_at"] = "2026-12-10T11:01:00Z"
+        self.event("ready_for_review")["created_at"] = "2026-12-10T11:02:00Z"
+        self.assertEqual([s.state for s in self.observe(ci=ci)], ["pending"] * 3)
+
+    def test_dispute_conversions_and_later_push_invalidate_proof(self):
+        event = self.read_event()
+        for changes in ({"draft": True}, {"head": dict(self.pr["head"], sha=BASE)}):
+            with patch.dict(self.pr, changes), self.assertRaises(recovery.Ineligible):
+                self.read_event()
+        self.timeline.append({"event": "committed", "sha": HEAD})
+        with self.assertRaises(recovery.Ineligible):
+            self.read_event()
+        self.timeline.pop()
+        state = self.store.open()
+        op = readiness.Reservation(event.round_id, HEAD, "ready", 7, 1)
+        self.store.update(state, state.reserve(op).finish(op, "disputed"))
+        with self.assertRaises(recovery.Ineligible):
+            self.observe()
+
+    def test_late_push_during_timeline_read_invalidates_event(self):
+        def changing(args, *, timeout):
+            response = self.request(args, timeout=timeout)
+            if "issues/7/timeline?" in args[-1] and not self.pr["draft"]:
+                self.pr["head"]["sha"] = BASE
+            return response
+
+        with patch.object(self.store, "existing", return_value=None):
+            self.api.gh = changing
+            with self.assertRaises(recovery.Ineligible):
+                self.read_event()
+
+    def test_new_attempt_and_disabled_workflow_are_independent(self):
+        def changing(args, *, timeout):
+            if args[-1].endswith("actions/runs/11"):
+                self.runs[11]["run_attempt"] = 3
+            return self.request(args, timeout=timeout)
+
+        self.api.gh = changing
+        self.registered["sdd-gates.yml"]["state"] = "disabled_manually"
+        rows = self.observe()
+        self.assertEqual([s.state for s in rows], ["pending", "started", "suppressed"])
+        event = self.read_event()
+        notice = status_block.start_notice(event, rows)
+        with self.assertRaises(ValueError):
+            status_block.current_handoff(notice, readiness.Holds(True, event.round_id, (),
+                                                                replace(event.event, id=700)))
 
 
 class PromotionTest(PromotionFixture):

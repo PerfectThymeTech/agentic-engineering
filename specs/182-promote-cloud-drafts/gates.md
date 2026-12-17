@@ -75,3 +75,6 @@ on the human's behalf.
 - 2026-12-17 — T006: 61 readiness and 126 recovery tests passed offline. Replayed label-first initialization, lost success, conflicting histories, overlapping reservations, timeout and denial. A racing push now blocks both observed revisions. Shared the existing recovery bot edit-history reader without changing recovery policy.
 - 2026-12-17 — T007: 108 status/notification/sweep and 217 readiness/recovery/gate tests passed offline, plus the action-pin check. Fake GitHub replay changed a saved denial to held on label application and dropped the notice on conversion. Concurrent edits stop publication; fork and denied reporting use check summaries. No workflow wiring or live action.
 - 2026-12-17 — paused after T007: Phase 5: US3 — Recover safely (P1) done
+- 2026-12-17 — resumed: T008 after Phase 5 recovery and notices
+- 2026-12-17 — implement session: T008–T009 (Phase 6: US4 — Verify the handoff)
+- 2026-12-17 — T008: 69 readiness, 108 status/notification/sweep and 126 recovery tests passed offline. Replayed no-push starts, skipped work, failed executions, 299/300 seconds, late evidence, suppression and a push during timeline pagination. The shared notice renderer preserves independent job links only for the current ready event. No live writes.

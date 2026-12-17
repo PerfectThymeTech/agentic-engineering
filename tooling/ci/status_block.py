@@ -31,7 +31,7 @@ import notify  # noqa: E402
 import sdd_gates  # noqa: E402
 
 if TYPE_CHECKING:
-    from readiness import Holds
+    from readiness import Holds, ReadyHandoff, Start
 
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 START, END = "<!-- sdd-status:start -->", "<!-- sdd-status:end -->"
@@ -339,9 +339,29 @@ def with_handoff(body: str, item: notify.Handoff | None) -> str:
     return body[:region.start()] + before + heading + rest + body[region.end():]
 
 
+def start_notice(event: ReadyHandoff, starts: tuple[Start, ...]) -> notify.Handoff:
+    if tuple(row.kind for row in starts) != ("code", "spec", "validation"):
+        raise ValueError("Missing independent handoff rows")
+    base = f"https://github.com/{event.repo}"
+    rows = []
+    for row in starts:
+        links = []
+        for proof in row.proofs:
+            if proof.handoff != event:
+                raise ValueError("Stale execution evidence")
+            if proof.review_id:
+                links.append(f"{base}/pull/{event.number}#pullrequestreview-{proof.review_id}")
+            else:
+                links.extend(f"{base}/actions/runs/{proof.run_id}/job/{job}" for job in proof.jobs)
+        rows.append(notify.StartRow(row.state, tuple(links)))
+    return notify.Handoff(event.head, event.round_id, "ready", "ready", event.event.id, tuple(rows))
+
+
 def current_handoff(item: notify.Handoff, holds: Holds) -> notify.Handoff:
     if holds.round_id != item.round_id:
         raise ValueError("Draft round changed")
+    if item.ready_event and (not holds.ready_event or holds.ready_event.id != item.ready_event or not holds.clear):
+        raise ValueError("Ready event changed")
     if item.actual == "draft" and item.kind not in ("disputed", "record", "uncertain"):
         if holds.return_held:
             return item._replace(kind="return")
@@ -401,6 +421,9 @@ def tracked_notice(repo: str, pr: dict) -> notify.Handoff | None:
     item = notify.saved_handoff(state.notices.get(holds.round_id, ""), pr["head"]["sha"],
                                 holds.round_id, pr["draft"])
     if item:
+        if item.starts and any(not link.startswith(f"https://github.com/{repo}/")
+                               for row in item.starts for link in row.links):
+            return None
         if item.kind != "disputed":
             state.require_undisputed(item.head)
         if item.kind == "hold" and holds.clear:

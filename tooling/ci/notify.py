@@ -434,11 +434,48 @@ def done_body(people: list[str]) -> str:
                       "and the spec-conformance review.", "", marker("done")])
 
 
+class StartRow(NamedTuple):
+    state: str
+    links: tuple[str, ...]
+
+
 class Handoff(NamedTuple):
     head: str
     round_id: str
     kind: str
     actual: str = "draft"
+    ready_event: int | None = None
+    starts: tuple[StartRow, ...] = ()
+
+
+START_GUIDANCE = (
+    ("Code review", "Request Copilot review if none is active."),
+    ("Spec review", "Check workflow policy and apply `sdd:re-review` if idle."),
+    ("Full validation", "Inspect the reserved CI run and jobs or refresh SDD gates. Reconcile manually; do not resend."),
+)
+START_LINK = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/(?:actions/runs/[1-9]\d*/job/[1-9]\d*"
+                        r"|pull/[1-9]\d*#pullrequestreview-[1-9]\d*)")
+
+
+def start_details(item: Handoff) -> str:
+    if not item.starts and item.ready_event is None:
+        return ""
+    if item.kind != "ready" or not valid_comment_id(item.ready_event) or len(item.starts) != 3:
+        raise ValueError("Invalid ready event")
+    lines = [f"<!-- sdd-starts:{item.ready_event} -->"]
+    for (label, recovery), row in zip(START_GUIDANCE, item.starts):
+        if (row.state not in ("pending", "started", "missing", "suppressed")
+                or (row.state == "started") != bool(row.links)
+                or any(not START_LINK.fullmatch(url) for url in row.links)):
+            raise ValueError("Invalid start evidence")
+        names = ("Harness", "Dependencies", "Project", "Gates") if label == "Full validation" else ("Evidence",)
+        if row.links and len(row.links) != len(names):
+            raise ValueError("Incomplete start evidence")
+        detail = " · ".join(f"[{name}]({url})" for name, url in zip(names, row.links))
+        if row.state in ("missing", "suppressed"):
+            detail = "Maintainer: " + recovery
+        lines.append(f"- **{label}**: {row.state}" + (f" — {detail}" if detail else ""))
+    return "\n" + "\n".join(lines)
 
 
 MANUAL_REASONS = {
@@ -483,7 +520,9 @@ def handoff_body(item: Handoff) -> str:
         action += f" GitHub shows **{item.actual}**." if item.actual != "unknown" else "GitHub state is unknown."
     elif item.actual != ("ready" if item.kind == "ready" else "draft"):
         raise ValueError("Handoff disagrees with the PR state")
-    return (f"**{state}** · `{item.head[:12]}` · {action}\n"
+    if any(row.state in ("missing", "suppressed") for row in item.starts):
+        action = "Maintainer: check the missing starts below before requesting any work."
+    return (f"**{state}** · `{item.head[:12]}` · {action}{start_details(item)}\n"
             f"<!-- sdd-readiness-observation {item.head} {item.round_id} {item.kind} {item.actual} -->")
 
 
@@ -494,6 +533,12 @@ def saved_handoff(text: str, head: str, round_id: str, draft: bool) -> Handoff |
     match = re.search(r"<!-- sdd-readiness-observation \S+ \S+ ([a-z]+) [a-z]+ -->\Z", text)
     if match:
         item = Handoff(head, round_id, match[1], "draft" if draft else "ready")
+        event = re.search(r"<!-- sdd-starts:([1-9]\d*) -->", text)
+        if event:
+            rows = re.findall(r"(?m)^- \*\*[^*\n]+\*\*: (\w+)(.*)$", text)
+            item = item._replace(ready_event=int(event[1]),
+                                 starts=tuple(StartRow(state, tuple(START_LINK.findall(detail)))
+                                              for state, detail in rows))
         if handoff_body(item) == text:
             return item
     return None

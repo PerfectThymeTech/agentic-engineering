@@ -253,7 +253,7 @@ READY_MUTATION = """mutation($id:ID!) {
 HoldReader = Callable[[GitHub, dict], readiness.Holds]
 
 
-def read_holds(api: GitHub, pr: dict) -> readiness.Holds:
+def read_holds(api: GitHub, pr: dict, *, timeline: list[dict] | None = None) -> readiness.Holds:
     """Read the complete timeline in GitHub order, including changes hidden by the current labels."""
     @cache
     def maintainer(login: str, actor_id: int) -> bool:
@@ -274,7 +274,9 @@ def read_holds(api: GitHub, pr: dict) -> readiness.Holds:
         maintainers = {name.casefold() for name in notify.load_maintainers()}
         events = []
         seen = set()
-        for item in api.pages(f"issues/{_id(pr['number'])}/timeline"):
+        if timeline is None:
+            timeline = api.pages(f"issues/{_id(pr['number'])}/timeline")
+        for item in timeline:
             kind = item["event"]
             if not isinstance(kind, str) or not kind:
                 raise Unavailable("Unknown timeline event")
@@ -510,3 +512,165 @@ def promote_tracked(store: ReadinessStore, *, root: Path, checkout_sha: str,
         if not attempt.retryable or ordinal == 2:
             return outcome
         first = attempt.evidence
+
+
+def ready_handoff(store: ReadinessStore) -> readiness.ReadyHandoff:
+    """Bind manual and automatic readiness to the last commit before the event, not today's head alone."""
+    api = store.api
+    try:
+        state = store.existing()
+        pr = api.request([f"repos/{api.repo}/pulls/{store.number}"])
+        head, base = pr["head"], pr["base"]
+        if (pr["number"] != store.number or pr["state"] != "open" or pr["draft"] is not False
+                or not re.fullmatch(r"copilot/\S+", head["ref"])
+                or any(ref["repo"]["id"] != store.repo_id or ref["repo"]["full_name"] != api.repo
+                       or not re.fullmatch(r"[a-f0-9]{40}", ref["sha"]) for ref in (head, base))):
+            raise Ineligible("Not an open same-repository ready cloud PR")
+        if state:
+            state.require_undisputed(head["sha"])
+        timeline = api.pages(f"{store.issue}/timeline")
+        holds = read_holds(api, pr, timeline=timeline)
+        event = holds.ready_event
+        if not event or not holds.clear:
+            raise Ineligible("No undisputed ready event")
+        commit = None
+        bound = False
+        for row in timeline:
+            if row["event"] in ("committed", "head_ref_force_pushed"):
+                if bound:
+                    raise Ineligible("The PR changed after readiness")
+                commit = row["sha"] if row["event"] == "committed" else row.get("commit_id")
+            elif row["event"] == "ready_for_review" and row["id"] == event.id:
+                bound = (row.get("commit_id") or commit) == head["sha"]
+        if not bound:
+            raise Ineligible("Cannot bind readiness to this revision")
+        live = api.request([f"repos/{api.repo}/pulls/{store.number}"])
+        if (any(live[key] != pr[key] for key in ("node_id", "number", "state", "draft", "labels"))
+                or any(live[side][key] != pr[side][key] for side in ("head", "base") for key in ("ref", "sha"))
+                or any(live[side]["repo"]["id"] != store.repo_id for side in ("head", "base"))):
+            raise Ineligible("PR changed while verifying the ready event")
+        return readiness.ReadyHandoff(api.repo, store.repo_id, store.number, head["ref"], head["sha"],
+                                      base["sha"], holds.round_id, event)
+    except (KeyError, TypeError, AttributeError):
+        raise Unavailable("Incomplete ready event evidence") from None
+
+
+REVIEWER = "dynamic/agents/copilot-pull-request-reviewer"
+START_STEPS = {
+    "code": {"copilot-pull-request-reviewer": ("Processing Request (Linux)", "Processing Request (Windows)")},
+    "spec": {"agent": ("Execute GitHub Copilot CLI",)},
+    "gates": {GATES: ("Evaluate gates",)},
+}
+
+
+def _execution(api: GitHub, handoff: readiness.ReadyHandoff, run: dict, kind: str) -> readiness.Execution | None:
+    """A runner starting setup is not the requested work. Never join jobs from different attempts."""
+    run_id, attempt = _id(run["id"]), _id(run["run_attempt"])
+    jobs = api.pages(f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
+    ids, times = [], []
+    for name, steps in START_STEPS[kind].items():
+        matches = [j for j in jobs if j["name"] == name]
+        if len(matches) != 1:
+            return None
+        job = matches[0]
+        if (job["run_id"] != run_id or job["run_attempt"] != attempt or job["head_sha"] != handoff.head
+                or job["status"] not in ("in_progress", "completed") or job["conclusion"] == "skipped"):
+            return None
+        work = [s for s in _rows(job["steps"]) if s["name"] in steps
+                and s["status"] in ("in_progress", "completed") and s["conclusion"] != "skipped"]
+        if len(work) != 1:
+            return None
+        stamp = work[0]["started_at"]
+        if not (recovery._timestamp(run["created_at"]) <= recovery._timestamp(job["started_at"])
+                <= recovery._timestamp(stamp)):
+            return None
+        ids.append(_id(job["id"]))
+        times.append(stamp)
+    latest = api.request([f"repos/{api.repo}/actions/runs/{run_id}"])
+    if (any(latest[key] != run[key] for key in ("id", "run_attempt", "workflow_id", "path", "event", "head_sha",
+                                                "head_branch", "created_at", "pull_requests"))
+            or any(latest[key]["id"] != handoff.repo_id for key in ("repository", "head_repository"))):
+        return None
+    return readiness.Execution(handoff, kind, max(times), run_id, attempt, tuple(ids))
+
+
+def _workflow_start(api: GitHub, handoff: readiness.ReadyHandoff, kind: str,
+                    suppressed: set[str]) -> readiness.Execution | None:
+    if kind == "code":
+        path, workflow_id = REVIEWER, None
+        endpoint = f"actions/runs?event=dynamic&head_sha={handoff.head}"
+    else:
+        filename = "sdd-spec-review.lock.yml" if kind == "spec" else "sdd-gates.yml"
+        path = f".github/workflows/{filename}"
+        workflow = api.request([f"repos/{api.repo}/actions/workflows/{filename}"])
+        if workflow["path"] != path:
+            raise Unavailable("Review workflow changed")
+        if workflow["state"] != "active":
+            suppressed.add(kind)
+            return None
+        workflow_id = _id(workflow["id"])
+        api._revision(handoff, path, recovery.Workflow("head", {}), handoff.base)
+        endpoint = f"actions/workflows/{workflow_id}/runs?head_sha={handoff.head}"
+    runs = api.pages(endpoint, "workflow_runs")
+    for run in runs:
+        if (run["path"] != path or run["event"] != ("dynamic" if kind == "code" else "pull_request")
+                or workflow_id is not None and run["workflow_id"] != workflow_id
+                or run["head_branch"] != handoff.branch or run["head_sha"] != handoff.head
+                or run["repository"]["id"] != handoff.repo_id or run["head_repository"]["id"] != handoff.repo_id
+                or recovery._timestamp(run["created_at"]) < recovery._timestamp(handoff.event.created_at)):
+            continue
+        links = _rows(run["pull_requests"])
+        if (len(links) != 1 or links[0]["number"] != handoff.number
+                or links[0]["head"]["sha"] != handoff.head or links[0]["head"]["ref"] != handoff.branch):
+            continue
+        if run["conclusion"] in ("action_required", "startup_failure", "skipped"):
+            suppressed.add(kind)
+        elif run["status"] in ("in_progress", "completed"):
+            proof = _execution(api, handoff, run, kind)
+            if proof:
+                return proof
+    return None
+
+
+def _review_start(api: GitHub, handoff: readiness.ReadyHandoff, review: dict) -> readiness.Execution | None:
+    if (review["commit_id"] != handoff.head or review["user"]["type"] != "Bot"
+            or review["state"] not in ("COMMENTED", "APPROVED", "CHANGES_REQUESTED")
+            or recovery._timestamp(review["submitted_at"]) < recovery._timestamp(handoff.event.created_at)):
+        return None
+    author = review["user"]["login"]
+    if author in api.sweep.COPILOT_REVIEWERS:
+        kind = "code"
+    elif author == "github-actions[bot]":
+        markers = api.sweep.GH_AW_FOOTER.findall(review["body"])
+        if not markers or not re.search(r"\bworkflow_id:\s*sdd-spec-review(?:[\s,]|$)", markers[-1]):
+            return None
+        kind = "spec"
+    else:
+        return None
+    return readiness.Execution(handoff, kind, review["submitted_at"], review_id=_id(review["id"]))
+
+
+def observe_starts(store: ReadinessStore, handoff: readiness.ReadyHandoff, *, now: str,
+                   ci: readiness.Execution | None = None, suppressed: tuple[str, ...] = ()) -> tuple[readiness.Start, ...]:
+    """Missing evidence for one route must not erase independent evidence for the other two."""
+    proofs = [ci] if ci and ci.kind == "ci" else []
+    blocked = set(suppressed)
+    try:
+        for review in store.api.pages(f"pulls/{handoff.number}/reviews"):
+            proof = _review_start(store.api, handoff, review)
+            if proof:
+                proofs.append(proof)
+    except (Ineligible, KeyError, TypeError, AttributeError):
+        pass
+    for kind in ("code", "spec", "gates"):
+        if any(p.kind == kind for p in proofs):
+            continue
+        try:
+            proof = _workflow_start(store.api, handoff, kind, blocked)
+            if proof:
+                proofs.append(proof)
+        except (Ineligible, KeyError, TypeError, AttributeError):
+            continue
+    if ready_handoff(store) != handoff:
+        raise Ineligible("Ready event changed during observation")
+    return readiness.start_rows(handoff, now, proofs, blocked)

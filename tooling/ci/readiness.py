@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
-from ci_recovery import Ineligible, Stop
+from ci_recovery import Ineligible, Stop, _timestamp
 
 HOLD_LABEL = "sdd:hold-ready"
 TRACKING_LABEL = "sdd:ready-tracked"
@@ -158,6 +158,62 @@ def reconcile(head: str, writer_id: int, before: Holds, live: LiveState, *, deni
 
 def _positive(value: object) -> bool:
     return type(value) is int and value > 0
+
+
+@dataclass(frozen=True)
+class ReadyHandoff:
+    repo: str
+    repo_id: int
+    number: int
+    branch: str
+    head: str
+    base: str
+    round_id: str
+    event: HoldEvent
+
+
+@dataclass(frozen=True)
+class Execution:
+    handoff: ReadyHandoff
+    kind: Literal["code", "spec", "gates", "ci"]
+    started_at: str
+    run_id: int | None = None
+    attempt: int | None = None
+    jobs: tuple[int, ...] = ()
+    review_id: int | None = None
+
+    def matches(self, handoff: ReadyHandoff, now: str) -> bool:
+        if (self.handoff != handoff
+                or not _timestamp(handoff.event.created_at) <= _timestamp(self.started_at) <= _timestamp(now)):
+            return False
+        if self.review_id is not None:
+            return (self.kind in ("code", "spec") and _positive(self.review_id)
+                    and not self.jobs and self.run_id is self.attempt is None)
+        return (_positive(self.run_id) and _positive(self.attempt) and all(map(_positive, self.jobs))
+                and len(set(self.jobs)) == len(self.jobs) == (3 if self.kind == "ci" else 1))
+
+
+@dataclass(frozen=True)
+class Start:
+    kind: str
+    state: Literal["started", "suppressed", "missing", "pending"]
+    proofs: tuple[Execution, ...] = ()
+
+
+def start_rows(handoff: ReadyHandoff, now: str, evidence: list[Execution], suppressed: set[str]) -> tuple[Start, ...]:
+    elapsed = (_timestamp(now) - _timestamp(handoff.event.created_at)).total_seconds()
+    if elapsed < 0:
+        raise Ineligible("Readiness clock precedes the handoff")
+    current = {proof.kind: proof for proof in evidence if proof.matches(handoff, now)}
+    rows = []
+    for kind, required in (("code", ("code",)), ("spec", ("spec",)), ("validation", ("ci", "gates"))):
+        if all(key in current for key in required):
+            rows.append(Start(kind, "started", tuple(current[key] for key in required)))
+        elif any(key not in current and key in suppressed for key in required):
+            rows.append(Start(kind, "suppressed"))
+        else:
+            rows.append(Start(kind, "missing" if elapsed >= 300 else "pending"))
+    return tuple(rows)
 
 
 @dataclass(frozen=True)
