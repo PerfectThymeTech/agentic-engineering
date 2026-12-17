@@ -1,13 +1,13 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 6
+analyze: in-progress
+analyze_passes: 7
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -134,3 +134,4 @@ on the human's behalf.
 - 2026-12-17 — implementation paused at T023: human decision required on provenance when both receipt and authenticated reservation are unavailable; verified-history restoration and grouped review fixes pushed, recovery remains fail-closed
 - 2026-12-17 — review round 3: 1 applied, 2 rejected, 7 escalated
 - 2026-12-17 — Integrated @marvinbuss Q1:A: independently verify surviving recovery provenance; plan and T023 revised, T024 added; reopen analysis, implementation approval and convergence.
+- 2026-12-17 — analyze pass 7: 1 HIGH finding posted as Q1; no verified complete-history checkpoint or independent run-to-review evidence source is identified for receipt-and-reservation loss

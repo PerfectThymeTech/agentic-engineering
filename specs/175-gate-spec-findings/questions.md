@@ -1,11 +1,36 @@
 ---
 feature: 175-gate-spec-findings
-gate: implement
-round: 1
-status: answered
+gate: analyze
+round: 7
+status: open
 ---
 
 # Review-history analysis
+
+## Open Q1: Verifiable recovery evidence (analysis pass 7, HIGH)
+
+The [recovery contract](contracts/review.md#recovery-without-a-receipt-and-reservation)
+requires an independently authenticated, complete history checkpoint and an
+exact publishing-run-to-review association. It does not identify a surviving
+GitHub source or verifier that proves either when both the receipt and
+reservation are lost. The existing
+[manifest](../../.github/workflows/sdd-spec-review.md) is uploaded before
+publication; the separate receipt is produced after review read-back.
+Current review and run listings alone cannot establish that deleted entries
+are absent from history. A synthetic positive fixture would assume the very
+proof that T023 must establish.
+
+**Question:** How should the design establish a usable, independently
+verifiable evidence path without weakening the fail-closed requirement?
+
+**Recommended:** A, if a concrete surviving GitHub source and its verification
+can be identified; otherwise B. Neither option authorizes implementation.
+
+| Option | Decision |
+| --- | --- |
+| A | Identify the surviving GitHub evidence and how the coordinator verifies complete coverage and the exact run-to-review association, including deletions and later dispositions; revise the design, analyze again and request approval. |
+| B | Keep receipt-and-reservation loss blocked unless the original authenticated evidence is restored; defer any new provenance mechanism to a separately designed change. |
+| Short | Provide another independently verifiable, fail-closed source and verification rule. |
 
 ## Answered Q1: Provenance when the receipt is lost
 
