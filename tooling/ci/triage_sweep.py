@@ -1537,6 +1537,15 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             if reviews.scheduling_record(number) != (comment, record):
                 raise reviews.InvalidReview("Unconfirmed reservation")
 
+        def replay(history, events, record=None):
+            threads = with_group_history(repo, number, fetch_threads(repo, number), events, decides)
+            read_dispositions(history, events, threads, decides)
+            url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
+            binding = record or history
+            return outstanding_record_from_snapshot(
+                reviews, history, binding["target"], binding["request_id"], record,
+                reviews.outstanding_open(record) if record else {}, url, history["target"])
+
         if previous:
             try:
                 reviews.validate_reservation_history(previous)
@@ -1559,6 +1568,30 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 save(previous)
 
         request = reviews.new_request(target, previous, revision, actor, retry, {})
+        if previous is None:
+            try:
+                history = reviews.collect_history(target, timeline=timeline)
+                if history is not None:
+                    restored = replay(history, timeline)
+                    heads = [entry["target"]["head"] for entry in [*history["history"], history]]
+                    if target["head"] in heads:
+                        # Only an explicit retry after the latest publication can repeat a reviewed head.
+                        published = next((i for i, event in enumerate(timeline)
+                                          if event.get("event") == "reviewed"
+                                          and event.get("id") == history["review"]["id"]), None)
+                        if not retry or published is None or not any(
+                                event.get("event") == "labeled" and event.get("id") == retry
+                                for event in timeline[published + 1:]):
+                            return "Already reviewed. Remove and reapply sdd:re-review for deliberate recovery."
+                    request["heads"] = list(dict.fromkeys([*heads, target["head"]]))
+                    request["outstanding_record"] = reviews.carry_outstanding_record(
+                        restored, target, request["request_id"])
+                    request["open"] = reviews.outstanding_open(restored)
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, PermissionUnavailable,
+                    RecursionError, subprocess.SubprocessError, zipfile.BadZipFile):
+                return history_recovery
+            if reviews.scheduling_record(number) != (comment, previous):
+                return recovery
         if request and previous:
             prior = previous["target"]
             old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
@@ -1660,16 +1693,11 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         # Pending gate snapshots deliberately contain no publication evidence.
         # Rebuild the carried record after polling, including on a resumed sweep.
         try:
-            carried = reviews.collect_carried(request)
             timeline = fetch_timeline(repo, number)
+            carried = reviews.collect_carried(request, timeline)
             if carried is not None:
-                threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
-                read_dispositions(carried, timeline, threads, decides)
                 record = request["outstanding_record"]
-                url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
-                if outstanding_record_from_snapshot(
-                        reviews, carried, target, request["request_id"], record,
-                        request["open"], url, carried["target"]) != record:
+                if replay(carried, timeline, record) != record:
                     return history_recovery
         except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, PermissionUnavailable,
                 RecursionError, subprocess.SubprocessError, zipfile.BadZipFile):

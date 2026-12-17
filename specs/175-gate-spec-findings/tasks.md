@@ -537,7 +537,7 @@ off and follow the workflow and lock checks above.
 
 ## Phase 15: Convergence
 
-- [ ] T038 [US3] First replay loss of the entire reservation comment before
+- [X] T038 [US3] First replay loss of the entire reservation comment before
   a replacement with surviving verified publication history in
   `tooling/tests/test_spec_findings.py` and `tooling/tests/test_sweep_replay.py`.
   In `tooling/ci/triage_sweep.py` and `tooling/ci/spec_findings.py`, reconstruct

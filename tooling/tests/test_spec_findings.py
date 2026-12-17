@@ -827,7 +827,7 @@ class CollectionTest(unittest.TestCase):
         self.reviews.append(source["review"])
         self.comments.extend(source["threads"])
 
-    def collect(self, recovery_request=None, *, carried=False, **options):
+    def collect(self, recovery_request=None, *, carried=False, unreserved=False, **options):
         def origin(path):
             if path == "actions/workflows/sdd-spec-review.lock.yml":
                 return {"id": 42}
@@ -855,7 +855,8 @@ class CollectionTest(unittest.TestCase):
                 patch.object(spec_findings, "scheduling_record", return_value=(123, self.request)), \
                 patch.object(spec_findings, "verify_run") as verify, \
                 patch.object(spec_findings, "artifact", side_effect=read_artifact):
-            result = (spec_findings.collect_carried(self.request) if carried
+            result = (spec_findings.collect_history(spec_findings.live_target(self.pr, 42)) if unreserved
+                      else spec_findings.collect_carried(self.request) if carried
                       else spec_findings.collect(self.pr, recovery_request=recovery_request, **options))
             self.assertTrue(verify.called)
             return result
@@ -1016,6 +1017,34 @@ class CollectionTest(unittest.TestCase):
         del self.artifacts[1081, "receipt"]
         with self.assertRaises(spec_findings.IncompleteHistory):
             self.collect(for_replacement=True)
+
+    def test_unreserved_history_requires_complete_verified_publications(self):
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [dict(CHANGE, prior_id="R80F1")])
+        self.pr["head"]["sha"] = "e"*40
+        self.request = None
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "Missing review reservation"):
+            self.collect()
+        for missing in (False, True):
+            with self.subTest(missing=missing), patch.dict(self.artifacts):
+                if missing:
+                    del self.artifacts[1080, "manifest"]
+                history = self.collect(unreserved=True)
+                self.assertEqual(history["target"]["head"], HEAD)
+                self.assertEqual([r["review"] for r in spec_findings.publication_coverage(history)], [80, 81])
+                self.assertEqual(spec_findings.reconcile(history, PR_URL)[0]["R80F1"]["roots"], [500, 501])
+                with patch.dict(self.artifacts[1080, "receipt"], request_id="other"), \
+                        self.assertRaises(spec_findings.InvalidReview):
+                    self.collect(unreserved=True)
+                del self.artifacts[1080, "receipt"]
+                with self.assertRaises(spec_findings.InvalidReview):
+                    self.collect(unreserved=True)
+                with self.assertRaises(spec_findings.IncompleteHistory):
+                    self.collect()
+        with patch.dict(self.comments[0], body="edited"), self.assertRaises(spec_findings.InvalidReview):
+            self.collect(unreserved=True)
+        with patch.dict(self.artifacts[1081, "manifest"], count=0), self.assertRaises(spec_findings.InvalidReview):
+            self.collect(unreserved=True)
 
     def test_pending_history_requires_every_receipt_source_and_mirror(self):
         self.add_review(80, [CHANGE])

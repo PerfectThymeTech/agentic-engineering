@@ -11,7 +11,7 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 11
 converge_gap_passes: 2
@@ -198,3 +198,7 @@ on the human's behalf.
 - 2026-12-17 — Converge pass 11: checked 11 requirements, 5 success criteria, 18 scenarios, 5 plan steps, 37 tasks and 7 constitutional principles. One HIGH partial gap (T038): with the whole reservation missing on a push, new_request saved no coverage or open findings. CollectionTest replay of review 81, run 1081 attempt 1, with intact manifest, receipt and mirror 501 blocked twice at admission. Carrying the verified record containing R81F1 admitted the same history. Restore verified history before persisting a replacement; never accept incomplete evidence.
 - 2026-12-17 — T037 verification: CI 50184654585 attempt 1 passed on b86e43936b47259ed72796722c0e931db1f08c18, including full discovery with the pinned dependency review action and PSScriptAnalyzer missing locally, ShellCheck, PowerShell, action pins, actionlint, gh-aw lock validation, project checks and dependency review. CodeQL reported no Python alerts. SDD gates 50184654461 reported 13 unresolved threads during convergence. Enforcement remains off; live enforcement not verified.
 - 2026-12-17 — paused in converge after pass 11: Phase 14 done; T038 starts Phase 15 in a fresh session
+- 2026-12-17 — resumed: T038 after convergence pass 11
+- 2026-12-17 — implement session: T038 (Phase 15: Convergence)
+- 2026-12-17 — T038: reproduced gate reruns despite missing publication evidence and duplicate scheduling for a reviewed head after reservation loss. Replay now restores R81F1, mirror 501, coverage and verified dispositions before saving; missing source, conflicting or expired receipt and failed read-back prevent dispatch. Observed one mock replacement after both PR and queue failures and successful revalidation, and no automatic duplicate of a reviewed head. All 427 quickstart tests passed including the finding and sweep suites. ShellCheck, action pins and actionlint passed. Enforcement remains off; no live trial.
+- 2026-12-17 — implementation complete

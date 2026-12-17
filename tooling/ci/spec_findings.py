@@ -1235,6 +1235,11 @@ def collect(pr: dict, *, recovery_request: dict | None = None, for_replacement: 
         return _collect_reserved(target, recovery_request)
     _, request = scheduling_record(target["pr"])
     if not request:
+        # Surface missing publication evidence, but never use history to pass the gate.
+        try:
+            collect_history(target)
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+            raise IncompleteHistory() from exc
         raise InvalidReview("Missing review reservation")
     prior = request["target"]
     if prior != target:
@@ -1246,22 +1251,35 @@ def collect(pr: dict, *, recovery_request: dict | None = None, for_replacement: 
     return _collect_reserved(target, request, for_replacement=for_replacement)
 
 
-def _read_publications(target: dict, request: dict, *, for_replacement: bool) -> tuple[list, list, list]:
+def _read_publications(target: dict, request: dict | None, *, for_replacement: bool,
+                       timeline=()) -> tuple[list, list, list]:
+    unreserved = request is None
+    if unreserved:
+        request = {}
     number = target["pr"]
     ref = "refs/heads/" + os.environ["DEFAULT_BRANCH"]
     repo_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
     reviews = entries(f"pulls/{number}/reviews")
     comments = entries(f"pulls/{number}/comments")
     runs = {}
+    missing_sources = {event["id"] for event in timeline if event.get("event") == "reviewed" and _bot(event)
+                       and "```sdd-review-v1" in (event.get("body") or "")}
     for review in reviews:
         if not _bot(review):
             continue
         footer = (review.get("body") or "").rpartition("<!-- gh-aw-agentic-workflow:")[2].partition("-->")[0]
         if not re.search(r"(?:^|,)\s*workflow_id:\s*sdd-spec-review,", footer):
+            if unreserved and "```sdd-review-v1" in (review.get("body") or ""):
+                raise IncompleteHistory()
             continue
         match = re.search(r",\s*run:\s*" + re.escape(repo_url) + r"/actions/runs/([1-9][0-9]*)\s*(?:,|$)", footer)
         if match:
             runs.setdefault(int(match[1]), []).append(review)
+            missing_sources.discard(review["id"])
+        elif unreserved:
+            raise IncompleteHistory()
+    if missing_sources:
+        raise IncompleteHistory()
 
     coverage = request.get("outstanding_record", {}).get("coverage", [])
     for covered in coverage:
@@ -1280,7 +1298,7 @@ def _read_publications(target: dict, request: dict, *, for_replacement: bool) ->
         if restored is not None and not for_replacement:
             history.append(entry)
             return
-        if attempt["request_id"] != request["request_id"]:
+        if attempt["request_id"] != request.get("request_id"):
             if restored is not None and attempt["run_id"] == request.get("run_id"):
                 raise IncompleteHistory()
             history.append(entry)
@@ -1299,23 +1317,25 @@ def _read_publications(target: dict, request: dict, *, for_replacement: bool) ->
         except (ValueError, KeyError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
             raise IncompleteHistory() from exc
 
-    def restore_covered(run_id: int, row: dict, artifacts: list) -> dict:
-        receipt = covered_receipt(run_id, row["attempt"], artifacts)
+    def restore_covered(run_id: int, row: dict | None, artifacts: list) -> dict:
+        ordinal = row["attempt"] if row is not None else 1
+        receipt = covered_receipt(run_id, ordinal, artifacts)
         attempt = receipt.get("attempt")
         receipt_target = receipt.get("target")
         if (not isinstance(attempt, dict) or attempt.get("run_id") != run_id
-                or attempt.get("run_attempt") != row["attempt"]
-                or receipt.get("review_id") != row["review"] or receipt.get("sha256") != row["sha256"]
+                or attempt.get("run_attempt") != ordinal
+                or (row is not None and (receipt.get("review_id") != row["review"]
+                                         or receipt.get("sha256") != row["sha256"]))
                 or not isinstance(receipt_target, dict)
                 or receipt_target.get("repository_id") != target["repository_id"]
                 or receipt_target.get("pr") != number
                 or receipt.get("request_id") != attempt.get("request_id")):
             raise IncompleteHistory()
         verify_run(attempt, target["repository_id"], finished=True)
-        review = next((candidate for candidate in runs[run_id] if candidate["id"] == row["review"]), None)
+        review = next((candidate for candidate in runs[run_id] if candidate["id"] == receipt["review_id"]), None)
         run_url = f"{repo_url}/actions/runs/{run_id}"
-        body = published_body(review, run_url, row["attempt"]) if review else None
-        if not body or digest(parse_record(body)) != row["sha256"]:
+        body = published_body(review, run_url, ordinal) if review else None
+        if not body or digest(parse_record(body)) != receipt["sha256"]:
             raise IncompleteHistory()
         return {"target": receipt_target, "attempt": attempt, "receipt": receipt,
                 "review": dict(review, body=body)}
@@ -1339,6 +1359,16 @@ def _read_publications(target: dict, request: dict, *, for_replacement: bool) ->
         manifests = [meta for meta in artifacts
                      if re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])]
         expired_manifests = [meta for meta in manifests if meta.get("expired") is True]
+        if unreserved:
+            # Without a reservation only the original, uniquely receipted dispatch can seed history.
+            receipts = [a for a in artifacts if a["name"].startswith(f"sdd-receipt-{run_id}-")]
+            if (len(runs[run_id]) != 1 or len(receipts) != 1 or receipts[0]["expired"] is not False
+                    or receipts[0]["name"] != f"sdd-receipt-{run_id}-1" or len(manifests) > 1
+                    or (manifests and manifests[0]["name"] != f"sdd-manifest-{run_id}-1")):
+                raise IncompleteHistory()
+            if not manifests or expired_manifests:
+                history.append(restore_covered(run_id, None, artifacts))
+                continue
         covered = {
             (row["run"], row["attempt"]): row
             for record in (request.get("link_record"), request.get("outstanding_record"))
@@ -1371,6 +1401,8 @@ def _read_publications(target: dict, request: dict, *, for_replacement: bool) ->
             manifest = artifact(run_id, ordinal, "manifest", artifacts)
             bound, attempt = manifest["target"], manifest["attempt"]
             if bound["pr"] != number or bound["repository_id"] != target["repository_id"]:
+                if unreserved:
+                    raise IncompleteHistory()
                 continue
             if (attempt["run_id"] != run_id or attempt["run_attempt"] != ordinal or attempt["ref"] != ref
                     or attempt["workflow"] != WORKFLOW):
@@ -1415,25 +1447,31 @@ def _read_publications(target: dict, request: dict, *, for_replacement: bool) ->
     return active, history, roots
 
 
-def collect_carried(request: dict) -> dict | None:
+def collect_carried(request: dict, timeline=()) -> dict | None:
     """Replay only historical evidence for dispatch, never as a pending head's gate result."""
     record = request["outstanding_record"]
     if request["state"] != "pending" or request.get("link_record") != record:
         raise IncompleteHistory()
     validate_reservation_history(request)
-    target = request["target"]
-    active, history, roots = _read_publications(target, request, for_replacement=True)
+    return collect_history(request["target"], request, timeline=timeline)
+
+
+def collect_history(target: dict, request: dict | None = None, *, timeline=()) -> dict | None:
+    """Rebuild publication history for scheduling, with or without a pending reservation."""
+    record = request["outstanding_record"] if request is not None else None
+    active, history, roots = _read_publications(target, request, for_replacement=True, timeline=timeline)
     if active:
         raise IncompleteHistory()
     if not history:
-        if record["coverage"] or record["findings"] or record["closures"]:
+        if record and (record["coverage"] or record["findings"] or record["closures"]):
             raise IncompleteHistory()
         return None
     history.sort(key=lambda entry: entry["review"]["id"])
     latest = history.pop()
     snapshot = dict(latest, history=history, complete=True, default_ref="refs/heads/" + os.environ["DEFAULT_BRANCH"],
                     request_id=latest["attempt"]["request_id"], threads=roots)
-    if publication_coverage(snapshot) != record["coverage"]:
+    coverage = publication_coverage(snapshot)
+    if record and coverage != record["coverage"]:
         raise IncompleteHistory()
     pr_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/pull/{target['pr']}"
     reconcile(snapshot, pr_url, strict_mirrors=True)

@@ -849,6 +849,71 @@ class CoordinatorTest(unittest.TestCase):
                 self.tick(events)
                 self.assertEqual(len(self.calls), 1)
 
+    def test_missing_reservation_restores_verified_history_before_replacement(self):
+        from tooling.tests.test_spec_findings import with_mirror
+
+        source = with_mirror(self.finding_snapshot())
+        source["attempt"]["revision"] = self.revision
+        self.publish(source)
+        self.pr["head"]["sha"] = "e"*40
+        self.new_run("e"*40, 72)
+        self.add_queue()
+        reviewed = dict(self.publication["review"], event="reviewed")
+        self.publication = None
+        self.assertIn("restore original authenticated", self.tick([reviewed]))
+        self.assertIsNone(self.request)
+        self.publish(source)
+        self.receipts.clear()
+        self.assertIn("restore original authenticated", self.tick())
+        self.assertIsNone(self.request)
+        self.publish(source)
+        with patch.dict(self.publication["receipt"], request_id="wrong"):
+            self.assertIn("restore original authenticated", self.tick())
+        self.assertIsNone(self.request)
+        self.assertIn("Unconfirmed reservation", self.tick(lose_write=True))
+        self.assertFalse(self.reruns or self.calls)
+        self.tick()
+        self.assertCountEqual(self.reruns, ["72", "71"])
+        self.assertFalse(self.calls)
+        record = self.request["outstanding_record"]
+        self.assertEqual(record["coverage"], reviews.publication_coverage(source))
+        self.assertEqual(record["findings"][0]["mirrors"][0]["root"], 501)
+        self.assertEqual(record["findings"][0]["source_target"], source["target"])
+        self.assertEqual(self.request["link_record"], record)
+        self.assertEqual(list(self.request["open"]), ["R81F1"])
+        self.assertIn(source["target"]["head"], self.request["heads"])
+        self.observe_failure()
+        self.receipts[0]["expired"] = True
+        self.assertIn("restore original authenticated", self.tick())
+        self.assertFalse(self.calls)
+        self.publish(source)
+        self.assertIn("Dispatched", self.tick())
+        self.tick()
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("inputs[review_head]=" + "e"*40, self.calls[0])
+
+    def test_missing_reservation_deduplicates_reviewed_head_and_restores_closures(self):
+        from tooling.tests.test_spec_findings import triage_round
+
+        source = self.finding_snapshot()
+        source["attempt"]["revision"] = self.revision
+        self.publish(source)
+        events, (audit, landing) = triage_round(source, "R81F1", "fixed", repo="octo/repo")
+        reviewed = dict(event="reviewed", id=81, user=source["review"]["user"])
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        retry = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"])
+        with patch.object(reviews, "audit_artifacts", return_value=(audit, landing)):
+            self.tick([reviewed, *events])
+            self.tick([retry, reviewed, *events])
+            self.assertFalse(self.calls or self.reruns)
+            self.after_sleep = self.observe_failure
+            timeline = [reviewed, *events, retry]
+            self.assertIn("Dispatched", self.tick(timeline))
+            self.assertEqual(self.request["open"], {})
+            self.assertEqual(self.request["outstanding_record"]["closures"][0]["id"], "R81F1")
+            self.tick(timeline)
+            self.assertEqual(len(self.calls), 1)
+
     def test_pending_replacement_rechecks_receipt_after_polling_and_restart(self):
         source = self.finding_snapshot()
         source["attempt"]["revision"] = self.revision
