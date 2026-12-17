@@ -2,14 +2,14 @@
 feature: 204-reduce-sweep-triggers
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Reply on [PR #227](https://github.com/PerfectThymeTech/agentic-engineering/pull/227)
-in one comment, for example `@copilot Q1: A, Q2: A`. You can also answer
-in a live session. `yes` or `recommended` accepts a recommendation.
+[@marvinbuss on PR #227](https://github.com/PerfectThymeTech/agentic-engineering/pull/227#issuecomment-7815564898)
+chose **Q1: B, Q2: A** on 2026-12-17 for `4f04551f`. These decisions
+authorize planning and analysis, not implementation or merge.
 
 ## Q1: Recovery timing
 

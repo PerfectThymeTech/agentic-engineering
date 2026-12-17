@@ -1,9 +1,9 @@
 ---
 feature: 204-reduce-sweep-triggers
 issue: 204
-awaiting: human
-clarify: in-progress
-clarify_rounds: 0
+awaiting: agent
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,5 @@ on the human's behalf.
 ## History
 
 - 2026-12-17 — clarify round 1: 2 questions posted
+- 2026-12-17 — clarify round 1: 2 answered, 0 deferred by @marvinbuss (PR #227, comment 7815564898 on 4f04551f): Q1 B, Q2 A; no implementation or merge approval.
+- 2026-12-17 — clarify passed after 1 round; fresh scan found no remaining questions. Requirements checklist 16/16, including the FR-005 timing decision.

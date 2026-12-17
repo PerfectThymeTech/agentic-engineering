@@ -8,7 +8,7 @@
 
 **Status**: Draft
 
-**Input**: Reduce empty sweeps without delaying or losing eligible work.
+**Input**: Reduce empty sweeps while preserving timely handling of eligible work.
 Audit check completions first. The [issue](https://github.com/PerfectThymeTech/agentic-engineering/issues/204)
 reports two separate samples of sweep workflows **created**, not runner
 starts, redundant events or savings:
@@ -17,6 +17,15 @@ starts, redundant events or savings:
 | --- | ---: | ---: | ---: |
 | #201: Dec 16 22:17:20 – Dec 17 00:17:20 | 34 | 40 | 85 |
 | Dec 17 09:00 – 11:30 | 125 | 214 | 418 |
+
+## Clarifications
+
+### Session 2026-12-17
+
+[Round 1 answers](https://github.com/PerfectThymeTech/agentic-engineering/pull/227#issuecomment-7815564898)
+
+- Q: How much later may a replacement prompt an action without a fixed deadline? → A: At most 60 additional seconds per action on the same replay timeline, excluding external runner queue time. Existing deadlines remain unchanged.
+- Q: What evidence suffices when historical details are missing? → A: Documented event coverage plus matched replays demonstrating savings, even when live savings are unknown. Retain any signal without proven timely coverage.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -118,13 +127,16 @@ one with an uncovered action against the decision and recovery instructions.
   after missed delivery. Preserve [#170's recovery bounds](../170-reduce-actions-queue-delays/spec.md)
   and [CI recovery deadlines](../165-automatic-ci-recovery/spec.md#functional-requirements).
   Do not assume punctual schedules, successful checks or manual intervention.
-  [NEEDS CLARIFICATION: For actions without a fixed deadline, how much later
-  than the current sweep may a replacement act on the same workload?]
+  For each action without a fixed deadline, allow at most 60 seconds of
+  additional delay versus the current sweep on the same replay timeline,
+  excluding external runner queue time. Never apply this allowance to a deadline.
 - **FR-006**: Ship only the smallest verified reduction, prioritizing check
   completions. Prefer a native filter before workflow creation where supported;
   otherwise count only proven savings before runner allocation. Never count
   job skips as prevented workflows. Identify the replacement event or proof
   of irrelevance, avoided creations and starts, and uncovered work per candidate.
+  Documented event coverage and matched replays demonstrating savings suffice
+  even when live savings are unknown. Unproven timely coverage requires retention.
 - **FR-007**: Preserve current-head and eligibility checks, trusted decisions,
   human gates, independent reviews, required checks, per-PR writer exclusion,
   retry and duplicate protections, opt-outs and manual recovery. Coordinate
@@ -154,6 +166,8 @@ one with an uncovered action against the decision and recovery instructions.
 - **SC-002**: Every accepted replay preserves all nine original outcomes and
   all additional eligible actions, with zero new duplicate dispatches, stale
   or unauthorized actions, interrupted active writers or missed deadlines.
+  No action without a fixed deadline exceeds the FR-005 allowance, even if
+  aggregate latency improves.
 - **SC-003**: Under normal simulated service, review checks begin within
   20 seconds of visibility during the ten-minute wait, with a final check on
   timeout. Both shutdown races produce one eligible continuation within a
