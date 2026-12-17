@@ -439,6 +439,127 @@ class CollectionTest(unittest.TestCase):
         self.assertEqual(len(groups), 4)
 
 
+COMPARISON = Path(__file__).parent / "fixtures/actions_latency/comparison.json"
+PAIRED = ["--repo", "example/project", "--window", "2026-12-16T10:00:00Z", "2026-12-16T11:00:00Z",
+          "--compare", "2026-12-16T11:00:00Z", "2026-12-16T12:00:00Z"]
+
+
+class ComparisonTest(unittest.TestCase):
+    def replay(self, data=None):
+        with TemporaryDirectory() as tmp:
+            path = COMPARISON
+            if data is not None:
+                path = Path(tmp) / "comparison.json"
+                path.write_text(json.dumps(data), encoding="utf-8")
+            return subprocess.check_output([sys.executable, actions_latency.__file__, *PAIRED,
+                                            "--replay", str(path)], text=True)
+
+    def test_quickstart_has_one_paired_summary_matched_groups_and_safe_outliers(self):
+        report = self.replay()
+        data = json.loads(COMPARISON.read_text())
+        for stream in ("events", "runs", "jobs", "actions", "coverage"):
+            data[stream].reverse()
+        self.assertEqual(report, self.replay(data))
+        self.assertEqual(report.count("# Actions latency"), 1)
+        summary, groups = report.split("## Runs", 1)
+        for text in ("| Metric | Baseline | Comparison |", "| Created runs | 3 | 1 |",
+                     "| Started jobs | 12 | 6 |", "| Runner-seconds | 116 | 58 |",
+                     "| Pushes | 4 | 2 |", "| Started jobs per push | 3 | 3 |",
+                     "| Runs per push | 0.75 | 0.5 |", "| Runner-seconds per push | 29 | 29 |",
+                     "| Started jobs per review | 12 | 6 |", "| Started jobs per completed task | 12 | 6 |",
+                     "| Spillover jobs | 1 | 0 |", "14/15", "1/1; median 180 s", "1/1; median 480 s",
+                     "1/1; median 60 s", "1/1; median 300 s", "caller-supplied", "workload", "unmatched"):
+            self.assertIn(text, summary)
+        self.assertIn("| Test | 2 | Baseline | 1 | 1 | 1 |", groups)
+        self.assertNotIn("| Test | 2 | Comparison |", groups)
+        self.assertIn("https://github.com/example/project/actions/runs/10/job/106)", groups)
+        self.assertIn("https://github.com/example/project/actions/runs/20/job/206)", groups)
+        self.assertIn("https://github.com/example/project/pull/5#discussion_r53)", groups)
+        self.assertLess(groups.index("| Test | 1 | Comparison |"), groups.index("| Test | 2 | Baseline |"))
+
+    def test_no_denominator_or_partial_history_is_not_an_improvement(self):
+        data = json.loads(COMPARISON.read_text())
+        data["coverage"] = [c for c in data["coverage"] if c["kind"] != "review"]
+        data["events"] = [e for e in data["events"] if e["kind"] != "task"]
+        report = self.replay(data)
+        for text in ("| Started jobs per push | 3 | 3 |", "| Started jobs per review | unavailable",
+                     "coverage unavailable", "zero denominator", "inconclusive"):
+            self.assertIn(text, report)
+        data["coverage"].append(dict(data["coverage"][1], start=PAIRED[4], complete=False))
+        report = self.replay(data)
+        self.assertIn("| Started jobs per push | 3 | unavailable", report)
+        self.assertIn("| Runs per push | 0.75 | 0.5 |", report)
+        self.assertIn("jobs: replay partial", report)
+        self.assertNotIn("improved", report)
+
+    def test_hostile_group_labels_and_untrusted_outlier_urls(self):
+        data = json.loads(COMPARISON.read_text())
+        data["jobs"][5].update(name="a|[bad](https://evil)\n<script>@team", html_url="https://evil/PRIVATE")
+        data["runs"][0].update(event="push|\n@team")
+        report = self.replay(data)
+        for unsafe in ("|[bad]", "](https://evil)", "<script>", "@team", "PRIVATE"):
+            self.assertNotIn(unsafe, report)
+        self.assertIn("https://github.com/example/project/actions/runs/10/job/106)", report)
+
+    def test_missing_interval_and_changed_mix_warn_even_with_matching_group_keys(self):
+        data = json.loads(COMPARISON.read_text())
+        data["runs"] = [dict(data["runs"][0], run_attempt=1), data["runs"][-1]]
+        data["jobs"] = [data["jobs"][0], data["jobs"][1], dict(data["jobs"][15], created_at=None),
+                        data["jobs"][16], data["jobs"][17]]
+        data["events"] = [e for e in data["events"] if e["kind"] == "push" and e["id"] in (1, 5)]
+        data["actions"] = []
+        report = self.replay(data)
+        self.assertNotIn("unmatched", report)
+        self.assertIn("different workload counts", report)
+        self.assertIn("partial or unavailable coverage", report)
+        self.assertIn("| Started jobs per push | 2 | 3 |", report)
+        self.assertIn("2/3; median 2.5 s; p95 5 s; incomplete 1", report)
+
+    @patch("tooling.repo.actions_latency.read_pages")
+    def test_live_windows_share_review_discovery_and_label_supplemental_coverage(self, pages):
+        def read(repo, path, **kwargs):
+            if path == "actions/runs" and kwargs["created"].startswith(END):
+                return actions_latency.Pages([dict(SWEEP, created_at=END, pull_requests=[{"number": 7}])])
+            if path == "pulls/7/reviews":
+                return actions_latency.Pages([SUBMISSION])
+            return actions_latency.Pages([])
+
+        pages.side_effect = read
+        out = StringIO()
+        with TemporaryDirectory() as tmp, redirect_stdout(out):
+            path = Path(tmp) / "extra.json"
+            path.write_text(json.dumps({"repo": REPO, "coverage": [COVERAGE, dict(COVERAGE, kind="task")],
+                                        "events": [TASK]}))
+            code = actions_latency.main(BASE + ["--compare", END, "2024-02-29T12:00:00Z", "--evidence", str(path)])
+        self.assertEqual(code, 0)
+        report = out.getvalue()
+        self.assertIn("| Reviews | 1 | coverage unavailable |", report)
+        self.assertIn("| Runs per review | 0 | unavailable", report)
+        self.assertIn("caller-supplied", report)
+        self.assertIn("completed task: 1 supplied", report)
+        paths = [call.args[1] for call in pages.call_args_list]
+        for path in ("events", "pulls", "pulls/7/reviews"):
+            self.assertEqual(paths.count(path), 1)
+
+    @patch("tooling.repo.actions_latency.read_pages")
+    def test_denied_comparison_keeps_readable_baseline_and_does_not_invent_zero(self, pages):
+        def read(repo, path, **kwargs):
+            if path == "actions/runs":
+                if kwargs["created"].startswith(START):
+                    return actions_latency.Pages([SWEEP])
+                return actions_latency.Pages([], "denied")
+            return actions_latency.Pages([EXECUTED] if path.endswith("/jobs") else [])
+
+        pages.side_effect = read
+        out = StringIO()
+        with redirect_stdout(out):
+            code = actions_latency.main(BASE + ["--compare", END, "2024-02-29T12:00:00Z"])
+        self.assertEqual(code, 0)
+        self.assertIn("| Created runs | 1 | unavailable |", out.getvalue())
+        self.assertIn("| Started jobs | 1 | unavailable |", out.getvalue())
+        self.assertIn("runs: denied", out.getvalue())
+
+
 def at(second):
     return f"2024-02-29T10:00:{second:02}Z"
 

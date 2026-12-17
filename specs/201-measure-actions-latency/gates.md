@@ -75,3 +75,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T009
 - 2026-12-17 — implement session: T009–T010 (Phase 5: User Story 3 — Compare equivalent workloads (P1))
 - 2026-12-17 — T009: initial tests exposed discarded PushEvents and missing rates, then cross-window job conflicts. All 73 focused and 116 adjacent tests passed. Synthetic 12/4 and 6/2 both give 3 started jobs per push. Partial job history preserves run rates, and repeated task transitions count at first completion.
+- 2026-12-17 — T010: tests exposed separate reports, discarded readable windows, missing mix warnings and unlabelled supplied task counts. All 79 focused and 116 adjacent tests passed. Two quickstart CLI reports matched byte for byte, including 3 started jobs and 29 runner-seconds per push on both sides, four separate handoff delays and one baseline spillover retry. Reversed records produced identical output. Missing coverage suppressed only affected rates.

@@ -744,7 +744,7 @@ class HandoffReader:
         return dict(kind="pause", pr=pr, id=str(run_id), at=jobs[0]["completed_at"], eligible=True, origin="live",
                     source=f'{self.base}/actions/runs/{run_id}/job/{jobs[0]["id"]}')
 
-    def add_to(self, evidence):
+    def register(self, evidence):
         if self.prs is None:
             self.prs = self._discover()
         for run in evidence.runs:
@@ -754,6 +754,9 @@ class HandoffReader:
                 key = (run["id"], run.get("run_attempt"))
                 self.session_jobs[key] = [j for j in evidence.jobs if (j["run_id"], j["run_attempt"]) == key]
         self.prs.update(e["pr"] for e in evidence.events if "pr" in e)
+
+    def add_to(self, evidence):
+        self.register(evidence)
         events, actions = self.pushes.copy(), []
         for pr in sorted(self.prs):
             if pr not in self.reviews:
@@ -943,7 +946,7 @@ def measure_jobs(rows):
     return Measurements(counts, samples)
 
 
-DENOMINATORS = {"push": "push", "review": "review", "task": "completed task"}
+DENOMINATORS = {"push": ("push", "Pushes"), "review": ("review", "Reviews"), "task": ("completed task", "Completed tasks")}
 NUMERATORS = {"runs": "Runs", "jobs": "Started jobs", "seconds": "Runner-seconds"}
 
 
@@ -951,6 +954,7 @@ NUMERATORS = {"runs": "Runs", "jobs": "Started jobs", "seconds": "Runner-seconds
 class Workload:
     counts: dict
     gaps: dict
+    supplied: Counter
 
     def rate(self, numerator, denominator):
         if numerator in self.gaps or denominator in self.gaps or not self.counts[denominator]:
@@ -995,10 +999,17 @@ def measure_workload(evidence, window, runs, measurements, *, replay):
         if kind not in DENOMINATORS:
             continue
         identity = (kind, event.get("pr"), event["id"])
-        at = utc_instant(event["at"])
-        first[identity] = min(at, first.get(identity, at))
-    counts = Counter(kind for (kind, _, _), at in first.items() if window[0] <= at < window[1])
-    counts.update(runs=len(runs), jobs=measurements.counts["started"])
+        observation = (utc_instant(event["at"]), event["origin"])
+        first[identity] = min(observation, first.get(identity, observation))
+    counts = Counter()
+    supplied = Counter()
+    for (kind, _, _), (at, origin) in first.items():
+        if window[0] <= at < window[1]:
+            counts[kind] += 1
+            if origin == "supplied":
+                supplied[kind] += 1
+    counts["runs"] = len(runs)
+    counts["jobs"] = measurements.counts["started"]
     counts["seconds"] = measurements.runner_seconds
 
     # Live Actions pages have checked totals. The limited events feed, PR
@@ -1029,7 +1040,7 @@ def measure_workload(evidence, window, runs, measurements, *, replay):
         gaps["seconds"] = gaps["jobs"]
     elif counts["seconds"] is None or any(isinstance(v, str) for _, v in measurements.samples["execution"]):
         gaps["seconds"] = "incomplete execution"
-    return Workload(counts, gaps)
+    return Workload(counts, gaps, supplied)
 
 
 HANDOFF_METRICS = {"dispatch": "Review → dispatch", "outcome": "Review → published outcome",
@@ -1181,11 +1192,6 @@ def _outliers(repo, samples):
 
 
 def _handoff_lines(handoffs, window):
-    yield "## SDD handoffs"
-    yield ""
-    yield ("Requests belong to the trigger window. Each interval starts at the trigger, not the prior stage. "
-           "Live dispatch uses linked run creation; live pause uses the completed Copilot session job.")
-    yield ""
     if not handoffs.details:
         yield "No eligible requests observed; outcomes unavailable."
         return
@@ -1209,17 +1215,28 @@ def _handoff_lines(handoffs, window):
                    f'[{_number(value)} s]({action["source"]})')
 
 
-def render_baseline(args, evidence):
-    window = args.window
+@dataclass
+class WindowReport:
+    name: str
+    window: list
+    summary: dict
+    workflows: dict
+    groups: dict
+    coverage: str
+    partial: bool
+    statuses: str
+    outliers: list
+    handoffs: list
+
+
+def _window_report(args, evidence, window, name):
     runs = window_runs(evidence, window)
     groups = group_jobs(evidence, window)
     measurements = measure_jobs(row for rows in groups.values() for row in rows)
     handoffs = measure_handoffs(evidence, window)
+    workload = measure_workload(evidence, window, runs, measurements, replay=bool(args.replay))
     counts = measurements.counts
     gaps = _coverage(evidence, window)
-    source = "offline replay (caller-supplied)" if args.replay else "live GitHub Actions"
-    if args.evidence:
-        source += " with caller-supplied evidence"
     coverage = "replay snapshot; completeness not inferred" if args.replay else "all requested pages read"
     if gaps:
         coverage = "partial — " + "; ".join(
@@ -1237,44 +1254,118 @@ def render_baseline(args, evidence):
         **{label: _distribution(handoffs.samples[key]) for key, label in HANDOFF_METRICS.items()},
         "Spillover handoff endpoints": handoffs.counts["spillover"] if handoffs.details else "unavailable",
     }
+    for kind, (label, plural) in DENOMINATORS.items():
+        total = workload.counts[kind]
+        reason = workload.gaps.get(kind)
+        summary[plural] = total
+        if reason:
+            summary[plural] = f"{total} observed; {reason}" if total else reason
+        if workload.supplied[kind]:
+            coverage += f"; {label}: {workload.supplied[kind]} supplied"
+        for numerator, title in NUMERATORS.items():
+            rate = workload.rate(numerator, kind)
+            gap = reason or ("zero denominator" if not total else workload.gaps.get(numerator))
+            summary[f"{title} per {label}"] = f"unavailable ({gap})" if gap else _number(rate)
+
+    by_workflow = {}
+    for run in runs.values():
+        key = (workflow_key(run), run.get("event") or "unknown")
+        by_workflow.setdefault(key, []).append(run)
+    statuses = (f'Runs: {"unavailable" if missing_runs else _breakdown(run_counts)}. '
+                f'Jobs: {"unavailable" if missing_jobs else _breakdown(counts, jobs=True)}.')
+    incomplete = any(isinstance(value, str) for samples in (measurements.samples, handoffs.samples)
+                     for rows in samples.values() for _, value in rows)
+    return WindowReport(name, window, summary, by_workflow, groups, coverage, bool(gaps or workload.gaps or incomplete),
+                        statuses, list(_outliers(args.repo, measurements.samples)), list(_handoff_lines(handoffs, window)))
+
+
+def _comparison_notes(before, after):
+    reasons = []
+    if before.window[1] - before.window[0] != after.window[1] - after.window[0]:
+        reasons.append("different window lengths")
+    if before.workflows.keys() != after.workflows.keys() or before.groups.keys() != after.groups.keys():
+        reasons.append("unmatched workflow or job groups")
+    if (any(before.summary[k] != after.summary[k] for _, k in DENOMINATORS.values())
+            or any(len(before.groups[k]) != len(after.groups[k]) for k in before.groups.keys() & after.groups.keys())
+            or any(len(before.workflows[k]) != len(after.workflows[k])
+                   for k in before.workflows.keys() & after.workflows.keys())):
+        reasons.append("different workload counts")
+    if before.partial or after.partial:
+        reasons.append("partial or unavailable coverage")
+    if any(r.summary["Spillover jobs"] not in (0, "unavailable")
+           or r.summary["Spillover handoff endpoints"] not in (0, "unavailable") for r in (before, after)):
+        reasons.append("spillover")
+    if reasons:
+        yield "Comparison inconclusive: " + "; ".join(reasons) + "."
+    yield "Compare like groups only. Observed differences do not establish causation."
+
+
+def _group_lines(reports):
+    workflows = sorted({key for report in reports for key in report.workflows})
+    if workflows:
+        yield "## Runs"
+        yield ""
+        yield "| Workflow | Event | Window | Created | Status counts |"
+        yield "| --- | --- | --- | --- | --- |"
+        for key in workflows:
+            for report in reports:
+                records = report.workflows.get(key)
+                if records:
+                    yield (f"| {_label(key[0])} | {_label(key[1])} | {report.name} | {len(records)} | "
+                           f"{_breakdown(count_runs(records), compact=True)} |")
+        yield ""
+    groups = sorted({key for report in reports for key in report.groups})
+    if groups:
+        yield "## Jobs by attempt"
+        yield ""
+        yield ("| Workflow | Event | Path | Job | Attempt | Window | Jobs | Started | Spillover | "
+               "Creation | Pickup | Execution | Wait | Status counts |")
+        yield "|" + " --- |" * 14
+        for key in groups:
+            workflow, event, variant, name, attempt = key
+            for report in reports:
+                rows = report.groups.get(key)
+                if not rows:
+                    continue
+                group = measure_jobs(rows)
+                cells = [_label(workflow), _label(event), variant or "—", _label(name), attempt, report.name, len(rows),
+                         group.counts["started"], group.counts["spillover"],
+                         *(_distribution(group.samples[k]) for k in METRICS),
+                         _breakdown(group.counts, jobs=True, compact=True)]
+                yield "| " + " | ".join(map(str, cells)) + " |"
+        yield ""
+
+
+def render_baseline(args, evidence, comparison=None):
+    reports = [_window_report(args, evidence, args.window, "Baseline")]
+    if comparison is not None:
+        reports.append(_window_report(args, comparison, args.compare, "Comparison"))
+    source = "offline replay (caller-supplied)" if args.replay else "live GitHub Actions"
+    if args.evidence:
+        source += " with caller-supplied evidence and coverage"
     lines = [
         f"# Actions latency · {args.repo}", "",
-        f"Original run creation in [{_timestamp(window[0])}, {_timestamp(window[1])}); "
-        f"observed through {_timestamp(evidence.observed_at)} UTC. Source: {source}.",
-        f"Coverage: {coverage}.", "",
-        "| Metric | Baseline |", "| --- | --- |",
-        *(f"| {label} | {value} |" for label, value in summary.items()), "",
+        f"Source: {source}. Observed through {_timestamp(evidence.observed_at)} UTC. "
+        "Windows include original run creation, request triggers and workload events by their own times.", "",
+        *(f"- {r.name}: [{_timestamp(r.window[0])}, {_timestamp(r.window[1])}). Coverage: {r.coverage}."
+          for r in reports), "",
+        "| Metric | " + " | ".join(r.name for r in reports) + " |", "|" + " --- |" * (len(reports) + 1),
+        *(f"| {label} | " + " | ".join(str(r.summary[label]) for r in reports) + " |"
+          for label in reports[0].summary), "",
+        *(_comparison_notes(*reports) if comparison is not None else ()), "",
         "Intervals show valid/eligible samples. Spillover includes job evidence at or beyond the window end. "
         "Runner-seconds sum measured execution, not wall time; wait is part of execution.", "",
-        f'Runs: {"unavailable" if missing_runs else _breakdown(run_counts)}.', "",
-        f'Jobs: {"unavailable" if missing_jobs else _breakdown(counts, jobs=True)}. '
-        "Started cancellations also count as started. Outstanding includes queued and running.",
+        "Started cancellations also count as started. Outstanding includes queued and running.", "",
+        *(f"- {r.name} — {r.statuses}" for r in reports), "", *_group_lines(reports),
     ]
-    if runs:
-        by_workflow = {}
-        for run in runs.values():
-            key = (workflow_key(run), run.get("event") or "unknown")
-            by_workflow.setdefault(key, []).append(run)
-        lines.extend(["", "## Runs", "", "| Workflow | Event | Created | Status counts |", "| --- | --- | --- | --- |"])
-        for (workflow, event), records in sorted(by_workflow.items()):
-            lines.append(f"| {_label(workflow)} | {_label(event)} | {len(records)} | "
-                         f"{_breakdown(count_runs(records), compact=True)} |")
-    if groups:
-        lines.extend(["", "## Jobs by attempt", "",
-                      "| Workflow | Event | Path | Job | Attempt | Jobs | Started | Spillover | "
-                      "Creation | Pickup | Execution | Wait | Status counts |",
-                      "|" + " --- |" * 13])
-        for (workflow, event, variant, name, attempt), rows in sorted(groups.items()):
-            group = measure_jobs(rows)
-            cells = [_label(workflow), _label(event), variant or "—", _label(name), attempt, len(rows),
-                     group.counts["started"], group.counts["spillover"],
-                     *(_distribution(group.samples[k]) for k in METRICS),
-                     _breakdown(group.counts, jobs=True, compact=True)]
-            lines.append("| " + " | ".join(map(str, cells)) + " |")
-    outliers = list(_outliers(args.repo, measurements.samples))
-    if outliers:
-        lines.extend(["", "## Slowest observed jobs", "", *outliers])
-    lines.extend(["", *_handoff_lines(handoffs, window)])
+    for report in reports:
+        if report.outliers:
+            lines.extend([f"## Slowest observed jobs · {report.name}", "", *report.outliers, ""])
+    lines.extend(["## SDD handoffs", "",
+                  "Each interval starts at the trigger, not the prior stage. Live dispatch uses linked run creation; "
+                  "live pause uses the completed Copilot session job."])
+    for report in reports:
+        lines.extend(["", f"### {report.name}", "", *report.handoffs])
     return "\n".join(lines)
 
 
@@ -1282,27 +1373,35 @@ def main(argv=None):
     args = parse_args(argv)
     cache = {}
     handoffs = None if args.replay else HandoffReader(args)
-    reports = []
+    histories = []
     for window in (args.window, args.compare):
         if window is None:
             continue
+        if args.replay and histories:
+            histories.append(histories[0])
+            break
         current = argparse.Namespace(**{**vars(args), "window": window})
         try:
             evidence = collect_history(current, job_cache=cache, defer_links=handoffs is not None)
         except ValueError:
             print("error: invalid or unreadable evidence file", file=sys.stderr)
             return 2
-        if not args.replay and not evidence.runs and any(g[0] == "runs" for g in evidence.gaps):
+        histories.append(evidence)
+    if handoffs:
+        if all(not e.runs and any(g[0] == "runs" for g in e.gaps) for e in histories):
             print("error: primary Actions history unavailable", file=sys.stderr)
             return 1
-        if handoffs:
-            if any(reason == "rate limited" for _, _, reason in evidence.gaps):
+        limited = any(reason == "rate limited" for e in histories for _, _, reason in e.gaps)
+        if not limited and args.compare:
+            # A PR discovered in the second window may have a trigger in the first.
+            handoffs.register(histories[1])
+        for evidence in histories:
+            if limited:
                 evidence.gaps.append(("handoffs", (), "rate limited"))
                 _link_actions(evidence)
             else:
                 handoffs.add_to(evidence)
-        reports.append(render_baseline(current, evidence))
-    print("\n\n".join(reports))
+    print(render_baseline(args, *histories))
     return 0
 
 
