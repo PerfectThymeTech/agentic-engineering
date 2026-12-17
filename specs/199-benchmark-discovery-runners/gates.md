@@ -1,13 +1,13 @@
 ---
 feature: 199-benchmark-discovery-runners
 issue: 199
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: passed
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,4 @@ on the human's behalf.
 - 2026-12-17 — clarify passed after 1 round; fresh scan found no remaining questions (16/16 checklist items, 39 targeted tests passed)
 - 2026-12-17 — plan created or updated: fixed discovery replay, one manual pair and local evidence analysis; no live runs
 - 2026-12-17 — tasks created or updated: six sequential tasks with offline or static verification
+- 2026-12-17 — analyze passed after 1 pass; waiting for approval. All 10 FRs and 4 SCs mapped to T001–T006, 11/11 field citations, no findings or accepted risks; checklist 16/16.
