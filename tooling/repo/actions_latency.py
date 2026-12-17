@@ -192,10 +192,20 @@ def _rows(data, key):
     return rows
 
 
+@dataclass
+class _DatedGap:
+    identity: tuple
+    origins: set
+
+    def outside(self, window):
+        return all(at and not window[0] <= utc_instant(at) < window[1] for at in self.origins)
+
+
 def _distinct(stream, rows, keys, gaps):
     """Quarantine conflicting identities, retaining independent verified live facts."""
     indexed = {}
-    conflicts = set()
+    conflicts = {}
+    origin = {"events": "at", "runs": "created_at"}.get(stream)
     disputed_actions = set()
     for row in rows:
         if row is None:
@@ -210,26 +220,30 @@ def _distinct(stream, rows, keys, gaps):
             # One dispatched round can publish replies to several reviews.
             identity = (row["pr"], row["trigger_id"], *identity)
         if None in identity:
+            if origin:
+                identity = _DatedGap(identity, {row.get(origin)})
             gaps.append((stream, identity, "incomplete"))
             continue
         if identity in conflicts:
+            if origin:
+                conflicts[identity].origins.add(row.get(origin))
             if stream == "actions" and identity not in indexed:
                 disputed_actions.add(_action_key(row))
             continue
         previous = indexed.setdefault(identity, row)
         if previous == row:
             continue
-        if previous.get("origin") == "live" and row.get("origin") == "supplied":
-            if previous != dict(row, origin="live"):
-                gaps.append((stream, identity, "conflicting supplement"))
-                conflicts.add(identity)
+        supplement = previous.get("origin") == "live" and row.get("origin") == "supplied"
+        if supplement and previous == dict(row, origin="live"):
             continue
-        del indexed[identity]
-        conflicts.add(identity)
-        if stream == "actions":
+        gap = _DatedGap(identity, {previous.get(origin), row.get(origin)}) if origin else identity
+        conflicts[identity] = gap
+        if not supplement:
+            del indexed[identity]
+        if stream == "actions" and not supplement:
             disputed_actions.update((_action_key(previous), _action_key(row)))
         else:
-            gaps.append((stream, identity, "ambiguous"))
+            gaps.append((stream, gap, "conflicting supplement" if supplement else "ambiguous"))
     gaps.extend((stream, key, "ambiguous") for key in sorted(disputed_actions))
     return list(indexed.values())
 
@@ -364,6 +378,8 @@ def _fact(row, stream, repo, observed_at, origin, gaps):
             return None
         fact["at"] = _timestamp(instant)
     if row.get("source") is None:
+        if stream == "events":
+            identity = _DatedGap(identity, {fact["at"]})
         gaps.append((stream, identity if stream != "coverage" else (kind,), "unavailable"))
         return None
     _source(repo, row["source"], fact.get("pr"))
@@ -975,7 +991,17 @@ class Workload:
 def _window_gaps(evidence, window):
     outside = {run["id"] for run in evidence.runs if run.get("created_at")
                and not window[0] <= utc_instant(run["created_at"]) < window[1]}
+    outside.update(gap.identity[0] for stream, gap, _ in evidence.gaps
+                   if stream == "runs" and isinstance(gap, _DatedGap) and gap.outside(window))
+    other_triggers = {(event["pr"], event["kind"], event["id"]) for event in evidence.events
+                      if "pr" in event and not window[0] <= utc_instant(event["at"]) < window[1]}
     for stream, identity, reason in evidence.gaps:
+        if isinstance(identity, _DatedGap):
+            if identity.outside(window):
+                continue
+            identity = identity.identity
+        if stream == "actions" and identity[:3] in other_triggers:
+            continue
         if stream == "jobs" and identity and identity[0] in outside:
             continue
         if stream == "coverage" and len(identity) == 3:

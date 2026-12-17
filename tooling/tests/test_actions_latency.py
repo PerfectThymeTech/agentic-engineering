@@ -496,6 +496,41 @@ class ComparisonTest(unittest.TestCase):
         self.assertIn("https://github.com/example/project/pull/5#discussion_r53)", groups)
         self.assertLess(groups.index("| Test | 1 | Comparison |"), groups.index("| Test | 2 | Baseline |"))
 
+    def test_conflicting_push_affects_only_possible_windows(self):
+        for extra, comparison in (([], "3"), ([PAIRED[4]], "unavailable (partial evidence)"),
+                                  ([None], "unavailable (partial evidence)")):
+            with self.subTest(extra=extra):
+                data = json.loads(COMPARISON.read_text())
+                push = next(e for e in data["events"] if e["kind"] == "push")
+                data["events"].extend(dict(push, at=t) for t in ["2026-12-16T10:01:00Z", *extra])
+                report = self.replay(data)
+                self.assertIn(f"| Started jobs per push | unavailable (partial evidence) | {comparison} |", report)
+                self.assertIn("| Started jobs per review | 12 | 6 |", report)
+                if not extra:
+                    self.assertEqual(report.count("events: ambiguous"), 1)
+                    self.assertIn("| Runner-seconds per push | unavailable (partial evidence) | 29 |", report)
+                data["events"].reverse()
+                self.assertEqual(self.replay(data), report)
+
+    def test_action_gap_follows_trigger_and_missing_source_follows_event(self):
+        data = json.loads(COMPARISON.read_text())
+        start = next(a for a in data["actions"] if a["kind"] == "start")
+        data["actions"].append(dict(start, at=PAIRED[-1]))
+        push = next(e for e in data["events"] if e["kind"] == "push")
+        del push["source"]
+        report = self.replay(data)
+        self.assertEqual(report.count("actions: ambiguous"), 1)
+        self.assertEqual(report.count("events: unavailable"), 1)
+        self.assertIn("| Started jobs per push | unavailable (partial evidence) | 3 |", report)
+
+    def test_conflicting_run_and_unlinked_jobs_follow_possible_creation_windows(self):
+        data = json.loads(COMPARISON.read_text())
+        data["runs"].append(dict(data["runs"][0], created_at="2026-12-16T10:01:00Z"))
+        report = self.replay(data)
+        self.assertIn("| Runs per push | unavailable (partial evidence) | 0.5 |", report)
+        self.assertIn("| Started jobs per push | unavailable (partial run history) | 3 |", report)
+        self.assertEqual(report.count("jobs: unlinked"), 1)
+
     def test_no_denominator_or_partial_history_is_not_an_improvement(self):
         data = json.loads(COMPARISON.read_text())
         data["coverage"] = [c for c in data["coverage"] if c["kind"] != "review"]
