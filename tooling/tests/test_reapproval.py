@@ -1,10 +1,10 @@
 import importlib.util
-import os
 import subprocess
-import sys
 import tempfile
 import unittest
+from contextlib import chdir
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("sdd_gates_reapproval", ROOT / "tooling/ci/sdd_gates.py")
@@ -20,9 +20,8 @@ class ApprovalDriftTest(unittest.TestCase):
     """SDD gates reopens analyze and approval when approved artifacts change afterwards."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.cwd = os.getcwd()
-        os.chdir(self.tmp.name)
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(chdir(directory))
         self.git("init", "-q")
         self.git("config", "user.email", "t@example.com")
         self.git("config", "user.name", "T")
@@ -36,12 +35,14 @@ class ApprovalDriftTest(unittest.TestCase):
         self.ledger("approved")
         self.commit("approve")
 
-    def tearDown(self):
-        os.chdir(self.cwd)
-        self.tmp.cleanup()
-
     def git(self, *args):
-        subprocess.run(["git", *args], check=True, capture_output=True)
+        return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def squash_for_queue(self):
+        head = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "--orphan", "queue")
+        self.commit("squashed queue entry")
+        return head
 
     def write(self, name, text):
         Path(FEATURE, name).write_text(text, encoding="utf-8", newline="\n")
@@ -123,7 +124,10 @@ class ApprovalDriftTest(unittest.TestCase):
         self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "a pending approval is the normal gate's job")
         self.ledger("approved")
         self.commit("approve again")
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
+        with patch.object(sdd_gates, "_git", wraps=sdd_gates._git) as git:
+            self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
+        reads = [call for call in git.call_args_list if call.args[0] == "show" and call.args[1].endswith("/gates.md")]
+        self.assertEqual(len(reads), 2, "no need to read ledger revisions before the gate reopened")
 
     def test_quoting_current_approval_does_not_hide_drift_or_move_baseline(self):
         self.write("plan.md", "# Plan\n\nUse a passkey.\n")
@@ -148,9 +152,7 @@ class ApprovalDriftTest(unittest.TestCase):
     def test_squash_queue_commit_uses_the_pull_request_history(self):
         self.write("plan.md", "# Plan\n\nUse a passkey.\n")
         self.commit("change the plan after approval")
-        head = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-        self.git("checkout", "-q", "--orphan", "queue")
-        self.commit("squashed queue entry")
+        head = self.squash_for_queue()
         self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "a squash commit has no approval history")
         self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE, head)))
 
@@ -169,9 +171,7 @@ class ApprovalDriftTest(unittest.TestCase):
             self.assertFalse(result["ok"])
             self.assertTrue(any("changed after the implementation was approved" in m for m in result["messages"]))
         self.commit("change the plan")
-        head = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-        self.git("checkout", "-q", "--orphan", "queue")
-        self.commit("squashed queue entry")
+        head = self.squash_for_queue()
         result = sdd_gates.evaluate([f"{FEATURE}/plan.md"], draft=False, exempt=False, approval_history=head)
         self.assertTrue(any("changed after the implementation was approved" in m for m in result["messages"]))
 

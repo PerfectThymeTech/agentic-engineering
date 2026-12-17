@@ -464,82 +464,6 @@ dispatch to appear. These figures are not production savings: neither
 runner setup nor queue latency, billing, agent execution or service outages
 are simulated. Faster allocation cannot be inferred from fewer jobs.
 
-#### Compare discovery runners
-
-The [Discovery runner benchmark](../.github/workflows/discovery-benchmark.yml)
-compares `ubuntu-latest` and `ubuntu-slim` for read-only PR discovery. It
-doesn't run triage, change the production sweep or schedule more jobs.
-
-**Check offline first.** From the repository root with Python 3.10+,
-run these commands without credentials or network access:
-
-```bash
-python3 tooling/ci/discovery_benchmark.py replay
-python3 -m unittest discover -s tooling/tests -p 'test_discovery_benchmark.py' -v
-```
-
-Repeat `replay`. Expect the same SHA-256 digest and `[]`, `[7]`, `[7, 9]`
-from the sweep resolver on fixed PR pages. The tests use synthetic timings
-and logs. Neither command measures hosted runner speed.
-
-**Live sampling requires separate approval.** After merge, agree on a maximum
-number of pairs, one default-branch commit and non-overlapping UTC windows
-before starting. The evidence threshold below isn't permission to spend
-runner minutes.
-
-1. An administrator sets the Actions repository variable
-   `SDD_BENCHMARK_ACTOR_ID` to the authorized maintainer's numeric GitHub
-   account ID, not a login or token. Leave it unset otherwise.
-2. For each approved pair, that maintainer selects **Actions → Discovery
-   runner benchmark → Run workflow**, chooses the default branch, checks
-   `confirm` and dispatches once. Record the run ID and SHA. Don't rerun or
-   automate repeats. Stop if the SHA changes or the budget is reached.
-   Count unavailable runners and failures; don't replace them with retries.
-3. Stop dispatching and remove the variable when sampling ends.
-
-Only the first attempt runs: two independent GitHub-hosted jobs, five
-minutes each, with read-only contents and PR access. Both check out the
-dispatch SHA, check Python, git, gh, jq, Bash and `timeout`, and replay the
-same fixtures. Each job makes one separate PR read with a ten-second
-timeout, discards the response and records only success or failure and
-elapsed time.
-
-**Collect and compare.** Use the benchmark revision locally and existing
-`gh` read access to the repository, Actions runs and logs. Set `REPO` to
-`OWNER/REPO` and `SAMPLES` to a new empty directory outside the checkout.
-After each run finishes, set `RUN_ID` and collect once before logs expire:
-
-```bash
-python3 tooling/ci/discovery_benchmark.py collect --repo "$REPO" --run "$RUN_ID" --attempt 1 > "$SAMPLES/$RUN_ID-1.json"
-```
-
-Keep one file per attempt, including failures. If a rerun occurred, collect
-it separately with its own attempt number and filename. Reconcile every
-dispatch with the files and job links. Run `report` offline, replacing the
-example windows with the ones agreed in advance (start included, end excluded):
-
-```bash
-python3 tooling/ci/discovery_benchmark.py report \
-  --window 2026-12-17T08:00:00Z/2026-12-17T10:00:00Z \
-  --window 2026-12-18T08:00:00Z/2026-12-18T10:00:00Z "$SAMPLES"/*.json
-```
-
-Compare adjacent rows within each window. Pickup estimates job creation to
-start, including scheduling overhead, not pure provisioning time. These jobs
-have no dependency wait. Execution includes the separately timed PR read.
-Only complete matching pairs contribute timings. Failure rates include
-failures and timeouts even when timings are excluded.
-
-**Retain `ubuntu-latest`** unless at least two windows each have 20 or more
-comparable pairs at the same SHA, with matching outputs, compatible checks
-and no unresolved exclusions. In **every** window slim must cut median
-pickup by both 2 seconds and 10% or more, without worse p95 pickup or
-failure rate. One pair is exploratory only. Verify the linked evidence
-before considering a separate change to discovery alone. The benchmark
-needs no production rollback. If a later migration regresses, revert only
-the discovery runner to `ubuntu-latest` in a reviewed PR and verify replay
-parity and normal CI.
-
 ## Secrets for the agentic workflows
 
 The agentic workflows run on your own Copilot license: the Copilot engine
@@ -1343,8 +1267,8 @@ GitHub Mobile like any mention.
 | Missing information in a new issue (`sdd:needs-info`, `assess:needs-info`) | The issue | The intake's `notify` job |
 | A pull request that's ready for review | The pull request | `SDD gates`: requests reviews from the maintainers other than the author. For Copilot's pull requests (`copilot/*` branches) it also mentions the requester and any maintainer it couldn't request (GitHub can't request the author, and Copilot's pull requests are authored by the person whose token assigned it). |
 | Copilot's draft pull request whose ledger passed every gate. A cloud agent session can't mark it ready itself | The pull request | `SDD gates`: mentions the requester and the maintainers to select **Ready for review**, once per draft round (until it's converted back to draft) |
-| A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | `SDD conflicts` (`.github/workflows/sdd-conflicts.yml`), on every push, which checks every open pull request that isn't a draft (Copilot's drafts merge the base branch when their session resumes). Once per head commit; for Copilot's pull requests it gives the one comment that asks Copilot to merge the base branch |
-| A pull request that still runs an older copy of the review automation. Pull request events run review triage, the spec-conformance review, and the triage sweep's review waiter from the pull request's merge commit. GitHub rebuilds it when the pull request's head changes, but not reliably when `main` moves: on #63 it stayed five hours old through two merges to `main`, while on #88 it once followed `main` within seconds | The pull request | `SDD conflicts`, on pushes to the default branch (`notify.py harness`): for open, mergeable pull requests that aren't drafts, whose merge commit lacks a latest change to one of those workflows. It checks commit ancestry rather than timestamps and asks once per change for **Update branch**, or, while a Copilot session works on the pull request, for `@copilot merge main into this branch` |
+| A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | [SDD conflicts](#conflict-scans-and-recovery), once per pull request and head commit. For Copilot's pull requests it gives the comment that asks Copilot to merge the actual base branch |
+| A pull request that still runs an older copy of the review automation. Pull request events run review triage, the spec-conformance review, and the triage sweep's review waiter from the pull request's merge commit. GitHub rebuilds it when the pull request's head changes, but not reliably when `main` moves: on #63 it stayed five hours old through two merges to `main`, while on #88 it once followed `main` within seconds | The pull request | `SDD conflicts`, on default-branch pushes and manual runs (`notify.py harness`): for open, mergeable, non-draft pull requests from this repository into its default branch. It checks commit ancestry rather than timestamps and asks once per missing change for **Update branch**, or, while a Copilot session works on the pull request, for `@copilot merge main into this branch` |
 | A shell command or URL that review triage was denied, so it couldn't verify a fix ([details](#let-review-triage-run-your-checks-and-read-sources)) | The pull request | Review triage's `denied` job (`notify.py denied`), after the round's threat detection passed: one comment that names the fix for each new command or host, once per pull request |
 
 - **The requester** is the author of the issue the pull request implements
@@ -1368,6 +1292,76 @@ GitHub Mobile like any mention.
   `github-actions[bot]` comment produced an unread notification with reason
   `mention` for the mentioned maintainer, also on a pull request they
   authored. Team mentions from bots aren't relied on (teams are skipped).
+
+### Conflict scans and recovery
+
+**To recover a missed or incomplete scan**, choose
+**Actions → SDD conflicts → Run workflow** on the default branch.
+Check that both **SDD conflicts** and
+**SDD harness freshness** finish successfully. No pull request event is needed.
+Repeating the run checks prior bot comments before posting again.
+
+| Event | What runs |
+| --- | --- |
+| Push to the exact default branch, or manual dispatch from any ref | All open, non-draft pull requests from this repository, across all bases, plus the independent freshness check |
+| Other branch push | One conflict job looks up open pull requests **from or into** that exact branch. It checks each eligible local match once. No matches means two filtered lists, no individual PR reads and no full scan. A case variant such as `Main` on `main` can start a freshness runner, but it exits before calling the helper |
+| Branch deletion or Dependabot push | A workflow run can appear with both jobs skipped |
+| Tag or `gh-readonly-queue/**` push | No workflow starts |
+
+`SDD conflicts` (`sdd-conflicts.yml`) handles every supported branch push
+directly; there is no forwarding workflow or branch-name subset. Exact
+default-branch pushes and manual dispatch run full reconciliation. Other
+branches, including `copilot/...`, use exact head/base discovery. Missing or
+inconsistent push metadata fails visibly rather than widening the scan.
+
+The conflict job uses a non-replacing queue with up to 100 pending jobs and
+does not cancel active writers. The independent freshness job has its own
+non-replacing queue and runs only on exact default-branch pushes and manual
+dispatch. A branch with no matching PR still creates a conflict job and makes
+two filtered list requests; it does not read individual PRs or scan every PR.
+GitHub may create a workflow run even when its jobs are skipped. Pushes made
+with `GITHUB_TOKEN`, a missed push, a queue overflow, or a reopened PR without
+a push can leave a gap. If a scan fails, incomplete reads, unknown
+mergeability, an unconfirmed comment, or the eight-minute deadline are not a
+clean result: inspect the failed step, correct access or configuration, then
+run full recovery above.
+
+**Modeled job costs and burst regressions.** The deterministic replay compares
+the `d071f5d` baseline with the direct, non-replacing route under identical
+modeled runners. Counts below are simulations, not live runner-allocation
+measurements; job starts list conflict plus freshness jobs. See
+[the detailed traces](../specs/202-scope-conflict-scans/research.md#t010-direct-route-replay).
+
+| Workload | Workflows before → after | Started jobs before → after | Reads before → after | Notices before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Mixed fixture | 8 → 8 | 8+2 → 8+2 (10 → 10) | 52 → 42 | 2 → 2 |
+| Recorded `main` (0/105 s) | 2 → 2 | 2+2 → 2+2 | 21 → 23 | 2 → 2 |
+| Recorded `copilot/*` (0/98/160 s) | 3 → 3 | 3+0 → 3+0 | 9 → 15 | 3 → 3 |
+| Synthetic `main` burst (0/30/60 s) | 3 → 3 | 3+2 → 3+3 | 26 → 35 | 2 → 2 |
+| Synthetic `copilot/*` burst (0/1/2 s) | 3 → 3 | 2+0 → 3+0 | 6 → 13 | 1 → 1 |
+| Synthetic distinct-branch burst (0/16/17 s) | 3 → 3 | 2+0 → 3+0 | 8 → 12 | 2 → 2 |
+
+Thus modeled starts tie on the recorded `main` and `copilot/*` traces, while
+the synthetic `main`, `copilot/*`, and distinct-branch bursts add starts.
+Modeled notice delays are unchanged on the recorded traces (20/20 seconds
+for `main`, 20/20/20 for `copilot/*`); synthetic delays are 20/20 seconds
+for `main`, 18 seconds for `copilot/*`, and 20/24 seconds for distinct
+branches. The recorded `copilot/*` trace skips all three freshness jobs.
+Fewer API reads do not establish fewer starts or lower runner consumption.
+Live run records are not a matched before/after comparison and lack complete
+request counts and notice timestamps; do not claim live savings or that
+SC-005 was met. Pending-run replacement and the runner-allocation target are
+deferred to #220.
+
+**Upgrade or roll back together.** After review and merge, ship the single
+workflow, `tooling/ci/notify.py`, the matching `.github/actionlint.yaml`
+exception, replay tests, and these recovery guides together. Old branches may
+still run an older workflow copy. Let active jobs finish without cancelling
+writers, update active branches, then run full recovery from the default
+branch and confirm both conflict reconciliation and freshness succeed. To
+roll back, revert the same workflow/helper/configuration/tests/guides unit,
+refresh active branches, and repeat full recovery. No separate trial or
+replacement setting is part of #202.
 
 ## Public repositories
 
