@@ -1,8 +1,9 @@
 """GitHub evidence and guarded transition for cloud SDD draft readiness."""
 
 import re
+import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 from urllib.parse import quote
@@ -12,7 +13,7 @@ import ci_recovery as recovery
 import notify
 import readiness
 from ci_recovery import Ineligible, Pending, Stop, Unavailable
-from ci_recovery_github import GitHub, _check_run, _id, _rows
+from ci_recovery_github import BotCommentStore, GitHub, _actions_bot, _check_run, _id, _rows
 
 AUTHORITY_QUERY = """query($owner:String!, $name:String!, $pr:Int!) {
   viewer { databaseId }
@@ -319,6 +320,8 @@ class ReadyAttempt:
     """Returned only by the initializer after reading back its own reservation."""
     evidence: Eligibility
     result: str
+    verify: Callable[[], None] | None = None
+    retryable: bool = False
 
 
 def _live_state(api: GitHub, draft: Candidate, read_holds: HoldReader) -> readiness.LiveState:
@@ -373,12 +376,15 @@ def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str,
         raise Ineligible("No matching fresh ready reservation")
     # Keep the live actor, head and hold reads after the slower workflow lookups.
     checks = mandatory_checks(api, draft)
+    if attempt.verify:
+        attempt.verify()
     if observe(candidate(api, number), checks) != expected:
         raise Ineligible("Eligibility changed after reservation")
 
     attempt.result = "uncertain"
     denied = False
     response_conflict = False
+    timeout = False
     try:
         response = api.request(["graphql", "-f", f"query={READY_MUTATION}", "-f", f"id={draft.node_id}"],
                                use_relay=True)
@@ -388,11 +394,119 @@ def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str,
             response_conflict = (reported.get("id") != draft.node_id or reported.get("headRefOid") != draft.head
                                  or reported.get("isDraft") is not False)
         denied = any(error.get("type") == "FORBIDDEN" for error in _rows(response.get("errors", [])))
-    except (Ineligible, AttributeError):
-        # A lost response can follow a successful transition.
-        pass
+    except (Ineligible, AttributeError) as exc:
+        # The transport wraps timeouts and non-transient failures in the same sanitized error.
+        timeout = isinstance(exc.__context__, (TimeoutError, subprocess.TimeoutExpired))
     live = _live_state(api, draft, read_holds)
     outcome = readiness.reconcile(draft.head, draft.writer_id, expected.holds, live, denied=denied,
                                   response_conflict=response_conflict)
     attempt.result = outcome.result
+    attempt.retryable = (timeout and outcome.result == "uncertain" and live.state == "draft"
+                         and live.head == draft.head and live.holds == expected.holds)
     return outcome
+
+
+class ReadinessStore(BotCommentStore):
+    """Use only in the serialized per-PR sweep. Never repair a missing record automatically."""
+
+    def __init__(self, api: GitHub, repo_id: int, number: int):
+        super().__init__(api, _id(number))
+        self.repo_id = _id(repo_id)
+        self.number = number
+
+    def _observe(self) -> tuple[int | None, dict | None, int]:
+        try:
+            pr = self.api.request([f"repos/{self.api.repo}/pulls/{self.number}"])
+            if (pr["number"] != self.number or pr["state"] != "open"
+                    or any(pr[side]["repo"]["id"] != self.repo_id or pr[side]["repo"]["full_name"] != self.api.repo
+                           for side in ("head", "base"))):
+                raise Ineligible("Not an open same-repository PR")
+            tracked = any(row["name"].casefold() == readiness.TRACKING_LABEL for row in _rows(pr["labels"]))
+            events = [e for e in self.api.pages(f"{self.issue}/timeline")
+                      if e["event"] in ("labeled", "unlabeled")
+                      and e["label"]["name"].casefold() == readiness.TRACKING_LABEL]
+            if (len(events) != int(tracked) or tracked and
+                    (events[0]["event"] != "labeled" or not _actions_bot(events[0]["actor"]))):
+                raise Ineligible("Readiness tracking label history changed", Stop.MANUAL)
+            event_id = _id(events[0]["id"]) if tracked else None
+            comments = [c for c in self.api.pages(f"{self.issue}/comments") if readiness.TRACKING_MARKER in c["body"]]
+            if not comments:
+                return event_id, None, 0
+            comment = comments[0]
+            if (not tracked or len(comments) != 1 or not _actions_bot(comment["user"])
+                    or recovery._timestamp(comment["created_at"]) < recovery._timestamp(events[0]["created_at"])):
+                raise Ineligible("Ambiguous readiness comment ownership", Stop.MANUAL)
+            return event_id, comment, self._edit_count(comment)
+        except Ineligible:
+            raise
+        except (KeyError, TypeError, AttributeError, ValueError, IndexError):
+            raise Unavailable("Incomplete readiness history", Stop.MANUAL) from None
+
+    def existing(self) -> readiness.Tracking | None:
+        event, comment, edits = self._observe()
+        if event is None:
+            return None
+        if not comment:
+            raise Ineligible("Missing readiness record; reconcile manually", Stop.MANUAL)
+        return readiness.Tracking.read(comment["body"], self.repo_id, self.number, event, _id(comment["id"]), edits)
+
+    def open(self) -> readiness.Tracking:
+        state = self.existing()
+        if state:
+            return state
+        self._write("POST", f"{self.issue}/labels", f"labels[]={readiness.TRACKING_LABEL}")
+        event, comment, _ = self._observe()
+        if not event or comment:
+            raise Ineligible("Could not confirm exclusive readiness initialization", Stop.MANUAL)
+        placeholder = f"Initializing draft readiness.\n\n{readiness.TRACKING_MARKER}pending -->"
+        created = self._write("POST", f"{self.issue}/comments", f"body={placeholder}")
+        current, comment, edits = self._observe()
+        if (current != event or not comment or not isinstance(created, dict) or edits != 0
+                or _id(created.get("id")) != comment["id"] or comment["body"] != placeholder):
+            raise Ineligible("Cannot verify new readiness record", Stop.MANUAL)
+        return self._persist(readiness.Tracking(self.repo_id, self.number, event, comment["id"], 1))
+
+    def verify(self, expected: readiness.Tracking) -> None:
+        if self.existing() != expected:
+            raise Ineligible("Readiness record changed; reconcile manually", Stop.MANUAL)
+
+    def _persist(self, state: readiness.Tracking) -> readiness.Tracking:
+        self._write("PATCH", f"issues/comments/{state.comment_id}", f"body={state.render()}")
+        self.verify(state)
+        return state
+
+    def update(self, previous: readiness.Tracking, state: readiness.Tracking) -> readiness.Tracking:
+        self.verify(previous)
+        return self._persist(replace(state, edits=previous.edits + 1))
+
+    def notice(self, round_id: str, text: str) -> None:
+        state = self.open()
+        if state.notices.get(round_id) != text:
+            self.update(state, replace(state, notices={**state.notices, round_id: text}))
+
+
+def promote_tracked(store: ReadinessStore, *, root: Path, checkout_sha: str,
+                    run_id: int, run_attempt: int) -> readiness.Outcome:
+    """Only this uninterrupted invocation may retry its own reconciled timeout."""
+    first = None
+    state = None
+
+    def reserve(evidence: Eligibility) -> ReadyAttempt:
+        nonlocal state, attempt, reservation
+        if evidence.draft.repo_id != store.repo_id or first is not None and evidence != first:
+            raise Ineligible("Draft changed before readiness retry", Stop.MANUAL)
+        current = store.open() if state is None else state
+        reservation = readiness.Reservation(evidence.holds.round_id, evidence.draft.head, "ready",
+                                             _id(run_id), _id(run_attempt), ordinal)
+        state = store.update(current, current.reserve(reservation, retry=ordinal == 2))
+        attempt = ReadyAttempt(evidence, "reserved", lambda: store.verify(state))
+        return attempt
+
+    for ordinal in (1, 2):
+        attempt: ReadyAttempt
+        reservation: readiness.Reservation
+        outcome = promote(store.api, store.number, root=root, checkout_sha=checkout_sha, reserve=reserve)
+        state = store.update(state, state.finish(reservation, outcome.result, outcome.head))
+        if not attempt.retryable or ordinal == 2:
+            return outcome
+        first = attempt.evidence

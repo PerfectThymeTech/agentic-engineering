@@ -540,7 +540,7 @@ class HoldHistoryTest(DraftFixture):
         self.assertEqual(self.holds(), initial)
 
 
-class PromotionTest(DraftFixture):
+class PromotionFixture(DraftFixture):
     def setUp(self):
         super().setUp()
         self.check_reader = self.enterContext(patch.object(readiness_github, "mandatory_checks"))
@@ -578,6 +578,226 @@ class PromotionTest(DraftFixture):
     def promote_with_history(self):
         return readiness_github.promote(self.api, 7, root=self.root, checkout_sha=BASE, reserve=self.reserve)
 
+    def relay(self, args, *, timeout):
+        if args[:2] != ["api", "graphql"] or "mutation" not in args[3]:
+            return super().relay(args, timeout=timeout)
+        self.assertIn("markPullRequestReadyForReview", args[3])
+        self.assertNotIn("PR_7", args[3])
+        self.assertEqual(args[4:], ["-f", "id=PR_7"])
+        self.writes.append(args)
+        return self.during_write()
+
+    def accept(self):
+        self.pr["draft"] = False
+        event = readiness.HoldEvent(99, "ready_for_review", "2026-12-10T11:00:00Z", 81, True)
+        self.holds = replace(self.holds, ready_event=event)
+        return json.dumps({"data": {"markPullRequestReadyForReview": {
+            "pullRequest": {"id": "PR_7", "isDraft": False, "headRefOid": HEAD}}}})
+
+
+class TrackingTest(PromotionFixture):
+    def setUp(self):
+        super().setUp()
+        self.edits = []
+        self.calls = []
+        self.bot = {"type": "Bot", "login": "github-actions[bot]"}
+        self.editor = {"__typename": "Bot", "login": "github-actions"}
+        self.store = readiness_github.ReadinessStore(self.api, 18, 7)
+
+    def request(self, args, *, timeout):
+        if args[1] == "graphql" and "userContentEdits" in args[3]:
+            history = {"nodes": self.edits, "totalCount": len(self.edits), "pageInfo": {"hasNextPage": False}}
+            return json.dumps({"data": {"node": {
+                "fullDatabaseId": "90", "body": self.comments[0]["body"], "author": self.editor,
+                "includesCreatedEdit": False, "userContentEdits": history}}})
+        if "--method" not in args:
+            return super().request(args, timeout=timeout)
+        _, _, method, path, _, field = args
+        self.calls.append((method, path.removeprefix(f"repos/{REPO}/")))
+        if path.endswith("/labels"):
+            self.assertEqual(field, f"labels[]={readiness.TRACKING_LABEL}")
+            label = {"name": readiness.TRACKING_LABEL}
+            self.pr["labels"].append(label)
+            self.timeline.append({"event": "labeled", "label": label, "actor": self.bot, "id": 87,
+                                  "created_at": "2026-12-10T10:30:00Z"})
+            return json.dumps(self.pr["labels"])
+        body = field.removeprefix("body=")
+        if method == "POST":
+            self.assertFalse(self.comments)
+            self.comments.append({"id": 90, "node_id": "IC90", "user": self.bot,
+                                  "created_at": "2026-12-10T10:31:00Z", "body": body})
+        else:
+            self.assertEqual(self.calls[-1], ("PATCH", "issues/comments/90"))
+            self.comments[0]["body"] = body
+            self.edits.insert(0, {"id": str(len(self.edits)), "editor": self.editor, "deletedAt": None,
+                                  "editedAt": "2026-12-10T10:32:00Z"})
+        return json.dumps(self.comments[0])
+
+    def tracked(self):
+        return readiness_github.promote_tracked(self.store, root=self.root, checkout_sha=BASE,
+                                                run_id=123, run_attempt=2)
+
+    def test_label_first_one_comment_per_pr_and_notice_per_round(self):
+        state = self.store.open()
+        self.assertEqual(self.calls[:2], [("POST", "issues/7/labels"), ("POST", "issues/7/comments")])
+        self.assertEqual((state.label_event, state.comment_id), (87, 90))
+        initial = readiness_github.read_holds(self.api, self.pr).round_id
+        self.store.notice(initial, "waiting")
+        self.pr["head"]["sha"] = BASE
+        self.store.notice(initial, "manual")
+        self.store.notice(initial, "manual")
+        self.event("converted_to_draft")
+        self.store.notice("returned:101", "held")
+        self.assertEqual(len(self.edits), 4)
+        self.assertEqual(len(self.comments), 1)
+        self.assertNotIn("waiting", self.comments[0]["body"])
+        self.assertEqual(self.store.open().notices, {initial: "manual", "returned:101": "held"})
+
+    def test_restart_after_label_or_deleted_record_never_initializes_again(self):
+        self.request(["api", "--method", "POST", f"repos/{REPO}/issues/7/labels", "-f",
+                      f"labels[]={readiness.TRACKING_LABEL}"], timeout=10)
+        with self.assertRaises(recovery.Ineligible):
+            self.store.open()
+        self.assertEqual(len(self.calls), 1)
+        self.assertFalse(self.comments)
+
+    def test_damaged_history_is_not_recreated(self):
+        self.store.open()
+        calls = self.calls.copy()
+        for obj, changes in ((self.timeline[0], {"actor": {"login": "owner", "type": "User"}}),
+                             (self.timeline[0], {"id": 88}), (self.pr, {"labels": []}),
+                             (self.comments[0], {"id": 91}), (self.comments[0], {"user": {"type": "User"}}),
+                             (self.comments[0], {"body": "edited"}), (self.edits[0], {"deletedAt": "now"}),
+                             (self.edits[0], {"editor": {"login": "owner", "__typename": "User"}})):
+            with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaises(recovery.Ineligible):
+                self.store.open()
+        for items, extra in ((self.comments, [self.comments[0]]), (self.edits, [self.edits[0]]),
+                             (self.timeline, [dict(self.timeline[0], event="unlabeled"), self.timeline[0]])):
+            items.extend(extra)
+            with self.assertRaises(recovery.Ineligible):
+                self.store.open()
+            del items[-len(extra):]
+        self.comments.clear()
+        with self.assertRaises(recovery.Ineligible):
+            self.store.open()
+        self.assertEqual(self.calls, calls)
+
+    def test_fork_or_orphan_never_gets_a_write(self):
+        with patch.dict(self.pr["head"]["repo"], id=22), self.assertRaises(recovery.Ineligible):
+            self.store.open()
+        self.comments.append({"body": readiness.TRACKING_MARKER, "user": self.bot})
+        with self.assertRaises(recovery.Ineligible):
+            self.store.open()
+        self.assertFalse(self.calls)
+
+    def test_reservation_readback_and_crash_consume_attempt(self):
+        def crash():
+            attempt, = self.store.open().attempts
+            self.assertEqual((attempt.operation, attempt.head, attempt.run_id, attempt.run_attempt,
+                              attempt.ordinal, attempt.result), ("ready", HEAD, 123, 2, 1, "reserved"))
+            with self.assertRaises(recovery.Ineligible):
+                self.tracked()
+            raise RuntimeError("interrupted")
+
+        self.during_write = crash
+        with self.assertRaises(RuntimeError):
+            self.tracked()
+        with self.assertRaises(recovery.Ineligible):
+            self.tracked()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_failed_reservation_readback_blocks_write(self):
+        def corrupt(args, *, timeout):
+            result = self.request(args, timeout=timeout)
+            if len(self.edits) == 2:
+                self.comments[0]["body"] = "concurrent change"
+            return result
+
+        self.api.gh = corrupt
+        with self.assertRaises(recovery.Ineligible):
+            self.tracked()
+        self.assertFalse(self.writes)
+
+    def test_lost_success_and_later_conversion_never_repeat(self):
+        def lost():
+            self.event("ready_for_review", login="writer", actor_id=81)
+            raise TimeoutError
+
+        self.during_write = lost
+        self.assertEqual(self.tracked().result, "confirmed")
+        self.assertEqual(self.store.open().attempts[0].result, "confirmed")
+        self.event("converted_to_draft")
+        with self.assertRaises(recovery.Ineligible):
+            self.tracked()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_denial_never_retries(self):
+        self.during_write = lambda: json.dumps({"errors": [{"type": "FORBIDDEN"}]})
+        self.assertEqual(self.tracked().result, "denied")
+        with self.assertRaises(recovery.Ineligible):
+            self.tracked()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.store.open().attempts[0].result, "denied")
+
+    def test_unrecognized_response_is_not_a_transient_timeout(self):
+        self.during_write = lambda: "{}"
+        self.assertEqual(self.tracked().result, "uncertain")
+        self.assertEqual(len(self.writes), 1)
+
+    def test_changed_checks_after_timeout_stop_retry(self):
+        def timeout():
+            self.checks = (replace(self.checks[0], attempt=3),)
+            raise TimeoutError
+
+        self.during_write = timeout
+        with self.assertRaises(recovery.Ineligible):
+            self.tracked()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.store.open().attempts[0].result, "uncertain")
+
+    def test_dispatch_reservations_are_single_use_and_event_specific(self):
+        initial = self.store.open()
+        op = readiness.Reservation("returned:200", HEAD, "dispatch", 33, 1, ready_event=201)
+        pending = self.store.update(initial, initial.reserve(op))
+        with self.assertRaises(recovery.Ineligible):
+            self.store.update(initial, initial.reserve(op))
+        consumed = self.store.update(pending, pending.finish(op, "uncertain"))
+        with self.assertRaises(recovery.Ineligible):
+            consumed.reserve(replace(op, ordinal=2), retry=True)
+        with self.assertRaises(recovery.Ineligible):
+            consumed.reserve(replace(op, ready_event=None)).render()
+        next_round = replace(op, round_id="returned:202", ready_event=203)
+        self.assertEqual(len(consumed.reserve(next_round).attempts), 2)
+
+    def test_only_one_transient_retry_after_fresh_checks(self):
+        def timeout():
+            raise TimeoutError
+
+        self.during_write = timeout
+        self.assertEqual(self.tracked().result, "uncertain")
+        with self.assertRaises(recovery.Ineligible):
+            self.tracked()
+        self.assertEqual(len(self.writes), 2)
+        self.assertGreaterEqual(self.check_reader.call_count, 4)
+        self.assertEqual([(a.ordinal, a.result) for a in self.store.open().attempts],
+                         [(1, "uncertain"), (2, "uncertain")])
+
+    def test_disputed_revision_stays_blocked_even_when_ready(self):
+        def race():
+            self.event("ready_for_review", login="writer", actor_id=81)
+            self.pr["head"]["sha"] = BASE
+            return self.accept()
+
+        self.during_write = race
+        self.assertEqual(self.tracked().result, "disputed")
+        with self.assertRaises(recovery.Ineligible):
+            self.store.open().require_undisputed(HEAD)
+        with self.assertRaises(recovery.Ineligible):
+            self.store.open().require_undisputed(BASE)
+        self.assertEqual(len(self.writes), 1)
+
+
+class PromotionTest(PromotionFixture):
     def test_verified_release_can_promote_and_only_expected_ready_event_is_accepted(self):
         self.event("labeled")
         self.event("unlabeled")
@@ -686,22 +906,6 @@ class PromotionTest(DraftFixture):
         self.assertEqual((result.result, result.state), ("disputed", "draft"))
         self.assertTrue(result.alert)
         self.assertEqual(len(self.writes), 1)
-
-    def relay(self, args, *, timeout):
-        if args[:2] != ["api", "graphql"] or "mutation" not in args[3]:
-            return super().relay(args, timeout=timeout)
-        self.assertIn("markPullRequestReadyForReview", args[3])
-        self.assertNotIn("PR_7", args[3])
-        self.assertEqual(args[4:], ["-f", "id=PR_7"])
-        self.writes.append(args)
-        return self.during_write()
-
-    def accept(self):
-        self.pr["draft"] = False
-        event = readiness.HoldEvent(99, "ready_for_review", "2026-12-10T11:00:00Z", 81, True)
-        self.holds = replace(self.holds, ready_event=event)
-        return json.dumps({"data": {"markPullRequestReadyForReview": {
-            "pullRequest": {"id": "PR_7", "isDraft": False, "headRefOid": HEAD}}}})
 
     def test_either_completion_order_waits_then_writes_once(self):
         for last in ("agent", "checks"):

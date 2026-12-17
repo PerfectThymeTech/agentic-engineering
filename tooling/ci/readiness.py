@@ -1,13 +1,17 @@
 """Offline policy for cloud SDD draft readiness."""
 
+import base64
 import json
 import re
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
+from ci_recovery import Ineligible, Stop
+
 HOLD_LABEL = "sdd:hold-ready"
 TRACKING_LABEL = "sdd:ready-tracked"
+TRACKING_MARKER = "<!-- sdd-readiness:v1 "
 
 
 @dataclass(frozen=True)
@@ -150,3 +154,93 @@ def reconcile(head: str, writer_id: int, before: Holds, live: LiveState, *, deni
     if denied and live.state == "draft":
         return Outcome("denied", live.state, live.head)
     return Outcome("uncertain", live.state, live.head, "Maintainer: verify readiness and the PR timeline.")
+
+
+def _positive(value: object) -> bool:
+    return type(value) is int and value > 0
+
+
+@dataclass(frozen=True)
+class Reservation:
+    round_id: str
+    head: str
+    operation: Literal["ready", "dispatch"]
+    run_id: int
+    run_attempt: int
+    ordinal: int = 1
+    ready_event: int | None = None
+    result: str = "reserved"
+    observed_head: str | None = None
+
+    @property
+    def key(self) -> tuple:
+        return self.round_id, self.head, self.operation, self.ready_event
+
+
+@dataclass(frozen=True)
+class Tracking:
+    """One bot comment per PR. An existing reservation is never permission to send."""
+    repo_id: int
+    number: int
+    label_event: int
+    comment_id: int
+    edits: int
+    attempts: tuple[Reservation, ...] = ()
+    notices: dict[str, str] = field(default_factory=dict)
+
+    def require_undisputed(self, head: str) -> None:
+        if any(head in (a.head, a.observed_head) and a.result in ("reserved", "disputed") for a in self.attempts):
+            raise Ineligible("Unresolved or disputed readiness attempt; inspect the PR timeline", Stop.MANUAL)
+
+    def reserve(self, attempt: Reservation, *, retry: bool = False) -> "Tracking":
+        self.require_undisputed(attempt.head)
+        previous = [a for a in self.attempts if a.key == attempt.key]
+        if (attempt.result != "reserved" or attempt.ordinal != 1 + len(previous)
+                or retry != bool(previous) or retry and (attempt.operation != "ready" or len(previous) != 1
+                                                        or previous[0].result != "uncertain")):
+            raise Ineligible("Readiness operation already consumed; reconcile manually", Stop.MANUAL)
+        return replace(self, attempts=(*self.attempts, attempt))
+
+    def finish(self, attempt: Reservation, result: str, observed_head: str | None = None) -> "Tracking":
+        if not self.attempts or self.attempts[-1] != attempt or attempt.result != "reserved" or result == "reserved":
+            raise Ineligible("Readiness reservation changed", Stop.MANUAL)
+        finished = replace(attempt, result=result, observed_head=observed_head)
+        return replace(self, attempts=(*self.attempts[:-1], finished))
+
+    def render(self) -> str:
+        for key in [*self.notices, *(a.round_id for a in self.attempts)]:
+            if not re.fullmatch(r"(?:created:[\w=-]+:[\dT:.+Z-]+|returned:[1-9]\d*)", key):
+                raise Ineligible("Invalid readiness round")
+        seen = {}
+        for a in self.attempts:
+            if (not re.fullmatch(r"[a-f0-9]{40}", a.head)
+                    or a.observed_head is not None and not re.fullmatch(r"[a-f0-9]{40}", a.observed_head)
+                    or not all(map(_positive, (a.run_id, a.run_attempt, a.ordinal)))
+                    or not (a.operation == "ready" and a.ready_event is None
+                            or a.operation == "dispatch" and _positive(a.ready_event))
+                    or a.result not in ("reserved", "confirmed", "denied", "uncertain", "disputed")
+                    or a.ordinal != (2 if a.key in seen else 1)
+                    or a.ordinal == 2 and (a.operation != "ready" or seen[a.key] != (1, "uncertain"))):
+                raise Ineligible("Invalid readiness attempt history")
+            seen[a.key] = a.ordinal, a.result
+        text = "\n\n".join(reversed(self.notices.values())) or "Tracking draft readiness."
+        data = json.dumps(asdict(self), separators=(",", ":")).encode()
+        body = f"{text}\n\n{TRACKING_MARKER}{base64.b64encode(data).decode()} -->"
+        if body.count(TRACKING_MARKER) != 1 or len(body.encode()) > 65536:
+            raise Ineligible("Cannot safely update readiness comment", Stop.MANUAL)
+        return body
+
+    @classmethod
+    def read(cls, body: str, repo_id: int, number: int, label_event: int, comment_id: int, edits: int) -> "Tracking":
+        try:
+            encoded = body.split(TRACKING_MARKER)[1].removesuffix(" -->")
+            data = json.loads(base64.b64decode(encoded, validate=True))
+            attempts = tuple(Reservation(**item) for item in data.pop("attempts"))
+            state = cls(**data, attempts=attempts)
+            identity = (state.repo_id, state.number, state.label_event, state.comment_id, state.edits)
+            if (not all(map(_positive, identity)) or identity != (repo_id, number, label_event, comment_id, edits)
+                    or state.render() != body):
+                raise ValueError
+            return state
+        except (IndexError, KeyError, ValueError, TypeError, AttributeError, RecursionError):
+            raise Ineligible("Damaged readiness record; reconcile manually", Stop.MANUAL) from None
