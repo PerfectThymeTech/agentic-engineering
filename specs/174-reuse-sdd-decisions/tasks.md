@@ -43,7 +43,7 @@ restart after a partial reply and inspect the remaining list.
   Check: `python3 -m unittest tooling.tests.test_sdd_decisions` shows six
   clarify and eleven analyze items answerable across groups, one prompt
   per equivalent choice, stable IDs after reordering and idempotent replay.
-- [ ] T003 [US1] Test and render the [decision list](contracts/decisions.md#one-list-per-stage) in `tooling/tests/test_pr_state.py` and `tooling/ci/status_block.py` (FR-002–003, FR-007).
+- [X] T003 [US1] Test and render the [decision list](contracts/decisions.md#one-list-per-stage) in `tooling/tests/test_pr_state.py` and `tooling/ci/status_block.py` (FR-002–003, FR-007).
   Use ready IDs for counts and reply examples, link the full list including
   blocked and sourced sections, and handle oversized lists without silent
   truncation. Escape untrusted text. Preserve legacy and assessment behavior;

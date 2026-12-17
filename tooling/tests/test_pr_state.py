@@ -621,6 +621,124 @@ class StatusBlockTest(unittest.TestCase):
             (d / "questions.md").write_text(questions, encoding="utf-8")
         return d
 
+    def decisions(self, body, phase="clarify", gate="clarify"):
+        questions = self.QUESTIONS.split("# Open questions")[0].replace("analyze", gate) + body
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions)
+            return status_block.render("Gate table", d, "https://h/o/r/blob/abc1234",
+                                       snapshot={"kind": "sdd", "phase": phase, "awaiting": "human"})
+
+    def test_only_ready_ids_drive_summary_and_reply_example(self):
+        block = self.decisions("""## Ready
+## Q8: Format
+**Question:** Use [CSV](https://bad.invalid) @team <b>Closes #42</b>?
+
+**Recommended:** A: Matches import.
+
+## Q13: Include headers?
+
+## Blocked
+- Q9: Delimiter — waits for Q8.
+
+## Settled
+- Q3: UTF-8 — source
+""")
+        self.assertIn("| **Next** | Answer 2 open questions |", block)
+        self.assertIn("<details open>\n<summary>Gate details</summary>\n\nGate table", block)
+        self.assertIn("**Q8**: Use", block)
+        self.assertIn("(recommended: A: Matches import.)", block)
+        self.assertIn("**Q13**: Include headers?", block)
+        self.assertIn("`@copilot Q8: <answer>, Q13: <answer>`", block)
+        self.assertIn("[Full decision list](https://h/o/r/blob/abc1234/", block)
+        self.assertIn("/questions.md)", block)
+        for raw in ("Q9:", "Q3:", "Q1:", "[CSV](", "@team", "<b>", "Closes #42"):
+            self.assertNotIn(raw, block)
+
+    def test_context_only_record_has_no_reply_example(self):
+        block = self.decisions("## Blocked\n- Q7 waits for Q6\n\n## Settled\n- Q2: UTF-8\n")
+        self.assertIn("[Full decision list](", block)
+        self.assertNotIn("open question", block)
+        self.assertNotIn("@copilot", block)
+
+    def test_display_groups_are_not_intake_limits(self):
+        for gate, size in (("clarify", 5), ("analyze", 10)):
+            body = "## Ready\n" + "".join(f"## Q{i}: Choice {i}\n" for i in range(1, size + 2))
+            block = self.decisions(body, gate, gate)
+            self.assertIn(f"Answer {size + 1} open questions", block)
+            self.assertIn(f"**Ready 1–{size}**", block)
+            self.assertIn(f"**Q{size + 1}**: Choice {size + 1}", block)
+            self.assertEqual(block.count("Answer in one pull request comment"), 1)
+
+    def test_oversized_escaped_summaries_link_all_questions_instead_of_truncating(self):
+        block = self.decisions("## Ready\n## Q12: " + "@" * 20000 + "\n## Q18: Final?\n")
+        self.assertIn("Answer 2 open questions", block)
+        self.assertIn("[Full decision list](", block)
+        self.assertIn("too long", block)
+        self.assertLess(len(block), 3000)
+        self.assertNotIn("**Q18**", block)
+        self.assertIn("`@copilot Q12: <answer>, Q18: <answer>`", block)
+        approval = self.decisions("## Q17: Implementation approval\n**Question:** " + "x" * 15000,
+                                  "approval", "analyze")
+        self.assertIn("[Full approval question](", approval)
+        self.assertNotIn("Answer in one", approval)
+        self.assertLess(len(approval), 3000)
+
+    def test_approval_instruction_requires_the_sole_approval_prompt_and_phase(self):
+        for heading in ("Implementation approval", "Approval to implement", "Approval",
+                        "Do you approve the spec, plan, and tasks for implementation?"):
+            body = f"## Q17: {heading}\n\n**Question:** Do you approve the design for implementation?\n"
+            block = self.decisions(body, "approval", "analyze")
+            self.assertIn("Maintainer: approve or request changes", block)
+            self.assertIn("**Q17**: Do you approve", block)
+            self.assertIn("`@copilot approve`", block)
+            self.assertNotIn("Answer in one", block)
+            self.assertNotIn("open question", block)
+            early = self.decisions(body, "analyze", "analyze")
+            self.assertNotIn("@copilot", early)
+            mixed = self.decisions(body + "\n## Q18: Other?\n", "approval", "analyze")
+            self.assertNotIn("@copilot approve", mixed)
+            self.assertNotIn("Q17", mixed)
+            self.assertIn("Answer 1 open question", mixed)
+            self.assertIn("`@copilot Q18: <answer>`", mixed)
+            self.assertIn("separately", mixed)
+
+    def test_expanded_gate_details_do_not_invite_approval_in_a_batch(self):
+        approval = self.QUESTIONS.replace("Keep the review trigger?", "Implementation approval")
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, approval)
+            subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d),
+                            "clarify=passed", "plan=done", "tasks=done", "analyze=passed",
+                            "awaiting=human"], check=True, capture_output=True)
+            body, = self.refresh(d)
+            self.assertIn("`@copilot approve`", body)
+            self.assertNotIn("open question(s)", body)
+            self.assertIn("<details open>", body)
+            self.assertIn("| Approval to implement |", body)
+            for extra in ("## Q8: Format?", "## Blocked\n- Q8 waits for Q7"):
+                (d / "questions.md").write_text(approval + "\n" + extra, encoding="utf-8")
+                body, = self.refresh(d)
+                self.assertNotIn("@copilot approve", body)
+                self.assertNotIn("approve or request changes", body)
+                self.assertNotIn("2 open question(s)", body)
+                self.assertIn("[Full decision list]", body)
+
+    def test_context_cannot_inject_extra_ready_headings(self):
+        block = self.decisions("## Ready\n## Q8: Format?\n## Blocked\n## Q9: Delimiter?\n"
+                               "## Settled\n## Q3: Encoding?\n")
+        self.assertIn("Answer 1 open question", block)
+        self.assertIn("`@copilot Q8: <answer>`", block)
+        self.assertNotIn("Q9", block)
+        self.assertNotIn("Q3", block)
+
+    def test_single_ready_example_and_assessment_compatibility(self):
+        self.assertIn("`@copilot Q9: <answer>`", self.decisions("## Ready\n## Q9: Format?\n"))
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, self.QUESTIONS.replace("analyze", "assess"))
+            (d / "intake.md").write_text("# Idea\n", encoding="utf-8")
+            block = status_block.render("Assessment", d, "https://h", snapshot={"kind": "assess"})
+        self.assertIn("`@copilot Q1: B, Q2: yes`", block)
+        self.assertNotIn("Full decision list", block)
+
     def test_render_links_existing_artifacts_and_lists_open_questions(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp)
