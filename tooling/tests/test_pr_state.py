@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -36,6 +36,8 @@ def pull(number=7, mergeable=False, state="dirty", ref="copilot/x", sha="a" * 40
 
 class ConflictNoticeTest(unittest.TestCase):
     discovery = "repos/o/r/pulls?state=open&per_page=100"
+    head_query = "repos/o/r/pulls?state=open&head=o%3Arelease&per_page=100"
+    base_query = "repos/o/r/pulls?state=open&base=release&per_page=100"
 
     def run_conflict(self, pulls, comments=(), argv=(), team="alice bob", fail=(), responses=None, cost=0):
         """Runs `notify.py conflict`; `pulls` maps a number to the reads of that pull request in order.
@@ -90,6 +92,88 @@ class ConflictNoticeTest(unittest.TestCase):
         self.assertIn("Actions → SDD conflicts → Run workflow", self.output)
         self.assertIn("default branch", self.output)
         self.assertNotIn("no conflict", self.output)
+
+    def test_branch_unions_all_pages_by_number_and_filters_exact_local_matches(self):
+        first = pull(7, ref="release")
+        second = {**pull(8, True, "clean", ref="release"), "base": {"ref": "stable"}}
+        target = {**pull(9, ref="fix"), "base": {"ref": "release"}}
+        excluded = [pull(10, ref="Release"), pull(11, ref="release", repo="fork/r"),
+                    pull(12, ref="release", draft=True), {**pull(13, ref="release"), "state": "closed"}]
+        responses = {self.head_query: json.dumps([[second, *excluded], [first]]),
+                     self.base_query: json.dumps([[second], [target]])}
+        posted, listed = self.run_conflict({7: [first], 8: [second], 9: [target]}, argv=["--branch=release"],
+                                          responses=responses)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(listed[:2], [self.head_query, self.base_query])
+        self.assertNotIn(self.discovery, listed)
+        self.assertEqual(sum(path == "repos/o/r/pulls/8" for path, _, _ in self.calls), 1)
+        self.assertCountEqual([path for path, _ in posted],
+                              ["repos/o/r/issues/7/comments", "repos/o/r/issues/9/comments"])
+
+    def test_branch_encodes_both_filters_and_empty_results_stop_after_two_lists(self):
+        branch = "-Fix/a+b#x&state=all%$(id)"
+        encoded = "-Fix%2Fa%2Bb%23x%26state%3Dall%25%24%28id%29"
+        queries = [self.head_query.replace("release", encoded), self.base_query.replace("release", encoded)]
+        posted, listed = self.run_conflict({7: [pull()]}, argv=[f"--branch={branch}"],
+                                          responses=dict.fromkeys(queries, "[[]]"), cost=10)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(posted, [])
+        self.assertEqual(listed, queries)
+        self.assertEqual(self.calls, [(queries[0], 0, 480), (queries[1], 10, 470)])
+        self.assertNotIn(branch, self.output)
+
+    def test_branch_rechecks_both_refs_and_eligibility_after_discovery(self):
+        current = [pull(7, ref="renamed"), pull(8, ref="Release"), pull(9, ref="release", draft=True),
+                   pull(10, ref="release", repo="fork/r"), {**pull(11, ref="release"), "state": "closed"},
+                   {**pull(12, ref="fix"), "base": {"ref": "Release"}}]
+        responses = {self.head_query: json.dumps([[pull(n, ref="release") for n in range(7, 12)]]),
+                     self.base_query: json.dumps([[{**pull(12), "base": {"ref": "release"}}]])}
+        posted, listed = self.run_conflict({pr["number"]: [pr] for pr in current}, argv=["--branch=release"],
+                                          responses=responses)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(posted, [])
+        self.assertEqual(listed, [self.head_query, self.base_query])
+        self.assertEqual(self.waits, [])
+
+    def test_branch_missing_refs_need_live_evidence(self):
+        responses = {self.head_query: '[[{"number":7},{"number":8},{"number":9}]]', self.base_query: "[[]]"}
+        missing_base = {**pull(7, ref="release"), "base": None}
+        pulls = {7: [missing_base], 8: [pull(8, ref="")], 9: [pull(9, ref="release")]}
+        posted, _ = self.run_conflict(pulls, argv=["--branch=release"], responses=responses)
+        self.assert_incomplete("#7")
+        self.assertIn("#8", self.output)
+        self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/9/comments"])
+
+    def test_failed_branch_direction_keeps_other_matches_without_broadening_scope(self):
+        for failed, other, pr in ((self.head_query, self.base_query, {**pull(), "base": {"ref": "release"}}),
+                                  (self.base_query, self.head_query, pull(ref="release"))):
+            with self.subTest(failed=failed):
+                responses = {failed: subprocess.CalledProcessError(1, "gh"), other: json.dumps([[pr]])}
+                posted, listed = self.run_conflict({7: [pr]}, argv=["--branch=release"], responses=responses)
+                self.assert_incomplete("discovery")
+                self.assertCountEqual(listed, [failed, failed, other, "repos/o/r/issues/7/comments?per_page=100"])
+                self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/7/comments"])
+
+    def test_invalid_branch_selectors_never_fall_back_to_full_discovery(self):
+        for branch in ("", " ", "foo\n::warning::text", "a..b", "a//b", "invalid\udcff"):
+            with self.subTest(branch=branch):
+                self.run_conflict({}, argv=[f"--branch={branch}"])
+                self.assert_incomplete("scope")
+                self.assertEqual(self.calls, [])
+                self.assertNotIn("::warning::text", self.output)
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
+            self.run_conflict({}, argv=["--number", "7", "--branch=release"])
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.calls, [])
+
+    def test_full_and_numbered_scans_do_not_apply_branch_filters(self):
+        pulls = {7: [pull()], 8: [{**pull(8, ref="other"), "base": {"ref": "stable"}}]}
+        posted, listed = self.run_conflict(pulls)
+        self.assertEqual(len(posted), 2)
+        self.assertEqual([path for path in listed if "/pulls?" in path], [self.discovery])
+        posted, listed = self.run_conflict(pulls, argv=["--number", "8"])
+        self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/8/comments"])
+        self.assertEqual(listed, ["repos/o/r/issues/8/comments?per_page=100"])
 
     def test_only_a_complete_empty_page_is_an_empty_scan(self):
         self.assertEqual(self.run_conflict({}), ([], [self.discovery]))

@@ -60,3 +60,6 @@ on the human's behalf.
 - 2026-12-17 — implement session: T002 (Phase 2: Foundation)
 - 2026-12-17 — T002: 24 focused conflict/freshness tests passed (124 related tests total). Simulated 24 persistent unknowns: PR #25 notified before the first sleep, six polls per unknown and five shared waits (25 s); incomplete scans exit 1 with manual recovery. Verified shrinking 480 s CLI budget, no late work, and manual missing-repository and unavailable-client exits. Harness polling and workflow routing unchanged.
 - 2026-12-17 — paused after T002: Phase 2: Foundation done
+- 2026-12-17 — resumed: T003
+- 2026-12-17 — implement session: T003 (Phase 3: US1 — Check only affected PRs (P1))
+- 2026-12-17 — T003: 31 focused conflict/freshness tests passed (82 related tests total). Mock branch scans combined both paginated directions by PR number and checked current refs case-sensitively. Empty lookup: 2 list calls, 0 PR/comment reads. Failed base lookup: 2 attempts, 1 head-match notice, exit 1 with recovery and no full fallback. Invalid CLI inputs made no API calls. Workflow routing unchanged.

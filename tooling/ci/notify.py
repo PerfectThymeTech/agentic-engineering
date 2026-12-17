@@ -25,10 +25,11 @@ Commands:
       review, provided the evaluated checkout is still the live PR head.
       PHASE and LEDGER_DIR come from the environment, so an older
       checked-out notify.py ignores them.
-  conflict [--number N]
+  conflict [--number N | --branch=REF]
       For open pull requests from this repository, drafts excluded, that
-      conflict with their base branch (the one numbered N, or else all of
-      them): mention the requester and the maintainers once per head
+      conflict with their base branch (the one numbered N, those from or
+      into the exact branch REF, or all when neither selector is given):
+      mention the requester and the maintainers once per head
       commit, and say how to resolve it. GitHub doesn't run pull_request
       workflows on a conflicted pull request, so CI and SDD gates stay silent
       until then (sdd-conflicts.yml). Incomplete scans fail with instructions
@@ -666,7 +667,15 @@ def known_mergeability(repo: str, number: str, tries: int = 6, wait: float = 5.0
 REPO_NAME = re.compile(r"[\w-]+/(?!\.{1,2}$)[\w.-]+", re.ASCII)
 
 
-def conflict_eligible(repo: str, pr: dict) -> bool | None:
+def valid_branch_ref(ref: object) -> bool:
+    """Validate the short name as data under refs/heads/, not a revision expression."""
+    return (isinstance(ref, str) and bool(ref) and not ref.endswith(".")
+            and ".." not in ref and "@{" not in ref
+            and not re.search(r"[\x00-\x20\x7f\ud800-\udfff~^:?*\[\\]", ref)
+            and all(part and not part.startswith(".") and not part.endswith(".lock") for part in ref.split("/")))
+
+
+def conflict_eligible(repo: str, pr: dict, branch: str | None) -> bool | None:
     """Only explicit exclusions can skip a PR without a fresh read."""
     if pr.get("state") == "closed" or pr.get("draft") is True:
         return False
@@ -677,6 +686,14 @@ def conflict_eligible(repo: str, pr: dict) -> bool | None:
         return None
     if name.lower() != repo.lower():
         return False
+    if branch is not None:
+        base = pr.get("base")
+        head_ref = head.get("ref")
+        base_ref = base.get("ref") if isinstance(base, dict) else None
+        if not valid_branch_ref(head_ref) or not valid_branch_ref(base_ref):
+            return None
+        if branch not in (head_ref, base_ref):
+            return False
     if pr.get("state") == "open" and pr.get("draft") is False:
         return True
     return None
@@ -693,8 +710,9 @@ def readable_comment(comment: dict) -> bool:
 class ConflictScan:
     """One budget for discovery, shared polling rounds and publication."""
 
-    def __init__(self, repo: str):
+    def __init__(self, repo: str, branch: str | None = None):
         self.repo = repo
+        self.branch = branch
         self.deadline = time.monotonic() + 480
         self.failed = False
         self.team = None
@@ -733,7 +751,7 @@ class ConflictScan:
                     complete = False
         return rows, complete
 
-    def discover(self, path: str) -> None:
+    def discover(self, path: str, stage: str = "discovery") -> None:
         for _ in range(2):
             try:
                 rows, complete = self.pages(path)
@@ -743,11 +761,11 @@ class ConflictScan:
                 number = pr.get("number")
                 if type(number) is not int or number <= 0:
                     complete = False
-                elif conflict_eligible(self.repo, pr) is not False:
+                elif conflict_eligible(self.repo, pr, self.branch) is not False:
                     self.pending[str(number)] = None
             if complete:
                 return
-        self.incomplete("discovery")
+        self.incomplete(stage)
 
     def publish(self, number: str, pr: dict) -> None:
         stage = "notice history"
@@ -785,7 +803,7 @@ class ConflictScan:
             return False
         if not isinstance(pr, dict) or type(pr.get("number")) is not int or str(pr["number"]) != number:
             return False
-        eligible = conflict_eligible(self.repo, pr)
+        eligible = conflict_eligible(self.repo, pr, self.branch)
         if eligible is not True:
             return eligible is False
         state = pr.get("mergeable_state")
@@ -796,10 +814,18 @@ class ConflictScan:
 
     def run(self, number: str | None) -> int:
         try:
-            if not REPO_NAME.fullmatch(self.repo) or (number is not None and not re.fullmatch(r"[1-9][0-9]*", number)):
+            if (not REPO_NAME.fullmatch(self.repo)
+                    or (number is not None and not re.fullmatch(r"[1-9][0-9]*", number))
+                    or (self.branch is not None and not valid_branch_ref(self.branch))):
                 self.incomplete("invalid scan scope")
             elif number is not None:
                 self.pending[number] = None
+            elif self.branch is not None:
+                owner = self.repo.split("/", 1)[0]
+                pulls = f"repos/{self.repo}/pulls?state=open"
+                head = quote(f"{owner}:{self.branch}", safe="")
+                self.discover(f"{pulls}&head={head}&per_page=100", "head discovery")
+                self.discover(f"{pulls}&base={quote(self.branch, safe='')}&per_page=100", "base discovery")
             else:
                 self.discover(f"repos/{self.repo}/pulls?state=open&per_page=100")
             for attempt in range(6):
@@ -825,7 +851,7 @@ class ConflictScan:
 
 
 def cmd_conflict(repo: str, args: argparse.Namespace) -> int:
-    return ConflictScan(repo).run(args.number)
+    return ConflictScan(repo, args.branch).run(args.number)
 
 
 # --- Older review automation (`harness`) ---------------------------------------
@@ -1195,7 +1221,9 @@ def main(argv: list[str] | None = None) -> int:
     ready.add_argument("--requester", default="")
     ready.add_argument("--issue", default="")
     conflict = sub.add_parser("conflict")
-    conflict.add_argument("--number", help="check only this pull request")
+    scope = conflict.add_mutually_exclusive_group()
+    scope.add_argument("--number", help="check only this pull request")
+    scope.add_argument("--branch", help="check pull requests from or into this exact branch")
     harness = sub.add_parser("harness", help="ask to update pull requests that run an older review automation")
     harness.add_argument("--number", default="", help="check only this pull request")
     held = sub.add_parser("held", help="ask to approve the held pull request runs of review triage's push")

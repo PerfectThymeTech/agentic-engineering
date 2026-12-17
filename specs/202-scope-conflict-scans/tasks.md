@@ -26,7 +26,7 @@ Protect existing full and single-PR callers before adding branch mode.
 **Independent test**: Exercise branch mode with multiple head and base matches
 and then an empty lookup. No workflow activation yet.
 
-- [ ] T003 [US1] Test first in `tooling/tests/test_pr_state.py`, then implement `conflict --branch=REF` in `tooling/ci/notify.py` per FR-001–004. Cover encoded hostile refs, case, pagination, overlapping results, forks, drafts, closed or renamed PRs, one failed direction, invalid selectors and unfiltered fallback prevention.
+- [X] T003 [US1] Test first in `tooling/tests/test_pr_state.py`, then implement `conflict --branch=REF` in `tooling/ci/notify.py` per FR-001–004. Cover encoded hostile refs, case, pagination, overlapping results, forks, drafts, closed or renamed PRs, one failed direction, invalid selectors and unfiltered fallback prevention.
   Use `data-model.md`: `Scan.repository`, `Scan.scope`, `Scan.deadline`, `Candidate.number`, `CurrentPR.state`, `CurrentPR.draft`, `CurrentPR.head_repository`, `CurrentPR.head_ref`, `CurrentPR.base_ref`.
   Check: `python3 -m unittest tooling.tests.test_pr_state.ConflictNoticeTest tooling.tests.test_pr_state.HarnessNoticeTest` (quickstart) verifies the exact union, no detail reads for no match, and unchanged full and `--number` scope.
 
