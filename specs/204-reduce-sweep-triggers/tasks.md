@@ -32,7 +32,7 @@ then make it pass within the same task. Keep the existing protections green.
 **Goal and independent test:** Attribute a known effect and distinguish it
 from an unknown producer or outcome without claiming a saving.
 
-- [ ] T003 [US1] Complete the observed inventory in `specs/204-reduce-sweep-triggers/research.md` using #201 coverage rules (FR-001, FR-004, SC-001).
+- [X] T003 [US1] Complete the observed inventory in `specs/204-reduce-sweep-triggers/research.md` using #201 coverage rules (FR-001, FR-004, SC-001).
   Map external, Actions and unknown checks plus CI, gates and triage
   separately to eligible consumers, observed effects, substitutes and gaps.
   Check: run the offline #201 command in [quickstart.md](quickstart.md);

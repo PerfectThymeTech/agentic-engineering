@@ -1,22 +1,44 @@
 # Completion audit: design evidence
 
-## Separate deliveries from work
+## Observed sweep creations, not savings
 
-**Decision:** Start with the [two observed windows](spec.md#feature-specification-reduce-redundant-sdd-sweep-triggers)
-and [#201 measurement rules](../201-measure-actions-latency/contracts/report.md).
-Record only sourced counts. The issue gives 74/85 and 339/418 creations
-from completions, not the identity of each producing app or workflow, calls,
-runner starts or savings. Those details are unknown without linked records.
+[Issue #204](https://github.com/PerfectThymeTech/agentic-engineering/issues/204)
+supplies both event splits. [Issue #201](https://github.com/PerfectThymeTech/agentic-engineering/issues/201)
+supplies the first window and identifies 85 sweeps **including waiters** out
+of 213 repository runs. Use the sweep workflow, not a display title or the
+repository total, as the denominator. Other = all sweeps minus completions.
 
-**Rationale:** A single trigger can expose several unrelated actions.
-Conversely a skipped workflow can have zero starts. The windows have different
-workloads and are not a before/after comparison. Reject both extrapolating
-the percentages and inferring causation from nearby timestamps.
+| Original creation window (UTC, 2026) | `check_run` | `workflow_run` | Completions / sweeps | Other |
+| --- | ---: | ---: | ---: | ---: |
+| Dec 16 22:17:20 – Dec 17 00:17:20 | 34 | 40 | 74 / 85 | 11 |
+| Dec 17 09:00 – 11:30 | 125 | 214 | 339 / 418 | 79 |
+
+Apply [#201's coverage rules](../201-measure-actions-latency/data-model.md):
+count a run ID once in `[start, end)`, keep attempts and later jobs with
+that run and count only evidenced starts. The issues do not supply complete
+run, job, event or action records through a common observation cutoff.
+Neither split gives per-producer counts, matching PR heads, whole-window
+executions, allocations, runner time, API calls, misses, duplicates or action
+latencies. These are **unknown**, not zero. The windows are not matched.
+
+**Linked evidence in the first window.** [Sweep 49931511257](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49931511257)
+was created at 23:26:30 UTC by `workflow_run` (workflow ID 442420569,
+attempt 1). [Discovery](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49931511257/job/153906559146)
+ran for 9 s and the [PR #194 writer](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49931511257/job/153914128713)
+for 10 s. Review wait and CI recovery skipped. That is **one creation,
+one execution, two starts and 19 runner-seconds**, not four starts. The
+writer ran, but success proves neither a dispatch nor a no-op. Its run
+metadata identifies neither the upstream workflow nor the triggering PR SHA.
+Do not add this example to the issue totals. Likewise #201's 684 s median
+pickup and 7 s median execution describe only 13 jobs from ten successful
+ordinary sweeps, not either event family.
 
 ## Map the current subscriptions
 
 **Pre-change control (2026-12-17):** The [sweep on main at 9ec4833](https://github.com/PerfectThymeTech/agentic-engineering/blob/9ec4833ce9b12bfc29df7a6343f999a784c06e1e/.github/workflows/sdd-triage-sweep.yml#L59-L130),
 its Python helper and the replay are unchanged at the approved `0bcc8e9`.
+The workflow file matches [#172](https://github.com/PerfectThymeTech/agentic-engineering/commit/5bd9a4ff2000ecc21c43d5ffb35f31d4c5676bba),
+which preceded both windows. Do not credit existing exclusions as new savings.
 This records configured behavior, not live variable values or deliveries.
 
 | Stage | Existing policy |
@@ -26,18 +48,26 @@ This records configured behavior, not live variable values or deliveries.
 | Pending work | Eligible completions share a head key across producers. Open PR comments from users group by PR; schedules have their own group. Other runs have unique keys. Pending replacement does not cancel a running job or undo creation. |
 | [PR work](https://github.com/PerfectThymeTech/agentic-engineering/blob/9ec4833ce9b12bfc29df7a6343f999a784c06e1e/.github/workflows/sdd-triage-sweep.yml#L226-L359) | Empty or failed discovery cannot authorize a writer. Successful review waits, human PR comments and numbered dispatches have direct routes. Serialize writers per PR without replacement. Optional `SDD_AUTO_FIX_CI=on` recovery requires a successful sweep on the default branch and excludes review requests, waits and handoffs. |
 
-The table below lists possible work. In [#56](https://github.com/PerfectThymeTech/agentic-engineering/issues/56),
-Copilot-triggered runs were held without jobs and a CI completion recovered
-triage. Neither that older observation nor the blocked `pull_request_target`
-route establishes a timely replacement in either #204 window.
+**Attribution decision:** Retain the existing policy for each source pending
+matched replays. No downstream action in either window can be attributed
+to a particular producer from the supplied counts. The examples below name
+work that can become eligible, not observed frequencies. An earlier check
+cannot cover a review or decision that only becomes visible afterwards.
 
-| Source | Why it can matter | Substitute to test and where it can fail |
+| Completion source | Possible consumer and evidence gap | Alternative and why it may fail |
 | --- | --- | --- |
-| External `check_run` | A failed or successful check may be the only activity after a pause or missed review request. | A same-head CI or gates completion may have already run or never arrive. An empty PR list does not prove no matches. |
-| GitHub Actions or unknown check producer | GitHub suppresses some deliveries; the workflow also guards against Actions checks at admission. Missing producer information is not a positive match. | Do not credit existing exclusions as savings or assume a corresponding workflow completion. |
-| CI `workflow_run` | A push may expose new work; both failure and a clean result can change a recovery incident. | Gates or external checks may precede the definitive result or be absent. |
-| SDD gates `workflow_run` | Ready, reopen, push or decision activity can expose a missing waiter, pending notice or stale gate. | A comment, CI or review request may be absent, held, conflicted or for another head. |
-| SDD review triage `workflow_run` | A writer may have deferred a new human decision while triage was active. | The decision's own event or gates run can arrive before that lock clears. Bot-triggered follow-ups are not guaranteed. |
+| External `check_run` | Success or failure can uncover a missed review request, late thread or paused agent. No app or check ID breakdown. | CI or gates may finish earlier or never run. Empty PR hints do not exclude matching heads. |
+| GitHub Actions `check_run` | No discovery for a known `github-actions` slug. Platform suppression and job skips cannot be separated from aggregate counts. | Only named workflow completions are subscribed; no one-to-one delivery guarantee. Keep the existing guard. |
+| Unknown `check_run` producer | Missing app data does not identify Actions. A delivered check with a valid head can still prompt all eligible work. | Without producer and revision linkage, no corresponding workflow completion is established. |
+| CI `workflow_run` | A push can prompt triage or continuation. Optional recovery needs definitive failure **and** clean incident closure. The linked writer above cannot be assigned to CI. | Gates or an external check may precede the final CI result or be absent. |
+| SDD gates `workflow_run` | Ready, reopen, push or decision activity can expose a missing waiter, notice or stale gate. No linked gate run IDs. | A comment, CI or review request may be missing, held, conflicted or for another head. |
+| SDD review triage `workflow_run` | Once active triage ends, a deferred human decision or index update may be actionable. No linked finish receipts. | The reply or gates event can precede lock release. Sweep-dispatched triage with `GITHUB_TOKEN` cannot be assumed to emit another completion. |
+
+**Known effect outside both samples:** [#56](https://github.com/PerfectThymeTech/agentic-engineering/issues/56)
+attributes [a triage dispatch](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47938627729)
+to CI completion after a Copilot review whose own runs were held without
+jobs. That observed ordering is not a guarantee. The blocked
+`pull_request_target` route is not a substitute either.
 
 **Rationale:** GitHub documents [check activities and recursion exclusions](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#check_run)
 and [workflow names, branches and completion regardless of conclusion](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run).
@@ -55,6 +85,12 @@ targeted handoff does not carry all these rights. A once-idle result,
 manual run or best-effort schedule is not a timely substitute.
 
 ## Compare real policy on synthetic timelines
+
+**Measurement check only:** The [offline #201 fixture](quickstart.md)
+gave 12 starts and 116 runner-seconds over four pushes versus 6 and 58
+over two. Both normalize to 3 starts and 29 runner-seconds per push.
+The retry stays with its original run; unavailable intervals remain unknown.
+Neither these synthetic rates nor the observed creation shares measure #204 savings.
 
 **Synthetic control:** `python3 -m unittest tooling.tests.test_sweep_replay -v`
 passed all 10 tests at the pinned policy. Use the [#172 replay's `current` row](https://github.com/PerfectThymeTech/agentic-engineering/blob/9ec4833ce9b12bfc29df7a6343f999a784c06e1e/tooling/tests/test_sweep_replay.py#L253-L373),
