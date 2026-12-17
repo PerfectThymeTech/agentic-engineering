@@ -2,24 +2,31 @@
 
 **Branch**: `copilot/feature-sdd-conflict-scans` | **Date**: 2026-12-17 | **Spec**: [#202](spec.md)
 
-**Input**: Issue #202 and the maintainer's Option 1 decision in
-[PR review](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#discussion_r4960161540).
+**Input**: Issue #202 and @marvinbuss's Q1: B answer on PR #211, which
+limits pending-run replacement to a provably safe subset without restricting
+branch creation or scanning.
 
 ## Summary
 
-The existing implementation does not satisfy SC-005 on repeated `main` and
-`copilot/*` pushes. A workflow-level concurrency group with the default
-single-pending replacement could reduce started jobs for both same-ref
-workloads, but GitHub compares group names without regard to case. A raw-ref
-group can therefore replace a distinct case-sensitive ref's pending signal.
-The workflow expression language also cannot safely distinguish case-only
-default-branch roles. No GitHub-native candidate has yet been shown to meet
-SC-005 and preserve exact branch, full-reconciliation and freshness coverage.
+The human's Q1 answer keeps GitHub-native operation and allows replacement
+only for a bounded set whose exact ref identity and branch role are provable.
+The proposed boundary is an ASCII lowercase admission route: existing
+simple-name refs plus single-segment lowercase `copilot/<slug>` refs. GitHub's
+workflow syntax documents branch patterns but not their case sensitivity, so
+these refs are not eligible unless a live check proves that case variants do
+not enter the replaceable route. Candidate events equal or case-fold-equal to
+the configured default, or failing the role guard, remain non-replacing.
+Every other ref still enters the full scanner; eligibility affects queue
+replacement, not branch creation or scan scope.
 
-This plan records the candidate and the blocker; it does not authorize a
-workflow change. Keep the current implementation unchanged until the
-maintainer resolves the constraint conflict. Do not report projected or
-simulated job savings as proof of a safe design.
+If the filter's case behavior is verified, this boundary could coalesce
+eligible repeated `copilot/*` pushes while avoiding case-fold collisions. A
+default `main` push is deliberately ineligible, so the proposed policy does
+not demonstrate fewer starts for the actual `main` workload. If the route
+cannot be proven, none of its refs can be eligible. The required replay must
+report these outcomes separately rather than claim SC-005 is met for them.
+No workflow change, activation, or implementation is authorized by this
+planning revision.
 
 ## Technical Context
 
@@ -33,17 +40,19 @@ simulated job savings as proof of a safe design.
 - **Scope**: `tooling/ci/notify.py`, `.github/workflows/sdd-conflicts*.yml`,
   `.github/actionlint.yaml`, `tooling/tests/test_pr_state.py`,
   `tooling/tests/test_conflict_replay.py`, and the two recovery guides.
-- **Acceptance invariant**: Preserve FR-001–008 and SC-001–005 as written.
-  The new replay must compare `d071f5d` and the candidate under identical
-  event times and runner availability, separately for redundant `main` and
-  redundant `copilot/*` pushes. It must count actual job starts, not just
-  workflow creations, pending replacements or API reads.
-- **Unresolved constraint**: Native concurrency groups are case-insensitive.
-  A per-ref group can merge distinct refs; a shared group can discard a
-  different branch's only signal. Job-level `queue: max` retains pending
-  work but does not replace pending jobs. Expressions also compare strings
-  case-insensitively, while numeric coercion is not a safe discriminator for
-  arbitrary refs or default names. See [research](research.md#option-1-review-github-native-queue-feasibility).
+- **Acceptance invariant**: Preserve FR-001–009 and SC-001–005. The replay
+  must compare `d071f5d` and the proposed boundary under identical event
+  times and runner availability, separately for actual redundant `main` and
+  `copilot/*` pushes, including case collisions and default-role changes. It
+  must count actual job starts, not just workflow creations, pending
+  replacements or API reads, and disclose any workload that is ineligible or
+  regresses.
+- **Unresolved trade-off**: Native groups are case-insensitive, and expression
+  comparisons cannot prove exact role for every possible default ref. The
+  conservative boundary avoids those collisions by routing ambiguous refs
+  through non-replacing execution; it may therefore fail the main-workload
+  start-savings goal. See
+  [research](research.md#option-b-bounded-replacement-eligibility).
 - **Live validation**: A deterministic replay is necessary but not sufficient
   to claim GitHub scheduler behavior. Once a safe candidate is approved, run
   controlled baseline and candidate pushes through GitHub Actions and compare
@@ -52,8 +61,9 @@ simulated job savings as proof of a safe design.
 
 ## Constitution Check
 
-- I–II: Requirements stay unchanged; the unsafe queue decision is returned
-  to the maintainer. No implementation approval is implied.
+- I–II: The human clarification updates replacement eligibility; branch
+  creation, scan scope and notification guarantees remain intact. No
+  implementation approval is implied.
 - III: Replay tests must cover both runner-start savings and notice/freshness
   coverage before a workflow change.
 - IV–V: Changes stay in this feature; separate reviews and human merge remain.
@@ -62,25 +72,39 @@ simulated job savings as proof of a safe design.
 - VII: Alternatives and the unresolved trade-off are recorded in
   [research](research.md). No exception requested.
 
-## Candidate and Decision Gate
+## Proposed Boundary and Decision Gate
 
-The candidate to evaluate is workflow-level concurrency for an entire
-conflict workflow run, grouped by the triggering ref, with the native
-single-pending behavior and `cancel-in-progress: false`. Keeping the run in
-the group until its conflict and freshness jobs finish could reduce starts
-for repeated pushes to `main`; the same-ref group could reduce starts for
-repeated `copilot/*` pushes. Keep a separate job-level writer lock so
-different refs cannot publish concurrently.
+Evaluate workflow-level single-pending replacement only for events admitted
+by an ASCII lowercase route: existing `[a-z0-9]+` names and single-segment
+`copilot/[a-z0-9-]+` names. GitHub's filter documentation does not state
+whether matching is case-sensitive; prove that case variants take the
+non-replacing route before using this boundary. A candidate may join a
+per-ref replacement group only when event ref metadata is present and
+consistent and the full ref is case-insensitively unequal to the configured
+default. Isolate all equality cases, including exact defaults, case-only
+variants and numeric names; this avoids relying on numeric coercion to infer
+role. Deleted pushes, Dependabot events, missing metadata and unrecognized
+names remain non-replacing. The reusable workflow continues to apply exact
+case-sensitive scan and freshness guards. Never use a group match as evidence
+that two refs are equal.
 
-This candidate is **not safe as specified**: GitHub treats case variants of a
-concurrency group as the same group, so `copilot/x` and `Copilot/X` can
-replace one another. A pending default push can also be replaced by a
-case-variant ref, and the survivor's exact event does not represent both
-scopes or freshness obligations. No workflow-expression discriminator has
-been verified that preserves arbitrary case-sensitive refs and dynamic
-default-branch names. Before implementation, the maintainer must choose which
-constraint may change or provide another safe design. Do not weaken SC-005 or
-FR-008 in this plan.
+The boundary does not prevent creation of any branch and does not skip
+scanning any push. The lower-case `copilot/<slug>` subset is the candidate
+for coalescing; uppercase, nested, punctuation-bearing or otherwise
+unrecognized `copilot/*` refs remain on the existing non-replacing path.
+Default `main` is excluded because case-only default-role changes cannot be
+proven safe before workflow-level scheduling. It must still be replayed and
+reported as a start-savings regression. If a live filter check cannot prove
+case-sensitive admission, all candidate refs remain ineligible. Keep the
+existing independent writer and freshness queues and never cancel an active
+writer.
+
+The approach is not approved for implementation. Fresh analysis must decide
+whether limiting replacement this way is compatible with the eligible-ref
+criterion and whether the disclosed `main` regression is acceptable. If a
+safe route or sufficient actual scheduler evidence cannot be established,
+return that trade-off to the maintainer rather than relaxing exact coverage
+or representing a deterministic replay as live proof.
 
 ## Project Structure
 
@@ -110,28 +134,33 @@ specs/202-scope-conflict-scans/
 | Alternative | Decision |
 | --- | --- |
 | Keep job-level `queue: max` | Safe for pending work, but does not coalesce redundant jobs and has not met SC-005. |
-| Replace pending work in a raw-ref concurrency group | Candidate savings are plausible, but group names are case-insensitive and can discard another exact ref's only signal. |
+| Replace pending work for every raw ref | Rejected: case-insensitive groups can discard another exact ref's only signal. The bounded lowercase route is the only candidate retained for evaluation. |
 | One shared replaceable group | Can lose distinct branch coverage unless each surviving run performs full reconciliation, which conflicts with FR-002 and may increase reads. |
-| Numeric coercion or case-insensitive equality for ref roles | Not safe for arbitrary names, case-only refs or dynamic default names; T009's restricted simple-name workaround does not solve `copilot/*`. |
+| Numeric coercion or case-insensitive equality for ref roles | Not safe for arbitrary names, case-only refs or dynamic default names. Retain the conservative isolation guard and test its boundaries. |
 | Add a service, durable event store or extra credential | Not within the issue's GitHub Actions-only/no-new-service-or-credential constraints; requires a human scope decision. |
-| Weaken SC-005/FR-008 to accept read savings without start savings | Not adopted. The maintainer explicitly chose Option 1 and asked that both requirements remain. |
+| Count API-read savings as runner savings | Rejected. SC-005 counts started jobs and FR-008 requires before/after replay and recovery evidence. |
 
 ## Validation Gates
 
-1. Before implementation approval, extend the deterministic replay with
-   separately labeled redundant `main` and
-   `copilot/*` workloads, using equal event timing and runner availability
-   before and after. Keep workflow creations, starts, skips, replacements,
-   API reads, notices and delay separate.
-2. Include distinct case-colliding refs (including default/non-default role
-   collisions), exact branch notification oracles, full reconciliation and
-   freshness reminders. A candidate passes only with fewer starts in each
-   required redundant workload and zero lost, duplicate, stale or ineligible
-   notices. A candidate that fails this gate must not advance to approval.
-3. After a candidate is approved and implemented, validate native queue
-   behavior against controlled GitHub Actions workflow/job records before
-   rollout. Compare the `d071f5d` baseline and candidate under matched runner
-   availability; record unavailable evidence explicitly and do not represent
-   the deterministic model as live evidence.
-4. If no candidate meets all constraints, stop and ask the maintainer which
-   constraint to revise. Do not implement or activate the unsafe candidate.
+1. Before implementation approval, settle the proposed subset and model
+   event-time role changes, default/case-fold collisions, numeric names and
+   the `copilot/<slug>` route. GitHub's published filter documentation does
+   not establish case-sensitive admission; treat the route as unproven and
+   all candidate refs as ineligible until actual workflow records validate
+   it. Every excluded ref must still enter a non-replacing scan path.
+2. Use actual GitHub run/job records to define separate redundant `main` and
+   `copilot/*` event sequences, then replay baseline and candidate models
+   under identical event times and runner availability. Include exact
+   notification oracles, full reconciliation, freshness, active writers,
+   starts, skips, cancellations, reads and delays. Report ineligible
+   workloads and regressions rather than dropping them.
+3. After fresh analysis and separate implementation approval, implement only
+   the approved boundary without activating it. A maintainer-authorized
+   activation is required to validate candidate admission and scheduling
+   against actual GitHub workflow/job records; the PR branch cannot provide
+   that evidence. Do not claim SC-005 savings or proceed to rollout without
+   the live evidence.
+4. If the proposed safe subset cannot satisfy the eligible-workload goal, or
+   no live candidate preserves exact coverage, stop and ask the maintainer
+   which requirement or constraint may change. Do not implement or activate
+   an unsafe candidate.

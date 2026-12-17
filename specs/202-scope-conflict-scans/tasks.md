@@ -58,12 +58,14 @@ branch signal and recover separately by default push and manual dispatch.
 
 ## Dependencies and implementation strategy
 
-T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008.
-The first testable slice is the US1 CLI. Do not activate targeting before
-US2 protects competing writers. Keep pushes sequential because the tasks
-share code or depend on verified behavior. Within US1, run head and base
-fixtures independently; within US2, test notice and admission cases in
-parallel; within US3, compare the three independent replay workloads.
+T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008 → T009 → T010 →
+T011 → T012 → T013 → T014.
+Historical implementation phases are complete. T010 establishes actual
+baseline workloads and screens the boundary; T011 depends on a safe boundary
+and renewed human approval. T012 follows the workflow change, T013 verifies
+the complete candidate, and T014 requires explicit maintainer authorization
+for live activation. No tasks are parallel because they share workflow,
+replay, evidence or recovery dependencies.
 
 ## Phase 7: Convergence
 
@@ -71,18 +73,33 @@ parallel; within US3, compare the three independent replay workloads.
   First extend `tooling/tests/test_conflict_replay.py` to vary the payload default per event and exercise the caller's case-insensitive group and both exact job guards. With an active run and a pending default `main` push, another `main` push after the default becomes `Main` must not evict full conflict or freshness coverage. Check the reverse and an ordinary default change too.
   Correct admission in `.github/workflows/sdd-conflicts-push.yml` within the approved contract: isolate uncertain roles, keep exact feature scope, no active cancellation or extra runner, and retain savings for equivalent work. Check `python3 -m unittest -v tooling.tests.test_conflict_replay` and the quickstart pin and actionlint checks pass, with no missed or duplicate notices and fewer redundant starts. Record results in ledger history.
 
-## Phase 8: Native queue feasibility (blocked pending human analysis)
+## Phase 8: Bounded queue feasibility (US3)
 
-**Purpose**: Establish whether GitHub-native pending-work replacement can
-meet SC-005 on both required workloads without losing exact-ref, full-scan or
-freshness coverage. Do not change or activate production workflows until the
-analysis question is answered and implementation is separately approved.
+**Purpose**: Test the conservative eligibility boundary and establish the
+actual baseline workloads before proposing any workflow change.
 
-- [ ] T010 [US3] Extend `tooling/tests/test_conflict_replay.py` with documented workflow-level single-pending replacement semantics and compare `d071f5d` with the candidate under identical event timing and runner availability for redundant `main` and redundant `copilot/*` pushes separately. Include distinct case-colliding refs, exact branch oracles, full reconciliation, freshness reminders, active writers and separate workflow/job-start counts. Check: `python3 -m unittest -v tooling.tests.test_conflict_replay` reports whether the candidate satisfies the start and coverage oracles; manually compare controlled baseline/candidate GitHub Actions run and job records before claiming scheduler savings. Record replay outcomes or infeasibility evidence in `research.md` and `gates.py` history, never in this task.
+- [ ] T010 [US3] Extend `tooling/tests/test_conflict_replay.py` with documented single-pending workflow replacement semantics and the proposed lowercase simple-ref plus single-segment lowercase `copilot/<slug>` eligibility boundary. Include actual redundant `main` and `copilot/*` event sequences separately, case-colliding refs, `main`↔`Main` role changes, numeric defaults, active writers, exact notification oracles, full reconciliation and freshness reminders. Check: `python3 -m unittest -v tooling.tests.test_conflict_replay` verifies no ineligible event replaces pending work and reports modeled starts separately from actual GitHub run/job records. Record available baseline run/job IDs, missing evidence and model outcomes in `research.md` and `gates.py` history; do not claim candidate savings from the model.
 
-Historical implementation tasks T001–T009 are complete. T010 is the only
-next task and is blocked on the fresh human analysis decision. Do not create
-or implement a production workflow task until a safe design satisfies both
-start-savings comparisons and the exact coverage oracle. If the feasibility
-replay cannot satisfy the invariant, return the trade-off for a human scope
-decision and regenerate this plan and task list after the answer.
+## Phase 9: US3 — Apply an approved bounded route
+
+**Independent test**: For every push, observe exactly one applicable scan
+route, with ambiguous refs non-replacing and still fully scannable.
+
+- [ ] T011 [US3] First add routing, case-filter and event-role transition assertions in `tooling/tests/test_conflict_replay.py`, then update `.github/workflows/sdd-conflicts-push.yml` and `.github/workflows/sdd-conflicts.yml` only for the approved bounded eligibility rule. Keep exact branch scope, full reconciliation, freshness, active writers and all non-replacing fallback paths. Check: `python3 -m unittest -v tooling.tests.test_conflict_replay`, `python3 tooling/ci/check_action_pins.py` and pinned actionlint from `quickstart.md` pass; no case-colliding or role-ambiguous event can replace pending work, and no ref is omitted from scans. If case-sensitive admission cannot be verified, keep all candidate refs ineligible and return to the human gate.
+- [ ] T012 [US3] Update `docs/setup.md` and `docs/process.md` for the bounded replacement subset, all-ref scan fallback, known `main`/excluded-ref regressions, live evidence limits, recovery, upgrade and paired rollback. Check: manually trace every admission and recovery case in `quickstart.md` against both documents; maintainers can distinguish ineligible, skipped, failed and replaced work without canceling writers.
+
+## Phase 10: Cross-cutting verification
+
+- [ ] T013 Run `python3 -m unittest tooling.tests.test_pr_state.ConflictNoticeTest tooling.tests.test_pr_state.HarnessNoticeTest`, `python3 -m unittest -v tooling.tests.test_conflict_replay`, `python3 tooling/ci/check_action_pins.py`, pinned actionlint from `quickstart.md`, and `python3 -m unittest discover -s tooling/tests -v` with the CI dependency-review fixture. Check: all checks pass and the diff leaves review triage, required checks and merge policy unchanged.
+
+## Phase 11: Live scheduler evidence (human-authorized activation required)
+
+**Purpose**: Verify actual GitHub job starts and admission behavior; a
+deterministic replay alone cannot complete SC-005.
+
+- [ ] T014 [US3] After the maintainer authorizes a controlled activation of the approved workflow boundary, compare actual GitHub workflow/job records against `d071f5d` for the same `main` and `copilot/*` push sequences and runner availability. Check: run records prove which exact refs entered the replacement route, report starts/skips/pre-start cancellations separately, and show zero missed, duplicate, stale or ineligible notices with full/freshness coverage; report all regressions and missing evidence in `research.md` and `gates.py` history. Do not claim SC-005 savings or mark this task complete without the live records.
+
+Historical implementation tasks T001–T009 are complete. T010–T014 are
+reopened design and validation work. Do not implement or activate the proposed
+route until fresh analysis and separate human implementation approval; T014
+also requires explicit maintainer authorization for live activation.

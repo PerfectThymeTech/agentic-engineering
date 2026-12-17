@@ -23,13 +23,15 @@ must not be retried blindly. The next run checks history first. GitHub has
 no atomic compare-and-comment operation: serialization protects cooperating
 writers, not a branch changing after the last read.
 
-## Option 1 review: GitHub-native queue feasibility
+## Option B: bounded replacement eligibility
 
-The maintainer selected Option 1 on PR #211 and directed that SC-005 and
-FR-008 remain unchanged. The requested workloads are repeated pushes to the
-actual default (`main`) and to `copilot/*`, each compared with the
-`d071f5d` baseline under identical runner availability. A digit-only default
-or fewer API reads is not a substitute.
+The maintainer's answer to analysis pass 3 keeps GitHub-native operation,
+allows pending replacement only for a bounded set with provably safe exact
+ref identity and role, and requires all other refs to remain scannable via a
+non-replacing path. Branch creation is unrestricted. Replay actual `main`
+and `copilot/*` pushes separately, including collisions and default-role
+changes, and disclose regressions. Synthetic-only evidence or fewer API
+reads cannot establish job-start savings.
 
 **Documented behavior.** GitHub's [workflow concurrency documentation](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 states that default `queue: single` replaces an existing pending workflow or
@@ -39,38 +41,60 @@ run; job-level concurrency can protect an individual publisher. The current
 design's `queue: max` protects pending conflict and freshness jobs but cannot
 coalesce them.
 
-**Candidate, not approved.** Put a replaceable concurrency group on each
-workflow run, keyed by its ref and held until all required jobs complete.
-This could reduce starts on a repeated `main` burst (where the conflict and
-freshness jobs both hold the run) and on a repeated `copilot/*` burst (where
-the scoped conflict job holds it). Keep the existing shared conflict-writer
-lock to serialize publication across different refs.
+**Evidence limitation.** GitHub's [branch-filter documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#filter-pattern-cheat-sheet)
+defines glob pattern syntax and exact-name examples, but does not state
+whether matching is case-sensitive. The [context availability table](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability)
+permits `github`, `inputs` and `vars` at workflow-level concurrency, not job
+outputs. GitHub [expression operators](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#operators)
+compare strings case-insensitively and use loose coercion for mismatched
+types. Therefore a job step cannot establish a case-sensitive route or exact
+role before workflow-level pending replacement.
 
-**Blocking counterexample.** Concurrency groups compare without regard to
-case. A raw-ref group can collapse two distinct refs such as
-`copilot/x` and `Copilot/X`; if one pending run replaces the other, the
-surviving exact-branch scan cannot cover both. A case-variant default ref can
-likewise replace a required full scan or freshness check. Workflow expression
-string equality is also case-insensitive. Numeric coercion is only safe for a
-restricted name set and cannot distinguish arbitrary slash refs or dynamic
-default names. No collision-free, case-sensitive group-key construction has
-been identified in the documented workflow expression features.
+**Proposed boundary, not approved.** Candidate admission is the existing
+`[a-z0-9]+` set plus single-segment lowercase `copilot/[a-z0-9-]+` refs.
+This only becomes eligible if a live GitHub event proves that uppercase
+case-variants do not enter the replaceable workflow. Require consistent event
+metadata and isolate any ref that is equal or case-fold-equal to the
+configured default; do not use numeric coercion to infer its role. All other
+refs use the direct non-replacing scan, with no restriction on branch
+creation or scanning. Keep conflict and freshness job queues independent
+and do not cancel active writers.
+
+**Known trade-off.** A default `main` event is not eligible because its role
+cannot be distinguished safely from a case-only default change before the
+workflow-level queue acts. The proposal therefore cannot claim fewer starts
+for the actual repeated `main` workload. A lowercase
+`copilot/<slug>` ref that is not default or case-fold-equivalent is a
+candidate for replacement, but both filter case behavior and actual savings
+remain unmeasured. If the route cannot be proven case-sensitive, no refs
+qualify. Default-role changes must move the same ref between non-replacing
+and replacement paths without allowing old pending work to replace full
+coverage.
+
+The existing review discussion also cautions that one example with an active
+run and one pending run can start two jobs under both baseline and candidate
+policies ([SC-005 finding](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#discussion_r4960093739)).
+Therefore tests must use the actual push/job timing distributions and cannot
+assume that pending replacement alone proves fewer starts.
 
 **Alternatives and disposition.**
 
 | Alternative | Why it does not currently satisfy all constraints |
 | --- | --- |
-| Per-ref workflow-level replacement | May lower starts for both target bursts, but case-folding can drop a distinct branch's sole event. |
+| Per-ref workflow-level replacement for all refs | Case-folding can drop a distinct branch's sole event or a full scan. |
 | Shared replaceable group | A surviving run would need full reconciliation to cover every replaced ref; this violates FR-002's scoped lookup requirement and can increase reads. |
-| Job-level `queue: max` | Preserves pending signals up to capacity, but does not replace redundant pending jobs and cannot prove SC-005. |
+| Job-level `queue: max` | Preserves pending signals up to capacity, but does not replace redundant pending jobs for eligible refs. |
 | Add a durable, case-sensitive event queue or external coordinator | Could preserve distinct refs while coalescing, but violates GitHub Actions-only/no-new-service-or-credential constraints and needs separate approval. |
-| Relax SC-005/FR-008 or constrain branch names | Could make native coalescing possible, but changes the accepted requirement and is not authorized by the Option 1 decision. |
+| Restrict branch creation or scanning to the eligible subset | Explicitly rejected by the maintainer; only replacement eligibility may be bounded. |
+| Count API-read savings as runner savings | Rejected; SC-005 measures started jobs. |
 
-**Conclusion.** No safe candidate is established under all current
-constraints. Do not implement or activate the raw-ref candidate, and do not
-publish estimated after totals. Ask the maintainer which constraint can
-change, or for a different safe design. Keep the prior replay measurements
-below as historical evidence only.
+**Conclusion.** The bounded route is a candidate for planning only, not a
+validated design. It may preserve exact coverage while reducing starts for
+some lowercase `copilot/*` pushes, but leaves default `main` without the
+requested savings. Test ref admission and role transitions, replay the real
+workloads, and present this residual trade-off for human analysis before
+implementation approval. Prior replay measurements below remain historical
+evidence; they do not prove this candidate's behavior or live savings.
 
 ## Historical design and replay evidence
 
@@ -103,11 +127,24 @@ not solve case-folded collisions in arbitrary `copilot/*` refs. Its results
 remain useful regression evidence, not proof that the new SC-005 workload
 passes.
 
-**Required next replay.** Model the actual GitHub pending-replacement
-semantics and run separate baseline/after cases for repeated `main` and
-repeated `copilot/*` pushes with identical event times and runner
-availability. Add distinct-ref and case-collision cases; include expected
-notifications, full scans, freshness reminders, active writers and exact
-branch scopes. Validate modeled scheduling against actual GitHub workflow
-and job run records before asserting native start savings. Record live
+**Required next replay.** Use actual GitHub run/job records to define separate
+repeated `main` and `copilot/*` workloads, then compare `d071f5d` and the
+candidate with identical event times and runner availability. Add
+distinct-ref and case-collision cases; include expected notifications, full
+scans, freshness reminders, active writers and exact branch scopes. A
+deterministic replay can reject unsafe candidates but cannot establish
+candidate scheduler savings. Compare candidate workflow/job records from a
+maintainer-authorized activation before claiming live savings; record
 unavailability instead of fabricating candidate totals.
+
+**Observed sample, not a matched baseline.** On 2026-12-17, `main` runs
+50032420651 and 50032734471 were both triggered by `github-merge-queue[bot]`;
+the first had two successful jobs with runner IDs, while the second had a
+successful freshness job and a cancelled conflict job with no runner ID in
+the returned record. These are merge-queue pushes, not direct maintainer
+pushes. For `copilot/feature-sdd-conflict-scans`, 50028373364 had one
+successful conflict job with a runner ID; 50030826599 and 50032910689 had
+cancelled conflict jobs without runner IDs in the returned records. The
+records do not provide matched runner-availability windows or candidate
+behavior, so they cannot prove SC-005 savings or classification of every
+cancelled job as a pre-start cancellation.

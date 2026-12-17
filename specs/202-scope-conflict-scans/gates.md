@@ -4,7 +4,7 @@ issue: 202
 awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 3
@@ -98,3 +98,4 @@ on the human's behalf.
 - 2026-12-17 — PR #211 comment 7802943391 answered analysis Q1: preserve GitHub-native constraints and limit replacement to provably safe refs; spec and design gates reopened
 - 2026-12-17 — clarify round 2: 1 answered, 0 deferred
 - 2026-12-17 — clarify passed after 2 rounds; fresh scan found no remaining requirement questions
+- 2026-12-17 — plan revised for bounded replacement eligibility; default-role ambiguity and branch-filter evidence remain explicit trade-offs

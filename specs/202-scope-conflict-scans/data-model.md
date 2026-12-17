@@ -14,8 +14,9 @@
 | `CurrentPR.closing_issue`, `CurrentPR.author` | Resolve the closing issue's author when available, otherwise the PR author. Re-evaluate changed inputs. |
 | `Notice.repository`, `Notice.number`, `Notice.head_sha` | Together identify one notice for the current head of this PR, not other PRs at the same commit. |
 | `Notice.marker` | Only a matching conflict marker from `github-actions[bot]` counts, never a freshness marker or user copy. |
-| `Run.push_ref`, `Run.default_branch` | Preserve exact case-sensitive event values for scope and freshness decisions; a folded concurrency key is not proof of ref equality. |
-| `Run.concurrency_group` | Native GitHub group identity, which compares case-insensitively. A collision between distinct exact refs must not silently discard either signal. |
+| `Run.push_ref`, `Run.default_branch` | Preserve exact case-sensitive event values for scope, freshness and replacement-role decisions; a folded concurrency key is not proof of ref equality. |
+| `Run.replacement_eligibility` | `eligible` only when the event is admitted by the bounded lowercase route and exact ref identity plus non-default role are provable. Otherwise `ineligible` and use non-replacing execution; this never excludes the ref from scanning. |
+| `Run.concurrency_group` | Native GitHub group identity, which compares case-insensitively. A collision between distinct exact refs or roles must not silently discard either signal. |
 | `Replay.events`, `Replay.expected_notices` | Fixture event times, exact refs, expected full/branch scopes and independent expected PR/head pairs and recipients, not inferred from actual posts. |
 | `Replay.observations` | Workflow creations and job attempts/starts, runner availability, skips, cancellations, per-page reads, notices and publication times. Keep simulated observations distinct from GitHub Actions run/job records. |
 

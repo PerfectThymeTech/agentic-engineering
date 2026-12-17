@@ -32,17 +32,19 @@ live comments or credentials. No separate build. Check these outcomes:
    steps. Simulate a slow read and repeated head changes near the deadline:
    no work starts past the cutoff and no stale notice is sent.
 4. Compare baseline `d071f5d` and any proposed queue design under identical
-   runner availability for repeated `main` pushes and repeated `copilot/*`
-   pushes separately. Include mixed and distinct-ref workloads and
-   case-colliding refs. Require fewer started jobs for each required redundant
-   workload and zero missed, duplicate, stale or ineligible notices, with
-   full reconciliation and freshness reminders intact. Report workflows,
-   actual starts, skips, pre-start cancellations, reads including
-   retries/pages, notices and event-to-notice delay separately. Validate the
-   scheduler result against GitHub Actions run/job records; do not count a
-   deterministic model's projected starts as live evidence or infer savings
-   from cancellations. If no candidate satisfies both savings and coverage,
-   stop for a maintainer decision rather than relaxing SC-005/FR-008.
+   runner availability for actual repeated `main` pushes and repeated
+   `copilot/*` pushes separately. Include mixed and distinct refs,
+   case-colliding refs, exact `main`/`Main` role transitions, and numeric
+   default names. Verify from GitHub Actions run records that case variants
+   do not enter the replaceable route; if uncertain, treat every candidate ref
+   as ineligible. Require zero missed, duplicate, stale or ineligible notices,
+   with full reconciliation and freshness reminders intact. Report workflows,
+   actual starts, skips, pre-start cancellations, reads including retries and
+   pages, notices and event-to-notice delay separately. Report default-main
+   and excluded `copilot/*` regressions; do not count a deterministic model's
+   projected starts as live evidence or infer savings from cancellations.
+   If the eligible subset cannot demonstrate the SC-005 goal, stop for a
+   maintainer decision rather than relaxing FR-008 or claiming read savings.
 
 For rollout, update both workflows, notifier and lint configuration together.
 Drain legacy pending jobs and update active branches; stale copies can still

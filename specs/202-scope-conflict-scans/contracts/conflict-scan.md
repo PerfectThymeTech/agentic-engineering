@@ -10,18 +10,18 @@
 | Deleted branch or Dependabot actor | No job | No job |
 | Queue ref or tag push | No workflow | No workflow |
 
-- `sdd-conflicts-push.yml` handles only `[a-z0-9]+` via a local call to
-  `./.github/workflows/sdd-conflicts.yml`. No extra runner or inherited secrets.
-  The called workflow excludes that same pattern and `gh-readonly-queue/**`
-  on direct pushes. Keep `workflow_dispatch` there. Both routes use at most
-  contents read, PR and issue write; no repository settings change.
-- **Queue redesign is unresolved.** The current outer caller's replaceable
-  group is not approved as the Option 1 solution: job counts regress on
-  repeated `main` and `copilot/*` pushes, and group names are case-insensitive.
-  Do not add a new workflow-level replacement group until a replay proves
-  fewer started jobs for both required workloads and preserves distinct
-  case-sensitive refs. Isolate any uncertain role/ref rather than silently
-  replacing it.
+- The proposed `sdd-conflicts-push.yml` replacement boundary is the existing
+  `[a-z0-9]+` set plus a single-segment lowercase `copilot/[a-z0-9-]+` set.
+  GitHub's filter documentation does not specify case sensitivity, so neither
+  set is eligible until live workflow records prove case variants do not
+  enter the replaceable path. All other pushes must remain scannable through
+  the non-replacing route; branch creation and scan scope are unrestricted.
+- **Queue redesign is unapproved.** Replace only when event metadata is
+  consistent and the full ref is case-insensitively unequal to the configured
+  default. Isolate exact defaults and case-fold-equivalent refs, including
+  default-role transitions. This leaves default `main` without replacement
+  savings. If route admission or role safety cannot be proven, do not enable
+  replacement for any ref.
 - Both paths enter `sdd-conflicts` with `queue: max` for the entire conflict
   job. Keep `sdd-harness-freshness` separate, also non-replacing so a case
   variant cannot evict a real default push. The existing job condition is
@@ -32,8 +32,9 @@
 - A proposed replacement policy must use actual event refs for conflict scope
   and freshness eligibility. Native concurrency group comparison folds case;
   never use the group match itself as proof that two refs or run roles are
-  equivalent. Keep this contract unchanged unless a maintainer answers the
-  open analysis question and the affected design gates are reopened.
+  equivalent. Compare live workflow/job records for actual `main` and
+  `copilot/*` pushes, case collisions and role changes before claiming
+  started-job savings. Synthetic-only replay is insufficient.
 
 ## Command
 
