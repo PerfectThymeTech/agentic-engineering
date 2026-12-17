@@ -2,15 +2,14 @@
 feature: 174-reuse-sdd-decisions
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-These three decisions are independent. Reply on [PR #222](https://github.com/PerfectThymeTech/agentic-engineering/pull/222)
-with `@copilot` and the IDs you want to answer. Use an option letter,
-`yes` for the recommendation, or a custom answer of up to five words per ID.
-Unanswered items remain open. This is not implementation approval.
+[@marvinbuss answered](https://github.com/PerfectThymeTech/agentic-engineering/pull/222#issuecomment-7805948849)
+Q1: B, Q2: A, Q3: A against 6b07cf8a. See the [clarifications](spec.md#clarifications).
+This is not implementation approval.
 
 ## Q1: Binding technical rules
 

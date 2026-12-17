@@ -1,9 +1,9 @@
 ---
 feature: 174-reuse-sdd-decisions
 issue: 174
-awaiting: human
-clarify: in-progress
-clarify_rounds: 0
+awaiting: agent
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,5 @@ on the human's behalf.
 ## History
 
 - 2026-12-17 — clarify round 1: 3 questions posted
+- 2026-12-17 — clarify round 1: 3 answered, 0 deferred by @marvinbuss at https://github.com/PerfectThymeTech/agentic-engineering/pull/222#issuecomment-7805948849 (6b07cf8a; Q1 B, Q2 A, Q3 A); no implementation approval
+- 2026-12-17 — clarify passed after 1 round; fresh scan found no remaining questions, checklist 16/16

@@ -12,6 +12,18 @@
 Maintainers should answer a choice once, see what it covers, and be asked
 again only when the evidence no longer settles it.
 
+## Clarifications
+
+### Session 2026-12-17
+
+[@marvinbuss’s reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/222#issuecomment-7805948849)
+to [clarify round 1 at 6b07cf8a](https://github.com/PerfectThymeTech/agentic-engineering/blob/6b07cf8a968de5201690bb69cf0ed72c0c3d5945/specs/174-reuse-sdd-decisions/questions.md)
+settles these choices, not implementation approval.
+
+- Q: Q1 (FR-004–006) Which sources may settle a technical choice? → A: B. Other project documents qualify only with verifiable human approval of the exact binding rule for the matching scope. Cite the approved revision, check premises and preserve constitution precedence.
+- Q: Q2 (FR-002) What should readers see first? → A: A. Show ready choices first, then blocked choices with prerequisite IDs, then sourced decisions separately. Request approval alone after clean analysis.
+- Q: Q3 (FR-003, FR-007) Can one reply cover all six ready choices? → A: A. Yes. Group for display only; accept all named independent choices at this stage while preserving dependencies and fresh scans.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Answer related questions once (Priority: P1)
@@ -32,6 +44,11 @@ choices. Answer two by name in one reply and resume in another session.
 2. **Given** three independent decisions, **when** a person answers the first
    and third, **then** both retain that attribution and only the second
    still needs an answer, even if the order changes on restart.
+3. **Given** six ready clarification choices or eleven ready analysis choices,
+   a dependent choice and a settled one, **when** the list appears, **then**
+   show the ready groups first, the blocked choice with prerequisite IDs
+   next, and the sourced answer separately. One reply can answer all ready
+   IDs. Recheck the dependent choice on a fresh pass before asking it.
 
 ---
 
@@ -53,6 +70,10 @@ matching human answer, a binding rule, and a conflicting pair of sources.
 2. **Given** inconsistent evidence or an unsupported claim that a standard
    applies, **when** the choice recurs, **then** show what is in doubt and
    request a human decision rather than picking a source.
+3. **Given** a rule in another project document, **when** the exact rule
+   was approved as binding for this scope and its premises still hold,
+   **then** cite the source and approved revision. Approval of the document
+   alone without evidence for that rule is insufficient.
 
 ---
 
@@ -96,16 +117,19 @@ choice, an unrelated answer and a new finding in the revised design.
 - **FR-002**: At each point requiring input, show one list of unresolved
   decisions. Give each ID a question, recommendation with rationale,
   alternatives, dependencies, and links to affected requirements and findings
-  with severity. Distinguish choices ready for an answer from those waiting
-  on prerequisites. Separate settled context and final approval.
-  [NEEDS CLARIFICATION: How should the list distinguish what needs action at a glance?]
-- **FR-003**: Account for every unresolved decision, including those beyond
-  the current five-question clarify and ten-question async analyze limits.
-  [NEEDS CLARIFICATION: Which independent items may be answered together when a round exceeds these limits?]
+  with severity. Show answerable items first, blocked items with prerequisite
+  IDs next, then sourced decisions in a separate section. Keep final approval
+  separate from this list.
+- **FR-003**: Show all unresolved decisions at the current stage. Groups of
+  five clarification questions or ten analysis questions are for display
+  only. Accept one reply across all independent ready items, including
+  across groups, both live and on resumption.
 - **FR-004**: Apply the same evidence rules live and on resumption. Reuse
   only an explicit, attributable human decision for this feature or a
   human-approved binding technical rule that determines the choice without
-  further judgment. [NEEDS CLARIFICATION: Which sources establish a binding technical rule?]
+  further judgment. In addition to the constitution and designated standards,
+  other project documents qualify only with verifiable human approval of
+  the exact rule as binding for the matching scope.
 - **FR-005**: Verify current scope and premises before reuse. Record the
   answer, human authority, source link and revision, rationale, applicable
   conditions and covered items in existing question records and decision
