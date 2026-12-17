@@ -3098,7 +3098,7 @@ esac
             script = script.replace("pending++;", "{ pending++; out.pending.push([t.id, newest.databaseId]); }")
         harness = """
 const out = { info: [], pending: [] };
-const fixtures = JSON.parse(process.argv[1]);
+const fixtures = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const core = { info: m => out.info.push(m), setOutput: (k, v) => { out[k] = v; } };
 const github = {
   paginate: async (fn, args) => fn(args),
@@ -3121,7 +3121,7 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
             labels = [{"createdAt": t, "label": {"name": "sdd:review-triage"}} for t in locks]
         fixtures = {"event": event, "payload": payload, "threads": list(threads), "labels": labels,
                     "commentPages": comment_pages}
-        res = subprocess.run(["node", "-e", harness, json.dumps(fixtures)], capture_output=True, text=True,
+        res = subprocess.run(["node", "-e", harness], input=json.dumps(fixtures), capture_output=True, text=True,
                              encoding="utf-8", check=True)
         return json.loads(res.stdout)
 
