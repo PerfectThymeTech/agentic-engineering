@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 2
+review_rounds: 3
 updated: 2026-12-17
 ---
 
@@ -94,3 +94,4 @@ on the human's behalf.
 - 2026-12-17 — converged after 2 passes; tests green
 - 2026-12-17 — review round 1: 4 applied, 0 rejected, 1 escalated
 - 2026-12-17 — review round 2: 1 applied, 0 rejected, 1 escalated
+- 2026-12-17 — review round 3: 4 applied, 0 rejected, 0 escalated (follow-up rounds after human input reported as ambiguous follow-up per @marvinbuss option 2; PR discovery cutoff; case-insensitive dispatch link; explicit zero runner for cancelled before start). 94 actions_latency tests pass.
