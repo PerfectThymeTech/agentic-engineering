@@ -241,6 +241,25 @@ class EvidenceTest(unittest.TestCase):
         self.assertFalse(result.actions)
         self.assertTrue(result.gaps)
 
+    def test_jobs_crossing_observation_keep_only_verified_starts(self):
+        later = "2024-02-29T11:45:00Z"
+        crossing = dict(EXECUTED, completed_at=later, conclusion="cancelled")
+        by_step = dict(crossing, runner_id=None, steps=[dict(POLL, completed_at=later)])
+        for job, verified in ((crossing, 1), (by_step, 1), (dict(crossing, runner_id=0), 0),
+                              (dict(crossing, started_at=later), 0)):
+            with self.subTest(job=job):
+                evidence = self.load(dict(REPLAY, jobs=[job]))
+                observed = evidence.jobs[0]
+                result = actions_latency.measure_jobs([actions_latency.Observation(RUN, observed, False)])
+                for key in ("running", "outstanding", "started"):
+                    self.assertEqual(result.counts[key], verified, key)
+                self.assertFalse(result.counts["cancelled"])
+                self.assertIsNone(observed.get("conclusion"))
+                self.assertIsNone(result.runner_seconds)
+                if verified:
+                    self.assertEqual(result.samples["pickup"][0][1], 30)
+                    self.assertEqual(result.samples["execution"][0][1], "incomplete")
+
     def test_supplement_preserves_live_facts_and_can_link_to_live_triggers(self):
         live = {"events": [REVIEW], "coverage": [dict(COVERAGE, complete=False)]}
         data = {"repo": REPO, "events": [dict(REVIEW, eligible=False)],

@@ -87,3 +87,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T012
 - 2026-12-17 — implement session: T012–T014 (Phase 7: Convergence)
 - 2026-12-17 — T012: reproduced false misses in both orders. All 81 focused tests passed: disputed publication plus final miss is unknown, independent dispatch, other threads and request timings survive.
+- 2026-12-17 — T013: both runner- and step-backed cutoff cases initially missed running work. All 82 focused tests passed: pickup 30 s, running and outstanding 1, no future execution or cancellation, no start for future or unallocated timestamps.

@@ -287,6 +287,9 @@ def _history(row, stream, repo, observed_at):
     if stream == "jobs" and row.get("steps") is not None:
         steps = (_history(step, "steps", repo, observed_at) for step in _rows(row, "steps"))
         record["steps"] = [step for step in steps if step is not None]
+    if "completed_at" in future and record.get("started_at") and row.get("conclusion") != "skipped":
+        if stream == "steps" or _allocated(record):
+            record["status"] = "in_progress"
     return record
 
 
