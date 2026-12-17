@@ -522,7 +522,7 @@ off and follow the workflow and lock checks above.
 
 ## Phase 14: Convergence
 
-- [ ] T037 [US3] First replay loss of a covered receipt after saving a
+- [X] T037 [US3] First replay loss of a covered receipt after saving a
   pending replacement, both during polling and across sweeps, in
   `tooling/tests/test_sweep_replay.py` and `tooling/tests/test_spec_findings.py`.
   In `tooling/ci/triage_sweep.py` and `tooling/ci/spec_findings.py`, reverify

@@ -73,14 +73,15 @@ def with_mirror(snapshot, key="F1", root=501):
 
 
 def triage_round(snapshot, key, action, run=120, pushed="", reason="obsolete requirement",
-                 published_reason=None):
+                 published_reason=None, repo="octo/example"):
     choices = sweep.triage_decisions
-    rows, _ = spec_findings.reconcile(snapshot, PR_URL)
-    head = snapshot["target"]["head"]
-    pr = dict(number=17, head=dict(sha=head, ref="feature/login"))
+    target = snapshot["target"]
+    rows, _ = spec_findings.reconcile(snapshot, f"https://github.com/{repo}/pull/{target['pr']}")
+    head = target["head"]
+    pr = dict(number=target["pr"], head=dict(sha=head, ref=target["branch"]))
     threads = [dict(id=f"T{c['id']}", isResolved=False, comments=[dict(databaseId=c["id"])])
                for c in snapshot["threads"]]
-    view = choices.View("octo/example", pr, [], [], rows, threads)
+    view = choices.View(repo, pr, [], [], rows, threads)
     events, source = [], None
     if action == "dismissed":
         source = dict(event="commented", user=dict(login="owner", type="User"), id=400,
@@ -110,9 +111,9 @@ def triage_round(snapshot, key, action, run=120, pushed="", reason="obsolete req
     manifest = dict(target=snapshot["target"], snapshot=view.digest, nonce=view.nonce, code=view.code,
                     request=snapshot["request_id"], response=spec_findings.digest(view.response),
                     source=400 if source else None, results=results)
-    landing = dict(pushed=pushed, start=dict(branch="feature/login", head=head, checks=[]))
+    landing = dict(pushed=pushed, start=dict(branch=target["branch"], head=head, checks=[]))
     footer = (f"\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-review-triage, "
-              f"run: https://github.com/octo/example/actions/runs/{run} -->"
+              f"run: https://github.com/{repo}/actions/runs/{run} -->"
               '\n<!-- gh-aw-execution: {"run_attempt":"1"} -->')
     events.append(dict(event="commented", user=dict(login="github-actions[bot]", type="Bot"),
                        id=run+500, body=summary["body"]+footer, created_at="2026-12-16T11:00:00Z"))
@@ -826,7 +827,7 @@ class CollectionTest(unittest.TestCase):
         self.reviews.append(source["review"])
         self.comments.extend(source["threads"])
 
-    def collect(self, recovery_request=None, **options):
+    def collect(self, recovery_request=None, *, carried=False, **options):
         def origin(path):
             if path == "actions/workflows/sdd-spec-review.lock.yml":
                 return {"id": 42}
@@ -854,7 +855,8 @@ class CollectionTest(unittest.TestCase):
                 patch.object(spec_findings, "scheduling_record", return_value=(123, self.request)), \
                 patch.object(spec_findings, "verify_run") as verify, \
                 patch.object(spec_findings, "artifact", side_effect=read_artifact):
-            result = spec_findings.collect(self.pr, recovery_request=recovery_request, **options)
+            result = (spec_findings.collect_carried(self.request) if carried
+                      else spec_findings.collect(self.pr, recovery_request=recovery_request, **options))
             self.assertTrue(verify.called)
             return result
 
@@ -1014,6 +1016,32 @@ class CollectionTest(unittest.TestCase):
         del self.artifacts[1081, "receipt"]
         with self.assertRaises(spec_findings.IncompleteHistory):
             self.collect(for_replacement=True)
+
+    def test_pending_history_requires_every_receipt_source_and_mirror(self):
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [dict(CHANGE, prior_id="R80F1")])
+        self.request["link_open"] = {"R80F1": spec_findings.change_digest(CHANGE)}
+        record = persisted(self.collect())["outstanding_record"]
+        self.request.update(outstanding_record=record, open=spec_findings.outstanding_open(record),
+                            heads=[HEAD], retry=0)
+        target = dict(self.request["target"], head="e"*40)
+        self.request = spec_findings.new_request(target, self.request, "b"*40, "writer", 0, {})
+        del self.artifacts[1081, "manifest"]
+        replay = self.collect(carried=True)
+        self.assertEqual(replay["target"]["head"], HEAD)
+        self.assertEqual(spec_findings.publication_coverage(replay), record["coverage"])
+        self.assertEqual(spec_findings.reconcile(replay, PR_URL)[0]["R80F1"]["roots"], [500, 501])
+        for run in (1080, 1081):
+            with self.subTest(run=run), patch.dict(self.artifacts), self.assertRaises(spec_findings.InvalidReview):
+                del self.artifacts[run, "receipt"]
+                self.collect(carried=True)
+        with patch.dict(self.comments[0], body="edited"), self.assertRaises(spec_findings.InvalidReview):
+            self.collect(carried=True)
+        with patch.dict(self.reviews[1], commit_id=target["head"]), self.assertRaises(spec_findings.InvalidReview):
+            self.collect(carried=True)
+        self.reviews.pop()
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.collect(carried=True)
 
     def test_covered_receipt_loss_is_not_a_new_partial_publication(self):
         self.add_review(80, [CHANGE])

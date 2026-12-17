@@ -11,7 +11,7 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 10
 converge_gap_passes: 1
@@ -191,3 +191,7 @@ on the human's behalf.
 - 2026-12-17 — Converge pass 10: checked 11 requirements, 5 success criteria, 18 scenarios, 5 plan steps, 36 tasks and 7 constitutional principles. One HIGH partial gap (T037): CoordinatorTest carried R81F1 and coverage for run 1081 into a pending replacement. On restart with receipt reads unavailable, the pending snapshot made zero source reads and admission dispatched once with zero artifact reads. Reverify carried evidence after waiting, before dispatch. All 421 quickstart tests passed; local full discovery lacked the two CI-only fixture prerequisites (pinned dependency review action and PSScriptAnalyzer 1.24.0).
 - 2026-12-17 — T036 verification: CI 50182552892 attempt 1 passed on 7e8063fd14849245c3c9ad3b2bc4788f70848fd7, including full discovery with both pinned fixtures, workflow and lock validation, project checks and dependency review. SDD gates 50182552975 reported 13 unresolved threads while convergence remained in progress. Enforcement remains off; live enforcement not verified.
 - 2026-12-17 — paused in converge after pass 10: Phase 13 done; T037 starts Phase 14 in a fresh session
+- 2026-12-17 — resumed: T037 after convergence pass 10
+- 2026-12-17 — implement session: T037 (Phase 14: Convergence)
+- 2026-12-17 — T037: reproduced a dispatch after a covered receipt expired during polling. Admission now rereads carried publications, verifies live mirrors and closures and compares the complete reconstructed record after the required failures. All 424 quickstart tests passed, including missing receipts across sweeps, conflicting bindings, omitted findings, withdrawn closure proof and one mock dispatch after restoration for PR and queue. ShellCheck, action pins and actionlint passed. No live trial or activation.
+- 2026-12-17 — implementation complete

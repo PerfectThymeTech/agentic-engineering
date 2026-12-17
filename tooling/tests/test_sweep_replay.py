@@ -502,11 +502,14 @@ class CoordinatorTest(unittest.TestCase):
         self.competing = []
         self.stamps = {}
         self.snapshot = {"complete": False, "same_repo": True}
+        self.publication = None
+        self.receipts = []
         self.clock = 0
         self.after_sleep = None
         self.revision = "b"*40
         self.checkout = self.revision
-        self.env = patch.dict(os.environ, GITHUB_REPOSITORY="octo/repo", GITHUB_REPOSITORY_ID="42",
+        self.env = patch.dict(os.environ, GITHUB_SERVER_URL="https://github.com",
+                              GITHUB_REPOSITORY="octo/repo", GITHUB_REPOSITORY_ID="42",
                               AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on", DEFAULT_BRANCH="main")
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -529,6 +532,11 @@ class CoordinatorTest(unittest.TestCase):
     def api(self, path):
         if path == "pulls/14":
             return deepcopy(self.pr)
+        if path == "actions/workflows/sdd-spec-review.lock.yml":
+            return {"id": 91}
+        if self.publication and path == f"actions/runs/{self.publication['attempt']['run_id']}":
+            return dict(id=self.publication["attempt"]["run_id"], workflow_id=91, repository={"id": 42},
+                        path=reviews.WORKFLOW, status="completed", conclusion="success", run_attempt=1)
         if path == "actions/workflows/sdd-gates.yml":
             return {"id": 45}
         if path.startswith("contents/.github/workflows/sdd-gates.yml?ref="):
@@ -540,6 +548,12 @@ class CoordinatorTest(unittest.TestCase):
         self.fail(path)
 
     def entries(self, path, key=""):
+        if path == "pulls/14/reviews":
+            return [self.publication["review"]] if self.publication else []
+        if path == "pulls/14/comments":
+            return self.publication["threads"] if self.publication else []
+        if self.publication and path == f"actions/runs/{self.publication['attempt']['run_id']}/artifacts":
+            return self.receipts
         if path == "pulls/14/files":
             return [{"filename": "specs/014-feature/spec.md"}]
         if path.startswith("actions/workflows/sdd-gates.yml/runs?head_sha="):
@@ -564,6 +578,9 @@ class CoordinatorTest(unittest.TestCase):
             return '{"workflow_run_id":91}'
 
         with patch.object(reviews, "api", self.api), patch.object(reviews, "entries", self.entries), \
+                patch.object(reviews, "verify_run"), \
+                patch.object(reviews, "artifact", side_effect=lambda *args: self.publication["receipt"]), \
+                patch.object(triage_sweep, "fetch_threads", return_value=[]), \
                 patch.object(subprocess, "check_output", return_value=self.checkout), \
                 patch.object(reviews, "active_queue", side_effect=lambda *args: self.queue), \
                 patch.object(reviews, "scheduling_record", side_effect=lambda n, **kw: (123, deepcopy(self.request))), \
@@ -733,6 +750,15 @@ class CoordinatorTest(unittest.TestCase):
         source["request_id"] = source["attempt"]["request_id"] = source["receipt"]["request_id"] = "c" * 32
         return source
 
+    def publish(self, source):
+        self.publication = deepcopy(source)
+        run = source["attempt"]["run_id"]
+        self.publication["receipt"]["attempt"] = self.publication["attempt"]
+        self.publication["review"]["body"] += (
+            "\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, "
+            f"run: https://github.com/octo/repo/actions/runs/{run} -->")
+        self.receipts = [{"name": f"sdd-receipt-{run}-1", "expired": False}]
+
     def test_persist_current_record_before_refreshing_pr_and_queue(self):
         self.add_queue()
         self.snapshot = self.finding_snapshot()
@@ -753,6 +779,7 @@ class CoordinatorTest(unittest.TestCase):
         from tooling.tests.test_spec_findings import CHANGE
 
         self.snapshot = self.finding_snapshot()
+        self.publish(self.snapshot)
         target = self.snapshot["target"]
         self.request = dict(target=target, request_id="c"*32, revision=self.revision, actor="writer",
                             state="dispatched", run_id=91, run_attempt=1, retry=0, heads=[target["head"]],
@@ -782,22 +809,15 @@ class CoordinatorTest(unittest.TestCase):
     def test_covered_receipt_recovers_before_retry_or_push_without_a_manifest(self):
         source = self.finding_snapshot()
         source["attempt"].update(run_id=91, revision=self.revision)
-        source["receipt"]["attempt"] = source["attempt"]
         record = reviews.restore_outstanding_record(source, source["request_id"], "https://github.com/octo/repo/pull/14")
         previous = dict(target=source["target"], request_id=source["request_id"], state="dispatched",
                         revision=self.revision, run_id=91, run_attempt=1, retry=0, heads=[source["target"]["head"]],
                         refresh={}, outstanding_record=record, open=reviews.outstanding_open(record))
-        source["review"]["body"] += ("\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, "
-                                     "run: https://github.com/octo/repo/actions/runs/91 -->")
-        origin = dict(id=91, workflow_id=91, repository={"id": 42}, path=reviews.WORKFLOW)
 
         def read(repo, pr, timeline, decides, **options):
             if self.request != previous:
                 return self.snapshot
-            with patch.object(reviews, "api", return_value=origin), \
-                    patch.object(reviews, "entries", side_effect=[[source["review"]], [], artifacts]), \
-                    patch.object(reviews, "artifact", return_value=source["receipt"]), \
-                    patch.object(reviews, "verify_run") as verify:
+            with patch.object(reviews, "verify_run") as verify:
                 result = triage_sweep.review_snapshot(pr, [], timeline, decides, **options)
                 verify.assert_called_once_with(source["attempt"], 42, finished=True)
                 return result
@@ -806,14 +826,14 @@ class CoordinatorTest(unittest.TestCase):
             with self.subTest(push=push), patch.dict(os.environ, GITHUB_SERVER_URL="https://github.com"):
                 self.request = deepcopy(previous)
                 self.calls.clear()
-                artifacts = [{"name": "sdd-receipt-91-1", "expired": False}]
+                self.publish(source)
                 events = []
                 if push:
                     self.pr["labels"] = []
                     self.pr["head"]["sha"] = "e"*40
                     self.new_run("e"*40, 72)
                 else:
-                    artifacts.append({"name": "sdd-manifest-91-1", "expired": True})
+                    self.receipts.append({"name": "sdd-manifest-91-1", "expired": True})
                     self.pr["labels"] = [{"name": "sdd:re-review"}]
                     events.append(dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"]))
                 self.assertIn("Unconfirmed reservation", self.tick(events, lose_write=True, read_snapshot=read))
@@ -828,6 +848,75 @@ class CoordinatorTest(unittest.TestCase):
                 self.assertIn(f"inputs[review_head]={self.pr['head']['sha']}", self.calls[0])
                 self.tick(events)
                 self.assertEqual(len(self.calls), 1)
+
+    def test_pending_replacement_rechecks_receipt_after_polling_and_restart(self):
+        source = self.finding_snapshot()
+        source["attempt"]["revision"] = self.revision
+        self.publish(source)
+        record = reviews.restore_outstanding_record(source, source["request_id"], "https://github.com/octo/repo/pull/14")
+        self.request = dict(target=source["target"], request_id=source["request_id"], state="dispatched",
+                            revision=self.revision, run_id=1081, run_attempt=1, retry=0, heads=["a"*40],
+                            refresh={}, outstanding_record=record, open=reviews.outstanding_open(record))
+        self.pr["head"]["sha"] = "e"*40
+        self.new_run("e"*40, 72)
+        self.add_queue()
+
+        def expire_and_fail():
+            self.assertEqual(self.request["state"], "pending")
+            self.receipts[0]["expired"] = True
+            self.observe_failure()
+
+        self.after_sleep = expire_and_fail
+        result = self.tick(read_snapshot=lambda *args, **opts: source if opts.get("for_replacement") else self.snapshot)
+        self.assertIn("restore original authenticated", result)
+        self.assertFalse(self.calls)
+        self.assertCountEqual(self.reruns, ["72", "71"])
+        pending = deepcopy(self.request)
+        self.assertEqual(pending["open"], reviews.outstanding_open(record))
+        self.receipts.clear()
+        self.assertIn("restore original authenticated", self.tick())
+        self.assertEqual(self.request, pending)
+        self.assertFalse(self.calls)
+        self.publish(source)
+        with patch.dict(self.publication["receipt"], request_id="wrong"):
+            self.assertIn("restore original authenticated", self.tick())
+            self.assertEqual(self.request, pending)
+            self.assertFalse(self.calls)
+        omitted = reviews.make_outstanding_record(pending["target"], pending["request_id"],
+                                                  record["sha256"], {}, record["coverage"])
+        with patch.dict(self.request, outstanding_record=omitted, link_record=omitted, open={}, link_open={}):
+            self.assertIn("restore original authenticated", self.tick())
+            self.assertFalse(self.calls)
+        self.assertIn("Dispatched", self.tick())
+        self.tick()
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("inputs[review_head]=" + "e"*40, self.calls[0])
+
+    def test_pending_replacement_requires_live_closure_evidence(self):
+        from tooling.tests.test_spec_findings import triage_round
+
+        source = self.finding_snapshot()
+        source["attempt"]["revision"] = self.revision
+        self.publish(source)
+        events, (audit, landing) = triage_round(source, "R81F1", "fixed", repo="octo/repo")
+        with patch.object(reviews, "audit_artifacts", return_value=(audit, landing)):
+            triage_sweep.read_dispositions(source, events, [], lambda _: True)
+            record = reviews.restore_outstanding_record(source, source["request_id"], "https://github.com/octo/repo/pull/14")
+            self.assertEqual(len(record["closures"]), 1)
+            self.assertFalse(record["findings"])
+            self.request = dict(target=source["target"], request_id=source["request_id"], state="dispatched",
+                                revision=self.revision, run_id=1081, run_attempt=1, retry=0, heads=["a"*40],
+                                refresh={}, outstanding_record=record, open={})
+            self.pr["head"]["sha"] = "e"*40
+            self.new_run("e"*40, 72)
+            self.tick(events, read_snapshot=lambda *args, **opts: source if opts.get("for_replacement") else self.snapshot)
+            self.observe_failure()
+            pending = deepcopy(self.request)
+            self.assertIn("restore original authenticated", self.tick())
+            self.assertEqual(self.request, pending)
+            self.assertFalse(self.calls)
+            self.assertIn("Dispatched", self.tick(events))
+            self.assertEqual(len(self.calls), 1)
 
     def test_lost_covered_receipt_blocks_retry_and_push(self):
         source = self.finding_snapshot()

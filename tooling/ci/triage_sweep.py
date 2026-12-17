@@ -1657,10 +1657,27 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         # A new queue entry, competing attempt, or changed permission invalidates admission.
         if not trusted_gate_definitions(checks, revision):
             return "Update the reviewed gate workflow from the default branch. " + recovery
+        # Pending gate snapshots deliberately contain no publication evidence.
+        # Rebuild the carried record after polling, including on a resumed sweep.
+        try:
+            carried = reviews.collect_carried(request)
+            timeline = fetch_timeline(repo, number)
+            if carried is not None:
+                threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
+                read_dispositions(carried, timeline, threads, decides)
+                record = request["outstanding_record"]
+                url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
+                if outstanding_record_from_snapshot(
+                        reviews, carried, target, request["request_id"], record,
+                        request["open"], url, carried["target"]) != record:
+                    return history_recovery
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, PermissionUnavailable,
+                RecursionError, subprocess.SubprocessError, zipfile.BadZipFile):
+            return history_recovery
         live = reviews.api(f"pulls/{number}")
         if (reviews.live_target(live, repo_id) != target or request["revision"] != revision
                 or not decides(request["actor"]) or reviews.scheduling_record(number) != (comment, request)
-                or live_review_snapshot(repo, live, fetch_timeline(repo, number), decides) != snapshot
+                or live_review_snapshot(repo, live, timeline, decides) != snapshot
                 or review_checks(live, request) != checks):
             return recovery
         reviews.require_current(revision)

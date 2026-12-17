@@ -494,7 +494,7 @@ def read_mirrors(comments: list, keys: set[str]) -> dict:
 
 
 def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset(),
-              prior_versions: dict | None = None) -> tuple[dict, bool]:
+              prior_versions: dict | None = None, strict_mirrors: bool = False) -> tuple[dict, bool]:
     """Replay verified sources in publication order. Only independently verified closures count."""
     history, threads, ref = snapshot.get("history"), snapshot.get("threads"), snapshot.get("default_ref")
     if (snapshot.get("complete") is not True or not isinstance(history, list) or not isinstance(threads, list)
@@ -570,6 +570,8 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset(),
             if actual != mirrors:
                 raise InvalidReview("Incomplete inline publication")
         except InvalidReview:
+            if strict_mirrors:
+                raise InvalidReview("Retained mirror evidence differs from live comments")
             # An incomplete historical publication cannot close its findings.
             # Only a complete replacement can satisfy current readiness.
             partial |= entry is snapshot
@@ -629,22 +631,9 @@ def validate_retained_record_sources(snapshot: dict, pr_url: str) -> None:
     if not records:
         return
     replay = {key: value for key, value in snapshot.items() if key not in ("link_record", "outstanding_record")}
-    findings, partial = reconcile(replay, pr_url)
-    if partial:
-        raise InvalidReview("Cannot establish complete review history")
+    findings, _ = reconcile(replay, pr_url, strict_mirrors=True)
     publications = [snapshot, *snapshot["history"]]
     by_review = {entry["review"]["id"]: entry for entry in publications}
-    for entry in publications:
-        receipt = entry.get("receipt")
-        if not isinstance(receipt, dict):
-            continue
-        review_id = entry["review"]["id"]
-        keys = {item["id"] for item in parse_record(entry["review"]["body"])["findings"]}
-        actual = read_mirrors([comment for comment in snapshot["threads"]
-                               if comment.get("pull_request_review_id") == review_id
-                               and not comment.get("in_reply_to_id")], keys)
-        if actual != receipt.get("mirrors"):
-            raise InvalidReview("Retained mirror evidence differs from live comments")
     history_coverage = []
     current_coverage = []
     historical_findings = set()
@@ -1257,13 +1246,10 @@ def collect(pr: dict, *, recovery_request: dict | None = None, for_replacement: 
     return _collect_reserved(target, request, for_replacement=for_replacement)
 
 
-def _collect_reserved(target: dict, request: dict, *, for_replacement: bool = False) -> dict:
+def _read_publications(target: dict, request: dict, *, for_replacement: bool) -> tuple[list, list, list]:
     number = target["pr"]
-    if request["state"] == "pending":
-        return dict(same_repo=True, complete=False, pending=True, target=target, request_id=request["request_id"])
     ref = "refs/heads/" + os.environ["DEFAULT_BRANCH"]
     repo_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
-    pr_url = f"{repo_url}/pull/{number}"
     reviews = entries(f"pulls/{number}/reviews")
     comments = entries(f"pulls/{number}/comments")
     runs = {}
@@ -1415,8 +1401,6 @@ def _collect_reserved(target: dict, request: dict, *, for_replacement: bool = Fa
             add_publication(entry)
         if expired_manifests and represented != {review["id"] for review in runs[run_id]}:
             raise IncompleteHistory()
-    if len(active) != 1:
-        raise InvalidReview("Expected a complete current review")
     sources = {p["review"]["id"] for p in [*history, *active]}
     retained_roots = {
         mirror["root"]
@@ -1428,6 +1412,42 @@ def _collect_reserved(target: dict, request: dict, *, for_replacement: bool = Fa
     }
     roots = [c for c in comments if not c.get("in_reply_to_id")
              and (c["pull_request_review_id"] in sources or c.get("id") in retained_roots)]
+    return active, history, roots
+
+
+def collect_carried(request: dict) -> dict | None:
+    """Replay only historical evidence for dispatch, never as a pending head's gate result."""
+    record = request["outstanding_record"]
+    if request["state"] != "pending" or request.get("link_record") != record:
+        raise IncompleteHistory()
+    validate_reservation_history(request)
+    target = request["target"]
+    active, history, roots = _read_publications(target, request, for_replacement=True)
+    if active:
+        raise IncompleteHistory()
+    if not history:
+        if record["coverage"] or record["findings"] or record["closures"]:
+            raise IncompleteHistory()
+        return None
+    history.sort(key=lambda entry: entry["review"]["id"])
+    latest = history.pop()
+    snapshot = dict(latest, history=history, complete=True, default_ref="refs/heads/" + os.environ["DEFAULT_BRANCH"],
+                    request_id=latest["attempt"]["request_id"], threads=roots)
+    if publication_coverage(snapshot) != record["coverage"]:
+        raise IncompleteHistory()
+    pr_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/pull/{target['pr']}"
+    reconcile(snapshot, pr_url, strict_mirrors=True)
+    return snapshot
+
+
+def _collect_reserved(target: dict, request: dict, *, for_replacement: bool = False) -> dict:
+    if request["state"] == "pending":
+        return dict(same_repo=True, complete=False, pending=True, target=target, request_id=request["request_id"])
+    active, history, roots = _read_publications(target, request, for_replacement=for_replacement)
+    if len(active) != 1:
+        raise InvalidReview("Expected a complete current review")
+    ref = "refs/heads/" + os.environ["DEFAULT_BRANCH"]
+    pr_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/pull/{target['pr']}"
     snapshot = dict(active[0], history=history, complete=True, same_repo=True, default_ref=ref,
                     request_id=request["request_id"], threads=roots)
     if "outstanding_record" in request:
