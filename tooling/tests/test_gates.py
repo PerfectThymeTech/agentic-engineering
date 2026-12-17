@@ -86,6 +86,51 @@ class GatesLedgerTest(unittest.TestCase):
     def test_init_derives_issue_from_directory_name(self):
         self.assertEqual(run("get", "--feature-dir", str(self.dir), "issue")[1].strip(), "42")
 
+    def test_confirmed_local_history_matches_revision_pinned_remote_reader(self):
+        from tooling.tests.test_auto_continue import EvidenceTest, auto_continue, NOW
+
+        fixture = EvidenceTest()
+        fixture.setUp()
+        root = Path(self.tmp.name)
+        feature = root / fixture.directory
+        feature.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+        git("init", "-q", "-b", "copilot/x")
+        git("config", "user.name", "Test")
+        git("config", "user.email", "test@example.com")
+        revisions = {}
+        for ref, files in fixture.files.items():
+            for name, content in files.items():
+                (feature / name).write_text(content, encoding="utf-8")
+            if ref == fixture.completed:
+                (root / "lib.py").write_text("result = 1\n")
+            git("add", "-A")
+            with patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2026-12-10T11:02:00Z"}):
+                git("commit", "-qm", "feat(x): order output (T001) Refs #42")
+            revisions[git("rev-parse", "HEAD")] = files
+        fixture.files = revisions
+        fixture.pending, fixture.approved, fixture.completed, fixture.head = revisions
+        fixture.pr["head"]["sha"] = fixture.head
+        fixture.runs[0]["head_sha"] = fixture.pending
+        fixture.comments[0]["body"] = "@copilot approve " + fixture.pending
+        remote = fixture.snapshot()
+        (feature / "tasks.md").write_text("unpublished local edits")
+        local = gates.local_history(feature, fixture.head)
+        self.assertEqual(local["approval"], remote["state"].scope.revision)
+        self.assertEqual(local["steps"][-1].checked, remote["checkpoint"].completed)
+        self.assertEqual(auto_continue.policy.progress(local["steps"], "42", local["approval"],
+                                                       local["approval"], local["approval"]), remote["progress"])
+        with patch.object(gates, "_remote_tip", return_value=fixture.head):
+            evidence = gates.local_evidence(feature, "o/r", fixture.pr, fixture.runs, fixture.comments,
+                                            lambda c: True, NOW, validated=True, dependencies_ready=True)
+        self.assertEqual(evidence, remote)
+        self.assertEqual(auto_continue.policy.decide(evidence["state"]).reason, "time capacity usage unverified")
+        with self.assertRaises(ValueError):
+            gates.local_history(feature, "--all")
+
     def test_set_rejects_unknown_gate_values(self):
         with self.assertRaises(SystemExit):
             run("set", "--feature-dir", str(self.dir), "clarify=done")

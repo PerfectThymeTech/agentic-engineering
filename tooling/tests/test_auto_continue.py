@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import asdict
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from io import StringIO
@@ -43,6 +44,103 @@ def run(run_id, status="completed", conclusion="success", at="2026-12-10T11:00:0
 def relay(after, session, tasks, approval=1, passes=0, at="2026-12-10T11:30:00Z"):
     return {"after": str(after), "session": str(session), "tasks": str(tasks), "approval": str(approval),
             "passes": str(passes), "created_at": at}
+
+
+class EvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = "specs/042-x"
+        self.pending, self.approved, self.completed, self.head = (s * 40 for s in "abcd")
+        self.pr = {"number": 14, "state": "open", "head": {"ref": "copilot/x", "sha": self.head,
+                                                           "repo": {"full_name": "o/r"}}}
+        self.runs = [dict(run(7), head_sha=self.pending, head_branch="copilot/x")]
+        self.comments = [{"user": {"login": "owner", "type": "User"}, "id": 12,
+                          "created_at": "2026-12-10T11:01:00Z", "body": "@copilot approve " + self.pending}]
+        self.gates = ledger_text().replace("approval: approved", "approval: approved\napproved_by: owner\n"
+                                          "analyze: passed\nclarify: passed\nplan: done\ntasks: done")
+        self.plan = 'SDD capacity: {"time":["seconds",3600,7200],"cost":["units",10,20],"context":["tokens",100,200]}'
+        self.check = "| T001 | verify | ordered output | in order | pass |\n"
+        self.files = {
+            self.pending: {"gates.md": ledger_text(approval="pending"), "tasks.md": tasks_text(0, 2),
+                           "plan.md": self.plan, "spec.md": "FR-001: Order results", "research.md": "## Checks\n"},
+            self.approved: {"gates.md": self.gates},
+            self.completed: {"tasks.md": tasks_text(1, 2), "research.md": "## Checks\n" + self.check},
+            self.head: {"gates.md": self.gates + "- 2026-12-10 — approved for implementation again\n"},
+        }
+
+    def github(self, args, **kwargs):
+        self.assertIsNotNone(kwargs.get("deadline"))
+        path = args[1]
+        if "/commits/" in path:
+            sha = path.split("/")[-1].split("?")[0]
+            index = list(self.files).index(sha)
+            names = [f"{self.directory}/{name}" for name in self.files[sha]]
+            if sha == self.completed:
+                names.append("lib.py")
+            return json.dumps({"sha": sha, "parents": [{"sha": list(self.files)[index-1]}] if index else [],
+                               "commit": {"message": "feat(x): order output (T001) Refs #42",
+                                          "committer": {"date": "2026-12-10T11:02:00Z"}},
+                               "files": [{"filename": name} for name in names]})
+        name, sha = path.split("/")[-1].split("?ref=")
+        for ref in reversed(list(self.files)[:list(self.files).index(sha) + 1]):
+            if name in self.files[ref]:
+                return self.files[ref][name]
+        raise AssertionError(path)
+
+    def snapshot(self):
+        with patch.object(auto_continue, "gh_text", side_effect=self.github):
+            return auto_continue.remote_evidence("o/r", self.pr, self.directory, self.runs, self.comments,
+                                                 lambda c: c["user"]["login"] == "owner", NOW)
+
+    def test_pins_history_to_real_transition_and_counts_legacy_requests_after_takeover(self):
+        evidence = self.snapshot()
+        self.assertEqual(evidence["progress"], "verified")
+        state = evidence["state"]
+        self.assertEqual(state.approval.revision, self.approved)
+        self.assertEqual(state.capacity.usage.consumed(), (0, 1))
+        self.assertEqual(state.capacity.blocker(state.scope, state.writer, restart=True), "")
+        self.assertEqual(asdict(evidence["checkpoint"])["completed"], ("T001",))
+        self.runs.append(dict(run(8, at="2026-12-10T11:35:00Z"), head_sha=self.completed, head_branch="copilot/x"))
+        self.assertEqual(self.snapshot()["progress"], "stall")
+        self.comments.append(dict(self.comments[0], id=13, created_at="2026-12-10T11:30:00Z",
+                                  body="<!-- sdd-auto-continue:relay after=7 approval=1 session=1 tasks=1 passes=0 -->"))
+        evidence = self.snapshot()
+        self.assertEqual(evidence["state"].capacity.usage.consumed(), (1, 2))
+        self.assertEqual(evidence["progress"], "stall")
+
+    def test_drift_missing_history_or_untrusted_approval_cannot_supply_evidence(self):
+        original = self.files[self.head]
+        for change in ({"plan.md": "SDD capacity: {}"}, {"spec.md": "changed"},
+                       {"tasks.md": tasks_text(1, 2).replace("task", "edit")}, {"research.md": "changed"}):
+            self.files[self.head] = change
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.snapshot()
+        self.files[self.head] = original
+        self.runs[0]["head_sha"] = "e" * 40
+        with self.assertRaises(ValueError):
+            self.snapshot()
+        self.runs[0]["head_sha"] = self.pending
+        self.comments[0]["user"]["login"] = "stranger"
+        with self.assertRaises(ValueError):
+            self.snapshot()
+
+    def test_missing_capacity_and_unverified_research_are_not_progress_authority(self):
+        self.files[self.pending]["plan.md"] = "No capacity bounds"
+        self.files[self.completed]["research.md"] = "## Checks\n"
+        evidence = self.snapshot()
+        self.assertEqual(evidence["progress"], "stall")
+        self.assertIsNone(evidence["state"].capacity)
+        self.files[self.head] = {"tasks.md": tasks_text(1, 2) + "- [ ] T003 fix per FR-099\n",
+                                 "research.md": "## Checks\n| T003 | run | expected | missing | fail | FR-099 |\n"}
+        with self.assertRaises(ValueError):
+            self.snapshot()
+
+    def test_partial_runs_and_edited_approval_do_not_establish_an_allowance(self):
+        with patch.object(auto_continue, "gh_pages", return_value=[{"total_count": 2, "workflow_runs": self.runs}]):
+            with self.assertRaises(ValueError):
+                auto_continue.branch_runs("o/r", "copilot/x")
+        self.comments[0]["updated_at"] = "2026-12-10T11:02:00Z"
+        with self.assertRaises(ValueError):
+            self.snapshot()
 
 
 class LedgerTest(unittest.TestCase):

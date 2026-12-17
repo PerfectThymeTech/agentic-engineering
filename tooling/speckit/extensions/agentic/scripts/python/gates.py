@@ -747,6 +747,62 @@ def _git(directory: Path, *args: str) -> str:
     return result.stdout.rstrip("\n")
 
 
+@lru_cache(maxsize=1)
+def _evidence_reader():
+    directory = Path(_execution_policy().__file__).parent
+    sys.path.insert(0, str(directory))
+    try:
+        import auto_continue
+        if Path(auto_continue.__file__).resolve().parent != directory:
+            raise ImportError("unexpected evidence reader")
+        return auto_continue
+    finally:
+        sys.path.pop(0)
+
+
+def local_history(feature: Path, head: str) -> dict:
+    """Never read working-tree edits as published approval or verification evidence."""
+    root = Path(_git(feature, "rev-parse", "--show-toplevel")).resolve()
+    directory = feature.resolve().relative_to(root).as_posix()
+
+    def commit(sha):
+        parents, date, subject = _git(root, "show", "-s", "--format=%P%n%ct%n%s", sha).split("\n", 2)
+        if not parents:
+            raise ValueError("incomplete history")
+        parent = parents.split()[0]
+        names = _git(root, "diff", "--no-renames", "--name-only", "-z", parent, sha, "--")
+        timestamp = _dt.datetime.fromtimestamp(int(date), _dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return parent, subject, set(names.rstrip("\0").split("\0")), timestamp
+
+    def read(sha, name):
+        ref = f"{sha}:{directory}/{name}"
+        if name == "research.md" and not _git(root, "ls-tree", sha, "--", f"{directory}/{name}"):
+            return ""
+        if int(_git(root, "cat-file", "-s", ref)) > 512_000:
+            raise ValueError("oversized evidence")
+        return _git(root, "show", ref)
+
+    return _evidence_reader().published_history(directory, head, commit, read)
+
+
+def local_evidence(feature: Path, repo, pr, runs, comments, trusted, now, *, runtime=None, base=None,
+                   validated=False, dependencies_ready=False):
+    """Build the execution snapshot for main(..., execution=...) from trusted session inputs."""
+    reader = _evidence_reader()
+    branch = _git(feature, "symbolic-ref", "--short", "HEAD")
+    if pr["head"]["ref"] != branch or pr["head"]["repo"]["full_name"] != repo or pr["state"] != "open":
+        raise ValueError("checkout does not match pull request")
+    head = _remote_tip(feature, branch)
+    if head != pr["head"]["sha"]:
+        raise ValueError("remote advanced")
+    history = local_history(feature, head)
+    evidence = reader.execution_evidence(repo, pr, f"specs/{feature.name}", runs, comments, trusted, now, history,
+                                         runtime=runtime)
+    evidence["state"] = replace(evidence["state"], base=base, validated=validated,
+                                dependencies_ready=dependencies_ready)
+    return evidence
+
+
 def _remote_tip(root: Path, branch: str) -> str:
     ref = f"refs/heads/{branch}"
     _git(root, "check-ref-format", ref)

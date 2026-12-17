@@ -39,6 +39,13 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
 
+# Isolated review-triage bundles import the comment helpers without the execution modules.
+try:
+    import execution_policy as policy
+    import sdd_gates
+except ModuleNotFoundError:
+    policy = None
+
 CAP = 8
 NO_START = timedelta(minutes=20)
 AGENT_PATH = "dynamic/copilot-swe-agent/copilot"
@@ -341,9 +348,228 @@ def read_ledger(repo: str, directory: str, ref: str) -> dict:
                         read_file(repo, f"{directory}/questions.md", ref))
 
 
+SHA = re.compile("[0-9a-f]{40}")
+TASK_ID = re.compile(r"^\s*- \[([ xX])\] (T[0-9]+)\b", re.M)
+EVIDENCE_FILES = ("gates.md", "tasks.md", "spec.md", "plan.md", "research.md")
+
+
+def _checks(before, after, spec, tasks):
+    """Only newly appended, bounded results. A check field is data, never a command."""
+    if not after.startswith(before):
+        raise ValueError("check history rewritten")
+    for line in after[len(before):].splitlines():
+        if not re.match(r"^\| T[0-9]+ ", line):
+            continue
+        fields = [cell.strip().strip("`") for cell in line.strip("|").split("|")]
+        if len(fields) not in (5, 6) or len(line) > 4096:
+            raise ValueError("invalid check record")
+        result = policy.Check(*fields)
+        if result.source:
+            if (not re.fullmatch(r"(FR|SC)-[0-9]+", result.source)
+                    or not re.search(rf"\b{result.source}\b", spec)
+                    or not re.search(rf"^- \[.?\] {result.task}\b.*\b{result.source}\b", tasks, re.M)):
+                raise ValueError("gap outside approved scope")
+        yield result
+
+
+def published_history(directory, head, commit, read):
+    """Identical first-parent comparison for local Git and revision-pinned GitHub data."""
+    if policy is None:
+        raise ValueError("execution policy unavailable")
+    if not SHA.fullmatch(head) or not re.fullmatch(r"specs/[0-9]+-[\w.-]+", directory):
+        raise ValueError("invalid feature revision")
+    files = {name: read(head, name) for name in EVIDENCE_FILES}
+    current = parse_ledger(files["gates.md"], files["tasks.md"])
+    steps = []
+    sha = head
+    for _ in range(256):
+        parent, subject, changed, date = commit(sha)
+        if not SHA.fullmatch(parent) or parent == sha:
+            raise ValueError("missing first parent")
+        ledger = parse_ledger(files["gates.md"])
+        data = ledger["data"]
+        if (data.get("approval") != "approved" or not data.get("approved_by")
+                or str(int(directory.split("/")[1].split("-")[0])) != data.get("issue")
+                or data.get("feature") != directory.split("/")[1]
+                or any(data.get(k) != v for k, v in (("analyze", "passed"), ("tasks", "done"),
+                                                     ("plan", "done"), ("clarify", "passed")))):
+            raise ValueError("invalid approval")
+        prior = files.copy()
+        for name in EVIDENCE_FILES:
+            if f"{directory}/{name}" in changed:
+                prior[name] = read(parent, name)
+        for name in ("spec.md", "plan.md"):
+            if not files[name] or sdd_gates._lines(prior[name]) != sdd_gates._lines(files[name]):
+                raise ValueError("approved scope changed")
+        before, lines = sdd_gates._task_blocks(prior["tasks.md"])
+        after, others = sdd_gates._task_blocks(files["tasks.md"])
+        if any(after.get(k) != v for k, v in before.items()) or not set(lines) <= set(others):
+            raise ValueError("approved task changed")
+        marks = TASK_ID.findall(files["tasks.md"])
+        tasks = tuple(task for _, task in marks)
+        done = tuple(task for mark, task in marks if mark != " ")
+        checks = tuple(_checks(prior["research.md"], files["research.md"], files["spec.md"], files["tasks.md"]))
+        work = any(not path.startswith(directory + "/") for path in changed)
+        steps.append(policy.Revision(sha, parent, tasks, done, checks, subject, work))
+        old = parse_ledger(prior["gates.md"])["data"]
+        if old.get("approval") != "approved":
+            if old.get("approval") != "pending" or old.get("feature") != data["feature"]:
+                raise ValueError("unverified approval transition")
+            if old.get("issue") != data["issue"] or before != after:
+                raise ValueError("approval baseline mismatch")
+            return dict(approval=sha, parent=parent, date=date, human=data["approved_by"].lstrip("@"), ledger=current,
+                        issue=data["issue"], plan=files["plan.md"], steps=tuple(reversed(steps)))
+        if old.get("approved_by") != data["approved_by"] or old.get("issue") != data["issue"]:
+            raise ValueError("approval identity changed")
+        sha, files = parent, prior
+    raise ValueError("incomplete history")
+
+
+def remote_history(repo, directory, head, deadline):
+    def commit(sha):
+        raw = gh_text(["api", f"repos/{repo}/commits/{sha}?per_page=100"], deadline=deadline)
+        item = json.loads(raw)
+        if (item["sha"] != sha or not item["parents"] or len(item["files"]) >= 100
+                or any(not f.get("filename") for f in item["files"])):
+            raise ValueError("truncated or mismatched commit")
+        changed = {f[k] for f in item["files"] for k in ("filename", "previous_filename") if k in f}
+        if len(item["parents"]) > 1:
+            # GitHub's merge file list can omit changes relative to the first parent.
+            changed.update(f"{directory}/{name}" for name in EVIDENCE_FILES)
+        meta = item["commit"]
+        return item["parents"][0]["sha"], meta["message"].split("\n")[0], changed, meta["committer"]["date"]
+
+    def read(sha, name):
+        path = f"repos/{repo}/contents/{quote(directory)}/{name}?ref={sha}"
+        try:
+            text = gh_text(["api", path, "-H", "Accept: application/vnd.github.raw"], deadline=deadline)
+        except subprocess.CalledProcessError as err:
+            if name == "research.md" and "HTTP 404" in (err.stderr or ""):
+                return ""
+            raise
+        if len(text) > 512_000:
+            raise ValueError("oversized evidence")
+        return text
+
+    return published_history(directory, head, commit, read)
+
+
+def _capacity(scope, usage, plan, approval_body, now, *, runtime=None):
+    """Fallback amounts come only from the approved version, never the current PR description."""
+    rows = re.findall(r"^SDD capacity: (.+)$", plan + "\n" + approval_body, re.M)
+    if len(rows) > 1 or (rows and len(rows[0]) > 1024):
+        raise ValueError("ambiguous resource limits")
+    bounds = json.loads(rows[0]) if rows else {}
+    resources = {}
+    if not isinstance(bounds, dict) or set(bounds) - {"time", "context", "cost"}:
+        raise ValueError("invalid resource limits")
+    for name in ("time", "context", "cost"):
+        resource = (runtime or {}).get(name)
+        if name in bounds:
+            if not isinstance(bounds[name], list) or len(bounds[name]) != 3:
+                raise ValueError("invalid resource bound")
+            unit, maximum, total = bounds[name]
+            bound = policy.Bound(scope, unit, maximum, total)
+            if resource is None:
+                resource = policy.Resource(unit, 1, bound=bound)
+            else:
+                resource = policy.Resource(resource.unit, resource.needed, resource.live, bound,
+                                           resource.spent, resource.reserved)
+        if resource is None:
+            return None
+        resources[name] = resource
+    return policy.Capacity(usage, int(now.timestamp()), 60, 12 * 60, **resources)
+
+
+def execution_evidence(repo, pr, directory, runs, comments, trusted, now, history, *, runtime=None):
+    """Bind sessions, capacity and existing relay reservations to one approved first-parent chain."""
+    steps, approval, parent = history["steps"], history["approval"], history["parent"]
+    head, human = pr["head"], history["human"]
+    if (steps[-1].sha != head["sha"] or not human or not history["issue"].isdigit()
+            or head["repo"]["full_name"] != repo or pr["state"] != "open"):
+        raise ValueError("head or approval mismatch")
+    approvals = [c for c in comments if re.match(r"^@copilot\s+approve\b", c.get("body", ""), re.I)
+                 and trusted(c) and c["user"]["login"].lower() == human.lower()
+                 and c["created_at"] <= history["date"] and c.get("updated_at", c["created_at"]) == c["created_at"]]
+    if not approvals or not re.search(rf"\b{parent}\b", approvals[-1]["body"]):
+        raise ValueError("unverified human approval")
+    scope = policy.ApprovalScope(repo, int(pr["number"]), directory.split("/")[1], human, parent, approval)
+    revisions = [s.sha for s in steps]
+    sessions = agent_sessions(runs)
+    # The run that integrated approval may have started at the pre-approval revision.
+    active = [run for run in sessions if run["created_at"] >= history["date"] or run["head_sha"] in revisions]
+    initial = [run for run in sessions if run["head_sha"] == parent and run["created_at"] <= history["date"]]
+    if initial and initial[-1] not in active:
+        active.insert(0, initial[-1])
+    if (not active or active[-1] != sessions[-1] or not initial or active[0] != initial[-1]
+            or len({r["id"] for r in active}) != len(active)
+            or any(r.get("head_branch") != head["ref"] or r["head_sha"] not in [parent, *revisions]
+                   or type(r["id"]) is not int or r["id"] <= 0 for r in active)):
+        raise ValueError("session history incomplete")
+    starts = {str(r["id"]): r["head_sha"] for r in active}
+    latest = str(active[-1]["id"])
+    start = starts[latest]
+    if start == parent:
+        if len(active) != 1:
+            raise ValueError("unverified takeover")
+        start = approval
+    requests, matched = {}, {}
+    consumed = approval
+    for marker in relays(comments, trusted):
+        if marker["created_at"] < history["date"]:
+            continue
+        after = marker["after"]
+        if after not in starts or marker.get("approved", approval) != approval:
+            raise ValueError("unattributed continuation")
+        index = list(starts).index(after)
+        following = active[index + 1] if index + 1 < len(active) else None
+        compared = marker.get("head") or (following and following["head_sha"])
+        if (compared not in revisions or requests.get(after, compared) != compared
+                or marker["created_at"] < active[index]["created_at"]
+                or (following and (marker["created_at"] > following["created_at"]
+                                    or revisions.index(compared) > revisions.index(following["head_sha"])))):
+            raise ValueError("unknown consumed checkpoint")
+        requests[after] = compared
+        if following and marker["created_at"] <= following["created_at"] and not any(
+                marker["created_at"] <= c["created_at"] <= following["created_at"] and trusted(c)
+                and manual_command(c["body"]) and not RELAY_RE.search(c["body"]) for c in comments):
+            matched[str(following["id"])] = after
+        if revisions.index(compared) > revisions.index(consumed):
+            consumed = compared
+    usage = policy.Usage(scope, tuple(requests), tuple((run, matched.get(run)) for run in starts), True)
+    capacity = _capacity(scope, usage, history["plan"], approvals[-1]["body"], now, runtime=runtime)
+    writer = policy.Writer(head["ref"], latest, "agent")
+    progress = policy.progress(steps, history["issue"], approval, start, consumed)
+    if progress == "unknown":
+        raise ValueError("invalid published evidence")
+    completed = []
+    for step in steps:
+        completed = [t for t in completed if t in step.checked]
+        completed.extend(t for t in step.checked if t not in completed)
+    checkpoint = policy.Checkpoint(head["sha"], tuple(completed), tuple(t for t in steps[-1].tasks if t not in completed))
+    session = policy.Session(start, head["sha"], latest in requests, manual_resume(comments, trusted, active[-1]))
+    data = history["ledger"]["data"]
+    hold = data.get("awaiting") != "agent" or any(
+        label.get("name") == NEEDS_INPUT_LABEL for label in pr.get("labels") or [])
+    state = policy.Execution(scope, scope, writer, writer, hold, history["ledger"]["questions_open"],
+                             _int(data.get("converge_gap_passes", "0")), bool(triage_busy_reason(pr)),
+                             True, True, not waiting_reason(history["ledger"]), data.get("converge") == "converged",
+                             capacity, session=session)
+    return dict(state=state, progress=progress, checkpoint=checkpoint, usage=usage, baseline=consumed)
+
+
+def remote_evidence(repo, pr, directory, runs, comments, trusted, now, *, deadline=None):
+    deadline = deadline if deadline is not None else time.monotonic() + 90
+    history = remote_history(repo, directory, pr["head"]["sha"], deadline)
+    return execution_evidence(repo, pr, directory, runs, comments, trusted, now, history)
+
+
 def branch_runs(repo: str, branch: str, *, deadline: float | None = None) -> list[dict]:
     path = f"repos/{repo}/actions/runs?branch={quote(branch, safe='')}&event=dynamic&per_page=100"
-    runs = [run for page in gh_pages(path, deadline=deadline) for run in page["workflow_runs"]]
+    pages = gh_pages(path, deadline=deadline)
+    runs = [run for page in pages for run in page["workflow_runs"]]
+    if any(page.get("total_count", len(runs)) != len(runs) for page in pages):
+        raise ValueError("incomplete branch run history")
     if any(run.get("path") == AGENT_PATH and run.get("head_branch", branch) != branch for run in runs):
         raise ValueError("Copilot session branch mismatch")
     return runs
