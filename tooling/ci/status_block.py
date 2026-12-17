@@ -22,14 +22,20 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING, Callable, TextIO
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
+import notify  # noqa: E402
 import sdd_gates  # noqa: E402
+
+if TYPE_CHECKING:
+    from readiness import Holds, ReadyHandoff, Start
 
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 START, END = "<!-- sdd-status:start -->", "<!-- sdd-status:end -->"
+HANDOFF_START, HANDOFF_END = "<!-- sdd-handoff:start -->", "<!-- sdd-handoff:end -->"
 REFS = "<!-- sdd-refs -->"
 TEMPLATE = Path(".github/pull_request_template.md")
 BLOCK_RE = re.compile(r"^" + re.escape(START) + r"\r?\n.*?^" + re.escape(END) + r"(?=\r?$)", re.M | re.S)
@@ -275,7 +281,7 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
 
 def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict | None = None,
            paths: list[str] | None = None, note: str = "", pr_url: str = "", evidence: str = "",
-           legacy: bool = False) -> str:
+           legacy: bool = False, handoff: notify.Handoff | None = None) -> str:
     """The whole block, markers included. Links are absolute: relative links in a
     pull request description resolve against the pull request's page."""
     files = ASSESSMENT_FILES if (ledger_dir / "intake.md").exists() else FEATURE_FILES
@@ -304,7 +310,8 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
         # Entities render literally inside a code span, so the escaped title stays outside one.
         lines += ["", f"**Squash preview** (advisory): {title} (use `fix` for a bug); "
                   f"end with `Refs #{snapshot['issue']}`."]
-    return "\n".join([*lines, END])
+    block = "\n".join([*lines, END])
+    return with_handoff(block, handoff) if feature and handoff else block
 
 
 def continuation_note(repo: str, number: str, ledger_dir: Path, head_sha: str, *, snapshot=None) -> str:
@@ -381,8 +388,132 @@ def matches_issue(body: str, snapshot: dict) -> bool:
 
 def revision(pr: dict) -> tuple:
     head, base = pr.get("head") or {}, pr.get("base") or {}
-    return (pr.get("state"), pr.get("title"), pr.get("body"), pr.get("updated_at"),
+    return (pr.get("number"), pr.get("state"), pr.get("draft"), pr.get("labels"),
+            pr.get("title"), pr.get("body"), pr.get("updated_at"),
             (head.get("repo") or {}).get("full_name"), head.get("sha"), base.get("sha"), base.get("ref"))
+
+
+def with_handoff(body: str, item: notify.Handoff | None) -> str:
+    """Change only the handoff at the front of the owned status, not the author's text or gate details."""
+    region = status_region(body)
+    if not region:
+        raise ValueError("Missing status region")
+    block = region.group()
+    newline = "\r\n" if "\r\n" in block else "\n"
+    heading = "### SDD status" + newline * 2
+    before, separator, rest = block.partition(heading)
+    if not separator or heading in rest:
+        raise ValueError("Ambiguous status heading")
+    if HANDOFF_START in body or HANDOFF_END in body:
+        if (body.count(HANDOFF_START) != 1 or body.count(HANDOFF_END) != 1
+                or not rest.startswith(HANDOFF_START + newline) or HANDOFF_END + newline * 2 not in rest):
+            raise ValueError("Ambiguous handoff region")
+        rest = rest.split(HANDOFF_END + newline * 2, 1)[1]
+    if item:
+        notice = notify.handoff_body(item).replace("\n", newline)
+        rest = newline.join((HANDOFF_START, notice, HANDOFF_END, "", rest))
+    return body[:region.start()] + before + heading + rest + body[region.end():]
+
+
+def start_notice(event: ReadyHandoff, starts: tuple[Start, ...]) -> notify.Handoff:
+    if tuple(row.kind for row in starts) != ("code", "spec", "validation"):
+        raise ValueError("Missing independent handoff rows")
+    base = f"https://github.com/{event.repo}"
+    rows = []
+    for row in starts:
+        links = []
+        for proof in row.proofs:
+            if proof.handoff != event:
+                raise ValueError("Stale execution evidence")
+            if proof.review_id:
+                links.append(f"{base}/pull/{event.number}#pullrequestreview-{proof.review_id}")
+            else:
+                links.extend(f"{base}/actions/runs/{proof.run_id}/job/{job}" for job in proof.jobs)
+        rows.append(notify.StartRow(row.state, tuple(links)))
+    return notify.Handoff(event.head, event.round_id, "ready", "ready", event.event.id, tuple(rows))
+
+
+def current_handoff(item: notify.Handoff, holds: Holds) -> notify.Handoff:
+    if holds.round_id != item.round_id:
+        raise ValueError("Draft round changed")
+    if item.ready_event and (not holds.ready_event or holds.ready_event.id != item.ready_event or not holds.clear):
+        raise ValueError("Ready event changed")
+    if item.actual == "draft" and item.kind not in ("disputed", "record", "uncertain"):
+        if holds.return_held:
+            return item._replace(kind="return")
+        if holds.label_held:
+            return item._replace(kind="hold")
+    return item
+
+
+def publish_handoff(item: notify.Handoff, *, repo: str, issue: str, pr: dict,
+                    read_pr: Callable[[], dict], read_holds: Callable[[dict], Holds],
+                    patch_body: Callable[[str], None], notice: Callable[[str, str], None],
+                    summary: TextIO | None = None) -> bool:
+    """Publish from the trusted sweep without running the PR's ledger or rewriting its summary."""
+    text = notify.handoff_body(item)
+    try:
+        body = pr["body"]
+        if (pr["state"] != "open" or pr["head"]["repo"]["full_name"] != repo
+                or pr["head"]["sha"] != item.head or item.actual not in ("ready", "draft")
+                or pr["draft"] is not (item.actual == "draft")
+                or not matches_issue(body, {"kind": "sdd", "issue": issue})):
+            raise ValueError("Not a current same-repository handoff")
+        item = current_handoff(item, read_holds(pr))
+        text = notify.handoff_body(item)
+        updated = with_handoff(body, item)
+        if revision(read_pr()) != revision(pr):
+            raise ValueError("Concurrent PR change")
+        if updated != body:
+            patch_body(updated)
+            live = read_pr()
+            expected = {**pr, "body": updated, "updated_at": live.get("updated_at")}
+            if revision(live) != revision(expected):
+                raise ValueError("Handoff changed while publishing")
+        else:
+            live = pr
+        current = current_handoff(item, read_holds(live))
+        if current != item:
+            text = notify.handoff_body(current)
+            raise ValueError("Hold changed before notice")
+        notice(item.round_id, text)
+        return True
+    except notify.REVIEW_READ_ERRORS:
+        if summary is not None:
+            print(text, file=summary)
+        elif path := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(path, "a", encoding="utf-8") as output:
+                print(text, file=output)
+        else:
+            print(text)
+        return False
+
+
+def tracked_notice(repo: str, pr: dict) -> notify.Handoff | None:
+    """Read the bot-owned notice, not a potentially edited copy in the PR description."""
+    import readiness_github
+    import triage_sweep
+
+    api = readiness_github.GitHub(repo, triage_sweep.gh_text, triage_sweep, timeout=30,
+                                  blocked_users=os.environ.get("BLOCKED_USERS", ""))
+    store = readiness_github.ReadinessStore(api, pr["base"]["repo"]["id"], pr["number"])
+    state = store.existing()
+    holds = readiness_github.read_holds(api, pr)
+    if not state:
+        return None
+    item = notify.saved_handoff(state.notices.get(holds.round_id, ""), pr["head"]["sha"],
+                                holds.round_id, pr["draft"])
+    if item:
+        if item.starts and any(not link.startswith(f"https://github.com/{repo}/")
+                               for row in item.starts for link in row.links):
+            return None
+        # Manual-recovery notices exist because of an unresolved attempt; only other claims need an undisputed record.
+        if item.kind not in ("disputed", "uncertain"):
+            state.require_undisputed(item.head)
+        if item.kind == "hold" and holds.clear:
+            return None
+        return current_handoff(item, holds)
+    return None
 
 
 def feature_title(ledger_dir: Path, kind: str) -> str:
@@ -427,7 +558,8 @@ def move_footer(body: str, issue: str) -> str:
 
 
 def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base_sha: str, *,
-                number: str = "", legacy: bool = False, offline: bool = False) -> str:
+                number: str = "", legacy: bool = False, offline: bool = False,
+                handoff: notify.Handoff | None = None) -> str:
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
     try:
         note = continuation_note(repo, number, ledger_dir, head_sha, snapshot=snapshot) if number else ""
@@ -442,7 +574,7 @@ def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base
         evidence = check_evidence(server, repo, head_sha, offline=offline)
     block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}", snapshot=snapshot,
                    paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{number}" if number else "",
-                   evidence=evidence, legacy=legacy)
+                   evidence=evidence, legacy=legacy, handoff=handoff)
     if not status_region(block) or REFS in block or sdd_gates.closing_issues(block):
         raise ValueError("the generated block contains conflicting metadata")
     return block
@@ -493,10 +625,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Skipping #{args.number}: missing or ambiguous status markers or issue association.")
         return 0
     managed = snapshot["kind"] == "sdd" and REFS in body
+    handoff = None
+    if snapshot["kind"] == "sdd" and any(
+            isinstance(label, dict) and str(label.get("name")).casefold() == "sdd:ready-tracked"
+            for label in pr.get("labels") or []):
+        try:
+            handoff = tracked_notice(repo, pr)
+        except notify.REVIEW_READ_ERRORS:
+            print("Current handoff unavailable; omitting unverified observations.", file=sys.stderr)
     try:
+        if snapshot["kind"] == "sdd" and (HANDOFF_START in body or HANDOFF_END in body):
+            with_handoff(body, None)  # Reject ambiguous ownership before replacing the outer region.
         proposal = move_footer(body, snapshot["issue"]) if managed else body
         block = build_block(ledger_dir, snapshot, repo, head_sha, pr["base"].get("sha", ""),
-                            number=args.number, legacy=not managed)
+                            number=args.number, legacy=not managed, handoff=handoff)
     except ValueError as error:
         print(f"Skipping #{args.number}: {error}.", file=sys.stderr)
         return 0
