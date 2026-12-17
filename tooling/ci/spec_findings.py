@@ -157,7 +157,9 @@ def mirror_digest(comment: dict) -> str:
     if (not _text(comment.get("path")) or not _text(comment.get("body")) or not _positive(line)
             or (start is not None and (not _positive(start) or start > line)) or side not in ("LEFT", "RIGHT")):
         raise InvalidReview("Invalid inline anchor")
-    return digest({"body": comment["body"], "path": comment["path"], "line": line, "start_line": start, "side": side})
+    # The pinned publisher trims inline bodies, so proposals and read-backs hash the same text.
+    return digest({"body": comment["body"].strip(), "path": comment["path"], "line": line, "start_line": start,
+                   "side": side})
 
 
 def _bot(entry: dict) -> bool:
@@ -765,8 +767,9 @@ def check_evaluation(run: dict) -> dict:
             or not re.search(r"/check-runs/[1-9]\d*$", job["check_run_url"])):
         raise InvalidReview("Wrong required job or attempt")
     steps = {s["name"]: s["conclusion"] for s in job["steps"]}
-    if steps.get("Record gate evaluation") != "success":
-        return {}
+    if (steps.get("Record gate evaluation") != "success"
+            or steps.get("Confirm the review is still current") not in ("success", "skipped")):
+        return {}  # A failed final confirmation leaves the stamp unproven: refresh, never accept.
     artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
     if not any(a["name"] == f"sdd-evaluation-{run_id}-{attempt}" for a in artifacts):
         return {}  # No reservation existed at the first evaluation. Rerun; never admit.

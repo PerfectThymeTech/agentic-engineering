@@ -431,7 +431,8 @@ class RequiredRunTest(unittest.TestCase):
         run = dict(self.run, conclusion="failure")
         job = dict(run, run_id=70, name="SDD gates", check_run_url="https://api.github.com/repos/o/r/check-runs/77",
                    steps=[dict(name="Evaluate gates", conclusion="success"),
-                          dict(name="Record gate evaluation", conclusion="success")])
+                          dict(name="Record gate evaluation", conclusion="success"),
+                          dict(name="Confirm the review is still current", conclusion="skipped")])
         with patch.object(reviews, "entries", return_value=[job]):
             self.assertEqual(reviews.check_evaluation(run), {})
         with patch.object(reviews, "entries", side_effect=lambda path, key: [job] if key == "jobs" else
@@ -441,6 +442,23 @@ class RequiredRunTest(unittest.TestCase):
                 reviews.check_evaluation(run)
             job["steps"][0]["conclusion"] = "failure"
             self.assertTrue(reviews.check_evaluation(run)["pending"])
+
+    def test_failed_final_confirmation_never_accepts_the_uploaded_stamp(self):
+        run = dict(self.run, conclusion="failure")
+        job = dict(run, run_id=70, name="SDD gates", check_run_url="https://api.github.com/repos/o/r/check-runs/77",
+                   steps=[dict(name="Evaluate gates", conclusion="success"),
+                          dict(name="Record gate evaluation", conclusion="success"),
+                          dict(name="Confirm the review is still current", conclusion="failure")])
+        stamp = {"pending": False, "request_id": "r"}
+        with patch.object(reviews, "entries", side_effect=lambda path, key: [job] if key == "jobs" else
+                          [{"name": "sdd-evaluation-70-1"}]), \
+                patch.object(reviews, "artifact", return_value=stamp):
+            self.assertEqual(reviews.check_evaluation(run), {})
+            job["steps"].pop()
+            self.assertEqual(reviews.check_evaluation(run), {})
+            job["steps"].append(dict(name="Confirm the review is still current", conclusion="success"))
+            job["conclusion"] = "success"
+            self.assertEqual(reviews.check_evaluation(dict(run, conclusion="success")), stamp)
 
 
 class CoordinatorTest(unittest.TestCase):

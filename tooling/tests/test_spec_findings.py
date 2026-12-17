@@ -165,6 +165,13 @@ class HistoryTest(unittest.TestCase):
                 self.assertIn("R81F1", "\n".join(lines))
                 self.assertIn("sdd:re-review", "\n".join(lines))
 
+    def test_mirror_digest_ignores_whitespace_the_publisher_trims(self):
+        comment = {"body": "F1: Show the missing message.", "path": "login.py", "line": 8, "side": "RIGHT"}
+        proposed = dict(comment, body="  F1: Show the missing message.\n")
+        self.assertEqual(spec_findings.mirror_digest(proposed), spec_findings.mirror_digest(comment))
+        self.assertNotEqual(spec_findings.mirror_digest(dict(comment, body="F1: Show the message.")),
+                            spec_findings.mirror_digest(comment))
+
     def test_invalid_prior_links_never_collapse_changes(self):
         first = review_snapshot(81, [CHANGE, ADVICE])
         linked = dict(CHANGE, prior_id="R81F1")
