@@ -674,21 +674,66 @@ def cmd_phase(args: argparse.Namespace) -> int:
     return 0
 
 
+def _status_checkpoint(feature: Path):
+    """Do not fetch, modify tracking refs or substitute local HEAD for the remote branch."""
+    unfinished = None
+    try:
+        branch = _git(feature, "symbolic-ref", "--short", "HEAD")
+        unfinished = bool(_git(feature, "status", "--porcelain"))
+        head = _advertised_tip(feature, f"refs/heads/{branch}")
+        history = local_history(feature, head)
+        root = Path(_git(feature, "rev-parse", "--show-toplevel"))
+        done, opened, _ = _task_history(root, f"specs/{feature.name}/tasks.md", history["approval"], head)
+        return _execution_policy().Checkpoint(head, done, opened), unfinished
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, ImportError):
+        return None, unfinished
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     feature_dir = Path(args.feature_dir)
     data, body = _read(_ledger(args.feature_dir))
+    payload = dict(data, kind=kind_of(data), phase=compute_phase(feature_dir, data),
+                   open_questions=_open_questions(feature_dir))
+    if payload["kind"] == "sdd":
+        progress = task_progress(feature_dir)
+        payload.update(tasks_done=progress["done"], tasks_total=progress["total"], paused=paused_entry(data, body))
+    formatter = None
+    if payload["phase"] == "implement" and os.environ.get("SDD_STATUS_DETAILS_ONLY") != "1":
+        try:
+            formatter = _ci_module("status_block")
+        except (ImportError, OSError):
+            pass  # A standalone ledger remains readable without the execution tooling.
+    if formatter:
+        checkpoint, unfinished = _status_checkpoint(feature_dir)
+        payload["published_progress"] = (f"{len(checkpoint.completed)}/"
+                                         f"{len(checkpoint.completed) + len(checkpoint.open)}"
+                                         if checkpoint else "unknown")
+        state = args.execution
+        if state and (not state.scope or state.scope.feature != data.get("feature")
+                      or state.scope.human != data.get("approved_by", "").lstrip("@")
+                      or not checkpoint or (state.session and state.session.expected_head != checkpoint.sha)):
+            state = None
+        capacity = state.capacity if state else None
+        payload["execution"] = formatter.execution_details(
+            checkpoint, capacity, capacity.usage if capacity else None, unfinished=unfinished,
+            writer=state.writer if state else None)
+        if state:
+            decision = _execution_policy().decide(state)
+            actor = "Maintainer" if decision.actor == "human" else decision.actor.capitalize()
+            payload["execution_next"] = f"{actor}: {decision.reason}"
+        else:
+            payload["execution_next"] = "Maintainer: execution evidence unavailable"
     if args.format == "json":
-        payload = dict(data)
-        payload["kind"] = kind_of(data)
-        payload["phase"] = compute_phase(feature_dir, data)
-        payload["open_questions"] = _open_questions(feature_dir)
-        if payload["kind"] == "sdd":
-            progress = task_progress(feature_dir)
-            payload["tasks_done"], payload["tasks_total"] = progress["done"], progress["total"]
-            payload["paused"] = paused_entry(data, body)
         print(json.dumps(payload, indent=2))
     else:
-        print(render_status(feature_dir, data, body))
+        status = render_status(feature_dir, data, body)
+        if formatter:
+            print(formatter.feature_summary(feature_dir, payload, None, "", "",
+                                            question_count=payload["open_questions"]))
+            print()
+            status = status.replace("| Implement |", "| Implement (checkout) |", 1)
+            status = formatter.execution_rows(status, payload["execution"])
+        print(status)
     return 0
 
 
@@ -747,17 +792,18 @@ def _git(directory: Path, *args: str) -> str:
     return result.stdout.rstrip("\n")
 
 
-@lru_cache(maxsize=1)
-def _evidence_reader():
+@lru_cache(maxsize=2)
+def _ci_module(name):
     directory = Path(_execution_policy().__file__).parent
+    original = sys.path.copy()
     sys.path.insert(0, str(directory))
     try:
-        import auto_continue
-        if Path(auto_continue.__file__).resolve().parent != directory:
-            raise ImportError("unexpected evidence reader")
-        return auto_continue
+        module = importlib.import_module(name)
+        if Path(module.__file__).resolve().parent != directory:
+            raise ImportError("unexpected execution tooling")
+        return module
     finally:
-        sys.path.pop(0)
+        sys.path[:] = original
 
 
 def local_history(feature: Path, head: str) -> dict:
@@ -782,13 +828,13 @@ def local_history(feature: Path, head: str) -> dict:
             raise ValueError("oversized evidence")
         return _git(root, "show", ref)
 
-    return _evidence_reader().published_history(directory, head, commit, read)
+    return _ci_module("auto_continue").published_history(directory, head, commit, read)
 
 
 def local_evidence(feature: Path, repo, pr, runs, comments, trusted, now, *, runtime=None, base=None,
                    validated=False, dependencies_ready=False):
     """Build the execution snapshot for main(..., execution=...) from trusted session inputs."""
-    reader = _evidence_reader()
+    reader = _ci_module("auto_continue")
     branch = _git(feature, "symbolic-ref", "--short", "HEAD")
     if pr["head"]["ref"] != branch or pr["head"]["repo"]["full_name"] != repo or pr["state"] != "open":
         raise ValueError("checkout does not match pull request")
@@ -808,6 +854,10 @@ def _remote_tip(root: Path, branch: str) -> str:
     _git(root, "check-ref-format", ref)
     # Fetch objects without updating the checkout, tracking refs or another worker's FETCH_HEAD.
     _git(root, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", ref)
+    return _advertised_tip(root, ref)
+
+
+def _advertised_tip(root: Path, ref: str) -> str:
     sha, name = _git(root, "ls-remote", "--exit-code", "--refs", "origin", ref).split("\t")
     if name != ref or not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("ambiguous remote head")
@@ -1232,7 +1282,9 @@ def main(argv: list[str] | None = None, *, execution=None) -> int:
     add("set", cmd_set).add_argument("pairs", nargs="+")
     add("log", cmd_log).add_argument("message")
     add("phase", cmd_phase)
-    add("status", cmd_status).add_argument("--format", choices=["markdown", "json"], default="markdown")
+    status = add("status", cmd_status)
+    status.add_argument("--format", choices=["markdown", "json"], default="markdown")
+    status.set_defaults(execution=execution)
     add("check", cmd_check).add_argument("--require", choices=["any", "merge"], default="any")
     add("progress", cmd_progress).add_argument("--format", choices=["text", "json"], default="text")
     add("converge-limit", cmd_converge_limit)

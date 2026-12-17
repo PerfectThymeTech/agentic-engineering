@@ -591,6 +591,26 @@ class GatesLedgerTest(unittest.TestCase):
         run("log", "--feature-dir", str(self.dir), "resumed: T003")
         self.assertNotIn("Paused", run("status", "--feature-dir", str(self.dir))[1])
 
+    def test_execution_status_separates_confirmed_work_from_local_edits(self):
+        state = self.execution()
+        p = gates._execution_policy()
+        checkpoint = p.Checkpoint("a" * 40, ("T005", "T001"), ("T002", "T003"))
+        with patch.object(gates, "_status_checkpoint", return_value=(checkpoint, True)):
+            status = run("status", "--feature-dir", str(self.dir), execution=state)[1]
+            self.assertLess(status.index("| Field | Status |"), status.index("| Gate | State | Notes |"))
+            self.assertIn("| **Tasks** | 2/4 |", status)
+            self.assertIn("Last published: T001; remaining tasks: 2", status)
+            self.assertIn("unfinished: yes", status)
+            self.assertIn("Automatic restarts: 0/16", status)
+            self.assertIn("| **Next** | Agent: work ready |", status)
+            payload = json.loads(run("status", "--feature-dir", str(self.dir), "--format", "json",
+                                     execution=state)[1])
+            self.assertEqual(payload["execution"]["published"], "T001")
+        unknown = run("status", "--feature-dir", str(self.dir))[1]
+        self.assertIn("| **Tasks** | unknown |", unknown)
+        self.assertIn("Last published: unknown; remaining tasks: unknown", unknown)
+        self.assertIn("Maintainer: execution evidence unavailable", unknown)
+
     def test_merge_check_rejects_unresolved_clarification_markers(self):
         (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
         (self.dir / "spec.md").write_text("FR-001 [NEEDS CLARIFICATION: auth?]\n", encoding="utf-8")
