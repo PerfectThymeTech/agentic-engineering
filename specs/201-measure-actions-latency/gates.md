@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -81,3 +81,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T011
 - 2026-12-17 — implement session: T011 (Phase 6: Polish and cross-cutting checks)
 - 2026-12-17 — T011: verified the guide command against the quickstart. Two offline reports matched byte for byte: 12/4 and 6/2 both yielded 3 started jobs and 29 runner-seconds per push. Removing coverage retained counts but withheld rates and flagged an inconclusive comparison. All 79 focused tests and 596 full harness tests passed with the pinned dependency-review bundle and PSScriptAnalyzer 1.24.0.
+- 2026-12-17 — implementation complete
