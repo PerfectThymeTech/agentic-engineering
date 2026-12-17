@@ -11,10 +11,10 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: pending
-converge_passes: 4
-converge_gap_passes: 0
+implement: in-progress
+converge: in-progress
+converge_passes: 5
+converge_gap_passes: 1
 review_rounds: 2
 updated: 2026-12-17
 ---
@@ -128,3 +128,4 @@ on the human's behalf.
 - 2026-12-17 — T021 complete: authenticated outstanding history restores missing prior publication artifacts; clean replacement without verifiable history remains blocked, and partial unreceipted findings cannot be discarded. 89 tests passed across test_spec_findings and test_sweep_replay.
 - 2026-12-17 — T022 complete: documented history restoration first, authorized attributed #154 reconciliation only if needed, coordinator persistence before fresh review, and fail-closed recovery. Manually checked the setup rollout link, activation order, and recovery instructions against contracts/review.md; docs keep activation and settings changes out of scope.
 - 2026-12-17 — implementation complete: T020–T022
+- 2026-12-17 — converge pass 5: appended T023 for the missing authorized, attributed recovery when verified publication history cannot establish completeness; current coordinator fails closed and has no reconciliation path for incomplete history.

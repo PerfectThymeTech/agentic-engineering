@@ -331,3 +331,17 @@ Within each story, run independent checks concurrently: US1 schema and
 mirror cases, US2 scheduling and queue replays, US3 decision and evidence
 cases. Validate each increment before the next. Release only the complete
 contract with its compiled workflows, operator guidance and verified checks.
+
+## Phase 9: Convergence
+
+- [ ] T023 [US3] Add regression-first support for explicit, authorized
+  reconciliation through the existing attributed #154 triage process when
+  verified publication evidence cannot establish the complete outstanding
+  set. Require the trusted coordinator to persist and verify a complete
+  authenticated reservation record before dispatching a fresh review; reject
+  unauthorized, unattributed, partial or conflicting reconciliation and
+  remain blocked when completeness cannot be established. Test the positive
+  and fail-closed recovery cases in `tooling/tests/test_spec_findings.py` and
+  `tooling/tests/test_sweep_replay.py`, then run
+  `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay`
+  and record the result in ledger history. (US3/AC3, FR-005; partial)
