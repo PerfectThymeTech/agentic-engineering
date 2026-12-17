@@ -35,7 +35,7 @@ and restored evidence using the same PR head and permissions.
 
 ## Phase 5: Cross-cutting validation
 
-- [ ] T006 Document the incomplete-history diagnostic and recovery in `docs/process.md`. Follow `specs/215-fix-review-history/quickstart.md` and compare the two observations, distinguishing measured counts from unknown hosted evidence (SC-003, SC-004).
+- [X] T006 Document the incomplete-history diagnostic and recovery in `docs/process.md`. Follow `specs/215-fix-review-history/quickstart.md` and compare the two observations, distinguishing measured counts from unknown hosted evidence (SC-003, SC-004).
   Check: manually verify troubleshooting separates missing evidence from pending work. Run `python3 tooling/ci/check_action_pins.py`, `python3 -m unittest discover -s tooling/tests -v` and `gh aw compile --validate --no-check-update` (Harness checks); expect successful checks and no generated drift. Confirm CI workflow lint passes.
 
 ## Dependencies & execution order

@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -69,3 +69,8 @@ on the human's behalf.
 - 2026-12-17 — T005: gates, pre-check and snapshot all reported incomplete for 6 REST pages (600 events, 24 locks) against 1 label page (28 events, 28 locks); 8 REST pages (741 events, 28 locks) restored complete coverage. A corroborated 600-event end was valid. These are offline counts, not evidence of hosted truncation. Independent review led to checks for missing lock IDs, partial comments and open-thread permission failures. Cleanup preserved; no permissions or merge requirements changed.
 - 2026-12-17 — T005 verification: 169/169 focused, 698/699 full with pinned dependency-review fixture. Only the PSScriptAnalyzer 1.24.0 fixture failed (1.25.0 installed; PSGallery unavailable). Action pins, actionlint, ShellCheck and diff checks passed. gh-aw compiled 5/5 twice with identical triage lock and release metadata/schedule warnings.
 - 2026-12-17 — paused after T005: Phase 4 done
+- 2026-12-17 — resumed: T006
+- 2026-12-17 — implement session: T006 (Phase 5: Cross-cutting validation)
+- 2026-12-17 — T006: verified the troubleshooting links and Actions step names. Offline gates, pre-check and snapshot at the same synthetic revision and head (13:36:22–23 UTC) agreed on 5/2/0 pending at 600/700/741 events (6/7/8 pages, 24/26/28 locks). First change: lock 615 reduces five to three. The short reads against 28 label locks blocked with round starts disagree; the restored read skipped the agent. A later instruction blocked once. Hosted reads were at different times; their actual event and lock counts remain unknown, not proof of truncation.
+- 2026-12-17 — T006 checks: 118/118 quickstart and 699/699 full tests passed using the official PSScriptAnalyzer 1.24.0 release isolated in temporary storage and CI dependency-review fixture. Pinned actionlint, ShellCheck and action pins passed; PowerShell lint had one warning, no errors. gh-aw v1.4.8 validated 5/5 workflows without drift (release metadata and scheduling warnings).
+- 2026-12-17 — implementation complete
