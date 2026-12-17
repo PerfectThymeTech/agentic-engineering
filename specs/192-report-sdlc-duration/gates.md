@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 5
 converge_gap_passes: 1
-review_rounds: 5
+review_rounds: 6
 updated: 2026-12-17
 ---
 
@@ -108,3 +108,4 @@ on the human's behalf.
 - 2026-12-17 — Pass 5 assessed revision d6c1a02 after merging main: all 11 FRs, 4 SCs, 9 acceptance scenarios, 20 tasks, 4 plan areas and 7 constitution principles checked; no remaining findings. 103 report tests pass; 618/620 tooling tests pass with 2 local CI-dependency skips; git diff --check clean; CodeQL 0 alerts.
 - 2026-12-17 — review round 4: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-17 — review round 5: 1 applied, 0 rejected, 5 escalated (same-reviewer readiness test per maintainer; triage round limit reached)
+- 2026-12-17 — review round 6: 5 applied, 0 rejected, 0 escalated (grouped maintainer apply decisions; 108 report tests pass)
