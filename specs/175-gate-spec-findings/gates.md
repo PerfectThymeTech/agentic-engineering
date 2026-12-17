@@ -1,13 +1,13 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 7
+analyze_passes: 8
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -136,3 +136,5 @@ on the human's behalf.
 - 2026-12-17 — Integrated @marvinbuss Q1:A: independently verify surviving recovery provenance; plan and T023 revised, T024 added; reopen analysis, implementation approval and convergence.
 - 2026-12-17 — analyze pass 7: 1 HIGH finding posted as Q1; no verified complete-history checkpoint or independent run-to-review evidence source is identified for receipt-and-reservation loss
 - 2026-12-17 — Analyze pass 7 Q1 answered B by @marvinbuss in PR #185 comment 7808931809: restore original authenticated evidence when receipt and reservation are both lost; preserve verified recovery, require trusted latest-edit, mirror and closure evidence, and pinned-publisher rendering. Revised design only; approval pending.
+- 2026-12-17 — Analyze pass 8: 2 HIGH findings posted as questions: authenticate the exact latest coordinator edit and distinguish structured-history loss from legacy fresh-review recovery. Original-evidence loss remains blocked; no implementation approval.
+- 2026-12-17 — Design validation: walked receipt/reservation loss, verified surviving evidence, edited reservation, mirror mismatch, withdrawn closure, overflow and publisher rendering cases in quickstart; python3 -m unittest -v tooling.tests.test_gates passed 169 tests. These are not implementation or live-enforcement evidence.

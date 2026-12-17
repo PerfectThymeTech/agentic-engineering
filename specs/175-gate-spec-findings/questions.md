@@ -1,16 +1,70 @@
 ---
 feature: 175-gate-spec-findings
 gate: analyze
-round: 7
+round: 8
 status: open
 ---
 
 # Review-history analysis
 
+## Q1: Proof of the latest coordinator edit (analysis pass 8, HIGH)
+
+The [contract](contracts/review.md#publication) and T023 require the latest
+reservation edit to be verified as a trusted coordinator update. The existing
+`scheduling_record` reads the bot author and body, while `save_reservation`
+edits the comment without persisting an independently authenticated binding
+between that edit and its workflow run. GitHub's
+[comment fields](https://docs.github.com/en/graphql/reference/issues#comment)
+include `editor` and `lastEditedAt`, but those identify an actor and time,
+not the workflow, run, attempt or validated contents. Multiple workflows may
+use the same bot. A recomputable digest or bot editor alone cannot prove the
+requested provenance. Without a concrete evidence source and verification
+rule, an implementation cannot distinguish a trusted update from another
+bot edit.
+
+**Question:** What evidence should authenticate a specific latest coordinator
+edit without accepting an unverified edit or weakening the loss-of-evidence
+rule?
+
+**Recommended:** A, if an existing or permitted independently authenticated
+source can bind the exact comment, content and edit to the trusted
+coordinator run and attempt; otherwise B. Neither option is implementation
+approval or a new receipt-and-reservation-loss recovery mechanism.
+
+| Option | Decision |
+| --- | --- |
+| A | Specify the evidence source, creation and verification of the exact edit-to-trusted-run binding, freshness/replay checks and behavior if the proof is unavailable. Revise the design and analyze again. |
+| B | Keep records whose latest edit cannot be independently attributed blocked until original authenticated evidence is restored; defer any new edit-attestation mechanism and specify how verified coordinator edits are recognized with existing evidence. |
+| Short | Provide another independently verifiable, fail-closed rule. |
+
+## Q2: Legacy review recovery boundary (analysis pass 8, HIGH)
+
+[US3 scenario 3](spec.md#user-story-3---resolve-or-recover-without-an-inline-anchor-priority-p1),
+FR-010 and SC-004 expect a fresh review to recover irreconcilable legacy
+evidence without erasing known findings. The revised
+[contract](contracts/review.md#recovery-without-a-receipt-and-reservation)
+blocks when both an original verified receipt and authenticated reservation
+are unavailable. It does not explicitly distinguish loss of evidence from
+an earlier verified structured publication from a legacy review that never
+had either record. Applying the block indiscriminately could make the
+legacy recovery scenario impossible; permitting a fresh review indiscriminately
+could erase unknown structured findings.
+
+**Question:** Which boundary should the design use?
+
+**Recommended:** A, if the system can establish that no earlier verified
+structured history is being discarded; otherwise keep the case blocked.
+
+| Option | Decision |
+| --- | --- |
+| A | Apply the pass-7 loss rule to previously verified structured history; retain legacy fresh-review recovery only when it can be established that no such history or outstanding finding is being discarded. Specify the evidence and fail closed on uncertainty. |
+| B | Require original authenticated evidence for both cases and revise the legacy-recovery requirement and downstream gates accordingly. |
+| Short | Specify another boundary and how it can be verified. |
+
 ## Answered Q1: Verifiable recovery evidence (analysis pass 7, HIGH)
 
-The [recovery contract](contracts/review.md#recovery-without-a-receipt-and-reservation)
-requires an independently authenticated, complete history checkpoint and an
+At pass 7 the recovery design required an independently authenticated,
+complete history checkpoint and an
 exact publishing-run-to-review association. It does not identify a surviving
 GitHub source or verifier that proves either when both the receipt and
 reservation are lost. The existing
