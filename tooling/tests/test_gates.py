@@ -4142,6 +4142,34 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, actor: "
 class NotifyTest(unittest.TestCase):
     BOT = {"login": "github-actions[bot]"}
 
+    def test_disabled_ready_reminder_follows_current_hold_not_its_history(self):
+        hold = {"name": "SDD:Hold-Ready"}
+        tracked = {"name": "sdd:ready-tracked"}
+        applied = {"event": "labeled", "label": hold}
+        released = [applied, {"event": "unlabeled", "label": hold}]
+        sha = "a" * 40
+        pr = {"state": "open", "draft": True, "head": {"sha": sha, "ref": "copilot/x"}}
+        env = {"GITHUB_REPOSITORY": "o/r", "AGENTIC_WORKFLOWS": "off", "PHASE": "sdd:review",
+               "LEDGER_DIR": "specs/003-x", "SDD_MAINTAINERS": "alice"}
+        for events, labels, final, expected in (
+            ([applied], [hold], [hold], False),
+            (released, [], [], True),
+            (released, [], [hold], False),
+            (released, [], [tracked], False),
+            (released + [{"event": "labeled", "label": tracked}], [], [], False),
+            (released + [{"event": "converted_to_draft"}], [], [], False),
+        ):
+            with self.subTest(events=events, final=final), patch.dict(os.environ, env), redirect_stdout(StringIO()), \
+                    patch.object(notify, "gh_json", side_effect=[dict(pr, labels=labels), dict(pr, labels=final)]), \
+                    patch.object(notify, "gh_list", side_effect=lambda path: events if "/events?" in path else []), \
+                    patch.object(notify, "merge_ready", return_value=True), \
+                    patch.object(notify.subprocess, "check_output", return_value=sha), \
+                    patch.object(notify, "post") as post:
+                self.assertEqual(notify.main(["ready", "--number", "7", "--requester", "alice"]), 0)
+                self.assertEqual(post.call_count, int(expected))
+                if expected:
+                    self.assertIn("verify prerequisites and holds", post.call_args.args[-1])
+
     def comment(self, at, user=None, **marker):
         kind = marker.pop("kind", "waiting:sdd:needs-input")
         return {"user": user or self.BOT, "created_at": at, "body": f"🔔 @a\n\n{notify.marker(kind, **marker)}"}

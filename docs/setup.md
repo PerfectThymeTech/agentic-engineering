@@ -435,7 +435,8 @@ secret:
 - The schedule (every 15 minutes) is the fallback; it checks every open pull
   request. You can also run it from the **Actions** tab, optionally for one pull
   request.
-- It picks open, non-draft pull requests from this repository's branches that
+- Before ordinary triage, the serialized job checks [cloud draft readiness](#cloud-draft-readiness).
+  Triage itself picks open, non-draft pull requests from this repository's branches that
   have an unresolved Copilot thread without a triage reply. It skips a pull
   request while `sdd:review-triage` or `sdd:re-triage` is set, after a triage
   round already started since the latest Copilot review, and after it already
@@ -545,6 +546,76 @@ that formerly waited 600 seconds. The trace assumes five seconds for each
 dispatch to appear. These figures are not production savings: neither
 runner setup nor queue latency, billing, agent execution or service outages
 are simulated. Faster allocation cannot be inferred from fewer jobs.
+
+### Cloud draft readiness
+
+With `AGENTIC_WORKFLOWS=on`, the default-branch **SDD triage sweep** handles
+cloud SDD features automatically. It does not need automatic continuation
+or CI repair. Workflow and check completions, human PR comments, scheduled
+scans and ordinary manual rechecks share the same per-PR queue. Review waits,
+continuation callbacks and merge queue runs cannot promote drafts.
+
+**Policy and rollback.** The default branch ships `.github/sdd-readiness.json`
+as `{"mode":"auto"}`. To stop promotion, change it to `{"mode":"manual"}`
+on the default branch. Missing or invalid policy also prevents promotion.
+This does not reverse readiness, disable independent review or remove existing
+tracking records. A manually readied cloud PR still needs full validation.
+Keep unsupported installations manual; never add grants to make this work.
+
+**Check capability before rollout.** Use a maintainer-authorized test
+repository and a harmless cloud feature, not a production PR.
+
+1. Verify a same-repository `copilot/*` branch into the default branch, one
+   closing `sdd:feature` issue and one feature ledger. The author must be
+   Copilot or a person with write access or higher. Confirm an attributable,
+   completed Copilot session, no pending author or triage work, verified
+   approval, completed tasks, convergence and no open questions.
+2. Check that the existing `GH_AW_AGENT_TOKEN` identifies an unblocked
+   writer who can update this PR (`viewerCanUpdate`). Only the trusted
+   readiness step uses that identity for the ready call. The job token must
+   already support reading rules, workflow runs, jobs and history, writing
+   PR labels, comments and status, and dispatching `ci.yml`. Confirm the
+   template's draft SDD gates and every mandatory pre-ready job passed at
+   this head and applicable base. Unknown required contexts, providers or
+   changed workflow sources require manual verification.
+3. Install the two labels in `tooling/repo/labels.txt`. Apply `sdd:hold-ready`
+   first and recheck with **Actions → SDD triage sweep → Run workflow** on
+   the default branch, entering only the PR number. Expect **Held**. Have a
+   maintainer remove that label and recheck without pushing. Confirm one
+   transition in the timeline and one bot record under `sdd:ready-tracked`.
+   Return the test PR to draft; another sweep must leave it there. Only a
+   person selecting **Ready for review** releases that independent hold.
+4. Confirm native Copilot and spec review execution, a fresh ready SDD gates
+   evaluation and the [dispatch response](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
+   on GitHub.com (API `2026-03-10`, HTTP 200, `workflow_run_id`). Compare the
+   reserved run with the status links: same workflow, unique open PR, branch,
+   SHA and ready event, latest attempt and actual Harness, Dependency review
+   and Project work. A queued request, setup step, other run at the same SHA
+   or the receipt alone proves no start. Do not merge as a test.
+
+**Recovery.** Read the PR status, bot comment and sweep check summary.
+Never remove the tracking label, edit or recreate the bot record. If history
+is missing or conflicts, inspect the timeline and Actions manually. A push
+or hold racing the ready call is a dispute: check the actual state and
+revision; do not retry, reverse it automatically or dispatch validation for
+that revision. Never retry a denied or uncertain request, even after a
+timeout. Only a proven pre-call abort permits a fresh attempt after all
+eligibility checks pass again. For a late ready result, verify the original
+writer against the ready actor, the exact head and draft round, and complete
+history since reservation. Any push, hold (even if removed), conversion or
+gap in that evidence requires manual reconciliation, not a validation dispatch.
+
+Known suppression is actionable immediately. Otherwise the first recheck
+at or after five minutes flags missing starts; scheduled checks are best
+effort. Check for active work first. Request Copilot review if idle, check
+workflow policy and apply `sdd:re-review` for missing spec review, or inspect
+the reserved CI jobs and refresh missing SDD gates. A review-triggered
+gates run or a rerun that starts after readiness can count. For a recovery
+dispatch, check the run ID and PR number in **Load the pull request** and
+confirm **Evaluate gates** ran on that attempt. Reconcile a lost or
+uncertain CI receipt manually; **never resend it or substitute another run**.
+See [review and merge](process.md#8-review-by-separate-agents-then-automated-triage):
+starts aren't successes, and only a human decides to merge.
 
 ## Secrets for the agentic workflows
 
@@ -1350,8 +1421,8 @@ GitHub Mobile like any mention.
 | Clarify or analyze questions, the approval question, assessment questions, or the verdict (the ledger says `awaiting: human`) | The pull request | `SDD gates` |
 | Escalated review threads | The pull request | `SDD gates` (the triage dispatches it after each round) |
 | Missing information in a new issue (`sdd:needs-info`, `assess:needs-info`) | The issue | The intake's `notify` job |
-| A pull request that's ready for review | The pull request | `SDD gates`: requests reviews from the maintainers other than the author. For Copilot's pull requests (`copilot/*` branches) it also mentions the requester and any maintainer it couldn't request (GitHub can't request the author, and Copilot's pull requests are authored by the person whose token assigned it). |
-| Copilot's draft pull request whose ledger passed every gate. A cloud agent session can't mark it ready itself | The pull request | `SDD gates`: mentions the requester and the maintainers to select **Ready for review**, once per draft round (until it's converted back to draft) |
+| A pull request that's ready for review | The pull request | `SDD gates` requests reviews from maintainers other than the author. For Copilot PRs outside the automatic handoff it also mentions the requester and maintainers it couldn't request. |
+| A completed cloud SDD feature | PR status and one updated bot comment, or the check summary if posting is unsafe | [Cloud draft readiness](#cloud-draft-readiness): the sweep reports the revision, reason and next action. When automation is off, `SDD gates` retains the manual **Ready for review** reminder for an unheld draft. |
 | A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | [SDD conflicts](#conflict-scans-and-recovery), once per pull request and head commit. For Copilot's pull requests it gives the comment that asks Copilot to merge the actual base branch |
 | A pull request that still runs an older copy of the review automation. Pull request events run review triage, the spec-conformance review, and the triage sweep's review waiter from the pull request's merge commit. GitHub rebuilds it when the pull request's head changes, but not reliably when `main` moves: on #63 it stayed five hours old through two merges to `main`, while on #88 it once followed `main` within seconds | The pull request | `SDD conflicts`, on default-branch pushes and manual runs (`notify.py harness`): for open, mergeable, non-draft pull requests from this repository into its default branch. It checks commit ancestry rather than timestamps and asks once per missing change for **Update branch**, or, while a Copilot session works on the pull request, for `@copilot merge main into this branch` |
 | A shell command or URL that review triage was denied, so it couldn't verify a fix ([details](#let-review-triage-run-your-checks-and-read-sources)) | The pull request | Review triage's `denied` job (`notify.py denied`), after the round's threat detection passed: one comment that names the fix for each new command or host, once per pull request |

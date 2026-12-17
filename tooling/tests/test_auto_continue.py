@@ -451,6 +451,9 @@ class SweepWiringTest(unittest.TestCase):
         self.assertIn("  actions: read\n", gates.split("\nconcurrency:", 1)[0])
         status_step = gates.split("- name: Refresh the status block", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}", status_step)
+        notify_step = gates.split("- name: Notify the people this waits on", 1)[1].split("\n      - name:", 1)[0]
+        for step in (status_step, notify_step):
+            self.assertIn("SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}", step)
         # The stop notice can read the linked issue to name its requester.
         sweep_job = sweep.split("\n  sweep:\n", 1)[1]
         self.assertIn("      issues: read\n", sweep_job.split("    steps:", 1)[0])

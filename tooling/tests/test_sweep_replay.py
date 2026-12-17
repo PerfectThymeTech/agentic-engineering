@@ -1045,6 +1045,25 @@ const proc = {env: {AGENTIC_WORKFLOWS: "on", SDD_SPEC_FINDINGS: "on", GITHUB_RUN
         self.assertEqual(timeout["output"]["same_repo"], "false")
         self.assertEqual(timeout["commentReads"], 5)
 
+    def test_readiness_is_inside_canonical_writer_before_ordinary_triage(self):
+        other, writer = WORKFLOW.read_text(encoding="utf-8").split("\n  sweep:\n")
+        command = "run: python3 tooling/ci/readiness_github.py"
+        self.assertNotIn(command, other)
+        self.assertEqual(writer.count(command), 1)
+        before, after = writer.split(command)
+        self.assertIn("group: sdd-triage-sweep-pr-${{ matrix.pr }}", before)
+        self.assertIn("queue: max", before)
+        self.assertIn(".github/sdd-readiness.json", before)
+        step = before.rsplit("- name:", 1)[-1]
+        for guard in ("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
+                      "!inputs.wait && !inputs.handoff && !inputs.requested_at", "continue-on-error: true",
+                      "PR: ${{ matrix.pr }}", "RELAY_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}",
+                      '["workflow_run", "check_run", "issue_comment", "schedule", "workflow_dispatch"]'):
+            self.assertIn(guard, step)
+        self.assertNotIn("pull_request_target", step)
+        self.assertIn("triage_sweep.py --sweep-one", after)
+        self.assertNotIn("contents: write", writer)
+
     def test_older_dispatched_wait_cannot_replace_a_newer_native_request(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         waiter = workflow.split("\njobs:\n  wait:")[1].split("\n  resolve:")[0]
