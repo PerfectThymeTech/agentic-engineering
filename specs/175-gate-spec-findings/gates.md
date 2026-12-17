@@ -167,3 +167,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T027 after convergence pass 7
 - 2026-12-17 — implement session: T027–T033 (Phase 11: Convergence)
 - 2026-12-17 — T027: reproduced premature clean gate success and checks refreshed without persistence. Finding and sweep suites passed 113 tests; all 19 coordinator tests passed after adding failed read-back coverage. Current verified findings and closures are persisted before PR and queue refresh.
+- 2026-12-17 — T028: reproduced an unrelated CI run blocking a clean publication. All 23 collection tests passed; inconsistent run identity, unavailable genuine history and mismatched reserved runs remain blocked.

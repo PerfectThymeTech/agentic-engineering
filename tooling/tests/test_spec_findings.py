@@ -675,6 +675,7 @@ class CollectionTest(unittest.TestCase):
                         "open": {}, "revision": "a" * 40, "state": "dispatched", "run_id": 1081, "run_attempt": 1}
         self.reviews, self.comments, self.artifacts = [], [], {}
         self.expired_artifacts = set()
+        self.origins = {}
 
     def test_audit_artifacts_require_a_trusted_dispatch_and_both_ordered_jobs(self):
         run = dict(id=120, run_attempt=1, head_sha="a"*40, head_branch="main", event="workflow_dispatch",
@@ -723,6 +724,12 @@ class CollectionTest(unittest.TestCase):
         self.comments.extend(source["threads"])
 
     def collect(self, recovery_request=None):
+        def origin(path):
+            if path == "actions/workflows/sdd-spec-review.lock.yml":
+                return {"id": 42}
+            run = int(path.split("/")[-1])
+            return dict(id=run, repository={"id": 42}, workflow_id=42, path=spec_findings.WORKFLOW) | self.origins.get(run, {})
+
         def pages(path, key=""):
             if path == "pulls/17/reviews":
                 return self.reviews
@@ -739,7 +746,8 @@ class CollectionTest(unittest.TestCase):
                 raise spec_findings.InvalidReview("Unusable publication artifact")
             return self.artifacts[run, kind]
 
-        with patch.object(spec_findings, "entries", side_effect=pages), \
+        with patch.object(spec_findings, "api", side_effect=origin), \
+                patch.object(spec_findings, "entries", side_effect=pages), \
                 patch.object(spec_findings, "reservation", return_value=self.request), \
                 patch.object(spec_findings, "verify_run") as verify, \
                 patch.object(spec_findings, "artifact", side_effect=read_artifact):
@@ -951,6 +959,21 @@ class CollectionTest(unittest.TestCase):
         self.request["open"] = spec_findings.outstanding_open(updated)
         recollected = self.collect()
         self.assertIn("R80F1", spec_findings.reconcile(recollected, PR_URL)[0])
+
+    def test_copied_footer_only_ignored_for_confirmed_unrelated_run(self):
+        self.add_review(80, [CHANGE])
+        self.artifacts.clear()
+        self.add_review(81, [])
+        self.origins[1080] = dict(workflow_id=99, path=".github/workflows/ci.yml")
+        self.assertEqual(self.collect()["history"], [])
+        for fields in ({}, {"path": None}, {"workflow_id": 99}, {"repository": {"id": 99}}):
+            self.origins[1080] = fields
+            with self.subTest(fields=fields), self.assertRaises(spec_findings.InvalidReview):
+                self.collect()
+        self.origins[1081] = dict(workflow_id=99, path=".github/workflows/ci.yml")
+        self.origins[1080] = self.origins[1081]
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.collect()
 
     def test_clean_review_cannot_replace_legacy_history_with_missing_artifacts(self):
         self.add_review(80, [CHANGE])

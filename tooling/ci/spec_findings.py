@@ -1252,7 +1252,20 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
         return {"target": receipt_target, "attempt": attempt, "receipt": receipt,
                 "review": dict(review, body=body)}
 
+    workflow_id = api(f"actions/workflows/{Path(WORKFLOW).name}")["id"]
+    known_runs = {row["run"] for record in (request.get("link_record"), request.get("outstanding_record"))
+                  if record for row in record["coverage"]}
     for run_id in sorted(runs):
+        origin = api(f"actions/runs/{run_id}")
+        if (origin.get("id") != run_id or origin.get("repository", {}).get("id") != target["repository_id"]
+                or not _positive(workflow_id) or not _positive(origin.get("workflow_id"))
+                or not _text(origin.get("path"))):
+            raise IncompleteHistory()
+        if origin["path"] != WORKFLOW or origin["workflow_id"] != workflow_id:
+            if (origin["path"] != WORKFLOW and origin["workflow_id"] != workflow_id
+                    and run_id not in known_runs and run_id != request.get("run_id")):
+                continue
+            raise IncompleteHistory()
         artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
         names = {meta["name"] for meta in artifacts}
         manifests = [meta for meta in artifacts

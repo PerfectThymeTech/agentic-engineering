@@ -445,7 +445,7 @@ off and follow the workflow and lock checks above.
   clean review. Refresh both checks after independently verifying the saved
   current coverage, findings and closures, without redispatching the review.
   (FR-005–007, plan step 3, T020; contradicts)
-- [ ] T028 [US1] Verify candidate run origin before classifying missing
+- [X] T028 [US1] Verify candidate run origin before classifying missing
   artifacts in `tooling/ci/spec_findings.py`. In
   `tooling/tests/test_spec_findings.py`, show that a copied footer pointing
   to a demonstrably unrelated CI run cannot block or satisfy a valid review;
