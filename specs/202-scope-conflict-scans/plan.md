@@ -36,8 +36,10 @@ satisfied or waived, and #202 does not depend on #220.
   full reconciliation and independent freshness intact. Queue overflow is
   recoverable by a later full/manual scan. Replay costs separately for
   recorded `main` and `copilot/*` pushes, including case collisions,
-  default-role changes, distinct-branch bursts and recovery. Report workflows,
-  started jobs, reads, notices and delay; do not claim SC-005 or runner savings.
+  default-role changes, distinct-branch bursts and recovery. Compare the
+  `d071f5d` baseline and direct-route candidate under identical modeled
+  conditions. Report workflows, started jobs, reads, notices and delay; do not
+  claim SC-005 or runner savings.
 - **Retained trade-off**: A non-replacing route can start more jobs during
   bursts. Preserve distinct signals and report the resulting modeled and
   observed job costs; no live runner-availability comparison or activation
