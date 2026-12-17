@@ -11,8 +11,43 @@ python3 -m unittest -v tooling.tests.test_pr_state.StatusBlockTest tooling.tests
 python3 -m unittest -v tooling.tests.test_checkpoint_replay
 ```
 
-The new policy and replay suites are planned, not present at design time.
 The full harness and its prerequisites are defined in `.github/workflows/ci.yml`.
+
+## Installed command regression (SC-006)
+
+In the isolated fixture, run each command as a subprocess from its checkout
+with `DIR` pointing to the fixture feature. Exercise the normal entry point,
+not an import or `main(execution=...)`. Use a bare Git remote and replay
+responses at the existing GitHub CLI boundary, not a ready-made decision.
+
+```bash
+g=.specify/extensions/agentic/scripts/python/gates.py
+python3 "$g" budget --feature-dir "$DIR" --event resume --format json
+python3 "$g" budget --feature-dir "$DIR" --event before --duration-seconds 60 --format json
+python3 "$g" status --feature-dir "$DIR" --format json
+python3 "$g" status --feature-dir "$DIR"
+python3 "$g" budget --format hook
+```
+
+- Check exit codes, `publish`, `next`, reason, actor and confirmed tasks
+  against the [contract](contracts/execution.md). Repeat with the source
+  command. Verify the hook makes no GitHub or remote Git calls.
+- Start with matching PR, revisions, approval, writer/attempt, history,
+  dependencies and passing checks. With genuinely verified capacity expect
+  work and exit 0. Without exposed readings or verifiable fallback require
+  the specific capacity stop, **not** synthetic success. Test exact coverage,
+  insufficient allowance, stale readings, exhaustion, unsupported bounds
+  and workflow limits; do not create a test-only production input.
+- Independently remove access, truncate history, substitute an untrusted
+  approval or relay, change head/base or writer mid-read, rerun a check,
+  return an old green result, fail a check and obscure a dependency rename.
+  Require nonzero work decisions, no relay and readable status without
+  false confirmation. Distinguish unrelated base drift from affected scope.
+- With telemetry absent, reconcile an already included tip and save a
+  clean tested batch once. Repeat with a dirty tree, hold, takeover or
+  competing writer: no publication. A manual resume still checks admission.
+
+## Policy and recovery regressions
 
 1. **Checkpoint boundaries:** Simulate a twelve-minute unfinished first
    task, then commits at minutes 12 and 21. A two-minute action must flush

@@ -20,6 +20,19 @@ workflow upgrades the integration before installing the preset and discards
 metadata-only diffs. Follow the [preset verification instructions](../../tooling/speckit/presets/agentic-sdd/README.md)
 after sync; a successful run alone does not establish matching skill hashes.
 
+## Evidence boundary replan (PR #221, comment 7809947769)
+
+At `6f67a02f` the installed `gates.py` calls `main()` without the input
+that `local_evidence()` expects. Both `budget --event resume` and `before`
+exited 1 with `execution evidence unavailable`; status could not identify
+the missing input. T009's injected snapshots do not test that boundary.
+
+| Decision | Rationale | Alternative rejected |
+| --- | --- | --- |
+| Collect facts at command entry and recheck their identities before use. | `auto_continue.py:execution_evidence` reconstructs approval and relay history but sets validation and dependencies true and duplicates the selected writer as owner. `ci_recovery_github.py` already checks tested revisions, attempts and jobs. | Passing booleans, selecting the latest run as caller or trusting a recorded test claim cannot establish those facts. |
+| Preserve partial facts for reporting and safe recovery. | `execution_policy.py:may_publish` and `recovery` already separate writer and checkpoint safety from permission to work. | A single missing-resource exception hides confirmed work. A manual work override would bypass the same hard stop. |
+| Leave unavailable dimensions unknown. | Session timing establishes neither context nor cost. No trusted session readings for those dimensions or approved fallback accounting were identified for this PR. | Reject guessed needs, a workflow credit ceiling, elapsed-time estimates and reservations as proof of consumption. No new provider or limits are proposed. |
+
 ## Local verification
 
 | Task | Check | Expected | Observed | Result |

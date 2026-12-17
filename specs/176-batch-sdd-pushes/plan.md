@@ -32,7 +32,8 @@ changes the recovery point, not the approval or session budget.
 ## Constitution Check
 
 Before research and after design: **pass**, no exception requested.
-I–II: seven human answers define the policy; no code until separate approval.
+I–II: the two human answer rounds and the [replan direction](spec.md#clarifications)
+define the policy. T001–T013 stand; the revision requires fresh approval.
 III: pair failing-first cases with each change and require green checks and
 convergence. IV: #176 is the dedicated execution-policy PR; no unrelated
 template, assessment or feature edits. V: leave triage, independent review
@@ -82,3 +83,50 @@ quickstart and task list.
 5. **Evaluation.** Exercise the same inputs against a test-only baseline
    and the real decisions. Record counts and stop reasons in feature research
    or the PR, never in approved task text. No dependency on #201.
+
+## Execution evidence revision (FR-011–012)
+
+1. **Collect once per decision.** Route installed and source `gates.py`
+   execution events and execution status through the same bounded read-only
+   GitHub/Git observation used by `auto_continue.py` and `status_block.py`.
+   Reuse existing authentication, pagination limits and deadlines. Do not
+   require a caller to inject `main(execution=...)`. Keep ordinary ledger
+   commands usable offline and branch to local timing **before** any collection
+   for the per-tool hook. Never run PR code in a privileged reader.
+2. **Verify identities.** Resolve exactly one open same-repository PR for
+   the feature branch. Pin both tips, compare local and advertised refs,
+   reconstruct the approved parent and transition from first-parent history
+   and the trusted human comment, and check drift. Independently match
+   the invoking session to the current writer and attempt, not just the
+   newest branch run. For relay use the completed source attempt and
+   verify no successor or takeover. Join trusted relays under that approval.
+   Re-read mutable identities, holds, history and check attempts before
+   acting. Discard a mixed observation; never fill gaps from a prior one.
+3. **Derive scope.** For #176 the approved dependency paths are
+   `tooling/ci/`, `tooling/tests/`, `tooling/speckit/`, `.specify/extensions/`,
+   `.specify/presets/`, `.specify/integrations/`, `.github/skills/`,
+   `.github/copilot-instructions.md`, `.github/workflows/`, `docs/process.md`,
+   `docs/setup.md` and `specs/176-batch-sdd-pushes/`. Read the path set from
+   the **approved** plan, not hard-coded for all features. Compare exact files
+   and directory prefixes against both sides of renames, deletions and edits
+   from merge base to base and from last validated revision to intended tip
+   (including pending commits). Check ordered prerequisites in the approved
+   tasks. Unknown paths, incomplete history, unclear prerequisites or
+   unavailable applicable freshness policy block admission, not a guess
+   of unrelated drift. Recompute after integration or dependency changes.
+4. **Validate results.** Use the read-only matching rules in
+   `tooling/ci/ci_recovery_github.py` and `ci_recovery.py`, not recovery
+   actions. Determine applicable checks from trusted CI and SDD gates
+   configuration plus required checks for this PR. Verify each result as
+   specified in the [contract](contracts/execution.md). A green published
+   head does not validate newer local edits. Preserve per-task tests and
+   obtain fresh affected checks; publish a safe tested checkpoint when
+   remote validation is needed. Never infer readiness from the push.
+5. **Decide independently.** Preserve known facts and specific unknowns
+   in `execution_policy.py`. Compute safe publication/reconciliation even
+   when capacity is unknown, render status without requiring admission,
+   and apply all preflight stops to new work, including manual resumes.
+   No new trusted context or cost source is available in this design.
+   Absent verified readings or verifiable approved fallback, report the
+   missing dimension and input; do not schedule a relay. Approval of this
+   plan supplies neither readings nor bounds.

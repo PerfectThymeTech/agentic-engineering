@@ -6,7 +6,10 @@ read-only GitHub APIs. No database or additional service.
 | Record | Identity and fields | Invariant |
 | --- | --- | --- |
 | Approval | `Approval.scope` (repository, PR, feature, human and approved spec/plan/task baseline), `Approval.revision` (transition commit) | Verify the actual transition and unchanged scope using the `sdd_gates.py` drift rules. Repeated log lines cannot create a new allowance. |
-| Session | Approval, branch, run ID (local session ID off Actions), `Session.start_revision`, `Session.actor`, `Session.capacity` | Match the current writer. Do not share a timer or a reservation between concurrent sessions. |
+| Observation | Repository, PR, feature, head/base refs and SHAs, local tip if applicable, approval, session, trusted relay history, scope, checks and observation time | One decision only. Facts are verified, negative or unknown with a specific cause. A changed identity invalidates the join. |
+| Session | Approval, branch, writer, run ID and attempt, `Session.start_revision`, `Session.actor`, `Session.capacity` | Match caller and active owner independently. A local timer ID alone cannot attest ownership. Do not share timers or reservations between attempts. |
+| Dependency scope | Approved plan paths, prerequisites, merge base, validated revision, changed paths and target revision | Compute impact from pinned changes; no supplied readiness flag. |
+| Check result | Repository, PR, trusted workflow/app, tested SHA, run and attempt, suite, job/check ID, completion and conclusion | Only unambiguous current applicable results for the observed revisions support validation. |
 | Published checkpoint | `Checkpoint.sha` (verified remote tip), `Checkpoint.completed` (task IDs in commit order), `Checkpoint.open` (remaining IDs) | Derive from the confirmed revision, never the dirty checkout or highest numbered checkbox. No published task and unavailable history are different states. |
 | Pending batch | Previous checkpoint, local tip, `Batch.commits` (ordered task commits), `Batch.start` (monotonic start of oldest pending task), `Batch.outcome` (publication result) | Zero to three completed tasks. Unfinished changes stay separate. Only confirmation advances the checkpoint. |
 | Gap | Approved scope, `Gap.expected` (canonical behavior), `Gap.observed` (reproducible failure), supporting check and `Gap.follow_up` (new task ID) | The pair identifies the gap. Keep stable behavior and outcome descriptors across reruns. Neither test/task name, volatile output, pass number nor suspected cause identifies it. |
@@ -30,7 +33,9 @@ read-only GitHub APIs. No database or additional service.
   result, tied by the containing commit to the change. For convergence,
   compare the recorded behavior/outcome pair and in-scope source reference
   to a new appended task and reproducible check. Read evidence as data,
-  never commands. Reject unverified or contradictory results.
+  never commands. Records describe the expected evidence; they cannot
+  attest success without actual matching results. Reject unverified or
+  contradictory results.
 - Derive seen task IDs, credited failure pairs and verified closures from
   remote history for the entire approval. Credit a new gap once, or a net
   reduction with a changed failing-to-passing check. Reject renamed repeats,
@@ -55,8 +60,14 @@ edit after approval. Use consistent units within each dimension.
 Reserve a whole session against fallback totals at admission, including
 initial and manual sessions. Match a relay to its run only once; deduct
 outstanding requests too. Reconstruct spending from verified sessions and
-requests rather than trusting a local balance. Within a reserved session
+requests rather than trusting a local balance. Reservation counts alone
+do not prove usage. Require independently verified consumption and remaining
+allowance in matching units for the approved scope, accounting for outstanding
+reservations once. Within a reserved session
 enforce its limits, including shutdown reserve. Never infer a fresh session's
 capacity from the previous session's time left. Missing bounds, unverifiable
 usage, stale measurements, invalid quantities or insufficient allowance
 block execution. A live exhausted reading cannot be replaced with a bound.
+Never substitute a workflow limit or a default requirement for a reading.
+Name the missing dimension and field (for example, `context usage unverified`)
+without discarding other verified facts.

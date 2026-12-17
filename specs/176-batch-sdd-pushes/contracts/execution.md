@@ -1,7 +1,36 @@
 # Execution contract
 
-Applies only to approved implementation and convergence. Preserve existing
+Admission applies only to approved implementation and convergence. Preserve existing
 gate commands, task syntax, CI checks, review ownership and relay enablement.
+
+## Observation and authority
+
+Use the [observation](../data-model.md) at each explicit decision boundary.
+Read GitHub records and Git objects by immutable ID, then check the live PR,
+tips, writer/run/attempt, approval, trusted relays and applicable checks again.
+An edited or untrusted approval, missing page, timeout, ambiguous writer or
+revision change cannot establish authority. Do not trust branch-supplied
+flags, timer files, rendered status or a run ID without corroboration.
+
+For each applicable check require the expected app/workflow, PR, head,
+latest applicable attempt, matching job and check IDs and a completed
+success on the intended revision. For a tested merge verify the ordered
+base and head parents. Reject superseded, pending, missing, conflicting or
+stale results as unknown; an actual failure is a failure. A changed base
+requires reassessment, not an unconditional merge. Local task results
+must cover the exact changes tested and cannot replace required CI.
+
+| Operation | With unavailable session telemetry |
+| --- | --- |
+| `status` | Return success for a readable ledger. Report independently confirmed facts, unknowns, one primary reason and next actor. No admission or publication side effects. |
+| `budget --event resume` / `--event before` | Return nonzero for blocked work, identifying the missing resource and field after higher-priority stops. No new task, convergence pass or automatic restart. |
+| Checkpoint / manual recovery | Inspect the remote, reconcile inclusion and save only already tested commits under the existing publication guards. A blocked `next` can coexist with `publish=due`; recheck ownership and tips before saving. No credit until confirmed. |
+| Manual continuation | Re-enter the same resume preflight. No bypass, budget reset or reuse of an earlier positive decision. |
+| `budget --format hook` | Local timer and reminders only, no network, dispatch or authorization. |
+
+If a session reading is missing, accept only the [verified fallback](../data-model.md#capacity).
+If neither is available, name the missing live input and any missing fallback
+proof in details. A human can reconcile a checkpoint, not waive a hard stop.
 
 ## Local and cloud action loop
 
@@ -14,7 +43,7 @@ gate commands, task syntax, CI checks, review ownership and relay enablement.
    duration of the next action. Return separate `publish` (none, due,
    reconcile) and `next` (work, handoff, human, complete) decisions, one
    primary `reason`, next `actor` and checkpoint/budget details in JSON.
-   Text mirrors JSON. Nonzero blocks the proposed action until resolved.
+   Text mirrors JSON. Nonzero blocks new work, not a separately authorized save.
    The existing post-tool hook reports due or stop decisions; it does not
    push or replace the preflight. Preserve non-execution behavior.
 3. Start the pending clock at the first unpublished tested commit, not

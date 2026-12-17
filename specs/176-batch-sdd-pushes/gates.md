@@ -4,7 +4,7 @@ issue: 176
 awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 1
@@ -80,3 +80,4 @@ on the human's behalf.
 - 2026-12-17 — paused in converge after pass 0: execution evidence unavailable
 - 2026-12-17 — Reopened clarify through convergence: PR #221 comment 7809947769 changes the evidence boundary at 6f67a02f. Prior approval covers T001–T013 only. Merged main dfa41f5 in 5970d31; 423 targeted harness tests passed.
 - 2026-12-17 — Clarification rescan after two rounds and human direction 7809947769: evidence and missing-input behavior specified; visual structure unchanged. No remaining questions or deferrals; checklist 16/16.
+- 2026-12-17 — Plan updated: one revision-bound observation, separate publication and admission decisions, offline hook and installed CLI regression matrix. No provider, bounds or execution approval added.
