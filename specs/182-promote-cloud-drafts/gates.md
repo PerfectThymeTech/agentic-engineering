@@ -1,13 +1,13 @@
 ---
 feature: 182-promote-cloud-drafts
 issue: 182
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,4 @@ on the human's behalf.
 - 2026-12-17 — clarify passed after 1 round(s); fresh scan found no remaining questions; 16/16 checklist items pass
 - 2026-12-17 — plan created or updated
 - 2026-12-17 — tasks created or updated
+- 2026-12-17 — analyze pass 1: 4 finding(s) posted as questions (I1, U1, U2, C1; HIGH). All 9 FRs and 4 SCs mapped across 11 planned pushes; no accepted risks.
