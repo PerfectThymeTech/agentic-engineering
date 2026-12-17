@@ -57,7 +57,7 @@ phase relaxes the merge criteria.
 
 - [X] T007 Reject incomplete author or ordering evidence for potentially competing grouped responses in `tooling/ci/triage_sweep.py` before selection, preparation or publication per FR-002, FR-004 (partial).
   Check: first extend `tooling/tests/test_triage_decisions.py` with a claimed apply followed by a competing resolve. Missing identity or ordering must block with safe recovery, never revive the earlier claim; retain known non-writer and valid claim controls.
-- [ ] T008 Align validation of potentially decisive triage replies with missing author evidence in `tooling/ci/triage_sweep.py` and both readers in `.github/workflows/sdd-review-triage.md` per FR-002, FR-004 (partial).
+- [X] T008 Align validation of potentially decisive triage replies with missing author evidence in `tooling/ci/triage_sweep.py` and both readers in `.github/workflows/sdd-review-triage.md` per FR-002, FR-004 (partial).
   Check: first replay a resolved unanswered escalation in `tooling/tests/test_gates.py`. A trusted reply blocks for a human, unknown attribution blocks as incomplete before counts or no-work, and a known impersonator is not trusted. Regenerate the lock and verify `gh aw compile --validate --no-check-update`.
 - [ ] T009 Reject malformed decisive timestamps consistently in the pre-check in `.github/workflows/sdd-review-triage.md` and the Python readers per FR-004 (partial).
   Check: first extend `tooling/tests/test_gates.py` with a February 30 label start that JavaScript normalizes to the March 2 REST start. All readers must block before counts or no-work; valid equivalent UTC offsets must agree. Regenerate the lock and verify `gh aw compile --validate --no-check-update`.

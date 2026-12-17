@@ -296,11 +296,13 @@ def wait_until_dispatched(load_runs: Callable[[], list[dict]], number: int, sinc
 def is_triage_reply(comment: dict) -> bool:
     # Only the workflows' own GITHUB_TOKEN (github-actions[bot]) posts triage
     # replies; another app could copy the footer.
-    author = comment.get("author") or {}
-    if author.get("__typename") != "Bot" or author.get("login") not in TRIAGE_AUTHORS:
-        return False
     footers = GH_AW_FOOTER.findall(comment.get("body") or "")
-    return bool(footers) and bool(TRIAGE_FOOTER.search(footers[-1] + " "))
+    if not footers or not TRIAGE_FOOTER.search(footers[-1] + " "):
+        return False
+    author = comment.get("author") or {}
+    if not author.get("__typename") or not author.get("login"):
+        raise HistoryIncomplete("missing triage reply author")
+    return author["__typename"] == "Bot" and author["login"] in TRIAGE_AUTHORS
 
 
 def untriaged_copilot_threads(threads: list[dict]) -> int:

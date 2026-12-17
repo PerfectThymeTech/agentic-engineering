@@ -62,9 +62,10 @@ on:
           const GH_AW_FOOTER = /<!--\s*gh-aw-agentic-workflow:([^>]*?)-->/g;
           const TRIAGE_FOOTER = /workflow_id:\s*sdd-review-triage[\s,]/;
           const isTriageReply = c => {
-            if (c.author?.__typename !== "Bot" || c.author?.login !== "github-actions") return false;
             const footers = [...(c.body || "").matchAll(GH_AW_FOOTER)];
-            return footers.length > 0 && TRIAGE_FOOTER.test(footers[footers.length - 1][1] + " ");
+            if (!footers.length || !TRIAGE_FOOTER.test(footers.at(-1)[1] + " ")) return false;
+            if (!c.author?.__typename || !c.author.login) throw new HistoryError("missing triage reply author");
+            return c.author.__typename === "Bot" && c.author.login === "github-actions";
           };
           const DECISION = /^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|all\b|\*)(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)/im;
           // `triage: explain <question>` (the first eligible inline command) asks for
@@ -1032,7 +1033,12 @@ jobs:
               # Only the workflows' own token (github-actions[bot]) posts triage
               # output; another app could copy the footer.
               footers = FOOTER.findall(c.get("body") or "")
-              return is_bot(c) and login(c) == "github-actions" and bool(footers) and bool(TRIAGE.search(footers[-1] + " "))
+              if not footers or not TRIAGE.search(footers[-1] + " "):
+                  return False
+              author = c.get("author") or {}
+              if not author.get("__typename") or not author.get("login"):
+                  incomplete("missing triage reply author")
+              return is_bot(c) and login(c) == "github-actions"
 
           threads_q = f"""query($owner: String!, $name: String!, $pr: Int!, $after: String) {{
             repository(owner: $owner, name: $name) {{ pullRequest(number: $pr) {{

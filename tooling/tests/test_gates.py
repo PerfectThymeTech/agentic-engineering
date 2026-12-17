@@ -3485,6 +3485,22 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         thread["comments"]["nodes"][1].pop("url")
         self.history_reports(events, [thread], {}, labels, failure=True)
 
+    def test_history_requires_attribution_for_a_possible_escalation(self):
+        _, threads, _ = self.long_review_history()
+        thread = threads[0]
+        thread["comments"]["nodes"].pop(1)
+        reply = thread["comments"]["nodes"][-1]
+        reply["body"] = "🙋 **Escalated:** choose." + self.FOOTER
+        for author, count in ((self.TRIAGE, 1), (self.OWNER, 0), (self.COPILOT, 0)):
+            reply["author"] = author
+            self.history_reports([], [thread], {}, [])
+            self.assertEqual(self.outputs["run_agent"], "false")
+            self.assertIn(f"escalated={count}", self.count_history([], [thread], {}, [])[1])
+        for author in (None, {"__typename": "Bot"}, {"login": "github-actions"}):
+            reply["author"] = author
+            for report in self.history_reports([], [thread], {}, [], failure=True):
+                self.assertEqual(report["reason"], "missing triage reply author")
+
     def test_history_diagnostics_check_open_decisions_before_reporting_complete(self):
         events, threads, _ = self.long_review_history()
         thread = dict(threads[0], isResolved=False)
