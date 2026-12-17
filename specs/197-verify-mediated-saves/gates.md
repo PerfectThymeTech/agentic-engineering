@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 1
+converge: converged
+converge_passes: 2
 converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-17
@@ -71,3 +71,5 @@ on the human's behalf.
 - 2026-12-17 — T007: missing recordRef reproduced before the fix. All 37 focused tests passed, including distinct same-cycle references and stable retries with no raw identities.
 - 2026-12-17 — T008: reproduced missing interruption details. All 40 focused tests pass, including damaged progress, read failure and final inventory conflict; only completed reads count.
 - 2026-12-17 — implementation complete including T007 and T008
+- 2026-12-17 — Candidate 20aeb6e4bd9e2cea02b0947fbee327f1c08d5aa7c3b2f86d09e85433975a4ca5: all 254 Workbench tests passed (40 mediated); repository tooling 471 tests, 4 skipped, no failures. Skill lint, schemas, diff check and all 13 extracted packages passed. Local rehearsals only; no trusted live publication or installation.
+- 2026-12-17 — converged after 2 pass(es); tests green
