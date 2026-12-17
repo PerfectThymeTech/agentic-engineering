@@ -115,7 +115,7 @@ filter and reject a cheaper but unsafe policy. Verify the integrated result.
 
 ## Phase 6: Operator guidance and cross-cutting validation
 
-- [ ] T011 Document retained triggers, actual decision, fallback, manual recovery, regression signals and rollback in `docs/setup.md` (FR-008, SC-005).
+- [X] T011 Document retained triggers, actual decision, fallback, manual recovery, regression signals and rollback in `docs/setup.md` (FR-008, SC-005).
   Check: repeat [quickstart.md](quickstart.md) and log outcomes with
   `gates.py log`. Manually follow the guide to distinguish skips from
   prevented runs, find a targeted recheck and restore the prior policy
