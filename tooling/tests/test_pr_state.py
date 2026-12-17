@@ -28,9 +28,9 @@ BOT = {"login": "github-actions[bot]"}
 
 
 def pull(number=7, mergeable=False, state="dirty", ref="copilot/x", sha="a" * 40, repo="o/r",
-         body="Closes #3\n\nSummary", draft=False):
+         body="Closes #3\n\nSummary", draft=False, base="main", base_sha="f" * 40):
     return {"number": number, "state": "open", "mergeable": mergeable, "mergeable_state": state, "draft": draft,
-            "user": {"login": "alice"}, "body": body, "base": {"ref": "main"},
+            "user": {"login": "alice"}, "body": body, "base": {"ref": base, "sha": base_sha},
             "head": {"ref": ref, "sha": sha, "repo": {"full_name": repo}}}
 
 
@@ -60,7 +60,7 @@ class ConflictNoticeTest(unittest.TestCase):
                 if any(args[3] == f"repos/o/r/issues/{n}/comments" for n in fail):
                     raise subprocess.CalledProcessError(1, args, stderr="HTTP 403: Resource not accessible")
                 posted.append((args[3], kwargs.get("input_text", "")))
-                return "{}"
+                return (responses or {}).get(path, 'HTTP/2.0 201 Created\r\n\r\n{"id":42}')
             if args[:3] == ("api", "--paginate", "--slurp"):
                 listed.append(path)
             if responses and path in responses:
@@ -95,8 +95,8 @@ class ConflictNoticeTest(unittest.TestCase):
 
     def test_branch_unions_all_pages_by_number_and_filters_exact_local_matches(self):
         first = pull(7, ref="release")
-        second = {**pull(8, True, "clean", ref="release"), "base": {"ref": "stable"}}
-        target = {**pull(9, ref="fix"), "base": {"ref": "release"}}
+        second = pull(8, True, "clean", ref="release", base="stable")
+        target = pull(9, ref="fix", base="release")
         excluded = [pull(10, ref="Release"), pull(11, ref="release", repo="fork/r"),
                     pull(12, ref="release", draft=True), {**pull(13, ref="release"), "state": "closed"}]
         responses = {self.head_query: json.dumps([[second, *excluded], [first]]),
@@ -125,9 +125,9 @@ class ConflictNoticeTest(unittest.TestCase):
     def test_branch_rechecks_both_refs_and_eligibility_after_discovery(self):
         current = [pull(7, ref="renamed"), pull(8, ref="Release"), pull(9, ref="release", draft=True),
                    pull(10, ref="release", repo="fork/r"), {**pull(11, ref="release"), "state": "closed"},
-                   {**pull(12, ref="fix"), "base": {"ref": "Release"}}]
+                   pull(12, ref="fix", base="Release")]
         responses = {self.head_query: json.dumps([[pull(n, ref="release") for n in range(7, 12)]]),
-                     self.base_query: json.dumps([[{**pull(12), "base": {"ref": "release"}}]])}
+                     self.base_query: json.dumps([[pull(12, base="release")]])}
         posted, listed = self.run_conflict({pr["number"]: [pr] for pr in current}, argv=["--branch=release"],
                                           responses=responses)
         self.assertEqual(self.code, 0)
@@ -145,7 +145,7 @@ class ConflictNoticeTest(unittest.TestCase):
         self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/9/comments"])
 
     def test_failed_branch_direction_keeps_other_matches_without_broadening_scope(self):
-        for failed, other, pr in ((self.head_query, self.base_query, {**pull(), "base": {"ref": "release"}}),
+        for failed, other, pr in ((self.head_query, self.base_query, pull(base="release")),
                                   (self.base_query, self.head_query, pull(ref="release"))):
             with self.subTest(failed=failed):
                 responses = {failed: subprocess.CalledProcessError(1, "gh"), other: json.dumps([[pr]])}
@@ -167,7 +167,7 @@ class ConflictNoticeTest(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_full_and_numbered_scans_do_not_apply_branch_filters(self):
-        pulls = {7: [pull()], 8: [{**pull(8, ref="other"), "base": {"ref": "stable"}}]}
+        pulls = {7: [pull()], 8: [pull(8, ref="other", base="stable")]}
         posted, listed = self.run_conflict(pulls)
         self.assertEqual(len(posted), 2)
         self.assertEqual([path for path in listed if "/pulls?" in path], [self.discovery])
@@ -277,6 +277,93 @@ class ConflictNoticeTest(unittest.TestCase):
         posted, _ = self.run_conflict({7: [pull()], 8: [pull(number=8)]}, fail=(7,))
         self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/8/comments"])
         self.assertEqual(self.code, 1, "the run fails so the refusal is visible")
+        self.assertEqual(sum(path == "repos/o/r/issues/7/comments" for path, _, _ in self.calls), 1)
+
+    def test_final_read_discards_stale_notices_after_history_and_recipient_lookup(self):
+        for last in ({**pull(), "state": "closed"}, pull(draft=True), pull(repo="fork/r"),
+                     pull(mergeable=True, state="clean"), pull(ref="renamed"), pull(base="other")):
+            with self.subTest(last=last):
+                first = pull(base="release") if last["base"]["ref"] == "other" else pull(ref="release")
+                responses = {self.head_query: json.dumps([[first]]), self.base_query: "[[]]"}
+                posted, _ = self.run_conflict({7: [first, last]}, argv=["--branch=release"], responses=responses)
+                self.assertEqual(self.code, 0)
+                self.assertEqual(posted, [])
+                self.assertEqual([p for p, _, _ in self.calls][-3:],
+                                 ["repos/o/r/issues/7/comments?per_page=100", "repos/o/r/issues/3", "repos/o/r/pulls/7"])
+
+    def test_changed_notice_inputs_requeue_with_fresh_history_and_recipients(self):
+        for changed, expected in ((pull(sha="b" * 40), f"head={'b' * 40}"),
+                                  (pull(base_sha="d" * 40), "merge main"),
+                                  (pull(base="stable"), "@copilot merge stable"),
+                                  (pull(ref="human", base="stable"), "Merge `stable`"),
+                                  (pull(body="No issue"), "@alice @bob:"),
+                                  ({**pull(body=""), "user": {"login": "dana"}}, "@dana @bob:")):
+            with self.subTest(expected=expected):
+                first = pull(body="") if "dana" in expected else pull()
+                posted, listed = self.run_conflict({7: [first, changed]}, team="bob")
+                self.assertEqual(self.code, 0)
+                self.assertEqual(self.waits, [5])
+                self.assertEqual(listed.count("repos/o/r/issues/7/comments?per_page=100"), 2)
+                self.assertEqual(len(posted), 1)
+                self.assertIn(expected, posted[0][1])
+
+    def test_missing_revisions_never_publish(self):
+        for pr in (pull(sha=""), pull(base_sha=None), pull(base=""), pull(ref=""), {**pull(), "user": None}):
+            with self.subTest(pr=pr):
+                posted, _ = self.run_conflict({7: [pr]})
+                self.assertEqual(posted, [])
+                self.assert_incomplete("#7")
+
+    def test_changed_last_poll_does_not_restart_the_polling_budget(self):
+        unknown = pull(mergeable=None, state="unknown")
+        posted, _ = self.run_conflict({7: [unknown] * 5 + [pull(), pull(sha="b" * 40)]})
+        self.assertEqual(posted, [])
+        self.assertEqual(self.waits, [5] * 5)
+        self.assertEqual(sum(path == "repos/o/r/pulls/7" for path, _, _ in self.calls), 7)
+        self.assert_incomplete("#7")
+
+    def test_repeated_changes_use_at_most_two_preparations_and_one_deadline(self):
+        changed = pull(sha="b" * 40)
+        for cost in (0, 60):
+            with self.subTest(cost=cost):
+                posted, listed = self.run_conflict({7: [pull(), changed, changed, pull()]}, cost=cost)
+                self.assertEqual(posted, [])
+                self.assert_incomplete("#7")
+                self.assertEqual(listed.count("repos/o/r/issues/7/comments?per_page=100"), 2)
+                self.assertTrue(all(at < 480 and timeout == 480 - at for _, at, timeout in self.calls))
+                if cost:
+                    self.assertIn("deadline", self.output)
+
+    def test_reopened_pr_honors_only_trusted_conflict_history_on_any_page(self):
+        closed = {**pull(), "state": "closed"}
+        self.assertEqual(self.run_conflict({7: [closed]})[0], [])
+        notice = {"user": BOT, "created_at": "2026-12-07T12:00:00Z",
+                  "body": f"<!-- sdd-notify:conflict head={'a' * 40} -->"}
+        other = [{**notice, "user": {"login": "mallory"}},
+                 {**notice, "body": notice["body"].replace("conflict", "harness")}]
+        posted, _ = self.run_conflict({7: [pull()]}, comments=other)
+        self.assertEqual(len(posted), 1)
+        history = "repos/o/r/issues/7/comments?per_page=100"
+        posted, _ = self.run_conflict({7: [pull()]}, responses={history: json.dumps([other, [notice]])})
+        self.assertEqual(posted, [])
+        self.assertEqual(self.code, 0)
+
+    def test_missing_recipients_and_unreadable_issue(self):
+        bot = {**pull(body=""), "user": BOT}
+        posted, _ = self.run_conflict({7: [bot]}, team="ghost")
+        self.assertEqual(posted, [])
+        self.assert_incomplete("recipients")
+        for failure in (subprocess.CalledProcessError(1, "gh"), "null"):
+            posted, _ = self.run_conflict({7: [pull()]}, responses={"repos/o/r/issues/3": failure})
+            self.assertEqual(self.code, 0)
+            self.assertTrue(posted[0][1].startswith("🔔 @alice @bob:"))
+
+    def test_ambiguous_post_fails_without_retrying_the_write(self):
+        for reply in ("", "HTTP/2.0 201 Created\n\n{}", "HTTP/2.0 502 Bad Gateway\n\n{}"):
+            with self.subTest(reply=reply):
+                posted, _ = self.run_conflict({7: [pull()]}, responses={"repos/o/r/issues/7/comments": reply})
+                self.assertEqual(len(posted), 1)
+                self.assert_incomplete("publication")
 
     def test_mentions_the_requester_and_maintainers_once_per_head_commit(self):
         posted, _ = self.run_conflict({7: [pull()]}, argv=["--number", "7"])

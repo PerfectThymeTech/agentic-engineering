@@ -35,7 +35,7 @@ and then an empty lookup. No workflow activation yet.
 **Independent test**: Advance PR state between reads and interleave branch
 and full runs. Verify current conflicts, trusted history and queue isolation.
 
-- [ ] T004 [US2] In `tooling/tests/test_pr_state.py` first simulate changed head/base/recipients, closure, reopening, clearance, stale scope, missing recipients, late or forged markers, unreadable history and ambiguous or refused posts. Include both revision SHAs in valid fixtures and test missing revisions and repeated changes near the deadline.
+- [X] T004 [US2] In `tooling/tests/test_pr_state.py` first simulate changed head/base/recipients, closure, reopening, clearance, stale scope, missing recipients, late or forged markers, unreadable history and ambiguous or refused posts. Include both revision SHAs in valid fixtures and test missing revisions and repeated changes near the deadline.
   Update `tooling/ci/notify.py` to revalidate before posting and return changed candidates to the remaining shared rounds without resetting the deadline or counters. Preserve recipient fallback, unique mentions and actual-base recovery text per FR-004–006.
   Recheck `data-model.md`: `Scan.scope`, `Scan.deadline`, `Candidate.polls`, `Candidate.preparations`, `CurrentPR.state`, `CurrentPR.draft`, `CurrentPR.head_repository`, `CurrentPR.head_ref`, `CurrentPR.base_ref`, `CurrentPR.head_sha`, `CurrentPR.base_sha`, `CurrentPR.mergeability`, `CurrentPR.closing_issue`, `CurrentPR.author`.
   Deduplicate per `data-model.md`: `Notice.repository`, `Notice.number`, `Notice.head_sha`, `Notice.marker`.

@@ -64,3 +64,6 @@ on the human's behalf.
 - 2026-12-17 — implement session: T003 (Phase 3: US1 — Check only affected PRs (P1))
 - 2026-12-17 — T003: 31 focused conflict/freshness tests passed (82 related tests total). Mock branch scans combined both paginated directions by PR number and checked current refs case-sensitively. Empty lookup: 2 list calls, 0 PR/comment reads. Failed base lookup: 2 attempts, 1 head-match notice, exit 1 with recovery and no full fallback. Invalid CLI inputs made no API calls. Workflow routing unchanged.
 - 2026-12-17 — paused after T003: Phase 3: US1 — Check only affected PRs (P1) done
+- 2026-12-17 — resumed: T004
+- 2026-12-17 — implement session: T004–T005 (Phase 4: US2 — Publish one current notice (P1))
+- 2026-12-17 — T004: 39 focused conflict/freshness tests and 139 related tests passed. Mock supersession changed head, base and requester: one shared wait, two history checks and only the new notice. Missing revisions, exhausted revalidation and ambiguous writes reported incomplete without a second POST.

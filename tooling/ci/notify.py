@@ -94,7 +94,7 @@ from collections import Counter
 from datetime import datetime
 from itertools import combinations
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 from urllib.parse import quote
 
 CODEOWNERS = Path(".github/CODEOWNERS")
@@ -467,10 +467,10 @@ def gh_list(path: str) -> list[dict]:
     return [item for page in json.loads(out or "[]") for item in page]
 
 
-def post(repo: str, number: str, body: str, *, timeout: float | None = None) -> None:
+def post(repo: str, number: str, body: str, *, timeout: float | None = None) -> str:
     # --include keeps the response's status and headers for api_failure().
-    gh("api", "--method", "POST", f"repos/{repo}/issues/{number}/comments", "-F", "body=@-", "--include",
-       input_text=body, timeout=timeout)
+    return gh("api", "--method", "POST", f"repos/{repo}/issues/{number}/comments", "-F", "body=@-", "--include",
+              input_text=body, timeout=timeout)
 
 
 TOKEN_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|(?i:bearer|token)\s+[A-Za-z0-9_.-]{20,}")
@@ -527,13 +527,15 @@ def load_maintainers() -> list[str]:
     return maintainers(os.environ.get("SDD_MAINTAINERS", ""), text)
 
 
-def requester_of(repo: str, args: argparse.Namespace, *, timeout: float | None = None) -> str:
+def requester_of(repo: str, args: argparse.Namespace | ConflictState, *, timeout: float | None = None) -> str:
     """The issue's author when --issue is given and readable, else --requester."""
     if args.issue:
         try:
             issue = gh_json(f"repos/{repo}/issues/{args.issue}", timeout=timeout)
-            return issue.get("user", {}).get("login", "") or args.requester
-        except subprocess.CalledProcessError:
+            login = issue.get("user", {}).get("login")
+            if isinstance(login, str) and login.strip():
+                return login
+        except (subprocess.CalledProcessError, ValueError, AttributeError):
             print(f"::warning::Couldn't read issue #{args.issue}; using --requester instead.")
     return args.requester
 
@@ -707,6 +709,15 @@ def readable_comment(comment: dict) -> bool:
             and isinstance(comment.get("body"), str))
 
 
+class ConflictState(NamedTuple):
+    head_ref: str
+    head_sha: str
+    base_ref: str
+    base_sha: str
+    issue: str
+    requester: str
+
+
 class ConflictScan:
     """One budget for discovery, shared polling rounds and publication."""
 
@@ -716,7 +727,7 @@ class ConflictScan:
         self.deadline = time.monotonic() + 480
         self.failed = False
         self.team = None
-        self.pending: dict[str, None] = {}
+        self.pending: dict[str, int] = {}  # PR number → publication preparations
 
     def remaining(self) -> float:
         left = self.deadline - time.monotonic()
@@ -762,55 +773,88 @@ class ConflictScan:
                 if type(number) is not int or number <= 0:
                     complete = False
                 elif conflict_eligible(self.repo, pr, self.branch) is not False:
-                    self.pending[str(number)] = None
+                    self.pending[str(number)] = 0
             if complete:
                 return
         self.incomplete(stage)
 
-    def publish(self, number: str, pr: dict) -> None:
+    def current(self, number: str) -> ConflictState | None:
+        """None means definitively excluded or clean. Inconclusive reads must not resolve a poll."""
+        pr = gh_json(f"repos/{self.repo}/pulls/{number}", timeout=self.remaining())
+        if not isinstance(pr, dict) or type(pr.get("number")) is not int or str(pr["number"]) != number:
+            raise ValueError
+        eligible = conflict_eligible(self.repo, pr, self.branch)
+        if eligible is False:
+            return None
+        if eligible is None:
+            raise ValueError
+        state = pr.get("mergeable_state")
+        if pr.get("mergeable") is True and state in ("clean", "blocked", "behind", "unstable", "has_hooks"):
+            return None
+        if pr.get("mergeable") is not False or state != "dirty":
+            raise ValueError
+        head, base = pr["head"], pr.get("base")
+        for revision in (head, base):
+            if (not isinstance(revision, dict) or not valid_branch_ref(revision.get("ref"))
+                    or not isinstance(revision.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", revision["sha"])):
+                raise ValueError
+        author = (pr.get("user") or {}).get("login", "")
+        if not isinstance(author, str) or not author.strip() or "body" not in pr:
+            raise ValueError
+        if pr["body"] is not None and not isinstance(pr["body"], str):
+            raise ValueError
+        return ConflictState(head["ref"], head["sha"], base["ref"], base["sha"],
+                             closing_issue(pr["body"] or ""), author)
+
+    def poll(self, number: str) -> bool:
+        """Retry unresolved reads and changed preparations, never an attempted write."""
+        try:
+            conflict = self.current(number)
+        except (subprocess.CalledProcessError, OSError, ValueError, TypeError, AttributeError):
+            return False
+        if conflict is None:
+            return True
+        self.pending[number] += 1
         stage = "notice history"
         try:
             comments, complete = self.pages(f"repos/{self.repo}/issues/{number}/comments?per_page=100")
             if not complete or not all(map(readable_comment, comments)):
-                self.incomplete(stage, number)
-                return
-            head = pr["head"]
-            sha = head["sha"]
-            if any(p.get("head") == clean(sha) for p in earlier(comments, "conflict", "")):
+                raise ValueError
+            if any(p.get("head") == conflict.head_sha for p in earlier(comments, "conflict", "")):
                 print(f"#{number}: already notified about this conflict.")
-                return
+                return True
             stage = "recipients"
             if self.team is None:
                 self.team = load_maintainers()
-            who = argparse.Namespace(issue=closing_issue(pr.get("body") or ""),
-                                     requester=(pr.get("user") or {}).get("login", ""))
-            people = unique_people([requester_of(self.repo, who, timeout=self.remaining()), *self.team])
+            people = unique_people([requester_of(self.repo, conflict, timeout=self.remaining()), *self.team])
             if not people:
-                self.incomplete(stage, number)
-                return
-            stage = "publication"
-            body = conflict_body(people, pr["base"]["ref"], head["ref"], sha)
-            post(self.repo, number, body, timeout=self.remaining())
-            print(f"#{number}: posted conflict notice.")
-        except (subprocess.CalledProcessError, OSError, ValueError, KeyError, TypeError, AttributeError):
+                raise ValueError
+            body = conflict_body(people, conflict.base_ref, conflict.head_ref, conflict.head_sha)
+        except (subprocess.CalledProcessError, OSError, ValueError, TypeError, AttributeError):
             self.incomplete(stage, number)
-
-    def poll(self, number: str) -> bool:
-        """Return False only for unresolved reads. Never retry a write."""
-        try:
-            pr = gh_json(f"repos/{self.repo}/pulls/{number}", timeout=self.remaining())
-        except (subprocess.CalledProcessError, OSError, ValueError):
-            return False
-        if not isinstance(pr, dict) or type(pr.get("number")) is not int or str(pr["number"]) != number:
-            return False
-        eligible = conflict_eligible(self.repo, pr, self.branch)
-        if eligible is not True:
-            return eligible is False
-        state = pr.get("mergeable_state")
-        if pr.get("mergeable") is False and state == "dirty":
-            self.publish(number, pr)
             return True
-        return pr.get("mergeable") is True and state in ("clean", "blocked", "behind", "unstable", "has_hooks")
+
+        try:
+            latest = self.current(number)
+            if latest is None:
+                return True
+            if latest != conflict:
+                raise ValueError
+        except (subprocess.CalledProcessError, OSError, ValueError, TypeError, AttributeError):
+            if self.pending[number] < 2:
+                return False
+            self.incomplete("final validation", number)
+            return True
+
+        try:
+            reply = post(self.repo, number, body, timeout=self.remaining())
+            headers, _, response = reply.replace("\r\n", "\n").partition("\n\n")
+            if not re.match(r"HTTP/\S+ 201\b", headers) or not valid_comment_id(json.loads(response).get("id")):
+                raise ValueError
+            print(f"#{number}: posted conflict notice.")
+        except (subprocess.CalledProcessError, OSError, ValueError, TypeError, AttributeError):
+            self.incomplete("publication", number)
+        return True
 
     def run(self, number: str | None) -> int:
         try:
@@ -819,7 +863,7 @@ class ConflictScan:
                     or (self.branch is not None and not valid_branch_ref(self.branch))):
                 self.incomplete("invalid scan scope")
             elif number is not None:
-                self.pending[number] = None
+                self.pending[number] = 0
             elif self.branch is not None:
                 owner = self.repo.split("/", 1)[0]
                 pulls = f"repos/{self.repo}/pulls?state=open"
