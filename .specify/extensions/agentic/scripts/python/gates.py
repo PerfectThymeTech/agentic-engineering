@@ -21,10 +21,17 @@ Usage:
   gates.py progress --feature-dir DIR [--format text|json]
   gates.py converge-limit --feature-dir DIR
   gates.py budget   [--feature-dir DIR] [--reserve MIN] [--format text|json|hook]
+                    [--event EVENT ...] [--duration-seconds N] [--pending SHA ...]
 
-``progress`` counts the tasks in ``tasks.md`` and names this session's scope:
-the open tasks of the ``##`` section (phase) that holds the next open task, at
-most MAX_SESSION_TASKS of them. ``budget`` reports the minutes left in a Copilot
+For execution, supply the ordered unpublished task SHAs (repeat ``--pending``)
+with ``--event commit`` immediately after a tested commit. Use ``--event before``
+before work, repeat ``--event`` for coincident triggers, and use ``--event
+confirmed`` only after verifying remote inclusion. The timer is advisory.
+Omitted duration before an action means unknown. Only the trusted adapter can
+supply an Execution snapshot; CLI flags and disposable timers cannot grant work.
+
+``progress`` counts the tasks in ``tasks.md`` and lists all open candidates in
+file order, not permission to skip prerequisites. ``budget`` reports the minutes left in a Copilot
 cloud agent session on GitHub Actions. ``copilot-setup-steps.yml`` records the
 session start in SDD_SESSION_START (epoch seconds) and, for hooks that don't
 inherit GITHUB_ENV, in the gitignored ``.runtime/session-start`` next to the
@@ -35,7 +42,7 @@ session), there's no time limit and it exits 0. ``--format hook`` backs the
 agentic extension's ``post_tool_use`` event, so the check runs after every
 tool call without the agent having to remember it: it reads the hook's JSON
 payload on stdin, always exits 0, and prints Copilot hook output
-(``{"additionalContext": ...}``) only when the session is under the reserve
+(``{"additionalContext": ...}``) for checkpoint reminders, under the reserve
 (once per agent per minute left) or after a push (a tool whose name ends in
 ``report_progress``). Each hook run also appends one line (time, tool name,
 working directory, where the session start came from; never other payload
@@ -50,6 +57,7 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -57,6 +65,8 @@ import re
 import sys
 import tempfile
 import time
+from dataclasses import asdict, replace
+from functools import lru_cache
 from pathlib import Path
 
 if os.name == "nt":
@@ -164,8 +174,6 @@ TASK_RE = re.compile(r"^\s*- \[([ xX])\] (T\d+)\b")
 SECTION_RE = re.compile(r"^##\s+(.+?)\s*$")
 HISTORY_ENTRY_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (.+)$", re.MULTILINE)
 
-# A bounded implement session takes the open tasks of one tasks.md phase, at most this many.
-MAX_SESSION_TASKS = 10
 MAX_CONVERGE_GAP_PASSES = 5
 SESSION_START_ENV = "SDD_SESSION_START"
 SESSION_LIMIT_ENV = "COPILOT_AGENT_TIMEOUT_MIN"
@@ -354,17 +362,18 @@ def merge_problems(feature_dir: Path, data: dict[str, str]) -> list[str]:
 
 
 def task_progress(feature_dir: Path) -> dict:
-    """Tasks done and total, the next open task, its phase (the ``##`` section that holds it), and this
-    session's scope: that phase's open tasks, at most MAX_SESSION_TASKS, in file order."""
+    """Keep the next task's phase count separate from the ordered cross-phase candidates."""
     tasks = feature_dir / "tasks.md"
     result = {"exists": tasks.exists(), "done": 0, "total": 0, "next": "", "phase": "", "phase_open": 0, "scope": []}
     if not tasks.exists():
         return result
-    section, sections = "", {}
+    section = ""
+    in_first_open_phase = False
     for line in tasks.read_text(encoding="utf-8").splitlines():
         heading = SECTION_RE.match(line)
         if heading:
             section = heading.group(1)
+            in_first_open_phase = False
             continue
         task = TASK_RE.match(line)
         if not task:
@@ -375,11 +384,10 @@ def task_progress(feature_dir: Path) -> dict:
             continue
         if not result["next"]:
             result["next"], result["phase"] = task.group(2), section
-        sections.setdefault(section, []).append(task.group(2))
-    if result["next"]:
-        phase_open = sections[result["phase"]]
-        result["phase_open"] = len(phase_open)
-        result["scope"] = phase_open[:MAX_SESSION_TASKS]
+            in_first_open_phase = True
+        if in_first_open_phase:
+            result["phase_open"] += 1
+        result["scope"].append(task.group(2))
     return result
 
 
@@ -689,11 +697,9 @@ def cmd_progress(args: argparse.Namespace) -> int:
     elif not progress["next"]:
         print(f"tasks: {progress['done']}/{progress['total']} done; none open")
     else:
-        scope = progress["scope"]
-        span = scope[0] if len(scope) == 1 else f"{scope[0]}–{scope[-1]}"
         print(f"tasks: {progress['done']}/{progress['total']} done\n"
-              f"next: {progress['next']} in \"{progress['phase']}\"\n"
-              f"session scope: {span} ({len(scope)} of {progress['phase_open']} open task(s) in this phase)")
+              f"next: {progress['next']} in \"{progress['phase']}\" ({progress['phase_open']} open in this phase)\n"
+              f"candidates: {', '.join(progress['scope'])}")
     return 0
 
 
@@ -712,11 +718,188 @@ def cmd_converge_limit(args: argparse.Namespace) -> int:
     return 1 if count >= MAX_CONVERGE_GAP_PASSES else 0
 
 
+@lru_cache(maxsize=1)
+def _execution_policy():
+    """Load only the repository sibling of this source or installed extension."""
+    base = Path(__file__).resolve().parents[4]
+    if base.name == ".specify":
+        tooling = base.parent / "tooling"
+    elif base.name == "speckit" and base.parent.name == "tooling":
+        tooling = base.parent
+    else:
+        raise ImportError("unknown extension layout")
+    path = tooling / "ci" / "execution_policy.py"
+    spec = importlib.util.spec_from_file_location("execution_policy", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _timer_path(session: str) -> Path | None:
+    if not session:
+        return None
+    digest = hashlib.sha256(session.encode("utf-8", errors="surrogatepass")).hexdigest()
+    return RUNTIME_DIR / f"checkpoint-{digest}.json"
+
+
+def _valid_commits(commits, policy) -> bool:
+    return (isinstance(commits, list) and len(commits) <= policy.MAX_PENDING
+            and all(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) for sha in commits)
+            and len(set(commits)) == len(commits))
+
+
+def _read_timer(path: Path | None) -> dict:
+    if path is None:
+        return {}
+    try:
+        with path.open(encoding="utf-8") as stream:
+            timer = json.loads(stream.read(2048))
+        if (isinstance(timer, dict) and _valid_commits(timer.get("commits"), _execution_policy())
+                and timer.get("publish") in ("none", "due", "reconcile")
+                and timer.get("next") in ("work", "handoff", "human", "complete")
+                and timer.get("actor") in ("human", "agent", "triage", "reviewers")
+                and isinstance(timer.get("feature"), str)
+                and (timer.get("start") is None or type(timer["start"]) is int)):
+            return timer
+    except FileNotFoundError:
+        return {}
+    except (OSError, ImportError, ValueError, RecursionError):
+        pass
+    return {"invalid": True}
+
+
+def _write_timer(path: Path | None, timer: dict) -> bool:
+    if path is None:
+        return False
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        stream = tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8")
+        try:
+            with stream:
+                json.dump(timer, stream)
+            os.replace(stream.name, path)
+        finally:
+            Path(stream.name).unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _checkpoint_notice(session: str, reserve: bool) -> str:
+    """A reminder only. In particular, seeing report_progress is not confirmation."""
+    timer = _read_timer(_timer_path(session))
+    if not timer:
+        return ""
+    if timer.get("invalid"):
+        return "Invalid checkpoint timer; recheck unpublished work before continuing."
+    publish = timer["publish"]
+    if timer["commits"] and publish == "none" and timer["next"] == "work":
+        batch = _execution_policy().Batch(tuple(timer["commits"]), timer.get("start"))
+        publish = batch.publication(int(time.monotonic()), events=("reserve",) if reserve else ())
+    if publish != "none" or timer["next"] != "work":
+        return (f"Execution checkpoint: publish={publish} next={timer['next']} actor={timer['actor']}; "
+                "stop and rerun the execution preflight before more work.")
+    return ""
+
+
+def _pending_batch(policy, args, timer, now):
+    """Only a first commit following a known empty batch can start a new clock."""
+    if (not set(args.event) <= policy.BATCH_EVENTS | {"before", "commit", "confirmed"}
+            or not _valid_commits(args.pending, policy)
+            or (args.duration_seconds is not None and args.duration_seconds < 0)
+            or ("commit" in args.event and not args.pending)):
+        raise ValueError("invalid checkpoint input")
+    if "confirmed" in args.event:
+        if args.pending or args.outcome != "pending" or len(args.event) != 1:
+            raise ValueError("ambiguous checkpoint confirmation")
+        return policy.Batch()
+    previous = timer.get("commits", [])
+    commits = args.pending or previous
+    outcome = args.outcome
+    if (timer.get("publish") == "reconcile" or commits[:len(previous)] != previous
+            or (timer.get("publish") == "due" and commits != previous)):
+        outcome = "unknown"
+    start = timer.get("start")
+    if timer and not previous and len(commits) == 1 and "commit" in args.event:
+        start = now
+    return policy.Batch(tuple(commits), start, outcome)
+
+
+def _preflight(args, session: str, budget: dict, execution) -> dict:
+    """Use the current evidence on every action; persist only a disposable monotonic timer."""
+    policy = _execution_policy()
+    feature = Path(args.feature_dir)
+    data, _ = _read(feature / LEDGER)
+    if (kind_of(data) != "sdd" or _validate(data) or compute_phase(feature, data) != "implement"
+            or not data.get("approved_by")):
+        return dict(stop=True, publish="none", next="human", actor="human", reason="implementation approval required")
+    if execution is None:
+        return dict(stop=True, publish="none", next="human", actor="human", reason="execution evidence unavailable")
+
+    path = _timer_path(session)
+    timer = _read_timer(path)
+    identity = hashlib.sha256(os.fsencode(feature.resolve())).hexdigest()
+    now = int(time.monotonic())
+    if timer.get("feature") != identity:
+        timer = {}
+    batch = _pending_batch(policy, args, timer, now)
+    events = tuple(args.event)
+    duration = args.duration_seconds
+    if "commit" in events and "before" not in events and duration is None:
+        duration = 0
+    reserve = budget["stop"] or (budget["limited"] and duration is not None
+                                 and duration > (budget["minutes_left"] - budget["reserve"]) * 60)
+    if reserve:
+        events += ("reserve",)
+    publish = batch.publication(now, duration=duration, events=events)
+    if execution.publish not in ("none", "due") or (execution.publish == "due" and not batch.commits):
+        publish = "reconcile"
+    elif batch.commits and publish == "none" and (execution.publish == "due" or timer.get("publish") == "due"):
+        publish = "due"
+
+    scope = execution.scope
+    if not scope or scope.feature != data.get("feature") or scope.human != data["approved_by"].lstrip("@"):
+        scope = None
+    writer = execution.writer
+    if not writer or writer.session != session:
+        writer = None
+    questions = feature / "questions.md"
+    opened = questions.exists() and _read(questions)[0].get("status") == "open"
+    capacity = execution.capacity
+    if capacity and capacity.time and duration and type(capacity.time.needed) is int and capacity.time.needed >= 0:
+        required = max(capacity.time.needed, duration)
+        capacity = replace(capacity, time=replace(capacity.time, needed=required))
+    gap_passes = execution.gap_passes
+    if type(gap_passes) is int and gap_passes >= 0:
+        gap_passes = max(gap_passes, int(data.get("converge_gap_passes", "0")))
+    state = replace(execution, scope=scope, writer=writer, publish=publish, capacity=capacity,
+                    hold=execution.hold is not False or data.get("awaiting") != "agent",
+                    questions_open=execution.questions_open is not False or opened,
+                    gap_passes=gap_passes)
+    decision = policy.decide(state)
+    if batch.commits and publish == "none" and decision.next != "work":
+        # A stop is an early checkpoint, but only the policy can authorize publication.
+        decision = policy.decide(replace(state, publish="due"))
+    if reserve and decision.next == "work" and decision.publish != "reconcile":
+        decision = replace(decision, next="handoff", reason="shutdown reserve")
+
+    if (writer and writer == state.owner and scope and scope == state.approval
+            and state.triage_busy is False and not state.hold):
+        saved = _write_timer(path, {"feature": identity, "commits": batch.commits, "start": batch.start,
+                                    "publish": decision.publish, "next": decision.next, "actor": decision.actor})
+        if not saved and batch.commits and decision.can_work:
+            decision = replace(decision, publish="due", reason="checkpoint timer unavailable")
+    start = batch.start
+    left = max(0, policy.CHECKPOINT_SECONDS - (now - start)) if start is not None and 0 <= start <= now else None
+    return {**asdict(decision), "pending": len(batch.commits), "seconds_left": left, "stop": not decision.can_work}
+
+
 def cmd_budget(args: argparse.Namespace) -> int:
     start, source = session_start(os.environ)
     environ = {SESSION_START_ENV: start, SESSION_LIMIT_ENV: os.environ.get(SESSION_LIMIT_ENV, "")}
     now = time.time()
     budget = session_budget(environ, now, args.reserve)
+    session = os.environ.get("SDD_SESSION_ID") or os.environ.get("GITHUB_RUN_ID") or start
     if args.format == "hook":
         # The post_tool_use hook: never fails, prints only what the model should see.
         payload = _hook_payload()
@@ -736,13 +919,26 @@ def cmd_budget(args: argparse.Namespace) -> int:
                     state.write_text(str(budget["minutes_left"]), encoding="utf-8")
                 except OSError:
                     pass
+        notice = _checkpoint_notice(session, budget["stop"])
+        if notice:
+            message = "\n".join(filter(None, (message, notice)))
         _hook_breadcrumb(now, tool_name, source, budget,
                          "stop" if message and budget["stop"] else "note" if message else "none")
         if message:
             print(json.dumps({"additionalContext": message}))
         return 0
+    if args.event or args.pending or args.duration_seconds is not None or args.outcome != "pending":
+        try:
+            if not args.feature_dir or not args.event:
+                raise ValueError("missing execution event or feature")
+            budget.update(_preflight(args, session, budget, args.execution))
+        except (ImportError, OSError, KeyError, ValueError, SystemExit):
+            budget.update(stop=True, publish="none", next="human", actor="human",
+                          reason="execution policy or evidence unavailable")
     if args.format == "json":
         print(json.dumps(budget))
+    elif "publish" in budget:
+        print(" ".join(f"{key}={value}" for key, value in budget.items()))
     elif not budget["limited"]:
         print(f"no session time limit ({SESSION_START_ENV} isn't set); the session scope still applies")
     elif budget["stop"]:
@@ -776,7 +972,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, execution=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -800,11 +996,14 @@ def main(argv: list[str] | None = None) -> int:
     add("progress", cmd_progress).add_argument("--format", choices=["text", "json"], default="text")
     add("converge-limit", cmd_converge_limit)
     budget = sub.add_parser("budget")
-    # Accepted so every subcommand takes the same arguments; the budget doesn't depend on the feature.
     budget.add_argument("--feature-dir")
+    budget.add_argument("--event", action="append", default=[])
+    budget.add_argument("--pending", action="append", default=[], metavar="SHA")
+    budget.add_argument("--duration-seconds", type=int)
+    budget.add_argument("--outcome", choices=("pending", "failed", "unknown"), default="pending")
     budget.add_argument("--reserve", type=int, default=DEFAULT_RESERVE_MINUTES)
     budget.add_argument("--format", choices=["text", "json", "hook"], default="text")
-    budget.set_defaults(func=cmd_budget)
+    budget.set_defaults(func=cmd_budget, execution=execution)
 
     args = parser.parse_args(argv)
     return args.func(args)
