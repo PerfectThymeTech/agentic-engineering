@@ -262,10 +262,19 @@ Offline replay and ordinary CI do **not** verify live GitHub enforcement.
    eligible writer in `aw_context`. Check **SDD spec-conformance review**
    for a fresh `sdd-review-v1` body and the run's `sdd-manifest-…` and
    `sdd-receipt-…` artifacts. Confirm that `SDD gates` evaluated that head
-   and accounts for earlier open items. Missing, expired or inconsistent
-   evidence is not approval. If reconciliation still fails, keep the PR
-   blocked and investigate the publication with a maintainer. Use
-   `sdd:re-triage` for a missing decision index, not to replace a review.
+   and accounts for earlier open items. When the reservation record is
+   missing, first restore the complete outstanding set from verifiable
+   publication artifacts and confirm the trusted coordinator persisted the
+   complete record before dispatching a fresh review. A clean replacement
+   review or a new request alone does not establish history.
+   If artifact recovery cannot establish the complete set, an authorized
+   maintainer must explicitly reconcile every known finding through the
+   existing attributed #154 triage process; verify that the trusted
+   coordinator persisted and read back that complete set before a fresh
+   review. Missing, expired or inconsistent evidence is not approval. If
+   completeness or persistence cannot be verified, keep the PR blocked and
+   follow the recovery instructions in the gate summary with a maintainer.
+   Use `sdd:re-triage` for a missing decision index, not to replace a review.
 7. **Roll back without losing findings.** Hold merges and queue entries
    first. Drain in-flight reviews and triage. Reconcile each open ID with
    its review, decision and evidence; keep affected PRs in draft if any

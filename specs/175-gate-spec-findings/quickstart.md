@@ -83,3 +83,25 @@ authenticated coverage is restored. The new verified review must not drop an
 unresolved item.
 This is offline evidence only; live GitHub enforcement remains **not
 verified**.
+
+## Recovery when reservation history is unavailable
+
+1. Restore the complete outstanding finding set from verifiable publication
+   evidence first. Check that the trusted coordinator persisted the complete
+   set in the bot-owned reservation before dispatching a fresh review.
+2. If that evidence cannot establish completeness, have an authorized
+   maintainer explicitly reconcile the complete known set through the
+   existing attributed #154 triage process. Confirm that the trusted
+   coordinator persisted and verified the reconciled record before a fresh
+   review can replace unavailable history.
+3. If any finding is unaccounted for, the record is malformed or too large,
+   or persistence cannot be verified, keep the gate blocked and provide
+   recovery instructions. A clean review, missing metadata, or a new request
+   alone is never evidence that the outstanding set is empty.
+
+Expired manifests and failed or partial earlier publications may be
+superseded only when the authenticated record proves complete coverage and
+the replacement carries every unresolved item forward or verifies its
+disposition. Live GitHub enforcement remains **not verified**; this procedure
+does not authorize activation, settings changes, a live queue exercise, or
+merge.

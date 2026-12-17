@@ -301,7 +301,7 @@ outstanding finding is carried forward or verified disposed.
   is first restored from verifiable publication evidence or explicitly
   reconciled through authorized, attributed #154 triage and persisted by the
   trusted coordinator.
-- [ ] T022 [US3] Update `docs/setup.md` and
+- [x] T022 [US3] Update `docs/setup.md` and
   `specs/175-gate-spec-findings/quickstart.md` for recovery from expired
   manifests, failed or partial publication, and missing or incomplete
   reservation history. Direct maintainers to restore the complete set from

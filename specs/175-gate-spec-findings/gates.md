@@ -11,7 +11,7 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 4
 converge_gap_passes: 0
@@ -126,3 +126,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T020–T022 (Phase 8)
 - 2026-12-17 — T020 complete: persisted and recovered only complete verified outstanding-finding history; tested coverage loss, partial evidence, safe dismissal reason rendering, footer-only inline audit binding, and dispatch ordering. Targeted unittest suite passed 140 tests; gh-aw v1.4.8 lock validation and action-pin check passed.
 - 2026-12-17 — T021 complete: authenticated outstanding history restores missing prior publication artifacts; clean replacement without verifiable history remains blocked, and partial unreceipted findings cannot be discarded. 89 tests passed across test_spec_findings and test_sweep_replay.
+- 2026-12-17 — T022 complete: documented history restoration first, authorized attributed #154 reconciliation only if needed, coordinator persistence before fresh review, and fail-closed recovery. Manually checked the setup rollout link, activation order, and recovery instructions against contracts/review.md; docs keep activation and settings changes out of scope.
+- 2026-12-17 — implementation complete: T020–T022
