@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -28,43 +28,245 @@ BOT = {"login": "github-actions[bot]"}
 
 
 def pull(number=7, mergeable=False, state="dirty", ref="copilot/x", sha="a" * 40, repo="o/r",
-         body="Closes #3\n\nSummary", draft=False):
+         body="Closes #3\n\nSummary", draft=False, base="main", base_sha="f" * 40):
     return {"number": number, "state": "open", "mergeable": mergeable, "mergeable_state": state, "draft": draft,
-            "user": {"login": "alice"}, "body": body, "base": {"ref": "main"},
+            "user": {"login": "alice"}, "body": body, "base": {"ref": base, "sha": base_sha},
             "head": {"ref": ref, "sha": sha, "repo": {"full_name": repo}}}
 
 
 class ConflictNoticeTest(unittest.TestCase):
-    def run_conflict(self, pulls, comments=(), argv=(), team="alice bob", fail=()):
+    discovery = "repos/o/r/pulls?state=open&per_page=100"
+    head_query = "repos/o/r/pulls?state=open&head=o%3Arelease&per_page=100"
+    base_query = "repos/o/r/pulls?state=open&base=release&per_page=100"
+
+    def run_conflict(self, pulls, comments=(), argv=(), team="alice bob", fail=(), responses=None, cost=0):
         """Runs `notify.py conflict`; `pulls` maps a number to the reads of that pull request in order.
+        `responses` overrides raw reads by path. Each call takes `cost` simulated seconds.
         Posting on a number in `fail` fails like a refused API call."""
         reads = {str(n): list(seq) for n, seq in pulls.items()}
         posted, listed = [], []
+        self.now, self.calls, self.waits = 0, [], []
+
+        def sleep(seconds):
+            self.waits.append(seconds)
+            self.now += seconds
 
         def gh(*args, **kwargs):
-            if args[:3] == ("api", "--method", "POST"):
+            writing = args[:3] == ("api", "--method", "POST")
+            path = args[3] if writing else args[-1]
+            self.calls.append((path, self.now, kwargs.get("timeout")))
+            self.now += cost
+            if writing:
                 if any(args[3] == f"repos/o/r/issues/{n}/comments" for n in fail):
                     raise subprocess.CalledProcessError(1, args, stderr="HTTP 403: Resource not accessible")
                 posted.append((args[3], kwargs.get("input_text", "")))
-                return "{}"
+                return (responses or {}).get(path, 'HTTP/2.0 201 Created\r\n\r\n{"id":42}')
+            if args[:3] == ("api", "--paginate", "--slurp"):
+                listed.append(path)
+            if responses and path in responses:
+                response = responses[path]
+                if isinstance(response, Exception):
+                    raise response
+                return response
+            if path == self.discovery:
+                return json.dumps([[seq[0] for seq in reads.values()]])
+            if "/comments" in path:
+                return json.dumps([comments])
             if args[:2] == ("api", "repos/o/r/issues/3"):
                 return json.dumps({"user": {"login": "carol"}})
             number = args[1].rsplit("/", 1)[-1]
             seq = reads[number]
             return json.dumps(seq.pop(0) if len(seq) > 1 else seq[0])
 
-        def gh_list(path):
-            listed.append(path)
-            if "/comments" in path:
-                return list(comments)
-            return [seq[0] for seq in reads.values()]
-
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": team}), \
                 patch.object(notify, "gh", side_effect=gh), \
-                patch.object(notify, "gh_list", side_effect=gh_list), \
-                patch.object(notify.time, "sleep"), redirect_stdout(StringIO()):
+                patch.object(notify.time, "monotonic", side_effect=lambda: self.now), \
+                patch.object(notify.time, "sleep", side_effect=sleep), redirect_stdout(StringIO()) as output:
             self.code = notify.main(["conflict", *argv])
+        self.output = output.getvalue()
         return posted, listed
+
+    def assert_incomplete(self, stage):
+        self.assertEqual(self.code, 1)
+        self.assertIn(stage, self.output)
+        self.assertIn("Actions → SDD conflicts → Run workflow", self.output)
+        self.assertIn("default branch", self.output)
+        self.assertNotIn("no conflict", self.output)
+
+    def test_branch_unions_all_pages_by_number_and_filters_exact_local_matches(self):
+        first = pull(7, ref="release")
+        second = pull(8, True, "clean", ref="release", base="stable")
+        target = pull(9, ref="fix", base="release")
+        excluded = [pull(10, ref="Release"), pull(11, ref="release", repo="fork/r"),
+                    pull(12, ref="release", draft=True), {**pull(13, ref="release"), "state": "closed"}]
+        responses = {self.head_query: json.dumps([[second, *excluded], [first]]),
+                     self.base_query: json.dumps([[second], [target]])}
+        posted, listed = self.run_conflict({7: [first], 8: [second], 9: [target]}, argv=["--branch=release"],
+                                          responses=responses)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(listed[:2], [self.head_query, self.base_query])
+        self.assertNotIn(self.discovery, listed)
+        self.assertEqual(sum(path == "repos/o/r/pulls/8" for path, _, _ in self.calls), 1)
+        self.assertCountEqual([path for path, _ in posted],
+                              ["repos/o/r/issues/7/comments", "repos/o/r/issues/9/comments"])
+
+    def test_branch_encodes_both_filters_and_empty_results_stop_after_two_lists(self):
+        branch = "-Fix/a+b#x&state=all%$(id)"
+        encoded = "-Fix%2Fa%2Bb%23x%26state%3Dall%25%24%28id%29"
+        queries = [self.head_query.replace("release", encoded), self.base_query.replace("release", encoded)]
+        posted, listed = self.run_conflict({7: [pull()]}, argv=[f"--branch={branch}"],
+                                          responses=dict.fromkeys(queries, "[[]]"), cost=10)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(posted, [])
+        self.assertEqual(listed, queries)
+        self.assertEqual(self.calls, [(queries[0], 0, 480), (queries[1], 10, 470)])
+        self.assertNotIn(branch, self.output)
+
+    def test_branch_rechecks_both_refs_and_eligibility_after_discovery(self):
+        current = [pull(7, ref="renamed"), pull(8, ref="Release"), pull(9, ref="release", draft=True),
+                   pull(10, ref="release", repo="fork/r"), {**pull(11, ref="release"), "state": "closed"},
+                   pull(12, ref="fix", base="Release")]
+        responses = {self.head_query: json.dumps([[pull(n, ref="release") for n in range(7, 12)]]),
+                     self.base_query: json.dumps([[pull(12, base="release")]])}
+        posted, listed = self.run_conflict({pr["number"]: [pr] for pr in current}, argv=["--branch=release"],
+                                          responses=responses)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(posted, [])
+        self.assertEqual(listed, [self.head_query, self.base_query])
+        self.assertEqual(self.waits, [])
+
+    def test_branch_missing_refs_need_live_evidence(self):
+        responses = {self.head_query: '[[{"number":7},{"number":8},{"number":9}]]', self.base_query: "[[]]"}
+        missing_base = {**pull(7, ref="release"), "base": None}
+        pulls = {7: [missing_base], 8: [pull(8, ref="")], 9: [pull(9, ref="release")]}
+        posted, _ = self.run_conflict(pulls, argv=["--branch=release"], responses=responses)
+        self.assert_incomplete("#7")
+        self.assertIn("#8", self.output)
+        self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/9/comments"])
+
+    def test_failed_branch_direction_keeps_other_matches_without_broadening_scope(self):
+        for failed, other, pr in ((self.head_query, self.base_query, pull(base="release")),
+                                  (self.base_query, self.head_query, pull(ref="release"))):
+            with self.subTest(failed=failed):
+                responses = {failed: subprocess.CalledProcessError(1, "gh"), other: json.dumps([[pr]])}
+                posted, listed = self.run_conflict({7: [pr]}, argv=["--branch=release"], responses=responses)
+                self.assert_incomplete("discovery")
+                self.assertCountEqual(listed, [failed, failed, other, "repos/o/r/issues/7/comments?per_page=100"])
+                self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/7/comments"])
+
+    def test_invalid_branch_selectors_never_fall_back_to_full_discovery(self):
+        for branch in ("", " ", "foo\n::warning::text", "a..b", "a//b", "invalid\udcff"):
+            with self.subTest(branch=branch):
+                self.run_conflict({}, argv=[f"--branch={branch}"])
+                self.assert_incomplete("scope")
+                self.assertEqual(self.calls, [])
+                self.assertNotIn("::warning::text", self.output)
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
+            self.run_conflict({}, argv=["--number", "7", "--branch=release"])
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.calls, [])
+
+    def test_full_and_numbered_scans_do_not_apply_branch_filters(self):
+        pulls = {7: [pull()], 8: [pull(8, ref="other", base="stable")]}
+        posted, listed = self.run_conflict(pulls)
+        self.assertEqual(len(posted), 2)
+        self.assertEqual([path for path in listed if "/pulls?" in path], [self.discovery])
+        posted, listed = self.run_conflict(pulls, argv=["--number", "8"])
+        self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/8/comments"])
+        self.assertEqual(listed, ["repos/o/r/issues/8/comments?per_page=100"])
+
+    def test_only_a_complete_empty_page_is_an_empty_scan(self):
+        self.assertEqual(self.run_conflict({}), ([], [self.discovery]))
+        self.assertEqual(self.code, 0)
+        for raw in ("", "[]", "null", "{}", "[null]", "[[{}]]", "[[", '[[{"number":true}]]',
+                    subprocess.CalledProcessError(1, "gh", stderr="untrusted output")):
+            with self.subTest(raw=raw):
+                posted, listed = self.run_conflict({}, responses={self.discovery: raw})
+                self.assert_incomplete("discovery")
+                self.assertNotIn("untrusted output", self.output)
+                self.assertEqual(posted, [])
+                self.assertEqual(listed, [self.discovery] * 2)
+
+    def test_partial_discovery_keeps_known_candidates_once_but_fails_the_scan(self):
+        for partial in (json.dumps([[pull()], None, [pull(), {"number": -1}]]),
+                        subprocess.CalledProcessError(1, "gh", output=json.dumps([[pull()]]))):
+            with self.subTest(partial=partial):
+                posted, _ = self.run_conflict({7: [pull()]}, responses={self.discovery: partial})
+                self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/7/comments"])
+                self.assert_incomplete("discovery")
+
+    def test_invalid_number_never_becomes_a_full_scan_or_a_diagnostic(self):
+        for value in ("", "0", "bad\n::warning::text"):
+            with self.subTest(value=value):
+                self.run_conflict({}, argv=["--number", value])
+                self.assertEqual(self.calls, [])
+                self.assert_incomplete("scope")
+                self.assertNotIn("::warning::text", self.output)
+
+    def test_missing_repository_and_unavailable_client_give_recovery_instructions(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(notify, "gh") as gh, \
+                redirect_stdout(StringIO()) as output:
+            self.code = notify.main(["conflict"])
+            self.output = output.getvalue()
+        gh.assert_not_called()
+        self.assert_incomplete("scope")
+        self.run_conflict({}, responses={self.discovery: FileNotFoundError("gh")})
+        self.assert_incomplete("discovery")
+
+    def test_incomplete_history_and_failed_detail_do_not_block_other_prs(self):
+        for history in ("", "[[],null]", "[[{}]]", subprocess.CalledProcessError(1, "gh")):
+            with self.subTest(history=history):
+                responses = {"repos/o/r/issues/7/comments?per_page=100": history,
+                             "repos/o/r/pulls/8": subprocess.CalledProcessError(1, "gh")}
+                posted, _ = self.run_conflict({n: [pull(number=n)] for n in (7, 8, 9)}, responses=responses)
+                self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/9/comments"])
+                self.assert_incomplete("history")
+                self.assertIn("#7", self.output)
+                self.assertIn("#8", self.output)
+
+    def test_missing_eligibility_or_contradictory_evidence_is_not_clean_or_publishable(self):
+        for change in ({"state": None}, {"draft": None}, {"draft": 0}, {"head": {"repo": None}},
+                       {"number": 8}, {"number": "7"}, {"mergeable": True}, {"mergeable_state": "clean"},
+                       {"mergeable": None, "mergeable_state": "blocked"}, {"mergeable": 0}):
+            with self.subTest(change=change):
+                posted, _ = self.run_conflict({7: [{**pull(), **change}]}, argv=["--number", "7"])
+                self.assertEqual(posted, [])
+                self.assert_incomplete("#7")
+        for raw in ("", "[]", "null", "malformed"):
+            with self.subTest(raw=raw):
+                self.run_conflict({7: [pull()]}, responses={"repos/o/r/pulls/7": raw})
+                self.assert_incomplete("#7")
+
+    def test_shared_rounds_publish_before_waiting_and_retry_only_unknown_prs(self):
+        pulls = {n: [pull(n, None, "unknown")] for n in range(1, 25)}
+        pulls[25] = [pull(25)]
+        pulls[26] = [pull(26, None, "unknown"), pull(26, True, "clean")]
+        posted, _ = self.run_conflict(pulls)
+        self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/25/comments"])
+        self.assertEqual(self.waits, [5] * 5)
+        times = {n: [at for path, at, _ in self.calls if path == f"repos/o/r/pulls/{n}"] for n in pulls}
+        for n in range(1, 25):
+            self.assertEqual(times[n], [0, 5, 10, 15, 20, 25])
+        self.assertEqual(times[26], [0, 5])
+        self.assertEqual([at for path, at, _ in self.calls if path == posted[0][0]], [0])
+        self.assert_incomplete("#24")
+
+    def test_one_deadline_bounds_all_calls_and_prevents_late_work(self):
+        posted, _ = self.run_conflict({7: [pull()]}, cost=10)
+        self.assertEqual(len(posted), 1)
+        for path, at, timeout in self.calls:
+            self.assertEqual(timeout, 480 - at, path)
+        posted, _ = self.run_conflict({7: [pull()], 8: [pull(8)]}, cost=240)
+        self.assertEqual(posted, [])
+        self.assertEqual(len(self.calls), 2)
+        self.assert_incomplete("deadline")
+        self.assertIn("#8", self.output)
+        self.run_conflict({7: [pull(7, None, "unknown")]}, argv=["--number", "7"], cost=475)
+        self.assertEqual(self.waits, [])
+        self.assert_incomplete("deadline")
+        self.run_conflict({7: [pull()]}, responses={"repos/o/r/pulls/7": subprocess.TimeoutExpired("gh", 480)})
+        self.assert_incomplete("deadline")
+        self.assertIn("#7", self.output)
 
     def test_skips_drafts(self):
         posted, _ = self.run_conflict({7: [pull(draft=True)], 8: [pull(number=8)]})
@@ -75,6 +277,93 @@ class ConflictNoticeTest(unittest.TestCase):
         posted, _ = self.run_conflict({7: [pull()], 8: [pull(number=8)]}, fail=(7,))
         self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/8/comments"])
         self.assertEqual(self.code, 1, "the run fails so the refusal is visible")
+        self.assertEqual(sum(path == "repos/o/r/issues/7/comments" for path, _, _ in self.calls), 1)
+
+    def test_final_read_discards_stale_notices_after_history_and_recipient_lookup(self):
+        for last in ({**pull(), "state": "closed"}, pull(draft=True), pull(repo="fork/r"),
+                     pull(mergeable=True, state="clean"), pull(ref="renamed"), pull(base="other")):
+            with self.subTest(last=last):
+                first = pull(base="release") if last["base"]["ref"] == "other" else pull(ref="release")
+                responses = {self.head_query: json.dumps([[first]]), self.base_query: "[[]]"}
+                posted, _ = self.run_conflict({7: [first, last]}, argv=["--branch=release"], responses=responses)
+                self.assertEqual(self.code, 0)
+                self.assertEqual(posted, [])
+                self.assertEqual([p for p, _, _ in self.calls][-3:],
+                                 ["repos/o/r/issues/7/comments?per_page=100", "repos/o/r/issues/3", "repos/o/r/pulls/7"])
+
+    def test_changed_notice_inputs_requeue_with_fresh_history_and_recipients(self):
+        for changed, expected in ((pull(sha="b" * 40), f"head={'b' * 40}"),
+                                  (pull(base_sha="d" * 40), "merge main"),
+                                  (pull(base="stable"), "@copilot merge stable"),
+                                  (pull(ref="human", base="stable"), "Merge `stable`"),
+                                  (pull(body="No issue"), "@alice @bob:"),
+                                  ({**pull(body=""), "user": {"login": "dana"}}, "@dana @bob:")):
+            with self.subTest(expected=expected):
+                first = pull(body="") if "dana" in expected else pull()
+                posted, listed = self.run_conflict({7: [first, changed]}, team="bob")
+                self.assertEqual(self.code, 0)
+                self.assertEqual(self.waits, [5])
+                self.assertEqual(listed.count("repos/o/r/issues/7/comments?per_page=100"), 2)
+                self.assertEqual(len(posted), 1)
+                self.assertIn(expected, posted[0][1])
+
+    def test_missing_revisions_never_publish(self):
+        for pr in (pull(sha=""), pull(base_sha=None), pull(base=""), pull(ref=""), {**pull(), "user": None}):
+            with self.subTest(pr=pr):
+                posted, _ = self.run_conflict({7: [pr]})
+                self.assertEqual(posted, [])
+                self.assert_incomplete("#7")
+
+    def test_changed_last_poll_does_not_restart_the_polling_budget(self):
+        unknown = pull(mergeable=None, state="unknown")
+        posted, _ = self.run_conflict({7: [unknown] * 5 + [pull(), pull(sha="b" * 40)]})
+        self.assertEqual(posted, [])
+        self.assertEqual(self.waits, [5] * 5)
+        self.assertEqual(sum(path == "repos/o/r/pulls/7" for path, _, _ in self.calls), 7)
+        self.assert_incomplete("#7")
+
+    def test_repeated_changes_use_at_most_two_preparations_and_one_deadline(self):
+        changed = pull(sha="b" * 40)
+        for cost in (0, 60):
+            with self.subTest(cost=cost):
+                posted, listed = self.run_conflict({7: [pull(), changed, changed, pull()]}, cost=cost)
+                self.assertEqual(posted, [])
+                self.assert_incomplete("#7")
+                self.assertEqual(listed.count("repos/o/r/issues/7/comments?per_page=100"), 2)
+                self.assertTrue(all(at < 480 and timeout == 480 - at for _, at, timeout in self.calls))
+                if cost:
+                    self.assertIn("deadline", self.output)
+
+    def test_reopened_pr_honors_only_trusted_conflict_history_on_any_page(self):
+        closed = {**pull(), "state": "closed"}
+        self.assertEqual(self.run_conflict({7: [closed]})[0], [])
+        notice = {"user": BOT, "created_at": "2026-12-07T12:00:00Z",
+                  "body": f"<!-- sdd-notify:conflict head={'a' * 40} -->"}
+        other = [{**notice, "user": {"login": "mallory"}},
+                 {**notice, "body": notice["body"].replace("conflict", "harness")}]
+        posted, _ = self.run_conflict({7: [pull()]}, comments=other)
+        self.assertEqual(len(posted), 1)
+        history = "repos/o/r/issues/7/comments?per_page=100"
+        posted, _ = self.run_conflict({7: [pull()]}, responses={history: json.dumps([other, [notice]])})
+        self.assertEqual(posted, [])
+        self.assertEqual(self.code, 0)
+
+    def test_missing_recipients_and_unreadable_issue(self):
+        bot = {**pull(body=""), "user": BOT}
+        posted, _ = self.run_conflict({7: [bot]}, team="ghost")
+        self.assertEqual(posted, [])
+        self.assert_incomplete("recipients")
+        for failure in (subprocess.CalledProcessError(1, "gh"), "null"):
+            posted, _ = self.run_conflict({7: [pull()]}, responses={"repos/o/r/issues/3": failure})
+            self.assertEqual(self.code, 0)
+            self.assertTrue(posted[0][1].startswith("🔔 @alice @bob:"))
+
+    def test_ambiguous_post_fails_without_retrying_the_write(self):
+        for reply in ("", "HTTP/2.0 201 Created\n\n{}", "HTTP/2.0 502 Bad Gateway\n\n{}"):
+            with self.subTest(reply=reply):
+                posted, _ = self.run_conflict({7: [pull()]}, responses={"repos/o/r/issues/7/comments": reply})
+                self.assertEqual(len(posted), 1)
+                self.assert_incomplete("publication")
 
     def test_mentions_the_requester_and_maintainers_once_per_head_commit(self):
         posted, _ = self.run_conflict({7: [pull()]}, argv=["--number", "7"])
@@ -95,8 +384,12 @@ class ConflictNoticeTest(unittest.TestCase):
     def test_waits_for_github_to_compute_mergeability(self):
         unknown = pull(mergeable=None, state="unknown")
         self.assertEqual(len(self.run_conflict({7: [unknown, unknown, pull()]}, argv=["--number", "7"])[0]), 1)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(self.waits, [5, 5])
         clean = pull(mergeable=True, state="clean")
         self.assertEqual(self.run_conflict({7: [unknown, clean]}, argv=["--number", "7"])[0], [])
+        self.assertEqual(self.code, 0)
+        self.assertEqual(self.waits, [5])
 
     def test_notifies_the_requester_for_a_closing_keyword_with_a_colon(self):
         posted, _ = self.run_conflict({7: [pull(body="Closes: #3\n\nSummary")]}, argv=["--number", "7"])
