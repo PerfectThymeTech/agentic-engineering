@@ -75,3 +75,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T007
 - 2026-12-17 — implement session: T007 (Phase 5: US3 — Finish approved work without expanding it)
 - 2026-12-17 — T007: 68 approval tests and 69 focused regressions passed. Generated the contract example verbatim. Altered outcomes and expanded obligations blocked, and earlier follow-ups could be ticked but not replaced, removed or reordered in the working, PR or queue tree. Gate integration remains T009.
+- 2026-12-17 — paused after T007: Phase 5: US3 — Finish approved work without expanding it (P2) done
