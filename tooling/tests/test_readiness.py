@@ -1080,6 +1080,17 @@ class DispatchTest(HandoffFixture):
             self.assertIn(link, text)
         self.assertFalse(self.writes)
 
+    def test_observation_only_reads_prior_receipt_without_reserving_or_dispatching(self):
+        def observe():
+            return readiness_github.full_validation(self.store, self.handoff, run_id=52, run_attempt=1,
+                                                    receipt_supported=True, allow_dispatch=False)
+
+        self.assertIsNone(observe())
+        self.assertFalse(self.dispatches or self.calls)
+        ci = self.verify()
+        self.assertEqual(observe(), ci)
+        self.assertEqual(len(self.dispatches), 1)
+
     def test_queued_or_completed_equivalent_run_prevents_dispatch_not_proof(self):
         for status in ("queued", "in_progress", "completed"):
             with self.subTest(status=status):
@@ -1327,6 +1338,43 @@ class SweepTest(TrackingFixture):
         self.assertFalse(self.writes)
         self.assertIn("Reconcile manually; do not resend", self.pr["body"])
         self.assertNotIn("raw diagnostic", self.pr["body"])
+
+    def test_manual_ready_during_triage_observes_then_resumes_when_idle(self):
+        self.ready()
+        self.triage.append({"status": "queued", "display_title": "Triage PR #7"})
+        with patch.object(readiness_github, "datetime") as clock:
+            clock.now.return_value.strftime.return_value = "2026-12-10T11:05:00Z"
+            self.sweep()
+            self.assertFalse(self.ci.call_args.kwargs["allow_dispatch"])
+            for row in ("Code review", "Spec review", "Full validation"):
+                self.assertIn(f"**{row}**: missing", self.pr["body"])
+            self.triage.clear()
+            self.sweep()
+            self.assertTrue(self.ci.call_args.kwargs["allow_dispatch"])
+        self.assertEqual(len(self.comments), 1)
+        self.assertFalse(self.writes)
+
+    def test_ready_replay_during_author_activity_never_dispatches(self):
+        self.sweep()
+        self.comments.append({"body": "@copilot continue", "user": self.pr["user"],
+                              "created_at": "2026-12-10T11:01:00Z"})
+        self.sweep()
+        self.assertFalse(self.ci.call_args.kwargs["allow_dispatch"])
+        self.agents.append(dict(self.agent, id=56, status="in_progress"))
+        self.sweep()
+        self.assertFalse(self.ci.call_args.kwargs["allow_dispatch"])
+        self.assertEqual(self.ci.call_count, 3)
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(len(self.comments), 2)
+        self.assertIn("Full validation", self.comments[0]["body"])
+
+    def test_active_run_without_attributable_completed_session_cannot_publish(self):
+        self.ready()
+        self.agent["status"] = "in_progress"
+        with self.assertRaises(recovery.Ineligible):
+            self.sweep()
+        self.assertFalse(self.writes or self.calls)
+        self.ci.assert_not_called()
 
     def test_hold_manual_policy_checks_activity_author_and_access_fallback(self):
         self.event("labeled")

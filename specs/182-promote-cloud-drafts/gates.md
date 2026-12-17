@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 1
 converge_gap_passes: 1
@@ -92,3 +92,5 @@ on the human's behalf.
 - 2026-12-17 — T012: Three failing offline replays now pass with all 99 readiness tests. A pre-call hold or check change permits a verified fresh sweep; aborting a retry preserves the first uncertain call. Crashes and damaged records stay blocked.
 - 2026-12-17 — T013: Reproduced a nonzero GraphQL refusal misclassified as uncertain. All 102 offline readiness tests passed, including explicit denial, malformed output and loss after success. Replays issued no second call or raw diagnostics.
 - 2026-12-17 — T014: All 105 readiness tests passed offline. At 299 seconds, confirmed skipped jobs and steps in completed current runs now surface immediate recovery for only the affected row. Queued or superseded work stays unverified; late execution updates the row without redispatch.
+- 2026-12-17 — T015: Reproduced missing handoff rows during author and triage activity. All 209 readiness, PR state and sweep tests passed offline. Verified current observations and existing receipts without new dispatches, one notice, and no attribution from an active run alone.
+- 2026-12-17 — implementation complete

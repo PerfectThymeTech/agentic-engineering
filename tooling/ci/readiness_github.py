@@ -70,6 +70,9 @@ def _session(api: GitHub, pr: dict) -> int:
     trusted = auto_continue.comment_trust(cache(api.can_write))
     comments = api.pages(f"issues/{number}/comments")
     requests = [c for c in comments if "@copilot" in (c.get("body") or "").lower() and trusted(c)]
+    if not pr["draft"]:
+        # Pending activity alone does not establish that this is a completed cloud feature.
+        recovery.implementing_agent(pr, [r for r in runs if r.get("status") == "completed"], [], unique)
     agent = recovery.implementing_agent(pr, runs, requests, unique)
     if notify.copilot_working(api.pages(f"issues/{number}/timeline")):
         raise Pending("Copilot is still working on the draft")
@@ -723,7 +726,8 @@ def _ci_execution(api: GitHub, handoff: readiness.ReadyHandoff, workflow_id: int
 
 
 def full_validation(store: ReadinessStore, handoff: readiness.ReadyHandoff, *, run_id: int, run_attempt: int,
-                    receipt_supported: bool, suppressed: set[str] | None = None) -> readiness.Execution | None:
+                    receipt_supported: bool, suppressed: set[str] | None = None,
+                    allow_dispatch: bool = True) -> readiness.Execution | None:
     """Under the per-PR queue, dispatch once or observe only the recorded run on later sweeps."""
     try:
         if not notify.valid_branch_ref(handoff.branch) or ready_handoff(store) != handoff:
@@ -734,6 +738,8 @@ def full_validation(store: ReadinessStore, handoff: readiness.ReadyHandoff, *, r
         state = store.existing()
         prior = next((a for a in state.attempts if a.key == op.key), None) if state else None
         if not prior:
+            if not allow_dispatch:
+                return None
             if receipt_supported is not True:
                 raise Ineligible("CI dispatch receipts unsupported", Stop.MANUAL)
             if _existing_ci(store.api, handoff, workflow_id):
@@ -866,13 +872,13 @@ def _draft_action(store: ReadinessStore, pr: dict, policy: readiness.Policy, *, 
     return outcome.result
 
 
-def _starts(store: ReadinessStore, run_id: int, run_attempt: int) -> notify.Handoff:
+def _starts(store: ReadinessStore, run_id: int, run_attempt: int, *, allow_dispatch: bool = True) -> notify.Handoff:
     event = ready_handoff(store)
     suppressed = set()
     try:
         # The entry point admits only GitHub.com, with the receipt-returning dispatch API.
         ci = full_validation(store, event, run_id=run_id, run_attempt=run_attempt, receipt_supported=True,
-                             suppressed=suppressed)
+                             suppressed=suppressed, allow_dispatch=allow_dispatch)
     except Ineligible as exc:
         ci = None
         if exc.stop in (Stop.MANUAL, Stop.UNCERTAIN, Stop.ACCESS):
@@ -963,9 +969,6 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
         else:
             kind = _draft_action(store, pr, policy, root=root, run_id=run_id, run_attempt=run_attempt)
     else:
-        if not api.can_write(approver):
-            raise Ineligible("Unverified approval")
-        _session(api, pr)
         kind = "confirmed"
 
     live = read_pr()
@@ -974,7 +977,16 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
     if kind != "disputed" and live["head"]["sha"] != head["sha"]:
         raise Ineligible("Head changed during handoff")
     if kind == "confirmed":
-        item = _starts(store, run_id, run_attempt)
+        if live["draft"] or not api.can_write(approver):
+            raise Ineligible("Readiness or approval changed")
+        try:
+            _session(api, live)
+            _draft_labels(live)
+        except Pending:
+            allow_dispatch = False
+        else:
+            allow_dispatch = True
+        item = _starts(store, run_id, run_attempt, allow_dispatch=allow_dispatch)
     else:
         item = notify.Handoff(live["head"]["sha"], read_holds(api, live).round_id, kind,
                               "draft" if live["draft"] else "ready")
