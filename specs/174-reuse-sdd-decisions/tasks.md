@@ -15,7 +15,7 @@ revision before continuing; do not hand-edit generated copies.
 
 ## Phase 2: Foundation — record integrity
 
-- [ ] T001 Define the read-only reconciliation boundary in `tooling/speckit/extensions/agentic/scripts/python/decisions.py` with tests in `tooling/tests/test_sdd_decisions.py`.
+- [X] T001 Define the read-only reconciliation boundary in `tooling/speckit/extensions/agentic/scripts/python/decisions.py` with tests in `tooling/tests/test_sdd_decisions.py`.
   Implement [contract input and output](contracts/decisions.md#reconciliation-boundary)
   and validate [data-model.md](data-model.md) Choice (feature, Q number,
   scope, premises, consequences, prerequisites, options), Coverage (links,
