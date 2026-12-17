@@ -434,6 +434,71 @@ def done_body(people: list[str]) -> str:
                       "and the spec-conformance review.", "", marker("done")])
 
 
+class Handoff(NamedTuple):
+    head: str
+    round_id: str
+    kind: str
+    actual: str = "draft"
+
+
+MANUAL_REASONS = {
+    "fork": "The branch belongs to a fork.",
+    "branch": "This branch is outside automatic readiness policy.",
+    "author": "The author is not eligible for automatic readiness.",
+    "policy": "Repository policy requires a manual handoff.",
+    "denied": "GitHub denied the automatic ready change.",
+    "access": "The writer's existing permissions could not be verified.",
+}
+HANDOFF_GUIDANCE = {
+    "hold": ("Held", "Maintainer: leave the draft in place until the `sdd:hold-ready` hold is released."),
+    "return": ("Held", "Maintainer: keep this PR on hold. It was returned to draft; only a person can release it."),
+    "checks": ("Waiting for evidence", "Author: restore successful mandatory checks on this revision."),
+    "approval": ("Waiting for evidence", "Author: confirm approval, completed tasks and convergence."),
+    "activity": ("Waiting for evidence", "Agent: recheck after author activity and the cloud session finish."),
+    "record": ("Manual action required", "Maintainer: reconcile missing or conflicting tracking history. "
+               "Do not recreate the record."),
+    "uncertain": ("Manual action required", "Maintainer: verify the ready change in the PR timeline. "
+                  "The result is uncertain; do not repeat the operation."),
+    "disputed": ("Manual action required", "Maintainer: inspect the PR timeline for a racing change. "
+                 "Do not retry or dispatch validation."),
+    "ready": ("Ready", "Reviewers: check independent review and validation starts. Readiness is not approval."),
+}
+
+
+def handoff_body(item: Handoff) -> str:
+    """Only fixed guidance and validated identities enter a notice or the compact status."""
+    if (not re.fullmatch(r"[0-9a-f]{40}", item.head)
+            or not re.fullmatch(r"created:[\w=-]+:[\dT:.+Z-]+|returned:[1-9]\d*", item.round_id)
+            or item.actual not in ("draft", "ready", "unknown", "closed")):
+        raise ValueError("Invalid handoff identity")
+    if item.kind in MANUAL_REASONS:
+        state = "Manual action required"
+        action = ("Maintainer: verify all prerequisites are met and no holds remain, then select **Ready for review**. "
+                  + MANUAL_REASONS[item.kind])
+    elif item.kind in HANDOFF_GUIDANCE:
+        state, action = HANDOFF_GUIDANCE[item.kind]
+    else:
+        raise ValueError("Unknown handoff reason")
+    if item.kind in ("disputed", "uncertain", "record"):
+        action += f" GitHub shows **{item.actual}**." if item.actual != "unknown" else "GitHub state is unknown."
+    elif item.actual != ("ready" if item.kind == "ready" else "draft"):
+        raise ValueError("Handoff disagrees with the PR state")
+    return (f"**{state}** · `{item.head[:12]}` · {action}\n"
+            f"<!-- sdd-readiness-observation {item.head} {item.round_id} {item.kind} {item.actual} -->")
+
+
+def saved_handoff(text: str, head: str, round_id: str, draft: bool) -> Handoff | None:
+    """Reconstruct only a canonical current observation, never replay arbitrary comment text."""
+    if type(draft) is not bool:
+        return None
+    match = re.search(r"<!-- sdd-readiness-observation \S+ \S+ ([a-z]+) [a-z]+ -->\Z", text)
+    if match:
+        item = Handoff(head, round_id, match[1], "draft" if draft else "ready")
+        if handoff_body(item) == text:
+            return item
+    return None
+
+
 def conflict_body(people: list[str], base: str, head_ref: str, head_sha: str) -> str:
     lines = [f"🔔 {mention_line(people)}: this pull request conflicts with `{base}`, so GitHub doesn't "
              "run its checks (CI and SDD gates) until the conflict is resolved."]

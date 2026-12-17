@@ -223,7 +223,8 @@ class Tracking:
                     or a.ordinal == 2 and (a.operation != "ready" or seen[a.key] != (1, "uncertain"))):
                 raise Ineligible("Invalid readiness attempt history")
             seen[a.key] = a.ordinal, a.result
-        text = "\n\n".join(reversed(self.notices.values())) or "Tracking draft readiness."
+        # Keep earlier rounds in the record, not as competing instructions to the reader.
+        text = next(reversed(self.notices.values()), "Tracking draft readiness.")
         data = json.dumps(asdict(self), separators=(",", ":")).encode()
         body = f"{text}\n\n{TRACKING_MARKER}{base64.b64encode(data).decode()} -->"
         if body.count(TRACKING_MARKER) != 1 or len(body.encode()) > 65536:
