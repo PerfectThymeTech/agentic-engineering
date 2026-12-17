@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 4
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 1
@@ -100,3 +100,4 @@ on the human's behalf.
 - 2026-12-17 — Plan updated: use literal SDD_SPEC_FINDINGS=on only alongside AGENTIC_WORKFLOWS=on. Compared native review, triage and effective PR/queue checks at d9373d3. Contract and rollout cover inactive installation, trusted active components, fresh checks and safe rollback; no runtime or repository configuration change.
 - 2026-12-17 — Tasks updated: original T001–T016 unchanged. Phase 7 after renewed approval: T017 regression-first switch routing and both compiled locks, T018 trusted compatibility checks, T019 integration replay and normal hosted CI. No live rollout.
 - 2026-12-17 — Analyze passed after 4 passes; waiting for renewed approval of 5c1fd07. Pass 4: 11 FRs and 5 SCs mapped to 19 tasks, 18 scenarios, 40/40 constrained fields cited. Reviewed push order, lock companions, checks and evidence destinations. No unresolved findings, accepted risks or unchecked checklist items. Implementation and convergence remain pending; live GitHub enforcement not verified.
+- 2026-12-17 — Approved for implementation by @marvinbuss: [round 4 Q1, comment 7790168711](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7790168711) approves 5c1fd07, T017–T019 only. Keep #185 draft; no activation, enqueue or merge. Live GitHub enforcement not verified.
