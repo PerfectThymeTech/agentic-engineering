@@ -30,6 +30,83 @@ attesting R8 with the verifier's name and evidence.
 3. Fix every blocking readiness check (R1, R2, R3, R5, R6, R9, R10). The
    project is ready, or ready with exceptions, when the summary says so.
 
+## Agent-mediated saves
+
+Ask explicitly for an agent-mediated save only for a private synthetic test
+record. Cowork would call an approved connector; the helper would validate
+the intended files and the results. This is separate from native direct
+mode and never falls back to a draft. Do not combine it with output-only
+or draft-only instructions. Ordinary direct and draft behavior is unchanged.
+
+From `cowork/architecture-workbench`, run `python tools/workbench.py mediated check`.
+This build reports `unsupported` (exit 1) before any record write. The list
+names guarantees the helper cannot establish, **not** a live inspection of
+tenant settings. A visible folder and a successful upload are insufficient.
+Stop rather than starting a cycle, changing permissions or seeking confirmation.
+
+For an explicitly authorized sample only, keep the new file outside both
+the record and working copy. Use create-if-absent, never replace an existing
+item, and check the destination before retrying an uncertain operation.
+Cowork may require a person to approve the upload. The sample can remain
+until the owner removes it. Compare the generated file with a separate
+original download, not a preview:
+
+```text
+python tools/workbench.py mediated compare --source original.md --download downloaded.md
+```
+
+`bytes-match` (exit 0) reports byte count and SHA-256 with `cloudVerified`
+false. Different contents fail (exit 1); invalid or aliased inputs fail
+(exit 2). A controlled sample matched byte for byte, but a repeat download
+reused a cached copy. The version was available separately, not bound to
+the downloaded bytes. A matching metadata pair is not a version-pinned read.
+
+The local onboarding rehearsal inventories a ready C000 test tree against
+an explicitly empty simulated target, with the manifest last. It does not
+authorize any upload. A real cycle additionally needs authenticated item
+and version evidence, conditional changes, exclusive ownership, durable
+restart state, independent review and the person's separate confirmation
+of the exact summary. Never infer those from task scratch or pasted text.
+
+### Recovering an interrupted mediated rehearsal
+
+Only the controlled test driver can exercise this protocol. It saves the
+original request, exact generated candidate and a separate checkpoint. The
+checkpoint binds the original operator and confirmation to the request,
+the entries already verified in order, and any write awaiting proof.
+Save it before dispatch, after acknowledgment and after checking the bytes.
+If saving fails, stop. Never rebuild the candidate from a later summary.
+
+1. Reopen the same request and candidate as the original operator. Check
+   the private target, base revision and exclusive ownership against a fresh
+   complete listing. A missing checkpoint, changed owner, competing edit or
+   conflicting identity means **interrupted**, not permission to start over.
+2. Match an uncertain write to its original operation receipt. Only explicit
+   proof of non-delivery and an unchanged destination allow another attempt.
+   Otherwise verify the saved identity and revision, or stop for recovery.
+   Never infer non-delivery from a timeout or missing file alone.
+3. Recheck the original bytes of the verified entries and any recovered
+   write. Continue only with the remaining changes. Keep the check before
+   publishing the manifest. After the final listing, read every file at
+   its saved version, including unchanged files and earlier cycles. A
+   complete match, including the final manifest, released lock and exact
+   published work, returns `alreadyCompleted` on resume without another
+   write or CP8 decision.
+
+`checked` counts distinct items verified during this run, not read attempts.
+An acknowledgment or checkpoint alone never counts. Reading an item again
+does not increase the count, even when resuming.
+
+On interruption, `details.stage` and `details.checked` preserve the verified
+boundary. `details.reason` distinguishes missing or unbound connector
+evidence (`missing-evidence`) from an absent separate original download
+(`missing-download`). Other failures use `verification-failed`. These codes
+never include the original error text or private file details.
+
+Keep the original evidence on any failure. A checkpoint checksum detects
+accidental changes, not the identity of its author. The result remains
+`rehearsed` with `cloudVerified: false`; no live recovery path is enabled.
+
 ## Run a cycle
 
 **Output-only means no probe, lock, import, CP8 or record write.** Say this

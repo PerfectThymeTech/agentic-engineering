@@ -92,13 +92,13 @@ priority, which questions block, the live-question budget, depth gating,
 routes, the review outcome, the gates, the lock, and the commit order. Run
 it silently: report results in the summary, not command by command.
 
-If this environment can't run Python (platform assumption A8; see
-`docs/platform-verification.md` in the source repository), you work in
-**draft mode** (next section): apply the tables in `modes.md`,
-`routing-table.md`, and `checkpoints.md` by hand, and the person runs the
-helper on their PC before anything reaches the record. Draft mode is only a
-way to persist the cycle; it isn't an audit mode. Do all the safe work
-through the commit summary.
+For explicit **agent-mediated** saves, follow `commit-modes.md` before
+onboarding or any probe. Stop if unsupported; never switch modes.
+
+Otherwise without Python (A8), use **draft mode**: apply `modes.md`,
+`routing-table.md` and `checkpoints.md` by hand through the commit summary.
+The person runs the helper on their PC before anything reaches the record.
+Draft mode is a persistence fallback, not an audit mode.
 
 ## Commit modes: direct or draft (design §21.3)
 

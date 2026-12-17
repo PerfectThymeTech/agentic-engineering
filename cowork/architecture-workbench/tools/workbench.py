@@ -36,6 +36,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py approve     --root ROOT --checkpoint CPn --by NAME --decision TEXT [--ref ID ...]
   workbench.py lock        acquire|release|status --record RECORD [--user U]
   workbench.py cycle       start|status|summary|delta|commit|discard --record RECORD --work WORK ...
+  workbench.py mediated    check | compare --source FILE --download FILE
   workbench.py render      start-here|current-status|backlog --root ROOT
 
 Most commands print JSON. Exit codes: 0 ok; 1 a check failed or a rule
@@ -58,6 +59,7 @@ import shutil
 import sys
 import tempfile
 import time
+import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
 from contextlib import ExitStack, contextmanager, nullcontext
@@ -5485,7 +5487,11 @@ def _discard_cycle(record: Project, work: Project, user: str) -> dict:
 
 
 def _digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 DRAFT_SKIP = (MANIFEST, START_HERE, CURRENT_STATUS, CYCLE_LOG)
@@ -7034,6 +7040,468 @@ def _work_dir(args: argparse.Namespace) -> Path:
     return record.parent / f"{record.name}-work"
 
 
+def mediated_path_key(rel: str) -> str:
+    """Use a portable collision key, even on case-sensitive rehearsal hosts."""
+    for part in rel.split("/"):
+        if (not part or part != part.strip() or part.startswith(".") or part.endswith((".", ".tmp-workbench"))
+                or re.search(r'[\\:*?"<>|\x00-\x1f]', part)
+                or re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", part, re.I)):
+            raise WorkbenchError("unsafe or temporary path in mediated inventory")
+    return unicodedata.normalize("NFC", rel).casefold()
+
+
+def _mediated_inventory(root: Path, *, working: bool = False) -> tuple[list[str], dict[str, dict]]:
+    folders, files, seen = [], {}, set()
+    pending = [root]
+    try:
+        while pending:
+            path = pending.pop()
+            if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+                raise WorkbenchError("linked content in mediated inventory")
+            if path != root:
+                rel = path.relative_to(root).as_posix()
+                if working and rel == WORK_MARKER and path.is_file() and path.stat().st_nlink == 1:
+                    continue
+                key = mediated_path_key(rel)
+                if key in seen:
+                    raise WorkbenchError("colliding paths in mediated inventory")
+                seen.add(key)
+                if path.is_file():
+                    info = path.stat()
+                    if info.st_nlink != 1:
+                        raise WorkbenchError("linked content in mediated inventory")
+                    files[rel] = {"bytes": info.st_size, "sha256": _digest(path)}
+                    continue
+                folders.append(rel)
+            if not path.is_dir():
+                raise WorkbenchError("expected a regular file or directory in mediated inventory")
+            pending.extend(path.iterdir())
+    except OSError as exc:
+        raise WorkbenchError("cannot read the complete mediated inventory") from exc
+    return sorted(folders), files
+
+
+def _check_mediated_target(target: dict) -> None:
+    if (not isinstance(target, dict)
+            or not all(isinstance(target.get(k), str) and target[k].strip()
+                       for k in ("driveId", "folderId", "revision"))
+            or not all(target.get(k) is True for k in ("private", "exclusive", "complete"))
+            or not isinstance(target.get("items"), list)):
+        raise WorkbenchError("expected an identified private target with exclusive ownership and complete inventory")
+
+
+def _mediated_entries(folders: list[str], files: dict[str, dict], cycle: str, prior: dict) -> list[dict]:
+    entries = [{"path": rel, "group": "folders", "condition": "absent"} for rel in folders if rel not in prior]
+    changed = [rel for rel in sorted(files) if files[rel]["sha256"] != prior.get(rel, {}).get("sha256")]
+    for group, paths in commit_groups(changed, cycle).items():
+        for rel in paths:
+            old = prior.get(rel)
+            condition = {"itemId": old["itemId"], "version": old["version"]} if old else "absent"
+            entries.append({"path": rel, "group": group, "condition": condition, **files[rel]})
+    return entries
+
+
+def _mediated_request(request: dict) -> dict:
+    return {"status": "rehearsal-only", "cloudVerified": False, "binding": _fingerprint(request), **request}
+
+
+def prepare_mediated_onboarding(project: Project, target: dict) -> dict:
+    """Bind a synthetic C000 candidate to an empty test target. Never authorizes a write."""
+    _check_mediated_target(target)
+    if target["items"] or not is_named_person(target.get("onboardingBy")):
+        raise WorkbenchError("expected an authorized, private, exclusively held and completely empty test target")
+    project = Project(project.root)
+    folders, files = _mediated_inventory(project.root)
+    required = {MANIFEST, START_HERE, CURRENT_STATUS, BRIEF, RACI, CONTEXT_SUMMARY, QAS_MD, BACKLOG,
+                ICON_VERSION, *REGISTERS, "11-Cycle-History/C000/cycle.json",
+                "11-Cycle-History/C000/cycle-summary.md", "11-Cycle-History/C000/delta.md"}
+    if not required.issubset(files) or not validate_tree(project)["ok"]:
+        raise WorkbenchError("incomplete or invalid onboarding candidate")
+    manifest = _ready(project)
+    state = manifest["state"]
+    cycle = project.cycle_record("C000")
+    if (manifest["project"].get("testRecord") is not True or state["currentCycle"] != "C000"
+            or any(state["lock"].values()) or project.cycle_dirs() != ["C000"] or not cycle
+            or cycle.get("mode") != "onboarding" or cycle["commit"]["status"] != "committed"):
+        raise WorkbenchError("expected an idle onboarded C000 test record")
+    _compatible_build(manifest)
+    _compatible_build(cycle)
+    sources = {s["location"] for s in project.items("SRC") if is_project_path(s.get("location"))}
+    allowed_folders = set(FOLDERS) | {parent.as_posix() for rel in files for parent in Path(rel).parents}
+    if (set(files) != required | sources or set(folders) - allowed_folders
+            or any(not rel.startswith(SOURCE_FILES + "/") for rel in sources) or not lint_tree(project)["ok"]):
+        raise WorkbenchError("unexpected or missing onboarding content; check the source inventory")
+    if (folders, files) != _mediated_inventory(project.root):
+        raise WorkbenchError("candidate changed during onboarding checks")
+    entries = _mediated_entries(folders, files, "C000", {})
+    request = {"operationId": uuid.uuid4().hex, "target": copy.deepcopy(target), **_identity(manifest),
+               "baseCycle": None, "cycle": "C000", "workId": uuid.uuid4().hex, "buildId": manifest["buildId"],
+               "operator": target["onboardingBy"], "snapshot": _fingerprint(entries), "entries": entries}
+    return _mediated_request(request)
+
+
+def _mediated_base(record: Project, target: dict) -> dict:
+    _check_mediated_target(target)
+    folders, files = _mediated_inventory(record.root)
+    expected = {rel: {"kind": "folder"} for rel in folders}
+    expected.update({rel: {"kind": "file", **info} for rel, info in files.items()})
+    prior, identities = {}, set()
+    for item in target["items"]:
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) and item[k].strip()
+                                                for k in ("path", "itemId", "version")):
+            raise WorkbenchError("missing base item identity or version")
+        rel = item["path"]
+        if (rel not in expected or rel in prior or item["itemId"] in identities
+                or any(item.get(k) != v for k, v in expected[rel].items())):
+            raise WorkbenchError("base inventory conflicts with the test record")
+        prior[rel] = item
+        identities.add(item["itemId"])
+    if prior.keys() != expected.keys():
+        raise WorkbenchError("incomplete base inventory")
+    return prior
+
+
+def mediated_update_summary(record: Project, work: Project, target: dict, review: dict) -> dict:
+    """Show a rehearsal summary bound to the destination, reviewer and exact pending work."""
+    _check_work_location(record, work)
+    _mediated_base(record, target)
+    _mediated_inventory(work.root, working=True)
+    _check_work_belongs(record, work)
+    manifest = record.require_manifest()
+    lock = manifest["state"]["lock"]
+    cycle = work.open_cycle()
+    if (manifest["project"].get("testRecord") is not True or not cycle or lock.get("flag")
+            or not lock.get("workId") or lock.get("cycle") != cycle or not is_named_person(lock.get("heldBy"))):
+        raise WorkbenchError("expected a locked test record with a pending cycle")
+    _compatible_build(manifest)
+    entry = work.cycle_record(cycle)
+    _compatible_build(entry)
+    owner = lock["heldBy"]
+    authors = {" ".join(name.split()).casefold() for name in (owner, entry["startedBy"])}
+    if (not isinstance(review, dict) or not is_named_person(review.get("reviewer"))
+            or " ".join(review["reviewer"].split()).casefold() in authors
+            or not isinstance(review.get("runId"), str) or not review["runId"].strip()
+            or review["runId"].strip().casefold() == lock["workId"].casefold()):
+        raise WorkbenchError("a separate reviewer and run are required")
+    folder = work.path(f"{REVIEWS_DIR}/{cycle}")
+    outcome, report = folder / "review.json", folder / "review-report.md"
+    if not outcome.is_file() or not report.is_file():
+        raise WorkbenchError("missing review delivery")
+    expected = {"cycle": cycle, "workId": lock["workId"], "recordId": entry["recordId"],
+                "inputs": _fingerprint(read_json(outcome).get("reviewedInputs")),
+                "outcome": _digest(outcome), "report": _digest(report)}
+    if set(review) != set(expected) | {"reviewer", "runId"} or any(review.get(k) != v for k, v in expected.items()):
+        raise WorkbenchError("review does not match this work and its reviewed inputs")
+    if open_findings(work, ("blocking",)) or _check_cp6(work, entry):
+        raise WorkbenchError("resolve blocking findings with human CP6 decisions")
+    summary = summarize_cycle(record, work)
+    marker = read_json(work.root / WORK_MARKER)
+    summary["mediated"] = {"target": _fingerprint(target), "review": _fingerprint(review),
+                           "operator": owner, "buildId": entry["buildId"], "workId": marker["workId"],
+                           "baseCycle": entry["baseCycle"], "snapshot": marker["shownSnapshot"], **_identity(manifest)}
+    summary["mediated"]["operationId"] = _fingerprint(summary)
+    marker["shownMediated"] = _fingerprint(summary)
+    write_json(work.root / WORK_MARKER, marker)
+    return summary
+
+
+@contextmanager
+def prepare_mediated_update(record: Project, work: Project, target: dict, review: dict, confirmation: dict):
+    """Render the native publication in a disposable mirror, never in the caller's record."""
+    _check_work_location(record, work)
+    prior = _mediated_base(record, target)
+    work_inventory = _mediated_inventory(work.root, working=True)
+    _check_work_belongs(record, work)
+    marker = read_json(work.root / WORK_MARKER)
+    shown = marker.get("shownMediated")
+    operator = record.require_manifest()["state"]["lock"].get("heldBy")
+    if not shown or confirmation != {"checkpoint": "CP8", "source": "human", "by": operator,
+                                     "decision": "confirm", "summary": shown}:
+        raise WorkbenchError("explicit human CP8 for the displayed mediated summary is required")
+    with tempfile.TemporaryDirectory() as tmp:
+        candidate = Project(Path(tmp) / "record")
+        pending = Project(Path(tmp) / "work")
+        shutil.copytree(record.root, candidate.root, symlinks=True)
+        shutil.copytree(work.root, pending.root, symlinks=True)
+        if _mediated_inventory(pending.root, working=True) != work_inventory:
+            raise WorkbenchError("working copy changed during preparation")
+        marker.update(record=str(candidate.root.resolve()), work=str(pending.root.resolve()))
+        write_json(pending.root / WORK_MARKER, marker)
+        summary = mediated_update_summary(candidate, pending, target, review)
+        if _fingerprint(summary) != shown:
+            raise WorkbenchError("target, work or review changed after confirmation")
+        commit_cycle(candidate, pending, operator)
+        folders, files = _mediated_inventory(candidate.root)
+        cycle = summary["cycle"]
+        entries = _mediated_entries(folders, files, cycle, prior)
+        request = {**summary["mediated"], "cycle": cycle,
+                   "target": copy.deepcopy(target), "review": copy.deepcopy(review),
+                   "confirmation": dict(confirmation), "entries": entries}
+        yield _mediated_request(request), candidate
+
+
+def _check_mediated_candidate(request: dict, candidate: Project) -> dict:
+    payload = {k: v for k, v in request.items() if k not in ("status", "cloudVerified", "binding")}
+    if (request.get("cloudVerified") is not False or request.get("status") != "rehearsal-only"
+            or request.get("binding") != _fingerprint(payload)):
+        raise WorkbenchError("mediated rehearsal request changed")
+    target = request["target"]
+    _check_mediated_target(target)
+    prior = {item["path"]: item for item in target["items"]}
+    folders, files = _mediated_inventory(candidate.root)
+    cycle = request["cycle"]
+    entries = _mediated_entries(folders, files, cycle, prior)
+    if (set(prior) - set(folders) - files.keys() or not entries or entries[-1]["path"] != MANIFEST
+            or entries != request["entries"]):
+        raise WorkbenchError("candidate inventory differs from the ordered request")
+    manifest = candidate.require_manifest()
+    entry = candidate.cycle_record(cycle)
+    if (manifest["project"].get("testRecord") is not True or manifest["buildId"] != request["buildId"]
+            or any(request.get(k) != v for k, v in _identity(manifest).items())
+            or manifest["state"]["currentCycle"] != cycle or any(manifest["state"]["lock"].values())
+            or not entry or entry.get("commit", {}).get("status") != "committed"):
+        raise WorkbenchError("candidate lacks the matching final cycle and released lock")
+    if cycle != "C000" and (entry.get("publishedWorkId") != request["workId"]
+                            or entry.get("baseCycle") != request["baseCycle"]
+                            or entry.get("recordId") != request["recordId"]):
+        raise WorkbenchError("final cycle belongs to another publication")
+    return prior
+
+
+class _MissingEvidence(WorkbenchError):
+    """The connector supplied no usable evidence for the requested operation."""
+
+
+class _MissingDownload(WorkbenchError):
+    """The original bytes are unavailable as a separate download."""
+
+
+def _mediated_exchange(context: dict, action: str, *, before_send=None, **fields):
+    """Yield one challenge to the rehearsal driver. Never execute a connector operation here."""
+    challenge = {**context, "action": action, "nonce": uuid.uuid4().hex, **fields}
+    if before_send is not None:
+        before_send(challenge)
+    response = yield copy.deepcopy(challenge)
+    if (not isinstance(response, dict) or response.get("ok") is not True or "notApplied" in response
+            or any(response.get(k) != v for k, v in challenge.items())):
+        raise _MissingEvidence(f"missing, failed or mismatched {action} evidence; stop and reconcile")
+    return response
+
+
+def _check_mediated_listing(items: dict, listing: dict) -> None:
+    if (not all(listing.get(k) is True for k in ("complete", "private", "exclusive"))
+            or not isinstance(listing.get("items"), list)):
+        raise WorkbenchError("incomplete inventory or lost exclusive access; preserve the checkpoint")
+    remaining = items.copy()
+    for observed in listing["items"]:
+        if not isinstance(observed, dict) or not isinstance(observed.get("path"), str):
+            raise WorkbenchError("invalid mediated inventory entry")
+        if remaining.pop(observed["path"], None) != observed:
+            raise WorkbenchError("unexpected, duplicate or changed item after read-back")
+    if remaining:
+        raise WorkbenchError("missing item after read-back")
+
+
+def _mediated_item(entry: dict, result: dict, identities: set[str]) -> dict:
+    item_id, version = result.get("itemId"), result.get("version")
+    if not all(isinstance(v, str) and v.strip() for v in (item_id, version)):
+        raise _MissingEvidence("write did not identify the saved item and revision")
+    condition = entry["condition"]
+    if condition == "absent":
+        if item_id in identities:
+            raise WorkbenchError("create returned an existing item")
+    elif item_id != condition["itemId"] or version == condition["version"]:
+        raise WorkbenchError("replacement must advance the expected item version")
+    identities.add(item_id)
+    item = {"path": entry["path"], "kind": "folder" if entry["group"] == "folders" else "file",
+            "itemId": item_id, "version": version}
+    if item["kind"] == "file":
+        item.update(bytes=entry["bytes"], sha256=entry["sha256"])
+    return item
+
+
+def _read_mediated_item(context: dict, candidate: Project, item: dict):
+    identity = {key: item[key] for key in ("path", "kind", "itemId", "version")}
+    observed = yield from _mediated_exchange(context, "read", **identity)
+    if observed.get("fresh") is not True or observed.get("versionBound") is not True:
+        raise _MissingEvidence("fresh version-bound read-back required")
+    if item["kind"] == "file":
+        download = observed.get("download")
+        if (not isinstance(download, Path) or not download.is_file() or download.is_symlink()
+                or download.resolve().is_relative_to(candidate.root.resolve())):
+            raise _MissingDownload("separate original download required")
+        comparison = compare_download(candidate.path(item["path"]), download)
+        for key in ("bytes", "sha256"):
+            if comparison[key] != item[key] or observed.get(key) != item[key]:
+                raise WorkbenchError("saved content does not match the bound entry")
+
+
+def _mediated_progress(request: dict, prefix: list[dict], outstanding: dict | None) -> dict:
+    state = {"binding": request["binding"], "owner": request["operator"],
+             "prefix": prefix, "outstanding": outstanding}
+    return {**copy.deepcopy(state), "checksum": _fingerprint(state)}
+
+
+def _restore_mediated_progress(request: dict, progress: dict, operator: str, context: dict, identities: set[str]):
+    entries = request["entries"]
+    if (not isinstance(progress, dict) or operator != request["operator"]
+            or not isinstance(progress.get("prefix"), list) or len(progress["prefix"]) > len(entries)
+            or progress != _mediated_progress(request, progress["prefix"], progress.get("outstanding"))):
+        raise WorkbenchError("missing or changed rehearsal checkpoint, request or original operator")
+    prefix = copy.deepcopy(progress["prefix"])
+    for entry, item in zip(entries, prefix):
+        if not isinstance(item, dict) or _mediated_item(entry, item, identities) != item:
+            raise WorkbenchError("checkpoint no longer matches the ordered publication")
+    pending = copy.deepcopy(progress["outstanding"])
+    listing = yield from _mediated_exchange(context, "inventory", phase="resume")
+    if pending is not None:
+        if not isinstance(pending, dict) or len(prefix) == len(entries):
+            raise WorkbenchError("invalid outstanding operation")
+        entry = entries[len(prefix)]
+        receipt = listing.get("receipt")
+        if (not isinstance(receipt, dict) or not pending.get("nonce") or pending.get("path") != entry["path"]
+                or any(pending.get(k) != v for k, v in context.items())
+                or any(receipt.get(k) != v for k, v in pending.items())):
+            raise WorkbenchError("uncertain delivery: recover the original operation receipt before retrying")
+        if receipt.get("ok") is True and "notApplied" not in receipt:
+            prefix.append(_mediated_item(entry, receipt, identities))
+        elif not (receipt.get("ok") is False and receipt.get("notApplied") is True
+                  and "itemId" not in receipt and "version" not in receipt):
+            raise WorkbenchError("uncertain delivery: stop without replaying the write")
+    return prefix, listing
+
+
+def rehearse_mediated_save(request: dict, candidate: Project, *, checkpoint=None,
+                           progress: dict | None = None, operator: str | None = None):
+    """Drive a controlled exchange. The harness persists checkpoints before dispatch, never cloud credentials."""
+    boundary = {"stage": "candidate", "checked": 0}
+    try:
+        return (yield from _rehearse_mediated_save(request, candidate, checkpoint, progress, operator, boundary))
+    except (WorkbenchError, OSError) as exc:
+        # Report only this run's completed reads. Neither a checkpoint nor an acknowledgment proves a read.
+        reason = {_MissingEvidence: "missing-evidence", _MissingDownload: "missing-download"}.get(
+            type(exc), "verification-failed")
+        details = {"status": "interrupted", "cloudVerified": False, **boundary, "reason": reason,
+                   "next": "Preserve the original checkpoint and reconcile the destination before retrying."}
+        raise WorkbenchError(f"rehearsal interrupted at {boundary['stage']}; preserve the checkpoint",
+                             EXIT_FAIL, details) from None
+
+
+def _rehearse_mediated_save(request, candidate, checkpoint, progress, operator, boundary):
+    request = copy.deepcopy(request)
+    items = _check_mediated_candidate(request, candidate)
+    identities = {item["itemId"] for item in items.values()}
+    target = request["target"]
+    context = {"operationId": request["operationId"], "binding": request["binding"],
+               "driveId": target["driveId"], "folderId": target["folderId"],
+               "owner": request["operator"], "baseRevision": target["revision"]}
+    if progress is not None or operator is not None:
+        boundary["stage"] = "recovery"
+        prefix, listing = yield from _restore_mediated_progress(request, progress, operator, context, identities)
+    else:
+        boundary["stage"] = "initial-inventory"
+        prefix = []
+        listing = yield from _mediated_exchange(context, "inventory", phase="start")
+    items.update({item["path"]: item for item in prefix})
+    _check_mediated_listing(items, listing)
+
+    def save(outstanding=None):
+        if checkpoint is not None:
+            previous = boundary["stage"]
+            boundary["stage"] = "checkpoint"
+            checkpoint(_mediated_progress(request, prefix, outstanding))
+            boundary["stage"] = previous
+
+    verified = set()
+
+    def verify(item):
+        boundary["stage"] = "read-back"
+        yield from _read_mediated_item(context, candidate, item)
+        verified.add(item["itemId"])
+        boundary["checked"] = len(verified)
+
+    for item in prefix:
+        yield from verify(item)
+    already_completed = len(prefix) == len(request["entries"])
+    for entry in request["entries"][len(prefix):]:
+        rel, condition = entry["path"], entry["condition"]
+        if rel == MANIFEST:
+            boundary["stage"] = "before-manifest"
+            listing = yield from _mediated_exchange(context, "inventory", phase="before-manifest")
+            _check_mediated_listing(items, listing)
+            _check_mediated_candidate(request, candidate)
+        kind = "folder" if entry["group"] == "folders" else "file"
+        boundary["stage"] = "write"
+        result = yield from _mediated_exchange(context, "write", before_send=save,
+                                               path=rel, kind=kind, condition=condition)
+        item = _mediated_item(entry, result, identities)
+        save({**context, "action": "write", "nonce": result["nonce"], "condition": condition,
+              "path": rel, "kind": kind, "itemId": item["itemId"], "version": item["version"]})
+        yield from verify(item)
+        items[rel] = item
+        prefix.append(item)
+        save()
+
+    # Even unchanged history needs a fresh byte read; listing metadata alone can be stale.
+    boundary["stage"] = "final-inventory"
+    listing = yield from _mediated_exchange(context, "inventory", phase="final")
+    _check_mediated_listing(items, listing)
+    for item in items.values():
+        if item["kind"] == "file":
+            yield from verify(item)
+    boundary["stage"] = "final-inventory"
+    _check_mediated_candidate(request, candidate)
+    if already_completed:
+        save()
+    return {"status": "rehearsed", "cloudVerified": False, "cycle": request["cycle"],
+            "recordRef": _fingerprint(["mediated-record", request["recordId"]])[:16],
+            "alreadyCompleted": already_completed, "checked": boundary["checked"],
+            "next": "Stop. Controlled evidence cannot verify a cloud save."}
+
+
+def compare_download(source: Path, download: Path) -> dict:
+    """Compare streams, not their cloud origin. A downloaded file can be cached."""
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        if any(p.is_symlink() or not p.is_file() for p in (source, download)):
+            raise WorkbenchError("provide two separate regular files", EXIT_USAGE)
+        with source.open("rb") as original, download.open("rb") as saved:
+            before = [os.fstat(f.fileno()) for f in (original, saved)]
+            if os.path.samestat(*before):
+                raise WorkbenchError("download a separate copy before comparing", EXIT_USAGE)
+            while True:
+                chunk = original.read(1024 * 1024)
+                if chunk != saved.read(1024 * 1024):
+                    raise WorkbenchError("source and downloaded bytes differ; stop and check the saved item")
+                if not chunk:
+                    break
+                digest.update(chunk)
+                size += len(chunk)
+            for path, initial in zip((source, download), before):
+                current = path.stat()
+                if (not os.path.samestat(initial, current) or initial.st_mtime_ns != current.st_mtime_ns
+                        or initial.st_size != size or current.st_size != size):
+                    raise WorkbenchError("input changed during comparison; obtain a fresh download")
+    except OSError as exc:
+        raise WorkbenchError("cannot read both files; check access and retry", EXIT_USAGE) from exc
+    return {"status": "bytes-match", "bytes": size, "sha256": digest.hexdigest(), "cloudVerified": False,
+            "next": "Check item identity and version independently. Matching bytes do not prove a save."}
+
+
+def cmd_mediated(args: argparse.Namespace) -> int:
+    if args.action == "compare":
+        emit(compare_download(args.source, args.download))
+        return EXIT_OK
+    # No trusted connector binding ships with this helper. CLI assertions cannot supply one.
+    emit({"status": "unsupported", "cloudVerified": False,
+          "missing": ["private target identity", "complete inventory", "exclusive ownership",
+                      "create if absent", "conditional replacement", "version-bound read-back",
+                      "durable recovery", "independent review", "human confirmation channel"],
+          "next": "Stop before writing. Provide a trusted connector evidence path; do not switch to draft."})
+    return EXIT_FAIL
+
+
 def cmd_cycle(args: argparse.Namespace) -> int:
     record = Project(Path(args.record))
     if args.before_review and args.action != "preflight":
@@ -7161,6 +7629,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     command("build-info", lambda args: emit(build_info()) or EXIT_OK, root=False,
             help="verify and print the content ID and twelve role versions")
+    p = command("mediated", cmd_mediated, root=False, help="check connector eligibility or compare sample bytes")
+    actions = p.add_subparsers(dest="action", required=True)
+    actions.add_parser("check", help="report missing guarantees without writing a record")
+    compare = actions.add_parser("compare", help="compare separate files, not cloud identity or version")
+    compare.add_argument("--source", type=Path, required=True)
+    compare.add_argument("--download", type=Path, required=True)
     p = command("init", cmd_init, help="create the project tree, manifest, registers, and C000")
     p.add_argument("--name", required=True)
     p.add_argument("--customer", required=True)
