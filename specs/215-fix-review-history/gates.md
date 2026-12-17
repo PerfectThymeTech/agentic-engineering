@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 1
+converge: converged
+converge_passes: 2
 converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-17
@@ -86,3 +86,4 @@ on the human's behalf.
 - 2026-12-17 — Independent review (T007): reproduced a confirmed non-writer blocking publication with a missing timestamp. Now omit confirmed denials on invalid time evidence, retaining errors for eligible or unknown authors. 106 sweep and grouped tests passed.
 - 2026-12-17 — Independent review (T008): reproduced an unrelated issue comment with a quoted footer aborting the snapshot. Check the round heading first; all 69 workflow tests and five compilations passed.
 - 2026-12-17 — implementation complete
+- 2026-12-17 — converged after 2 pass(es); tests green. Checked 5 FRs, 4 SCs, 8 scenarios, 4 plan decisions, 11 tasks and 7 principles. No gaps. Independent review verified all three follow-up fixes at b9df7ad. 707/707 offline tests, 5/5 workflow compilations without drift, action pins, actionlint and ShellCheck passed; PowerShell had one unrelated warning, no errors. CodeQL: zero alerts.
