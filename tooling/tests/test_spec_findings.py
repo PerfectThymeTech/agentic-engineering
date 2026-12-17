@@ -166,6 +166,14 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(restored["count"], 1)
         self.assertIn("R82F1", spec_findings.outstanding_open(restored))
 
+    def test_outstanding_history_ignores_valid_advice(self):
+        for findings, expected in (([ADVICE], set()), ([CHANGE, ADVICE], {"R82F1"})):
+            with self.subTest(findings=findings):
+                source = review_snapshot(82, findings)
+                rows, _ = spec_findings.reconcile(source, PR_URL)
+                record = spec_findings.make_outstanding_record(source["target"], "request-83", None, rows)
+                self.assertEqual(set(spec_findings.outstanding_open(record)), expected)
+
     def test_coordinator_restores_only_complete_verified_history_and_covers_known_items(self):
         source = review_snapshot(82, [CHANGE])
         record = sweep.outstanding_record_from_snapshot(

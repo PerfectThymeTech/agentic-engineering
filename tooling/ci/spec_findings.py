@@ -165,6 +165,9 @@ def make_outstanding_record(target: dict, request_id: str, predecessor: str | No
     items = []
     for key, row in sorted(findings.items()):
         item = row.get("item")
+        if (isinstance(item, dict) and item.get("intent") == "advice"
+                and item.get("severity") == "MINOR" and item.get("disposition") == "advisory"):
+            continue
         source_target = row.get("target")
         source_request = row.get("request_id")
         receipt = row.get("receipt")
