@@ -1031,6 +1031,12 @@ class Actions:
         return {o for o, extra in self.extra(control).items() if o.deadline is None and extra > 60}
 
 
+def partially_matches(incomplete, obligation):
+    """Missing origin or head is unknown, not a mismatch; an explicit different value still differs."""
+    return replace(incomplete, origin=incomplete.origin or obligation.origin,
+                   head=incomplete.head or obligation.head) == obligation
+
+
 def match_actions(expected, outcomes, cutoff, *, complete=True):
     """Match effects, not notifications. One dispatch can cover several replies."""
     actions = Actions()
@@ -1057,7 +1063,7 @@ def match_actions(expected, outcomes, cutoff, *, complete=True):
             actions.delays[o] = elapsed - o.eligible
     for o in expected - actions.delays.keys() - actions.unknown:
         if (not complete or not o.origin or o.eligible > cutoff
-                or replace(o, origin=None) in actions.unknown):
+                or any(partially_matches(u, o) for u in actions.unknown)):
             actions.unknown.add(o)
         else:
             actions.missed.add(o)
@@ -1100,7 +1106,8 @@ class ActionTimingTest(unittest.TestCase):
     def test_incomplete_is_not_a_miss_and_wrong_revision_never_matches(self):
         action = Obligation(14, HEAD, "review", "review-A", 1)
         for outcome in (Outcome(action, None, "x"), Outcome(action, 2, None),
-                        Outcome(replace(action, origin=None), 2, "x"), Outcome(action, 21, "x")):
+                        Outcome(replace(action, origin=None), 2, "x"), Outcome(replace(action, head=""), 2, "x"),
+                        Outcome(replace(action, origin=None, head=""), 2, "x"), Outcome(action, 21, "x")):
             result = match_actions((action,), [outcome], cutoff=20)
             self.assertFalse(result.safe)
             self.assertFalse(result.missed)
@@ -1110,6 +1117,8 @@ class ActionTimingTest(unittest.TestCase):
         result = match_actions((action,), [stale], cutoff=20)
         self.assertEqual(result.missed, {action})
         self.assertEqual(result.invalid, {stale.obligation})
+        unattributed = Outcome(replace(action, origin=None, head="b" * 40), 2, "x")
+        self.assertEqual(match_actions((action,), [unattributed], cutoff=20).missed, {action})
 
 
 SOURCES = ("external", *CONTROL_WORKFLOWS)
