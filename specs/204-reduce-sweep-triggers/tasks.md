@@ -8,7 +8,7 @@ then make it pass within the same task. Keep the existing protections green.
 
 ## Phase 1: Setup
 
-- [ ] T001 Pin the pre-change sweep revision, active subscriptions, existing exclusions and #185 integration state in `specs/204-reduce-sweep-triggers/research.md` (FR-001, FR-007).
+- [X] T001 Pin the pre-change sweep revision, active subscriptions, existing exclusions and #185 integration state in `specs/204-reduce-sweep-triggers/research.md` (FR-001, FR-007).
   Check: compare the recorded revision manually to `.github/workflows/sdd-triage-sweep.yml`
   and the #185 proposal. Distinguish live and modeled behavior. Run
   `python3 -m unittest tooling.tests.test_sweep_replay -v` (quickstart);
