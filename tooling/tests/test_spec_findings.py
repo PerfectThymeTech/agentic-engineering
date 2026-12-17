@@ -76,7 +76,8 @@ def triage_round(snapshot, key, action, run=120, pushed="", reason="obsolete req
                  published_reason=None):
     choices = sweep.triage_decisions
     rows, _ = spec_findings.reconcile(snapshot, PR_URL)
-    pr = dict(number=17, head=dict(sha=HEAD, ref="feature/login"))
+    head = snapshot["target"]["head"]
+    pr = dict(number=17, head=dict(sha=head, ref="feature/login"))
     threads = [dict(id=f"T{c['id']}", isResolved=False, comments=[dict(databaseId=c["id"])])
                for c in snapshot["threads"]]
     view = choices.View("octo/example", pr, [], [], rows, threads)
@@ -91,8 +92,8 @@ def triage_round(snapshot, key, action, run=120, pushed="", reason="obsolete req
     elif action == "escalated":
         text = "Escalated: unclear scope; Maintainer: clarify login; Verify: login test on original branch."
     else:
-        evidence = "on matching patch" if pushed else f"at `{HEAD[:12]}`"
-        text = (f"Applied in `{pushed or HEAD}`. Evidence: passed {evidence}: "
+        evidence = "on matching patch" if pushed else f"at `{head[:12]}`"
+        text = (f"Applied in `{pushed or head}`. Evidence: passed {evidence}: "
                 "python3 -m unittest tests.test_login; unaffected by restored files: exercises only login")
     line = choices.finding_prefix(view, key) + text
     summary = dict(type="add_comment", body="### Review triage: round 1\n" + line)
@@ -109,7 +110,7 @@ def triage_round(snapshot, key, action, run=120, pushed="", reason="obsolete req
     manifest = dict(target=snapshot["target"], snapshot=view.digest, nonce=view.nonce, code=view.code,
                     request=snapshot["request_id"], response=spec_findings.digest(view.response),
                     source=400 if source else None, results=results)
-    landing = dict(pushed=pushed, start=dict(branch="feature/login", head=HEAD, checks=[]))
+    landing = dict(pushed=pushed, start=dict(branch="feature/login", head=head, checks=[]))
     footer = (f"\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-review-triage, "
               f"run: https://github.com/octo/example/actions/runs/{run} -->"
               '\n<!-- gh-aw-execution: {"run_attempt":"1"} -->')
@@ -354,6 +355,29 @@ class HistoryTest(unittest.TestCase):
         first["target"]["pr"] = 18
         with self.assertRaises(spec_findings.InvalidReview):
             self.evaluate(current)
+
+    def test_persisted_fix_survives_push_but_needs_current_verification(self):
+        first = review_snapshot(81, [CHANGE])
+        rounds = {120: triage_round(first, "R81F1", "fixed")}
+        read_outcomes(first, rounds)
+        current = review_snapshot(82, [])
+        head = "d" * 40
+        current["target"]["head"] = current["attempt"]["checkout"] = current["review"]["commit_id"] = head
+        current["history"] = [first]
+        current["outstanding_record"] = spec_findings.carry_outstanding_record(
+            persisted(first)["outstanding_record"], current["target"], current["request_id"])
+        read_outcomes(current, rounds)
+        self.assertTrue(spec_findings.validate_outstanding_closures(current))
+        self.assertTrue(self.evaluate(current, head)[0])
+        self.assertEqual(spec_findings.reconcile(current, PR_URL)[0]["R81F1"]["handoff"], 620)
+        rounds[121] = triage_round(current, "R81F1", "fixed", run=121)
+        read_outcomes(current, rounds)
+        self.assertFalse(self.evaluate(persisted(current), head)[0])
+        self.assertEqual(len(current["verified_closures"]), 2)
+        rounds[120][0][-1]["minimized"] = True
+        read_outcomes(current, rounds)
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "closure"):
+            spec_findings.validate_outstanding_closures(current)
 
     def test_matching_patch_requires_actual_landing_and_withdrawal_reopens(self):
         first = review_snapshot(81, [CHANGE])

@@ -1167,6 +1167,7 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
     base = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
     url = f"{base}/pull/{target['pr']}"
     snapshot["dispositions"] = []
+    snapshot["verified_closures"] = []
     findings, _ = reviews.reconcile(snapshot, url)
     sources = {entry["attempt"]["request_id"]: entry for entry in [snapshot, *snapshot["history"]]}
     by_root = {t["comments"][0]["databaseId"]: t for t in threads}
@@ -1222,7 +1223,7 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
                         continue
                     outcome.update(source=selected.id, actor=selected.login, reason_digest=reason_digest)
                 elif action == "fixed":
-                    if not verified_fix(result, landing, target["head"], detail):
+                    if not verified_fix(result, landing, result["commit"], detail):
                         outcome["action"] = "escalated"
                     else:
                         outcome["commit"] = result["commit"]
@@ -1240,6 +1241,11 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
                         outcome["action"] = "escalated"
                         break
                     mirrors.append((by_root[root], replies[0]))
+                if outcome["action"] != "escalated":
+                    snapshot["verified_closures"].append(outcome)
+                if outcome["action"] == "fixed" and outcome["commit"] != target["head"]:
+                    outcome = dict(outcome, action="escalated")
+                    del outcome["commit"]
                 if selected and outcome["action"] != "escalated":
                     for thread, reply in mirrors:
                         thread.update(grouped_completed=selected.created, completed_action=selected.action,
@@ -1423,10 +1429,7 @@ def outstanding_record_from_snapshot(reviews, snapshot: dict, target: dict, requ
     if previous and "outstanding_record" not in validation_snapshot:
         validation_snapshot["outstanding_record"] = previous
     reviews.validate_outstanding_closures(validation_snapshot)
-    closures = {}
-    for row in [*((previous or {}).get("closures", [])), *snapshot.get("dispositions", [])]:
-        if isinstance(row, dict) and row.get("action") in ("fixed", "dismissed"):
-            closures[reviews.digest(row)] = row
+    closures = {reviews.digest(row): row for row in reviews.verified_closures(snapshot)}
     record = reviews.make_outstanding_record(
         target, request_id, previous.get("sha256") if previous else None, findings,
         reviews.publication_coverage(snapshot, previous), [closures[key] for key in sorted(closures)])

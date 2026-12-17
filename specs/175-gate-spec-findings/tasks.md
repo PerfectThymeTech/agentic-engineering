@@ -451,7 +451,7 @@ off and follow the workflow and lock checks above.
   to a demonstrably unrelated CI run cannot block or satisfy a valid review;
   genuine missing history and uncertain provenance must still block.
   (FR-005, US1/AC1; partial)
-- [ ] T029 [US3] Authenticate retained fix audits against their recorded
+- [X] T029 [US3] Authenticate retained fix audits against their recorded
   revision separately from current applicability in `tooling/ci/triage_sweep.py`
   and `tooling/ci/spec_findings.py`. Replay a push after a persisted fix in
   `tooling/tests/test_spec_findings.py`: preserve verified history, reopen

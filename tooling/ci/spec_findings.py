@@ -333,16 +333,20 @@ def carry_outstanding_record(record: dict, target: dict, request_id: str) -> dic
                              record["closures"])
 
 
+def verified_closures(snapshot: dict) -> list[dict]:
+    rows = snapshot.get("verified_closures", snapshot.get("dispositions", []))
+    if not isinstance(rows, list):
+        raise InvalidReview("Incomplete closure evidence")
+    return [row for row in rows if isinstance(row, dict) and row.get("action") in ("fixed", "dismissed")]
+
+
 def validate_outstanding_closures(snapshot: dict) -> bool:
     """Require retained closures to match independently verified live disposition evidence."""
     records = [snapshot.get("link_record"), snapshot.get("outstanding_record")]
     closures = [row for record in records if isinstance(record, dict) for row in record.get("closures", [])]
     if not closures:
         return True
-    dispositions = snapshot.get("dispositions")
-    if not isinstance(dispositions, list):
-        raise InvalidReview("Incomplete closure evidence")
-    verified = {digest(row) for row in dispositions if isinstance(row, dict)}
+    verified = {digest(row) for row in verified_closures(snapshot)}
     for record in records:
         if record is None:
             continue
@@ -376,10 +380,8 @@ def restore_outstanding_record(snapshot: dict, request_id: str, pr_url: str,
     validate_outstanding_closures(snapshot)
     if partial:
         raise InvalidReview("Cannot restore history from a partial publication")
-    closures = [row for row in snapshot.get("dispositions", [])
-                if isinstance(row, dict) and row.get("action") in ("fixed", "dismissed")]
     return make_outstanding_record(snapshot["target"], request_id, predecessor, findings,
-                                   publication_coverage(snapshot), closures)
+                                   publication_coverage(snapshot), verified_closures(snapshot))
 
 
 def _validate_links(record: dict, prior: dict) -> None:
@@ -740,7 +742,7 @@ def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, p
         saved = snapshot.get("outstanding_record")
         if (not saved or saved["findings"] or saved["coverage"] != publication_coverage(snapshot)
                 or {digest(row) for row in saved["closures"]} !=
-                {digest(row) for row in snapshot.get("dispositions", [])}):
+                {digest(row) for row in verified_closures(snapshot)}):
             blockers.append("- Maintainer: wait for the sweep to persist and verify the current review "
                             "record. Check the reservation and its size if persistence fails.")
     count = len(blockers)
