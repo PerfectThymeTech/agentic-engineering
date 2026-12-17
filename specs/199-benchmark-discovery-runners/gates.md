@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-17 — tasks created or updated: six sequential tasks with offline or static verification
 - 2026-12-17 — analyze passed after 1 pass; waiting for approval. All 10 FRs and 4 SCs mapped to T001–T006, 11/11 field citations, no findings or accepted risks; checklist 16/16.
 - 2026-12-17 — approved for implementation by @marvinbuss (PR #209, comment 7799311846, revision 14c3b13; checklist 16/16; no live sampling authorization)
+- 2026-12-17 — implement session: T001 (Phase 3: US1 — Verify discovery offline)
+- 2026-12-17 — T001: test-first import failed before implementation; 5 replay tests and 80 related regressions passed. Repeated CLI output: [], [7], [7, 9], SHA-256 808a20b673b56a75b273bbd386c32d9fa0cee7d692acb79bbf293f36d462e64b. No live sampling.

@@ -21,7 +21,7 @@ module and its tests with the first working story, not as empty files.
 **Independent test:** Repeat the replay without credentials or network;
 both runs must produce the same digest and three known answers.
 
-- [ ] T001 [US1] Test offline isolation and matching in `tooling/tests/test_discovery_benchmark.py`, then implement `replay` in `tooling/ci/discovery_benchmark.py` using the real `triage_sweep.main()` resolve path with only the page source replaced (FR-002, FR-003, FR-010, SC-001).
+- [X] T001 [US1] Test offline isolation and matching in `tooling/tests/test_discovery_benchmark.py`, then implement `replay` in `tooling/ci/discovery_benchmark.py` using the real `triage_sweep.main()` resolve path with only the page source replaced (FR-002, FR-003, FR-010, SC-001).
   Use [data-model.md](data-model.md#records) `Fixture.pages`, `Fixture.expected`,
   `Fixture.digest`. Include duplicates, closed, fork and wrong-head records;
   reject unexpected calls and wrong outputs. Check: run
