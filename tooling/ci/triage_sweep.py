@@ -1201,7 +1201,8 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
     snapshot["dispositions"] = []
     snapshot["verified_closures"] = []
     snapshot["mirror_completions"] = []
-    findings, _ = reviews.reconcile(snapshot, url)
+    prior_versions = {}
+    findings, _ = reviews.reconcile(snapshot, url, prior_versions=prior_versions)
     sources = {entry["attempt"]["request_id"]: entry for entry in [snapshot, *snapshot["history"]]}
     by_root = {t["comments"][0]["databaseId"]: t for t in threads}
     comments = {c["id"]: c for c in timeline if c.get("event") == "commented" and c.get("id")}
@@ -1237,8 +1238,19 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
             for key, result in audit["results"].items():
                 row = findings.get(key)
                 if (not row or row["item"]["intent"] != "change" or (selected and key not in selected.ids)
-                        or row["review_id"] != result["review_id"] or result["finding"] != reviews.finding_digest(row)
-                        or row["review_id"] > entry["review"]["id"]):
+                        or result["review_id"] > entry["review"]["id"]):
+                    continue
+                historical = result["review_id"] != row["review_id"]
+                if historical:
+                    version = prior_versions.get((key, result["review_id"]))
+                    if not version or result["action"] != "fixed":
+                        continue
+                    next_review, expected, roots = version
+                    if entry["review"]["id"] >= next_review:
+                        continue
+                else:
+                    expected, roots = reviews.finding_digest(row), row["roots"]
+                if result["finding"] != expected:
                     continue
                 lines = [s for s in summary["body"].splitlines() if s.startswith(f"Finding {key}: ")]
                 if len(lines) != 1 or hashlib.sha256(lines[0].encode()).hexdigest() != result["digest"]:
@@ -1263,7 +1275,7 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
                 elif action != "escalated":
                     continue
                 mirrors = []
-                for root in row["roots"]:
+                for root in roots:
                     replies = [c for c in by_root.get(root, {}).get("comments", [])[1:]
                                if is_triage_reply(c) and not c.get("lastEditedAt") and not c.get("isMinimized")
                                and inline_audit_run(c, base) == run
@@ -1276,6 +1288,8 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
                     mirrors.append((by_root[root], replies[0]))
                 if outcome["action"] != "escalated":
                     snapshot["verified_closures"].append(outcome)
+                if historical:
+                    continue
                 if outcome["action"] == "fixed" and outcome["commit"] != target["head"]:
                     outcome = dict(outcome, action="escalated")
                     del outcome["commit"]

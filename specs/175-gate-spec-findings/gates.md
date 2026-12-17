@@ -11,7 +11,7 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 8
 converge_gap_passes: 4
@@ -180,3 +180,5 @@ on the human's behalf.
 - 2026-12-17 — resumed: T034 after convergence pass 8
 - 2026-12-17 — implement session: T034–T035 (Phase 12: Convergence)
 - 2026-12-17 — T034: reproduced generic retry guidance and replacement after covered receipt loss with a readable manifest. 121 finding and sweep tests passed, including deleted/expired current and historical receipts, retry, push, PR and queue diagnostics, verified surviving receipts and failed starts.
+- 2026-12-17 — T035: reproduced a missing historical closure after linking a reopened finding with another mirror. 183 finding, triage and sweep tests passed. Replay validates the original digest, request interval and mirror evidence without granting current credit; changed digests, late claims, withdrawn proof and closed links stay rejected.
+- 2026-12-17 — implementation complete

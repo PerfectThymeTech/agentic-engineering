@@ -379,6 +379,69 @@ class HistoryTest(unittest.TestCase):
         with self.assertRaisesRegex(spec_findings.InvalidReview, "closure"):
             spec_findings.validate_outstanding_closures(current)
 
+    def test_link_to_reopened_fix_preserves_original_audit_and_mirrors(self):
+        key = "R81F1"
+        first = with_mirror(review_snapshot(81, [CHANGE]))
+        rounds = {120: triage_round(first, key, "fixed")}
+
+        def reply(run):
+            body = rounds[run][0][-1]["body"].split("\n", 1)[1]
+            return dict(databaseId=run+600, body=body,
+                        author={"__typename": "Bot", "login": "github-actions[bot]"})
+
+        threads = [dict(id="T501", comments=[dict(databaseId=501), reply(120)])]
+        read_outcomes(first, rounds, threads=threads)
+        closed = persisted(first)["outstanding_record"]
+        self.assertEqual(closed["count"], 0)
+        head = "d"*40
+        reopened = review_snapshot(82, [])
+        reopened["target"]["head"] = reopened["attempt"]["checkout"] = reopened["review"]["commit_id"] = head
+        reopened.update(history=[first], threads=first["threads"])
+        reopened["outstanding_record"] = spec_findings.carry_outstanding_record(
+            closed, reopened["target"], reopened["request_id"])
+        read_outcomes(reopened, rounds, threads=threads)
+        record = persisted(reopened)["outstanding_record"]
+        self.assertEqual(list(spec_findings.outstanding_open(record)), [key])
+
+        linked = with_mirror(review_snapshot(83, [dict(CHANGE, id="F2", prior_id=key)]), "F2", 502)
+        linked["target"]["head"] = linked["attempt"]["checkout"] = linked["review"]["commit_id"] = head
+        linked["threads"].extend(first["threads"])
+        linked["history"] = [reopened, first]
+        linked["outstanding_record"] = spec_findings.carry_outstanding_record(
+            record, linked["target"], linked["request_id"])
+        proposal = spec_findings.parse_record(linked["review"]["body"])
+        with self.assertRaises(spec_findings.InvalidReview):
+            spec_findings._validate_links(proposal, spec_findings.outstanding_open(closed))
+        spec_findings._validate_links(proposal, spec_findings.outstanding_open(record))
+        threads.append(dict(id="T502", comments=[dict(databaseId=502)]))
+        audit, _ = rounds[120][1]
+        with patch.dict(audit["results"][key], finding="0"*64):
+            read_outcomes(linked, rounds, threads=threads)
+            self.assertEqual(linked["verified_closures"], [])
+        read_outcomes(linked, rounds, threads=threads)
+        self.assertEqual(linked["verified_closures"], closed["closures"])
+        self.assertTrue(spec_findings.validate_outstanding_closures(linked))
+        findings, _ = spec_findings.reconcile(linked, PR_URL)
+        self.assertEqual(list(findings), [key])
+        self.assertEqual(findings[key]["roots"], [501, 502])
+        self.assertIn("1 blocker", self.evaluate(persisted(linked), head)[1][0])
+
+        rounds[119] = triage_round(reopened, key, "fixed", run=119)
+        rounds[119][1][0]["request"] = linked["request_id"]
+        threads[0]["comments"].append(reply(119))
+        read_outcomes(linked, {119: rounds.pop(119)}, threads=threads)
+        self.assertEqual(linked["verified_closures"], [])
+        rounds[121] = triage_round(linked, key, "fixed", run=121)
+        for thread in threads:
+            thread["comments"].append(reply(121))
+        read_outcomes(linked, rounds, threads=threads)
+        self.assertFalse(self.evaluate(persisted(linked), head)[0])
+        self.assertEqual(len(linked["verified_closures"]), 2)
+        threads[0]["comments"][1]["isMinimized"] = True
+        read_outcomes(linked, rounds, threads=threads)
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "closure"):
+            spec_findings.validate_outstanding_closures(linked)
+
     def test_matching_patch_requires_actual_landing_and_withdrawal_reopens(self):
         first = review_snapshot(81, [CHANGE])
         landed = "c"*40

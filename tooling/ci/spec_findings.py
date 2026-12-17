@@ -493,7 +493,8 @@ def read_mirrors(comments: list, keys: set[str]) -> dict:
     return mirrors
 
 
-def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset()) -> tuple[dict, bool]:
+def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset(),
+              prior_versions: dict | None = None) -> tuple[dict, bool]:
     """Replay verified sources in publication order. Only independently verified closures count."""
     history, threads, ref = snapshot.get("history"), snapshot.get("threads"), snapshot.get("default_ref")
     if (snapshot.get("complete") is not True or not isinstance(history, list) or not isinstance(threads, list)
@@ -582,6 +583,10 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset()) -> tuple[dict,
                 if (not previous or stable in closed or stable in linked or previous["review_id"] == review_id
                         or change_digest(previous["item"]) != change_digest(item)):
                     raise InvalidReview("Unknown, closed or conflicting prior finding")
+                if prior_versions is not None:
+                    # Capture the audit identity before this link extends the source and mirror lists.
+                    prior_versions[stable, previous["review_id"]] = (
+                        review_id, finding_digest(previous), tuple(previous["roots"]))
                 linked.add(stable)
             finding = findings.setdefault(stable, {"sources": [], "roots": [], "mirrors": []})
             finding.update(item=item, review_id=review_id, target=entry["target"],

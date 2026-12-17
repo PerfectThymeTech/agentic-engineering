@@ -496,7 +496,7 @@ off and follow the workflow and lock checks above.
   and show original-evidence restoration steps at the current head in the
   sweep and required PR and queue checks. Keep verified receipt-backed
   recovery and ordinary failed-start recovery. (FR-005, FR-007, FR-010; partial)
-- [ ] T035 [US3] In `tooling/tests/test_spec_findings.py`, persist a verified
+- [X] T035 [US3] In `tooling/tests/test_spec_findings.py`, persist a verified
   fix, push and persist its reopening, then link that open finding by
   `prior_id` in another review. In `tooling/ci/triage_sweep.py` and
   `tooling/ci/spec_findings.py`, authenticate the historical audit against
