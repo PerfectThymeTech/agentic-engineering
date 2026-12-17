@@ -75,9 +75,17 @@ replacement before rollout, not just a successful dispatch.
    replacement can supersede expired or failed historical attempts only when
    the persisted record proves complete coverage and the replacement
    reconciles every open item. Missing, incomplete, untrusted or oversized
-   records fail closed with actionable recovery. Add regression-first
-   coverage for artifact loss between reservations, expired manifests, and
-   failed or partial publications with complete and incomplete history.
+   records fail closed with actionable recovery. When no complete
+   authenticated reservation record is available, first restore the complete
+   outstanding set from verifiable publication history. If that cannot
+   establish completeness, allow recovery only through explicit, attributed
+   reconciliation of the complete known set by an authorized human using
+   #154 triage. The trusted coordinator must persist and verify that complete
+   reconciled record before a fresh review can replace unavailable history;
+   otherwise remain blocked. Add regression-first coverage for publication
+   history restoration, artifact loss between reservations, explicit human
+   reconciliation, expired manifests, and failed or partial publications
+   with complete and incomplete history.
 5. **FR-001, FR-010–011, SC-005:** Implement the [mode contract](contracts/review.md#activation)
    across gate, sweep, publisher, triage and generated locks. First replay
    the [pre-install baseline](research.md#default-branch-bootstrap) offline
@@ -126,5 +134,11 @@ verifies a publication. A later reservation carries the record forward.
 Historical artifacts may be unavailable without blocking a verified
 replacement only when this authenticated, bounded record proves complete
 coverage. Missing or incomplete history never means no findings. The
-regression-first work is planned in Phase 8 of `tasks.md`; implementation and
-convergence remain blocked on fresh analysis and explicit approval.
+recovery order is to restore complete history from verifiable publication
+evidence first. If that fails, an authorized human may explicitly reconcile
+the complete known set through the existing attributed #154 triage process.
+The trusted coordinator must persist and verify that reconciled set before a
+fresh review can replace unavailable history; if completeness remains
+uncertain, the gate stays blocked. The regression-first work is planned in
+Phase 8 of `tasks.md`; implementation and convergence remain blocked on fresh
+analysis and explicit approval.

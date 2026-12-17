@@ -151,3 +151,12 @@ recovery even when a complete authenticated record and verified replacement
 are available. An unbounded record or truncating on overflow would make
 coverage unverifiable; use the existing bounded reservation-comment size
 and fail closed instead.
+
+**Recovery answer:** In response to [Q1:C](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7802558265),
+first restore the complete outstanding set from verifiable publication
+history. If that cannot establish completeness, only an authorized human's
+explicit, attributed reconciliation of the complete known set through #154
+triage may seed recovery. The trusted coordinator persists and verifies the
+complete reconciled record before a fresh review; otherwise the gate remains
+blocked with recovery instructions. A fresh review alone cannot establish
+completeness.

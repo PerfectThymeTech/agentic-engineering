@@ -2,7 +2,7 @@
 feature: 175-gate-spec-findings
 gate: analyze
 round: 5
-status: open
+status: answered
 ---
 
 # Review-history analysis
@@ -34,6 +34,13 @@ review. If the full set still cannot be established, remain blocked.
 | B | Allow an authorized human to reconcile the complete set through existing triage and have the trusted coordinator persist it before re-review. |
 | C | Use A first, then B only after explicit human reconciliation; otherwise remain blocked. |
 | Short | Give another recovery rule (10 words or fewer). |
+
+**Answer:** C — @marvinbuss in [PR comment 7802558265](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7802558265):
+restore complete history from verifiable publication evidence first. If that
+fails, permit only explicit, attributed human reconciliation of the complete
+set through #154 triage; the trusted coordinator must persist it before a
+fresh review. If completeness cannot be established, remain blocked with
+recovery instructions. This answer does not approve implementation.
 
 The prior implementation approval below applied to Phase 7 and does not
 authorize this revised design.

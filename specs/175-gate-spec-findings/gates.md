@@ -1,13 +1,13 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 5
+analyze_passes: 6
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -116,3 +116,5 @@ on the human's behalf.
 - 2026-12-17 — tasks created or updated
 - 2026-12-17 — analyze pass 5 started for the revised review-history design
 - 2026-12-17 — analyze pass 5: 1 finding posted as question; define trusted recovery and seeding for a missing or incomplete outstanding-finding record
+- 2026-12-17 — integrated @marvinbuss Q1:C from PR comment 7802558265: restore complete history from verifiable publication evidence first; if that fails, require attributed complete #154 reconciliation persisted by the trusted coordinator before fresh review; otherwise remain blocked; revised plan, contract, tasks and research; renewed approval required
+- 2026-12-17 — analyze pass 6 started after Q1:C

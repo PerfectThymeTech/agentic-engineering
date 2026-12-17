@@ -140,11 +140,17 @@ not literal `on`. Do not change the automation switch's existing jobs.
    attempt cannot erase findings or establish completeness. If the record is
    absent, malformed, incomplete, untrusted, over capacity, or fails to cover
    a known item, block and give actionable reconciliation instructions; never
-   interpret missing evidence as an empty set. Legacy history without a
-   complete record requires explicit reconciliation of the full known
-   finding set through the existing triage process before a fresh trusted
-   review can replace it. A fresh-review request alone is not reconciliation.
-   Treat untrusted copies as unrelated, not blockers or approval.
+   interpret missing evidence as an empty set. When no complete authenticated
+   reservation record is available, first attempt to restore the complete
+   outstanding set from verifiable publication history. If that cannot
+   establish completeness, remain blocked until an authorized human explicitly
+   reconciles the complete known set through the existing #154 attributed
+   triage process. The trusted coordinator must persist and verify that
+   complete reconciled set before a fresh review can replace unavailable
+   history. A fresh-review request or a clean review alone is not
+   reconciliation. If the full set cannot be established, remain blocked
+   with recovery instructions. Treat untrusted copies as unrelated, not
+   blockers or approval.
 
 ## Scheduling and refresh
 

@@ -270,12 +270,18 @@ outstanding finding is carried forward or verified disposed.
   authorship, schema, explicit completeness, count and canonical digest.
   Carry every unresolved item across reservations, including an explicit
   complete empty set. Enforce the 65,000-byte reservation-comment bound
-  without truncation; missing, malformed, unauthenticated or over-capacity
-  state blocks with recovery. Run
+  without truncation. Test restoring complete history from verifiable
+  publication evidence when the reservation record is unavailable. If
+  restoration cannot establish completeness, require an authorized human's
+  explicit, attributed reconciliation of the complete known set through #154
+  triage and verify that the trusted coordinator persists the complete
+  record before a fresh review; absent, malformed, unauthenticated,
+  incomplete or over-capacity state remains blocked with recovery. Run
   `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay`
   (quickstart history-retention regression): artifact loss preserves all
-  previously verified open findings and corrupted or incomplete records
-  never become an empty set.
+  previously verified open findings, complete publication evidence restores
+  history, authorized reconciliation is persisted before re-review, and
+  corrupted or incomplete records never become an empty set.
 - [ ] T021 [US3] Test then separate historical retention from current
   publication readiness in `tooling/ci/spec_findings.py` and
   `tooling/ci/triage_sweep.py`, covering expired manifests and failed or
@@ -288,16 +294,21 @@ outstanding finding is carried forward or verified disposed.
   `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay`
   (quickstart history-retention regression): complete history permits a
   valid replacement; incomplete history and unaccounted partial publications
-  block with actionable reconciliation instructions.
+  block with actionable reconciliation instructions unless the complete set
+  is first restored from verifiable publication evidence or explicitly
+  reconciled through authorized, attributed #154 triage and persisted by the
+  trusted coordinator.
 - [ ] T022 [US3] Update `docs/setup.md` and
   `specs/175-gate-spec-findings/quickstart.md` for recovery from expired
   manifests, failed or partial publication, and missing or incomplete
-  reservation history. State that maintainers must reconcile known open
-  items before a fresh review can supersede unavailable history. Manually
-  verify the rollout heading, links, activation order and recovery steps
-  against `contracts/review.md`: the procedure remains actionable and never
-  directs users to activate enforcement, change settings or treat missing
-  evidence as success.
+  reservation history. Direct maintainers to restore the complete set from
+  verifiable publication evidence first, then use authorized, attributed
+  #154 reconciliation only if needed; a trusted coordinator must persist the
+  complete set before fresh review, and unresolved completeness stays blocked.
+  Manually verify the rollout heading, links, activation order and recovery
+  steps against `contracts/review.md`: the procedure remains actionable and
+  never directs users to activate enforcement, change settings or treat
+  missing evidence as success.
 
 ## Dependencies and execution order
 
