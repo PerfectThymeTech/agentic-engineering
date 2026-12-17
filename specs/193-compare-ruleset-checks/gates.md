@@ -15,8 +15,8 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 0
-updated: 2026-12-16
+review_rounds: 1
+updated: 2026-12-17
 ---
 
 # Gate ledger: 193-compare-ruleset-checks
@@ -76,3 +76,4 @@ on the human's behalf.
 - 2026-12-16 — implementation complete
 - 2026-12-16 — Pass 1: checked FR-001–008, SC-001–004, all nine scenarios, four plan decisions, seven tasks and principles I–VII. No gaps; 38 offline doctor tests and git diff --check passed.
 - 2026-12-16 — converged after 1 pass(es); tests green
+- 2026-12-17 — review round 1: 1 applied, 0 rejected, 0 escalated
