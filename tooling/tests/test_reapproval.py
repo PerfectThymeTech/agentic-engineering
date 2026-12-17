@@ -491,5 +491,98 @@ class ArtifactInventoryTest(ApprovalRepository):
                 approval.inventory(FEATURE, revision)
 
 
+class ProseComparisonTest(unittest.TestCase):
+    def compare(self, before, after, path="spec.md"):
+        return approval.compare_prose(approval.Artifact(path, "100644", before.encode()),
+                                      approval.Artifact(path, "100644", after.encode()))
+
+    def test_two_reflows_and_combined_typography_against_the_same_design(self):
+        original = 'Keep records for 30 days.\n\nWe don\'t say "keep records".\n'
+        for candidate in ("Keep records\nfor 30 days.", "Keep\nrecords for 30 days."):
+            edited = candidate + "\n\nWe don’t say “keep records”.\n"
+            for old, new in ((original, edited), (edited, original)):
+                changes = self.compare(old, new)
+                self.assertEqual([d.rule for d in changes], ["soft-wrap", "apostrophe", "quote-pair"])
+                self.assertTrue(all(d.allowed for d in changes))
+                self.assertEqual(changes[0].path, "spec.md")
+        self.assertEqual(changes[0].old_location, (1, 2))
+        self.assertEqual(changes[0].new_location, (1, 1))
+        self.assertEqual(changes[1].old_location, (4, 4))
+        self.assertEqual(changes[1].new_location, (3, 3))
+
+    def test_exact_and_line_endings_do_not_trim(self):
+        text = "# Title\n\n    Code  \n"
+        self.assertEqual(self.compare(text, text), ())
+        changes = self.compare(text, text.replace("\n", "\r\n"))
+        self.assertEqual([d.rule for d in changes], ["identical"])
+        for changed in (text.rstrip(), text[:-1], text.replace("  \n", "\n"), text.replace("\n", "\r")):
+            self.assertTrue(any(not d.allowed for d in self.compare(text, changed)))
+
+    def test_only_paired_quotes_around_unchanged_prose(self):
+        for old, new in (("don't", "don’t"), ('"keep records"', '“keep records”'),
+                         ('Say "yes" or "no".', 'Say “yes” or “no”.')):
+            differences = self.compare(old, new)
+            self.assertTrue(differences and all(d.allowed for d in differences))
+        for old, new in (
+            ('Say "yes".', 'Say “yes".'), ('Say "yes".', 'Say “yes“.'), ('Say "yes".', 'Say “no”.'),
+            ('Say "yes".', 'Say ”yes“.'),
+            ('Say "yes" now.', 'Say "yes” now.'), ('Say "it\'s fine".', 'Say “it’s fine”.'),
+            ('Say "keep records".', 'Say “keep\nrecords”.'),
+            ('Say "keep records".', 'Say "keep\nrecords".'),
+            ('Say "it\'s fine".', 'Say "it’s fine".'),
+            ('Say "a “word” here".', 'Say “a “word” here”.'),
+            ("Use 'words' here.", "Use ’words’ here."), ("Users' records.", "Users’ records."),
+            ("Store 5' boards.", "Store 5’ boards."), ('Size 12".', 'Size 12”.'),
+        ):
+            with self.subTest(old=old, new=new):
+                self.assertTrue(any(not d.allowed for d in self.compare(old, new)))
+
+    def test_protected_contexts_are_exact_even_across_blank_lines(self):
+        for template in (
+            "    {}", "# {}", "- {}", "1. {}", "> {}", "| {} |", "[{}](url)", "`{}`", "**{}**",
+            "<span>{}</span>", "<pre>\n\n{}\n\n</pre>", "<!--\n\n{}\n\n-->",
+            "```text\n\n{}\n\n```", "~~~~\n\n{}\n\n~~~~", "## Examples\n\n{}",
+            "Example:\n\n{}", "**Example:**\n\n{}", "Examples\n---\n\n{}", "## Code\n\n{}",
+            "Command: {}", "echo {}", "git commit {}", "python {}", "customtool {}", "Use user_id {}",
+            "Use userName {}", "Use USERNAME {}", "Use api.v1 {}", "Measure 12 cm {}", "Measure 2 feet {}",
+            "Run `check` {}", "Use 3 meters {}", "Use 12 volts {}",
+        ):
+            old = template.format('We don\'t say "yes".')
+            for changed in (old.replace("don't", "don’t"), old.replace("say ", "say\n"),
+                            old.replace('"yes"', '“yes”')):
+                with self.subTest(template=template, changed=changed):
+                    self.assertTrue(any(not d.allowed for d in self.compare(old, changed)))
+        for path in ("tasks.md", "contracts/nested/terms.md", "contracts/schema.json"):
+            self.assertTrue(any(not d.allowed for d in self.compare("Keep records.", "Keep\nrecords.", path)))
+
+    def test_ordinary_paragraph_after_closed_fence_or_example_section(self):
+        for prefix in ("```text\n\nLiteral words\n\n```\n\n", "# Examples\n\nLiteral words\n\n# Goals\n\n"):
+            changes = self.compare(prefix + "Keep records.", prefix + "Keep\nrecords.", "data-model.md")
+            self.assertEqual([d.rule for d in changes], ["soft-wrap"])
+
+    def test_significant_spacing_structure_and_token_changes_block_in_either_direction(self):
+        self.assertFalse(self.compare("See step 1.", "See step\n1.")[0].allowed)
+        plain = "Keep records for 30 days."
+        for changed in ("Keep  records for 30 days.", "Keep\trecords for 30 days.", "Keep\n records for 30 days.",
+                        "Keep  \nrecords for 30 days.", "Keep\n\nrecords for 30 days.", "Keep records for 30\ndays.",
+                        "Keep records for 30 days!", "Records keep for 30 days.", "Keep\nrecords for 90 days."):
+            for old, new in ((plain, changed), (changed, plain)):
+                with self.subTest(old=old, new=new):
+                    self.assertTrue(any(not d.allowed for d in self.compare(old, new)))
+
+    def test_combined_typography_and_wrap_still_pinpoint_a_changed_limit(self):
+        changes = self.compare("We don't retain records for 30 days.", "We don’t retain\nrecords for 90 days.")
+        self.assertEqual([(d.rule, d.change) for d in changes], [("material", "30 → 90")])
+
+    def test_unchanged_protected_blocks_do_not_hide_later_differences(self):
+        old = "Keep records.\n\n```\n\nAn example.\n\n```\n\nKeep records for 30 days.\n\nDo not export records."
+        new = old.replace("Keep records", "Keep\nrecords").replace("30", "90").replace("not ", "")
+        differences = self.compare(old, new, "plan.md")
+        self.assertEqual([d.allowed for d in differences], [True, False, False])
+        self.assertEqual(differences[1].change, "30 → 90")
+        self.assertIn("not", differences[2].change)
+        self.assertEqual(differences[2].new_location, (13, 13))
+
+
 if __name__ == "__main__":
     unittest.main()

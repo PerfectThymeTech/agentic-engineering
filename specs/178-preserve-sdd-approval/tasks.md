@@ -27,7 +27,7 @@ root. Record observed results only in ledger history, research or the PR.
 **Independent test:** Two safe edits preserve the same D and person; the
 same text without a verified answer never authorizes work.
 
-- [ ] T004 [US1] Test and implement the ordered, two-sided paragraph comparison in `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py` (FR-002, FR-003). Cover every allowed prose rule and contrast each with the protected contexts, quote boundaries, meaningful spaces, mixed edits and structural changes in the contract.
+- [X] T004 [US1] Test and implement the ordered, two-sided paragraph comparison in `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py` (FR-002, FR-003). Cover every allowed prose rule and contrast each with the protected contexts, quote boundaries, meaningful spaces, mixed edits and structural changes in the contract.
   Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) retains reflows, within-word apostrophes and matching quote pairs but rejects changed words, measurements, commands, examples, code, identifiers and tables.
 - [ ] T005 [US1] Test and render the [data-model.md](data-model.md#inputs) fields `Result.decision`, `Result.D`, `Result.next_action`, `Result.earliest_gate`, `Result.differences` with `Difference.path`, `Difference.old_location`, `Difference.new_location`, `Difference.change` and `Difference.rule` in `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py` (FR-007). Keep validation separate and escape and bound display text.
   Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) shows the decision first, then exact rules, locations and changes; hostile input cannot inject a workflow command or active markup.

@@ -6,6 +6,7 @@ import stat
 import subprocess
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from itertools import groupby, zip_longest
 from typing import NamedTuple
 
 
@@ -132,6 +133,142 @@ def inventory(feature, revision=None):
         raise
     except (OSError, TypeError, ValueError, RecursionError) as exc:
         raise ReviewRequired("Unreadable or malformed design input") from exc
+
+
+class Difference(NamedTuple):
+    path: str
+    old_location: tuple[int, int] | None
+    new_location: tuple[int, int] | None
+    change: str
+    rule: str
+
+    @property
+    def allowed(self):
+        return self.rule in {"identical", "soft-wrap", "apostrophe", "quote-pair"}
+
+
+class _Block(NamedTuple):
+    location: tuple[int, int]
+    text: str
+    protected: bool
+
+
+def _blocks(text):
+    """Keep blank runs (including EOF) and carry literal context across them."""
+    fence = None
+    example = 0
+    opaque = False
+    lines = enumerate(text.split("\n"), 1)
+    for blank, group in groupby(lines, key=lambda item: not item[1]):
+        rows = list(group)
+        protected = blank or bool(fence or example or opaque)
+        for number, line in rows:
+            if fence:
+                if re.fullmatch(r" {0,3}" + fence + fence[0] + r"*[ \t]*", line):
+                    fence = None
+                continue
+            opening = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+            if opening:
+                fence = opening[1]
+                protected = True
+                continue
+            # Don't attempt to parse embedded HTML, front matter or nested Markdown containers.
+            if "<" in line or (number == 1 and line == "---") or "```" in line or "~~~" in line:
+                opaque = True
+                protected = True
+            heading = re.match(r"^ {0,3}(#{1,6}) +(.+)", line)
+            if heading and len(heading[1]) <= example:
+                example = 0
+            label = line.strip(" *_:")
+            if re.search(r"\b(?:examples?|commands?|samples?|output|input|code)\b", label, re.I) and (
+                    heading or line.rstrip(" *_").endswith(":") or " " not in label):
+                example = example or (len(heading[1]) if heading else 6)
+                protected = True
+        yield _Block((rows[0][0], rows[-1][0]), "\n".join(line for _, line in rows), protected)
+
+
+_QUOTES = re.compile(r'(?<!\S)(?:"[^"“”]+"|“[^"“”]+”)(?=$|[ \n.,!?;])')
+_WORD = re.compile(r"""["“]?(?:[A-Za-z]+(?:['’][A-Za-z]+)*|[0-9]+)[.,!?;]?["”]?[.,!?;]?""")
+_COMMAND = re.compile(r"^(?:Git|Python|Run|Execute|Invoke|Command)\b")
+_PROSE_EQUIVALENTS = str.maketrans("\n’“”", " '\"\"")
+
+
+def _plain(text):
+    """Recognize a narrow prose grammar, never strip whitespace or Markdown syntax."""
+    words = text.replace("\n", " ").split(" ")
+    if not all(_WORD.fullmatch(word) for word in words):
+        return None
+    # Require sentence case for multiword paragraphs, not an arbitrary command and arguments.
+    if len(words) > 1 and not (text[0].isupper() or text[0] in '"“'):
+        return None
+    if _COMMAND.match(text) or re.search(r"[A-Za-z][A-Z]", text) or re.search(r"(?m)^\d+\.(?: |$)", text):
+        return None
+    # Allow calendar durations in prose, but never wrap between a number and its unit.
+    if re.search(r"\d\n|\d (?!(?:day|week|month|year)s?\b)", text):
+        return None
+    pairs = list(_QUOTES.finditer(text))
+    if len(pairs) * 2 != sum(text.count(c) for c in '"“”'):
+        return None
+    for pair in pairs:
+        inside = pair[0][1:-1]
+        if not inside[0].isalpha() or not inside[-1].isalpha():
+            return None
+    return pairs
+
+
+def _changed_words(old, new):
+    """Identify the changed span without quoting the surrounding paragraph."""
+    left, right = old.split(), new.split()
+    start = 0
+    while start < min(len(left), len(right)) and left[start] == right[start]:
+        start += 1
+    while min(len(left), len(right)) > start and left[-1] == right[-1]:
+        left.pop()
+        right.pop()
+    return f"{' '.join(left[start:]) or '∅'} → {' '.join(right[start:]) or '∅'}"
+
+
+def _paragraph_changes(old, new):
+    before, after = _plain(old), _plain(new)
+    if before is None or after is None:
+        return [("protected", "Protected or ambiguous content changed")]
+    left, right = old.translate(_PROSE_EQUIVALENTS), new.translate(_PROSE_EQUIVALENTS)
+    if left != right:
+        return [("material", _changed_words(left, right))]
+    rules = []
+    if any((a == "\n") != (b == "\n") for a, b in zip(old, new)):
+        rules.append(("soft-wrap", "Interword space ↔ soft newline"))
+    if any(a != b and a in "'’" for a, b in zip(old, new)):
+        rules.append(("apostrophe", "Straight ↔ curly apostrophe within a word"))
+    for a, b in zip(before, after):
+        if a[0][1:-1] != b[0][1:-1]:
+            return [("protected", "Quoted span changed")]
+        if a[0][0] != b[0][0]:
+            rules.append(("quote-pair", "Straight ↔ curly double quotes"))
+    return rules
+
+
+def compare_prose(old: Artifact, new: Artifact) -> tuple[Difference, ...]:
+    """Compare one path in order; task and contract syntax never enters the prose grammar."""
+    _require(old.path == new.path and old.mode == new.mode, "Design path or mode changed")
+    if old.bytes == new.bytes:
+        return ()
+    left, right = (artifact.bytes.decode("utf-8").replace("\r\n", "\n") for artifact in (old, new))
+    if left == right:
+        lines = (1, left.count("\n") + 1)
+        return (Difference(old.path, lines, lines, "LF ↔ CRLF", "identical"),)
+    changes = []
+    for a, b in zip_longest(_blocks(left), _blocks(right)):
+        if not a or not b:
+            changes.append(Difference(old.path, a and a.location, b and b.location,
+                                      "Block removed" if a else "Block added", "structure"))
+        elif a.text != b.text:
+            if a.protected or b.protected or old.path not in ("spec.md", "plan.md", "data-model.md"):
+                rules = [("protected", "Literal content or structure changed")]
+            else:
+                rules = _paragraph_changes(a.text, b.text)
+            changes.extend(Difference(old.path, a.location, b.location, change, rule) for rule, change in rules)
+    return tuple(changes)
 
 
 def _record(commit, path):
