@@ -2,15 +2,13 @@
 feature: 202-scope-conflict-scans
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: analysis pass 1
+# Answered questions: analysis pass 1
 
-The [clarification answers](spec.md#clarifications) are recorded. These are
-new findings, not an implementation approval request. Answer both in one
-comment on [PR #211](https://github.com/PerfectThymeTech/agentic-engineering/pull/211),
-for example `@copilot Q1: A, Q2: A`. Both findings require a fix.
+[PR #211, 2026-12-17](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7799474357):
+Q1: A, Q2: A. These decisions resolve I1 and C1, not implementation approval.
 
 ## Q1: Time left for other pull requests
 

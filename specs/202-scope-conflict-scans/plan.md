@@ -19,7 +19,12 @@ allocation. See [decisions and rejected alternatives](research.md).
   durable record; candidate sets are per invocation.
 - **Scale**: Two filtered lists per branch, one list per full run, all pages.
   A complete empty result needs no PR detail, comment or recipient reads.
-  Retain job timeouts and bound polling.
+- **Conflict scan budget**: Within the ten-minute job, use one eight-minute
+  deadline including checkout and push settling. Reserve the remainder for
+  reporting incomplete work. Check each candidate once before waiting, then
+  retry only unresolved PRs in [shared rounds](contracts/conflict-scan.md#polling-and-deadline).
+  Waiting separately for 24 PRs could otherwise consume all ten minutes.
+  Keep the harness job's polling independent.
 - **Verification**: Python `unittest`, actionlint and pin checks as in
   [quickstart](quickstart.md). Replay both admission and actual notifier
   calls. No separate build.

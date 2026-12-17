@@ -38,15 +38,35 @@
   and `base=REF`, 100 per page. No unfiltered fallback. Validate paginated
   lists including comments: `[[]]` from `--slurp` is empty; absent, malformed,
   partial or failed reads are not. Continue with known independent candidates.
-- Retain initial push settling and bounded mergeability polling (six reads,
-  five seconds apart). Bound transient discovery retries and changed-state
-  restarts to two attempts each. Do not infer a conflict from a blocked
-  check alone. Contradictory evidence stays incomplete.
+- Do not infer a conflict from a blocked check alone. Contradictory evidence
+  stays incomplete.
 - Follow the [state model](../data-model.md). Preserve the marker format,
   closing issue author fallback to PR author, unique human maintainers,
   missing-check explanation and actual-base guidance for Copilot and human
   branches. An empty recipient set is not successful notification.
-- Exit zero only for complete scans. On incomplete work, finish independent
-  matches, return nonzero and identify the failed stage and safe PR number
+- Exit zero only for complete scans. On incomplete work, continue independent
+  matches within the deadline, return nonzero and identify the failed stage and safe PR number
   where known. Direct maintainers to **Actions → SDD conflicts → Run workflow**
   on the default branch. Never blindly retry a post.
+
+## Polling and deadline
+
+1. Establish one monotonic deadline eight minutes from the conflict job's
+   first step, before checkout and the 15-second push settling delay. Pass it
+   to the notifier on the same runner. Standalone CLI scans start their budget
+   at invocation. Never reset it on discovery, a new round or changed state.
+2. Check every candidate once before any polling sleep. Handle confirmed
+   conflicts immediately, including the final pre-post validation. Carry only
+   unresolved candidates into the next round. Wait five seconds **once** between
+   nonempty rounds, never after the last. Allow at most six mergeability polls
+   per PR across all rounds (at most five shared waits, 25 seconds total).
+3. A final validation read is mandatory before publication, not a new polling
+   allowance. If the state changes, discard the prepared notice and requeue
+   eligible work within the remaining rounds. Allow at most two discovery
+   attempts per query and two publication preparations per PR. Never retry
+   an ambiguous write.
+4. Check remaining time before each operation. Limit each API subprocess,
+   including pagination, recipient reads and publication, to the remaining
+   budget. Do not sleep if the next round cannot start in time. On exhaustion,
+   stop new work and report unprocessed or unresolved PRs as incomplete with
+   the manual recovery action above, before the ten-minute job timeout.

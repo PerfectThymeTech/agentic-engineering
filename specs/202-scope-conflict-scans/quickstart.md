@@ -26,6 +26,11 @@ live comments or credentials. No separate build. Check these outcomes:
    post. Expect failure with recovery guidance, unaffected matches processed,
    and no duplicate after manual recovery. Test both full recovery paths and
    independent freshness reminders. Model queue overflow separately.
+   With a simulated clock, put 24 persistently unknown PRs before a confirmed
+   conflict. Expect its notice before the first polling wait, six polls per
+   unknown PR, five shared waits total and a nonzero result with recovery
+   steps. Simulate a slow read and repeated head changes near the deadline:
+   no work starts past the cutoff and no stale notice is sent.
 4. Compare the [redundant burst](research.md#measure-allocations-not-just-cancellations),
    mixed workload and independent branches. Require fewer redundant starts
    and fewer mixed reads. Report runs, actual starts, skips, pre-start

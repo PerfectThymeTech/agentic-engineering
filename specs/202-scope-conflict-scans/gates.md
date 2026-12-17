@@ -1,12 +1,12 @@
 ---
 feature: 202-scope-conflict-scans
 issue: 202
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -49,3 +49,5 @@ on the human's behalf.
 - 2026-12-17 — plan created or updated
 - 2026-12-17 — tasks created or updated
 - 2026-12-17 — analyze pass 1: 2 findings posted as questions (I1: total polling time; C1: field references). All 8 FRs and 5 SCs mapped across 8 tasks; no accepted risks.
+- 2026-12-17 — PR #211 comment 7799474357: @marvinbuss chose Q1 A (I1, shared polling rounds) and Q2 A (C1, named validation fields). Recheck tasks and analysis after plan revision; implementation approval remains pending.
+- 2026-12-17 — Updated plan and tasks for I1 and C1: shared polling deadline and 24-unknown replay; 24 named model fields matched to task citations. All 8 task IDs retained, 64 focused baseline tests passed.

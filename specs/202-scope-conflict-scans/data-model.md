@@ -1,12 +1,21 @@
 # Conflict scan state
 
-| Record | Identity and checks |
+| Field | Identity and checks |
 | --- | --- |
-| Scan | Repository, event, exact branch or full scope, attempt. A push SHA is a signal, not proof of PR membership. |
-| Candidate | Positive PR number, unique within the scan. Merge both filtered result sets. A failed direction never invalidates known matches from the other. |
-| Current PR | Open, explicitly non-draft, local head repository, head ref and SHA, base ref and SHA, mergeability, requester inputs. Match either exact ref in branch scope. Require sufficient evidence to classify; an explicit exclusion needs no further reads. |
-| Notice | Repository + PR number + current head SHA. Only a trusted `github-actions[bot]` conflict marker counts. A freshness marker or a different PR with the same SHA does not. |
-| Replay | Event times, run and job attempts, starts, skips, cancellations, per-page reads, notices and publication times. Expected PR/head pairs and recipients are fixture inputs, not inferred from actual posts. |
+| `Scan.repository`, `Scan.event` | Target owner/repository and triggering push or manual dispatch. A push SHA is not proof of PR membership. |
+| `Scan.scope` | Full, exact case-sensitive branch, or one PR for the existing numbered CLI mode. A missing branch is not a request for full scope. |
+| `Scan.deadline` | One monotonic cutoff for all work per the [polling contract](contracts/conflict-scan.md#polling-and-deadline). |
+| `Candidate.number` | Positive PR number, unique within the scan. Union both filtered results even if one is incomplete. |
+| `Candidate.polls`, `Candidate.preparations` | Per-PR counts across rounds, never reset by a head change. Limits are in the polling contract. |
+| `CurrentPR.state`, `CurrentPR.draft`, `CurrentPR.head_repository` | Require open, explicitly non-draft and a local head repository. Missing evidence is not an explicit exclusion. |
+| `CurrentPR.head_ref`, `CurrentPR.base_ref` | Current nonempty names. Either must match the exact pushed branch in branch scope. |
+| `CurrentPR.head_sha`, `CurrentPR.base_sha` | Both revisions must be present and unchanged through the final check. |
+| `CurrentPR.mergeability` | Confirmed conflict, confirmed clean or unresolved. Missing or contradictory evidence cannot establish clean. |
+| `CurrentPR.closing_issue`, `CurrentPR.author` | Resolve the closing issue's author when available, otherwise the PR author. Re-evaluate changed inputs. |
+| `Notice.repository`, `Notice.number`, `Notice.head_sha` | Together identify one notice for the current head of this PR, not other PRs at the same commit. |
+| `Notice.marker` | Only a matching conflict marker from `github-actions[bot]` counts, never a freshness marker or user copy. |
+| `Replay.events`, `Replay.expected_notices` | Fixture event times and independent expected PR/head pairs and recipients, not inferred from actual posts. |
+| `Replay.observations` | Run and job attempts, starts, skips, cancellations, per-page reads, notices and publication times. |
 
 ## Transitions
 
@@ -14,11 +23,12 @@
    candidates. Track failures across the entire scan.
 2. Refresh each candidate under the writer lock. Closed, draft, fork or
    out-of-scope → skip. Confirmed mergeable → clean. Confirmed conflict →
-   read prior notices and resolve recipients. Unknown → bounded polling.
+   read prior notices and resolve recipients. Unknown → next shared round.
 3. Revalidate before posting. Changed head, base or requester inputs invalidate
    the prepared comment; repeat against current data within the attempt
    limit. Do not follow an old branch name to an unrelated PR. A cleared
    conflict needs no notice. Reopened PRs reuse the same notice identity.
 4. Trusted prior notice → already notified. Otherwise post once. Failure,
-   missing proof or exhausted churn → incomplete, even if other PRs succeed.
+   missing proof, exhausted churn or deadline expiry with work left →
+   incomplete, even if other PRs succeed.
    Recovery repeats discovery and history checks; no new durable state.
