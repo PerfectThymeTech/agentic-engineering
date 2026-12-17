@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 4
+converge: converged
+converge_passes: 5
 converge_gap_passes: 1
 review_rounds: 3
 updated: 2026-12-17
@@ -104,3 +104,5 @@ on the human's behalf.
 - 2026-12-17 — fresh converge pass requested by @marvinbuss after review triage; reviewed revision 1d26597
 - 2026-12-17 — converge pass 4 on 1d26597 found T020: valid final-head readiness is blocked by superseded earlier-revision reviews; other requested FR-003/FR-005/FR-009 cases are covered
 - 2026-12-17 — T020: focused regressions failed before the fix for superseded and dismissed prior-head reviews and disputed stale copies; after excluding non-final-head approvals and isolating stale conflicts, all 103 report tests passed; prior-head approval alone remains unavailable and final-head disputes ambiguous; reviewed revision 1d26597
+- 2026-12-17 — converged after 5 pass(es); tests green
+- 2026-12-17 — Pass 5 assessed revision d6c1a02 after merging main: all 11 FRs, 4 SCs, 9 acceptance scenarios, 20 tasks, 4 plan areas and 7 constitution principles checked; no remaining findings. 103 report tests pass; 618/620 tooling tests pass with 2 local CI-dependency skips; git diff --check clean; CodeQL 0 alerts.
