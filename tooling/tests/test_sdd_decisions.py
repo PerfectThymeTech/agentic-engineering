@@ -195,6 +195,22 @@ class GroupedReplyTest(unittest.TestCase):
         data["candidates"][1]["premises"] = ["Another importer"]
         self.assertEqual([q["id"] for q in decisions.reconcile(data)["ready"]], ["Q7", "Q8"])
 
+    def test_exact_variant_wins_after_renumbered_prerequisite_is_restored(self):
+        data = clarify()
+        prerequisite = dict(choice("Q3"), question="Which importer?")
+        data["previous"] = [dict(choice(), prerequisites=["Q3"]), prerequisite]
+        data["candidates"] = [
+            dict(choice("Q7"), prerequisites=["Q9"], premises=["Different importer"]),
+            dict(choice("Q8"), prerequisites=["Q9"], requirements=["spec.md#fr-002"]),
+            dict(prerequisite, id="Q9"),
+        ]
+        for _ in range(2):
+            view = decisions.reconcile(data)
+            self.assertEqual({q["id"]: q["requirements"] for q in view["blocked"]},
+                             {"Q7": ["spec.md#fr-001"], "Q1": ["spec.md#fr-002"]})
+            self.assertFalse(view["superseded"])
+            data["candidates"].reverse()
+
     def test_legacy_collision_gets_one_stable_replacement(self):
         data = clarify()
         data["previous"] = [choice(), dict(choice(), scope="legacy")]

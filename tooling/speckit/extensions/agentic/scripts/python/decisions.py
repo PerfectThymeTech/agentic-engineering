@@ -257,6 +257,14 @@ def _coalesce(candidates):
             item["prerequisites"] = list(dict.fromkeys(aliases.get(q, q) for q in item["prerequisites"]))
 
 
+def _dependency_order(choices):
+    graph = TopologicalSorter({item["id"]: item["prerequisites"] for item in choices})
+    try:
+        return list(graph.static_order())
+    except CycleError as exc:
+        raise ValueError(f"dependency cycle: {exc.args[1]}") from exc
+
+
 def _group(previous, candidates):
     """Map scan-local numbers to stable IDs without assigning a legacy collision."""
     historical = defaultdict(set)
@@ -278,23 +286,32 @@ def _group(previous, candidates):
         if missing:
             raise ValueError(f"{item['id']} missing prerequisites: {sorted(missing)}")
     variants = Counter(_identity(item) for item in groups)
-    reserved = {qid for item in groups for qid in exact[_terms(item)]}
+    # Compare prerequisites by their historical IDs, not by scan-local numbers.
+    matches = {}
+    ordered = [aliases[local] for local in _dependency_order(groups)]
+    for item in ordered:
+        parents = item["prerequisites"]
+        ids = set()
+        if all(len(matches[parent]) == 1 for parent in parents):
+            stable = [next(iter(matches[parent])) for parent in parents]
+            ids = exact[_terms(dict(item, prerequisites=stable))]
+        identity = _identity(item)
+        if not ids and variants[identity] == 1 and len(historical[identity]) == 1:
+            ids = historical[identity]
+        matches[item["id"]] = ids
+    reserved = {qid for ids in matches.values() for qid in ids}
     claims = Counter(qid for item in groups for qid in covered[_coverage_key(item)])
     used = set()
     next_number = highest + 1
     for item in groups:
-        ids = exact[_terms(item)]
+        ids = matches[item["id"]]
         if not ids:
-            identity = _identity(item)
-            if variants[identity] == 1 and len(historical[identity]) == 1:
-                ids = historical[identity]
-            else:
-                # Only a one-to-one link match can recover a reopened variant.
-                matches = covered[_coverage_key(item)]
-                if len(matches) == 1:
-                    match, = matches
-                    if match not in reserved and claims[match] == 1:
-                        ids = matches
+            # Only a one-to-one link match can recover a reopened variant.
+            linked = covered[_coverage_key(item)]
+            if len(linked) == 1:
+                match, = linked
+                if match not in reserved and claims[match] == 1:
+                    ids = linked
         qid = next(iter(ids)) if len(ids) == 1 else None
         if not qid or qid in used:
             qid = item["id"]
@@ -307,7 +324,7 @@ def _group(previous, candidates):
     for item in groups:
         item["prerequisites"] = list(dict.fromkeys(
             aliases[qid]["id"] if qid in aliases else qid for qid in item["prerequisites"]))
-    return groups
+    return groups, ordered
 
 
 def _answer(item, raw, gate):
@@ -437,15 +454,8 @@ def _retire(data, previous, view):
         view["superseded"].append(retired)
 
 
-def _transitions(data, choices, view):
+def _transitions(data, choices, ordered, view):
     """Visit prerequisites first. Only fresh verification, not this reply, can release a dependent."""
-    by_id = {item["id"]: item for item in choices}
-    graph = TopologicalSorter({qid: item["prerequisites"] for qid, item in by_id.items()})
-    try:
-        order = list(graph.static_order())
-    except CycleError as exc:
-        raise ValueError(f"dependency cycle: {exc.args[1]}") from exc
-
     active, history, remediated = _history(data, view)
     failed = defaultdict(set)
     for item in choices:
@@ -459,8 +469,8 @@ def _transitions(data, choices, view):
     invalidated = set()
     verified = set()
     status = {}
-    for qid in order:
-        item = by_id[qid]
+    for item in ordered:
+        qid = item["id"]
         ready = verified.issuperset(item["prerequisites"])
         status[qid] = "ready" if ready else "blocked"
         previous = active[qid]
@@ -569,8 +579,8 @@ def reconcile(data):
     view = {"ready": [], "blocked": [], "settled": [], "superseded": []}
     for choice in _array(data["candidates"], "candidates"):
         _choice(choice, feature)
-    choices = _group(data["previous"], data["candidates"])
-    _transitions(data, choices, view)
+    choices, ordered = _group(data["previous"], data["candidates"])
+    _transitions(data, choices, ordered, view)
     view["dispositions"] = _dispositions(view, scan, expected)
     return view
 
