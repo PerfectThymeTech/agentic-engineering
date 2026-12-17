@@ -133,7 +133,8 @@ jobs:
           echo "dir=${dir}" >> "${GITHUB_OUTPUT}"
           echo "sha=${revision}" >> "${GITHUB_OUTPUT}"
 
-      - name: Load the pull request
+      - name: Load the pull request${{ github.event_name == 'workflow_dispatch' && format(' (run {0}, PR {1})', github.run_id, inputs.pr) || '' }}
+        # Bind a recovery dispatch's PR input to its run in the attempt-specific jobs API.
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
@@ -280,7 +281,18 @@ jobs:
           # starts by itself, using the triage sweep's decision and trust rule.
           SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
         run: python3 "${HARNESS}/status_block.py" --number "${PR}" --ledger-dir "${LEDGER_DIR}"
+
+      - name: Explain manual readiness on a read-only fork
+        if: >-
+          !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft &&
+          steps.pr.outputs.same_repo == 'false' && steps.eval.outputs.label == 'sdd:review'
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha }}
+        run: |
+          printf '**Manual action required** · %s · Maintainer: fork PR. Verify prerequisites and holds, then select **Ready for review**.\n' \
+            "${REVISION}" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Notify the people this waits on
         # Mentions the requester and the maintainers when something new waits
@@ -295,6 +307,7 @@ jobs:
           PR: ${{ steps.pr.outputs.number }}
           ISSUE: ${{ steps.eval.outputs.issue }}
           PHASE: ${{ steps.eval.outputs.label }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
           AWAITING_HUMAN: ${{ steps.eval.outputs.awaiting_human }}
           WAITING_ROUND: ${{ steps.eval.outputs.waiting_round }}
           ESCALATED_IDS: ${{ steps.threads.outputs.escalated_ids }}
