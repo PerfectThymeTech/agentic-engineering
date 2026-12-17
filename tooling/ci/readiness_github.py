@@ -304,6 +304,7 @@ def read_holds(api: GitHub, pr: dict, *, timeline: list[dict] | None = None) -> 
         labeled = any(label["name"].casefold() == readiness.HOLD_LABEL for label in _rows(pr["labels"]))
         maintainers = {name.casefold() for name in notify.load_maintainers()}
         events = []
+        commits = []
         seen = set()
         if timeline is None:
             timeline = api.pages(f"issues/{_id(pr['number'])}/timeline")
@@ -311,6 +312,11 @@ def read_holds(api: GitHub, pr: dict, *, timeline: list[dict] | None = None) -> 
             kind = item["event"]
             if not isinstance(kind, str) or not kind:
                 raise Unavailable("Unknown timeline event")
+            if kind == "committed":
+                if not re.fullmatch(r"[a-f0-9]{40}", item["sha"]):
+                    raise Unavailable("Invalid commit history")
+                commits.append(item["sha"])
+                continue
             if kind in ("labeled", "unlabeled"):
                 if item["label"]["name"].casefold() != readiness.HOLD_LABEL:
                     continue
@@ -333,7 +339,8 @@ def read_holds(api: GitHub, pr: dict, *, timeline: list[dict] | None = None) -> 
             actor_id = _id(actor["id"])
             release = kind == "unlabeled" and human and maintainer(login, actor_id)
             events.append(readiness.HoldEvent(event_id, kind, item["created_at"], actor_id, human, release))
-        return readiness.hold_history(node_id, created_at, pr["draft"], labeled, tuple(events))
+        holds = readiness.hold_history(node_id, created_at, pr["draft"], labeled, tuple(events))
+        return replace(holds, commits=tuple(commits))
     except Ineligible:
         raise
     except (KeyError, TypeError, AttributeError, ValueError, OSError):
@@ -354,7 +361,6 @@ class ReadyAttempt:
     evidence: Eligibility
     result: str
     verify: Callable[[], None] | None = None
-    retryable: bool = False
 
 
 def _live_state(api: GitHub, draft: Candidate, read_holds: HoldReader) -> readiness.LiveState:
@@ -425,7 +431,6 @@ def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str,
     attempt.result = "uncertain"
     denied = False
     response_conflict = False
-    timeout = False
     try:
         response = api.request(["graphql", "-f", f"query={READY_MUTATION}", "-f", f"id={draft.node_id}"],
                                use_relay=True)
@@ -438,7 +443,6 @@ def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str,
     except (Ineligible, AttributeError) as exc:
         # gh exits nonzero even for a structured GraphQL refusal. Never infer denial from stderr.
         cause = exc.__context__
-        timeout = isinstance(cause, (TimeoutError, subprocess.TimeoutExpired))
         if isinstance(cause, subprocess.CalledProcessError) and cause.stdout:
             try:
                 denied = _ready_denied(json.loads(cause.stdout))
@@ -448,8 +452,6 @@ def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str,
     outcome = readiness.reconcile(draft.head, draft.writer_id, expected.holds, live, denied=denied,
                                   response_conflict=response_conflict)
     attempt.result = outcome.result
-    attempt.retryable = (timeout and outcome.result == "uncertain" and live.state == "draft"
-                         and live.head == draft.head and live.holds == expected.holds)
     return outcome
 
 
@@ -534,39 +536,35 @@ class ReadinessStore(BotCommentStore):
 
 def promote_tracked(store: ReadinessStore, *, root: Path, checkout_sha: str,
                     run_id: int, run_attempt: int) -> readiness.Outcome:
-    """Only this uninterrupted invocation may retry its own reconciled timeout."""
-    first = None
-    state = None
+    """Consume one reservation unless this writer proves the call was never sent."""
+    attempt = None
+    previous: readiness.Tracking
+    state: readiness.Tracking
+    reservation: readiness.Reservation
 
     def reserve(evidence: Eligibility) -> ReadyAttempt:
         nonlocal state, attempt, reservation, previous
-        if evidence.draft.repo_id != store.repo_id or first is not None and evidence != first:
-            raise Ineligible("Draft changed before readiness retry", Stop.MANUAL)
-        previous = store.open() if state is None else state
+        if evidence.draft.repo_id != store.repo_id:
+            raise Ineligible("Repository changed before readiness", Stop.MANUAL)
+        previous = store.open()
         reservation = readiness.Reservation(evidence.holds.round_id, evidence.draft.head, "ready",
-                                             _id(run_id), _id(run_attempt), ordinal)
-        state = store.update(previous, previous.reserve(reservation, retry=ordinal == 2))
+                                             _id(run_id), _id(run_attempt), writer=evidence.draft.writer_id,
+                                             history=evidence.holds.history)
+        state = store.update(previous, previous.reserve(reservation))
         attempt = ReadyAttempt(evidence, "reserved", lambda: store.verify(state))
         return attempt
 
-    for ordinal in (1, 2):
-        previous: readiness.Tracking
-        attempt = None
-        reservation: readiness.Reservation
-        try:
-            outcome = promote(store.api, store.number, root=root, checkout_sha=checkout_sha, reserve=reserve)
-        except Ineligible:
-            # Only this writer knows the call was not sent. A crash leaves the reservation consumed.
-            if attempt is not None and attempt.result == "reserved":
-                store.update(state, previous)
-            raise
-        state = store.update(state, state.finish(reservation, outcome.result, outcome.head))
-        if not attempt.retryable or ordinal == 2:
-            return outcome
-        first = attempt.evidence
+    try:
+        outcome = promote(store.api, store.number, root=root, checkout_sha=checkout_sha, reserve=reserve)
+    except Ineligible:
+        if attempt is not None and attempt.result == "reserved":
+            store.update(state, previous)
+        raise
+    store.update(state, state.finish(reservation, outcome.result, outcome.head))
+    return outcome
 
 
-def ready_handoff(store: ReadinessStore) -> readiness.ReadyHandoff:
+def ready_handoff(store: ReadinessStore, *, reconcile_uncertain: bool = False) -> readiness.ReadyHandoff:
     """Bind manual and automatic readiness to the last commit before the event, not today's head alone."""
     api = store.api
     try:
@@ -578,8 +576,6 @@ def ready_handoff(store: ReadinessStore) -> readiness.ReadyHandoff:
                 or any(ref["repo"]["id"] != store.repo_id or ref["repo"]["full_name"] != api.repo
                        or not re.fullmatch(r"[a-f0-9]{40}", ref["sha"]) for ref in (head, base))):
             raise Ineligible("Not an open same-repository ready cloud PR")
-        if state:
-            state.require_undisputed(head["sha"])
         timeline = api.pages(f"{store.issue}/timeline")
         holds = read_holds(api, pr, timeline=timeline)
         event = holds.ready_event
@@ -601,6 +597,12 @@ def ready_handoff(store: ReadinessStore) -> readiness.ReadyHandoff:
                 or any(live[side][key] != pr[side][key] for side in ("head", "base") for key in ("ref", "sha"))
                 or any(live[side]["repo"]["id"] != store.repo_id for side in ("head", "base"))):
             raise Ineligible("PR changed while verifying the ready event")
+        if reconcile_uncertain:
+            if not state or not state.attempts:
+                raise Ineligible("Missing readiness reservation", Stop.MANUAL)
+            state = store.update(state, state.confirm_uncertain(head["sha"], holds))
+        if state:
+            state.require_undisputed(head["sha"])
         return readiness.ReadyHandoff(api.repo, store.repo_id, store.number, head["ref"], head["sha"],
                                       base["sha"], holds.round_id, event)
     except (KeyError, TypeError, AttributeError):
@@ -963,10 +965,17 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
 
     attempts = state.attempts if state else ()
     prior = next((a for a in reversed(attempts) if a.operation == "ready"
-                  and head["sha"] in (a.head, a.observed_head)
-                  and (a.round_id == holds.round_id or a.result in ("reserved", "disputed"))), None)
+                  and (a.result in ("reserved", "uncertain") or head["sha"] in (a.head, a.observed_head)
+                       and (a.round_id == holds.round_id or a.result == "disputed"))), None)
     if prior and prior.result in ("reserved", "disputed"):
         kind = "disputed" if prior.result == "disputed" else "uncertain"
+    elif prior and prior.result == "uncertain" and not pr["draft"]:
+        try:
+            ready_handoff(store, reconcile_uncertain=True)
+        except Ineligible:
+            kind = "uncertain"
+        else:
+            kind = "confirmed"
     elif pr["draft"]:
         if prior:
             kind = "denied" if prior.result == "denied" else "uncertain"

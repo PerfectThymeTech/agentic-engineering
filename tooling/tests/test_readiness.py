@@ -558,7 +558,8 @@ class HoldHistoryTest(DraftFixture):
         initial = self.holds()
         self.timeline.extend([{"event": "committed", "sha": HEAD},
                               {"event": "labeled", "label": {"name": readiness.TRACKING_LABEL}}])
-        self.assertEqual(self.holds(), initial)
+        self.assertEqual(self.holds().changes, initial.changes)
+        self.assertNotEqual(self.holds().history, initial.history)
 
 
 class PromotionFixture(DraftFixture):
@@ -660,14 +661,14 @@ class TrackingFixture(PromotionFixture):
 
 
 class TrackingTest(TrackingFixture):
-    def test_aborted_retry_preserves_first_uncertain_call(self):
+    def test_timeout_consumes_ready_call_before_any_new_eligibility_pass(self):
         def timeout():
             raise TimeoutError
 
         self.during_write = timeout
         self.check_reader.side_effect = [self.checks] * 3 + [recovery.Pending("rerun")]
-        with self.assertRaises(recovery.Pending):
-            self.tracked()
+        self.assertEqual(self.tracked().result, "uncertain")
+        self.assertEqual(self.check_reader.call_count, 2)
         self.assertEqual([(a.ordinal, a.result) for a in self.store.existing().attempts], [(1, "uncertain")])
         self.check_reader.side_effect = lambda api, draft: self.checks
         with self.assertRaises(recovery.Ineligible):
@@ -781,14 +782,13 @@ class TrackingTest(TrackingFixture):
         self.assertEqual(self.tracked().result, "uncertain")
         self.assertEqual(len(self.writes), 1)
 
-    def test_changed_checks_after_timeout_stop_retry(self):
+    def test_changed_checks_after_timeout_still_require_reconciliation(self):
         def timeout():
             self.checks = (replace(self.checks[0], attempt=3),)
             raise TimeoutError
 
         self.during_write = timeout
-        with self.assertRaises(recovery.Ineligible):
-            self.tracked()
+        self.assertEqual(self.tracked().result, "uncertain")
         self.assertEqual(len(self.writes), 1)
         self.assertEqual(self.store.open().attempts[0].result, "uncertain")
 
@@ -800,13 +800,20 @@ class TrackingTest(TrackingFixture):
             self.store.update(initial, initial.reserve(op))
         consumed = self.store.update(pending, pending.finish(op, "uncertain"))
         with self.assertRaises(recovery.Ineligible):
-            consumed.reserve(replace(op, ordinal=2), retry=True)
+            consumed.reserve(replace(op, ordinal=2))
         with self.assertRaises(recovery.Ineligible):
             consumed.reserve(replace(op, ready_event=None)).render()
         next_round = replace(op, round_id="returned:202", ready_event=203)
         self.assertEqual(len(consumed.reserve(next_round).attempts), 2)
 
-    def test_only_one_transient_retry_after_fresh_checks(self):
+    def test_new_ready_reservation_requires_writer_and_history(self):
+        state = self.store.open()
+        op = readiness.Reservation("returned:200", HEAD, "ready", 33, 1)
+        for invalid in (op, replace(op, writer=81), replace(op, history="f" * 64)):
+            with self.assertRaises(recovery.Ineligible):
+                state.reserve(invalid)
+
+    def test_no_retry_after_timeout_even_with_unchanged_eligibility(self):
         def timeout():
             raise TimeoutError
 
@@ -814,10 +821,12 @@ class TrackingTest(TrackingFixture):
         self.assertEqual(self.tracked().result, "uncertain")
         with self.assertRaises(recovery.Ineligible):
             self.tracked()
-        self.assertEqual(len(self.writes), 2)
-        self.assertGreaterEqual(self.check_reader.call_count, 4)
-        self.assertEqual([(a.ordinal, a.result) for a in self.store.open().attempts],
-                         [(1, "uncertain"), (2, "uncertain")])
+        self.assertEqual(len(self.writes), 1)
+        state = self.store.open()
+        attempt, = state.attempts
+        self.assertEqual((attempt.ordinal, attempt.result), (1, "uncertain"))
+        with self.assertRaises(recovery.Ineligible):
+            state.reserve(replace(attempt, result="reserved", ordinal=2))
 
     def test_disputed_revision_stays_blocked_even_when_ready(self):
         def race():
@@ -998,7 +1007,7 @@ class StartTest(HandoffFixture):
             self.read_event()
         self.timeline.pop()
         state = self.store.open()
-        op = readiness.Reservation(event.round_id, HEAD, "ready", 7, 1)
+        op = readiness.Reservation(event.round_id, HEAD, "ready", 7, 1, writer=81, history="f" * 64)
         self.store.update(state, state.reserve(op).finish(op, "disputed"))
         with self.assertRaises(recovery.Ineligible):
             self.observe()
@@ -1164,7 +1173,7 @@ class DispatchTest(HandoffFixture):
 
     def test_dispute_cannot_dispatch(self):
         state = self.store.open()
-        ready = readiness.Reservation(self.handoff.round_id, HEAD, "ready", 50, 1)
+        ready = readiness.Reservation(self.handoff.round_id, HEAD, "ready", 50, 1, writer=81, history="f" * 64)
         self.store.update(state, state.reserve(ready).finish(ready, "disputed"))
         with self.assertRaises(recovery.Ineligible):
             self.verify()
@@ -1357,6 +1366,97 @@ class SweepTest(TrackingFixture):
         with patch.object(triage_sweep, "gh_text", self.request):
             item = status_block.tracked_notice(REPO, self.pr)
         self.assertEqual((item.kind, item.head), ("uncertain", HEAD))
+        self.assertEqual(len(self.writes), 1)
+
+    def uncertain(self):
+        self.during_write = lambda: "{}"
+        self.sweep()
+        self.ci.assert_not_called()
+        self.assertEqual(self.store.existing().attempts[0].result, "uncertain")
+
+    def test_late_confirmation_requires_persisted_original_writer_and_history(self):
+        self.event("labeled")
+        self.event("unlabeled")
+        self.uncertain()
+        self.ready()
+        self.api.relay = None
+        self.sweep()
+        attempt, = self.store.existing().attempts
+        self.assertEqual((attempt.writer, attempt.result), (81, "confirmed"))
+        self.assertIn("Full validation", self.pr["body"])
+        self.ci.assert_called_once()
+        self.assertEqual(len(self.writes), 1)
+
+    def assert_manual(self):
+        self.sweep()
+        self.sweep()
+        self.ci.assert_not_called()
+        self.assertEqual(len(self.writes), 1)
+        self.assertIn("Manual action required", self.pr["body"])
+        self.assertNotIn("Full validation", self.pr["body"])
+        with self.assertRaises(recovery.Ineligible):
+            readiness_github.ready_handoff(self.store)
+
+    def test_uncertain_different_actor_is_not_manual_readiness(self):
+        self.uncertain()
+        self.event("ready_for_review")
+        self.assert_manual()
+
+    def test_legacy_uncertain_record_without_writer_or_boundary_stays_manual(self):
+        self.uncertain()
+        state = self.store.existing()
+        legacy = replace(state.attempts[0], writer=None, history=None)
+        self.store.update(state, replace(state, attempts=(legacy,)))
+        self.ready()
+        self.assert_manual()
+
+    def test_uncertain_removed_hold_is_still_an_intervening_change(self):
+        self.uncertain()
+        self.event("labeled")
+        self.event("unlabeled")
+        self.ready()
+        self.assert_manual()
+
+    def test_uncertain_conversion_and_new_ready_round_stay_manual(self):
+        self.uncertain()
+        self.ready()
+        self.event("converted_to_draft")
+        self.ready()
+        self.assert_manual()
+
+    def test_uncertain_push_back_to_same_head_stays_manual(self):
+        self.uncertain()
+        self.timeline.extend([{"event": "committed", "sha": sha} for sha in (BASE, HEAD)])
+        self.ready()
+        self.assert_manual()
+
+    def test_uncertain_new_head_stays_manual(self):
+        self.uncertain()
+        self.pr["head"]["sha"] = self.artifacts["pullRequest"]["headRefOid"] = "d" * 40
+        self.timeline.append({"event": "committed", "sha": "d" * 40})
+        self.ready()
+        self.assert_manual()
+
+    def test_uncertain_missing_history_cannot_confirm_even_with_event_commit(self):
+        self.uncertain()
+        self.timeline.pop(0)
+        self.ready()
+        self.timeline[-1]["commit_id"] = HEAD
+        self.assert_manual()
+
+    def test_uncertain_missing_timeline_page_never_starts_work(self):
+        self.uncertain()
+        self.ready()
+
+        def incomplete(args, *, timeout):
+            if "/timeline?" in args[-1]:
+                return json.dumps([self.timeline, None])
+            return self.request(args, timeout=timeout)
+
+        self.api.gh = incomplete
+        with self.assertRaises(recovery.Ineligible):
+            self.sweep()
+        self.ci.assert_not_called()
         self.assertEqual(len(self.writes), 1)
 
     def test_manual_ready_observes_even_without_relay_and_uncertain_ci_is_actionable(self):

@@ -1,6 +1,7 @@
 """Offline policy for cloud SDD draft readiness."""
 
 import base64
+import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field, replace
@@ -68,6 +69,13 @@ class Holds:
     ready_event: HoldEvent | None = None
     label_held: bool = False
     return_held: bool = False
+    commits: tuple[str, ...] = ()
+
+    @property
+    def history(self) -> str:
+        # Bind the complete prefix without copying an unbounded timeline into the bot comment.
+        boundary = (self.commits, [asdict(event) for event in self.changes])
+        return hashlib.sha256(json.dumps(boundary, sort_keys=True).encode()).hexdigest()
 
     @property
     def ready_actor_id(self) -> int | None:
@@ -228,10 +236,16 @@ class Reservation:
     result: str = "reserved"
     observed_head: str | None = None
     workflow_run_id: int | None = None
+    writer: int | None = None
+    history: str | None = None
 
     @property
     def key(self) -> tuple:
         return self.round_id, self.head, self.operation, self.ready_event
+
+    def has_ready_evidence(self) -> bool:
+        return (self.operation == "ready" and _positive(self.writer)
+                and isinstance(self.history, str) and bool(re.fullmatch(r"[a-f0-9]{64}", self.history)))
 
 
 @dataclass(frozen=True)
@@ -246,16 +260,28 @@ class Tracking:
     notices: dict[str, str] = field(default_factory=dict)
 
     def require_undisputed(self, head: str) -> None:
-        if any(a.operation == "ready" and head in (a.head, a.observed_head)
-               and a.result in ("reserved", "disputed") for a in self.attempts):
+        if any(a.operation == "ready" and (a.result in ("reserved", "uncertain")
+               or a.result == "disputed" and head in (a.head, a.observed_head)) for a in self.attempts):
             raise Ineligible("Unresolved or disputed readiness attempt; inspect the PR timeline", Stop.MANUAL)
 
-    def reserve(self, attempt: Reservation, *, retry: bool = False) -> "Tracking":
+    def confirm_uncertain(self, head: str, holds: Holds) -> "Tracking":
+        attempt = self.attempts[-1]
+        if (attempt.operation != "ready" or attempt.result != "uncertain"
+                or attempt.head != head or attempt.observed_head not in (None, head)
+                or attempt.round_id != holds.round_id or not holds.clear
+                or not holds.ready_event or not holds.ready_event.human
+                or attempt.writer != holds.ready_actor_id or attempt.history != holds.history):
+            raise Ineligible("Cannot verify the original ready transition", Stop.MANUAL)
+        confirmed = replace(attempt, result="confirmed", observed_head=head)
+        state = replace(self, attempts=(*self.attempts[:-1], confirmed))
+        state.require_undisputed(head)
+        return state
+
+    def reserve(self, attempt: Reservation) -> "Tracking":
         self.require_undisputed(attempt.head)
-        previous = [a for a in self.attempts if a.key == attempt.key]
-        if (attempt.result != "reserved" or attempt.ordinal != 1 + len(previous)
-                or retry != bool(previous) or retry and (attempt.operation != "ready" or len(previous) != 1
-                                                        or previous[0].result != "uncertain")):
+        if attempt.operation == "ready" and not attempt.has_ready_evidence():
+            raise Ineligible("Missing original writer or timeline boundary", Stop.MANUAL)
+        if attempt.result != "reserved" or attempt.ordinal != 1 or any(a.key == attempt.key for a in self.attempts):
             raise Ineligible("Readiness operation already consumed; reconcile manually", Stop.MANUAL)
         return replace(self, attempts=(*self.attempts, attempt))
 
@@ -270,9 +296,11 @@ class Tracking:
         for key in [*self.notices, *(a.round_id for a in self.attempts)]:
             if not re.fullmatch(r"(?:created:[\w=-]+:[\dT:.+Z-]+|returned:[1-9]\d*)", key):
                 raise Ineligible("Invalid readiness round")
-        seen = {}
+        seen = set()
         receipts = set()
         for a in self.attempts:
+            if (a.writer is not None or a.history is not None) and not a.has_ready_evidence():
+                raise Ineligible("Invalid readiness reservation evidence")
             if a.operation == "dispatch" and a.result == "confirmed":
                 if not _positive(a.workflow_run_id) or a.workflow_run_id in receipts:
                     raise Ineligible("Missing or conflicting CI dispatch receipt", Stop.MANUAL)
@@ -285,13 +313,16 @@ class Tracking:
                     or not (a.operation == "ready" and a.ready_event is None
                             or a.operation == "dispatch" and _positive(a.ready_event))
                     or a.result not in ("reserved", "confirmed", "denied", "uncertain", "disputed")
-                    or a.ordinal != (2 if a.key in seen else 1)
-                    or a.ordinal == 2 and (a.operation != "ready" or seen[a.key] != (1, "uncertain"))):
+                    or a.ordinal != 1 or a.key in seen):
                 raise Ineligible("Invalid readiness attempt history")
-            seen[a.key] = a.ordinal, a.result
+            seen.add(a.key)
         # Keep earlier rounds in the record, not as competing instructions to the reader.
         text = next(reversed(self.notices.values()), "Tracking draft readiness.")
-        data = json.dumps(asdict(self), separators=(",", ":")).encode()
+        record = asdict(self)
+        for attempt in record["attempts"]:
+            if attempt["writer"] is None:  # Preserve canonical v1 records without ready evidence.
+                del attempt["writer"], attempt["history"]
+        data = json.dumps(record, separators=(",", ":")).encode()
         body = f"{text}\n\n{TRACKING_MARKER}{base64.b64encode(data).decode()} -->"
         if body.count(TRACKING_MARKER) != 1 or len(body.encode()) > 65536:
             raise Ineligible("Cannot safely update readiness comment", Stop.MANUAL)

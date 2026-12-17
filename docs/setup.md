@@ -516,8 +516,12 @@ Never remove the tracking label, edit or recreate the bot record. If history
 is missing or conflicts, inspect the timeline and Actions manually. A push
 or hold racing the ready call is a dispute: check the actual state and
 revision; do not retry, reverse it automatically or dispatch validation for
-that revision. A denied call is not retried. Only an unchanged, reconciled
-draft after a transient timeout permits one fresh ready attempt.
+that revision. Never retry a denied or uncertain request, even after a
+timeout. Only a proven pre-call abort permits a fresh attempt after all
+eligibility checks pass again. For a late ready result, verify the original
+writer against the ready actor, the exact head and draft round, and complete
+history since reservation. Any push, hold (even if removed), conversion or
+gap in that evidence requires manual reconciliation, not a validation dispatch.
 
 Known suppression is actionable immediately. Otherwise the first recheck
 at or after five minutes flags missing starts; scheduled checks are best
