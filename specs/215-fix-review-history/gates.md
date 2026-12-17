@@ -56,3 +56,5 @@ on the human's behalf.
 - 2026-12-17 — resumed: T002
 - 2026-12-17 — implement session: T002 (Phase 2: Foundation — validate before counting)
 - 2026-12-17 — T002: rechecked #185 at 9d55560; verified inputs precede counting, leaving separate finding checks and permissions alone. CI 50056748095 and local T001 reproduced five false blockers. After the fix 103/103 targeted tests passed. Manual CLI replay: confirmed 600 events gave 5, 600 versus full evidence stopped before counts, restored 741 gave 0. One label traversal shared across 35 sensitive threads; none for invariant outcomes. Independent code review addressed full-width IDs, superseded writers and terminal cursor repeats.
+- 2026-12-17 — Full local harness: 682/683 passed with the pinned dependency-review fixture. Only the unrelated PowerShell fixture lacked PSScriptAnalyzer 1.24.0 (1.25.0 installed; gallery unavailable); hosted CI installs the pin.
+- 2026-12-17 — paused after T002: Phase 2 done
