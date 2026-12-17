@@ -763,6 +763,28 @@ class CollectionTest(unittest.TestCase):
         with self.assertRaises(spec_findings.InvalidReview):
             self.collect()
 
+    def test_collection_keeps_carried_lineage_after_persistence_and_expiry(self):
+        source = with_mirror(review_snapshot(80, [CHANGE]))
+        first = spec_findings.restore_outstanding_record(source, source["request_id"], PR_URL)
+        original = spec_findings.carry_outstanding_record(
+            first, self.request["target"], self.request["request_id"])
+        self.request.update(link_record=original, link_open=spec_findings.outstanding_open(original),
+                            outstanding_record=original, open=spec_findings.outstanding_open(original))
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [dict(CHANGE, id="F2", prior_id="R80F1")])
+        del self.artifacts[1080, "manifest"]
+        del self.artifacts[1080, "receipt"]
+
+        snapshot = self.collect()
+        updated = sweep.outstanding_record_from_snapshot(
+            spec_findings, snapshot, snapshot["target"], snapshot["request_id"], original,
+            self.request["open"], PR_URL)
+        self.assertEqual(updated["findings"][0]["source_review_id"], 81)
+        self.request["outstanding_record"] = updated
+        self.request["open"] = spec_findings.outstanding_open(updated)
+        recollected = self.collect()
+        self.assertIn("R80F1", spec_findings.reconcile(recollected, PR_URL)[0])
+
     def test_clean_review_cannot_replace_legacy_history_with_missing_artifacts(self):
         self.add_review(80, [CHANGE])
         self.add_review(81, [])
