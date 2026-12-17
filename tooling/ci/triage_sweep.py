@@ -785,7 +785,7 @@ def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
 
 def has_response_attempt(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool]) -> bool:
     """A later authorized attempt matters even when an invalid command or tie leaves no winner."""
-    return any(c.get("event") == "commented" and (c.get("created_at") or "") > view.issued
+    return any(c.get("event") == "commented" and isinstance(c.get("created_at"), str) and c["created_at"] > view.issued
                and (c.get("body") or "").startswith("triage:") and _is_person(c.get("user"))
                and decides(c["user"]["login"]) for c in timeline)
 
@@ -793,6 +793,7 @@ def has_response_attempt(view: triage_decisions.View, timeline: list[dict], deci
 def _choose_group(view: triage_decisions.View, timeline: list[dict],
                   decides: Callable[[str], bool]) -> triage_decisions.Response | None:
     # Never let an unorderable or unattributed response revive an older claim.
+    candidates = []
     if view.index and view.selectable and not view.index.get("minimized"):
         for event in timeline:
             if event.get("event") != "commented" or not (event.get("body") or "").startswith("triage:"):
@@ -802,13 +803,16 @@ def _choose_group(view: triage_decisions.View, timeline: list[dict],
                 continue
             try:
                 created = _ordered_time(event.get("created_at"), "")
+                if created != event["created_at"]:
+                    raise ValueError
             except (TypeError, ValueError, OverflowError) as err:
+                if _is_person(user) and not decides(user["login"]):
+                    continue
                 raise HistoryIncomplete("invalid grouped response time") from err
-            if created != event["created_at"]:
-                raise HistoryIncomplete("invalid grouped response time")
             if created > view.issued and (not user.get("type") or not _login(user)):
                 raise HistoryIncomplete("missing grouped response author")
-    return view.choose(timeline, decides)
+            candidates.append(event)
+    return view.choose(candidates, decides)
 
 
 def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],

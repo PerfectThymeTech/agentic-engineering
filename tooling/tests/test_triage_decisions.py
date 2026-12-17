@@ -422,6 +422,16 @@ class DecisionTest(unittest.TestCase):
                     self.assertIn("stable PR head", sweep.history_error(caught.exception))
                     self.assertIsNone(view.response)
 
+    def test_ineligible_response_needs_no_timestamp_to_preserve_a_claim(self):
+        events = self.claimed()
+        newer = comment(events[1]["body"].replace("apply", "resolve"), 402, 7, "reader", "User")
+        with patch.object(sweep, "original_response", return_value=True):
+            for created in (None, "invalid", 7):
+                timeline = [*events, dict(newer, created_at=created)]
+                view = self.view(timeline)
+                sweep.validate_group(view, timeline, self.writer, 401)
+                self.assertEqual(view.response.action, "apply")
+
     def test_confirmed_ineligibility_does_not_supersede_an_authorized_response(self):
         index, older = self.published()
         newer = comment(older["body"].replace("apply", "resolve"), 402, 5, "writer", "User")
