@@ -66,3 +66,6 @@ on the human's behalf.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — converge pass 1: T007 and T008 added. Synthetic success lacks a privacy-safe record reference; an interrupted read returns no last verified boundary. Controlled recovery and 250 tests passed, not a live publication.
 - 2026-12-17 — paused in converge after pass 1: T006 phase complete; fresh session required for T007-T008
+- 2026-12-17 — resumed: T007 and T008 from convergence pass 1
+- 2026-12-17 — implement session: T007–T008 (Phase 7: Convergence)
+- 2026-12-17 — T007: missing recordRef reproduced before the fix. All 37 focused tests passed, including distinct same-cycle references and stable retries with no raw identities.

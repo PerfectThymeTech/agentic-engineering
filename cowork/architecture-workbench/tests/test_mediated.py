@@ -270,6 +270,21 @@ def exercise(request, candidate, edit=None, steps=None):
 
 
 class MediatedInitialReadback(OnboardingCase):
+    def test_record_reference_is_stable_for_retries_but_distinguishes_same_cycle(self):
+        first = exercise(self.prepare(), self.project)
+        repeated = exercise(self.prepare(revision="new-listing"), self.project)
+        manifest = self.project.require_manifest()
+        manifest["project"]["recordId"] = "b" * 32
+        self.project.save_manifest(manifest)
+        other = exercise(self.prepare(), self.project)
+        self.assertEqual(first["cycle"], other["cycle"])
+        self.assertEqual(first["recordRef"], repeated["recordRef"])
+        self.assertNotEqual(first["recordRef"], other["recordRef"])
+        self.assertRegex(first["recordRef"], r"^[a-f0-9]{16}$")
+        for private in (manifest["project"]["recordId"], manifest["project"]["name"], str(self.root),
+                        self.target["driveId"], self.target["folderId"], self.target["onboardingBy"], "https://"):
+            self.assertNotIn(private, str(other))
+
     def test_onboarding_rehearsal_creates_each_item_once_and_never_reports_cloud_success(self):
         request = self.prepare()
         steps = []
@@ -404,6 +419,8 @@ class MediatedReadback(UpdateCase):
             self.assertEqual(result["status"], "rehearsed")
             self.assertFalse(result["cloudVerified"])
             self.assertEqual(result["cycle"], "C001")
+            self.assertRegex(result["recordRef"], r"^[a-f0-9]{16}$")
+            self.assertNotIn(request["recordId"], str(result))
             self.assertEqual([s["path"] for s in steps if s["action"] == "write"],
                              [entry["path"] for entry in request["entries"]])
             self.assertEqual([s["action"] for s in steps[-3:]], ["write", "read", "inventory"])
@@ -543,7 +560,10 @@ class MediatedRecovery(UpdateCase):
         self.assertEqual(result["status"], "rehearsed")
         self.assertFalse(result["cloudVerified"])
         self.assertEqual(len(wb.read_json(self.journal)["prefix"]), len(paths))
-        self.assertTrue(self.advance(self.flow(resume=True))["alreadyCompleted"])
+        repeated = self.advance(self.flow(resume=True))
+        self.assertTrue(repeated["alreadyCompleted"])
+        self.assertEqual(result["recordRef"], repeated["recordRef"])
+        self.assertFalse(repeated["cloudVerified"])
         self.assertEqual(self.store.writes, paths)
 
     def test_interruption_before_dispatch_needs_evidence_of_non_delivery(self):
