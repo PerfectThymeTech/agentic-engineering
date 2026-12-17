@@ -15,7 +15,7 @@ implement: in-progress
 converge: in-progress
 converge_passes: 3
 converge_gap_passes: 2
-review_rounds: 2
+review_rounds: 3
 updated: 2026-12-17
 ---
 
@@ -89,3 +89,4 @@ on the human's behalf.
 - 2026-12-17 — paused in converge after pass 3: review triage is active; T010-T012 require a coordinated follow-up session
 - 2026-12-17 — review round 1: 7 applied, 0 rejected, 1 escalated. Applied T010 (published ID over superseded alias), T011 (correction retires only the superseded conflicting source), recovered-prerequisite dependent IDs, recommendation excluded from identity but kept in presentation checks, complete human re-verification fields, analyze stage uses the pass, live-loop docs. Escalated presentation identity for late option-letter replies (overlaps T012, changes the reply protocol). Installed .specify decisions.py awaits Spec Kit sync.
 - 2026-12-17 — review round 2: 7 applied, 0 rejected, 2 escalated. Verified round 1 fixes at 7c73ca8 (339 focused tests pass; 10 new regressions fail against d045d88) and fixed the remaining one-at-a-time row in docs/devices.md. Escalated presentation identity for late option letters, and T012 plus convergence, which depend on that decision.
+- 2026-12-17 — review round 3: 0 applied, 0 rejected, 1 escalated
