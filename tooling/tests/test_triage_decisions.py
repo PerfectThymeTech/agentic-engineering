@@ -191,6 +191,44 @@ class DecisionTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sweep.live_findings("octo/example", pr, context)
 
+    def test_carried_finding_digest_matches_after_source_persistence(self):
+        from tooling.tests.test_spec_findings import CHANGE, PR_URL, review_snapshot
+
+        source = review_snapshot(80, [CHANGE])
+        first = reviews.restore_outstanding_record(source, source["request_id"], PR_URL)
+        current = review_snapshot(81, [dict(CHANGE, id="F2", prior_id="R80F1")])
+        link = reviews.carry_outstanding_record(first, current["target"], current["request_id"])
+        current.update(link_record=link, outstanding_record=link)
+        rows, _ = reviews.reconcile(current, PR_URL)
+        updated = reviews.make_outstanding_record(current["target"], current["request_id"], link["sha256"],
+                                                  rows, reviews.publication_coverage(current, link))
+        current["outstanding_record"] = updated
+        rows, _ = reviews.reconcile(current, PR_URL)
+        self.assertEqual(len(rows["R80F1"]["sources"]), 2)
+        pr = dict(number=17, state="open", draft=False, labels=[],
+                  head=dict(sha=source["target"]["head"], ref="feature/login", repo=dict(id=42)),
+                  base=dict(repo=dict(id=42)))
+        view = sweep.decision_view("octo/example", pr, [], self.writer, [], rows)
+        context = json.loads(sweep.finding_context(view, current, ["R80F1"]))
+        published = []
+        for entry in (source, current):
+            review = dict(entry["review"])
+            review["body"] += (f"\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, "
+                               f"run: https://github.com/octo/example/actions/runs/{entry['attempt']['run_id']} -->")
+            published.append(review)
+        request = dict(state="dispatched", request_id=current["request_id"],
+                       outstanding_record=updated, link_record=link)
+        with patch.dict(os.environ, GITHUB_REPOSITORY_ID="42", GITHUB_ACTOR=reviews.BOT,
+                        GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="workflow_dispatch",
+                        GITHUB_REF="refs/heads/main", TRUSTED_BRANCH="main"), \
+                patch.object(reviews, "reservation", return_value=request), \
+                patch.object(reviews, "entries", return_value=published):
+            live = sweep.live_findings("octo/example", pr, context)
+            self.assertEqual(choices.View("octo/example", pr, [], [], live, []).digest, view.digest)
+            published[0]["body"] = published[0]["body"].replace("Show the missing message.", "Altered.")
+            with self.assertRaises(ValueError):
+                sweep.live_findings("octo/example", pr, context)
+
     def test_sweep_to_locked_finding_and_publication_without_any_threads(self):
         pr = dict(PR, head=dict(PR["head"], repo=dict(id=42, full_name=REPO)),
                   base={"repo": dict(id=42, full_name=REPO)}, user=dict(type="User", login="writer"))

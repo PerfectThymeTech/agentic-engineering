@@ -873,8 +873,10 @@ def live_findings(repo: str, pr: dict, context: dict) -> dict:
     base = f"{env['GITHUB_SERVER_URL']}/{repo}"
     rows = {}
     published = {r["id"]: r for r in reviews.entries(f"pulls/{pr['number']}/reviews")}
-    retained = request.get("outstanding_record")
-    if retained is not None:
+    # Read retained records in the same order as reviews.reconcile() so carried sources match.
+    for retained in (request.get("link_record"), request.get("outstanding_record")):
+        if retained is None:
+            continue
         reviews.validate_outstanding_record(retained, target, request["request_id"])
         for saved in retained["findings"]:
             key, rid = saved["id"], saved["source_review_id"]
