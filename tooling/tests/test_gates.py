@@ -526,12 +526,17 @@ class GateScriptsSourceTest(unittest.TestCase):
     WORKFLOW = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
 
     def test_every_gate_script_runs_from_the_picked_directory(self):
-        calls = re.findall(r"python3 (\S+)", self.WORKFLOW)
+        calls = re.findall(r"python3 (?:-I )?(\S+)", self.WORKFLOW)
         self.assertTrue(calls)
         for call in calls:
             with self.subTest(call=call):
                 self.assertTrue(call.startswith('"${HARNESS}/'), call)
         self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 4)
+
+    def test_approval_reader_and_tokenless_evaluator_run_isolated(self):
+        self.assertIn('python3 -I "${HARNESS}/sdd_gates.py" --collect-approval |\n'
+                      '            env -u GH_TOKEN python3 -I "${HARNESS}/sdd_gates.py" --approval-stdin',
+                      self.WORKFLOW)
 
     def pick(self, event="pull_request", change_ci=False, has_base=True, from_merge=True):
         """Runs the step in a temporary repository: main changed gate.py after the feature branched; the
