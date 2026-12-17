@@ -4,6 +4,7 @@ Adapters supply verified snapshots, not raw PR text. Re-evaluate after every
 publication and before acting on a handoff; a decision is not a reservation.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
@@ -114,6 +115,107 @@ def _identifier(value: str) -> bool:
 def _quantity(value: int) -> bool:
     """Use whole units (e.g. seconds or tokens); booleans are not measurements."""
     return type(value) is int and value >= 0
+
+
+@dataclass(frozen=True)
+class Check:
+    task: str
+    check: str
+    expected: str
+    observed: str
+    result: str
+    source: str = ""  # For gaps, the adapter verifies the reference against the approved spec.
+
+    def gap(self) -> tuple[str, str]:
+        # A closure retains the original failure descriptor and changes its result.
+        return tuple(" ".join(value.casefold().split()) for value in (self.expected, self.observed))
+
+
+@dataclass(frozen=True)
+class Revision:
+    """One confirmed first-parent revision, with only the checks added in that commit."""
+    sha: str
+    parent: str
+    tasks: tuple[str, ...]
+    checked: tuple[str, ...]
+    checks: tuple[Check, ...] = ()
+    subject: str = ""
+    substantive: bool = False
+
+
+def progress(history: tuple[Revision, ...], issue: str, approval: str, start: str, consumed: str) -> str:
+    """Compare after the later baseline, retaining identities across the *entire* approval."""
+    if not isinstance(issue, str) or not all(isinstance(step, Revision) for step in history):
+        return "unknown"
+    ids = [step.sha for step in history]
+    if (not ids or ids[0] != approval or start not in ids or consumed not in ids
+            or not all(isinstance(sha, str) and re.fullmatch("[0-9a-f]{40}", sha) for sha in ids)
+            or len(set(ids)) != len(ids) or not re.fullmatch("[1-9][0-9]*", issue)):
+        return "unknown"
+    baseline = max(ids.index(start), ids.index(consumed))
+    previous, done, seen, verified = set(), set(), set(), set()
+    gaps, known, closed = set(), {}, set()
+    new, resolved, initial = set(), set(), set()
+    cycle = False
+    for index, step in enumerate(history):
+        if (not all(isinstance(values, tuple) for values in (step.tasks, step.checked, step.checks))
+                or not all(isinstance(task, str) for task in step.tasks + step.checked)
+                or not isinstance(step.subject, str)):
+            return "unknown"
+        tasks, checked = set(step.tasks), set(step.checked)
+        if (not tasks or not previous <= tasks or not checked <= tasks or len(tasks) != len(step.tasks)
+                or len(checked) != len(step.checked) or not all(re.fullmatch(r"T\d+", task) for task in tasks)
+                or (index and step.parent != ids[index - 1])):
+            return "unknown"
+        ticks = checked - done
+        if index > baseline and (ticks & seen or done - checked):
+            cycle = True
+        results = set()
+        for check in step.checks:
+            if (not isinstance(check, Check) or not isinstance(check.task, str) or check.task not in tasks
+                    or not isinstance(check.source, str) or check.result not in ("pass", "fail")
+                    or not all(_identifier(v) and len(v) <= 4096 and v.isprintable()
+                               for v in (check.check, check.expected, check.observed))
+                    or check.task in results):
+                return "unknown"
+            results.add(check.task)
+            if check.source:
+                if not re.fullmatch(r"(?:FR|SC)-[0-9]+", check.source):
+                    return "unknown"
+                gap = check.gap()
+                if check.result == "fail":
+                    if gap in closed and index > baseline:
+                        cycle = True
+                    if gap not in known:
+                        if check.task in previous or check.task in checked:
+                            return "unknown"
+                        known[gap] = check.task
+                        if index > baseline:
+                            new.add(gap)
+                    gaps.add(gap)
+                elif gap not in gaps or known[gap] != check.task:
+                    return "unknown"
+                else:
+                    gaps.remove(gap)
+                    if index > baseline:
+                        if gap in closed:
+                            cycle = True
+                        resolved.add(gap)
+                    closed.add(gap)
+            if (index > baseline and check.result == "pass" and ticks == {check.task}
+                    and check.task in previous and check.task not in seen and step.substantive is True
+                    and re.fullmatch(r"[a-z]+(?:\([^)]+\))?!?: .+ Refs #" + issue, step.subject)
+                    and re.findall(r"\bT\d+\b", step.subject) == [check.task]):
+                verified.add(check.task)
+        previous, done = tasks, checked
+        seen.update(checked)
+        if index == baseline:
+            initial = gaps.copy()
+    if cycle or (new and gaps == initial and not verified):
+        return "oscillation"
+    if verified & done or new & gaps or (resolved & initial and len(gaps) < len(initial)):
+        return "verified"
+    return "stall"
 
 
 @dataclass(frozen=True)

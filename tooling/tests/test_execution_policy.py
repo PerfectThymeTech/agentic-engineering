@@ -24,6 +24,61 @@ RELAY = policy.Handoff(enabled=True, eligible_branch=True, active_session=False,
                        manual_takeover=False, duplicate=False, progress="verified")
 
 
+class ProgressTest(unittest.TestCase):
+    def setUp(self):
+        self.initial = policy.Revision("a" * 40, "", ("T001",), ())
+        self.check = policy.Check("T001", "verify", "ordered output", "in order", "pass")
+        self.done = policy.Revision("b" * 40, self.initial.sha, ("T001",), ("T001",),
+                                    (self.check,), "feat(x): order output (T001) Refs #7", True)
+
+    def progress(self, *steps, start="a", consumed="a", approval="a"):
+        return policy.progress((self.initial, *steps), "7", approval * 40, start * 40, consumed * 40)
+
+    def test_checks_both_baselines_and_requires_continuous_history(self):
+        self.assertEqual(self.progress(self.done), "verified")
+        for field in ("start", "consumed"):
+            self.assertEqual(self.progress(self.done, **{field: "b"}), "stall")
+            self.assertEqual(self.progress(self.done, **{field: "c"}), "unknown")
+        self.assertEqual(self.progress(self.done, approval="b"), "unknown")
+        self.assertEqual(self.progress(replace(self.done, parent="0" * 40)), "unknown")
+        self.assertEqual(self.progress(self.done, self.done), "unknown")
+        self.assertEqual(self.progress(replace(self.done, tasks=(None,))), "unknown")
+        self.assertEqual(self.progress(replace(self.done, checks=(None,))), "unknown")
+
+    def test_checkbox_ledger_and_malformed_or_unrelated_checks_do_not_count(self):
+        for changes in (dict(checks=()), dict(substantive=False), dict(checked=()),
+                        dict(subject="feat(x): change T001 Refs #70"), dict(subject="T001 Refs #7"),
+                        dict(checks=(self.check, self.check)), dict(checks=(replace(self.check, check=""),)),
+                        dict(checks=(replace(self.check, result="failed"),)),
+                        dict(checks=(replace(self.check, observed="x" * 4097),))):
+            with self.subTest(changes=changes):
+                self.assertNotEqual(self.progress(replace(self.done, **changes)), "verified")
+        ledger = replace(self.done, sha="c" * 40, parent=self.done.sha, checks=(), substantive=False)
+        self.assertEqual(self.progress(self.done, ledger, start="b"), "stall")
+        reopened = replace(ledger, checked=())
+        again = replace(self.done, sha="d" * 40, parent=reopened.sha)
+        self.assertEqual(self.progress(self.done, reopened, again, start="c"), "oscillation")
+
+    def test_gap_key_ignores_renames_and_credits_only_new_in_scope_failures(self):
+        failure = policy.Check("T002", "verify", "ordered output", "missing item", "fail", "FR-001")
+        gap = replace(self.done, tasks=("T001", "T002"), checked=(), checks=(failure,), substantive=False)
+        self.assertEqual(self.progress(gap), "verified")
+        for check in (replace(failure, source=""), replace(failure, task="T001"), replace(failure, observed="")):
+            self.assertNotEqual(self.progress(replace(gap, checks=(check,))), "verified")
+        renamed = replace(failure, task="T003", check="new name", observed=" Missing   Item ")
+        next_gap = replace(gap, sha="c" * 40, parent=gap.sha, tasks=gap.tasks + ("T003",), checks=(renamed,))
+        self.assertEqual(self.progress(gap, next_gap, start="b"), "stall")
+        distinct = replace(next_gap, checks=(replace(renamed, observed="extra item"),))
+        self.assertEqual(self.progress(gap, distinct, start="b"), "verified")
+        closed = replace(gap, sha="c" * 40, parent=gap.sha, checks=(replace(failure, result="pass"),))
+        self.assertEqual(self.progress(gap, closed, start="b"), "verified")
+        self.assertEqual(self.progress(gap, closed), "oscillation")
+        repeat = replace(next_gap, sha="d" * 40, parent=closed.sha)
+        self.assertEqual(self.progress(gap, closed, repeat, start="c"), "oscillation")
+        reclosed = replace(closed, sha="e" * 40, parent=repeat.sha, tasks=repeat.tasks)
+        self.assertEqual(self.progress(gap, closed, repeat, reclosed, start="d"), "oscillation")
+
+
 class ExecutionTest(unittest.TestCase):
     def test_one_primary_reason_and_actor_for_both_decisions(self):
         state = replace(READY, hold=True, approval=None, questions_open=True, gap_passes=5,
