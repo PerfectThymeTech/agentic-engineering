@@ -415,9 +415,11 @@ def mention_line(people: list[str]) -> str:
 
 
 def waiting_body(people: list[str], reasons: list[str], label: str, round_key: str = "",
-                 threads: list[str] = ()) -> str:
+                 threads: list[str] = (), notice: str = "") -> str:
     lines = [f"🔔 {mention_line(people)}: this is waiting on you."]
     lines += [f"- {r}." for r in reasons]
+    if notice:
+        lines += ["", notice]
     lines += ["", marker(f"waiting:{label}", round=round_key, threads=",".join(threads))]
     return "\n".join(lines)
 
@@ -546,23 +548,51 @@ def requester_of(repo: str, args: argparse.Namespace | ConflictState, *, timeout
 def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     threads = [t for t in (args.threads or "").split(",") if t]
     escalated = len(threads) or args.escalated
-    reasons = waiting_reasons(args.phase or "", args.awaiting_human, escalated, args.needs_info,
-                              docs_base(repo), args.assign)
-    if not reasons:
+    if not (args.awaiting_human or escalated or args.needs_info or args.assign):
         print("Nothing is waiting on a person.")
         return 0
     events = gh_list(f"repos/{repo}/issues/{args.number}/events?per_page=100")
     comments = gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100")
     since = latest(events, label_removed(args.label, args.round_label))
-    if not something_new(earlier(comments, f"waiting:{args.label}", since), args.awaiting_human,
-                         args.round, threads):
+    prior = earlier(comments, f"waiting:{args.label}", since)
+    awaiting = args.awaiting_human
+    approval_due = awaiting and args.phase == "sdd:approval"
+    round_key = args.round
+    request = None
+    if approval_due:
+        import approval
+
+        head = os.environ.get("HEAD_SHA", "")
+        try:
+            request = approval.pending_request(os.environ["LEDGER_DIR"], repo, int(args.number), head)
+        except (KeyError, ValueError):
+            print("::warning::Cannot identify the approval request; ask for review.")
+        if request and any((c.get("user") or {}).get("login") == NOTIFIER and request.notice() in (c.get("body") or "")
+                           for c in comments):
+            request = None
+            awaiting = False
+            if not (escalated or args.needs_info or args.assign):
+                return 0
+    reasons = waiting_reasons(args.phase or "", awaiting, escalated, args.needs_info,
+                              docs_base(repo), args.assign)
+    if approval_due and awaiting:
+        if request:
+            round_key = request.question
+            base = f"https://github.com/{repo}"
+            reasons[0] = (f"Review [the question]({base}/blob/{request.question}/{request.feature}/questions.md) "
+                          f"and [the design]({base}/tree/{request.design}/{request.feature}). "
+                          f"To approve, comment `@copilot approve {request.question}`")
+        else:
+            reasons[0] = "Ask the author to publish a verifiable approval question before answering"
+    if not something_new(prior, awaiting, round_key, threads):
         print(f"Already notified for this `{args.label}` round.")
         return 0
     people = unique_people([requester_of(repo, args), *load_maintainers()])
     if not people:
         print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
         return 0
-    body = waiting_body(people, reasons, args.label, args.round, threads)
+    notice = request.notice() if request else ""
+    body = waiting_body(people, reasons, args.label, round_key, threads, notice)
     if threads:
         import triage_sweep as sweep
 
@@ -577,11 +607,18 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
                 except REVIEW_READ_ERRORS:
                     timeline = None  # Keep verified links and authors without guessing decision state.
                 reason = escalation_reason(repo, number, threads, reviews, timeline)
-            enriched = waiting_body(people, [*reasons[:-1], reason], args.label, args.round, threads)
+            enriched = waiting_body(people, [*reasons[:-1], reason], args.label, round_key, threads, notice)
             if len(enriched.encode()) <= COMMENT_LIMIT:
                 body = enriched
         except REVIEW_READ_ERRORS:
             print("::warning::Review details unavailable; sending inline guidance.")
+    if approval_due and awaiting:
+        pr = gh_json(f"repos/{repo}/pulls/{args.number}")
+        if (not head or pr["head"]["sha"] != head or pr["head"]["repo"]["full_name"] != repo
+                or str(pr["number"]) != args.number or (request and
+                    str(approval._feature_issue(request.feature)) != closing_issue(pr["body"]))):
+            print("::warning::Stale approval request; skipping notification.")
+            return 0
     post(repo, args.number, body)
     print(f"Notified {', '.join(people)}.")
     return 0

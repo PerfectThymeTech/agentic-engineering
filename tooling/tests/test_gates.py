@@ -3875,6 +3875,47 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
 class NotifyTest(unittest.TestCase):
     BOT = {"login": "github-actions[bot]"}
 
+    def test_approval_notice_pins_one_request_across_pushes_and_escalations(self):
+        from tooling.tests.test_reapproval import ApprovalHistory, FEATURE
+
+        history = ApprovalHistory()
+        history.setUp()
+        self.addCleanup(history.doCleanups)
+        repo = history.repository
+        pr = {"number": 42, "body": "Closes #7", "head": {"sha": history.request, "repo": {"full_name": repo}}}
+        args = ["waiting", "--number", "42", "--label", "sdd:needs-input", "--phase", "sdd:approval",
+                "--awaiting-human", "--round", "round1", "--requester", "alice"]
+        comments = []
+        with patch.dict(os.environ, GITHUB_REPOSITORY=repo, LEDGER_DIR=FEATURE, HEAD_SHA=history.request), \
+                patch.object(notify, "gh_list", side_effect=lambda url: comments if "comments" in url else []), \
+                patch.object(notify, "gh_json", return_value=pr), patch.object(notify, "post") as post, \
+                patch.object(decisions.sweep, "fetch_threads", side_effect=ValueError), redirect_stdout(StringIO()):
+            pr["head"]["sha"] = history.design
+            notify.main(args)
+            post.assert_not_called()
+            pr["head"]["sha"] = history.request
+            notify.main(args)
+            body = post.call_args.args[2]
+            self.assertIn(history.notice()["body"], body.split("\n\n"))
+            self.assertIn(f"/blob/{history.request}/{FEATURE}/questions.md", body)
+            self.assertIn(f"/tree/{history.design}/{FEATURE}", body)
+            self.assertIn(f"`@copilot approve {history.request}`", body)
+            comments.append(dict(history.notice(), body=body))
+            history.write("research.md", "Unrelated evidence")
+            os.environ["HEAD_SHA"] = pr["head"]["sha"] = history.revision("evidence", 2)
+            notify.main(args)
+            post.assert_called_once()
+            notify.main([*args, "--threads", "PRRT_11"])
+            self.assertEqual(post.call_count, 2)
+            self.assertNotIn(history.request, post.call_args.args[2])
+            self.assertIn("triage: apply", post.call_args.args[2])
+            history.write("questions.md", history.question + "Additional scope")
+            os.environ["HEAD_SHA"] = pr["head"]["sha"] = history.revision("changed question", 3)
+            comments.clear()
+            notify.main(args)
+            self.assertNotIn(history.design, post.call_args.args[2])
+            self.assertNotIn("@copilot approve", post.call_args.args[2])
+
     def comment(self, at, user=None, **marker):
         kind = marker.pop("kind", "waiting:sdd:needs-input")
         return {"user": user or self.BOT, "created_at": at, "body": f"🔔 @a\n\n{notify.marker(kind, **marker)}"}

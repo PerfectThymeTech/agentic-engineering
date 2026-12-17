@@ -684,6 +684,27 @@ def _request(feature, repository, number, revision, published, round_number):
     return Request(repository, number, feature, round_number, revision, design, published, direct_only)
 
 
+def pending_request(feature, repository, number, head):
+    """Resolve the still-open publication, not an unrelated later push."""
+    issue = _feature_issue(feature)
+    gates, questions = f"{feature}/gates.md", f"{feature}/questions.md"
+    history = _git("log", "--first-parent", "--format=%H %ct", _commit(head), "--", gates, questions)
+    current, _ = _record(head, gates)
+    round_number = int(current["analyze_passes"])
+    for entry in history.decode().splitlines():
+        revision, timestamp = entry.split()
+        state, _ = _record(revision, gates)
+        _require(round_number > 0 and state["analyze_passes"] == str(round_number)
+                 and state["feature"] == feature.split("/")[1] and state["issue"] == str(issue)
+                 and state["clarify"] == state["analyze"] == "passed" and state["plan"] == state["tasks"] == "done"
+                 and state["approval"] == "pending" and state["awaiting"] == "human"
+                 and not any(state.get(key) for key in ("approval_request", "approval_reply", "approved_by")),
+                 "Not awaiting a published approval")
+        if _git("diff", "--name-only", revision + "^", revision, "--", questions):
+            return _request(feature, repository, number, revision, int(timestamp), round_number)
+    raise ReviewRequired("No published approval request")
+
+
 def _history(feature, repository, number, head):
     gates, questions, tasks = f"{feature}/gates.md", f"{feature}/questions.md", f"{feature}/tasks.md"
     # Collect task versions in the same originating-PR walk, never from a synthetic squash.

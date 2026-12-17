@@ -297,6 +297,7 @@ jobs:
           PHASE: ${{ steps.eval.outputs.label }}
           AWAITING_HUMAN: ${{ steps.eval.outputs.awaiting_human }}
           WAITING_ROUND: ${{ steps.eval.outputs.waiting_round }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           ESCALATED_IDS: ${{ steps.threads.outputs.escalated_ids }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
           # The ready step reads PHASE and LEDGER_DIR from the environment
