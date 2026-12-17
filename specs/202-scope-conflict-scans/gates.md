@@ -55,3 +55,4 @@ on the human's behalf.
 - 2026-12-17 — approved for implementation by @marvinbuss (PR #211 comment 7799687833; 0 unchecked checklist items)
 - 2026-12-17 — implement session: T001 (Phase 1: Setup)
 - 2026-12-17 — T001: simulated d071f5d staggered pushes (0/30/60 s): 3 runs, 3 conflict and 2 freshness starts, 1 pending freshness replacement, 0 skips, 13 conflict + 13 freshness reads, 2 notices at 20/50 s (20 s each from eligibility). Feature burst with deletion: 4 runs, 2 starts, 1 replacement, 5 skips, 8 reads, 2 notices (20/24 s). No live timing or savings inferred.
+- 2026-12-17 — paused after T001: Phase 1: Setup done
