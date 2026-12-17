@@ -989,6 +989,26 @@ class HandoffReportTest(unittest.TestCase):
         self.assertEqual(result.samples["outcome"][0][1], "ambiguous")
         self.assertEqual(result.samples["dispatch"][0][1], 180)
 
+    def test_disputed_publication_invalidates_only_its_own_final_miss(self):
+        miss = dict(OUTCOME, kind="miss", id="30", final=True)
+        other = dict(OUTCOME, id="32", obligation="thread:31")
+        records = [INIT, OUTCOME, dict(OUTCOME, at=END), miss, OUTCOME]
+        for order in (records, records[::-1]):
+            for extra in ([], [other]):
+                with self.subTest(reversed=order is not records, other=bool(extra)):
+                    result = self.measure([REVIEW], order + extra)
+                    self.assertEqual(result.counts["missed"], 0)
+                    self.assertEqual(result.counts["unknown"], 1)
+                    self.assertEqual(result.counts["actionable"], len(extra))
+                    self.assertEqual(result.samples["dispatch"][0][1], 180)
+                    self.assertEqual(result.samples["outcome"][0][1], 480 if extra else "ambiguous")
+
+    def test_disputed_start_keeps_request_for_same_obligation(self):
+        result = self.measure([PAUSE], [REQUEST, NEXT, dict(NEXT, at=END)])
+        self.assertEqual(result.samples["continue"][0][1], 60)
+        self.assertEqual(result.samples["start"][0][1], "ambiguous")
+        self.assertEqual(result.counts["unknown"], 1)
+
     def test_offline_cli_links_both_sources_labels_spillover_and_is_order_independent(self):
         reports = []
         with TemporaryDirectory() as tmp:

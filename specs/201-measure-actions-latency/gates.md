@@ -84,3 +84,6 @@ on the human's behalf.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — Convergence pass 1: appended T012–T014. Replay variants showed missed 1 despite conflicting publication times for the same obligation, running 0 despite a verified start and later-than-observation finish, and suppression of both push rates for a conflict wholly in the baseline. Approval and the original 11 tasks are unchanged.
 - 2026-12-17 — paused in converge after pass 1: Phase 6 done; T012–T014 await a fresh implementation session
+- 2026-12-17 — resumed: T012
+- 2026-12-17 — implement session: T012–T014 (Phase 7: Convergence)
+- 2026-12-17 — T012: reproduced false misses in both orders. All 81 focused tests passed: disputed publication plus final miss is unknown, independent dispatch, other threads and request timings survive.

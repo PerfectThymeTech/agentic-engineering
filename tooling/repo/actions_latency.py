@@ -196,6 +196,7 @@ def _distinct(stream, rows, keys, gaps):
     """Quarantine conflicting identities, retaining independent verified live facts."""
     indexed = {}
     conflicts = set()
+    disputed_actions = set()
     for row in rows:
         if row is None:
             continue
@@ -212,6 +213,8 @@ def _distinct(stream, rows, keys, gaps):
             gaps.append((stream, identity, "incomplete"))
             continue
         if identity in conflicts:
+            if stream == "actions" and identity not in indexed:
+                disputed_actions.add(_action_key(row))
             continue
         previous = indexed.setdefault(identity, row)
         if previous == row:
@@ -224,11 +227,15 @@ def _distinct(stream, rows, keys, gaps):
         del indexed[identity]
         conflicts.add(identity)
         if stream == "actions":
-            affected = {(a["pr"], a["trigger_kind"], a["trigger_id"], a["kind"]) for a in (previous, row)}
-            gaps.extend((stream, key, "ambiguous") for key in sorted(affected))
+            disputed_actions.update((_action_key(previous), _action_key(row)))
         else:
             gaps.append((stream, identity, "ambiguous"))
+    gaps.extend((stream, key, "ambiguous") for key in sorted(disputed_actions))
     return list(indexed.values())
+
+
+def _action_key(action):
+    return (action["pr"], action["trigger_kind"], action["trigger_id"], action["kind"], action["obligation"])
 
 
 def _timestamp(instant):
@@ -1081,9 +1088,12 @@ def measure_handoffs(evidence, window):
         key = (action["pr"], action["trigger_kind"], action["trigger_id"])
         by_trigger.setdefault(key, []).append(action)
     missing = {}
+    disputed = {}
     for stream, identity, reason in evidence.gaps:
-        if stream == "actions" and len(identity) == 4:
+        if stream == "actions" and len(identity) >= 4:
             missing.setdefault(identity[:3], {})[identity[3]] = reason
+            if len(identity) == 5:
+                disputed.setdefault(identity[:3], set()).add(identity[3:])
 
     requests = [event for event in evidence.events if event.get("eligible")
                 and window[0] <= utc_instant(event["at"]) < window[1]]
@@ -1096,6 +1106,8 @@ def measure_handoffs(evidence, window):
         actions = sorted(by_trigger.get(key, []), key=lambda a: (utc_instant(a["at"]), a["id"], a["kind"]))
         # A dispatch and publication are separate stages; multiple threads may each need a reply.
         obligations = {}
+        for kind, obligation in disputed.get(key, ()):
+            obligations.setdefault(obligation, set()).add(kind)
         for action in actions:
             obligations.setdefault(action["obligation"], set()).add(action["kind"])
         conflicts = {name for name, kinds in obligations.items()

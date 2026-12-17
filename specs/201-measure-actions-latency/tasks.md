@@ -67,7 +67,7 @@ Parallel checks within stories can compare queue and execution arithmetic
 
 ## Phase 7: Convergence
 
-- [ ] T012 [US2] Test conflicting deliveries alongside a final miss in `tooling/tests/test_actions_latency.py`, then retain obligation-level ambiguity through deduplication and handoff classification in `tooling/repo/actions_latency.py` per FR-007/008 (partial).
+- [X] T012 [US2] Test conflicting deliveries alongside a final miss in `tooling/tests/test_actions_latency.py`, then retain obligation-level ambiguity through deduplication and handoff classification in `tooling/repo/actions_latency.py` per FR-007/008 (partial).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` reports unknown, not missed, for conflicting publication timestamps and a final miss for that same obligation, in either order. Preserve independent dispatch timing and unrelated obligations.
 - [ ] T013 [US1] Test jobs crossing the observation cutoff in `tooling/tests/test_actions_latency.py`, then preserve evidenced as-of job state in `tooling/repo/actions_latency.py` per FR-001/003 (partial).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` counts a verified start before observation with a finish after it as running and outstanding, retains pickup, and excludes future execution and conclusion. A start after observation must not count as started.
