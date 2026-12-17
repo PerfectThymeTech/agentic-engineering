@@ -1,6 +1,7 @@
 """Measure GitHub Actions and SDD handoff latency over one or two UTC windows."""
 
 import argparse
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
@@ -520,6 +521,133 @@ def group_jobs(evidence, window):
                         for k in ("attempt_created_at", "created_at", "started_at", "completed_at"))
         groups.setdefault(key, []).append(Observation(run, job, spillover))
     return groups
+
+
+def _state(record):
+    conclusion = record.get("conclusion")
+    status = record.get("status")
+    if conclusion in ("cancelled", "skipped"):
+        return conclusion
+    if conclusion == "action_required" or status in ("waiting", "action_required"):
+        return "held"
+    if conclusion or status == "completed":
+        return "completed"
+    if status in ("queued", "pending", "requested"):
+        return "queued"
+    if status == "in_progress":
+        return "running"
+    return "unknown"
+
+
+def count_runs(runs):
+    counts = Counter(_state(run) for run in runs)
+    counts["created"] = len(runs)
+    counts["outstanding"] = counts["queued"] + counts["running"]
+    return counts
+
+
+def _interval(start, end):
+    if not start or not end:
+        return "incomplete"
+    seconds = (utc_instant(end) - utc_instant(start)).total_seconds()
+    return seconds if seconds >= 0 else "ambiguous"
+
+
+def _executed(step):
+    if not step.get("started_at") or _state(step) in ("skipped", "queued", "held"):
+        return False
+    if step.get("status") == "in_progress" or step.get("conclusion") in ("success", "failure"):
+        return True
+    return bool(step.get("completed_at") and utc_instant(step["completed_at"]) > utc_instant(step["started_at"]))
+
+
+def _creation_delay(run, job):
+    if job["run_attempt"] == 1:
+        return _interval(run.get("created_at"), job.get("created_at"))
+    origin = job.get("attempt_created_at")
+    if job["run_attempt"] == run.get("run_attempt") and run.get("attempt_created_at"):
+        if origin and origin != run["attempt_created_at"]:
+            return "ambiguous"
+        origin = run["attempt_created_at"]
+    if origin and _interval(run.get("created_at"), origin) == "ambiguous":
+        return "ambiguous"
+    return _interval(origin, job.get("created_at"))
+
+
+def _wait_seconds(job, execution):
+    if isinstance(execution, str):
+        return execution
+    spans = []
+    for step in job.get("steps", []):
+        if step.get("name") != WAIT_STEP or step.get("conclusion") == "skipped":
+            continue
+        if not step.get("started_at") or not step.get("completed_at"):
+            return "incomplete"
+        start, end = utc_instant(step["started_at"]), utc_instant(step["completed_at"])
+        if not utc_instant(job["started_at"]) <= start <= end <= utc_instant(job["completed_at"]):
+            return "ambiguous"
+        if _executed(step):
+            spans.append((start, end))
+    if not spans:
+        return "unavailable"
+    total = timedelta()
+    through = utc_instant(job["started_at"])
+    for start, end in sorted(spans):
+        if end > through:
+            total += end - max(through, start)
+            through = end
+    return total.total_seconds()
+
+
+@dataclass
+class Measurements:
+    counts: Counter
+    samples: dict[str, list[tuple[Observation, float | str]]]
+
+    @property
+    def runner_seconds(self):
+        measured = [v for _, v in self.samples["execution"] if not isinstance(v, str)]
+        return sum(measured) if measured else None
+
+
+def measure_jobs(rows):
+    counts = Counter()
+    samples = {key: [] for key in ("creation", "pickup", "execution", "wait")}
+    for row in rows:
+        run, job = row.run, row.job
+        state = _state(job)
+        counts["jobs"] += 1
+        counts[state] += 1
+        counts["spillover"] += row.spillover
+        samples["creation"].append((row, _creation_delay(run, job)))
+        if state in ("skipped", "held", "queued"):
+            continue
+
+        # A placeholder start on a skipped or unallocated job is not a pickup.
+        allocated = (job.get("runner_id") or (job.get("runner_name") or "").strip()
+                     or any(_executed(step) for step in job.get("steps", [])))
+        start = job.get("started_at") if allocated else None
+        if state == "cancelled":
+            if start:
+                counts["cancelled after start"] += 1
+            elif not allocated and "runner_id" in job and not job.get("steps"):
+                counts["cancelled before start"] += 1
+                continue
+            else:
+                counts["cancelled unknown"] += 1
+                continue
+        if start:
+            counts["started"] += 1
+        pickup = _interval(job.get("created_at"), start)
+        execution = _interval(start, None if state == "running" else job.get("completed_at"))
+        if job.get("started_at") and not allocated:
+            pickup = execution = "unavailable"
+        samples["pickup"].append((row, pickup))
+        samples["execution"].append((row, execution))
+        if run.get("path") == SWEEP_PATH and job.get("name") == WAIT_JOB:
+            samples["wait"].append((row, _wait_seconds(job, execution)))
+    counts["outstanding"] = counts["queued"] + counts["running"]
+    return Measurements(counts, samples)
 
 
 if __name__ == "__main__":

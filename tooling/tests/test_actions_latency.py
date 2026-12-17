@@ -437,3 +437,96 @@ class CollectionTest(unittest.TestCase):
         evidence = actions_latency.load_evidence(self.args, live={"runs": runs, "jobs": jobs})
         groups = actions_latency.group_jobs(evidence, self.args.window)
         self.assertEqual(len(groups), 4)
+
+
+def at(second):
+    return f"2024-02-29T10:00:{second:02}Z"
+
+
+EXECUTED = dict(WAIT, created_at=at(12), started_at=at(42), completed_at=at(50),
+                runner_id=7, status="completed", conclusion="success")
+POLL = {"name": "Wait until Copilot's review lands", "started_at": at(43), "completed_at": at(46),
+        "status": "completed", "conclusion": "success"}
+
+
+class TimingTest(unittest.TestCase):
+    def measure(self, *jobs, run=SWEEP):
+        rows = [actions_latency.Observation(run, job, False) for job in jobs]
+        return actions_latency.measure_jobs(rows)
+
+    def test_creation_pickup_execution_and_union_of_evidenced_waits(self):
+        job = dict(EXECUTED, steps=[dict(POLL, started_at=at(45), completed_at=at(48)), POLL,
+                                    dict(POLL, name="Dispatch review triage"), dict(POLL, conclusion="skipped")])
+        result = self.measure(job, run=dict(SWEEP, run_started_at=at(2)))
+        self.assertEqual({key: samples[0][1] for key, samples in result.samples.items()},
+                         {"creation": 12, "pickup": 30, "execution": 8, "wait": 5})
+        self.assertEqual(result.runner_seconds, 8)
+        self.assertEqual(result.counts["started"], 1)
+
+    def test_wait_requires_exact_workflow_job_and_executed_step_within_job(self):
+        for step, gap in ((dict(POLL, completed_at=at(51)), "ambiguous"),
+                          (dict(POLL, started_at=at(47)), "ambiguous"),
+                          (dict(POLL, completed_at=None), "incomplete"),
+                          (dict(POLL, name="Wait for review"), "unavailable"),
+                          (dict(POLL, conclusion="skipped"), "unavailable")):
+            result = self.measure(dict(EXECUTED, steps=[step]))
+            self.assertEqual(result.samples["wait"][0][1], gap)
+            self.assertEqual(result.runner_seconds, 8)
+        for job, run in ((dict(EXECUTED, name="other"), SWEEP), (EXECUTED, dict(SWEEP, path="other.yml"))):
+            self.assertFalse(self.measure(dict(job, steps=[POLL]), run=run).samples["wait"])
+
+    def test_run_counts_include_holds_only_with_explicit_evidence(self):
+        counts = actions_latency.count_runs([{"conclusion": c} for c in
+                                            ("action_required", "failure", "cancelled", "skipped")]
+                                           + [{"status": "queued"}, {"status": "in_progress"}])
+        self.assertEqual(counts["created"], 6)
+        for key in ("held", "cancelled", "skipped", "queued", "running"):
+            self.assertEqual(counts[key], 1)
+        self.assertEqual(counts["outstanding"], 2)
+
+    def test_separate_non_starts_running_and_cancellation_evidence(self):
+        result = self.measure(
+            dict(EXECUTED, conclusion="skipped"), dict(WAIT, status="queued", started_at=at(2)),
+            dict(WAIT, status="waiting"), dict(EXECUTED, status="in_progress", conclusion=None, completed_at=None),
+            dict(EXECUTED, conclusion="cancelled", runner_id=0, steps=[]),
+            dict(WAIT, conclusion="cancelled"), dict(EXECUTED, conclusion="cancelled"),
+            dict(EXECUTED, runner_id=None, steps=[POLL]))
+        for status in ("skipped", "queued", "held", "running", "cancelled before start",
+                       "cancelled after start", "cancelled unknown"):
+            self.assertEqual(result.counts[status], 1, status)
+        self.assertEqual(result.counts["cancelled"], 3)
+        self.assertEqual(result.counts["started"], 3)
+        self.assertEqual(result.counts["outstanding"], 2)
+        self.assertEqual(result.runner_seconds, 16)
+        self.assertEqual([v for _, v in result.samples["execution"] if not isinstance(v, str)], [8, 8])
+        self.assertEqual(result.samples["execution"][0][1], "incomplete")
+
+    def test_retry_uses_own_origin_only_and_preserves_independent_intervals(self):
+        retry = dict(EXECUTED, run_attempt=2)
+        for origin, expected in ((None, "incomplete"), (at(10), 2), (at(13), "ambiguous")):
+            result = self.measure(dict(retry, attempt_created_at=origin), run=RUN)
+            self.assertEqual(result.samples["creation"][0][1], expected)
+            self.assertEqual(result.runner_seconds, 8)
+        result = self.measure(dict(EXECUTED, created_at=at(44)), dict(EXECUTED, completed_at=at(40)))
+        self.assertEqual([v for _, v in result.samples["pickup"]], ["ambiguous", 30])
+        self.assertEqual([v for _, v in result.samples["execution"]], [8, "ambiguous"])
+
+    def test_parallel_jobs_accumulate_runner_seconds_only(self):
+        result = self.measure(dict(EXECUTED, created_at=START, started_at=START, completed_at=at(10)),
+                              dict(EXECUTED, id=89, created_at=START, started_at=at(5), completed_at=at(15)))
+        self.assertEqual(result.runner_seconds, 20)
+        self.assertEqual(result.samples["pickup"][0][1], 0)
+        self.assertEqual(result.counts["started"], 2)
+        self.assertIsNone(self.measure(dict(WAIT, status="queued")).runner_seconds)
+
+    def test_conflicting_retry_origins_affect_only_creation(self):
+        result = self.measure(dict(EXECUTED, run_attempt=2, attempt_created_at=at(10)),
+                              run=dict(RUN, attempt_created_at=at(11)))
+        self.assertEqual(result.samples["creation"][0][1], "ambiguous")
+        self.assertEqual(result.runner_seconds, 8)
+
+    def test_unrecognized_state_cannot_supply_runner_or_status_evidence(self):
+        result = self.measure(dict(WAIT, status="started"), dict(WAIT, conclusion="jobs"))
+        self.assertEqual(result.counts["started"], 0)
+        self.assertEqual(result.counts["jobs"], 2)
+        self.assertIsNone(result.runner_seconds)

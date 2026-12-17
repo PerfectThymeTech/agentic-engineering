@@ -62,3 +62,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T004
 - 2026-12-17 — implement session: T004–T006 (Phase 3: User Story 1 — Locate a delay (P1, MVP))
 - 2026-12-17 — T004: tests exposed missing collection and collapsed ordinary/wait paths. All 30 tests passed including 102 jobs across two attempts, adjacent-window spillover, capped splits, denied reads and stable groups.
+- 2026-12-17 — T005: failing tests for counts and timing, conflicting retry origins and reserved counter names now pass (38 focused tests). Manual two-stage example yielded 12/30/8/5 seconds, including 5 seconds of unioned polling inside 8 runner-seconds. Parallel example yielded 20 runner-seconds.
