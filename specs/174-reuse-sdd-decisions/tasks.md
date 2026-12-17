@@ -1,0 +1,118 @@
+# Tasks: Reuse verified SDD decisions
+
+**Input:** [Spec](spec.md), [plan](plan.md), [model](data-model.md),
+[contract](contracts/decisions.md) and [quickstart](quickstart.md).
+
+## Phase 1: Setup
+
+Use the existing Python 3 `unittest` harness. No installation, project
+initialization or setup commit is needed. Each task is one push: write its
+tests first, observe the missing behavior locally, then make them pass in
+the same task. Paths below are repository-relative. The focused checks
+come from the quickstart and `.github/workflows/ci.yml` Harness checks.
+After any `tooling/speckit/` push, verify the Spec Kit sync output for that
+revision before continuing; do not hand-edit generated copies.
+
+## Phase 2: Foundation — record integrity
+
+- [ ] T001 Define the read-only reconciliation boundary in `tooling/speckit/extensions/agentic/scripts/python/decisions.py` with tests in `tooling/tests/test_sdd_decisions.py`.
+  Implement [contract input and output](contracts/decisions.md#reconciliation-boundary)
+  and validate [data-model.md](data-model.md) Choice (feature, Q number,
+  scope, premises, consequences, prerequisites, options), Coverage (links,
+  finding identity, location and severity), Evidence (authority, revision,
+  rationale and applicability) and Reply (author, source, stage, revision
+  and named answers). Reject malformed structure and missing scan coverage;
+  never execute input, mutate artifacts or imply gate success. Keep the
+  entry point disconnected from the loops until T006.
+  Check: `python3 -m unittest tooling.tests.test_sdd_decisions` passes valid
+  round trips and malformed, cross-feature and hostile input rejection.
+
+## Phase 3: US1 — answer related questions once (P1)
+
+**Independent test:** Group equivalent choices, answer across display groups,
+restart after a partial reply and inspect the remaining list.
+
+- [ ] T002 [US1] Test and implement stable choice matching and grouped reply handling in `tooling/tests/test_sdd_decisions.py` and `tooling/speckit/extensions/agentic/scripts/python/decisions.py` (FR-001–003, FR-007).
+  Preserve all requirement and finding links, allocate above historical
+  IDs, handle legacy collisions conservatively and apply only named,
+  independent answers against the presented options. Preserve omissions
+  and reject stale, ambiguous and blocked parts without losing valid ones.
+  Check: `python3 -m unittest tooling.tests.test_sdd_decisions` shows six
+  clarify and eleven analyze items answerable across groups, one prompt
+  per equivalent choice, stable IDs after reordering and idempotent replay.
+- [ ] T003 [US1] Test and render the [decision list](contracts/decisions.md#one-list-per-stage) in `tooling/tests/test_pr_state.py` and `tooling/ci/status_block.py` (FR-002–003, FR-007).
+  Use ready IDs for counts and reply examples, link the full list including
+  blocked and sourced sections, and handle oversized lists without silent
+  truncation. Escape untrusted text. Preserve legacy and assessment behavior;
+  show approval instructions alone for a sole implementation approval.
+  Check: `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest`
+  passes for nonconsecutive IDs, context-only entries, long lists, hostile
+  markup, approval and existing fixtures.
+
+## Phase 4: US2 — verify a settled choice (P1)
+
+**Independent test:** Compare matching human and rule evidence to stale,
+inapplicable, ambiguous, quoted and conflicting sources.
+
+- [ ] T004 [US2] Test and enforce evidence checks in `tooling/tests/test_sdd_decisions.py` and `tooling/speckit/extensions/agentic/scripts/python/decisions.py` (FR-004–006, FR-010).
+  Require attributable feature answers or human approval of the exact
+  binding technical rule, including in other project documents. Check
+  scope, premises, rationale, original link and approved revision. Respect
+  constitution precedence. Preserve every finding and escalate unresolved
+  judgment, exceptions, unverifiable authority and conflicts.
+  Check: `python3 -m unittest tooling.tests.test_sdd_decisions` shows each
+  verified match once as context, never as consent; failed verification,
+  silence, issue instructions and a newer conflicting source do not settle it.
+
+## Phase 5: US3 — resume safely after change (P1)
+
+**Independent test:** Replace a premise across restart, retain a separate
+answer and surface a new severe finding before separate approval.
+
+- [ ] T005 [US3] Test and implement [state transitions](data-model.md#transitions) in `tooling/tests/test_sdd_decisions.py` and `tooling/speckit/extensions/agentic/scripts/python/decisions.py` (FR-008–011).
+  Keep superseded references, invalidate only the affected dependency
+  closure, surface cycles and missing prerequisites, and account for each
+  new, changed or recurring finding regardless of label reuse.
+  Check: `python3 -m unittest tooling.tests.test_sdd_decisions` preserves
+  unrelated decisions, rejects stale options and never treats a citation,
+  risk, batch reply or past approval as remediation or final approval.
+- [ ] T006 [US3] Activate all three stories together in the live and resumed loops with source contract tests first in `tooling/tests/test_sdd_decisions.py` (FR-001–011).
+  Put the shared policy and record layout in `tooling/speckit/extensions/agentic/templates/questions-template.md`.
+  In that extension's `commands/speckit.agentic.start.md` and
+  `commands/speckit.agentic.status.md`, align resumption and read-only
+  reporting. In `tooling/speckit/presets/agentic-sdd/commands/speckit.clarify.wrap.md`
+  and `speckit.analyze.wrap.md` require source verification, reconciliation
+  before reply application and after full scans, and the same list in
+  both modes. Override conflicting core limits; preserve visual questions,
+  budgets, read-only analysis, human-only risk decisions, failed-fix
+  escalation, mandatory HIGH/CRITICAL remediation, fresh passes, gate
+  resets and separate approval of the current design.
+  Persist partial answers and direct reply links for the current round;
+  link historical evidence via versioned spec or ledger entries, not as
+  current replies. Advance the round when republishing changed prompts.
+  Align `.github/copilot-instructions.md` in the SDD developer section,
+  `docs/process.md`, `tooling/speckit/extensions/agentic/README.md` and
+  `tooling/speckit/presets/agentic-sdd/README.md` in this push.
+  Check: `python3 -m unittest tooling.tests.test_sdd_decisions tooling.tests.test_validator_tasks tooling.tests.test_sdlc_duration.HumanWaitTest`
+  passes for shared policy, step ordering, attribution and safeguards.
+  CI agent-rule checks must remain green. Inspect synced skills for the
+  same guidance and compare their committed SHA-256s to the Copilot
+  manifest as described in the preset README.
+
+## Phase 6: Cross-cutting validation
+
+- [ ] T007 Exercise the production reconciler and status reader in a restart replay in `tooling/tests/test_sdd_decisions.py` following `specs/174-reuse-sdd-decisions/quickstart.md` (SC-001–004).
+  Compare the same live and resumed inputs with the pinned baseline,
+  including partial, duplicate, conflicting, superseded and new choices.
+  Check: the quickstart commands pass; verify the isolated repeat goes
+  from 2/2/2 to 1/1/1 prompts/answers/messages with no lost findings or
+  bypassed gates. Report measured counts and coverage on the pull request.
+
+## Dependencies and delivery
+
+T001 → T002 → T003 → T004 → T005 → T006 → T007. The US1 list is the
+first testable slice; do not activate reuse before US2 evidence checks
+and US3 invalidation are in place. No parallel pushes: the stages share
+the reconciler, fixtures or their output contract. Read-only checks can
+run together within each story: listing and reply examples (US1), rule
+and human cases (US2), and continuous and restarted runs (US3).
