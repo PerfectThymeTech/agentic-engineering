@@ -58,3 +58,6 @@ on the human's behalf.
 - 2026-12-17 — T002: tests failed before the workflow and probe existed; all 8 tests, action pins and pinned actionlint passed. Simulated success and denied reads produced the same three lists; denial failed the probe. No dispatch or live PR read.
 - 2026-12-17 — T003: collector tests failed before implementation; 17 benchmark and 168 related tests passed. Mocked reads verified attempt-specific links, absent jobs, expired logs, checkout failures, rerun isolation and rejection of malformed identities. Action pins and pinned actionlint passed; no live sampling.
 - 2026-12-17 — paused after T003: Phase 4 done
+- 2026-12-17 — resumed: T004
+- 2026-12-17 — implement session: T004–T005 (Phase 5: US3 — Decide whether to retain the runner)
+- 2026-12-17 — T004: metrics tests failed before implementation; all 24 benchmark tests passed. Synthetic timing separated 30s dependency, 7s pickup and 4s execution. Verified zero pickup, nearest-rank p95, rerun and failed-attempt accounting, invalid identities, drift and skew. No live sampling.

@@ -9,9 +9,13 @@ import re
 import subprocess
 import sys
 import time
+from collections import Counter
 from contextlib import redirect_stdout
+from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal
 from io import StringIO
+from statistics import median
 from threading import Timer
 from unittest.mock import call, patch
 
@@ -27,6 +31,15 @@ STEPS = ("Check out the dispatch revision", "Verify hosted checkout", "Check PR 
          "Replay discovery and record compatibility")
 UTC = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z"
 MAX_BYTES = 1024 * 1024
+BRANCH = r"[A-Za-z0-9_./-]{1,255}"
+OUTCOMES = {
+    "status": ("queued", "pending", "waiting", "in_progress", "completed"),
+    "conclusion": ("success", "failure", "timed_out", "skipped", "cancelled", "neutral",
+                   "action_required", "stale", "startup_failure"),
+}
+REQUEST_FIELDS = {"repository", "branch", "workflow", "event", "run_id", "attempt", "sha",
+                  "created_at", "slots", "limitations"}
+JOB_FIELDS = {"job_id", "url", "sha", "status", "conclusion", "created_at", "started_at", "completed_at", "probe"}
 
 
 def fixtures() -> list[dict]:
@@ -181,8 +194,7 @@ def read_probe(endpoint: str, identity: dict) -> dict:
 
 def job_slot(request: dict, label: str, jobs: list) -> dict:
     issues = []
-    slot = {"label": label, "job_id": None, "url": None, "sha": None, "status": None, "conclusion": None,
-            "created_at": None, "started_at": None, "completed_at": None, "probe": None, "limitations": issues}
+    slot = {"label": label, **dict.fromkeys(sorted(JOB_FIELDS)), "limitations": issues}
     if len(jobs) != 1:
         issues.append("duplicate jobs" if jobs else "missing job")
         return slot
@@ -200,11 +212,7 @@ def job_slot(request: dict, label: str, jobs: list) -> dict:
         else:
             timestamp(raw[field])
             slot[field] = raw[field]
-    for field, allowed in (
-        ("status", ("queued", "pending", "waiting", "in_progress", "completed")),
-        ("conclusion", ("success", "failure", "timed_out", "skipped", "cancelled", "neutral",
-                        "action_required", "stale", "startup_failure")),
-    ):
+    for field, allowed in OUTCOMES.items():
         if raw.get(field) in allowed:
             slot[field] = raw[field]
         else:
@@ -250,10 +258,13 @@ def collect_slots(request: dict, endpoint: str) -> dict:
     return {label: job_slot(request, label, group) for label, group in by_label.items()}
 
 
+def valid_repo(repo: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}", repo)
+                and repo.split("/")[1] not in (".", ".."))
+
+
 def collect(repo: str, run: str, attempt: str) -> dict:
-    if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}", repo)
-            or repo.split("/")[1] in (".", "..")
-            or not all(re.fullmatch("[1-9][0-9]{0,19}", n) for n in (run, attempt))):
+    if not valid_repo(repo) or not all(re.fullmatch("[1-9][0-9]{0,19}", n) for n in (run, attempt)):
         raise ValueError("invalid repository, run or attempt")
     path = f"repos/{repo}"
     endpoint = f"{path}/actions/runs/{run}/attempts/{attempt}"
@@ -262,7 +273,7 @@ def collect(repo: str, run: str, attempt: str) -> dict:
     info = parse_json(api(endpoint))
     if (repository["full_name"] != repo or info["repository"]["full_name"] != repo
             or info["head_repository"]["full_name"] != repo
-            or not re.fullmatch(r"[A-Za-z0-9_./-]{1,255}", branch) or info["head_branch"] != branch
+            or not re.fullmatch(BRANCH, branch) or info["head_branch"] != branch
             or info["path"] != WORKFLOW or info["event"] != "workflow_dispatch"
             or not positive(info["id"]) or info["id"] != int(run)
             or not positive(info["run_attempt"]) or info["run_attempt"] != int(attempt)
@@ -274,6 +285,205 @@ def collect(repo: str, run: str, attempt: str) -> dict:
                "limitations": [] if attempt == "1" else ["rerun"]}
     request["slots"] = collect_slots(request, endpoint)
     return request
+
+
+def seconds(value: str) -> Decimal:
+    # datetime validates the calendar but truncates fractions beyond microseconds.
+    whole = timestamp(value).replace(microsecond=0)
+    return Decimal(int(whole.timestamp())) + Decimal("0." + value[:-1].partition(".")[2])
+
+
+def distribution(values):
+    values = sorted(values)
+    if not values:
+        return None, None
+    return median(values), values[(95 * len(values) - 1) // 100]
+
+
+@dataclass
+class Timing:
+    eligible: Decimal
+    wait: Decimal
+    pickup: Decimal
+    execution: Decimal
+    read_ms: int
+
+
+@dataclass
+class Row:
+    counts: Counter = field(default_factory=Counter)
+    samples: list[Timing] = field(default_factory=list)
+    jobs: list = field(default_factory=list)
+    parity: set = field(default_factory=set)
+    compatibility: set = field(default_factory=set)
+
+    @property
+    def failed(self):
+        return self.counts["failure"] + self.counts["timed_out"]
+
+    @property
+    def total(self):
+        return self.counts["success"] + self.failed
+
+
+@dataclass
+class Window:
+    bounds: str
+    start: Decimal
+    end: Decimal
+    rows: dict = field(default_factory=lambda: {label: Row() for label in LABELS})
+    offsets: list = field(default_factory=list)
+    problems: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+
+
+def validate_limitations(record: dict) -> None:
+    reasons = record["limitations"]
+    if not isinstance(reasons, list) or not all(isinstance(s, str) and 0 < len(s) <= 200 for s in reasons):
+        raise ValueError("invalid limitations")
+
+
+def validate_record(record: dict, attempts: set, jobs: set) -> None:
+    if record.keys() != REQUEST_FIELDS or not isinstance(record["slots"], dict):
+        raise ValueError("invalid request fields")
+    run, attempt = record["run_id"], record["attempt"]
+    repo, sha = record["repository"], record["sha"]
+    if (not positive(run) or not positive(attempt) or (run, attempt) in attempts
+            or not valid_repo(repo) or not re.fullmatch(BRANCH, record["branch"])
+            or not re.fullmatch("[0-9a-f]{40}", sha) or record["event"] != "workflow_dispatch"
+            or record["workflow"] != WORKFLOW or set(record["slots"]) != set(LABELS)):
+        raise ValueError("invalid or duplicate attempt")
+    attempts.add((run, attempt))
+    validate_limitations(record)
+    for label, job in record["slots"].items():
+        if (not isinstance(job, dict) or job.keys() - {"prerequisite_completed_at"} != JOB_FIELDS | {"label", "limitations"}
+                or any(job[k] is not None and job[k] not in allowed for k, allowed in OUTCOMES.items())):
+            raise ValueError("invalid job fields")
+        job_id = job["job_id"]
+        validate_limitations(job)
+        if job["label"] != label:
+            raise ValueError("wrong job label")
+        for key in ("created_at", "started_at", "completed_at", "prerequisite_completed_at"):
+            if job.get(key) is not None:
+                timestamp(job[key])
+        if job_id is None:
+            if any(job[k] is not None for k in JOB_FIELDS):
+                raise ValueError("unexpected evidence for missing job")
+            continue
+        if (not positive(job_id) or job_id in jobs or job["sha"] != sha
+                or job["url"] != f"https://github.com/{repo}/actions/runs/{run}/job/{job_id}"):
+            raise ValueError("invalid or duplicate job")
+        jobs.add(job_id)
+        if job["probe"] is not None:
+            validate_probe(job["probe"], {"label": label, "run_id": run, "attempt": attempt, "sha": sha})
+
+
+def measure(job: dict, created: Decimal, window: Window, problems: list) -> Timing | None:
+    fields = ["created_at", "started_at", "completed_at"]
+    if "prerequisite_completed_at" in job:
+        fields.append("prerequisite_completed_at")
+    if any(job[key] is None for key in fields):
+        problems.append("missing timing")
+        return None
+    queued, started, finished, *prerequisite = map(seconds, (job[key] for key in fields))
+    eligible = max([queued, *prerequisite])
+    if not window.start <= eligible < window.end:
+        problems.append("eligibility skew across window boundary")
+    if queued < created or started < eligible or finished < started:
+        problems.append("reversed timing")
+        return None
+    return Timing(eligible, eligible - queued, started - eligible, finished - started, job["probe"]["read_ms"])
+
+
+def assess_job(row: Row, job: dict, expected: dict, problems: list) -> None:
+    outcome = job["conclusion"]
+    if job["job_id"] is None:
+        outcome = "missing"
+    elif job["status"] != "completed" or outcome not in ("success", "failure", "timed_out", "cancelled", "skipped"):
+        outcome = "unknown"
+    row.counts[outcome] += 1
+    if outcome in ("unknown", "missing", "cancelled", "skipped"):
+        problems.append(outcome)
+    probe = job["probe"]
+    if probe is None:
+        row.parity.add("unknown")
+        row.compatibility.add("unknown")
+        problems.append("missing probe")
+        return
+    differences = [key for key in ("digest", "outputs") if probe[key] != expected[key]]
+    row.parity.add("fail" if differences else "pass")
+    problems.extend(f"{key} mismatch" for key in differences)
+    failed = [tool for tool, version in probe["versions"].items() if version is None]
+    python = probe["versions"]["python"]
+    if python and not python.startswith("3."):
+        failed.append("python")
+    if not probe["read_ok"]:
+        failed.append("PR read")
+    row.compatibility.add("fail" if failed else "pass")
+    problems.extend(f"{check} failed" for check in failed)
+
+
+def add_attempt(window: Window, record: dict, created: Decimal, expected: dict) -> None:
+    run, attempt = record["run_id"], record["attempt"]
+    name = f"run {run}/{attempt}"
+    problems = list(record["limitations"])
+    if attempt != 1 and "rerun" not in problems:
+        problems.append("rerun")
+    times = {}
+    slots = record["slots"]
+    for label, row in window.rows.items():
+        job = slots[label]
+        row.jobs.append((run, attempt, job["url"]))
+        reasons = list(job["limitations"])
+        assess_job(row, job, expected, reasons)
+        if job["probe"] is not None:
+            timing = measure(job, created, window, reasons)
+            if timing:
+                times[label] = timing
+        problems.extend(f"{label}: {reason}" for reason in reasons)
+        if job["conclusion"] in ("failure", "timed_out"):
+            window.notes.append(f"{name} {label}: {job['conclusion']} excluded from paired timings")
+    if len(times) == 2:
+        left, right = LABELS
+        window.offsets.append(abs(times[left].eligible - times[right].eligible))
+        if slots[left]["probe"]["versions"] != slots[right]["probe"]["versions"]:
+            window.notes.append(f"{name}: tool versions differ")
+    if (slots[LABELS[0]]["job_id"] is None) != (slots[LABELS[1]]["job_id"] is None):
+        problems.append("uneven runner coverage (skew)")
+    if problems:
+        window.problems.append(f"{name}: " + "; ".join(problems))
+    elif all(job["conclusion"] == "success" for job in slots.values()):
+        for label, timing in times.items():
+            window.rows[label].samples.append(timing)
+    if any("prerequisite_completed_at" in job for job in slots.values()):
+        window.problems.append(f"{name}: simulated dependency; illustrative only")
+
+
+def analyze(records: list, bounds: list) -> tuple[list, list]:
+    windows = []
+    for interval in bounds:
+        start, end = map(seconds, interval.split("/"))
+        if start >= end:
+            raise ValueError("empty or reversed window")
+        windows.append(Window(interval, start, end))
+    windows.sort(key=lambda w: w.start)
+    if not windows or not records or any(a.end > b.start for a, b in zip(windows, windows[1:])):
+        raise ValueError("missing evidence or overlapping windows")
+    attempts, jobs = set(), set()
+    for record in records:
+        validate_record(record, attempts, jobs)
+        if any(record[k] != records[0][k] for k in ("repository", "branch", "sha")):
+            raise ValueError("mixed benchmark sources")
+    expected = replay()
+    outside = []
+    for record in sorted(records, key=lambda r: (r["run_id"], r["attempt"])):
+        created = seconds(record["created_at"])
+        window = next((w for w in windows if w.start <= created < w.end), None)
+        if window is None:
+            outside.append(record)
+        else:
+            add_attempt(window, record, created, expected)
+    return windows, outside
 
 
 def main() -> int:

@@ -7,6 +7,9 @@ import subprocess
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta
+from decimal import Decimal
+from functools import cache
 from io import BytesIO, StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -329,3 +332,124 @@ class CollectionTest(unittest.TestCase):
             self.assertIsNone(self.collect()["slots"]["ubuntu-latest"]["probe"])
             self.assertEqual(timer.call_count, 5)
             self.assertLessEqual(timer.call_args.args[0], 30)
+
+
+WINDOWS = ["2026-12-17T08:00:00Z/2026-12-17T09:00:00Z", "2026-12-17T09:00:00Z/2026-12-17T10:00:00Z"]
+BASE, SLIM = benchmark.LABELS
+
+
+@cache
+def replay_json():
+    return json.dumps(benchmark.replay())
+
+
+def sample(run=1, window=0, pickup=(20, 18), attempt=1):
+    start = datetime(2026, 12, 17, 8 + window)
+
+    def at(seconds):
+        return (start + timedelta(seconds=seconds)).isoformat() + "Z"
+
+    sha = "a" * 40
+    slots = {}
+    for i, label in enumerate(benchmark.LABELS):
+        job_id = run * 100 + attempt * 2 + i
+        probe = {"run_id": run, "attempt": attempt, "label": label, "sha": sha, "read_ok": True, "read_ms": 125,
+                 "versions": {"python": "3.12", **dict.fromkeys(benchmark.TOOLS, "1.2")}, **json.loads(replay_json())}
+        slots[label] = {"label": label, "job_id": job_id, "sha": sha, "status": "completed", "conclusion": "success",
+                        "url": f"https://github.com/o/r/actions/runs/{run}/job/{job_id}", "limitations": [],
+                        "created_at": at(0), "started_at": at(pickup[i]), "completed_at": at(pickup[i] + 4),
+                        "probe": probe}
+    return {"repository": "o/r", "branch": "main", "sha": sha, "workflow": benchmark.WORKFLOW,
+            "event": "workflow_dispatch", "created_at": at(0), "run_id": run, "attempt": attempt,
+            "slots": slots, "limitations": []}
+
+
+class MetricsTest(unittest.TestCase):
+    def test_dependency_wait_real_zero_and_eligibility_offset(self):
+        record = sample(pickup=(37, 0))
+        record["slots"][BASE]["prerequisite_completed_at"] = "2026-12-17T08:00:30Z"
+        windows, outside = benchmark.analyze([record], WINDOWS)
+        self.assertEqual(outside, [])
+        baseline = windows[0].rows[BASE].samples[0]
+        self.assertEqual((baseline.wait, baseline.pickup, baseline.execution), (30, 7, 4))
+        self.assertEqual(windows[0].rows[SLIM].samples[0].pickup, 0)
+        self.assertEqual(windows[0].offsets, [30])
+        self.assertFalse(windows[1].rows[SLIM].samples)
+
+    def test_median_and_nearest_rank_do_not_round_before_comparison(self):
+        self.assertEqual(benchmark.distribution([]), (None, None))
+        self.assertEqual(benchmark.distribution([9, 3, 5]), (5, 9))
+        self.assertEqual(benchmark.distribution(list(range(20, 0, -1))), (10.5, 19))
+        records = [sample(1, pickup=(1.000001, 0)), sample(2, pickup=(2, 200))]
+        windows, _ = benchmark.analyze(records, WINDOWS)
+        times = [t.pickup for t in windows[0].rows[BASE].samples]
+        self.assertEqual(benchmark.distribution(times), (Decimal("1.5000005"), 2))
+        self.assertEqual(len(windows[0].rows[SLIM].samples), 2)
+
+    def test_failed_attempts_stay_in_denominator_and_reruns_do_not_replace_them(self):
+        records = [sample(i) for i in range(1, 7)]
+        for record, conclusion in zip(records, ("failure", "timed_out", "cancelled", "skipped", None, "success")):
+            record["slots"][SLIM]["conclusion"] = conclusion
+        records[1]["slots"][SLIM]["started_at"] = None
+        records.append(sample(1, attempt=2))
+        windows, _ = benchmark.analyze(records, WINDOWS)
+        latest, slim = (windows[0].rows[label] for label in benchmark.LABELS)
+        self.assertEqual((slim.failed, slim.total, latest.total), (2, 4, 7))
+        self.assertEqual([slim.counts[k] for k in ("cancelled", "skipped", "unknown")], [1, 1, 1])
+        self.assertEqual(len(slim.samples), 1)
+        self.assertEqual(len(latest.samples), 1)
+        self.assertIn("rerun", " ".join(windows[0].problems))
+
+    def test_pair_exclusions_do_not_drop_successes_from_reliability(self):
+        for change in ({"completed_at": None}, {"completed_at": "2026-12-17T08:00:01Z"},
+                       {"created_at": "2026-12-17T07:59:59Z"}, {"prerequisite_completed_at": None},
+                       {"prerequisite_completed_at": "2026-12-17T08:00:40Z"}, {"probe": None}):
+            with self.subTest(change=change):
+                record = sample()
+                record["slots"][BASE].update(change)
+                windows, _ = benchmark.analyze([record], WINDOWS)
+                self.assertTrue(windows[0].problems)
+                for row in windows[0].rows.values():
+                    self.assertEqual(row.total, 1)
+                    self.assertFalse(row.samples)
+
+    def test_skew_partial_windows_and_output_or_fixture_drift(self):
+        records = [sample(i) for i in range(1, 4)]
+        records[0]["slots"][SLIM].update(created_at="2026-12-17T09:00:00Z", started_at="2026-12-17T09:00:01Z",
+                                         completed_at="2026-12-17T09:00:05Z")
+        records[1]["slots"][BASE]["probe"]["digest"] = "b" * 64
+        records[2]["slots"][SLIM]["probe"]["outputs"][1] = [8]
+        windows, outside = benchmark.analyze(records + [sample(4, window=2)], WINDOWS)
+        self.assertEqual([r["run_id"] for r in outside], [4])
+        self.assertFalse(windows[0].rows[BASE].samples)
+        self.assertFalse(windows[1].rows[SLIM].total)
+        for reason in ("skew", "digest", "outputs"):
+            self.assertIn(reason, " ".join(windows[0].problems))
+
+    def test_rejects_invalid_windows_duplicated_or_unrelated_evidence(self):
+        for bounds in (WINDOWS * 2, [WINDOWS[0], "2026-12-17T08:59:59Z/2026-12-17T10:00:00Z"],
+                       [WINDOWS[0].replace("08:", "09:")], [WINDOWS[0].replace("Z", "")]):
+            with self.subTest(bounds=bounds), self.assertRaises(ValueError):
+                benchmark.analyze([sample()], bounds)
+        with self.assertRaises(ValueError):
+            benchmark.analyze([sample(), sample()], WINDOWS)
+        for change in ({"event": "push"}, {"workflow": "other"}, {"repository": "other/repo"},
+                       {"sha": "b" * 40}, {"branch": "other"}, {"attempt": True}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                benchmark.analyze([sample(), dict(sample(2), **change)], WINDOWS)
+        for change in ({"label": SLIM}, {"sha": "b" * 40}, {"job_id": True}, {"url": "https://invalid/"},
+                       {"conclusion": ["success"]}, {"status": "made-up"}, {"extra": "invalid"},
+                       {"job_id": 102, "url": "https://github.com/o/r/actions/runs/2/job/102"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                second = sample(2)
+                second["slots"][BASE].update(change)
+                benchmark.analyze([sample(), second], WINDOWS)
+
+    def test_versions_can_differ_but_python_must_be_compatible(self):
+        records = [sample(1), sample(2)]
+        records[0]["slots"][SLIM]["probe"]["versions"]["python"] = "3.13"
+        records[1]["slots"][SLIM]["probe"]["versions"]["python"] = "2.7"
+        windows, _ = benchmark.analyze(records, WINDOWS)
+        self.assertEqual(len(windows[0].rows[BASE].samples), 1)
+        self.assertIn("tool versions differ", " ".join(windows[0].notes))
+        self.assertIn("python failed", " ".join(windows[0].problems))

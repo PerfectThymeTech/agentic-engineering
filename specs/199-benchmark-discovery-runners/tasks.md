@@ -56,7 +56,7 @@ paired job records using synthetic inputs, without GitHub calls.
 **Independent test:** Supply synthetic evidence to reproduce both decisions
 and the table without running either hosted job.
 
-- [ ] T004 [US3] Test pair validation and metric calculations first in `tooling/tests/test_discovery_benchmark.py`, then implement them in `tooling/ci/discovery_benchmark.py` (FR-005–007, SC-003).
+- [X] T004 [US3] Test pair validation and metric calculations first in `tooling/tests/test_discovery_benchmark.py`, then implement them in `tooling/ci/discovery_benchmark.py` (FR-005–007, SC-003).
   Apply [data-model.md](data-model.md#records) `Window.start`, `Window.end`
   and [timing rules](data-model.md#validation-and-timing). Check:
   `python3 -m unittest discover -s tooling/tests -p 'test_discovery_benchmark.py' -v`
