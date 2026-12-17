@@ -693,9 +693,7 @@ class CollectionTest(unittest.TestCase):
 
     def test_collection_uses_the_authenticated_record_when_prior_artifacts_expire(self):
         source = with_mirror(review_snapshot(80, [CHANGE]))
-        findings, _ = spec_findings.reconcile(source, PR_URL)
-        record = spec_findings.make_outstanding_record(
-            source["target"], "request-80", None, findings)
+        record = spec_findings.restore_outstanding_record(source, "request-80", PR_URL)
         carried = spec_findings.carry_outstanding_record(
             record, self.request["target"], self.request["request_id"])
         self.request["outstanding_record"] = carried
@@ -709,6 +707,9 @@ class CollectionTest(unittest.TestCase):
         self.assertEqual(snapshot["history"], [])
         self.assertEqual(snapshot["outstanding_record"], carried)
         self.assertIn("R80F1", spec_findings.reconcile(snapshot, PR_URL)[0])
+        self.reviews[0]["body"] = self.reviews[0]["body"].replace("Show the missing message.", "Altered.")
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
+            self.collect()
 
     def test_collection_keeps_original_link_context_after_disposition(self):
         source = review_snapshot(80, [CHANGE])
@@ -741,6 +742,18 @@ class CollectionTest(unittest.TestCase):
             self.collect()
 
     def test_clean_review_cannot_replace_legacy_history_with_missing_artifacts(self):
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [])
+        del self.artifacts[1080, "manifest"]
+        del self.artifacts[1080, "receipt"]
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
+            self.collect()
+
+    def test_a_predecessor_alone_does_not_cover_an_unavailable_publication(self):
+        empty = spec_findings.make_outstanding_record(
+            self.request["target"], "request-80", None, {})
+        self.request["outstanding_record"] = spec_findings.carry_outstanding_record(
+            empty, self.request["target"], self.request["request_id"])
         self.add_review(80, [CHANGE])
         self.add_review(81, [])
         del self.artifacts[1080, "manifest"]

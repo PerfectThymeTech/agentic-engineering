@@ -148,7 +148,8 @@ def _review_source_url(url: str, pr: int, review_id: int) -> bool:
     return bool(re.search(rf"/pull/{pr}#pullrequestreview-{review_id}\Z", url))
 
 
-def _seal_outstanding(target: dict, request_id: str, predecessor: str | None, findings: list[dict]) -> dict:
+def _seal_outstanding(target: dict, request_id: str, predecessor: str | None, findings: list[dict],
+                      coverage: list[dict] | None = None) -> dict:
     if (not isinstance(target, dict) or not _positive(target.get("repository_id")) or not _positive(target.get("pr"))
             or not _text(target.get("branch")) or not re.fullmatch("[0-9a-f]{40}", target.get("head", ""))
             or not _text(request_id) or (predecessor is not None
@@ -156,11 +157,12 @@ def _seal_outstanding(target: dict, request_id: str, predecessor: str | None, fi
         raise InvalidReview("Invalid outstanding-finding record binding")
     payload = {"version": OUTSTANDING_VERSION, "complete": True, "repository_id": target["repository_id"],
                "pr": target["pr"], "target": target, "request_id": request_id, "predecessor": predecessor,
-               "count": len(findings), "findings": findings}
+               "count": len(findings), "findings": findings, "coverage": coverage or []}
     return {**payload, "sha256": digest(payload)}
 
 
-def make_outstanding_record(target: dict, request_id: str, predecessor: str | None, findings: dict) -> dict:
+def make_outstanding_record(target: dict, request_id: str, predecessor: str | None, findings: dict,
+                            coverage: list[dict] | None = None) -> dict:
     """Persist only unresolved changes whose current source has a verified receipt."""
     items = []
     for key, row in sorted(findings.items()):
@@ -189,14 +191,15 @@ def make_outstanding_record(target: dict, request_id: str, predecessor: str | No
                       "receipt": {"review_id": review_id, "request_id": source_request,
                                   "target": source_target, "sha256": receipt["sha256"]},
                       "item_sha256": change_digest(item)})
-    return _seal_outstanding(target, request_id, predecessor, items)
+    return _seal_outstanding(target, request_id, predecessor, items, coverage)
 
 
 def validate_outstanding_record(record: dict, target: dict, request_id: str) -> dict:
     """Validate schema, binding, completeness, count, digest and every source receipt link."""
     fields = {"version", "complete", "repository_id", "pr", "target", "request_id", "predecessor", "count",
               "findings", "sha256"}
-    if (not isinstance(record, dict) or set(record) != fields or record.get("version") != OUTSTANDING_VERSION
+    if (not isinstance(record, dict) or set(record) not in (fields, fields | {"coverage"})
+            or record.get("version") != OUTSTANDING_VERSION
             or record.get("complete") is not True or record.get("repository_id") != target.get("repository_id")
             or record.get("pr") != target.get("pr") or record.get("target") != target
             or record.get("request_id") != request_id or type(record.get("count")) is not int
@@ -207,6 +210,18 @@ def validate_outstanding_record(record: dict, target: dict, request_id: str) -> 
     payload = {key: value for key, value in record.items() if key != "sha256"}
     if not re.fullmatch("[0-9a-f]{64}", record.get("sha256", "")) or digest(payload) != record["sha256"]:
         raise InvalidReview("Outstanding-finding record digest mismatch")
+    coverage = record.get("coverage", [])
+    if not isinstance(coverage, list):
+        raise InvalidReview("Invalid publication coverage")
+    covered = set()
+    for entry in coverage:
+        if (not isinstance(entry, dict) or set(entry) != {"run", "attempt", "review", "sha256"}
+                or not all(_positive(entry.get(k)) for k in ("run", "attempt", "review"))
+                or not isinstance(entry.get("sha256"), str)
+                or not re.fullmatch("[0-9a-f]{64}", entry["sha256"])
+                or (entry["run"], entry["attempt"]) in covered):
+            raise InvalidReview("Invalid publication coverage")
+        covered.add((entry["run"], entry["attempt"]))
     seen = set()
     for row in record["findings"]:
         if (not isinstance(row, dict)
@@ -241,7 +256,22 @@ def outstanding_open(record: dict) -> dict:
 
 def carry_outstanding_record(record: dict, target: dict, request_id: str) -> dict:
     validate_outstanding_record(record, record["target"], record["request_id"])
-    return _seal_outstanding(target, request_id, record["sha256"], record["findings"])
+    return _seal_outstanding(target, request_id, record["sha256"], record["findings"], record.get("coverage", []))
+
+
+def publication_coverage(snapshot: dict, previous: dict | None = None) -> list[dict]:
+    covered = {(row["run"], row["attempt"]): row for row in (previous or {}).get("coverage", [])}
+    for entry in [snapshot, *snapshot["history"]]:
+        receipt, attempt, review = entry.get("receipt"), entry["attempt"], entry["review"]
+        if not isinstance(receipt, dict):
+            raise InvalidReview("Cannot cover a partial publication")
+        row = {"run": attempt["run_id"], "attempt": attempt["run_attempt"],
+               "review": review["id"], "sha256": receipt["sha256"]}
+        identity = (row["run"], row["attempt"])
+        if identity in covered and covered[identity] != row:
+            raise InvalidReview("Conflicting publication coverage")
+        covered[identity] = row
+    return [covered[key] for key in sorted(covered)]
 
 
 def restore_outstanding_record(snapshot: dict, request_id: str, pr_url: str,
@@ -252,7 +282,8 @@ def restore_outstanding_record(snapshot: dict, request_id: str, pr_url: str,
     findings, partial = reconcile(snapshot, pr_url)
     if partial:
         raise InvalidReview("Cannot restore history from a partial publication")
-    return make_outstanding_record(snapshot["target"], request_id, predecessor, findings)
+    return make_outstanding_record(snapshot["target"], request_id, predecessor, findings,
+                                   publication_coverage(snapshot))
 
 
 def _validate_links(record: dict, prior: dict) -> None:
@@ -964,10 +995,17 @@ def collect(pr: dict) -> dict:
         names = {meta["name"] for meta in artifacts}
         manifests = [meta for meta in artifacts
                      if re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])]
-        if (not manifests and
-                ("outstanding_record" not in request
-                 or request["outstanding_record"]["predecessor"] is None)):
-            raise InvalidReview("Cannot establish complete review history")
+        if not manifests:
+            coverage = request.get("outstanding_record", {}).get("coverage", [])
+            covered = [row for row in coverage if row["run"] == run_id]
+            run_url = f"{repo_url}/actions/runs/{run_id}"
+            for review in runs[run_id]:
+                matches = [row for row in covered if row["review"] == review["id"]]
+                if len(matches) != 1:
+                    raise InvalidReview("Cannot establish complete review history")
+                body = published_body(review, run_url, matches[0]["attempt"])
+                if not body or digest(parse_record(body)) != matches[0]["sha256"]:
+                    raise InvalidReview("Cannot establish complete review history")
         for meta in manifests:
             match = re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])
             ordinal = int(match[1])

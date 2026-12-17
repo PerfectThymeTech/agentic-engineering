@@ -1318,8 +1318,11 @@ def outstanding_record_from_snapshot(reviews, snapshot: dict, target: dict, requ
     findings, partial = reviews.reconcile(snapshot, pr_url)
     if partial:
         raise reviews.InvalidReview("Cannot reconcile a partial publication")
+    if previous:
+        reviews.validate_outstanding_record(previous, previous["target"], previous["request_id"])
     record = reviews.make_outstanding_record(
-        target, request_id, previous.get("sha256") if previous else None, findings)
+        target, request_id, previous.get("sha256") if previous else None, findings,
+        reviews.publication_coverage(snapshot, previous))
     current_open = reviews.outstanding_open(record)
     dispositions = {item["id"] for item in snapshot.get("dispositions", [])
                     if isinstance(item, dict) and item.get("action") in ("fixed", "dismissed")}
@@ -1328,7 +1331,7 @@ def outstanding_record_from_snapshot(reviews, snapshot: dict, target: dict, requ
             raise reviews.InvalidReview("Verified history does not cover every previously open finding")
     if previous and previous.get("target") == target and previous.get("request_id") == request_id:
         reviews.validate_outstanding_record(previous, target, request_id)
-        if previous["findings"] == record["findings"]:
+        if previous["findings"] == record["findings"] and previous.get("coverage", []) == record["coverage"]:
             return previous
     return record
 
