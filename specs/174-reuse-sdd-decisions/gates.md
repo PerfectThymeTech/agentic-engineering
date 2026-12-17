@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
-review_rounds: 3
+review_rounds: 4
 updated: 2026-12-17
 ---
 
@@ -94,3 +94,4 @@ on the human's behalf.
 - 2026-12-17 — design revision: contract, data model, plan and T012 now specify immutable presentation IDs, stale or ambiguous reply handling, and source-sync verification
 - 2026-12-17 — analyze pass 3 at dbb1b9fc2bf855bf2cbf691427eb123cf544fd0f: no unresolved findings in the revised presentation-ID contract, plan, data model and T012 replan; reconciler inventory finding_ids=[]; implementation approval reset
 - 2026-12-17 — superseded old Q5 implementation prompt for eec6321; Q6 is the sole approval prompt for the dbb1b9f revised presentation-ID design
+- 2026-12-17 — review round 4: 0 applied, 0 rejected, 3 escalated. Recorded the maintainer's presentation-ID Option 1 decision on the decisions.py:585 and two T012 threads; implementation, regressions, sync and reconvergence stay with the PR author after Q6 approval, so the threads stay open for evidence
