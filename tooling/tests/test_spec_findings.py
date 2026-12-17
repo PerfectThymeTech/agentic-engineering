@@ -645,7 +645,7 @@ class CollectionTest(unittest.TestCase):
         self.reviews.append(source["review"])
         self.comments.extend(source["threads"])
 
-    def collect(self):
+    def collect(self, recovery_request=None):
         def pages(path, key=""):
             if path == "pulls/17/reviews":
                 return self.reviews
@@ -659,9 +659,19 @@ class CollectionTest(unittest.TestCase):
                 patch.object(spec_findings, "reservation", return_value=self.request), \
                 patch.object(spec_findings, "verify_run") as verify, \
                 patch.object(spec_findings, "artifact", side_effect=lambda r, n, k, a: self.artifacts[r, k]):
-            result = spec_findings.collect(self.pr)
+            result = spec_findings.collect(self.pr, recovery_request=recovery_request)
             self.assertTrue(verify.called)
             return result
+
+    def test_recovery_replays_publications_without_trusting_corrupt_record(self):
+        self.add_review(81, [CHANGE])
+        self.request["outstanding_record"] = {"complete": False}
+        recovery_request = {key: value for key, value in self.request.items() if key != "outstanding_record"}
+        snapshot = self.collect(recovery_request)
+        record = spec_findings.restore_outstanding_record(snapshot, self.request["request_id"], PR_URL)
+        self.assertIn("R81F1", spec_findings.outstanding_open(record))
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.collect(self.request)
 
     def test_collect_pinned_publisher_reference_on_current_and_prior_reviews(self):
         self.add_review(80, [CHANGE])
@@ -758,6 +768,17 @@ class CollectionTest(unittest.TestCase):
         self.add_review(81, [])
         del self.artifacts[1080, "manifest"]
         del self.artifacts[1080, "receipt"]
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
+            self.collect()
+
+    def test_deleted_covered_review_does_not_count_as_readable_history(self):
+        source = review_snapshot(80, [CHANGE])
+        record = spec_findings.restore_outstanding_record(source, "request-80", PR_URL)
+        carried = spec_findings.carry_outstanding_record(
+            record, self.request["target"], self.request["request_id"])
+        self.request["outstanding_record"] = carried
+        self.request["open"] = spec_findings.outstanding_open(carried)
+        self.add_review(81, [])
         with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
             self.collect()
 

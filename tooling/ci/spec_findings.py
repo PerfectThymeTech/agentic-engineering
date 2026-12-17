@@ -818,7 +818,14 @@ def new_request(target: dict, previous: dict | None, revision: str, actor: str, 
     return request
 
 
-def scheduling_record(number: int) -> tuple[int | None, dict | None]:
+def validate_reservation_history(request: dict) -> None:
+    if "outstanding_record" in request:
+        record = validate_outstanding_record(request["outstanding_record"], request["target"], request["request_id"])
+        if request["open"] != outstanding_open(record):
+            raise InvalidReview("Reservation outstanding findings do not match its complete record")
+
+
+def scheduling_record(number: int, *, validate_history: bool = True) -> tuple[int | None, dict | None]:
     comments = entries(f"issues/{number}/comments")
     records = [c for c in comments if _bot(c) and (c.get("body") or "").startswith(REQUEST_MARKER)]
     if not records:
@@ -836,10 +843,8 @@ def scheduling_record(number: int) -> tuple[int | None, dict | None]:
                    or not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value)
                    for key, value in request["link_open"].items())):
         raise InvalidReview("Malformed review link authorization")
-    if "outstanding_record" in request:
-        record = validate_outstanding_record(request["outstanding_record"], request["target"], request["request_id"])
-        if request["open"] != outstanding_open(record):
-            raise InvalidReview("Reservation outstanding findings do not match its complete record")
+    if validate_history:
+        validate_reservation_history(request)
     return records[0]["id"], request
 
 
@@ -966,11 +971,13 @@ def check_evaluation(run: dict) -> dict:
     return stamp
 
 
-def collect(pr: dict) -> dict:
+def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
     """Discover candidates from the PR; authorize only by matching run artifacts and live read-back."""
     target = live_target(pr, int(os.environ["GITHUB_REPOSITORY_ID"]))
     number = target["pr"]
-    request = reservation(target)
+    request = reservation(target) if recovery_request is None else recovery_request
+    if request.get("target") != target or (recovery_request is not None and "outstanding_record" in request):
+        raise InvalidReview("Invalid recovery reservation")
     if request["state"] == "pending":
         return dict(same_repo=True, complete=False, pending=True, target=target, request_id=request["request_id"])
     ref = "refs/heads/" + os.environ["DEFAULT_BRANCH"]
@@ -988,6 +995,13 @@ def collect(pr: dict) -> dict:
         match = re.search(r",\s*run:\s*" + re.escape(repo_url) + r"/actions/runs/([1-9][0-9]*)\s*(?:,|$)", footer)
         if match:
             runs.setdefault(int(match[1]), []).append(review)
+
+    for covered in request.get("outstanding_record", {}).get("coverage", []):
+        copies = [review for review in runs.get(covered["run"], []) if review["id"] == covered["review"]]
+        run_url = f"{repo_url}/actions/runs/{covered['run']}"
+        body = published_body(copies[0], run_url, covered["attempt"]) if len(copies) == 1 else None
+        if not body or digest(parse_record(body)) != covered["sha256"]:
+            raise InvalidReview("Cannot establish complete review history")
 
     active, history = [], []
     for run_id in sorted(runs):

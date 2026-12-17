@@ -1183,13 +1183,15 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
     snapshot["dispositions"] = [outcomes[k] for k in sorted(outcomes)]
 
 
-def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides: Callable) -> dict:
+def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides: Callable,
+                    recovery_request: dict | None = None) -> dict:
     # Only the trusted gate harness includes this module, not the isolated triage bundles.
     import spec_findings
     import zipfile
 
     try:
-        snapshot = spec_findings.collect(pr)
+        snapshot = (spec_findings.collect(pr, recovery_request=recovery_request) if recovery_request is not None
+                    else spec_findings.collect(pr))
         if snapshot.get("complete"):
             read_dispositions(snapshot, timeline, threads, decides)
         blocking, escalated = blocking_threads(threads, decides, lock_times(timeline))
@@ -1207,10 +1209,11 @@ def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides
     return snapshot
 
 
-def live_review_snapshot(repo: str, pr: dict, timeline: list[dict], decides: Callable) -> dict:
+def live_review_snapshot(repo: str, pr: dict, timeline: list[dict], decides: Callable,
+                         recovery_request: dict | None = None) -> dict:
     number = pr["number"]
     threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
-    return review_snapshot(pr, threads, timeline, decides)
+    return review_snapshot(pr, threads, timeline, decides, recovery_request)
 
 
 def finding_batch(repo: str, pr: dict, timeline: list[dict], threads: list[dict], decides: Callable):
@@ -1384,13 +1387,11 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             return "No owned review paths."
         timeline = fetch_timeline(repo, number)
         actor, retry = review_authority(pr, timeline, decides)
-        comment, previous = reviews.scheduling_record(number)
+        comment, previous = reviews.scheduling_record(number, validate_history=False)
         ref = os.environ["DEFAULT_BRANCH"]
         revision = trusted_checkout()
         if not actor and (not previous or previous["target"] != target):
             return "No unblocked writer. A maintainer with write access must add sdd:re-review."
-        request = reviews.new_request(target, previous, revision, actor, retry, {})
-
         def save(record):
             nonlocal comment
             live = reviews.api(f"pulls/{number}")
@@ -1400,6 +1401,27 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             if reviews.scheduling_record(number) != (comment, record):
                 raise reviews.InvalidReview("Unconfirmed reservation")
 
+        if previous:
+            try:
+                reviews.validate_reservation_history(previous)
+            except (reviews.InvalidReview, TypeError, KeyError, AttributeError):
+                original = previous
+                previous = {key: value for key, value in previous.items() if key != "outstanding_record"}
+                prior = previous["target"]
+                old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
+                snapshot = live_review_snapshot(repo, old_pr, timeline, decides, recovery_request=previous)
+                if not snapshot.get("complete"):
+                    return recovery
+                url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
+                restored = outstanding_record_from_snapshot(
+                    reviews, snapshot, prior, previous["request_id"], None, previous["open"], url, prior)
+                if reviews.scheduling_record(number, validate_history=False) != (comment, original):
+                    raise reviews.InvalidReview("Reservation changed during history restoration")
+                previous["outstanding_record"] = restored
+                previous["open"] = reviews.outstanding_open(restored)
+                save(previous)
+
+        request = reviews.new_request(target, previous, revision, actor, retry, {})
         if request:
             if previous:
                 prior = previous["target"]

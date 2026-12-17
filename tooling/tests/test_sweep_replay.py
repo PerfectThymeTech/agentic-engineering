@@ -537,7 +537,7 @@ class CoordinatorTest(unittest.TestCase):
         with patch.object(reviews, "api", self.api), patch.object(reviews, "entries", self.entries), \
                 patch.object(subprocess, "check_output", return_value=self.checkout), \
                 patch.object(reviews, "active_queue", side_effect=lambda *args: self.queue), \
-                patch.object(reviews, "scheduling_record", side_effect=lambda n: (123, deepcopy(self.request))), \
+                patch.object(reviews, "scheduling_record", side_effect=lambda n, **kw: (123, deepcopy(self.request))), \
                 patch.object(reviews, "check_evaluation", side_effect=lambda run: self.stamps.get(run["id"], {})), \
                 patch.object(triage_sweep, "save_reservation", save), patch.object(triage_sweep, "gh_text", send), \
                 patch.object(triage_sweep, "fetch_timeline", return_value=list(timeline)), \
@@ -692,6 +692,41 @@ class CoordinatorTest(unittest.TestCase):
         self.runs.clear()
         self.assertIn("fresh PR event", self.tick())
         self.assertFalse(self.calls or self.reruns)
+
+    def test_invalid_record_restores_verified_history_before_replacement(self):
+        from tooling.tests.test_spec_findings import CHANGE, review_snapshot
+
+        source = review_snapshot(81, [CHANGE])
+        target = reviews.live_target(self.pr, 42)
+        source["target"] = source["receipt"]["target"] = target
+        source["attempt"]["checkout"] = source["review"]["commit_id"] = target["head"]
+        source["review"]["html_url"] = "https://github.com/octo/repo/pull/14#pullrequestreview-81"
+        source["request_id"] = source["attempt"]["request_id"] = source["receipt"]["request_id"] = "c" * 32
+        self.snapshot = source
+        self.request = dict(target=target, request_id="c"*32, revision=self.revision, actor="writer",
+                            state="dispatched", run_id=91, run_attempt=1, retry=0, heads=[target["head"]],
+                            open={"R81F1": reviews.change_digest(CHANGE)}, refresh={},
+                            outstanding_record={"complete": False})
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        event = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"])
+        self.after_sleep = self.observe_failure
+        with patch.dict(os.environ, GITHUB_SERVER_URL="https://github.com"):
+            self.tick([event])
+        self.assertIn("R81F1", self.request["open"])
+        self.assertEqual(self.request["outstanding_record"]["complete"], True)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_invalid_record_without_complete_history_stays_blocked(self):
+        target = reviews.live_target(self.pr, 42)
+        self.request = dict(target=target, request_id="c"*32, revision=self.revision, actor="writer",
+                            state="dispatched", run_id=91, run_attempt=1, retry=0, heads=[target["head"]],
+                            open={"R81F1": "d"*64}, refresh={}, outstanding_record={"complete": False})
+        original = deepcopy(self.request)
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        event = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"])
+        self.assertIn("recovery", self.tick([event]))
+        self.assertEqual(self.request, original)
+        self.assertFalse(self.calls)
 
     def test_explicit_recovery_waits_for_a_current_failure_and_deduplicates_the_label(self):
         self.tick()
