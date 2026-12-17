@@ -327,6 +327,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Check out the sweep script
+        id: trusted
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -335,7 +336,30 @@ jobs:
           sparse-checkout: |
             tooling/ci
             .github/CODEOWNERS
+            .github/sdd-readiness.json
           sparse-checkout-cone-mode: false
+
+      - name: Reconcile cloud draft readiness
+        if: >-
+          vars.AGENTIC_WORKFLOWS == 'on' && steps.trusted.outputs.commit == github.sha &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+          !inputs.wait && !inputs.handoff && !inputs.requested_at &&
+          contains(fromJSON('["workflow_run", "check_run", "issue_comment", "schedule", "workflow_dispatch"]'), github.event_name)
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELAY_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+          PR: ${{ matrix.pr }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CHECKOUT_SHA: ${{ steps.trusted.outputs.commit }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          WAIT: ${{ inputs.wait }}
+          HANDOFF: ${{ inputs.handoff }}
+          REQUESTED_AT: ${{ inputs.requested_at }}
+        run: python3 tooling/ci/readiness_github.py
 
       - name: Dispatch review triage where Copilot threads or triage replies wait
         env:
