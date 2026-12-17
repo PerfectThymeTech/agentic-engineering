@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -63,3 +63,7 @@ on the human's behalf.
 - 2026-12-17 — T004: metrics tests failed before implementation; all 24 benchmark tests passed. Synthetic timing separated 30s dependency, 7s pickup and 4s execution. Verified zero pickup, nearest-rank p95, rerun and failed-attempt accounting, invalid identities, drift and skew. No live sampling.
 - 2026-12-17 — T005: report tests failed before implementation; 30 benchmark tests and 182 related regressions passed, as did action pins and pinned actionlint. Offline CLI retained latest for one synthetic pair and considered slim for two synthetic windows of 20 pairs (18 vs 20 s, equal 40 s p95 and zero failures). Illustrative only; no live sampling.
 - 2026-12-17 — paused after T005: Phase 5 done
+- 2026-12-17 — resumed: T006
+- 2026-12-17 — implement session: T006 (Phase 6: Operator guidance and validation)
+- 2026-12-17 — T006: documented offline checks, authorization, collection, interpretation, stop and rollback. Repeated offline replay matched; one synthetic pair retained latest. Passed 30 benchmark and 72 related tests, action pins and pinned actionlint. Full Harness checks passed on aed28c6 (job 154161890012); implementation unchanged. No live sampling.
+- 2026-12-17 — implementation complete

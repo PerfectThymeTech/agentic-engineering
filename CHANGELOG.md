@@ -8,6 +8,12 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- An opt-in [discovery runner benchmark](docs/setup.md#compare-discovery-runners)
+  compares pickup, execution and reliability on `ubuntu-latest` and
+  `ubuntu-slim` without changing the production sweep (#199).
+
 ## [1.6.0] - 2026-12-16
 
 See the [upgrade notes from 1.5.0](docs/versioning.md#150-to-160).

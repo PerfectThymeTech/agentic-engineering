@@ -72,7 +72,7 @@ and the table without running either hosted job.
 
 ## Phase 6: Operator guidance and validation
 
-- [ ] T006 Document the offline and separately authorized live paths, sampling limits, interpretation, stop and rollback in `docs/setup.md`; add the opt-in capability under Unreleased in `CHANGELOG.md` (FR-009, FR-010).
+- [X] T006 Document the offline and separately authorized live paths, sampling limits, interpretation, stop and rollback in `docs/setup.md`; add the opt-in capability under Unreleased in `CHANGELOG.md` (FR-009, FR-010).
   Check: follow the [offline quickstart](quickstart.md#offline) and match
   the instructions to the CLI and workflow by inspection. Expect identical
   replay answers, no live dispatch, a documented retain path and green
