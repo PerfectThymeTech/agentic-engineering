@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -69,3 +69,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T011 operator guidance and validation
 - 2026-12-17 — implement session: T011 (Phase 6: Operator guidance and cross-cutting validation)
 - 2026-12-17 — T011: 379 quickstart tests passed (42 replay, 111 latency, 100 sweep/continuation, 126 CI recovery). The #201 fixture returned 3 starts and 29 runner-seconds per push on both sides. Verified the guide offline: subscription exclusion creates no run, job skip leaves a run, summary skip uses a runner. Checked numbered default-branch recheck inputs, best-effort fallback and unchanged workflow/helper against main 9ec4833; no dispatch or rollback. Action pins, ShellCheck and pinned actionlint passed.
+- 2026-12-17 — implementation complete
