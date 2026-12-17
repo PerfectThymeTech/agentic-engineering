@@ -6,6 +6,8 @@ from contextlib import chdir
 from pathlib import Path
 from unittest.mock import patch
 
+from tooling.ci import approval
+
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("sdd_gates_reapproval", ROOT / "tooling/ci/sdd_gates.py")
 sdd_gates = importlib.util.module_from_spec(SPEC)
@@ -233,6 +235,123 @@ class ApprovalHistoryTest(ApprovalRepository):
         self.candidate = self.revision("complete task", 4)
         self.pr = {"number": self.number, "body": "Closes #7",
                    "head": {"sha": self.candidate, "repo": {"full_name": self.repository}}}
+
+    def verify(self, **changes):
+        evidence = dict(repository=self.repository, number=self.number, head=self.candidate, pr=self.pr,
+                        comments=[self.reply], complete=True, permission=self.permission)
+        return approval.verified_design(FEATURE, **(evidence | changes))
+
+    def notice(self):
+        return dict(self.reply, id=99, user={"type": "Bot", "login": "github-actions[bot]", "id": 41898282},
+                    created_at="2026-01-01T12:01:30Z", updated_at="2026-01-01T12:01:30Z",
+                    body=f"Approval: {self.repository}#{self.number} {FEATURE} pass 1\n"
+                         f"Question: {self.request}\nDesign: {self.design}")
+
+    def test_direct_approval_survives_task_tick_and_squash_not_a_changed_baseline(self):
+        self.write("plan.md", "Not the approved plan.\n")
+        self.record_approval()
+        self.assertEqual(self.verify(), self.design)
+        self.squash_for_queue()
+        self.reply["body"] = f"@copilot+gpt-6.3-astra:high approve {self.request}"
+        self.assertEqual(self.verify(), self.design)
+
+    def test_linked_markdown_question_requires_direct_reply_even_after_a_notice(self):
+        self.question = (
+            "---\nfeature: 007-login\ngate: analyze\nround: 1\nstatus: open\n---\n\n"
+            "# Implementation approval after analysis pass 1\n\n"
+            "[example/project PR #42](https://github.com/example/project/pull/42)\n"
+            f"· Issue #7 · `{FEATURE}/`\n\n"
+            f"**Design revision D:** [{self.design}](https://github.com/example/project/tree/{self.design}/{FEATURE})\n\n"
+            "## Q1: Approve implementation\n\n"
+            "**Question:** Do you approve the spec, plan, tasks, data model and all feature contracts at "
+            f"{self.design} for implementation? To approve, name the full question commit in your reply, "
+            "not the design revision.\n")
+        self.write("questions.md", self.question)
+        with patch.dict("os.environ", GIT_COMMITTER_DATE="2026-01-01T12:01:00Z"):
+            self.git("commit", "--amend", "-qam", "publish linked question")
+        self.request = self.git("rev-parse", "HEAD")
+        self.reply["body"] = f"@copilot+gpt-6.3-astra:high approve {self.request}"
+        self.record_approval()
+        short = dict(self.reply, id=100, body="@copilot approve")
+        self.assertEqual(self.verify(comments=[short, self.reply]), self.design)
+        with self.assertRaises(approval.ReviewRequired):
+            self.verify(comments=[self.notice(), dict(self.reply, body="@copilot approve")])
+
+    def test_short_reply_requires_one_matching_unedited_prior_notice(self):
+        self.record_approval()
+        notice = self.notice()
+        for command in ("@copilot approve", "@copilot Q1: A"):
+            reply = dict(self.reply, body=command)
+            self.assertEqual(self.verify(comments=[notice, reply]), self.design)
+            for notices in ([], [notice, dict(notice, id=98)], [dict(notice, user=self.reply["user"])],
+                            [dict(notice, updated_at=reply["created_at"])],
+                            [dict(notice, body=notice["body"].replace(self.request, self.design))],
+                            [dict(notice, body=notice["body"].replace("pass 1", "pass 2"))],
+                            [dict(notice, created_at=reply["created_at"], updated_at=reply["created_at"])]):
+                with self.subTest(command=command, notices=notices), self.assertRaises(approval.ReviewRequired):
+                    self.verify(comments=[*notices, reply])
+
+    def test_untrusted_incomplete_or_conflicting_evidence_requires_review(self):
+        self.record_approval()
+        reply = self.reply
+        for changes in (
+            dict(complete=False), dict(comments=[]), dict(comments=[reply, reply]),
+            dict(comments=[reply, dict(reply, id=102)]),
+            dict(comments=[reply, dict(reply, id=102, body="@copilot Q1: B change the plan")]),
+            dict(repository="other/project"), dict(number=43), dict(head=self.recording),
+            dict(pr=dict(self.pr, body="Fixes #8")), dict(permission=None),
+            dict(permission=dict(self.permission, permission="read")),
+            dict(permission=dict(self.permission, user=dict(reply["user"], id=99))),
+        ):
+            with self.subTest(changes=changes), self.assertRaises(approval.ReviewRequired):
+                self.verify(**changes)
+        for fields in (
+            dict(id=102), dict(issue_url="https://api.github.com/repos/example/project/issues/43"),
+            dict(user=dict(reply["user"], type="Bot")), dict(user=dict(reply["user"], login="other")),
+            dict(updated_at="2026-01-01T12:02:01Z"), dict(created_at="", updated_at=""),
+            dict(created_at="2026-01-01T12:00:00Z", updated_at="2026-01-01T12:00:00Z"),
+            dict(created_at="2026-01-01T12:04:00Z", updated_at="2026-01-01T12:04:00Z"),
+            dict(body=f"@copilot approve {self.design}"), dict(body=f"> {reply['body']}"),
+            dict(body=reply["body"] + " if tests pass"),
+        ):
+            with self.subTest(fields=fields), self.assertRaises(approval.ReviewRequired):
+                self.verify(comments=[dict(reply, **fields)])
+
+    def test_withdrawal_cannot_be_undone_by_copying_approval_fields(self):
+        self.record_approval()
+        ledger = Path(FEATURE, "gates.md").read_text(encoding="utf-8")
+        for text in (ledger.replace("approval: approved", "approval: pending"), ledger):
+            self.write("gates.md", text)
+            self.commit("change approval")
+            self.candidate = self.git("rev-parse", "HEAD")
+            self.pr["head"]["sha"] = self.candidate
+            with self.assertRaises(approval.ReviewRequired):
+                self.verify()
+
+    def test_superseded_question_cannot_be_restored_during_recording(self):
+        self.write("questions.md", self.question.replace("round: 1", "round: 2"))
+        self.commit("supersede request")
+        self.record_approval()
+        with self.assertRaises(approval.ReviewRequired):
+            self.verify()
+
+    def test_duplicate_ledger_keys_fail_closed(self):
+        self.analyzed += "approval: pending\n"
+        self.record_approval()
+        with self.assertRaises(approval.ReviewRequired):
+            self.verify()
+
+    def test_changing_the_recorded_reply_does_not_authorize_a_new_identity(self):
+        self.record_approval()
+        ledger = Path(FEATURE, "gates.md").read_text(encoding="utf-8")
+        self.write("gates.md", ledger.replace("reviewer", "another").replace("approval_reply: 101", "approval_reply: 102"))
+        self.commit("replace approval references")
+        self.candidate = self.git("rev-parse", "HEAD")
+        self.pr["head"]["sha"] = self.candidate
+        author = dict(self.reply["user"], id=19, login="another")
+        with self.assertRaises(approval.ReviewRequired):
+            self.verify(comments=[dict(self.reply, id=102, user=author)],
+                        permission=dict(self.permission, user=author))
 
     def test_direct_reply_identifies_the_requested_design_not_the_recording_tree(self):
         self.write("plan.md", "# Plan\n\nKeep records for 90 days.\n")

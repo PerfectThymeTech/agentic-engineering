@@ -58,3 +58,6 @@ on the human's behalf.
 - 2026-12-17 — implement session: T001 (Phase 1: Setup)
 - 2026-12-17 — T001: after approval commit f06b8d5, all 13 reapproval tests passed, including a plan change in the recording commit and a queue-only nested contract edit. 30 related task, gate and notification checks passed. No production changes.
 - 2026-12-17 — paused after T001: Phase 1: Setup done
+- 2026-12-17 — resumed: T002
+- 2026-12-17 — implement session: T002–T003 (Phase 2: Foundations)
+- 2026-12-17 — T002: all 21 reapproval tests passed. The PR history check resolved question dd0225f to design e414061, not recording f06b8d5. Authenticated GitHub collection and gate integration remain T009.

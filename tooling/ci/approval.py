@@ -1,0 +1,228 @@
+"""Resolve a human-approved design from PR history and authenticated GitHub reads."""
+
+import re
+import subprocess
+from datetime import datetime, timezone
+from typing import NamedTuple
+
+
+class ReviewRequired(ValueError):
+    """The evidence is insufficient to rely on an existing approval."""
+
+
+def _require(condition, reason):
+    if not condition:
+        raise ReviewRequired(reason)
+
+
+def _git(*args):
+    try:
+        return subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs", *args],
+                              capture_output=True, check=True, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ReviewRequired("Git history or object unavailable") from exc
+
+
+def _revision(value):
+    _require(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value), "Expected a full commit SHA")
+    return value
+
+
+def _commit(value):
+    _require(_git("cat-file", "-t", _revision(value)) == b"commit\n", "Expected a commit object")
+    _require(_git("rev-parse", "--is-shallow-repository") == b"false\n", "Incomplete Git history")
+    return value
+
+
+def _feature_issue(feature):
+    match = re.fullmatch(r"specs/([0-9]{3,})-[a-z0-9]+(?:-[a-z0-9]+)*", feature)
+    _require(match and int(match[1]) > 0, "Invalid feature path")
+    return int(match[1])
+
+
+def _record(commit, path):
+    entry = _git("ls-tree", "-z", commit, "--", path)
+    _require(entry.startswith(b"100644 blob "), "Expected a regular approval record")
+    text = _git("cat-file", "blob", f"{commit}:{path}").decode("utf-8").replace("\r\n", "\n")
+    front, separator, body = text.partition("\n---\n")
+    _require(front.startswith("---\n") and separator, "Missing approval record header")
+    fields = {}
+    for line in front[4:].split("\n"):
+        if not line.strip() or line.startswith("#"):
+            continue
+        key, colon, value = line.partition(":")
+        _require(colon and re.fullmatch(r"\w+", key) and key not in fields, "Invalid or duplicate approval field")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        fields[key] = value
+    return fields, body
+
+
+class Request(NamedTuple):
+    repository: str
+    number: int
+    feature: str
+    round: int
+    question: str
+    design: str
+    published: int
+    direct_only: bool
+
+    def notice(self):
+        return (f"Approval: {self.repository}#{self.number} {self.feature} pass {self.round}\n"
+                f"Question: {self.question}\nDesign: {self.design}")
+
+
+def _request(feature, repository, number, revision, published, round_number):
+    parents = _git("show", "-s", "--format=%P", revision).decode().split()
+    _require(len(parents) == 1, "Approval question needs one design parent")
+    design = _revision(parents[0])
+    gates, questions = f"{feature}/gates.md", f"{feature}/questions.md"
+    changed = _git("diff", "--no-renames", "--name-only", "-z", design, revision, "--")
+    _require(changed.split(b"\0") == [gates.encode(), questions.encode(), b""],
+             "Question commit changed more than the question and ledger")
+    previous, _ = _record(design, gates)
+    _require(previous["approval"] == "pending" and int(previous.get("analyze_passes", 0)) < round_number,
+             "Not the first publication of this approval round")
+    fields, body = _record(revision, questions)
+    _require(fields == {"feature": feature.split("/")[1], "gate": "analyze", "round": str(round_number),
+                        "status": "open"}, "Question is not open for this feature and pass")
+    issue = _feature_issue(feature)
+    identity = f"PR {repository}#{number}, issue #{issue}, {feature}, pass {round_number}"
+    link = f"https://github.com/{repository}"
+    published_identity = (f"# Implementation approval after analysis pass {round_number}\n\n"
+                          f"[{repository} PR #{number}]({link}/pull/{number})\n"
+                          f"· Issue #{issue} · `{feature}/`\n\n"
+                          f"**Design revision D:** [{design}]({link}/tree/{design}/{feature})")
+    # Accept the compact request and the linked Markdown form already published on this PR.
+    compact = f"Approve the spec, plan, tasks, data model and contracts at {design}?"
+    linked = f"Do you approve the spec, plan, tasks, data model and all feature contracts at {design} for implementation?"
+    prompts = re.findall(r"^\*\*Question:\*\* (.*)$", body, re.M)
+    _require(re.findall(r"^#{1,2} Q\d+:.*$", body, re.M) == ["## Q1: Approve implementation"]
+             and len(prompts) == 1 and set(re.findall(r"\b[0-9a-f]{40}\b", body)) == {design},
+             "Expected one approval question naming its design parent")
+    direct_only = body.lstrip().startswith(published_identity + "\n\n")
+    if direct_only:
+        instruction = " To approve, name the full question commit in your reply, not the design revision."
+        _require(prompts[0] == linked + instruction,
+                 "Invalid revision-specific approval request")
+    else:
+        _require(body.strip() == f"{identity}\n\n## Q1: Approve implementation\n\n**Question:** {compact}",
+                 "Approval request identity or scope mismatch")
+    return Request(repository, number, feature, round_number, revision, design, published, direct_only)
+
+
+def _history(feature, repository, number, head):
+    gates, questions = f"{feature}/gates.md", f"{feature}/questions.md"
+    # Walk only changes to the two records, on the originating PR, never the squash.
+    history = _git("log", "--first-parent", "--format=%H %ct", head, "--", gates, questions)
+    entries = [line.split() for line in history.decode().splitlines()]
+    _require(entries, "Missing approval history")
+    current, _ = _record(head, gates)
+    _require(current["approval"] == "approved", "No active approval")
+    refs = ("approval_request", "approval_reply", "approved_by")
+    request = _revision(current["approval_request"])
+    issue = str(_feature_issue(feature))
+    round_number = int(current["analyze_passes"])
+    _require(round_number > 0 and re.fullmatch("[1-9][0-9]*", current["approval_reply"]),
+             "Invalid approval pass or reply ID")
+    recorded = None
+    pending = False
+    for revision, timestamp in entries:
+        state, _ = _record(revision, gates)
+        _require(state["feature"] == feature.split("/")[1] and state["issue"] == issue
+                 and state["clarify"] == "passed" and state["plan"] == state["tasks"] == "done"
+                 and state["analyze"] == "passed" and state["analyze_passes"] == str(round_number),
+                 "Feature or analysis round changed")
+        if state["approval"] == "approved":
+            _require(not pending and all(state[key] == current[key] for key in refs),
+                     "Approval was withdrawn or replaced")
+            question, _ = _record(revision, questions)
+            _require(question == {"feature": state["feature"], "gate": "analyze", "round": str(round_number),
+                                  "status": "answered"}, "Approval question superseded")
+            recorded = int(timestamp)
+        else:
+            _require(state["approval"] == "pending" and state["awaiting"] == "human"
+                     and not any(state.get(key) for key in refs), "Invalid approval transition")
+            pending = True
+            if revision != request:
+                _require(not _git("diff", "--name-only", request, revision, "--", questions),
+                         "Question changed before approval")
+        if revision == request:
+            _require(pending and recorded is not None and state["approval"] == "pending",
+                     "Missing approval transition")
+            return _request(feature, repository, number, request, int(timestamp), round_number), current, recorded
+    raise ReviewRequired("Request not found on originating PR")
+
+
+def _created(comment):
+    created = datetime.strptime(comment["created_at"], "%Y-%m-%dT%H:%M:%SZ")
+    return created.replace(tzinfo=timezone.utc).timestamp()
+
+
+def _verify_comments(request, ledger, recorded, comments, permission):
+    issue_url = f"https://api.github.com/repos/{request.repository}/issues/{request.number}"
+    seen = set()
+    notices = []
+    answers = []
+    for comment in comments:
+        cid = comment["id"]
+        _require(type(cid) is int and cid > 0 and cid not in seen and comment["issue_url"] == issue_url,
+                 "Duplicate or misplaced PR comment")
+        seen.add(cid)
+        user, body = comment["user"], comment["body"]
+        if user["login"] == "github-actions[bot]" and request.notice() in body:
+            _require(user["type"] == "Bot" and user["id"] == 41898282
+                     and comment["created_at"] == comment["updated_at"]
+                     and body.count("Approval: ") == 1 and request.notice() in body.split("\n\n"),
+                     "Ambiguous or edited approval notice")
+            notices.append(_created(comment))
+        # The GitHub model picker qualifies the mention, not the command.
+        command = re.fullmatch(r"@copilot(?:\+[a-z0-9.-]+:[a-z]+)? (.+)", body, re.S)
+        if not command or _created(comment) < request.published:
+            continue
+        text = command[1]
+        if text == f"approve {request.question}" or text in ("approve", "Q1: A"):
+            answers.append((comment, text))
+        elif re.match(r"(?:approve|Q1: B|reject|withdraw|revoke|request changes)\b", text, re.I):
+            raise ReviewRequired("Disputed approval")
+
+    direct = f"approve {request.question}"
+    linked = [(reply, command) for reply, command in answers if command == direct
+              or (not request.direct_only and any(time < _created(reply) for time in notices))]
+    _require(len(linked) == 1, "Missing or ambiguous approval reply")
+    reply, text = linked[0]
+    _require(str(reply["id"]) == ledger["approval_reply"], "Approval reply ID mismatch")
+    author = reply["user"]
+    _require(author["type"] == "User" and type(author["id"]) is int and author["id"] > 0
+             and type(permission["user"]["id"]) is int
+             and author["login"] == ledger["approved_by"] and author["login"]
+             and all(author[k] == permission["user"][k] for k in ("id", "login", "type")),
+             "Approval author mismatch")
+    roles = {permission.get("permission"), permission.get("role_name")}
+    _require(roles & {"write", "maintain", "admin"} and not roles & {"none", "read", "triage"},
+             "Approval requires confirmed write access")
+    _require(reply["created_at"] == reply["updated_at"] and request.published < _created(reply) <= recorded,
+             "Edited or mistimed approval reply")
+    if text in ("approve", "Q1: A"):
+        _require(not request.direct_only and len(notices) == 1 and request.published < notices[0] < _created(reply),
+                 "Short reply requires a unique preceding approval notice")
+
+
+def verified_design(feature, *, repository, number, head, pr, comments, complete, permission):
+    """Return D only for a recorded approval. Callers supply authenticated, fully paginated reads."""
+    try:
+        issue = _feature_issue(feature)
+        _require(complete is True and type(number) is int and number > 0 and pr["number"] == number
+                 and re.fullmatch(r"[\w.-]+/[\w.-]+", repository, re.ASCII)
+                 and pr["head"]["repo"]["full_name"] == repository and pr["head"]["sha"] == head
+                 and re.search(rf"(?im)^(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#{issue}\b", pr["body"]),
+                 "Incomplete evidence or mismatched PR, issue or head")
+        request, ledger, recorded = _history(feature, repository, number, _commit(head))
+        _verify_comments(request, ledger, recorded, comments, permission)
+        return request.design
+    except ReviewRequired:
+        raise
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
+        raise ReviewRequired("Malformed approval evidence") from exc
