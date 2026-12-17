@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 4
 converge_gap_passes: 0
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-17
 ---
 
@@ -110,3 +110,4 @@ on the human's behalf.
 - 2026-12-17 — Converged after 2 passes; tests green. Checked 11 FRs, 5 SCs, 18 acceptance scenarios, 4 integration steps, 19 tasks and 7 constitutional principles. No remaining gaps. All 551 tests passed again with pinned fixtures; lint and pin checks passed, five compiled workflows without drift. Keep #185 draft for maintainers. Installation is inactive by default. Live GitHub enforcement: **not verified**.
 - 2026-12-17 — Converged after 3 passes; local tests green (578). Review fix 88132ac restricts the PR fixture to verified local commit IDs; all five PR/queue comparisons and the 2 → 2 → 1 → 0 replay passed. Lint and pin checks passed, five workflows compiled without drift. Hosted CodeQL tracked separately on #185. Live enforcement not verified.
 - 2026-12-17 — Converged after 4 passes; local tests green (597). Hosted CodeQL remained red on 0782513. Follow-up f9f66e5 selects only local fixture refs and verifies both commit IDs independently. Rechecked all five comparisons and the full suite after integrating 97fbc72; no lint errors or lock drift. Verify the new hosted result on #185 separately.
+- 2026-12-17 — review round 1: 2 applied, 0 rejected, 2 escalated
