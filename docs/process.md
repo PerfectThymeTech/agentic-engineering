@@ -439,8 +439,25 @@ anywhere else. Two limits remain:
   through their sources in `tooling/speckit/`.
 
 **Answering an escalation.** For a required spec finding, use the **Review
-decisions** comment below, even if there's a mirror. For an ordinary thread,
-reply in the thread with one of these:
+decisions** comment below, even if there's a mirror. For ordinary threads,
+the 🔔 notice shows the original reviewer
+and status beside each thread link. Only an unblocked person with current
+write access can decide. Neither the notice nor the index counts as a decision.
+
+- **Grouped or inline** — Open **Review decisions** from the notice. Check
+  the current choices and single-use code there, then name only the IDs you
+  want in one new top-level PR comment (examples below). You can also reply
+  in the thread.
+- **Inline only** — Leave this ID out of grouped commands. Follow the
+  thread link instead. For a blocked fix, reply `triage: apply` there
+  after the fix lands.
+- **No reply needed** — Don't repeat a decision that's already recorded
+  or waiting on triage.
+
+If the notice has no index link or the choices have changed, don't wait
+for a refresh or reuse an old code. Check the linked threads (or the PR's
+escalated conversations if you see only a count). To answer an undecided
+thread, reply there with one of these:
 
 ```text
 triage: apply
@@ -474,8 +491,10 @@ mirrored finding use the single `R…F…` entry, not a second thread ID.
 Without structured enforcement, use only the thread IDs in the current index.
 
 Post **one new top-level PR comment** with one action, 1–30 distinct
-undecided IDs and the current code. These are alternatives, not three
-lines to submit together. Replace the example IDs and code:
+eligible IDs and the current code. If E101, E102 and E103 are eligible,
+the first example requests fixes for just E101 and E102. These are
+alternatives, not three lines to submit together. Replace the example IDs
+and code:
 
 ```text
 triage: apply E101 R81F1 @0123456789ab
@@ -486,15 +505,16 @@ triage: reject R81F3 E105 @0123456789ab -- the contract excludes this case
 `apply` requests a fix. `resolve` asks triage to verify a fix that already
 landed. That round never pushes, not even a ledger edit. Its record is in
 the thread replies and round summary; other work waits for the next batch.
-`reject` dismisses only the named findings, even **BLOCKING**, with one
-shared reason. For different reasons, wait for the refreshed code between
-selections. Use individual threads for inline questions or instructions.
+For `reject`, append ` -- reason` after the code. It dismisses only the
+named findings, even **BLOCKING**, with one shared reason. For different
+reasons, wait for the refreshed code between selections. For ordinary
+threads, you can instead reply individually with reasons, instructions or
+questions. Triage links back to your decision in each selected thread.
 For a body-only dismissal, look for the ID, author, original comment and
 reason in the round summary. Dismissal never waives review, CI or another gate.
 
-Only an unblocked person with current write access can decide. Don't edit
-a command, quote it, use a range or write `all`. An invalid ID, a new head
-or changed decision context (even on an unselected entry) invalidates the
+Don't edit a command, quote it, use a range or write `all`. An invalid ID,
+a new head or changed decision context (even on an unselected entry) invalidates the
 whole selection. If people reply before processing, only the newest
 complete eligible response can win. A tie stops processing; commands are
 never combined. Triage skips a confirmed read-only or blocked author, but
@@ -534,7 +554,8 @@ counts only if the restored files couldn't affect it. Otherwise, triage
 needs matching remote head evidence or leaves the thread open with what
 to verify on the original branch. A push doesn't inherit a previous pass.
 
-**Finishing a blocked fix.** Follow the **handoff** link in the index.
+**Finishing a blocked fix.** Open the thread from the notice or follow
+the **handoff** link in the index.
 The original thread names the decision, branch, starting revision, blocker,
 proposed action, verification needed and responsible maintainer. Triage
 posts one handoff per thread, decision and revision; it doesn't start a
@@ -874,7 +895,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | The session ended mid-task (Actions sessions stop at 59 minutes, setup steps included: the `timeout-minutes` in `copilot-setup-steps.yml`), or the status block shows ⏸️ **Paused** | Comment `@copilot continue` (with `SDD_AUTO_CONTINUE=on` the sweep does it, unless a 🔔 said it stopped). The agent pushes each task as it finishes and pauses before the limit, so the next session resumes from the ticked tasks; at most the task in progress is lost. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run, or the check can't verify it | With structured enforcement, check **SDD triage sweep** and follow [fresh-review recovery](setup.md#upgrading-required-spec-reviews). Otherwise check the native reviewer run and use `sdd:re-review`. |
-| `SDD gates` counts an escalated thread that I (or Copilot) resolved | Expected: an escalated thread needs a person's decision in the thread. Expand it and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the gate passes once its reply follows yours. |
+| `SDD gates` counts an escalated thread that I (or Copilot) resolved | Resolving a conversation isn't a decision. If still undecided, use **Review decisions** when eligible or expand the thread and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the gate passes once its reply follows yours. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
 | A 🔔 says the pull request runs an older copy of the review automation | Select **Update branch** on the pull request (or merge `main` into it). While a Copilot session works on it, comment `@copilot merge main into this branch` instead, so you don't push under the session. Until then, triage and the spec-conformance review follow the rules from before the change (#63). |
 | A `triage:` reply got no response | Add `sdd:re-triage`. The reply's own run uses the triage workflow from the pull request's merge commit, so on a pull request behind `main` an older copy can skip it (#63). The triage sweep also starts triage for a reply that no triage reply followed, within minutes or by schedule (best effort). Updating the branch from `main` avoids the older copy. |

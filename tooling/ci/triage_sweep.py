@@ -85,8 +85,9 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from contextlib import contextmanager
 from functools import cache
-from typing import Callable
+from typing import Callable, Iterator
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -535,9 +536,35 @@ def ask_comment(pending: int) -> str:
     )
 
 
+_read_deadline: float | None = None
+
+
+@contextmanager
+def read_deadline(seconds: float) -> Iterator[None]:
+    """Bound every gh_text read in the block by one overall deadline, so optional reads can't outlast a job."""
+    global _read_deadline
+    previous = _read_deadline
+    deadline = time.monotonic() + seconds
+    _read_deadline = deadline if previous is None else min(previous, deadline)
+    try:
+        yield
+    finally:
+        _read_deadline = previous
+
+
+def remaining_read_time(timeout: float | None = None) -> float | None:
+    """The timeout for the next read: `timeout`, capped by any active read_deadline; expired raises."""
+    if _read_deadline is None:
+        return timeout
+    left = _read_deadline - time.monotonic()
+    if left <= 0:
+        raise subprocess.TimeoutExpired("gh", 0)
+    return left if timeout is None else min(timeout, left)
+
+
 def gh_text(args: list[str], *, timeout: float | None = None) -> str:
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, encoding="utf-8",
-                          timeout=timeout).stdout
+                          timeout=remaining_read_time(timeout)).stdout
 
 
 def gh_pages(path: str, *, timeout: float | None = None) -> list:
@@ -720,6 +747,13 @@ def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
     run_gh(["api", f"repos/{view.repo}/{endpoint}", "--method", method, "--silent", "-f", f"body={body}"], dry_run)
 
 
+def has_response_attempt(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool]) -> bool:
+    """A later authorized attempt matters even when an invalid command or tie leaves no winner."""
+    return any(c.get("event") == "commented" and (c.get("created_at") or "") > view.issued
+               and (c.get("body") or "").startswith("triage:") and _is_person(c.get("user"))
+               and decides(c["user"]["login"]) for c in timeline)
+
+
 def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
                      dry_run: bool) -> triage_decisions.Response | None:
     """Prepare a new claim in memory; only the dispatch path may persist it."""
@@ -749,9 +783,7 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
         view.response = selected
         return selected
     elif view.index:
-        rejected = any(c.get("event") == "commented" and (c.get("created_at") or "") > view.issued
-                       and (c.get("body") or "").startswith("triage:") and _is_person(c.get("user"))
-                       and decides(c["user"]["login"]) for c in timeline)
+        rejected = has_response_attempt(view, timeline, decides)
         if rejected or view.render() != view.index["body"]:
             view.rotate(rejected)
     refresh_index(view, dry_run)
@@ -1475,6 +1507,17 @@ def permission_checker(repo: str) -> Callable[[str], bool]:
     return has_write
 
 
+def decision_checker(repo: str) -> Callable[[str], bool]:
+    """Only unblocked writers can decide; an unknown permission is not a denial."""
+    writer = permission_checker(repo)
+    blocked = {u.lower().removesuffix("[bot]") for u in re.split(r"[\s,]+", os.environ.get("BLOCKED_USERS", "")) if u}
+
+    def has_write(login: str) -> bool:
+        return login.lower().removesuffix("[bot]") not in blocked and writer(login)
+
+    return has_write
+
+
 def run_gh(args: list[str], dry_run: bool) -> None:
     if dry_run:
         print("DRY RUN: gh " + " ".join(args))
@@ -1560,12 +1603,7 @@ def main() -> int:
         write_output(f"prs={json.dumps(sorted(set(numbers)))}")
         return 0
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
-    writer = permission_checker(repo)
-    # gh-aw's GH_AW_GITHUB_BLOCKED_USERS overrides every other trust.
-    blocked = {u.lower().removesuffix("[bot]") for u in re.split(r"[\s,]+", os.environ.get("BLOCKED_USERS", "")) if u}
-
-    def has_write(login: str) -> bool:
-        return login.lower().removesuffix("[bot]") not in blocked and writer(login)
+    has_write = decision_checker(repo)
 
     if "--coordinate-review" in sys.argv:
         if not only or only != raw_pr or dry_run or os.environ.get("GITHUB_REF") != "refs/heads/" + os.environ["DEFAULT_BRANCH"]:

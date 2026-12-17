@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+import notify
 import triage_decisions as choices
 import triage_sweep as sweep
 import spec_findings as reviews
@@ -321,6 +322,208 @@ class DecisionTest(unittest.TestCase):
 
     def choose(self, *timeline, pr=PR):
         return self.view(timeline, pr).choose(list(timeline), self.writer)
+
+    def guidance(self, timeline, notified=("PRRT_11", "PRRT_22", "PRRT_33"), pr=PR, live=None, render=False, **changes):
+        index = timeline[0] if timeline else {}
+        node = {"isMinimized": False, "body": index.get("body"), "updatedAt": index.get("updated_at")}
+        node.update(changes)
+        with patch.object(sweep, "select_prs", side_effect=[[pr], [live or pr]]), \
+                patch.object(sweep, "permission_checker", return_value=self.writer), \
+                patch.dict(os.environ, {"BLOCKED_USERS": ""}), \
+                patch.object(notify, "gh", return_value=json.dumps({"data": {"node": node}})) as read, \
+                patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "grouped_decision", side_effect=AssertionError("must not claim")), \
+                patch.object(sweep, "refresh_index", side_effect=AssertionError("must not publish")), \
+                patch.object(sweep, "run_gh", side_effect=AssertionError("must not write")):
+            if render:
+                return notify.escalation_reason(REPO, 14, list(notified), self.threads, timeline)
+            instructions, eligible, _ = notify.grouped_guidance(REPO, 14, list(notified), self.threads, timeline)
+            if read.called:
+                self.assertEqual(read.call_args.args[:2], ("api", "graphql"))
+                self.assertIn("id=IC_301", read.call_args.args)
+            return instructions, eligible
+
+    def test_notice_lists_mixed_threads_once_in_gate_order_even_without_an_index(self):
+        first, second, _ = self.threads
+        first["isResolved"] = True
+        second["comments"][0]["author"] = {"__typename": "Bot", "login": "review-app[bot]"}
+        second["comments"] += [
+            dict(reply(77, "triage: apply", 4, {"__typename": "User", "login": "owner"}),
+                 url="https://github.com/octo/repo/pull/14#discussion_r77"),
+            reply(302, blocked(root=22) + FOOTER, 6)]
+        index = comment(self.view().render(), second=7)
+        self.threads.reverse()
+        for timeline in ([index], [], [index, dict(index, id=303)]):
+            with self.subTest(indexes=len(timeline)):
+                text = self.guidance(timeline, ["PRRT_11", "PRRT_22"], render=True)
+                self.assertTrue(text.startswith("2 escalated review threads"))
+                self.assertEqual(text.count("#discussion_r"), 2)
+                self.assertLess(text.index("[E11]"), text.index("[E22]"))
+                self.assertIn("[E11](https://github.com/octo/repo/pull/14#discussion_r11) · reviewer · "
+                              "resolved, still undecided", text)
+                self.assertIn("[E22](https://github.com/octo/repo/pull/14#discussion_r22) · review-app[bot] · "
+                              "blocked fix · **Inline only** — reply `triage: apply` after the fix lands", text)
+                if len(timeline) == 1:
+                    self.assertLess(text.index("[Review decisions]"), text.index("[E11]"))
+                    self.assertIn("still undecided · **Grouped or inline**", text)
+                else:
+                    self.assertNotIn("Review decisions", text)
+                    self.assertEqual(text.count("**Inline only**"), 2)
+                for command in ("apply", "reject <reason>", "<instructions>", "explain <question>"):
+                    self.assertIn(f"`triage: {command}`", text)
+                self.assertNotRegex(text, r"@|E33|github-actions|Recommended|Evidence")
+        only_handoff = self.guidance([], ["PRRT_22"], render=True)
+        self.assertIn("blocked fix · **Inline only** — reply `triage: apply` after the fix lands", only_handoff)
+        for command in ("apply", "reject <reason>", "<instructions>", "explain <question>"):
+            self.assertIn(f"`triage: {command}`", only_handoff.split("\n\n", 2)[-1])
+
+    def test_notice_keeps_safe_root_details_without_echoing_comment_content(self):
+        first, second, third = [t["comments"][0] for t in self.threads]
+        first.update(author=None, url="https://bad.example", body="@someone [link](https://bad.example)")
+        second["author"]["login"] = "name\n@someone <!-- hide -->"
+        third.update(databaseId="33](https://bad.example)", author={"login": "known"})
+        text = self.guidance([], render=True)
+        self.assertIn("[E11](https://github.com/octo/repo/pull/14#discussion_r11) · unknown reviewer", text)
+        self.assertIn("[E22](https://github.com/octo/repo/pull/14#discussion_r22) · unknown reviewer", text)
+        self.assertIn("known ·", text)
+        self.assertEqual(text.count("#discussion_r"), 2)
+        self.assertNotRegex(text, r"@|bad\.example|github-actions|<!--|PRRT_")
+
+    def test_notice_omits_ambiguous_links_but_keeps_other_threads(self):
+        self.threads[1]["comments"][0]["databaseId"] = 11
+        text = self.guidance([], render=True)
+        self.assertNotIn("#discussion_r11", text)
+        self.assertIn("[E33](https://github.com/octo/repo/pull/14#discussion_r33)", text)
+        self.assertEqual(text.count("**Inline only**"), 3)
+        self.threads[1]["comments"].pop()  # The conflicting root is outside the index.
+        text = self.guidance([comment(self.view().render())], ["PRRT_11"], render=True)
+        self.assertNotRegex(text, r"Review decisions|Grouped or inline|#discussion_r11")
+
+    def test_notice_reports_pending_triage_and_resolution_without_requesting_replay(self):
+        events = self.claimed()
+        audit = self.reviewed_outputs()[0]["body"]
+        self.threads[0]["comments"].append(reply(201, audit + FOOTER, 8))
+        self.threads[2]["comments"].append(reply(99, "triage: apply", 9, {"__typename": "User", "login": "owner"}))
+        text = self.guidance(events, ["PRRT_11", "PRRT_33"], render=True)
+        self.assertIn("resolution pending", text)
+        self.assertIn("awaiting triage", text)
+        self.assertEqual(text.count("No reply needed"), 2)
+        self.assertNotRegex(text, r"triage:|Grouped or inline|Review decisions|E22")
+        self.threads[0]["isResolved"] = True
+        resolved = self.guidance(events, ["PRRT_11"], render=True)
+        self.assertIn("decision recorded · **No reply needed**", resolved)
+        self.assertNotIn("triage:", resolved)
+
+    def test_notice_distinguishes_submitted_group_from_unselected_thread(self):
+        for claimed in (False, True):
+            events = self.claimed() if claimed else list(self.published())
+            text = self.guidance(events, render=True)
+            self.assertEqual(text.count("No reply needed"), 2)
+            self.assertIn("undecided · **Inline only**", text)
+            self.assertNotIn("Review decisions", text)
+
+    def test_notice_links_current_index_without_preselecting_or_copying_its_code(self):
+        with patch.object(choices.secrets, "token_hex", return_value="a" * 16):
+            index, response = self.published()
+        index["html_url"] = "https://wrong.example/"
+        text, eligible = self.guidance([index])
+        self.assertEqual(eligible, {"PRRT_11", "PRRT_22", "PRRT_33"})
+        self.assertIn("[Review decisions](https://github.com/octo/repo/pull/14#issuecomment-301)", text)
+        for instruction in ("one new top-level PR comment", "`triage:`", "one action",
+                            "1–30 distinct eligible IDs you choose", "current single-use code",
+                            "`apply` requests a fix", "`resolve` verifies a landed fix",
+                            "`reject`", "` -- reason`", "shared", "separate"):
+            self.assertIn(instruction, text)
+        self.assertNotRegex(text, r"E\d+|@|Recommended|Evidence|wrong\.example|\ball\b")
+        self.assertNotIn(self.view([index]).code, text)
+        self.assertEqual(self.choose(index, response).ids, ("E11", "E22"))
+        self.assertEqual(self.guidance([index], ["PRRT_22", "PRRT_11"])[1], {"PRRT_11", "PRRT_22"})
+        self.assertEqual(self.guidance([index], ["E11", "PRRT_99"]), ("", set()))
+
+    def test_notice_offers_a_fresh_index_but_not_a_pending_response_or_claim(self):
+        with patch.object(choices.secrets, "token_hex", side_effect=["a" * 16, "b" * 16]):
+            index, valid = self.published()
+            view = self.view([index])
+            for attempts in ([valid], [dict(valid, body="triage: apply all")], [valid, dict(valid, id=402)]):
+                self.assertEqual(self.guidance([index, *attempts]), ("", set()))
+            view.claim = valid["id"]
+            claimed = dict(index, body=view.render(), updated_at=at(5))
+            self.assertEqual(self.guidance([claimed, valid]), ("", set()))
+            view.rotate(True)
+        fresh = dict(index, body=view.render(), updated_at=at(6))
+        self.assertNotEqual(view.code, self.view([index]).code)
+        self.assertEqual(self.guidance([fresh, valid]), self.guidance([index]))
+        self.assertTrue(self.guidance([index, dict(valid, user={"type": "User", "login": "reader"})])[0])
+
+    def test_notice_checks_the_whole_view_and_rechecks_the_live_target(self):
+        index, _ = self.published()
+        moved = dict(PR, head=dict(PR["head"], sha="b" * 40))
+        for pr in (moved, dict(PR, draft=True), dict(PR, state="closed"),
+                   dict(PR, labels=[{"name": sweep.LOCK_LABEL}])):
+            self.assertEqual(self.guidance([index], pr=pr), ("", set()))
+        self.assertEqual(self.guidance([index], live=moved), ("", set()))
+        self.threads[-1]["comments"][0]["lastEditedAt"] = at(5)
+        self.assertEqual(self.guidance([index], ["PRRT_11"]), ("", set()))
+        self.threads[-1]["comments"][0]["databaseId"] = None
+        self.assertEqual(self.guidance([comment(self.view().render())]), ("", set()))
+
+    def test_notice_requires_unambiguous_thread_and_root_ids(self):
+        self.threads[-1]["id"] = "PRRT_11"
+        self.assertEqual(self.guidance([comment(self.view().render())]), ("", set()))
+        self.threads[-1]["id"] = "PRRT_33"
+        self.threads[-1]["comments"][0]["databaseId"] = -33
+        self.assertEqual(self.guidance([comment(self.view().render())]), ("", set()))
+
+    def test_notice_does_not_offer_an_unnotified_choice_or_guess_writer_access(self):
+        self.threads[0]["comments"].append(reply(99, "triage: apply", 4, {"__typename": "User", "login": "owner"}))
+        index = comment(self.view().render(), second=5)
+        self.assertEqual(self.guidance([index], ["PRRT_11"]), ("", set()))
+        self.assertEqual(self.guidance([index])[1], {"PRRT_22", "PRRT_33"})
+        with patch.object(self, "writer", side_effect=sweep.PermissionUnavailable):
+            self.assertEqual(self.guidance([index]), ("", set()))
+
+    def test_notice_requires_one_visible_intact_trusted_index(self):
+        index, _ = self.published()
+        self.assertEqual(self.guidance([]), ("", set()))
+        self.assertEqual(self.guidance([index, dict(index, id=302)]), ("", set()))
+        for changes in ({"user": {"login": "writer", "type": "User"}}, {"minimized": True},
+                        {"id": -1}, {"id": "301)"}, {"updated_at": ""}, {"updated_at": "invalid"}, {"updated_at": at(2)},
+                        {"body": index["body"] + "\nchanged"}):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.guidance([dict(index, **changes)]), ("", set()))
+        for changes in ({"isMinimized": True}, {"body": "changed"}, {"updatedAt": at(5)}):
+            self.assertEqual(self.guidance([index], **changes), ("", set()))
+
+    def test_decision_checker_respects_blocks_and_distinguishes_unknown_permissions(self):
+        permissions = ['{"permission":"read"}', '{"permission":"write"}', '{}']
+        with patch.dict(os.environ, {"BLOCKED_USERS": "other, WRITER[bot]"}), \
+                patch.object(sweep, "gh_text", side_effect=permissions) as lookup:
+            decides = sweep.decision_checker(REPO)
+            self.assertFalse(decides("writer"))
+            lookup.assert_not_called()
+            self.assertFalse(decides("reader"))
+            self.assertTrue(decides("owner"))
+            self.assertTrue(decides("owner"))
+            self.assertEqual(lookup.call_count, 2, "reuse the cached writer permission")
+            with self.assertRaises(sweep.PermissionUnavailable):
+                decides("unknown")
+
+    def test_response_attempt_includes_invalid_and_tied_requests_without_claiming(self):
+        index, valid = self.published()
+        invalid = dict(valid, body="triage: apply all")
+        tied = comment(valid["body"], 402, 4, "writer", "User")
+        view = self.view([index])
+        for case, responses in (("valid", [valid]), ("invalid", [invalid]), ("tie", [valid, tied])):
+            with self.subTest(case=case):
+                self.assertTrue(sweep.has_response_attempt(view, [index, *responses], self.writer))
+                self.assertEqual(view.render(), index["body"])
+
+    def test_response_attempt_ignores_unrelated_and_ineligible_comments(self):
+        index, valid = self.published()
+        events = [index, dict(valid, created_at=at(3)), dict(valid, event="reviewed"),
+                  dict(valid, body="> " + valid["body"]), dict(valid, user={"type": "Bot", "login": "owner"}),
+                  comment(valid["body"], 402, 5, "reader", "User")]
+        self.assertFalse(sweep.has_response_attempt(self.view(events), events, self.writer))
 
     def test_newest_complete_response_wins_without_combining_or_revival(self):
         index, first = self.published()
