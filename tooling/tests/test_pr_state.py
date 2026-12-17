@@ -1351,6 +1351,25 @@ and record lower-severity findings as risks.
                 with self.subTest(change=change):
                     self.assertEqual(self.refresh(d, first=change), [])
 
+    def test_refresh_verifies_hold_release_by_variable_only_maintainer(self):
+        actor = {"login": "variable-only", "id": 42, "type": "User"}
+        pr = dict(pull(), node_id="PR_x", created_at="2026-12-07T12:00:00Z", labels=[],
+                  base={"repo": {"id": 18}})
+        events = [{"event": kind, "actor": actor, "id": i, "label": {"name": "sdd:hold-ready"},
+                   "created_at": f"2026-12-07T12:00:0{i}Z"}
+                  for i, kind in enumerate(("labeled", "unlabeled", "ready_for_review"), 1)]
+        item = notify.Handoff(pr["head"]["sha"], f"created:PR_x:{pr['created_at']}", "ready", "ready", 3,
+                              (notify.StartRow("pending", ()),) * 3)
+        with patch("readiness_github.ReadinessStore") as store, \
+                patch("readiness_github.GitHub.pages", return_value=events), \
+                patch("readiness_github.GitHub.request", return_value={"permission": "write", "user": actor}), \
+                patch.dict(os.environ, {"SDD_MAINTAINERS": actor["login"], "BLOCKED_USERS": ""}):
+            store.return_value.existing.return_value.notices = {item.round_id: notify.handoff_body(item)}
+            self.assertEqual(status_block.tracked_notice("o/r", pr), item)
+            for var, value in (("SDD_MAINTAINERS", ""), ("BLOCKED_USERS", actor["login"])):
+                with self.subTest(var=var), patch.dict(os.environ, {var: value}), self.assertRaises(ValueError):
+                    status_block.tracked_notice("o/r", pr)
+
     def test_gates_refresh_only_retains_verified_same_round_and_revision(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")

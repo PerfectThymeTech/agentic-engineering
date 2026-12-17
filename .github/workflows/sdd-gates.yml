@@ -280,6 +280,7 @@ jobs:
           # starts by itself, using the triage sweep's decision and trust rule.
           SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
         run: python3 "${HARNESS}/status_block.py" --number "${PR}" --ledger-dir "${LEDGER_DIR}"
 
       - name: Explain manual readiness on a read-only fork

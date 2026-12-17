@@ -418,7 +418,8 @@ def tracked_notice(repo: str, pr: dict) -> notify.Handoff | None:
     import readiness_github
     import triage_sweep
 
-    api = readiness_github.GitHub(repo, triage_sweep.gh_text, triage_sweep, timeout=30)
+    api = readiness_github.GitHub(repo, triage_sweep.gh_text, triage_sweep, timeout=30,
+                                  blocked_users=os.environ.get("BLOCKED_USERS", ""))
     store = readiness_github.ReadinessStore(api, pr["base"]["repo"]["id"], pr["number"])
     state = store.existing()
     holds = readiness_github.read_holds(api, pr)

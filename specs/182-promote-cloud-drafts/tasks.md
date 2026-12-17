@@ -92,7 +92,7 @@ until renewed human implementation approval.
 
 ### US2 — Keep control of a draft (P1)
 
-- [ ] T016 [US2] Test then pass the existing `SDD_MAINTAINERS` variable to the `Refresh the status block` step in `.github/workflows/sdd-gates.yml` and add variable-only maintainer coverage in `tooling/tests/test_auto_continue.py` and `tooling/tests/test_pr_state.py` (FR-004/005; SC-002/004). Enforce `data-model.md`: `Authority.maintainers` and `Draft.holds`. Keep notification and status-refresh identity handling consistent; do not change the variable value or permissions.
+- [X] T016 [US2] Test then pass the existing `SDD_MAINTAINERS` variable to the `Refresh the status block` step in `.github/workflows/sdd-gates.yml` and add variable-only maintainer coverage in `tooling/tests/test_auto_continue.py` and `tooling/tests/test_pr_state.py` (FR-004/005; SC-002/004). Enforce `data-model.md`: `Authority.maintainers` and `Draft.holds`. Keep notification and status-refresh identity handling consistent; do not change the variable value or permissions.
   Check: `python3 -m unittest tooling.tests.test_auto_continue tooling.tests.test_pr_state -v` (Harness checks) confirms the existing variable reaches status refresh and a maintainer present only in that variable can release the temporary hold without losing the verified notice.
 
 ### US3 — Recover when promotion is unavailable (P1)
