@@ -1,13 +1,13 @@
 ---
 feature: 174-reuse-sdd-decisions
 issue: 174
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,5 @@ on the human's behalf.
 - 2026-12-17 — clarify passed after 1 round; fresh scan found no remaining questions, checklist 16/16
 - 2026-12-17 — plan created or updated: shared decision contract, restart model and replay criteria
 - 2026-12-17 — tasks created or updated: seven ordered tasks, all unchecked
+- 2026-12-17 — analyze pass 1 at f7f1644: 11/11 FR and 4/4 SC mapped to 7 tasks; C1 HIGH, no independent scan inventory to detect a finding omitted before reconciliation (FR-009, SC-003, T001/T005/T007)
+- 2026-12-17 — analyze pass 1: 1 finding posted as Q4; Q1–Q3 remain settled in spec.md, approval pending
