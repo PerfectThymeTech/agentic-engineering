@@ -2,7 +2,7 @@
 feature: 175-gate-spec-findings
 gate: analyze
 round: 8
-status: open
+status: answered
 ---
 
 # Review-history analysis
@@ -201,10 +201,14 @@ cases before approving.
 | A | `@copilot approve` to start Phase 8 |
 | B | `@copilot Q1: <requested changes>` |
 
-**Answer:** @marvinbuss approved Phase 8 tasks T020–T022 at analysis pass 6
-in [PR comment 7802943490](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7802943490).
-The approval does not authorize activation, settings changes, a live queue
-exercise or merge.
+**Prior answer:** @marvinbuss approved Phase 8 tasks T020–T022 at analysis
+pass 6 in [PR comment 7802943490](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7802943490).
+That approval does not cover this revision.
+
+**Answer:** @marvinbuss approved T023–T024 of the revised design after
+analysis pass 9 in [PR comment 7810257972](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7810257972).
+Implementation is limited to those tasks and does not authorize activation,
+settings or permissions changes, live queue exercise, or merge.
 
 ## Previous approval (historical)
 

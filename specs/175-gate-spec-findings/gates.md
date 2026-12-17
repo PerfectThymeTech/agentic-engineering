@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 9
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 5
 converge_gap_passes: 1
@@ -141,3 +141,5 @@ on the human's behalf.
 - 2026-12-17 — integrated analyze pass 8 answers Q1=B and Q2=A; revised spec, plan, contract, tasks and recovery guidance
 - 2026-12-17 — analyze pass 9: integrated reviewed requirements; no unresolved artifact findings; existing merge markers are deferred implementation work in T023 after renewed approval
 - 2026-12-17 — analyze passed after 9 pass(es); waiting for renewed implementation approval
+- 2026-12-17 — approved for implementation by @marvinbuss on PR #185 comment 7810257972 at analysis pass 9 (3f40b5e); scope T023–T024 only
+- 2026-12-17 — implement session: T023–T024 (Phase 9: Convergence)
