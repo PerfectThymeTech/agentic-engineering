@@ -9,7 +9,7 @@ with the task ticked. Use synthetic evidence and mocked reads, not live CI.
 
 ## Phase 1: Setup
 
-- [ ] T001 Test valid and hostile CLI inputs in `tooling/tests/test_actions_latency.py`, then add argument and UTC window parsing in `tooling/repo/actions_latency.py` per FR-001/010 and `data-model.md` (`Window.repo`, `Window.start`, `Window.end`, `Window.observed_at`).
+- [X] T001 Test valid and hostile CLI inputs in `tooling/tests/test_actions_latency.py`, then add argument and UTC window parsing in `tooling/repo/actions_latency.py` per FR-001/010 and `data-model.md` (`Window.repo`, `Window.start`, `Window.end`, `Window.observed_at`).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) accepts one or two windows and rejects invalid bounds, traversal and incompatible modes with exit 2 and no input leakage.
 
 ## Phase 2: Foundational reads and coverage

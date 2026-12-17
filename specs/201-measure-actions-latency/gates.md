@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-17 — tasks created or updated
 - 2026-12-17 — analyze passed after 1 pass(es); waiting for approval
 - 2026-12-17 — approved for implementation by @marvinbuss (PR #208, issuecomment-7799323728)
+- 2026-12-17 — implement session: T001–T001 (Phase 1: Setup)
+- 2026-12-17 — T001: tests first failed on missing parser, then on repeated flags; 7 CLI and 51 adjacent tests passed. Manual paired input exited 0, reversed bounds, traversal and duplicate options exited 2 without echoing values.
