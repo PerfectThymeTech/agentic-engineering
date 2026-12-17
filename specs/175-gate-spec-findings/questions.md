@@ -1,8 +1,8 @@
 ---
 feature: 175-gate-spec-findings
 gate: analyze
-round: 8
-status: answered
+round: 10
+status: open
 ---
 
 # Review-history analysis
@@ -237,3 +237,37 @@ settings changes, a live test PR, enqueue or merge.
 | --- | --- |
 | A | `@copilot approve` to start implementation |
 | B | `@copilot Q1: B` and describe the requested changes |
+
+## Analyze pass 10: T026 legacy recovery evidence
+
+### A1 (HIGH): No current verifier establishes the legacy boundary
+
+T026 and the recovery contract require authenticated evidence that a specific
+pre-structured workflow revision published a legacy review, plus a complete
+history boundary proving no later structured publication or known finding is
+discarded. The current collector authenticates structured review records and
+their receipts in `tooling/ci/spec_findings.py`; it has no verifier for a
+legacy publication or the completeness of its unstructured findings. The
+pre-structured workflow at `ed08b2a^` publishes a free-form review without
+the current structured manifest/receipt path. A positive recovery path based
+only on bot authorship, a workflow footer, timestamps, a body digest, a clean
+review, or a complete-looking current listing would violate the approved
+fail-closed boundary.
+
+**Question:** What existing authenticated GitHub evidence and deterministic
+verification rule should T026 use to prove the exact legacy workflow revision
+and publication, complete relevant history, and every known finding before a
+fresh review?
+
+Why it matters: Without that evidence, implementation cannot distinguish
+demonstrable legacy state from lost or incomplete structured history without
+discarding findings. No unverified positive path will be added.
+
+**Recommended:** A, only if a concrete existing evidence source and verifier
+can establish each binding and completeness requirement. Otherwise choose B.
+
+| Option | Description |
+| --- | --- |
+| A | Identify the existing evidence source and deterministic verifier; update T026/design as needed, rerun analysis, and obtain renewed approval before implementation resumes. |
+| B | Revise FR-010/SC-004 and the recovery contract/tasks so irreconcilable legacy reviews remain blocked until original authenticated evidence is restored; a fresh review cannot replace missing history. |
+| Short | Provide another evidence-backed, fail-closed boundary. |

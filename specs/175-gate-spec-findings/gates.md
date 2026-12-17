@@ -1,18 +1,18 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: passed
-analyze_passes: 9
+analyze: in-progress
+analyze_passes: 10
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
-converge: in-progress
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 6
 converge_gap_passes: 2
 review_rounds: 3
@@ -149,3 +149,4 @@ on the human's behalf.
 - 2026-12-17 — converge pass 6: appended T025–T026 for receipt-backed recovery after manifest expiry and verified legacy recovery
 - 2026-12-17 — paused in converge after pass 6: T023–T024 were implemented this session; follow-up tasks require a fresh implementation session
 - 2026-12-17 — T025: regression first reproduced expired historical manifest rejection; receipt-backed recovery validates source run/attempt, target, request, review body digest, complete retained coverage and mirror/closure evidence. 108 tests passed in tooling.tests.test_spec_findings and tooling.tests.test_sweep_replay; bad receipt digest remains blocked.
+- 2026-12-17 — analyze pass 10: one HIGH finding posted as question A1. Current code authenticates structured publications only; no existing verifier proves a legacy review's original workflow revision/publication and complete unstructured finding history. T026 remains blocked; no positive legacy recovery was invented.
