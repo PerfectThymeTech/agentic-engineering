@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 1
+converge: converged
+converge_passes: 2
 converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-17
@@ -88,3 +88,5 @@ on the human's behalf.
 - 2026-12-17 — T009: reproduced loss of run 2 for main ↔ Main; ordinary changes passed. Isolated ambiguous roles by run ID. Six transitions now preserve full and freshness coverage, two filtered reads on branch-only pushes, one full-only notice each. All 23 replay and 39 focused notifier tests, pins and pinned actionlint passed.
 - 2026-12-17 — T009 simulation supersedes T006 for main. Tuples are workflows/starts/replacements/skips/reads/notices; delays in seconds. Staggered main: 3/5/1/0/26/2 → 3/6/0/0/35/2, 20,20 both. Same times and runners with digit-only default 2026: 3/5/1/0/26/2 → 3/4/1/0/23/2, 20,20 → 20,80. Repeated fix: 3/2/1/3/10/2 → 3/2/1/2/14/2, 20,19 both. Distinct starts 2 → 3, mixed reads 52 → 42 as before. No missed or duplicate eligible notices after recovery. No live savings or latency inferred.
 - 2026-12-17 — implementation complete
+- 2026-12-17 — Convergence pass 2 checked 8 FRs, 5 SCs, 11 scenarios, 9 tasks, 3 plan areas and 7 principles: no remaining findings. 62 focused tests, action pins, pinned actionlint and 563 harness tests passed with the complete pinned dependency-review dist and PSScriptAnalyzer 1.24.0. No change to CI requirements, review triage or merge policy.
+- 2026-12-17 — converged after 2 pass(es); tests green
