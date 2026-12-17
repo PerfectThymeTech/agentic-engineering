@@ -1,13 +1,46 @@
 ---
 feature: 175-gate-spec-findings
 gate: analyze
-round: 4
-status: answered
+round: 5
+status: open
 ---
 
-# Renewed implementation approval
+# Review-history analysis
 
-## Q1: Approve installation before activation
+## Q1: Recovery without a complete authenticated record
+
+**Finding:** The revised contract requires a missing, incomplete, untrusted or
+over-capacity record to block, but does not define a trusted way to reconstruct
+or seed a complete record when the prior manifests or receipts are unavailable.
+A fresh review alone cannot prove that it retained findings from the missing
+history (FR-005, FR-010; SC-004).
+
+**Question:** Which recovery path should the implementation support when no
+complete authenticated reservation record is available?
+
+Why it matters: Without an approved recovery source, maintainers may be left
+with a permanent blocker; allowing a fresh clean review to seed history could
+silently clear unknown findings.
+
+**Recommended:** Try to restore the complete set from verifiable publication
+history first. If that is impossible, allow only an explicit, attributed
+human reconciliation through the existing #154 triage process, with the
+trusted coordinator recording the complete reconciled set before a fresh
+review. If the full set still cannot be established, remain blocked.
+
+| Option | Description |
+| --- | --- |
+| A | Restore only from verifiable publication history; if unavailable, remain blocked. |
+| B | Allow an authorized human to reconcile the complete set through existing triage and have the trusted coordinator persist it before re-review. |
+| C | Use A first, then B only after explicit human reconciliation; otherwise remain blocked. |
+| Short | Give another recovery rule (10 words or fewer). |
+
+The prior implementation approval below applied to Phase 7 and does not
+authorize this revised design.
+
+## Previous approval (historical)
+
+### Q1: Approve installation before activation
 
 **Question:** Do you approve the revised spec, plan and tasks at [5c1fd07](https://github.com/PerfectThymeTech/agentic-engineering/commit/5c1fd0737b85f96e79f46d94ef8f49cfd9bdf8ba) for implementation?
 

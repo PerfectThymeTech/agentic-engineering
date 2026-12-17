@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -115,3 +115,4 @@ on the human's behalf.
 - 2026-12-17 — plan created or updated
 - 2026-12-17 — tasks created or updated
 - 2026-12-17 — analyze pass 5 started for the revised review-history design
+- 2026-12-17 — analyze pass 5: 1 finding posted as question; define trusted recovery and seeding for a missing or incomplete outstanding-finding record
