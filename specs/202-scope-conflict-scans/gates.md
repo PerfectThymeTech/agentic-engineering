@@ -1,13 +1,13 @@
 ---
 feature: 202-scope-conflict-scans
 issue: 202
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 6
+analyze: passed
+analyze_passes: 7
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -111,3 +111,4 @@ on the human's behalf.
 - 2026-12-17 — PR #211 comment 7804796579: split runner-allocation savings and pending replacement to #220; #202 keeps targeted discovery and a non-replacing route; no implementation approval
 - 2026-12-17 — plan created or updated
 - 2026-12-17 — tasks created or updated
+- 2026-12-17 — analyze passed after 7 passes; waiting for implementation approval

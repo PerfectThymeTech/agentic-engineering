@@ -1,14 +1,21 @@
 ---
 feature: 202-scope-conflict-scans
-gate: clarify
-round: 3
-status: answered
+gate: analyze
+round: 7
+status: open
 ---
 
-# Clarification answer: scope split
+# Implementation approval
 
-The prior analyze question was answered by @marvinbuss in
-[PR #211 comment 7804796579](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7804796579).
-The answer is recorded in `spec.md` under Clarifications. No implementation,
-trial, activation or merge is authorized. Fresh analysis and explicit
-implementation approval are still required.
+**Question:** Do you approve the revised spec, plan, and tasks for implementation?
+
+Why it matters: Implementation starts only after explicit approval.
+
+The requirements checklist has 16/16 items passing.
+
+| Option | Description |
+| --- | --- |
+| A | Approve and start implementation. |
+| B | Request changes; describe them. |
+
+Reply in one PR comment: `@copilot approve` or `@copilot request changes: <details>`.
