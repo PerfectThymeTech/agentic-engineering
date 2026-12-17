@@ -1,13 +1,13 @@
 ---
 feature: 175-gate-spec-findings
 gate: analyze
-round: 5
-status: answered
+round: 6
+status: open
 ---
 
 # Review-history analysis
 
-## Q1: Recovery without a complete authenticated record
+### Answered Q1 (analysis pass 5): Recovery without a complete authenticated record
 
 **Finding:** The revised contract requires a missing, incomplete, untrusted or
 over-capacity record to block, but does not define a trusted way to reconstruct
@@ -44,6 +44,22 @@ recovery instructions. This answer does not approve implementation.
 
 The prior implementation approval below applied to Phase 7 and does not
 authorize this revised design.
+
+## Q1: Renewed implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+Why it matters: Implementation starts only after explicit approval. Earlier
+approvals apply to prior designs and do not authorize this revised recovery
+path.
+
+**Recommended:** Review the updated recovery contract and Phase 8 regression
+cases before approving.
+
+| Option | Comment on PR #185 |
+| --- | --- |
+| A | `@copilot approve` to start Phase 8 |
+| B | `@copilot Q1: <requested changes>` |
 
 ## Previous approval (historical)
 
