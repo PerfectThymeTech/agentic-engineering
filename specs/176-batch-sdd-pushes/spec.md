@@ -8,10 +8,11 @@
 
 **Status**: Draft
 
-**Input**: Batch SDD pushes across approved phases for checkpoint work.
-Keep its automatic continuation blocked under
-[#228](https://github.com/PerfectThymeTech/agentic-engineering/issues/228)
-without changing existing restarts for unaffected work.
+**Input**: Use ordinary SDD to build and evaluate bounded publication across
+approved phases. The checkpoint policy is an offline test subject only,
+not the process for delivering this feature. Production stays on ordinary
+SDD until [#228](https://github.com/PerfectThymeTech/agentic-engineering/issues/228)
+proves native admission and a separate change explicitly enables it.
 
 ## Clarifications
 
@@ -45,7 +46,13 @@ Maintainer direction following the conflict repair at `007dc7f`:
 
 - Q: Which work must stop pending native evidence? → A: [Q1 B on PR #221](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7823904862) at `edcc7555480f06172e33f24d9d19f1aaad3b94c2` limits the stop to the checkpoint path. Preserve ordinary implementation and convergence restarts under existing controls. Never retry a failed checkpoint decision as ordinary work. This is not implementation approval.
 
+- Q: Which process builds this feature? → A: [Pass 4 Q1 B](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824123140) at `c0751294a571698ed8b729009e500f5a9278fbb9` selects ordinary SDD up front for T014–T019 after renewed approval, not a checkpoint exception. Exercise checkpoints only in isolated tests. Keep production disabled pending #228 and separate enablement. No implementation or restart is authorized now.
+
 ## User Scenarios & Testing *(mandatory)*
+
+Stories 1–2 and the bounded examples in Story 3 describe simulations.
+Publication means changing a disposable test remote, never a live branch.
+Ordinary behavior is checked separately, including for #176 itself.
 
 ### User Story 1 - Protect completed work in bounded batches (Priority: P1)
 
@@ -144,14 +151,17 @@ an exhausted budget and a human hold. None may request another session.
    evidence, **Then** report the missing session cost reading or verified
    fallback usage and allowance. Status remains readable and a manual
    request cannot override this stop.
-9. **Given** an unaffected approved feature, **When** implementation or
+9. **Given** an ordinary approved feature, including #176 after renewed
+   approval, **When** implementation or
    convergence pauses, **Then** the existing restart, wait, progress and
    stop rules apply without requiring checkpoint telemetry. An eligible
    eighth restart remains possible, never a ninth.
-10. **Given** a checkpoint approval, **When** a caller omits checkpoint
-    options, edits the plan, repeats a failed request or returns from a
-    wait with stale scope, **Then** it cannot obtain an ordinary restart.
-    Ambiguous scope permits inspection only.
+10. **Given** the ordinary tools cannot be verified before starting #176,
+    **When** a contributor attempts to begin, **Then** stop before a task.
+    An earlier failed checkpoint run cannot be reclassified or resumed.
+11. **Given** a checkpoint test, **When** evidence is complete, absent or
+    rejected, **Then** no real task, publication, reservation or restart
+    results. No plan edit or caller option enables the candidate in production.
 
 ### Edge Cases
 
@@ -168,12 +178,11 @@ an exhausted budget and a human hold. None may request another session.
 
 ### Functional Requirements
 
-Except for the isolation requirements in FR-005, the checkpoint rules
-below apply only to work assigned to the bounded checkpoint path. They
-do not replace ordinary publication, execution or restart rules.
+FR-005 defines delivery and production isolation. Other checkpoint rules
+below are acceptance requirements for isolated tests, not live instructions.
 
-- **FR-001**: Local and cloud implementation and convergence MUST use one
-  default policy. Each completed task MUST retain one test-backed Conventional
+- **FR-001**: Local and cloud simulations MUST use the same candidate
+  policy. Each completed task MUST retain one test-backed Conventional
   Commit with its issue reference and its own checkbox change. Batching MUST
   group pushes, not combine task commits.
 - **FR-002**: Publish at the first of three completed tasks or ten minutes
@@ -195,19 +204,19 @@ do not replace ordinary publication, execution or restart rules.
   Respect the five-pass convergence stop, shutdown reserve, human questions and
   holds, triage priority, independent reviews, required checks and human merge.
   Stop on changed scope and reopen the affected gates.
-- **FR-005**: Determine scope before evaluating work or restart eligibility.
-  An explicit bounded-checkpoint selection in the human-approved feature
-  plan covers the feature's implementation and convergence, including
-  follow-ups and manual resumes. This proposal selects it for #176.
-  A verified ordinary plan with no such selection or conflicting history
-  MUST retain existing controls, including automatic waits and restarts,
-  task/pass progress rules and the eight-restart ceiling. Unavailable,
-  ambiguous or changed scope MUST stop, not default to ordinary work.
-  A checkpoint stop MUST NOT transfer work to the ordinary path.
+- **FR-005**: After renewed approval, select and verify existing ordinary
+  SDD before the first task and every resumption of #176. Keep ordinary
+  approvals, budgets, phase and ten-task limits, immediate per-task pushes,
+  convergence, waiters, task/pass progress rules and at most eight automatic
+  restarts per approval. Apply the same controls to all production features.
+  Stop on unavailable tooling or a failed gate. Never change processes
+  after failure or treat a previous checkpoint stop as permission.
 
-  On the checkpoint path, issue zero automatic continuation requests
-  and start no continuation waits pending separate review of #228. No
-  new agent work without verified admission. Keep the ceiling of 16 automatic restarts
+  Only isolated tests may exercise bounded checkpoints. No production
+  selection, live save, wait, reservation, relay or new work through the
+  candidate, even after approval or successful tests. Require both verified
+  native evidence under #228 and separately reviewed enablement before
+  changing this boundary. In the model retain a ceiling of 16 automatic restarts
   per approval, not an entitlement. Pauses, pushes, additional tasks, duplicate
   requests and manual resumes MUST NOT renew the budget. Use live readings
   for time, context and cost wherever available. For each missing reading,
@@ -244,10 +253,10 @@ do not replace ordinary publication, execution or restart rules.
   pushes, sessions, replayed tasks and stop reasons separately. Include
   Actions runs, runner minutes and restarts per completed task where measured;
   label unavailable evidence rather than inferring pushes from commit counts.
-- **FR-011**: At resume, before each action and immediately before a save,
-  verify the live PR, head and base revisions, approved revision and scope,
+- **FR-011**: At simulated resume, before each action and immediately before a save,
+  verify the fixture PR, head and base revisions, approved revision and scope,
   writer, run and attempt, trusted restart history and actual applicable
-  check results together using existing GitHub and Git evidence. Derive
+  check results together using recorded GitHub responses and isolated Git history. Derive
   dependency impact from the approved plan and changes between identified
   revisions. Ambiguous scope, stale results or changes during observation
   mean unknown, not permission. Keep the per-tool timer local and offline.
@@ -283,32 +292,32 @@ do not replace ordinary publication, execution or restart rules.
   wake-up, manual takeover and competing writer trials produce zero false
   completions, overwritten updates or duplicate continuations.
 - **SC-004**: Local and cloud decisions agree for every Story 3 case.
-  For unaffected implementation and convergence, match the existing
+  For #176 and other ordinary implementation and convergence, match the existing
   decisions, waits, notifications and restart counts on identical inputs,
   including an eligible eighth restart and refusal of a ninth. For
-  checkpoint work at zero, eight, fifteen and sixteen prior requests, even productive
+  isolated checkpoint tests at zero, eight, fifteen and sixteen prior requests, even productive
   handoffs produce zero new waits, requests or reservations. Repeated
   gaps or ledger-only changes also earn no progress. Each stop identifies one reason
   and next actor in Next, with recovery details visible in the gate table.
 - **SC-005**: Resume and handoff trials produce zero merges solely for
   session boundaries and repeat affected checks for every required integration.
-- **SC-006**: The installed commands agree on verified facts at resume,
+- **SC-006**: The isolated candidate commands agree on verified facts at resume,
   before work and in status. Across absent, stale, untrusted, conflicting
   and exhausted evidence trials, grant zero unsafe admissions; report the
   specific blocker and retain every independently confirmed checkpoint.
   Without live continuation telemetry, demonstrate one otherwise safe save,
   no duplicate after lost acknowledgement, readable status and zero new
-  agent actions. Across missing or conflicting scope, stale callbacks and
+  agent actions. Across missing or conflicting inputs, stale callbacks and
   failed checkpoint decisions, observe zero fallbacks to ordinary execution.
-  Per-tool timing requires zero network requests.
+  Verify ordinary selection before T014 and on resume, including a stop
+  on a missing or mismatched toolchain. Production entry points make zero
+  candidate calls; test runs make zero external requests or live writes.
 
 ## Assumptions
 
-- **Delivery boundary:** #176 can be accepted on checkpoint, recovery and
-  blocked-work evidence alone. No live agent admission, positive restart
-  demonstration or new source of session readings is required. #228 owns
-  separate proof and review of the native evidence source and positive
-  admission path. Neither delivery nor approval here enables continuation.
+- **Delivery boundary:** #176 requires ordinary compatibility and offline
+  checkpoint evidence, not a live checkpoint admission. Ordinary restarts
+  remain available. Neither this approval nor #228 alone enables the candidate.
 
 - Immediate per-task publication remains ordinary behavior and the
   checkpoint timing fallback. It never changes a feature's execution rules.

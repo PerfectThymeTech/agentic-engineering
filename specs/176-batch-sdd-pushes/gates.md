@@ -1,12 +1,12 @@
 ---
 feature: 176-batch-sdd-pushes
 issue: 176
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 4
 accepted_risks: 0
 approval: pending
@@ -99,3 +99,5 @@ on the human's behalf.
 - 2026-12-18 — Tasks updated: T014 resolves approved scope, T015 inspects bounded validation only, T016 preserves ordinary restarts and stops bounded dispatch without fallback. T017–T019 pair CLI, status and guidance regressions. T001–T013 unchanged.
 - 2026-12-18 — Analyze pass 4: 12/12 FR and 6/6 SC mapped to 19 tasks; 19/19 constrained fields cited, including Approval.route. Compared ordinary controls at 0978b4f with bounded and unresolved cases across CLI, wait, callback, relay and status. Per-commit fixtures, evidence destinations, links and constitution checked. Checklist 16/16; no ambiguity, duplication, unmapped tasks, unresolved findings or accepted risks.
 - 2026-12-18 — Analyze passed after 4 passes; awaiting renewed human approval for isolated checkpoint T014–T019. Q1 B was a request for changes, not authorization. Implementation and convergence remain pending.
+- 2026-12-18 — Pass 4 Q1 B: @marvinbuss requested changes in PR #221 comment 7824123140 against c0751294a571698ed8b729009e500f5a9278fbb9. Reopened clarify through convergence. Select ordinary SDD before building T014–T019 after fresh approval. Checkpoints remain offline/test-only pending #228 and separate enablement. No implementation, retry, activation or merge.
+- 2026-12-18 — Pass 4 Q1 B integrated in FR-005, Story 3 and SC-004/006. Ordinary delivery and isolated checkpoint simulations are distinct. Fresh scan: no new questions or deferrals; two clarification rounds and visual structure retained, checklist 16/16 unchanged. Approval pending.
