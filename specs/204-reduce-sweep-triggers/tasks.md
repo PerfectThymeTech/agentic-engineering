@@ -73,7 +73,7 @@ even when totals look better. Run each candidate against the same histories.
   Check: `python3 -m unittest tooling.tests.test_sweep_replay -v` (quickstart)
   covers every eligible PR once, no stale or unauthorized writes or displaced
   useful work, and detects a deliberately lost only signal.
-- [ ] T007 [US2] Test timed review and decision recovery in `tooling/tests/test_sweep_replay.py` using existing triage helpers (FR-003, FR-005, FR-007).
+- [X] T007 [US2] Test timed review and decision recovery in `tooling/tests/test_sweep_replay.py` using existing triage helpers (FR-003, FR-005, FR-007).
   Cover conflict resolution after a missed request, held and late reviews
   inside and outside the wait, trusted inline/grouped replies during triage,
   untrusted replies, gate refresh, index changes, notices and lost substitutes.

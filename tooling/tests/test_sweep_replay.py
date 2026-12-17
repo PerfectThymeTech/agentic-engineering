@@ -12,13 +12,16 @@ import subprocess
 import sys
 import unittest
 from collections import Counter, defaultdict
+from contextlib import redirect_stdout
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 from pathlib import Path
 from statistics import median
 from unittest.mock import patch
 
 from tooling.tests import test_continuation_wait as handoff_tests
+from tooling.tests import test_triage_decisions as decisions
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import triage_sweep  # noqa: E402
@@ -1158,3 +1161,179 @@ class DiscoveryReplayTest(unittest.TestCase):
             actions = discover_actions(trace, pages, {}, self.expected)
             self.assertFalse(actions.dispatches)
             self.assertEqual(actions.missed, set(self.expected))
+
+
+def recover_review(trace, visible, *, native_wait=False):
+    """A conflict suppressed the request run unless a native wait is explicitly present."""
+    start = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    bot = {"login": "Copilot"}
+    request = {"event": "review_requested", "requested_reviewer": bot, "created_at": "2026-12-15T00:00:00Z"}
+    review = {"event": "reviewed", "user": bot,
+              "submitted_at": (start + timedelta(seconds=visible)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    runs = [{"event": "pull_request_review", "conclusion": "action_required", "jobs": [],
+             "display_title": "SDD review triage: PR #14", "created_at": review["submitted_at"]}]
+    obligation = Obligation(14, HEAD, "triage", "held", visible, visible + 20 if visible <= 720 else None)
+    checks = [d.second for d, _ in trace.observations]
+    waiter = 120 if native_wait else None
+    if not native_wait:
+        for at in checks:
+            if at < visible and triage_sweep.needs_waiter(
+                    [request], 14, lambda since: [], start + timedelta(seconds=at)):
+                waiter = at
+                break
+    finish = None
+    if waiter is not None:
+        clock = [waiter]
+        with patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
+            triage_sweep.wait_for_review(
+                lambda remaining: [request, review] if clock[0] >= visible else [request],
+                lambda delay: clock.__setitem__(0, clock[0] + delay))
+        finish = clock[0]
+        checks.append(finish)  # The workflow also runs its final writer on timeout.
+    outcomes = []
+    def listing(path):
+        # A held review event never appears in a workflow_dispatch listing.
+        return [{"workflow_runs": [r for r in runs if "event=workflow_dispatch" not in path
+                                   or r["event"] == "workflow_dispatch"]}]
+
+    thread = {"comments": [{"author": {"login": "Copilot", "__typename": "Bot"}}]}
+    with patch.object(triage_sweep, "gh_pages", side_effect=listing):
+        for at in sorted(checks):
+            timeline = [request, review] if at >= visible else [request]
+            action, _, _ = triage_sweep.plan(pull(14), timeline, lambda: [thread],
+                                             lambda: triage_sweep.fetch_triage_runs(REPO), lambda user: user == "owner")
+            if action == "dispatch":
+                outcomes.append(Outcome(obligation, at, f"triage:{at}"))
+                runs.append(dict(runs[0], event="workflow_dispatch", status="queued"))
+    return match_actions([obligation], outcomes, trace.workload.cutoff), finish
+
+
+def decision_actions(trace, grouped_reply, trusted):
+    """The direct reply event competes with a writer; only later activity can retry."""
+    threads = [decisions.thread(11), decisions.thread(22)]
+    can_write = lambda login: trusted and login == "owner"
+    author = {"login": "owner", "__typename": "User"}
+    timeline = []
+
+    def view():
+        return triage_sweep.decision_view(decisions.REPO, decisions.PR, threads, can_write, timeline)
+
+    if grouped_reply:
+        index = view()
+        timeline.extend([decisions.comment(index.render()),
+                         decisions.comment(f"triage: apply E11 E22 @{index.code}", 401, 4, "owner", "User")])
+    else:
+        threads[0]["comments"].append(decisions.reply(401, "triage: apply", 4, author))
+
+    def reply(item):
+        return Obligation(14, HEAD, "reply", f"401:{item}", 6, repo=decisions.REPO)
+
+    expected = [reply("E11"), reply("E22")] if grouped_reply else [reply("E11")]
+    outcomes = []
+    for at in [4, *(d.second for d, _ in trace.observations)]:
+        active = [{"display_title": "SDD review triage: PR #14", "status": "in_progress"}] if at < 6 else []
+        if grouped_reply:
+            original = decisions.reply(401, timeline[1]["body"], 4, author)
+            with patch.object(triage_sweep, "_review_query", return_value={"node": original}), \
+                    patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=active), \
+                    patch.object(triage_sweep, "run_gh"):
+                selected = triage_sweep.grouped_decision(view(), timeline, can_write, False)
+            if selected:
+                outcomes.extend(Outcome(reply(item), at, f"group:{at}") for item in selected.ids)
+        else:
+            action, _, _ = triage_sweep.plan(decisions.PR, timeline, lambda: threads, lambda: [],
+                                             can_write, lambda since: active)
+            if action == "dispatch":
+                outcomes.append(Outcome(reply("E11"), at, f"inline:{at}"))
+    return match_actions(expected if trusted else [], outcomes, trace.workload.cutoff)
+
+
+class ReviewRecoveryTest(unittest.TestCase):
+    def test_missed_request_after_conflict_and_final_check(self):
+        for source in SOURCES:
+            control, suppressed = completion_pair(source, "cancelled", at=120, cutoff=800)
+            for visible, check in ((121, 140), (700, 700), (719, 720), (720, 720)):
+                result, finish = recover_review(control, visible)
+                self.assertEqual(finish, check)
+                self.assertTrue(result.safe)
+                self.assertEqual(list(result.delays.values()), [check - visible])
+                lost, finish = recover_review(suppressed, visible)
+                self.assertIsNone(finish)
+                self.assertEqual(len(lost.missed), 1)
+
+    def test_held_review_after_wait_requires_later_activity(self):
+        for source in SOURCES:
+            control, suppressed = completion_pair(source, at=730, cutoff=800)
+            for trace, covered in ((control, True), (suppressed, False)):
+                result, finish = recover_review(trace, 721, native_wait=True)
+                self.assertEqual(finish, 720)
+                self.assertEqual(result.safe, covered)
+                self.assertEqual(len(result.missed), int(not covered))
+                if covered:
+                    self.assertEqual(list(result.delays.values()), [9])
+
+    def test_substitute_recovers_the_same_request_and_deduplicates(self):
+        for source in SOURCES:
+            before, after = [recover_review(trace, 121)[0]
+                             for trace in completion_pair(source, "delivered", at=120, cutoff=800)]
+            self.assertTrue(before.safe and after.safe)
+            self.assertEqual(list(before.delays.values()), [4])
+            self.assertEqual(list(after.delays.values()), [4])
+            self.assertEqual(len(before.dispatches), 1)
+
+    def test_inline_and_grouped_decisions_wait_for_writer_and_require_trust(self):
+        for source in SOURCES:
+            for grouped_reply in (False, True):
+                for trusted in (False, True):
+                    control, candidate = completion_pair(source, "cancelled", at=6)
+                    before, after = [decision_actions(t, grouped_reply, trusted) for t in (control, candidate)]
+                    self.assertTrue(before.safe)
+                    self.assertEqual(len(before.dispatches), int(trusted))
+                    self.assertEqual(len(before.delays), (2 if grouped_reply else 1) if trusted else 0)
+                    self.assertEqual(len(after.missed), len(before.delays))
+                    self.assertFalse(after.dispatches)
+
+    def test_unanswered_escalation_refreshes_index_and_gates_not_independent_review(self):
+        threads = [decisions.thread(11)]
+        writer = lambda user: user == "owner"
+        original = triage_sweep.decision_view(REPO, pull(14), threads, writer, [])
+        index = decisions.comment(original.render())
+        threads.append(dict(decisions.thread(22), isResolved=True))
+        self.assertEqual(triage_sweep.review_thread_counts(threads, writer), (2, ["PRRT_11", "PRRT_22"]))
+        stopped = dict(pull(14), labels=[{"name": "sdd:needs-input"}])
+        self.assertFalse(triage_sweep.gates_stale(stopped, threads, writer, []))
+        for source in SOURCES:
+            for eligible, trace in zip((True, False), completion_pair(source, "cancelled")):
+                with patch.object(triage_sweep, "run_gh") as write, redirect_stdout(None):
+                    for delivery, _ in trace.observations:
+                        view = triage_sweep.decision_view(REPO, pull(14), threads, writer, [index])
+                        triage_sweep.refresh_index(view, False)
+                        if triage_sweep.gates_stale(pull(14), threads, writer, []):
+                            cancelled = {"id": 91, "status": "completed", "event": "pull_request",
+                                         "conclusion": "cancelled"}
+                            with patch.object(triage_sweep, "gh_pages", return_value=[{"workflow_runs": [cancelled]}]), \
+                                    patch.object(triage_sweep, "gh_text", side_effect=[delivery.result.head, "b" * 40]):
+                                triage_sweep.refresh_gates(REPO, pull(14), False)
+                                triage_sweep.refresh_gates(REPO, pull(14), False)
+                    self.assertEqual(write.call_count, 2 if eligible else 0)
+                    if eligible:
+                        update, rerun = [call.args[0] for call in write.call_args_list]
+                        self.assertIn("PATCH", update)
+                        self.assertIn("E22", update[-1])
+                        self.assertEqual(rerun, ["run", "rerun", "91", "--repo", REPO])
+
+    def test_notice_and_dispatch_visibility_across_overlapping_checks(self):
+        for source in SOURCES:
+            for trace in completion_pair(source, "delivered"):
+                for kind, expected in (("notice", ("ask", 0)), ("new review", ("dispatch", 5))):
+                    actions = []
+                    for _ in trace.observations:
+                        result = publication((14, kind), bool(actions))
+                        if result[0] != "skip":
+                            actions.append(result)
+                    self.assertEqual(actions, [expected])
+        clock = [0]
+        with patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
+            self.assertFalse(triage_sweep.wait_until_dispatched(
+                lambda: [], 14, decisions.at(1), set(), lambda delay: clock.__setitem__(0, clock[0] + delay)))
+        self.assertEqual(clock[0], 30)
