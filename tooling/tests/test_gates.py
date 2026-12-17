@@ -606,12 +606,13 @@ class GateScriptsSourceTest(unittest.TestCase):
             def git(*args):
                 subprocess.run(["git", *args], cwd=root, check=True)
 
-            def fixture_commit():
-                output = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD^{commit}"], cwd=root, text=True)
-                match = re.fullmatch(r"([0-9a-f]{40})\n", output)
-                if not match:
+            def fixture_commit(ref):
+                output = subprocess.check_output(["git", "rev-parse", "--verify", ref + "^{commit}"],
+                                                 cwd=root, text=True)
+                sha = output.removesuffix("\n")
+                if not re.fullmatch(r"[0-9a-f]{40}", sha):
                     self.fail("Expected one full Git commit ID from the fixture repository")
-                return match[1]
+                return sha
 
             git("init", "-q")
             git("config", "user.name", "fixture")
@@ -620,28 +621,30 @@ class GateScriptsSourceTest(unittest.TestCase):
                 shutil.copytree(ROOT / directory, root / directory, ignore=shutil.ignore_patterns("__pycache__"))
             git("add", ".")
             git("commit", "-qm", "trusted")
-            trusted = fixture_commit()
-            git("update-ref", "refs/remotes/origin/main", trusted)
+            trusted, other = "refs/remotes/origin/main", "HEAD"
+            git("update-ref", trusted, "HEAD")
             (root / ".github/workflows/sdd-gates.yml").write_text("# incompatible gate\n")
             git("commit", "-qam", "incompatible")
-            other = fixture_commit()
             (root / "tooling/ci/spec_findings.py").write_text("raise SystemExit('PR reader')\n")
             (root / "paths").write_text("specs/014-feature/spec.md\n")
-            for head, checked, queued in ((trusted, trusted, False), (trusted, trusted, True),
-                                          (other, other, False), (trusted, other, True), (other, trusted, True)):
-                with self.subTest(head=head, checked=checked, queued=queued):
+            for pr_ref, checked_ref, queued in ((trusted, trusted, False), (trusted, trusted, True),
+                                                (other, other, False), (trusted, other, True), (other, trusted, True)):
+                with self.subTest(head=pr_ref, checked=checked_ref, queued=queued):
                     shutil.rmtree(root / "review-gate", ignore_errors=True)
                     (root / "out").write_text("")
-                    (root / "pr.json").write_text(json.dumps(dict(draft=False, labels=[], base={"repo": {"id": 42}},
-                                                                head={"repo": {"id": 42}, "sha": head})))
+                    head = fixture_commit(pr_ref)
+                    checked = fixture_commit(checked_ref)
+                    pr = {"draft": False, "labels": [], "base": {"repo": {"id": 42}},
+                          "head": {"repo": {"id": 42}, "sha": head}}
+                    (root / "pr.json").write_text(json.dumps(pr))
                     env = dict(os.environ, DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on",
                                HEAD_SHA=checked, CHANGED_FILES="paths", RUNNER_TEMP=".", HARNESS="tooling/ci",
                                QUEUE_REF="refs/heads/gh-readonly-queue/main/pr-14-"+head if queued else "",
                                GITHUB_OUTPUT="out")
                     result = subprocess.run(["bash", "-c", script], cwd=root, env=env, text=True, capture_output=True)
-                    if head == checked == trusted:
+                    if pr_ref == checked_ref == trusted:
                         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                        self.assertIn(f"trusted_revision={trusted}", (root / "out").read_text())
+                        self.assertIn(f"trusted_revision={head}", (root / "out").read_text())
                     else:
                         self.assertNotEqual(result.returncode, 0)
                         self.assertIn("Update the PR", result.stdout)
