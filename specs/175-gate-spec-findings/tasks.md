@@ -241,7 +241,7 @@ to active mode. Keep the branch draft; no deployment between tasks.
   for each missing or mismatched component, mid-run revision changes,
   PR-supplied substitutes, missing evidence and failed reviews. Matching
   components retain T014–T016 and all active review behavior.
-- [ ] T019 [US2] Verify SC-001–005 using `quickstart.md` steps 1–4 and
+- [X] T019 [US2] Verify SC-001–005 using `quickstart.md` steps 1–4 and
   the installation regression, including silent 2 → 2 → 1 → 0 replay,
   both check targets, switches, exclusions, rollback and retained items.
   Walk `docs/setup.md`, `docs/process.md`, `docs/assessment.md` and

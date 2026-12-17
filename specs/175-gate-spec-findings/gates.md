@@ -11,7 +11,7 @@ analyze_passes: 4
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -104,3 +104,6 @@ on the human's behalf.
 - 2026-12-17 — implement session: T017–T019 (Phase 7: US2 — install inactive, enforce only on opt-in)
 - 2026-12-17 — T017: before routing, eight isolated ready-PR/queue absent and off cases demanded a missing reader against the d9373d3 contract. After routing, all 263 focused tests passed, including native locks, notices, thread decisions, retained index and structured dispatch. Both locks compiled with pinned gh-aw (cooldown metadata warning); actionlint and pins passed. No live activation.
 - 2026-12-17 — T018: the pre-fix PR and queue collection steps accepted a zero-exit obsolete reader, a moved default ref passed final verification and the sweep reserved on a stale checkout. Required the trusted v1 installation, matching PR/queue gate definitions and a current pinned default revision. All 267 targeted tests passed, including missing/incompatible components and mid-run changes. Workflow pins and actionlint passed.
+- 2026-12-17 — T019: SC-001–005 at dd78b37. Silent review, mirror, verified fix and authorized dismissal: 2 → 2 → 1 → 0 blockers (exits 1/1/1/0); withdrawing evidence reopens the item. Covered both targets, T014–016, absent/off and exact opt-in, excluded targets, stale requests, missing support and retained rollback index. Checked setup, process, assessment and changelog instructions: install inactive; inventory, refresh, opt in separately and verify; hold unresolved PRs through rollback. No new permissions.
+- 2026-12-17 — T019: [Hosted CI](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49941707590) attempt 1 on dd78b371bc68d806b4a1d20faaef4c6af4ebc705 passed, including [full discovery, pins, lint and lock validation](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49941707590/job/153931170604). [Draft gates](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49941707547) passed. 551 local tests passed with pinned fixtures, repeated after merging d071f5d (constitution only); all five locks regenerated without drift. Live GitHub enforcement: **not verified**. No activation, test PR or queue exercise.
+- 2026-12-17 — implementation complete
