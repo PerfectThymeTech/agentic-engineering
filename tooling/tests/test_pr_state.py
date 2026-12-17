@@ -1332,6 +1332,9 @@ and record lower-severity findings as risks.
                     self.assertIn(action, lines[4])
                     self.assertEqual(lines[5], "| **Changes** | 1 feature artifact · 1 test path · 2 other paths |")
             self.assertIn("| **Changes** | unavailable |", status_block.feature_summary(d, snapshot, None, "", ""))
+            analyze = {**snapshot, "phase": "analyze", "analyze_passes": "2", "paused": ""}
+            summary = status_block.feature_summary(d, analyze, paths, "", "", metadata={"gate": "analyze", "round": "7"})
+            self.assertIn("| **Stage** | Analyze · pass 2 |", summary)
 
     def test_summary_keeps_literal_separators_and_line_breaks_in_one_cell(self):
         action = "A|B\\|C\\\\|D\rE\nF\r\n| Next |"

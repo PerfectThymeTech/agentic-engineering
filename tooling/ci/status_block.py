@@ -167,7 +167,8 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
         unit = "pass" if phase in ("analyze", "converge") else "round"
         counter = "passes" if unit == "pass" else "rounds"
         count = snapshot.get(f"{phase}_{counter}", "0")
-        if metadata and metadata.get("gate") == phase:
+        # An analyze notification round can exceed the scan pass, so only rounds use it.
+        if unit == "round" and metadata and metadata.get("gate") == phase:
             count = metadata.get("round", count)
         if str(count).isdecimal() and str(count) != "0":
             stage += f" · {unit} {count}"

@@ -80,10 +80,11 @@ Some people prefer a live interview over batched questions:
 1. On a laptop or in a Codespace, start `copilot` in the repository and run
    `/remote on`. Enable incoming connections in `/environments` first, and
    use `/keep-alive` so the machine stays awake.
-2. Run `/speckit-agentic-start 42`. The CLI session is live, so the agent asks
-   one question at a time.
-3. Open the session on GitHub Mobile (or scan the QR code) and answer each
-   question as it arrives.
+2. Run `/speckit-agentic-start 42`. The CLI session is live, so the agent
+   shows all ready, blocked and settled choices together and waits for one
+   reply naming any ready IDs.
+3. Open the session on GitHub Mobile (or scan the QR code) and answer the
+   ready questions in one reply.
 
 ### Continue at your desk
 
