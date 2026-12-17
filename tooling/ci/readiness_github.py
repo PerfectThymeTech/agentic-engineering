@@ -613,35 +613,48 @@ START_STEPS = {
 }
 
 
-def _execution(api: GitHub, handoff: readiness.ReadyHandoff, run: dict, kind: str) -> readiness.Execution | None:
+def _execution(api: GitHub, handoff: readiness.ReadyHandoff, run: dict, kind: str,
+               suppressed: set[str]) -> readiness.Execution | None:
     """A runner starting setup is not the requested work. Never join jobs from different attempts."""
     run_id, attempt = _id(run["id"]), _id(run["run_attempt"])
     jobs = api.pages(f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
     ids, times = [], []
+    skipped = False
     for name, steps in START_STEPS[kind].items():
         matches = [j for j in jobs if j["name"] == name]
         if len(matches) != 1:
             return None
         job = matches[0]
-        if (job["run_id"] != run_id or job["run_attempt"] != attempt or job["head_sha"] != handoff.head
-                or job["status"] not in ("in_progress", "completed") or job["conclusion"] == "skipped"):
+        if job["run_id"] != run_id or job["run_attempt"] != attempt or job["head_sha"] != handoff.head:
             return None
-        work = [s for s in _rows(job["steps"]) if s["name"] in steps
-                and s["status"] in ("in_progress", "completed") and s["conclusion"] != "skipped"]
+        ids.append(_id(job["id"]))
+        if job["status"] not in ("in_progress", "completed"):
+            continue
+        if job["conclusion"] == "skipped":
+            skipped |= job["status"] == "completed"
+            continue
+        required = [s for s in _rows(job["steps"]) if s["name"] in steps]
+        if required and all(s["status"] == "completed" and s["conclusion"] == "skipped" for s in required):
+            skipped |= job["status"] == "completed"
+            continue
+        work = [s for s in required if s["status"] in ("in_progress", "completed") and s["conclusion"] != "skipped"]
         if len(work) != 1:
-            return None
+            continue
         stamp = work[0]["started_at"]
         if not (recovery._timestamp(run["created_at"]) <= recovery._timestamp(job["started_at"])
                 <= recovery._timestamp(stamp)):
             return None
-        ids.append(_id(job["id"]))
         times.append(stamp)
-    if len(set(ids)) != len(ids):
+    if len(set(ids)) != len(ids) or (not skipped and len(times) != len(ids)):
         return None
     latest = api.request([f"repos/{api.repo}/actions/runs/{run_id}"])
     if (any(latest[key] != run[key] for key in ("id", "run_attempt", "workflow_id", "path", "event", "head_sha",
                                                 "head_branch", "created_at", "pull_requests"))
             or any(latest[key]["id"] != handoff.repo_id for key in ("repository", "head_repository"))):
+        return None
+    if skipped:
+        if run["status"] == latest["status"] == "completed":
+            suppressed.add(kind)
         return None
     return readiness.Execution(handoff, kind, max(times), run_id, attempt, tuple(ids))
 
@@ -691,7 +704,7 @@ def _dispatch_ci(store: ReadinessStore, handoff: readiness.ReadyHandoff, workflo
 
 
 def _ci_execution(api: GitHub, handoff: readiness.ReadyHandoff, workflow_id: int,
-                  run_id: int) -> readiness.Execution | None:
+                  run_id: int, suppressed: set[str]) -> readiness.Execution | None:
     run = api.request([f"repos/{api.repo}/actions/runs/{run_id}"])
     links = _rows(run["pull_requests"])
     if (_id(run["id"]) != run_id or run["workflow_id"] != workflow_id or run["path"] != CI_PATH
@@ -706,11 +719,11 @@ def _ci_execution(api: GitHub, handoff: readiness.ReadyHandoff, workflow_id: int
         raise Ineligible("Full CI execution suppressed", Stop.MANUAL)
     if run["status"] not in ("in_progress", "completed"):
         return None
-    return _execution(api, handoff, run, "ci")
+    return _execution(api, handoff, run, "ci", suppressed)
 
 
 def full_validation(store: ReadinessStore, handoff: readiness.ReadyHandoff, *, run_id: int, run_attempt: int,
-                    receipt_supported: bool) -> readiness.Execution | None:
+                    receipt_supported: bool, suppressed: set[str] | None = None) -> readiness.Execution | None:
     """Under the per-PR queue, dispatch once or observe only the recorded run on later sweeps."""
     try:
         if not notify.valid_branch_ref(handoff.branch) or ready_handoff(store) != handoff:
@@ -729,11 +742,14 @@ def full_validation(store: ReadinessStore, handoff: readiness.ReadyHandoff, *, r
             prior = state.attempts[-1]
         if prior.workflow_run_id is None:
             raise Ineligible("Unresolved CI dispatch; reconcile manually, do not resend", Stop.UNCERTAIN)
-        proof = _ci_execution(store.api, handoff, workflow_id, prior.workflow_run_id)
-        if proof:
+        blocked = set()
+        proof = _ci_execution(store.api, handoff, workflow_id, prior.workflow_run_id, blocked)
+        if proof or "ci" in blocked:
             store.verify(state)
             if _ci_target(store.api, handoff) != workflow_id or ready_handoff(store) != handoff:
                 raise Ineligible("Full CI handoff changed during verification")
+            if suppressed is not None:
+                suppressed.update(blocked)
         return proof
     except (KeyError, TypeError, AttributeError):
         raise Unavailable("Incomplete full CI evidence", Stop.MANUAL) from None
@@ -771,7 +787,7 @@ def _workflow_start(api: GitHub, handoff: readiness.ReadyHandoff, kind: str,
         if run["conclusion"] in ("action_required", "startup_failure", "skipped"):
             suppressed.add(kind)
         elif run["status"] in ("in_progress", "completed"):
-            proof = _execution(api, handoff, run, kind)
+            proof = _execution(api, handoff, run, kind, suppressed)
             if proof:
                 return proof
     return None
@@ -852,16 +868,17 @@ def _draft_action(store: ReadinessStore, pr: dict, policy: readiness.Policy, *, 
 
 def _starts(store: ReadinessStore, run_id: int, run_attempt: int) -> notify.Handoff:
     event = ready_handoff(store)
-    suppressed = ()
+    suppressed = set()
     try:
         # The entry point admits only GitHub.com, with the receipt-returning dispatch API.
-        ci = full_validation(store, event, run_id=run_id, run_attempt=run_attempt, receipt_supported=True)
+        ci = full_validation(store, event, run_id=run_id, run_attempt=run_attempt, receipt_supported=True,
+                             suppressed=suppressed)
     except Ineligible as exc:
         ci = None
         if exc.stop in (Stop.MANUAL, Stop.UNCERTAIN, Stop.ACCESS):
-            suppressed = ("ci",)
+            suppressed.add("ci")
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return status_block.start_notice(event, observe_starts(store, event, now=now, ci=ci, suppressed=suppressed))
+    return status_block.start_notice(event, observe_starts(store, event, now=now, ci=ci, suppressed=tuple(suppressed)))
 
 
 def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: str,

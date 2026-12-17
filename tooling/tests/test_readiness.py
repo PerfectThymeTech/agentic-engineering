@@ -882,6 +882,29 @@ class HandoffFixture(TrackingFixture):
 
 
 class StartTest(HandoffFixture):
+    def test_completed_skip_is_immediate_and_only_affects_its_row(self):
+        ci = readiness.Execution(self.read_event(), "ci", self.stamp, 41, 2, (410, 411, 412))
+        for index, run in enumerate((11, 21, 31)):
+            job = self.jobs[run][0]
+            for target in (job, job["steps"][0]):
+                with self.subTest(run=run, target=target["name"]), patch.dict(target, conclusion="skipped"):
+                    expected = ["started"] * 3
+                    expected[index] = "suppressed"
+                    self.assertEqual([row.state for row in self.observe(ci=ci)], expected)
+                    with patch.dict(job, run_attempt=1):
+                        self.assertEqual(self.observe(ci=ci)[index].state, "pending")
+            self.assertEqual(self.observe(ci=ci)[index].state, "started")
+
+    def test_skip_from_superseded_attempt_is_not_suppression(self):
+        def changed(args, *, timeout):
+            if args[-1].endswith("actions/runs/21"):
+                self.runs[21]["run_attempt"] = 3
+            return self.request(args, timeout=timeout)
+
+        self.api.gh = changed
+        self.jobs[21][0]["conclusion"] = "skipped"
+        self.assertEqual(self.observe()[1].state, "pending")
+
     def test_no_push_failed_execution_counts_but_not_success(self):
         event = self.read_event()
         self.assertEqual((event.head, event.event.id, event.event.actor_id), (HEAD, self.ready["id"], 41))
@@ -1028,6 +1051,20 @@ class DispatchTest(HandoffFixture):
     def verify(self, supported=True):
         return readiness_github.full_validation(self.store, self.handoff, run_id=51, run_attempt=1,
                                                 receipt_supported=supported)
+
+    def test_receipt_bound_skipped_work_reports_recovery_without_redispatch(self):
+        with patch.object(readiness_github, "datetime") as clock:
+            clock.now.return_value.strftime.return_value = self.now
+            for job in self.jobs[41]:
+                for target in (job, job["steps"][0]):
+                    with self.subTest(target=target["name"]), patch.dict(target, conclusion="skipped"):
+                        item = readiness_github._starts(self.store, 51, 1)
+                        self.assertEqual([s.state for s in item.starts], ["started", "started", "suppressed"])
+                        self.assertIn("Reconcile manually", status_block.notify.handoff_body(item))
+            with patch.dict(self.jobs[41][0], status="queued", conclusion=None):
+                self.assertEqual(readiness_github._starts(self.store, 51, 1).starts[2].state, "pending")
+            self.assertEqual(readiness_github._starts(self.store, 51, 1).starts[2].state, "started")
+        self.assertEqual(len(self.dispatches), 1)
 
     def test_no_push_receipt_is_persisted_and_rechecked_without_redispatch(self):
         ci = self.verify()
