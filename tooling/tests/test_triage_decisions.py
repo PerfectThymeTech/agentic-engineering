@@ -104,6 +104,9 @@ class DecisionTest(unittest.TestCase):
                 "headRefOid": HEAD, "reviewThreads": page(nodes, more)}}}})
 
         a, b, _ = self.threads
+        for t in (a, b):
+            for c in t["comments"]:
+                c["url"] = f"https://github.com/octo/repo/pull/14#discussion_r{c['databaseId']}"
         pages = [threads_page([dict(a, comments=page(a["comments"]))], True),
                  threads_page([dict(b, comments=page(b["comments"][:1], True))]),
                  json.dumps({"data": {"node": {"comments": page(b["comments"][1:])}}})]

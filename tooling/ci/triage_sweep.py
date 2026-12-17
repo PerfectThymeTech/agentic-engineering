@@ -628,7 +628,8 @@ class HistoryIncomplete(ValueError):
     """Only fixed categories, never API payloads, belong in the gate diagnostic."""
 
 
-def fetch_timeline(repo: str, number: int, *, timeout: float | None = None, verify: bool = False) -> list[dict]:
+def fetch_timeline(repo: str, number: int, *, timeout: float | None = None, verify: bool = False,
+                   stats: dict | None = None) -> list[dict]:
     pages = gh_pages(f"repos/{repo}/issues/{number}/timeline?per_page=100", timeout=timeout)
     if verify:
         if not isinstance(pages, list) or not pages or any(
@@ -637,15 +638,21 @@ def fetch_timeline(repo: str, number: int, *, timeout: float | None = None, veri
         seen = set()
         for page in pages:
             for event in page:
-                if not event.get("event"):
+                if (not isinstance(event, dict) or not isinstance(event.get("event"), str) or not event["event"]
+                        or (event.get("id") is not None and type(event["id"]) not in (int, str))):
                     raise HistoryIncomplete("invalid timeline event")
+                if event["event"] == "labeled" and not event.get("id"):
+                    raise HistoryIncomplete("invalid label history")
                 # Timeline entries come from several ID namespaces (and some have no ID).
                 if event.get("id") is not None:
                     key = (event["event"], event["id"])
                     if key in seen:
                         raise HistoryIncomplete("repeated timeline event")
                     seen.add(key)
-    return [event for page in pages for event in page]
+    events = [event for page in pages for event in page]
+    if stats is not None:
+        stats.update(pages=len(pages), events=len(events))
+    return events
 
 
 # --- Escalated threads that wait on a person ---------------------------------------
@@ -1000,7 +1007,8 @@ def _review_nodes(first: dict, next_page: Callable[[str], dict], *, verify: bool
         page = next_page(cursor)
 
 
-def _pr_nodes(repo: str, number: int, query: str, field: str, head: str | None) -> Iterator[dict]:
+def _pr_nodes(repo: str, number: int, query: str, field: str, head: str | None,
+              stats: dict | None = None) -> Iterator[dict]:
     owner, name = repo.split("/", 1)
     args = ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"pr={number}"]
 
@@ -1008,6 +1016,9 @@ def _pr_nodes(repo: str, number: int, query: str, field: str, head: str | None) 
         pr = _review_query(query, args, after)["repository"]["pullRequest"]
         if head and pr["headRefOid"] != head:
             raise HistoryIncomplete("PR head changed")
+        if stats is not None:
+            stats["pages"] = stats.get("pages", 0) + 1
+            stats["events"] = stats.get("events", 0) + len(pr[field]["nodes"])
         return pr[field]
 
     return _review_nodes(load(None), load, verify=bool(head))
@@ -1043,7 +1054,8 @@ def fetch_threads(repo: str, number: int, *, head: str | None = None) -> list[di
                 comment["databaseId"] = int(comment["databaseId"])
             if head:
                 cid = comment["databaseId"]
-                if type(cid) is not int or cid <= 0 or cid in comment_ids or not isinstance(comment["body"], str):
+                if (type(cid) is not int or cid <= 0 or cid in comment_ids or not isinstance(comment["body"], str)
+                        or not isinstance(comment.get("url"), str) or not comment["url"]):
                     raise HistoryIncomplete("invalid review comment")
                 comment_ids.add(cid)
                 previous = comment["createdAt"] = _ordered_time(comment["createdAt"], previous)
@@ -1054,19 +1066,22 @@ def fetch_threads(repo: str, number: int, *, head: str | None = None) -> list[di
     return threads
 
 
-def decisive_boundaries(threads: list[dict], decides: Callable[[str], bool]) -> set[str]:
-    """Find sensitive replies before a missing lock can hide an eligible instruction."""
+def decisive_boundaries(threads: list[dict], decides: Callable[[str], bool], locks: list[str]) -> set[str]:
+    """Check decision authority and find sensitive replies before reporting coverage."""
     boundaries = set()
     for thread in threads:
         if not thread["isResolved"]:
+            # Open threads use the observed starts and never need a second history.
+            awaited_decision(thread, decides, locks)
+            pending_escalation(thread, decides, locks)
             continue
+        decision = awaited_decision(thread, decides, [""])
         replies = [c for c in thread["comments"][1:] if is_triage_reply(c)]
         if not replies:
             continue
         # An earliest possible start includes every candidate. Moving it to the
         # reply excludes the newest one iff it arrived no later than the reply.
         latest = replies[-1]["createdAt"]
-        decision = awaited_decision(thread, decides, [""])
         if decision and decision["createdAt"] <= latest:
             boundaries.add(latest)
         escalation = next((c for c in reversed(replies) if ESCALATION.match(c["body"])), None)
@@ -1083,7 +1098,7 @@ def _label_locks(events: Iterator[dict], time_field: str) -> list[str]:
     previous = ""
     for event in events:
         if time_field == "createdAt":
-            if not event["id"] or event["id"] in seen:
+            if not isinstance(event["id"], str) or not event["id"] or event["id"] in seen:
                 raise HistoryIncomplete("invalid label event identity")
             seen.add(event["id"])
         name = event["label"]["name"]
@@ -1099,30 +1114,63 @@ def _review_head(repo: str, number: int) -> str:
     return gh_text(["api", f"repos/{repo}/pulls/{number}", "--jq", ".head.sha"]).strip()
 
 
+def _revision(value: str | None) -> str:
+    return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value) else "unknown"
+
+
+def _reader_revision(reader: str) -> str:
+    if reader != "sweep":
+        return _revision(os.environ.get("HARNESS_SHA"))
+    # The sweep checks out the default branch, not necessarily the triggering SHA.
+    try:
+        return _revision(subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parent,
+                                        check=True, capture_output=True, text=True).stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
 def verified_review_history(repo: str, number: int, decides: Callable[[str], bool], *,
                             head: str | None = None) -> tuple[list[dict], list[dict]]:
     """Bind the read to the selected PR head. Gates has no prior selection."""
+    reader = ("gates" if "--count-review-threads" in sys.argv else "prepare" if "--prepare-group" in sys.argv
+              else "publish" if "--verify-decisions" in sys.argv else "sweep")
+    report = {"reader": reader, "revision": _reader_revision(reader), "head": "unknown",
+              "started": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "timeline": "unknown", "labels": "unknown", "coverage": "incomplete", "reason": ""}
     try:
-        return _read_review_history(repo, number, decides, _review_head(repo, number) if head is None else head)
-    except HistoryIncomplete:
+        report["head"] = _revision(_review_head(repo, number) if head is None else head)
+        result = _read_review_history(repo, number, decides, report)
+        report["coverage"] = "complete"
+        return result
+    except HistoryIncomplete as err:
+        report["reason"] = str(err)
         raise
-    except (PermissionUnavailable, subprocess.SubprocessError, OSError,
-            ValueError, KeyError, TypeError, AttributeError, OverflowError) as err:
-        raise HistoryIncomplete("review data unavailable or invalid") from err
+    except (PermissionUnavailable, subprocess.SubprocessError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, OverflowError) as err:
+        report["reason"] = "permission unavailable" if isinstance(err, PermissionUnavailable) else "review data unavailable or invalid"
+        raise HistoryIncomplete(report["reason"]) from err
+    finally:
+        report["finished"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        print("Review history: " + json.dumps(report))
 
 
 def _read_review_history(repo: str, number: int, decides: Callable[[str], bool],
-                         head: str) -> tuple[list[dict], list[dict]]:
+                         report: dict) -> tuple[list[dict], list[dict]]:
     """Read one stable observation. Confirm only starts that could affect resolved work."""
-    if not re.fullmatch(r"[0-9a-f]{40}", head):
+    head = report["head"]
+    if head == "unknown":
         raise HistoryIncomplete("missing PR head")
-    timeline = fetch_timeline(repo, number, verify=True)
+    stats = {}
+    timeline = fetch_timeline(repo, number, verify=True, stats=stats)
     locks = _label_locks((e for e in timeline if e["event"] == "labeled"), "created_at")
+    report["timeline"] = dict(stats, locks=len(locks))
     threads = with_group_history(repo, number, fetch_threads(repo, number, head=head), timeline, decides)
-    boundaries = decisive_boundaries(threads, decides)
+    boundaries = decisive_boundaries(threads, decides, locks)
     if boundaries:
-        labels = _pr_nodes(repo, number, LABELS_QUERY, "timelineItems", head)
+        stats = {}
+        labels = _pr_nodes(repo, number, LABELS_QUERY, "timelineItems", head, stats)
         independent = _label_locks(labels, "createdAt")
+        report["labels"] = dict(stats, locks=len(independent))
         for reply in sorted(boundaries):
             primary = max((t for t in locks if t <= reply), default=None)
             other = max((t for t in independent if t <= reply), default=None)
@@ -1130,6 +1178,8 @@ def _read_review_history(repo: str, number: int, decides: Callable[[str], bool],
                 raise HistoryIncomplete("missing round start")
             if primary != other:
                 raise HistoryIncomplete("round starts disagree")
+    else:
+        report["labels"] = "not required"
     if _review_head(repo, number) != head:
         raise HistoryIncomplete("PR head changed")
     return timeline, threads
