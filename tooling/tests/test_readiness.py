@@ -644,6 +644,20 @@ class TrackingFixture(PromotionFixture):
 
 
 class TrackingTest(TrackingFixture):
+    def test_aborted_retry_preserves_first_uncertain_call(self):
+        def timeout():
+            raise TimeoutError
+
+        self.during_write = timeout
+        self.check_reader.side_effect = [self.checks] * 3 + [recovery.Pending("rerun")]
+        with self.assertRaises(recovery.Pending):
+            self.tracked()
+        self.assertEqual([(a.ordinal, a.result) for a in self.store.existing().attempts], [(1, "uncertain")])
+        self.check_reader.side_effect = lambda api, draft: self.checks
+        with self.assertRaises(recovery.Ineligible):
+            self.tracked()
+        self.assertEqual(len(self.writes), 1)
+
     def test_label_first_one_comment_per_pr_and_notice_per_round(self):
         state = self.store.open()
         self.assertEqual(self.calls[:2], [("POST", "issues/7/labels"), ("POST", "issues/7/comments")])
@@ -1240,6 +1254,32 @@ class SweepTest(TrackingFixture):
             for part in ("**Ready**", HEAD[:12], "Code review", "Spec review", "Full validation"):
                 self.assertIn(part, text)
         self.assertFalse(self.summary.getvalue())
+
+    def test_pending_final_check_allows_fresh_sweep_after_completion(self):
+        self.check_reader.side_effect = [self.checks, recovery.Pending("rerun"), self.checks, self.checks]
+        self.sweep()
+        self.assertFalse(self.writes)
+        self.assertIn("Waiting for evidence", self.pr["body"])
+        self.sweep()
+        self.sweep()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(len(self.comments), 1)
+
+    def test_hold_after_reservation_can_be_released_on_same_head(self):
+        def checks(api, draft):
+            if self.check_reader.call_count == 2:
+                self.event("labeled")
+            return self.checks
+
+        self.check_reader.side_effect = checks
+        self.sweep()
+        self.sweep()
+        self.assertFalse(self.writes)
+        self.assertIn("**Held**", self.pr["body"])
+        self.event("unlabeled")
+        self.sweep()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(len(self.comments), 1)
 
     def test_manual_ready_observes_even_without_relay_and_uncertain_ci_is_actionable(self):
         self.ready()

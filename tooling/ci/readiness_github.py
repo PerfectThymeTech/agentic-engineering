@@ -517,20 +517,27 @@ def promote_tracked(store: ReadinessStore, *, root: Path, checkout_sha: str,
     state = None
 
     def reserve(evidence: Eligibility) -> ReadyAttempt:
-        nonlocal state, attempt, reservation
+        nonlocal state, attempt, reservation, previous
         if evidence.draft.repo_id != store.repo_id or first is not None and evidence != first:
             raise Ineligible("Draft changed before readiness retry", Stop.MANUAL)
-        current = store.open() if state is None else state
+        previous = store.open() if state is None else state
         reservation = readiness.Reservation(evidence.holds.round_id, evidence.draft.head, "ready",
                                              _id(run_id), _id(run_attempt), ordinal)
-        state = store.update(current, current.reserve(reservation, retry=ordinal == 2))
+        state = store.update(previous, previous.reserve(reservation, retry=ordinal == 2))
         attempt = ReadyAttempt(evidence, "reserved", lambda: store.verify(state))
         return attempt
 
     for ordinal in (1, 2):
-        attempt: ReadyAttempt
+        previous: readiness.Tracking
+        attempt = None
         reservation: readiness.Reservation
-        outcome = promote(store.api, store.number, root=root, checkout_sha=checkout_sha, reserve=reserve)
+        try:
+            outcome = promote(store.api, store.number, root=root, checkout_sha=checkout_sha, reserve=reserve)
+        except Ineligible:
+            # Only this writer knows the call was not sent. A crash leaves the reservation consumed.
+            if attempt is not None and attempt.result == "reserved":
+                store.update(state, previous)
+            raise
         state = store.update(state, state.finish(reservation, outcome.result, outcome.head))
         if not attempt.retryable or ordinal == 2:
             return outcome

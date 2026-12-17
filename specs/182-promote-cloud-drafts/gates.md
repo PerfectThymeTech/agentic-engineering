@@ -87,3 +87,6 @@ on the human's behalf.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — Convergence pass 1: checked FR-001–009, SC-001–004, 14 scenarios, T001–T011, five plan decisions and principles I–VII. Appended T012–T015 for pre-call aborts, nonzero CLI refusals, skipped work and already-ready observation during activity. No design change.
 - 2026-12-17 — paused in converge after pass 1: Phase 7 complete; T012–T015 require a fresh implementation session
+- 2026-12-17 — resumed: T012 after convergence pass 1
+- 2026-12-17 — implement session: T012–T015 (Phase 8: Convergence)
+- 2026-12-17 — T012: Three failing offline replays now pass with all 99 readiness tests. A pre-call hold or check change permits a verified fresh sweep; aborting a retry preserves the first uncertain call. Crashes and damaged records stay blocked.

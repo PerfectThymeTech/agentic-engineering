@@ -72,7 +72,7 @@ No task authorizes rollout, live testing, approval or merge.
 
 ## Phase 8: Convergence
 
-- [ ] T012 Test then distinguish a proven pre-call abort from an interrupted ready attempt in `tooling/ci/readiness_github.py` and `tooling/ci/readiness.py` per FR-003/004/006 and US2/AC3 (partial). Do not strand an unchanged head behind a reservation when the uninterrupted writer knows no request was sent. Preserve consumed attempts, disputes and human returns.
+- [X] T012 Test then distinguish a proven pre-call abort from an interrupted ready attempt in `tooling/ci/readiness_github.py` and `tooling/ci/readiness.py` per FR-003/004/006 and US2/AC3 (partial). Do not strand an unchanged head behind a reservation when the uninterrupted writer knows no request was sent. Preserve consumed attempts, disputes and human returns.
   Check: `python3 -m unittest tooling.tests.test_readiness -v` with a hold or pending check introduced after reservation. Expect no stale call, accurate held/waiting status, then exactly one fresh promotion after verified release or completion; crashes, ambiguous writes and damaged records must not authorize another call.
 - [ ] T013 Test then recognize verified permission denials through the actual nonzero `gh` transport path in `tooling/ci/readiness_github.py` per FR-005/006 and US3/AC1 (partial). Keep ambiguous failures uncertain, reconcile live state first and never expose raw diagnostics.
   Check: `python3 -m unittest tooling.tests.test_readiness -v` with synthetic subprocess failures including a structured GraphQL refusal, an ambiguous failure and a lost response after success. Expect a single call, the precise manual Ready for review step for a denied unchanged draft, and no retry or misleading prompt on replay.
