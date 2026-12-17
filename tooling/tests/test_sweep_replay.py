@@ -16,6 +16,7 @@ from contextlib import redirect_stdout
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatchcase
+from math import ceil
 from pathlib import Path
 from statistics import median
 from unittest.mock import patch
@@ -598,6 +599,7 @@ class CompletionTrace:
     workload: Workload
     results: tuple[Completion, ...]
     created: tuple[Delivery, ...]
+    skipped: frozenset[int] = frozenset()
 
     def visible_at(self, second):
         return tuple(result for result in self.results if result.second <= second)
@@ -606,7 +608,8 @@ class CompletionTrace:
     def observations(self):
         """Evidence at admission, before queueing or any later writer reads."""
         return tuple((d, self.visible_at(d.second)) for d in self.created
-                     if self.workload.enabled and d.result.admitted() and not d.cancelled_before_lookup)
+                     if self.workload.enabled and d.result.admitted() and not d.cancelled_before_lookup
+                     and d.occurrence not in self.skipped)
 
 
 def paired_replay(workload, suppress=lambda delivery: False):
@@ -784,7 +787,7 @@ def account(trace, jobs):
     counts = result.counts
     counts["created"] = len(trace.created)
     for delivery in trace.created:
-        if not trace.workload.enabled or not delivery.result.admitted():
+        if not trace.workload.enabled or not delivery.result.admitted() or delivery.occurrence in trace.skipped:
             counts["skipped"] += 1  # Resolve skipped; the workflow still exists.
             continue
         if delivery.cancelled_before_lookup:
@@ -1503,3 +1506,199 @@ class RecoveryModeTest(unittest.TestCase):
                     self.assertTrue(before.safe)
                     self.assertEqual(list(before.delays.values()), [0])
                     self.assertEqual(after.invalid, set(before.delays))
+
+
+FILTERS = (
+    ("checks", "external", "native", lambda d: d.result.event == "check_run"),
+    *((name, name, "native", lambda d, name=name: d.result.event == "workflow_run" and d.result.producer == name)
+      for name in CONTROL_WORKFLOWS),
+    ("branch", "CI", "native", lambda d: d.result.event == "workflow_run"
+     and fnmatchcase(d.result.branch or "", "feature/**")),
+    ("no hints", "external", "job", lambda d: d.result.event == "check_run" and not d.pr_hints),
+    ("app", "external", "job", lambda d: d.result.event == "check_run" and d.result.producer == "external"),
+    ("unknown app", None, "job", lambda d: d.result.event == "check_run" and not d.result.producer),
+    ("green check", "external", "job", lambda d: d.result.event == "check_run" and d.result.conclusion == "success"),
+    ("green workflow", "CI", "job", lambda d: d.result.event == "workflow_run" and d.result.conclusion == "success"),
+)
+
+
+def matrix_pair(source, substitute, stage, predicate, gap=10):
+    def result(name, at, run_id):
+        event = "workflow_run" if name in CONTROL_WORKFLOWS else "check_run"
+        return Completion(at, event, name, HEAD, "feature/topic", run_id=run_id, attempt=1, conclusion="success")
+
+    first = result(source, 2, 41)
+    second = result("external" if first.event == "workflow_run" else "CI", 2 + gap, 42)
+    deliveries = (Delivery(1, first.second, first, ()),)
+    if substitute != "absent":
+        deliveries += (Delivery(2, second.second, second, (), cancelled_before_lookup=substitute == "cancelled"),)
+    case = Workload(f"{source}/{substitute}", 80, (first, second), deliveries, ((14, "held"), (17, "held")))
+    if stage == "native":
+        return paired_replay(case, predicate)
+    if stage != "job":
+        raise ValueError("Unknown filter stage")
+    control, candidate = paired_replay(case)
+    return control, replace(candidate, skipped=frozenset(d.occurrence for d in candidate.created if predicate(d)))
+
+
+def percentiles(values):
+    ordered = sorted(values)
+    return (median(ordered), ordered[ceil(.95 * len(ordered)) - 1]) if ordered else (None, None)
+
+
+@dataclass
+class Projection:
+    cost: Accounting
+    actions: Actions
+    visibility: int = 0
+
+    def timing(self):
+        delays = self.actions.delays
+        return len(delays), len(self.cost.workload.expected_actions), *percentiles(delays.values())
+
+    def worst(self, control):
+        return max(self.actions.extra(control.actions).values(), default=None)
+
+    def qualifies(self, control):
+        return (control.actions.safe and self.actions.safe and self.actions.delays.keys() == control.actions.delays.keys()
+                and not self.actions.late(control.actions)
+                and any((control.cost.saving(self.cost, key) or 0) > 0 for key in ("created", "starts")))
+
+    def comparison(self, control):
+        def totals(row):
+            return (*(row.cost.total(k) for k in ("created", "executed", "starts", "seconds", "skipped",
+                                                  "cancelled", "requests")),
+                    len(row.actions.missed), len(row.actions.duplicates), row.visibility)
+
+        left, right = totals(control), totals(self)
+        delta = tuple(a - b for a, b in zip(left, right))
+        denominator = self.cost.denominator
+        rates = tuple(tuple(n / denominator for n in row) for row in (left, right, delta))
+        return (left, right, delta, denominator, rates, control.timing(), self.timing(), self.worst(control))
+
+
+def measure(trace, recovery):
+    """Two held reviews on ordinary branches. Each job takes one synthetic second plus actual modeled waits."""
+    expected = [Obligation(n, HEAD, "review", origin, i)
+                for i, (n, origin) in enumerate(trace.workload.expected_actions, 1)]
+    prs = {n: pull(n) for n in (14, 17)}
+    for pr in prs.values():
+        pr.update(labels=[], requested_reviewers=[])
+        pr["head"]["ref"] = "feature/topic"
+        pr["base"].update(ref="main", sha="b" * 40)
+        for side in ("head", "base"):
+            pr[side]["repo"]["id"] = 1
+    pages = [[pr] for pr in prs.values()]
+    outcomes = []
+    dispatched = {}
+    visibility = 0
+
+    def jobs(d):
+        nonlocal visibility
+        lookup = SweepRequests([pages])
+        with patch.object(triage_sweep, "gh_text", side_effect=lookup):
+            numbers = triage_sweep.resolve_numbers(REPO, "", d.result.head)
+        yield Execution(d.occurrence, "resolve", allocation=d.second, completed=d.second + 1, requests=lookup.count)
+        end = d.second + 2
+        listing = [{"workflow_runs": list(dispatched.values())}]
+        for number in numbers:
+            pr = prs[number]
+            at = d.second + 2
+            since = "2026-12-17T09:00:00Z"
+            timeline = [{"event": "reviewed", "submitted_at": since, "user": {"login": "Copilot"}}]
+            thread = {"comments": [{"author": {"login": "Copilot", "__typename": "Bot"}}]}
+            reads = SweepRequests([listing, listing, listing, pr])
+            with patch.object(triage_sweep, "gh_text", side_effect=reads):
+                action, _, actor = triage_sweep.plan(pr, timeline, lambda: [thread],
+                                                     lambda: triage_sweep.fetch_triage_runs(REPO),
+                                                     lambda user: user == "owner")
+                if action == "dispatch":
+                    snapshot = triage_sweep.fetch_dispatched_triage_runs(REPO, since)
+                    if triage_sweep.publication_blocker(REPO, pr, triage_sweep._runs_for(snapshot, number)):
+                        raise AssertionError("Unexpected competing writer")
+            requests = reads.count
+            wait = 0
+            if action == "dispatch":
+                command = triage_sweep.dispatch_command(REPO, "main", number, HEAD, actor)
+                with patch.object(subprocess, "run") as send:
+                    triage_sweep.run_gh(command, False)
+                run = {"id": number, "created_at": since, "display_title": f"SDD review triage: PR #{number}",
+                       "status": "queued"}
+                polls = SweepRequests([listing, [{"workflow_runs": [run]}]])
+                clock = [0]
+                with patch.object(triage_sweep, "gh_text", side_effect=polls), \
+                        patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
+                    if not triage_sweep.wait_until_dispatched(
+                            lambda: triage_sweep.fetch_dispatched_triage_runs(REPO, since),
+                            number, since, {r["id"] for r in snapshot},
+                            lambda delay: clock.__setitem__(0, clock[0] + delay)):
+                        raise AssertionError("Dispatch never listed")
+                dispatched[number] = run
+                requests += send.call_count + polls.count
+                wait = clock[0]
+                visibility += wait
+                obligation = next(o for o in expected if o.pr == number)
+                outcomes.append(Outcome(obligation, at, f"{d.occurrence}:{number}", delivery=d.occurrence))
+            yield Execution(d.occurrence, "writer", pr=number, allocation=at - 1, completed=at + wait, requests=requests)
+            end = max(end, at + wait)
+        if recovery:
+            for number in numbers:
+                read = SweepRequests([prs[number]])
+                api = ci_tests.github.GitHub(REPO, read, triage_sweep)
+                try:
+                    api.snapshot(number)
+                except ci_tests.recovery.Ineligible:
+                    yield Execution(d.occurrence, "recover", pr=number, allocation=end, completed=end + 1,
+                                    requests=read.count)
+                else:
+                    raise AssertionError("Ordinary branch unexpectedly eligible for automatic repair")
+
+    cost = account(trace, jobs)
+    return Projection(cost, match_actions(expected, outcomes, trace.workload.cutoff), visibility)
+
+
+class CandidateMatrixTest(unittest.TestCase):
+    def test_each_filter_with_overlap_missing_and_cancelled_substitutes(self):
+        rows = {}
+        for name, source, stage, predicate in FILTERS:
+            for substitute in ("delivered", "absent", "cancelled"):
+                for recovery in (False, True):
+                    with self.subTest(name=name, substitute=substitute, recovery=recovery):
+                        control, candidate = matrix_pair(source, substitute, stage, predicate)
+                        self.assertEqual(control.results, candidate.results)
+                        before, after = [measure(t, recovery) for t in (control, candidate)]
+                        covered = substitute == "delivered"
+                        self.assertEqual(before.timing(), (2, 2, 2.5, 3))
+                        self.assertEqual(after.timing(), (2, 2, 12.5, 13) if covered else (0, 2, None, None))
+                        self.assertEqual(after.worst(before), 10 if covered else None)
+                        self.assertEqual(after.qualifies(before), covered)
+                        self.assertEqual(after.actions.missed, set() if covered else set(before.actions.delays))
+                        self.assertEqual(before.cost.saving(after.cost, "created"), int(stage == "native"))
+                        self.assertEqual(before.cost.saving(after.cost, "starts"), 5 if recovery else 3)
+                        self.assertEqual(before.cost.saving(after.cost, "skipped"), -int(stage == "job"))
+                        self.assertEqual(after.cost.total("cancelled"), int(substitute == "cancelled"))
+                        self.assertEqual(before.cost.denominator, 1 if substitute == "absent" else 2)
+                        comparison = after.comparison(before)
+                        extra = 2 if recovery else 0
+                        self.assertEqual(comparison[2], (int(stage == "native"), 1, 3 + extra,
+                                         (3 if covered else 13) + extra, -int(stage == "job"), 0,
+                                         (4 if covered else 16) + extra, 0 if covered else -2, 0, 0 if covered else 10))
+                        key = stage, substitute, "CI" if recovery else "no-CI"
+                        self.assertEqual(rows.setdefault(key, comparison), comparison)
+        for key, row in rows.items():
+            print(*key, "control, variant, savings, N, rates, timing, worst:", *row)
+
+    def test_no_credit_for_zero_saving_unknown_safety_or_late_delivery(self):
+        before, same = [measure(t, False) for t in matrix_pair("external", "delivered", "job", lambda d: False)]
+        self.assertFalse(same.qualifies(before))
+        for gap in (60, 61):
+            control, candidate = matrix_pair("external", "delivered", "native", lambda d: d.result.event == "check_run",
+                                             gap=gap)
+            before, after = [measure(t, False) for t in (control, candidate)]
+            self.assertEqual(after.qualifies(before), gap == 60)
+            after.actions.unknown.update(after.actions.delays)
+            self.assertFalse(after.qualifies(before))
+
+    def test_percentile_uses_nearest_rank_not_maximum(self):
+        self.assertEqual(percentiles(range(1, 21)), (10.5, 19))
+        self.assertEqual(percentiles([]), (None, None))

@@ -94,7 +94,7 @@ even when totals look better. Run each candidate against the same histories.
 **Goal and independent test:** Demonstrate correct accounting for a job-only
 filter and reject a cheaper but unsafe policy. Verify the integrated result.
 
-- [ ] T009 [US3] Test and run the candidate matrix in `tooling/tests/test_sweep_replay.py` and publish projected rows in `specs/204-reduce-sweep-triggers/research.md` (FR-002–006, SC-001–004).
+- [X] T009 [US3] Test and run the candidate matrix in `tooling/tests/test_sweep_replay.py` and publish projected rows in `specs/204-reduce-sweep-triggers/research.md` (FR-002–006, SC-001–004).
   Compare whole check removal first, each named workflow separately, narrower
   supported filters and any proposed combination. Include normal overlap
   and missed/cancelled substitutes on both sides without cron or manual help.

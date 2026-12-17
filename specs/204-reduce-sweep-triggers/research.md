@@ -138,3 +138,93 @@ executed for this comparison.
 drop an independent review. Retain a signal if the active path cannot be
 verified. Do not copy #185 policy, require a later #205 handoff, introduce
 new polling or use the schedule as a latency guarantee.
+
+## Matched projections, not observed savings
+
+Run `python3 -m unittest tooling.tests.test_sweep_replay.CandidateMatrixTest -v`
+at the [control](#map-the-current-subscriptions). `FILTERS` tests each
+predicate **alone**. The test prints the 12 distinct rows below and checks
+that all five candidates at each stage reproduce them (60 pairs). No
+combination is proposed: each candidate already loses work on its own.
+
+| Stage | Suppress only this notification | Possible substitute |
+| --- | --- | --- |
+| Native | All `check_run.completed` | CI completion |
+| Native | CI, SDD gates, SDD review triage (three separate workflow name removals) | External check |
+| Native | Extend `workflow_run.branches-ignore` to `feature/**` (CI witness) | External check |
+| Job | Check with no PR hints; specific external app; unknown app; successful check (four separate guards) | CI completion |
+| Job | Successful workflow completion (CI witness) | External check |
+
+The job predicates have no corresponding native completion filter. They
+skip discovery before allocation, not creation. Neither queue exclusions
+nor an already skipped `github-actions` check offers another start to save.
+Unknown app metadata stays unknown; it is **not** evidence of Actions origin.
+
+### Workload and measurement boundary
+
+Two ordinary same-repository PRs (#14 and #17) share a head. Held reviews
+need triage at seconds 1 and 2 respectively. Successful upstream results
+41 and 42, attempt 1, remain at seconds 2 and 12 on both sides. The first
+notification has empty PR hints. The second arrives at 12, is absent, or
+is cancelled before discovery on **both** sides. Cutoff: second 80. No
+external queue delay, cron or manual intervention. Each run finishes before
+the next delivery; the separate burst tests cover pending replacement.
+
+- Each execution starts one lookup (two pages) and two parallel writers.
+  Recovery on adds two `recover` starts after the writers; these non-Copilot
+  branches fail the CI eligibility check without a write. No waiter starts.
+  A skipped lookup counts once, not once per downstream job that never ran.
+- Assume one runner-second per started job plus the modeled visibility
+  wait. The first effective sweep induces two separate triage dispatches;
+  each holds its writer for five seconds. A later read sees them and adds
+  neither a dispatch nor a wait. Downstream triage runs and both unchanged
+  upstream results are outside sweep totals. Their allocations are unknown.
+- Count mocked GitHub requests: two discovery pages, one dispatch listing
+  per writer, plus six per dispatch (snapshot, competing runs, live head,
+  dispatch and two visibility polls). Recovery reads each PR once. Review
+  history and permissions are fixture inputs. These are scoped requests,
+  **not** all production API calls. The separate retry test counts a failed
+  poll plus two pages as three calls. Full live costs remain unknown.
+
+### Cost per matched workload
+
+Each cell is **control → variant (control − variant)**. `N` is the original
+number of delivered notifications, including cancellations, never the number
+left after filtering. Starts, modeled runner-seconds and requests show
+**recovery off / on**; the other columns apply to both modes. “Lost” below
+means the substitute was either absent or cancelled.
+
+| Stage · substitute | N | Creations | Executions | Starts | Runner-s | Requests | Lookup skips | Cancellations | Misses |
+| --- | ---: | --- | --- | --- | --- | --- | --- | --- | --- |
+| Native · delivered | 2 | 2→1 (+1) | 2→1 (+1) | 6/10→3/5 (+3/5) | 16/20→13/15 (+3/5) | 20/24→16/18 (+4/6) | 0→0 (0) | 0→0 (0) | 0→0 (0) |
+| Native · absent | 1 | 1→0 (+1) | 1→0 (+1) | 3/5→0 (+3/5) | 13/15→0 (+13/15) | 16/18→0 (+16/18) | 0→0 (0) | 0→0 (0) | 0→2 (−2) |
+| Native · cancelled | 2 | 2→1 (+1) | 1→0 (+1) | 3/5→0 (+3/5) | 13/15→0 (+13/15) | 16/18→0 (+16/18) | 0→0 (0) | 1→1 (0) | 0→2 (−2) |
+| Job · delivered | 2 | 2→2 (0) | 2→1 (+1) | 6/10→3/5 (+3/5) | 16/20→13/15 (+3/5) | 20/24→16/18 (+4/6) | 0→1 (−1) | 0→0 (0) | 0→0 (0) |
+| Job · absent | 1 | 1→1 (0) | 1→0 (+1) | 3/5→0 (+3/5) | 13/15→0 (+13/15) | 16/18→0 (+16/18) | 0→1 (−1) | 0→0 (0) | 0→2 (−2) |
+| Job · cancelled | 2 | 2→2 (0) | 1→0 (+1) | 3/5→0 (+3/5) | 13/15→0 (+13/15) | 16/18→0 (+16/18) | 0→1 (−1) | 1→1 (0) | 0→2 (−2) |
+
+Per-delivery rates are the same rows divided by `N` (printed for all three
+columns of each comparison). With overlap, native removal saves **0.5**
+creations per delivery versus **0** for a job guard. Both save 0.5 executions,
+1.5/2.5 starts, 1.5/2.5 runner-seconds and 2/3 requests per delivery. With
+cancellation the apparent saving rises to 6.5/7.5 runner-seconds and 8/9
+requests per delivery **because one action per delivery is lost**. Absent
+rows are already per delivery. Duplicate dispatches, stale and unauthorized
+writes: 0→0 (0) throughout. Visibility hold: 10→10 s (0) with overlap,
+10→0 s (+10) with a lost substitute; included in runner time.
+
+### Per-action safety
+
+| Trace, either mode | Valid / eligible | Delay #14, #17 | Median / nearest-rank p95 | Worst extra |
+| --- | --- | --- | --- | --- |
+| Control | 2/2 | 3 s, 2 s | 2.5 s / 3 s | reference |
+| Substitute delivered | 2/2 | 13 s, 12 s | 12.5 s / 13 s | +10 s |
+| Substitute lost | 0/2 | both held reviews missed | unavailable | unavailable |
+
+Both unbounded actions pass with overlap, not with loss. Separate
+boundary cases accept +60 s and reject +61 s, even with a better median.
+For fixed limits, losing the first applicable CI observation at or after
+20 minutes from request or two hours from start fails even if another
+notification arrives just five seconds later. No grace or new clock applies.
+These counterexamples rule out the tested predicates, not every conceivable
+future reduction. Do not extrapolate them to either observed window.
