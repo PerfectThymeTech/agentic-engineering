@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -84,3 +84,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T009–T011 (Phase 6: Integration and validation)
 - 2026-12-17 — T009: shared agent/PR/squash fixture cases and focused regressions passed (138 tests). Action pins and actionlint passed. The isolated comparison of 015cfcc using authenticated session reads retained e414061 and reported each task tick separately. Queue-only material changes blocked and only agent --apply changed the ledger.
 - 2026-12-17 — T010: 87 guidance and approval checks passed. Seven preset commands, resume and the managed agent rules call the shared guard. The approval question pins D, recording requires a verified reply and convergence replaces free-form additions with the fixed inline check.
+- 2026-12-17 — T011: 141 quickstart tests passed. Verified retained soft-wrap and reopened 30 → 90 reports. Spec Kit sync d045796 generated all eight guarded skills. Re-ran specify integration upgrade copilot --force on the composed preset to regenerate seven stale digests; all manifest entries match committed bytes. Live comparison retained e414061 with eleven ticks only. Fixed isolated workflow path assertions in 5bfe50b. Local discovery passed 898/899; only the pinned PowerShell fixture requires hosted CI (local 1.25.0, required 1.24.0). ShellCheck, action pins and actionlint passed.
+- 2026-12-17 — implementation complete

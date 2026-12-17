@@ -209,17 +209,9 @@ own only if the project or feature explicitly requires that separate step.
 Name the expected failure and the task that makes the check pass. A test
 that confirms invalid input is rejected should itself pass.
 
-If the plan or tasks change after you
-approved them, the ledger resets the analyze gate and the approval, so you
-always approve what actually gets built. `SDD gates` enforces this: while the
-ledger says `approved`, it fails when `spec.md` or `plan.md` changed (or was
-added or deleted), or a task was removed or reworded (including the indented
-lines under it), since the commit that recorded your approval. It
-compares against the history of `gates.md`; adding or removing quotes around
-`approved` does not change which commit recorded the approval. Ticking tasks
-off and adding new tasks (which converge does) don't count. The agent then
-reopens analyze, approval, implement, and converge, asks you to approve
-again, and implements and converges the changed design.
+After approval, the agent and `SDD gates` check the entire design against
+the revision you approved. A task tick is not a rewrite, but a new task ID
+alone doesn't prove that the work is in scope. See [what keeps approval](#what-keeps-approval).
 
 For large features, `/speckit-github-taskstoissues` turns independent task
 groups into sub-issues. Each sub-issue can go to a different person or agent.
@@ -255,11 +247,86 @@ one, so you're never asked about a task list that no longer exists. Open
 analyze questions are superseded on task regeneration even if the ledger
 already shows `analyze: pending` from a previous regeneration.
 
-The loop ends with an explicit approval question. Answer
-`@copilot approve` (or `Q1: A`) to start implementation, or describe the
-changes you want. On GitHub.com, choose **GPT-6.3 Astra** and **High** in the
-comment box's model picker before you send the approval, so implementation
-runs at high effort. The 🔔 notification for the approval says so too.
+The loop ends with one approval question. Review the linked design **D**
+(spec, plan, tasks, data model and contracts). **R** is the commit directly
+on D that publishes the question and updates only the question and ledger.
+Check the repository, PR, issue, feature and analysis pass. To request
+changes, reply `@copilot Q1: B` and describe them. To approve, post a **new
+standalone comment on that PR**, replacing `<R>` with the full 40-character
+question commit, not D or the latest head:
+
+```text
+@copilot approve <R>
+```
+
+On GitHub.com, choose **GPT-6.3 Astra** and **High** in the comment box's
+model picker before sending. For a question allowing short answers,
+`@copilot approve` or `@copilot Q1: A` works only after one unedited
+`github-actions[bot]` notice identifying that exact request and design.
+An approval that explicitly requires R always needs the full command.
+
+Before recording the login, R and comment ID, the agent verifies the
+unedited reply, account and write access against live GitHub records
+(`python3 tooling/ci/approval.py --feature-dir specs/NNN-slug --pr NUMBER --verify-reply COMMENT_ID`).
+This check does not grant approval or write to the ledger. CI
+independently checks the full PR history and comments, even on drafts
+claiming approval. A continuation, ledger entry, latest PR description
+or successful build is not an approval.
+
+### What keeps approval
+
+From the repository root with full Git history and an authenticated GitHub
+CLI session, run `python3 tooling/ci/approval.py --feature-dir specs/NNN-slug --pr NUMBER`
+with the actual feature and PR. This is read-only. The agent adds `--apply`
+on resume, before work, after design edits and before handing off. A cloud
+agent using authenticated GitHub tools instead must supply the same fresh
+PR, all comment pages and author permission records directly to
+`tooling.ci.approval.evaluate` and apply its `apply_reset` result. Never
+use evidence from the checkout. Confirm the live head before acting.
+CI checks the PR commit or the actual queued tree against D from the
+originating PR, not the commit that recorded the answer. CI never edits
+the ledger.
+
+- `identical`: unchanged bytes or LF/CRLF conversion, without trimming.
+- In standalone ordinary paragraphs of the spec, plan or data model only:
+  `soft-wrap` exchanges one
+  interword space and one soft newline; `apostrophe` exchanges `'` and `’`
+  between letters; `quote-pair` exchanges matched straight and curly double
+  quotes around unchanged text. Both sides must qualify. The grammar is
+  deliberately narrow: ASCII words, single spaces or soft breaks,
+  sentence case for multiword prose, and no splits between a number and
+  its calendar unit. Ambiguous cases need review. No generic
+  normalization of commands, code, identifiers, tables, measurements,
+  examples, Markdown structure, meaningful spacing or contracts.
+- `task-tick`: change only a real task's checkbox. Preserve its position,
+  wording and attached lines. `convergence` covers only the exact
+  [follow-up format](#7-implement-and-converge).
+
+For example, wrapping “Keep records for 30 days.” after “records” reports
+`Approval: retained`, D, `No new approval needed. Continue normal checks.`
+and `soft-wrap`. Changing the limit during the same edit instead reports
+(revision link abbreviated):
+
+```text
+Approval: reopened
+Approved revision: D
+Next action: Revisit the specification and obtain fresh approval after analysis.
+Earliest gate: clarify
+- spec.md (old L3 → new L3-L4): material — 30 → 90
+Current validation: not evaluated
+```
+
+For **reopened**, restart at the earliest affected gate: clarification for
+specification or scope changes, task generation for plan, data model or
+contract changes, analysis for task changes. The agent clears active
+approval references and resets downstream work, preserving history.
+Reverting the edit cannot restore approval. **Not approved** goes through
+analysis. For **review required**, stop: restore full history and authenticated
+reads, resolve ambiguous changes with a maintainer, then recheck the live
+head. If the original decision cannot be proved, return to analysis and
+publish a new question; don't edit an old answer or copy ledger fields.
+Retention never waives current tests, review findings, independent reviews
+or the maintainer's merge decision.
 
 ## 7. Implement and converge
 
@@ -287,10 +354,24 @@ verification fails, check the [recovery steps](setup.md#automatic-continuation)
 before requesting a manual resume. Scheduled sweeps are best effort.
 
 Then `/speckit-converge` compares the code with the spec, plan, and tasks.
-It appends a new phase for in-scope gaps without changing earlier tasks or
-reopening approval. These follow-ups use the same evidence destinations as
-in stage 5. The agent implements them and repeats the check. A clean pass
-leaves `tasks.md` untouched and reports `Converged`.
+For proven in-scope gaps it appends the next `## Phase N: Convergence`
+section at the end, preserving earlier sections. Each new line uses the
+next ID, `Complete`, `Correct` or `Test`, one unique `FR-###` or `SC-###`,
+the exact approved obligation, then the single linked approved task's
+`Check:` and expected outcome verbatim, all from D. The approved task
+must end in a single reference such as `(FR-003)` or `per FR-003`,
+optionally followed by a period. It must have exactly one indented check
+with an explicit outcome (`; expect …` or ` reports …`). For example:
+
+```text
+- [ ] T014 Test FR-003: Keep records for 30 days. Check: Inspect the retention setting; expect 30 days.
+```
+
+No extra text or continuations. Missing or ambiguous links require human
+review. An expanded obligation requires fresh approval. Record observations
+as in stage 5, never in `tasks.md`. The agent implements the verified
+follow-ups and repeats the check. A clean pass leaves `tasks.md` untouched
+and reports `Converged`.
 
 After five nonconverging passes across sessions, the agent stops and asks
 you how to proceed. Pauses don't reset the
@@ -770,9 +851,10 @@ update the ledger with `gates.py` and never on the human's behalf.
 | --- | --- | --- |
 | `awaiting` | `human`, `agent`, `none` | Every command; `human` means open questions |
 | `clarify` | `pending`, `in-progress`, `passed` | The clarify loop, after a clean scan |
-| `plan`, `tasks` | `pending`, `done` | Plan and tasks (reset when they change after approval) |
+| `plan`, `tasks` | `pending`, `done` | Plan and tasks (reset according to the [affected design](#what-keeps-approval)) |
 | `analyze` | `pending`, `in-progress`, `passed` | The analyze loop, after a clean pass |
-| `approval`, `approved_by` | `pending`, `approved`; the approver's login | The human's approval answer. `SDD gates` fails when `spec.md`, `plan.md`, or an existing task changed after the commit that set `approved` |
+| `approval`, `approved_by` | `pending`, `approved`; the approver's login | The human decision, verified against the [approved design](#what-keeps-approval) |
+| `approval_request`, `approval_reply` | Full question commit SHA and PR comment ID | References for verification, not proof of permission or approval |
 | `implement`, `converge` | `pending` … `done`; `converged` | Implement and the converge loop |
 | `clarify_rounds`, `analyze_passes`, `converge_passes`, `accepted_risks` | counts | The loops |
 | `converge_gap_passes` | Nonconverging passes across sessions since the last explicit converge decision | The converge loop |
