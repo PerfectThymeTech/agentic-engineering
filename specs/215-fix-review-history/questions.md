@@ -1,30 +1,26 @@
 ---
 feature: 215-fix-review-history
-gate: clarify
+gate: analyze
 round: 1
-status: answered
+status: open
 ---
 
-# Answered questions: clarify round 1
+# Implementation approval — analysis pass 1
 
-**Answer:** [Q1: A at eb872ff3](https://github.com/PerfectThymeTech/agentic-engineering/pull/223#issuecomment-7805948959).
-Independent confirmation applies only to round starts that determine
-whether a resolved thread still needs action. This is not implementation approval.
+The [round 1 clarification](spec.md#clarifications) is recorded.
+Analysis found no outstanding issues. All 16 checklist items are complete.
 
-## Q1: A history that looks complete
+## Q1: Approval to implement
 
-**Question:** When a review history reports that it has reached the end without errors, what proof should gates and triage require before deciding whether a resolved thread still needs work? (FR-004)
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: In the replay, stopping at 600 events revived five completed instructions, but a different pull request could genuinely end at 600.
+Why it matters: implementation starts automatically once you approve,
+beginning with the failing regression test.
 
-**Recommended:** Option A — Confirm coverage of the relevant round starts
-independently when they determine the outcome. This catches a silently
-short read without treating a particular page count as suspicious.
+Review the [spec](spec.md), [plan](plan.md) and [six tasks](tasks.md).
+Reply on [PR #223](https://github.com/PerfectThymeTech/agentic-engineering/pull/223).
 
 | Option | Description |
 | --- | --- |
-| A | Require independent confirmation of the relevant round history. If it is unavailable, report incomplete evidence and block. |
-| B | Accept one complete, internally consistent history with an explicit end and stable observation boundary, unless other evidence contradicts it. This cannot detect a silently omitted tail on its own. |
-
-Both choices block on known gaps, contradictions and read errors. Neither
-changes merge policy or treats resolution as proof of acknowledgment.
+| A | Approve: `@copilot approve` |
+| B | Request changes: `@copilot Q1: B` followed by the changes you want. |

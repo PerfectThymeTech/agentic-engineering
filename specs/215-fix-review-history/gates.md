@@ -1,13 +1,13 @@
 ---
 feature: 215-fix-review-history
 issue: 215
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: passed
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,4 @@ on the human's behalf.
 - 2026-12-17 — clarify passed after 1 round(s); fresh scan found no remaining questions; requirements checklist 16/16
 - 2026-12-17 — plan created or updated: compare independent coverage only at decisive resolved-thread boundaries
 - 2026-12-17 — tasks created or updated: T001 reproduces the false count; T002 restores green
+- 2026-12-17 — analyze passed after 1 pass(es); waiting for approval. All 5 requirements and 4 success criteria covered by 6 tasks; 16/16 checklist items complete; no findings or accepted risks.
