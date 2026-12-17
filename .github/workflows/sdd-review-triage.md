@@ -223,15 +223,17 @@ on:
               let newest = null;
               const reply = cs[last];
               const since = reply ? start(locks, reply.createdAt) || reply.createdAt : "";
+              const prior = cs.slice(1).findLast(r => isTriageReply(r) && /^\s*🙋\s*\*\*Escalated/.test(r.body));
+              // An escalation can still need the author's permission after a later update.
+              const checkSince = prior ? start(locks, prior.createdAt) || prior.createdAt : since;
               // Do not discard a resolved instruction using a potentially incomplete start.
               for (const c of [...cs].reverse()) {
-                if (!t.isResolved && c.createdAt <= since) break;
+                if (!t.isResolved && c.createdAt <= checkSince) break;
                 if (await isDecision(c)) { newest = c; break; }
               }
               // An inline decision can arrive after the lock but before the snapshot.
               // Don't repeat it when the trusted escalation already links that very decision.
-              const prior = newest && cs.slice(1).reverse().find(r => isTriageReply(r) && /^\s*🙋\s*\*\*Escalated/.test(r.body));
-              const receipts = prior && !prior.lastEditedAt && !prior.isMinimized && prior.body.startsWith("🙋 **Escalated:**")
+              const receipts = newest && prior && !prior.lastEditedAt && !prior.isMinimized && prior.body.startsWith("🙋 **Escalated:**")
                 ? [...prior.body.matchAll(/^Handoff E([1-9][0-9]*): \[decision\]\((https:\/\/[^()\s]+#(?:discussion_r|issuecomment-)[0-9]+)\) on `[a-zA-Z0-9_./%~-]+` at `[0-9a-f]{40}`$/gm)] : [];
               const handoff = receipts.length === 1 && receipts[0][1] === String(cs[0].databaseId) &&
                 newest.url && !isExplain(newest) && kindOf(newest) !== "reject";
@@ -1156,28 +1158,29 @@ jobs:
                   # Before triage's first reply, every decision counts (#112).
                   replied = comments[last]["createdAt"] if last != -1 else ""
                   since = round_start(locks, replied) or replied
+                  prior = next((c for c in reversed(comments[1:]) if by_triage(c)
+                                and re.match(r"\s*🙋\s*\*\*Escalated", c["body"])), None)
+                  escalated = prior["createdAt"] if prior else ""
+                  check_since = round_start(locks, escalated) or escalated or since
                   # The newest person's `triage:` reply wins. When it's a question
                   # already answered, nothing is pending (an older decision it
                   # superseded doesn't come back), and answered questions never are.
                   newest = -1
                   for i in reversed(range(len(comments))):
                       c = comments[i]
-                      if not t["isResolved"] and c["createdAt"] <= since:
+                      if not t["isResolved"] and c["createdAt"] <= check_since:
                           break
                       if DECISION.search(c["body"]) and writer(c, deciding=True):
-                          newest = i
+                          if t["isResolved"] or c["createdAt"] > since:
+                              newest = i
                           break
                   if newest != -1 and is_explain(comments[newest]) and answered(comments, comments[newest]):
                       newest = -1
                   root = comments[0]["databaseId"]
                   handoff = None
                   linked = False
-                  escalated = ""
-                  for prior in reversed(comments[1:]):
-                      body = prior.get("body") or ""
-                      if not by_triage(prior) or not re.match(r"\s*🙋\s*\*\*Escalated", body):
-                          continue
-                      escalated = prior["createdAt"]
+                  if prior:
+                      body = prior["body"]
                       matches = list(re.finditer(r"^Handoff E([1-9][0-9]*): \[decision\]\((https://[^()\s]+#(?:discussion_r|issuecomment-)[0-9]+)\)"
                                                  r" on `[a-zA-Z0-9_./%~-]+` at `[0-9a-f]{40}`$", body, re.M))
                       if (body.startswith("🙋 **Escalated:**") and len(matches) == 1 and matches[0][1] == str(root)
@@ -1188,7 +1191,6 @@ jobs:
                                     and comments[newest]["createdAt"] < prior["createdAt"] and comments[newest]["url"] == match[2])
                           if linked and comments[last] == prior:
                               newest = -1
-                      break
                   if handoff and newest != -1 and kind(comments[newest]) in ("apply", "instructions"):
                       verified = comments[last]
                       body = verified.get("body") or ""

@@ -3521,6 +3521,23 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                                            permission=None, failure=True):
             self.assertEqual(report["reason"], "permission unavailable")
 
+    def test_open_escalation_checks_eligibility_even_after_a_later_update(self):
+        events, threads, _ = self.long_review_history()
+        thread = dict(threads[0], isResolved=False)
+        comments = thread["comments"]["nodes"]
+        comments.pop(1)
+        comments[-1]["body"] = "🙋 **Escalated:** choose." + self.FOOTER
+        comments.extend([self.comment(13, self.OWNER, events[29]["created_at"], "triage: apply"),
+                         self.comment(14, self.TRIAGE, events[48]["created_at"], "Updated." + self.FOOTER)])
+        args = events[:49], [thread], {}, self.label_events(events[:49])
+        for permission, escalated in (("write", 0), ("read", 1)):
+            gates, pre, snap = self.history_reports(*args, permission=permission)
+            self.assertEqual((gates["labels"], pre["timeline"], snap["timeline"]), ("not required",) * 3)
+            self.assertEqual(self.outputs["run_agent"], "false")
+            self.assertIn(f"escalated={escalated}", self.count_history(*args, permission=permission)[1])
+        for report in self.history_reports(*args, permission=None, failure=True):
+            self.assertEqual(report["reason"], "permission unavailable")
+
     def test_sweep_verifies_history_before_dispatch_or_no_work(self):
         events, threads, more = self.long_review_history()
         repo = {"full_name": "octo/repo"}
