@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -11,10 +11,10 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 8
-converge_gap_passes: 4
+converge_passes: 9
+converge_gap_passes: 5
 review_rounds: 3
 updated: 2026-12-17
 ---
@@ -182,3 +182,5 @@ on the human's behalf.
 - 2026-12-17 — T034: reproduced generic retry guidance and replacement after covered receipt loss with a readable manifest. 121 finding and sweep tests passed, including deleted/expired current and historical receipts, retry, push, PR and queue diagnostics, verified surviving receipts and failed starts.
 - 2026-12-17 — T035: reproduced a missing historical closure after linking a reopened finding with another mirror. 183 finding, triage and sweep tests passed. Replay validates the original digest, request interval and mirror evidence without granting current credit; changed digests, late claims, withdrawn proof and closed links stay rejected.
 - 2026-12-17 — implementation complete
+- 2026-12-17 — Converge pass 9: checked 11 requirements, 5 success criteria, 18 scenarios, 5 plan steps, 35 tasks and 7 constitutional principles. One HIGH partial gap (T036): before replacement, CollectionTest accepted covered review 81 intact but reported no current review with its manifest expired or missing despite the verified receipt and R81F1 coverage. Both restoration paths classify it as historical; the sweep refuses replacement. Fifth gap pass; awaiting human Q1 before more work.
+- 2026-12-17 — Phase 12 verification: 50a5cc967fb3a05950e32adafe9a534ba409c198, CI 50145885378 attempt 1 passed harness (full discovery, ShellCheck, PowerShell, action pins, actionlint and gh-aw lock check), project checks and dependency review. CodeQL: no Python alerts. SDD gates 50145885304 reported pending convergence and 13 threads awaiting triage. Enforcement remains off; live enforcement not verified.

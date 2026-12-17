@@ -1,9 +1,33 @@
 ---
 feature: 175-gate-spec-findings
-gate: analyze
-round: 12
-status: answered
+gate: converge
+round: 9
+status: open
 ---
+
+# Open questions: converge round 9
+
+## Q1: Continue receipt-backed recovery work?
+
+**Question:** After five passes with remaining work, should the agent implement
+T036 and run another set of convergence passes under the approved design?
+
+Why it matters: if the last covered review's manifest expires before a new
+review starts, the collector treats the verified receipt as historical only.
+The sweep then blocks a retry or push even when the complete original
+evidence survives. This differs from losing the receipt itself.
+
+**Recommended:** Option A. Restore the verified history for replacement
+without weakening the missing-receipt block or crediting a stale review.
+
+| Option | Description |
+| --- | --- |
+| A | Implement T036 and run another set of passes under the existing scope. |
+| B | Provide different direction on the remaining recovery gap. |
+
+Comment `@copilot Q1: A` or `@copilot Q1: B — <direction>` on PR #185.
+Neither option authorizes activation, settings or permission changes, a
+live queue trial, or merge.
 
 # Review-history analysis
 

@@ -504,3 +504,18 @@ off and follow the workflow and lock checks above.
   Preserve the audit and one actionable finding until current verification;
   reject withdrawn proof and links to closed items without transferring
   credit to a recurrence. (FR-007–008, T029; partial)
+
+## Phase 13: Convergence
+
+- [ ] T036 [US3] First replay a retry and a push after the last covered
+  reservation's manifest expires or disappears **before** a replacement
+  exists in `tooling/tests/test_spec_findings.py` and
+  `tooling/tests/test_sweep_replay.py`. In `tooling/ci/spec_findings.py`
+  and `tooling/ci/triage_sweep.py`, allow recovery for replacement from
+  the surviving authenticated receipt only after verifying the original
+  target, request, revision, run, attempt, source, coverage, mirrors and
+  closures. Persist and read back the complete record, preserve open items
+  and allow one eligible dispatch. Never pass a new head on the old review.
+  Missing or expired receipts, conflicting bindings and incomplete history
+  must still block without replacement. Run the finding and sweep suites
+  and record results in ledger history. (FR-005, FR-007, T025, T034; partial)
