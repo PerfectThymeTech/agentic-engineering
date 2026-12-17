@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 3
 converge_gap_passes: 3
@@ -82,3 +82,7 @@ on the human's behalf.
 - 2026-12-17 — Convergence pass 3: checked 10 FRs, 4 SCs, 9 scenarios, 8 tasks, 4 plan decisions and 7 principles. F1 (HIGH, partial T008/FR-004/FR-005): Python 3.14 failed test_invalid_utc_timestamps_are_rejected. Confirmed 3.14 and 3.15 normalize 24:00:00 after the fraction is removed, so 24:00:00.1Z incorrectly advances to the next day. Appended T009. All 33 benchmark tests passed on 3.11–3.13, plus 27 related tests, pins and pinned actionlint on 9 non-lock workflows.
 - 2026-12-17 — CI on 7ae5153 (run 50014868983, Harness job 154173366203): the only failure in 550 tests was the same 24:00:00.1Z case tracked by T009. Project checks and dependency review passed.
 - 2026-12-17 — paused in converge after pass 3: Phase 8 done; T009 needs a fresh implementation session to fix the invalid-hour CI failure.
+- 2026-12-17 — resumed: T009
+- 2026-12-17 — implement session: T009 (Phase 9: Convergence)
+- 2026-12-17 — T009: reproduced the Harness failure (job 154174454045) on Python 3.14 with both 24:00:00Z and 24:00:00.1Z. Restricted hours to 00–23 before parsing. All 34 benchmark tests passed on Python 3.11–3.15, including the one-nanosecond midnight boundary and seven-digit markers. Checked all two-digit hours at three precisions and repeated offline replay. No live sampling.
+- 2026-12-17 — implementation complete

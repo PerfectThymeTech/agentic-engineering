@@ -32,7 +32,7 @@ WORKFLOW = ".github/workflows/discovery-benchmark.yml"
 PYTHON_CHECK = "Check Python compatibility"
 STEPS = ("Check out the dispatch revision", "Verify hosted checkout", PYTHON_CHECK,
          "Check PR read access once", "Replay discovery and record compatibility")
-UTC = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z"
+UTC = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z"
 MAX_BYTES = 1024 * 1024
 BRANCH = r"[A-Za-z0-9_./-]{1,255}"
 OUTCOMES = {

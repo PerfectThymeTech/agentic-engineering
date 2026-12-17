@@ -270,8 +270,13 @@ class CollectionTest(unittest.TestCase):
                     actual = benchmark.seconds(f"1970-01-01T00:00:01.{digits}Z")
                     self.assertEqual(actual, Decimal(f"1.{digits}"))
 
+    def test_utc_midnight_boundary_preserves_nanoseconds(self):
+        last = benchmark.seconds("2026-12-17T23:59:59.999999999Z")
+        midnight = benchmark.seconds("2026-12-18T00:00:00Z")
+        self.assertEqual(midnight - last, Decimal("0.000000001"))
+
     def test_invalid_utc_timestamps_are_rejected(self):
-        for value in ("2026-02-29T08:00:10.1234567Z", "2026-12-17T24:00:00.1Z",
+        for value in ("2026-02-29T08:00:10.1234567Z", "2026-12-17T24:00:00Z", "2026-12-17T24:00:00.1Z",
                       "2026-12-17T08:00:10.Z", "2026-12-17T08:00:10.1234567890Z",
                       "2026-12-17T08:00:10.123456xZ", "2026-12-17T08:00:10.1+00:00"):
             with self.subTest(value=value), self.assertRaises(ValueError):
