@@ -558,6 +558,15 @@ class DoctorTest(unittest.TestCase):
                 else:
                     self.assertIn(r'"Build \"release\"" (expected any, actual 42)', output)
 
+    def test_github_combines_missing_checks_and_pins_on_one_line(self):
+        self.github_fixture([{"context": "Build", "integration_id": 42}, {"context": "Lint"}],
+                            [[check_rule([{"context": "Build"}])]])
+        code, output = self.diagnose("--github", "--repo", REPO)
+        self.assertEqual(code, 1, output)
+        self.assertEqual([line for line in output.splitlines() if " main:" in line], [
+            'FAILED   main: missing required checks and provider restrictions: "Build" (expected 42, actual any),'
+            ' "Lint" (any provider) - verify default-branch rules in Settings > Rules > Rulesets'])
+
     def test_github_never_reports_a_match_from_incomplete_evidence(self):
         checks = [{"context": "Build"}]
         self.github_fixture(checks, [[check_rule(checks)], None])
