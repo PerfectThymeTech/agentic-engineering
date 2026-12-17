@@ -8,7 +8,9 @@
 
 **Status**: Draft
 
-**Input**: Batch SDD pushes and continue across approved phases by default.
+**Input**: Batch SDD pushes across approved phases. Deliver checkpoints
+independently of automatic continuation, which remains blocked under
+[#228](https://github.com/PerfectThymeTech/agentic-engineering/issues/228).
 
 ## Clarifications
 
@@ -34,28 +36,34 @@ supersedes the evidence assumptions at `6f67a02f`, not the approval gate.
 
 - Q: What can establish readiness and remaining capacity? → A: Use one consistent observation of existing GitHub and Git evidence. Use only exposed trusted session readings or approved bounds with verifiable usage and remaining allowance. Otherwise name the missing input and stop automatic work; keep reporting, safe publication and manual recovery available.
 
+Maintainer direction following the conflict repair at `007dc7f`:
+
+- Q: Must checkpoint delivery wait for a live continuation provider? → A: No. Separate checkpoint work from automatic continuation; keep execution paused pending review. The earlier restart and capacity decisions remain constraints, not permission to restart.
+
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Finish more approved work in one session (Priority: P1)
+### User Story 1 - Protect completed work in bounded batches (Priority: P1)
 
-An implementing agent publishes several individually tested tasks together.
-A successful push protects the work without ending the session.
+An authorized writer publishes several individually tested tasks together.
+A successful push protects the work without ending or authorizing a session.
 
 **Why this priority**: Small phases should not require repeated starts or
 one branch update for every task.
 
 **Independent Test**: Replay three phases of four, eleven and two tasks,
 then one in-scope convergence follow-up. Give each task one minute, with
-passing checks, enough capacity and no other mandatory publication events.
+passing checks and no other mandatory publication events. Supply the same
+already authorized task sequence to both comparisons. This offline test
+measures publication, not the ability to obtain permission for another task.
 
 **Acceptance Scenarios**:
 
 1. **Given** the first phase, **When** tasks 1–4 finish, **Then** tasks 1–3
-   publish together and task 4 publishes at phase end. Task 5 starts in the
-   same session.
+   publish together and task 4 publishes at phase end. The checkpoint
+   policy imposes no restart before an independently authorized task 5.
 2. **Given** the eleven-task phase, **When** its tenth task finishes,
-   **Then** the eleventh proceeds without a restart. The agent also completes
-   the final phase and the approved follow-up without an avoidable pause.
+   **Then** checkpointing requires no restart before the eleventh task,
+   final phase or approved follow-up. A separate work stop still wins.
 3. **Given** unpublished work aged nine minutes, **When** the next check
    could run for two minutes, **Then** publish before the check. If timing
    cannot be trusted, publish each completed task immediately.
@@ -100,29 +108,26 @@ act, without reconstructing the answer from session logs.
 **Why this priority**: Longer runs must retain a finite cost and every
 existing human decision.
 
-**Independent Test**: Compare a sequence of productive handoffs under one
-approval with a repeated state, an exhausted budget and a human hold.
+**Independent Test**: Compare a confirmed checkpoint with a pending batch,
+an exhausted budget and a human hold. None may request another session.
 
 **Acceptance Scenarios**:
 
-1. **Given** automatic continuation is enabled and capacity remains,
-   **When** each session advances approved work and more remains, **Then**
-   the ninth and sixteenth automatic restarts are eligible, but not the seventeenth.
+1. **Given** an enabled continuation setting, productive session and open
+   tasks, **When** a checkpoint is confirmed, **Then** no automatic restart
+   is scheduled or requested, even for the first handoff. No allowance is spent.
 2. **Given** a stall, alternating previously seen outcomes, unknown capacity,
    a hold or a scope change, **When** execution is reconsidered, **Then**
    status names one blocking reason and the next actor; no automatic work starts.
 3. **Given** a newer base, **When** it affects a dependency, **Then**
    integrate it and repeat affected checks. An unrelated change alone does
    not require a merge on resume or handoff.
-4. **Given** a missing capacity reading but verified usage, **When** the remaining allowance
-   exactly covers the preapproved upper bound, **Then** that capacity check
-   passes. A smaller allowance, missing bound or exhausted live reading fails.
+4. **Given** an apparently sufficient budget, **When** a person asks an agent
+   to resume, **Then** the request still requires fresh work authorization.
+   Neither a successful save nor a budget figure authorizes a task or pass.
 5. **Given** no task completion, **When** a check first reproduces a distinct
-   in-scope failure and a new follow-up task is published, **Then** it counts
-   once for this approval. Two different reproducible failures of the same
-   expected behavior can each qualify without diagnosing their causes.
-   Renaming a test, renumbering a task or repeating the failure earns no
-   further credit. A later check proving a reduction in gaps does count.
+   in-scope failure and a new follow-up task is published, **Then** retain
+   the evidence without treating it as a completed task or restart request.
 6. **Given** a stopped session, **When** a maintainer opens the PR, **Then**
    Next identifies the blocker and next actor. The expanded gate table shows
    recovery and budget details alongside the existing icons and loop counts.
@@ -166,21 +171,25 @@ approval with a repeated state, an exhausted budget and a human hold.
   change alone does not trigger a push. Revalidate affected checks after
   either change; all other checkpoint triggers still apply.
   Reassess eligibility after publication; a push alone MUST NOT cause a pause.
-- **FR-004**: Continue across phases, ten-task boundaries and in-scope
-  convergence follow-ups while approval, dependencies, context, time and
-  cost permit. Respect existing convergence limits, human questions and
+- **FR-004**: Checkpointing MUST NOT impose a session break at phases,
+  ten-task boundaries or in-scope convergence follow-ups. Every new agent
+  task or pass, including a manual resume, still requires separate positive
+  preflight for approval, dependencies, validation, context, time and cost.
+  Respect the five-pass convergence stop, shutdown reserve, human questions and
   holds, triage priority, independent reviews, required checks and human merge.
   Stop on changed scope and reopen the affected gates.
-- **FR-005**: Allow at most 16 automatic restarts per approval, each requiring
-  verified progress and capacity. Pauses, pushes, additional tasks, duplicate
+- **FR-005**: This increment MUST issue zero automatic continuation requests
+  and start no continuation waits. Keep the ceiling of 16 automatic restarts
+  per approval, not an entitlement. Pauses, pushes, additional tasks, duplicate
   requests and manual resumes MUST NOT renew the budget. Use live readings
   for time, context and cost wherever available. For each missing reading,
   require a preapproved per-session upper bound, verified usage and enough
   verified remaining allowance to cover it. Only trust readings actually
   exposed for the relevant session. Never treat a workflow credit limit as
   a reading or override an exhausted reading with a fallback.
-- **FR-006**: Stop automatic continuation on a stall, oscillation or unknown
-  or exhausted capacity. Compare confirmed results under the same approval.
+- **FR-006**: Preserve progress accounting without granting admission. A
+  stall, oscillation or unknown or exhausted capacity remains a stop.
+  Compare confirmed results under the same approval.
   Count a newly completed tested task or a reduction in unresolved gaps
   verified by a changed check result. Also count the first reproducible
   failure for a distinct in-scope gap with a new follow-up task, once per
@@ -195,8 +204,8 @@ approval with a repeated state, an exhausted budget and a human hold.
 - **FR-008**: Resume from the last confirmed remote checkpoint. On failed
   or ambiguous publication, stop accumulating work and reconcile against
   the remote branch before retrying or replaying. Never force a push.
-  Respect manual takeover, reject stale writers and allow at most one
-  continuation per handoff.
+  Respect manual takeover and reject stale or competing writers. A duplicate
+  handoff MUST NOT publish twice or start a session.
 - **FR-009**: Keep the compact **Field / Status** summary. **Next** MUST
   show the next actor and, when stopped, one precise stop reason. Follow
   it with the expanded **Gate / State / Notes** table showing the last
@@ -207,18 +216,19 @@ approval with a repeated state, an exhausted budget and a human hold.
   pushes, sessions, replayed tasks and stop reasons separately. Include
   Actions runs, runner minutes and restarts per completed task where measured;
   label unavailable evidence rather than inferring pushes from commit counts.
-- **FR-011**: At resume, before each action and before an automatic restart,
+- **FR-011**: At resume, before each action and immediately before a save,
   verify the live PR, head and base revisions, approved revision and scope,
   writer, run and attempt, trusted restart history and actual applicable
   check results together using existing GitHub and Git evidence. Derive
   dependency impact from the approved plan and changes between identified
   revisions. Ambiguous scope, stale results or changes during observation
   mean unknown, not permission. Keep the per-tool timer local and offline.
-- **FR-012**: Missing capacity MUST stop automatic continuation with the
-  exact missing input. It MUST NOT prevent ordinary status, publication of
-  completed work that meets all other publication safeguards, or manual
-  inspection and reconciliation. None grants admission, resets limits or
-  bypasses preflight for new work.
+- **FR-012**: Missing capacity MUST block new agent work with the exact
+  missing input. It MUST NOT prevent ordinary status, manual inspection
+  and reconciliation, or a verified owner saving an already completed,
+  tested, in-scope batch from a clean checkout with unchanged authority and
+  no hold or triage. None grants admission, resets limits or bypasses
+  preflight. Unknown ownership or failed validation permits inspection only.
 
 ### Key Entities
 
@@ -245,9 +255,9 @@ approval with a repeated state, an exhausted budget and a human hold.
   wake-up, manual takeover and competing writer trials produce zero false
   completions, overwritten updates or duplicate continuations.
 - **SC-004**: Local and cloud decisions agree for every Story 3 case.
-  A productive sequence with sufficient capacity permits 16 automatic
-  restarts and rejects the seventeenth. Repeated gaps or ledger-only
-  changes alone permit zero restarts. Each stop identifies one reason
+  At zero, eight, fifteen and sixteen prior requests, even productive
+  handoffs produce zero new waits, requests or reservations. Repeated
+  gaps or ledger-only changes also earn no progress. Each stop identifies one reason
   and next actor in Next, with recovery details visible in the gate table.
 - **SC-005**: Resume and handoff trials produce zero merges solely for
   session boundaries and repeat affected checks for every required integration.
@@ -255,10 +265,17 @@ approval with a repeated state, an exhausted budget and a human hold.
   before work and in status. Across absent, stale, untrusted, conflicting
   and exhausted evidence trials, grant zero unsafe admissions; report the
   specific blocker and retain every independently confirmed checkpoint.
-  Missing telemetry alone blocks zero otherwise safe saves. Per-tool
-  timing requires zero network requests.
+  Without live continuation telemetry, demonstrate one otherwise safe save,
+  no duplicate after lost acknowledgement, readable status and zero new
+  agent actions. Per-tool timing requires zero network requests.
 
 ## Assumptions
+
+- **Delivery boundary:** #176 can be accepted on checkpoint, recovery and
+  blocked-work evidence alone. No live agent admission, positive restart
+  demonstration or new source of session readings is required. #228 owns
+  separate proof and review of the native evidence source and positive
+  admission path. Neither delivery nor approval here enables continuation.
 
 - The updated issue supersedes the opt-in pilot. Immediate per-task pushes
   are the comparison baseline and safety fallback, not a second policy.
