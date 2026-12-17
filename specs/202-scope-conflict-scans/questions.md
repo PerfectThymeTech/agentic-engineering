@@ -2,15 +2,13 @@
 feature: 202-scope-conflict-scans
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Reply on [PR #211](https://github.com/PerfectThymeTech/agentic-engineering/pull/211)
-in one comment, for example `@copilot Q1: A, Q2: B, Q3: A`.
-Use a letter for each choice, `yes` for its recommendation, or a short
-alternative (five words or fewer).
+[PR #211, 2026-12-17](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7791475844):
+Q1: A, Q2: A, Q3: A. See [Clarifications](spec.md#clarifications).
 
 ## Q1: Pull requests targeting the pushed branch
 
