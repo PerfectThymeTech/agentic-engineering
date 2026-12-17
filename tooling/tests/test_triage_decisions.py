@@ -78,7 +78,16 @@ class DecisionTest(unittest.TestCase):
         text = "Notify @org/team and @reviewer; keep `example @literal`, foo_bar, and foo_@suffix."
         self.assertEqual(
             choices.publication_safe_reason(text),
-            "Notify `@org/team` and `@reviewer`; keep `example @literal`, foo_bar, and foo_@suffix.")
+            "Notify ``@org/team`` and ``@reviewer``; keep `example @literal`, foo_bar, and foo_``@suffix``.")
+        for original, expected in (
+            ("foo_@suffix @org/team.name @a_b x@y", "foo_`@suffix` `@org/team.name` `@a_b` x@y"),
+            ("`before`@user`after`", "`before` ``@user`` `after`"),
+            ("``@literal`` and `a` @user", "``@literal`` and `a` ```@user```"),
+            ("~~~text\n@literal\n~~~\n@user", "~~~text\n@literal\n~~~\n`@user`"),
+            ("`unclosed @user", "`unclosed ``@user``"),
+        ):
+            self.assertEqual(choices.publication_safe_reason(original), expected)
+            self.assertEqual(choices.publication_safe_reason(expected), expected)
 
     def test_mixed_index_binds_sources_and_collapses_mirrors(self):
         rows = {"R81F1": finding(), "R81F2": finding(11), "R81F3": finding()}

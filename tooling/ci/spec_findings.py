@@ -93,25 +93,60 @@ def _text(value: object) -> bool:
 
 def publication_safe_text(text: str) -> str:
     """Apply the pinned publisher's inert-mention rendering outside Markdown code spans."""
+    if "@" not in text:
+        return text
     mention = re.compile(
-        r"(?<![\w`])@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)"
-        r"(?:/(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?))?(?![\w`])"
+        r"(?<![A-Za-z0-9])@[A-Za-z0-9](?:[A-Za-z0-9_-]{0,37}[A-Za-z0-9])?(?:/[A-Za-z0-9._-]+)?"
     )
+    used = {len(run) for run in re.findall(r"`+", text)}
+    delimiter = next(("`" * n for n in range(1, 17) if n not in used), "")
 
-    def render_plain(value: str) -> str:
-        return mention.sub(lambda match: f"`{match[0]}`", value)
+    def wrap(match):
+        if not delimiter:
+            return f"<code>{match[0]}</code>"
+        before = " " if match.start() and text[match.start() - 1] == "`" else ""
+        after = " " if text[match.end():match.end() + 1] == "`" else ""
+        return f"{before}{delimiter}{match[0]}{delimiter}{after}"
 
-    rendered, position = [], 0
-    while (opening := re.search(r"`+", text[position:])) is not None:
-        start = position + opening.start()
-        delimiter = opening[0]
-        closing = re.search(rf"(?<!`){re.escape(delimiter)}(?!`)", text[start + len(delimiter):])
-        if closing is None:
-            break
-        end = start + len(delimiter) + closing.end()
-        rendered.extend((render_plain(text[position:start]), text[start:end]))
-        position = end
-    rendered.append(render_plain(text[position:]))
+    rendered = []
+
+    def render_plain(start, end):
+        for match in mention.finditer(text, start, end):
+            rendered.extend((text[start:match.start()], wrap(match)))
+            start = match.end()
+        rendered.append(text[start:end])
+
+    def render_inline(start, end):
+        # Pair equal-length runs; an unmatched opener must not hide later spans.
+        runs = list(re.compile(r"`+").finditer(text, start, end))
+        following, closes = {}, {}
+        for run in reversed(runs):
+            size = len(run[0])
+            if size in following:
+                closes[run.start()] = following[size]
+            following[size] = run.end()
+        plain = start
+        for run in runs:
+            if run.start() >= plain and run.start() in closes:
+                render_plain(plain, run.start())
+                plain = closes[run.start()]
+                rendered.append(text[run.start():plain])
+        render_plain(plain, end)
+
+    position, fence = 0, None
+    for line in re.finditer(r"^ {0,3}(`{3,}|~{3,})([^\n]*)\n?", text, re.M):
+        if fence is None:
+            if line[1][0] == "`" and "`" in line[2]:
+                continue
+            render_inline(position, line.start())
+            position, fence = line.start(), line[1]
+        elif line[1].startswith(fence) and not line[2].strip():
+            rendered.append(text[position:line.end()])
+            position, fence = line.end(), None
+    if fence:
+        rendered.append(text[position:])
+    else:
+        render_inline(position, len(text))
     return "".join(rendered)
 
 

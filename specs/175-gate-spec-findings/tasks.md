@@ -463,7 +463,7 @@ off and follow the workflow and lock checks above.
   finding then process a second finding: unchanged evidence must preserve
   the selection; changed or missing decision or reply evidence must not
   receive credit. (FR-008–009, T010; partial)
-- [ ] T031 [US3] Match the pinned publisher's mention boundaries, team
+- [X] T031 [US3] Match the pinned publisher's mention boundaries, team
   slugs and code spans in `tooling/ci/spec_findings.py`. Exercise `foo_@suffix`,
   `@org/team.name` and adjacent code spans through review, mirror and dismissal
   round trips in `tooling/tests/test_spec_findings.py` and

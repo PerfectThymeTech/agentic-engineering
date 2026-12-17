@@ -451,6 +451,13 @@ class HistoryTest(unittest.TestCase):
 
     def test_published_mention_rendering_preserves_the_raw_dismissal_commitment(self):
         snapshot = review_snapshot(81, [dict(CHANGE, severity="BLOCKING")])
+        reason = "foo_@suffix `code`@org/team.name"
+        rendered = "foo_``@suffix`` `code` ``@org/team.name``"
+        read_outcomes(snapshot, {120: triage_round(snapshot, "R81F1", "dismissed",
+                                                   reason=reason, published_reason=rendered)})
+        self.assertEqual(snapshot["dispositions"][0]["reason_digest"], hashlib.sha256(reason.encode()).hexdigest())
+        self.assertEqual(snapshot["dispositions"][0]["source"], 400)
+        snapshot = review_snapshot(81, [dict(CHANGE, severity="BLOCKING")])
         events, audit = triage_round(
             snapshot, "R81F1", "dismissed", reason="duplicates @another-reviewer report",
             published_reason="duplicates `@another-reviewer` report")
@@ -594,22 +601,20 @@ class PublicationTest(unittest.TestCase):
 
     def test_publisher_rendering_round_trips_records_and_mirrors(self):
         record = spec_findings.parse_record(self.items[1]["body"])
-        original = "Check @reviewer and @org/team; keep `use @literal` and foo_bar."
+        original = "Check @reviewer and @org/team.name; keep `use @literal`@alias and foo_@suffix."
+        rendered = "Check ``@reviewer`` and ``@org/team.name``; keep `use @literal` ``@alias`` and foo_``@suffix``."
         record["findings"][0]["rationale"] = original
         payload = json.dumps(record, sort_keys=True, separators=(",", ":"))
         self.items[1]["body"] = f"**Changes requested**\n\n```sdd-review-v1\n{payload}\n```"
-        mirror = "F1: Check @reviewer and @org/team; keep `use @literal` and foo_bar."
-        self.items[0]["body"] = mirror
+        self.items[0]["body"] = "F1: " + original
         manifest = self.manifest()
 
         published = deepcopy(record)
-        published["findings"][0]["rationale"] = (
-            "Check `@reviewer` and `@org/team`; keep `use @literal` and foo_bar.")
+        published["findings"][0]["rationale"] = rendered
         rendered_payload = json.dumps(published, sort_keys=True, separators=(",", ":"))
         self.source["review"]["body"] = (
             f"**Changes requested**\n\n```sdd-review-v1\n{rendered_payload}\n```" + self.footer)
-        self.source["threads"][0]["body"] = (
-            "F1: Check `@reviewer` and `@org/team`; keep `use @literal` and foo_bar.")
+        self.source["threads"][0]["body"] = "F1: " + rendered
         self.assertEqual(self.finish(manifest)["sha256"], manifest["sha256"])
 
         self.source["review"]["body"] = self.source["review"]["body"].replace(
