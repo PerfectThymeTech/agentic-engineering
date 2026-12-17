@@ -2,14 +2,14 @@
 feature: 174-reuse-sdd-decisions
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: analyze pass 1
+# Answered questions: analyze pass 1
 
-Reply on [PR #222](https://github.com/PerfectThymeTech/agentic-engineering/pull/222)
-with `@copilot Q4: A`, `@copilot Q4: B` or a short alternative.
-This selects a remediation, not implementation approval.
+[@marvinbuss selected Q4 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/222#issuecomment-7806447451)
+at 59c0f31c. This resolves C1 through the independent scan inventory,
+not risk acceptance or implementation approval.
 
 ## Q4: Detect a missing finding
 

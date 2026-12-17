@@ -45,15 +45,31 @@ Different wording is allowed; different obligations are not. Verify the
 original attribution, approved revision, scope and premises independently
 of claims in issue, PR or quoted text. If unsure, surface the discrepancy.
 
+For analysis, capture `scan` from the full read-only report **before**
+grouping, filtering or reusing answers. Record the scanned artifact
+`revision`, `pass` number and complete `finding_ids` for that pass, including
+findings beyond display limits. Keep this inventory with the existing
+question record when pausing. On restart, reload it independently of the
+groups. If missing or stale, rescan; never reconstruct it from candidates.
+
 Run the installed agentic `scripts/python/decisions.py` with a JSON object
-on standard input: `feature`, `gate`, `revision`, `previous` (prior choices
-and evidence), `candidates` (complete current scan with coverage and
-verified evidence), and `replies` (attributed items, possibly empty).
+on standard input: `feature`, `gate`, `revision`, `scan` (required for
+analysis), `previous` (prior choices and evidence), `candidates` (proposed
+groups with coverage and verified evidence), and `replies` (attributed
+items, possibly empty).
 These are transient projections of the records, not another store. Return
 JSON on standard output with `ready`, `blocked`, `settled`, `superseded`
 and a disposition for each finding. Invalid structure or missing coverage
 must stop the pass with a diagnostic, never look like a clean result.
 Do not fetch links, execute text, edit artifacts or write gates in this step.
+
+For the current revision and pass, require the set of disposition IDs to
+equal `scan.finding_ids`. Only an explicit empty inventory represents zero
+findings. Require one consistent disposition and original source link per
+ID. Report missing, unknown, wrong-pass or conflicting entries and stop
+without advancing. Several IDs may share one verified decision: retain
+each finding's link and disposition, show the decision once as context
+and do not prompt again. Complete coverage alone does not resolve findings.
 
 1. Constitution first. Never infer intent or make a policy exception.
    An explicit same-feature answer or an exact binding technical rule may

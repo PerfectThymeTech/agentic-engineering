@@ -21,11 +21,14 @@ revision before continuing; do not hand-edit generated copies.
   scope, premises, consequences, prerequisites, options), Coverage (links,
   finding identity, location and severity), Evidence (authority, revision,
   rationale and applicability) and Reply (author, source, stage, revision
-  and named answers). Reject malformed structure and missing scan coverage;
+  and named answers). Require an independent analysis inventory of the
+  scanned revision, pass and complete finding IDs captured before grouping.
+  Distinguish an empty scan from missing input. Reject malformed structure;
   never execute input, mutate artifacts or imply gate success. Keep the
   entry point disconnected from the loops until T006.
   Check: `python3 -m unittest tooling.tests.test_sdd_decisions` passes valid
-  round trips and malformed, cross-feature and hostile input rejection.
+  round trips and rejects missing inventories, malformed, cross-feature
+  and hostile input.
 
 ## Phase 3: US1 — answer related questions once (P1)
 
@@ -73,6 +76,10 @@ answer and surface a new severe finding before separate approval.
   Keep superseded references, invalidate only the affected dependency
   closure, surface cycles and missing prerequisites, and account for each
   new, changed or recurring finding regardless of label reuse.
+  Recheck the original inventory on restart. Require a disposition and
+  source link for every original ID; compare exact ID sets, not counts.
+  Stop on omissions, unknown IDs, conflicting dispositions or stale
+  revision/pass, even when all grouped decisions appear settled.
   Check: `python3 -m unittest tooling.tests.test_sdd_decisions` preserves
   unrelated decisions, rejects stale options and never treats a citation,
   risk, batch reply or past approval as remediation or final approval.
@@ -104,6 +111,9 @@ answer and surface a new severe finding before separate approval.
 - [ ] T007 Exercise the production reconciler and status reader in a restart replay in `tooling/tests/test_sdd_decisions.py` following `specs/174-reuse-sdd-decisions/quickstart.md` (SC-001–004).
   Compare the same live and resumed inputs with the pinned baseline,
   including partial, duplicate, conflicting, superseded and new choices.
+  Replay a scan of F1 and F2 across restart: mapping only F1 must identify
+  missing F2 and block advancement. One verified decision covering both
+  must retain both dispositions and source links with no repeated prompt.
   Check: the quickstart commands pass; verify the isolated repeat goes
   from 2/2/2 to 1/1/1 prompts/answers/messages with no lost findings or
   bypassed gates. Report measured counts and coverage on the pull request.

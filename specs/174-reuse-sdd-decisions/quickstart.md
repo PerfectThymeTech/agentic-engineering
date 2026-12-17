@@ -34,6 +34,13 @@ using identical inputs and reply grouping wherever possible.
    silence and premature approval. No advancement. Require remediation,
    recheck the regenerated design, and verify only a fresh clean pass
    offers approval alone. A stale approval cannot authorize changed tasks.
+5. Capture F1 and F2 with distinct source links before grouping. Restart
+   with that scan revision, pass and inventory. Map only F1: expect a
+   diagnostic naming F2 and no advancement. Substitute unknown F3 for F2
+   or give F1 conflicting dispositions: both must stop. Reject a stale
+   pass or revision. With the original inventory and one verified decision
+   covering both, expect two dispositions, both source links, one settled
+   choice and zero repeat prompts. Still require a fresh clean pass.
 
 Count **prompts / individual answers / human reply messages** per stage,
 separately from approval. For the isolated repeated choice first answered
