@@ -11,10 +11,10 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 3
-converge_gap_passes: 2
+converge_passes: 4
+converge_gap_passes: 3
 review_rounds: 4
 updated: 2026-12-17
 ---
@@ -99,3 +99,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T012 (Phase 8: Convergence)
 - 2026-12-17 — T012: restart tests first rejected presentation_id in both unrelated-revision and same-revision option-change cases. Reconciler now binds immutable IDs, surfaces stale and ambiguous replies, retains independent answers and superseded snapshots, and guides legacy lists to republication. Local Spec Kit regeneration matches source; changed core skill manifest hashes verified. Targeted decision, status, notification and task tests passed. Full local harness: 913 passed and 2 failed solely because CI-only dependency-review action and PSScriptAnalyzer fixtures were unavailable.
 - 2026-12-17 — implementation complete; T012 awaits independent checks and convergence
+- 2026-12-17 — converge pass 4: T013 added for immutable ID reuse across changed ready sets; reconciler matches individual choices without validating the complete frozen list
+- 2026-12-17 — paused in converge after pass 4: T013 awaits a fresh implementation session

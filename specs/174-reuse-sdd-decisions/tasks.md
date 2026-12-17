@@ -174,3 +174,16 @@ and human cases (US2), and continuous and restarted runs (US3).
   `.specify/extensions/agentic/scripts/python/decisions.py` and relevant
   wrapper/skill files match their committed source hashes. Do not bundle
   unrelated triage or harness work.
+
+## Phase 9: Convergence
+
+- [ ] T013 Validate immutable presentation IDs against the complete frozen ready set per FR-007, FR-008 and the presentation contract (partial).
+  Add restart regressions in `tooling/tests/test_sdd_decisions.py` for an ID
+  reused after ready-set membership changes, including an A→B→A list, and
+  ensure ambiguous replies do not settle choices. Preserve valid independent
+  partial answers and unchanged lists across unrelated revisions. Correct
+  `tooling/speckit/extensions/agentic/scripts/python/decisions.py` and its
+  persisted presentation projections as needed, then verify the installed
+  copy through Spec Kit sync. Check: `python3 -m unittest
+  tooling.tests.test_sdd_decisions` passes the new regressions and existing
+  presentation-ID and restart cases.
