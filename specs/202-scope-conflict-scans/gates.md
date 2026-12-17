@@ -11,7 +11,7 @@ analyze_passes: 7
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
@@ -121,3 +121,4 @@ on the human's behalf.
 - 2026-12-17 — T011: setup.md and process.md manually traced against quickstart admission/exclusion/recovery cases; direct route, exact full/branch scopes, freshness, non-replacing queues, missed/overflow/unknown recovery, and single-unit rollout/rollback align. Documented modeled main/copilot costs, notice delays, burst regressions, and no SC-005 or runner-savings claim. git diff --check and guide content checks passed.
 - 2026-12-17 — paused after T011: Phase 9: Cost and recovery guidance done
 - 2026-12-17 — T012: 39 conflict/freshness tests, 27 replay tests, action pins for 19 files, and pinned actionlint passed locally. The replay verifies current shared-head PR/SHA expectations and no active-writer cancellation. The 723-test full suite ran with the exact dependency-review fixture (both dist files matched the pinned GitHub blob SHAs); its only local failure was the PowerShell lint fixture because this environment has PSScriptAnalyzer 1.25.0 instead of CI's 1.24.0 and PSGallery is unavailable. CI Harness checks passed on the same code revision 33c81a05 (run 50057815742) with the configured fixture and analyzer install. The feature diff leaves required checks, review triage, and merge policy unchanged.
+- 2026-12-17 — implementation complete
