@@ -262,7 +262,9 @@ outstanding finding is carried forward or verified disposed.
 
 - [x] T020 [US3] Test then implement persistence of the complete outstanding
   change-finding set in the bot-owned reservation record (`data-model.md`
-  `Outstanding-finding record`) at verified publication in
+  `Outstanding-finding record`) and carry it in
+  `Review attempt.complete outstanding-finding record` (`data-model.md`) at
+  verified publication in
   `tooling/ci/spec_findings.py` and
   `tooling/ci/triage_sweep.py`, with regressions in
   `tooling/tests/test_spec_findings.py` and

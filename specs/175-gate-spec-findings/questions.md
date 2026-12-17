@@ -2,7 +2,7 @@
 feature: 175-gate-spec-findings
 gate: analyze
 round: 11
-status: open
+status: answered
 ---
 
 # Review-history analysis
@@ -277,7 +277,7 @@ findings, receipt-backed recovery when sufficient proof survives, and explicit
 recovery diagnostics. Do not invent a verifier or assume evidence existed.
 This answer does not approve implementation.
 
-## Q1: Citation for the carried review-attempt record
+## Answered Q1: Citation for the carried review-attempt record (analysis pass 11)
 
 **Question:** How should the task plan cite the complete finding record carried by each review attempt? (C1, HIGH)
 
@@ -300,3 +300,8 @@ and requires carrying the last complete finding record across reservations.
 T020 cites `Outstanding-finding record` and implements persistence and
 carry-forward, but does not cite the `Review attempt` field itself. Entity
 citations do not substitute for the exact constrained-field citation.
+
+**Answer:** A — [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7816912580)
+adds the exact `data-model.md` field citation to the existing completed T020.
+No requirement or behavior changes, and this answer does not approve
+implementation, activation or merge.

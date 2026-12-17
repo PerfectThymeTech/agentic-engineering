@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -155,3 +155,4 @@ on the human's behalf.
 - 2026-12-17 — Plan updated for pass-10 legacy boundary; existing T025 recovery retained; no new verifier or activation.
 - 2026-12-17 — T026 revised for pass-10 fail-closed legacy boundary; T025 remains complete; tasks refreshed without implementation.
 - 2026-12-17 — Analyze pass 11: one HIGH finding posted as Q1; T020 implements carry-forward but lacks the exact constrained Review attempt.complete outstanding-finding record citation. Prior approval remains pending; no implementation.
+- 2026-12-17 — Integrated analysis pass 11 answer A: T020 now explicitly cites Review attempt.complete outstanding-finding record; T020 remains complete, with no behavior change.
