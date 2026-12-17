@@ -203,12 +203,64 @@ verification. Keep T013's ID and execute in file order.
   and convergence report live GitHub enforcement as **not verified**;
   no live test PR or queue exercise. Keep rollout separate (step 5).
 
+## Phase 7: US2 — install inactive, enforce only on opt-in (P1)
+
+**Independent test:** [Installation regression](quickstart.md#installation-regression-phase-7)
+for US2 scenarios 5 and 7–9. The completed structured tasks above apply
+to active mode. Keep the branch draft; no deployment between tasks.
+
+- [ ] T017 [US2] First reproduce the unintended reader requirement for a
+  ready PR and merge group in `tooling/tests/test_gates.py` using the
+  pre-install `d9373d3` baseline. Exercise the workflow steps and CLI.
+  Add routing failures to `tooling/tests/test_spec_findings.py`,
+  `tooling/tests/test_sweep_replay.py` and `tooling/tests/test_triage_decisions.py`;
+  explicitly enable both switches in existing active fixtures, including T016.
+  Implement [activation](contracts/review.md#activation) as one consistent
+  change (FR-001, FR-011; `data-model.md` `Review target.eligibility`).
+  Update `tooling/ci/sdd_gates.py`, `tooling/ci/triage_sweep.py`,
+  `.github/workflows/sdd-gates.yml`, `.github/workflows/sdd-triage-sweep.yml`,
+  `.github/workflows/sdd-spec-review.md`, `.github/workflows/sdd-review-triage.md`
+  and regenerate both sibling `.lock.yml` files. Expose the opt-in protocol
+  in the workflow definitions and locks for T018. Cover native vs reserved
+  prompts, triggers, helper loads, publication guards and finish routing.
+  Run `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings tooling.tests.test_sweep_replay tooling.tests.test_triage_decisions`
+  (quickstart step 2) and the workflow checks above. Require baseline exits,
+  both independent reviews, same-head suppression, triage, notices, lock
+  and thread blockers with zero structured work when inactive. Reject
+  stale structured inputs without consuming decisions or deleting history.
+- [ ] T018 [US2] First demonstrate stale or incompatible trusted support
+  on an opted-in PR and queue in `tooling/tests/test_gates.py`,
+  `tooling/tests/test_spec_findings.py` and `tooling/tests/test_sweep_replay.py`.
+  Check the trusted revision and component compatibility per the
+  [contract](contracts/review.md#activation) in `.github/workflows/sdd-gates.yml`,
+  `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py` before
+  success and dispatch (FR-001, FR-005–007; `data-model.md` `Evaluation.target`,
+  `Evaluation.recovery`, `Review attempt.trusted workflow ID`).
+  Run `python3 -m unittest -v tooling.tests.test_gates tooling.tests.test_spec_findings tooling.tests.test_sweep_replay`
+  (quickstart step 2) and workflow checks above. Require actionable failure
+  for each missing or mismatched component, mid-run revision changes,
+  PR-supplied substitutes, missing evidence and failed reviews. Matching
+  components retain T014–T016 and all active review behavior.
+- [ ] T019 [US2] Verify SC-001–005 using `quickstart.md` steps 1–4 and
+  the installation regression, including silent 2 → 2 → 1 → 0 replay,
+  both check targets, switches, exclusions, rollback and retained items.
+  Walk `docs/setup.md`, `docs/process.md`, `docs/assessment.md` and
+  `CHANGELOG.md` against both routes (FR-010): no implicit activation,
+  stale green, lost finding or extra permission in the instructions.
+  Require normal hosted CI at the implementation revision, including
+  `python3 -m unittest discover -s tooling/tests -v` and pinned compilation
+  without lock drift. Log revision, run, attempt and results in ledger
+  history or the PR. Live GitHub enforcement: **not verified**. No separate
+  test PR, queue exercise, merge or settings changes for convergence.
+
 ## Dependencies and execution order
 
 T001 → T002 → US1 (T003–T005) → US2 (T006–T008) → US3 (T009–T011)
 → T012 → T014 → T015 → T016 → T013. Keep task order within stories. US1 is the offline MVP,
 not a deployable intermediate state. US2 uses its verified snapshots;
-US3 needs both the identity and refresh paths.
+US3 needs both the identity and refresh paths. After T013 and renewed
+approval, T017 → T018 → T019; run the independent mode cases in parallel,
+not the pushes.
 
 ## Parallel opportunities and implementation strategy
 

@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 3
 accepted_risks: 0
@@ -98,3 +98,4 @@ on the human's behalf.
 - 2026-12-17 — Scope reopened after convergence: [maintainer decision 7789738983](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7789738983) separates installation from activation. Reopened clarify through convergence and cleared the previous approver. Prior approvals, 16 completed tasks and CI 49928309776 at 777ba5e cover the previous design only; live enforcement not verified.
 - 2026-12-17 — Clarify passed after 2 prior question rounds and the explicit installation decision in 7789738983. Fresh scan: no remaining questions or deferrals, 16/16 checklist items unchanged. FR-001, FR-010–011 and SC-005 distinguish inactive compatibility from active fail-closed review.
 - 2026-12-17 — Plan updated: use literal SDD_SPEC_FINDINGS=on only alongside AGENTIC_WORKFLOWS=on. Compared native review, triage and effective PR/queue checks at d9373d3. Contract and rollout cover inactive installation, trusted active components, fresh checks and safe rollback; no runtime or repository configuration change.
+- 2026-12-17 — Tasks updated: original T001–T016 unchanged. Phase 7 after renewed approval: T017 regression-first switch routing and both compiled locks, T018 trusted compatibility checks, T019 integration replay and normal hosted CI. No live rollout.
