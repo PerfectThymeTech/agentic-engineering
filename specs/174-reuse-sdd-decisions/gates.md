@@ -11,10 +11,10 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: converged
-converge_passes: 2
-converge_gap_passes: 1
+implement: in-progress
+converge: in-progress
+converge_passes: 3
+converge_gap_passes: 2
 review_rounds: 0
 updated: 2026-12-17
 ---
@@ -84,3 +84,4 @@ on the human's behalf.
 - 2026-12-17 — T008 sync de82d37 matched 9f46517. Independent review reproduced exact-match displacement by a renumbered prerequisite; fixed in 1442333 with 56 decision tests green and verified sync 373b02b. T009: initially rejected identical F2 on restart. Quickstart passed (88 + 73); CLI grouped F1/F2 and F2/F3 into one choice with three dispositions, while conflicting F2 failed with empty stdout.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — converged after 2 pass(es); tests green. T009 sync b63d702 matched 5ae7f88. Installed CLI reproduced both fixes. Checked 11 FRs, 4 SCs, 8 acceptance scenarios, 4 plan areas, 9 tasks and 7 constitution principles; no remaining gaps. Passed 210 local checks, committed skill hashes and CI run 50076930236 including full unit discovery and linters.
+- 2026-12-17 — Convergence pass 3 after merging main: two HIGH partial restart gaps. A superseded equivalent alias renumbers published Q2 to Q3 and loses its named reply; an explicit verified correction of one conflicting source fails to retain agreeing evidence and settle. Added T010-T011. Local quickstart and harness checks passed; full local discovery passed 791 tests with two CI-only fixtures skipped. Review triage and fresh independent reviews remain pending.
