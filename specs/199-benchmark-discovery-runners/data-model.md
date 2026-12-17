@@ -2,20 +2,22 @@
 
 ## Records
 
-- **Fixture set:** Canonical synthetic pages for one repository and head,
+- **Fixture set** (`Fixture.pages`, `Fixture.expected`, `Fixture.digest`):
+  Canonical synthetic pages for one repository and head,
   expected outputs `[]`, `[7]`, `[7, 9]`, and a SHA-256 digest of the
   ordered inputs and expectations. Include closed, fork, unrelated and
   duplicate entries. Both labels run all cases in the same order.
-- **Request:** Repository, workflow path, event (`workflow_dispatch`),
+- **Request** (`Request.identity`, `Request.slots`): Repository, workflow path, event (`workflow_dispatch`),
   run ID (dispatch identity), attempt number, branch, full commit SHA and
   UTC run creation. One request expects exactly two job slots. Preserve
   missing slots with a reason, not an invented job ID.
-- **Job:** Key `(repository, run ID, attempt, job ID)`, requested label,
+- **Job** (`Job.identity`, `Job.times`, `Job.outcome`, `Job.probe`):
+  Key `(repository, run ID, attempt, job ID)`, requested label,
   job link, head SHA, UTC creation/start/completion, conclusion, compatibility
   checks, tool versions, read success and elapsed time, fixture digest and
   actual lists. Unknown facts are null with reasons. Never retain the read
   response. States: requested → running → terminal, or unavailable/unknown.
-- **Window:** Predeclared UTC `[start, end)` containing the request creation
+- **Window** (`Window.start`, `Window.end`): Predeclared UTC `[start, end)` containing the request creation
   and both eligibility times. Windows must not overlap. Keep all requested
   samples, not just favorable intervals or successful jobs.
 
