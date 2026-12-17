@@ -1,13 +1,16 @@
-"""Read-only GitHub evidence for cloud SDD draft readiness."""
+"""GitHub evidence and guarded transition for cloud SDD draft readiness."""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
+from pathlib import Path
 from urllib.parse import quote
 
 import auto_continue
 import ci_recovery as recovery
 import notify
+import readiness
 from ci_recovery import Ineligible, Pending, Stop, Unavailable
 from ci_recovery_github import GitHub, _check_run, _id, _rows
 
@@ -71,6 +74,15 @@ def _session(api: GitHub, pr: dict) -> int:
     return agent
 
 
+def _draft_labels(pr: dict) -> set[str]:
+    labels = {label["name"] for label in _rows(pr["labels"])}
+    if labels.intersection({"sdd:exempt", auto_continue.NEEDS_INPUT_LABEL}):
+        raise Ineligible("Draft is exempt or needs human input", Stop.DESIGN)
+    if auto_continue.triage_busy_reason(pr):
+        raise Pending("Review triage has priority")
+    return labels
+
+
 def candidate(api: GitHub, number: int) -> Candidate:
     """Observe the draft afresh, without treating policy, holds or checks as cleared."""
     try:
@@ -83,11 +95,7 @@ def candidate(api: GitHub, number: int) -> Candidate:
                 or any(ref["repo"]["full_name"] != api.repo or ref["repo"]["id"] != repo_id
                        or not re.fullmatch(r"[a-f0-9]{40}", ref["sha"]) for ref in (head, base))):
             raise Ineligible("Expected an open same-repository cloud draft")
-        labels = {label["name"] for label in _rows(pr["labels"])}
-        if labels.intersection({"sdd:exempt", auto_continue.NEEDS_INPUT_LABEL}):
-            raise Ineligible("Draft is exempt or needs human input", Stop.DESIGN)
-        if auto_continue.triage_busy_reason(pr):
-            raise Pending("Review triage has priority")
+        _draft_labels(pr)
         author = pr["user"]
         author_id = _id(author["id"])
         if author["login"] in ("Copilot", "copilot-swe-agent[bot]"):
@@ -233,3 +241,96 @@ def mandatory_checks(api: GitHub, draft: Candidate) -> tuple[Check, ...]:
         return tuple(checks)
     except (KeyError, TypeError, AttributeError, IndexError):
         raise Unavailable("Missing or malformed draft check evidence") from None
+
+
+READY_MUTATION = """mutation($id:ID!) {
+  markPullRequestReadyForReview(input:{pullRequestId:$id}) {
+    pullRequest { id isDraft headRefOid }
+  }
+}"""
+
+HoldReader = Callable[[GitHub, dict], readiness.Holds]
+
+
+@dataclass(frozen=True)
+class Eligibility:
+    draft: Candidate
+    policy: readiness.Policy
+    checks: tuple[Check, ...]
+    holds: readiness.Holds
+
+
+@dataclass
+class ReadyAttempt:
+    """Returned only by the initializer after reading back its own reservation."""
+    evidence: Eligibility
+    result: str
+
+
+def _live_state(api: GitHub, draft: Candidate, read_holds: HoldReader) -> readiness.LiveState:
+    try:
+        pr = api.request([f"repos/{api.repo}/pulls/{draft.number}"])
+        head = pr["head"]["sha"]
+        if (pr["node_id"] != draft.node_id or pr["number"] != draft.number
+                or pr["base"]["repo"]["id"] != draft.repo_id or not re.fullmatch(r"[0-9a-f]{40}", head)
+                or pr["state"] not in ("open", "closed") or type(pr["draft"]) is not bool):
+            raise Unavailable("Cannot identify live PR state")
+        state = "closed" if pr["state"] == "closed" else "draft" if pr["draft"] else "ready"
+    except (Ineligible, KeyError, TypeError, AttributeError):
+        return readiness.LiveState("unknown", None, False, None)
+    try:
+        blocked = (pr["base"]["ref"] != draft.base_ref or pr["base"]["sha"] != draft.base
+                   or pr["head"]["ref"] != draft.branch or pr["head"]["repo"]["id"] != draft.repo_id
+                   or pr["user"]["id"] != draft.author_id or readiness.HOLD_LABEL in _draft_labels(pr))
+    except (Ineligible, KeyError, TypeError, AttributeError):
+        blocked = True
+    try:
+        holds = read_holds(api, pr)
+    except (Ineligible, KeyError, TypeError, AttributeError):
+        holds = None
+    return readiness.LiveState(state, head, blocked, holds)
+
+
+def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str, read_holds: HoldReader,
+            reserve: Callable[[Eligibility], ReadyAttempt]) -> readiness.Outcome:
+    """Under the per-PR queue, attempt one reserved transition; never retry here."""
+    def observe(draft: Candidate, checks: tuple[Check, ...]) -> Eligibility:
+        try:
+            policy = readiness.read_policy(root, checkout_sha=checkout_sha, default_sha=draft.base)
+        except ValueError:
+            raise Ineligible("Readiness policy unavailable", Stop.MANUAL) from None
+        live = _live_state(api, draft, read_holds)
+        if live.holds is None or not readiness.permits_ready(policy, draft.base, draft.head, live):
+            raise Ineligible("Automatic readiness disabled, held or no longer current", Stop.MANUAL)
+        return Eligibility(draft, policy, checks, live.holds)
+
+    draft = candidate(api, number)
+    expected = observe(draft, mandatory_checks(api, draft))
+    attempt = reserve(expected)
+    if not isinstance(attempt, ReadyAttempt) or attempt.result != "reserved" or attempt.evidence is not expected:
+        raise Ineligible("No matching fresh ready reservation")
+    # Keep the live actor, head and hold reads after the slower workflow lookups.
+    checks = mandatory_checks(api, draft)
+    if observe(candidate(api, number), checks) != expected:
+        raise Ineligible("Eligibility changed after reservation")
+
+    attempt.result = "uncertain"
+    denied = False
+    response_conflict = False
+    try:
+        response = api.request(["graphql", "-f", f"query={READY_MUTATION}", "-f", f"id={draft.node_id}"],
+                               use_relay=True)
+        mutation = (response.get("data") or {}).get("markPullRequestReadyForReview")
+        reported = (mutation or {}).get("pullRequest")
+        if reported is not None:
+            response_conflict = (reported.get("id") != draft.node_id or reported.get("headRefOid") != draft.head
+                                 or reported.get("isDraft") is not False)
+        denied = any(error.get("type") == "FORBIDDEN" for error in _rows(response.get("errors", [])))
+    except (Ineligible, AttributeError):
+        # A lost response can follow a successful transition.
+        pass
+    live = _live_state(api, draft, read_holds)
+    outcome = readiness.reconcile(draft.head, draft.writer_id, expected.holds, live, denied=denied,
+                                  response_conflict=response_conflict)
+    attempt.result = outcome.result
+    return outcome

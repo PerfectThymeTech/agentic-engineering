@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -98,7 +99,7 @@ converge: converged
 """
 
 
-class CandidateTest(unittest.TestCase):
+class DraftFixture(unittest.TestCase):
     def setUp(self):
         repo = {"id": 18, "full_name": REPO}
         self.pr = {
@@ -148,7 +149,7 @@ class CandidateTest(unittest.TestCase):
     def request(self, args, *, timeout):
         self.assertGreater(timeout, 0)
         if args[1] == "graphql":
-            self.assertIn(f"gates={HEAD}:specs/042-example/gates.md", args)
+            self.assertIn(f"gates={self.pr['head']['sha']}:specs/042-example/gates.md", args)
             return json.dumps({"data": {"repository": self.artifacts}})
         path = args[-1].removeprefix(f"repos/{REPO}/")
         if path == "pulls/7":
@@ -168,6 +169,8 @@ class CandidateTest(unittest.TestCase):
     def read(self):
         return readiness_github.candidate(self.api, 7)
 
+
+class CandidateTest(DraftFixture):
     def test_both_authors_and_session_before_final_push(self):
         result = self.read()
         self.assertEqual((result.head, result.base, result.agent_id), (HEAD, BASE, 55))
@@ -417,3 +420,238 @@ class ChecksTest(unittest.TestCase):
         self.api.gh = truncated
         with self.assertRaises(recovery.Unavailable):
             self.read()
+
+
+class PromotionTest(DraftFixture):
+    def setUp(self):
+        super().setUp()
+        self.check_reader = self.enterContext(patch.object(readiness_github, "mandatory_checks"))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.policy = self.root / ".github/sdd-readiness.json"
+        self.policy.parent.mkdir()
+        self.reset_draft()
+
+    def reset_draft(self):
+        self.pr["draft"] = True
+        self.pr["head"]["sha"] = HEAD
+        self.pr["labels"] = []
+        self.holds = readiness.Holds(clear=True, round_id="created:PR_7", changes=())
+        self.writes = []
+        self.attempts = []
+        self.after_reserve = lambda: None
+        self.during_write = self.accept
+        self.policy.write_text('{"mode":"auto"}', encoding="utf-8")
+        self.checks = (readiness_github.Check("SDD gates", 7, HEAD, BASE, 10, ".github/workflows/sdd-gates.yml",
+                                            "f" * 40, 11, 2, 100),)
+        self.check_reader.reset_mock()
+        self.check_reader.side_effect = lambda api, draft: self.checks
+
+    def reserve(self, evidence):
+        attempt = readiness_github.ReadyAttempt(evidence, "reserved")
+        self.attempts.append(attempt)
+        self.after_reserve()
+        return attempt
+
+    def promote(self, reserve=None):
+        return readiness_github.promote(self.api, 7, root=self.root, checkout_sha=BASE,
+                                        read_holds=lambda api, pr: self.holds, reserve=reserve or self.reserve)
+
+    def relay(self, args, *, timeout):
+        if args[:2] != ["api", "graphql"] or "mutation" not in args[3]:
+            return super().relay(args, timeout=timeout)
+        self.assertIn("markPullRequestReadyForReview", args[3])
+        self.assertNotIn("PR_7", args[3])
+        self.assertEqual(args[4:], ["-f", "id=PR_7"])
+        self.writes.append(args)
+        return self.during_write()
+
+    def accept(self):
+        self.pr["draft"] = False
+        self.holds = replace(self.holds, ready_actor_id=81)
+        return json.dumps({"data": {"markPullRequestReadyForReview": {
+            "pullRequest": {"id": "PR_7", "isDraft": False, "headRefOid": HEAD}}}})
+
+    def test_either_completion_order_waits_then_writes_once(self):
+        for last in ("agent", "checks"):
+            with self.subTest(last=last):
+                self.reset_draft()
+                if last == "agent":
+                    self.agent["status"] = "in_progress"
+                else:
+                    self.check_reader.side_effect = recovery.Pending("Waiting for checks")
+                with self.assertRaises(recovery.Pending):
+                    self.promote()
+                self.assertFalse(self.attempts or self.writes)
+                self.agent["status"] = "completed"
+                self.check_reader.side_effect = lambda api, draft: self.checks
+                self.check_reader.reset_mock()
+                result = self.promote()
+                self.assertEqual((result.result, result.state, result.head), ("confirmed", "ready", HEAD))
+                self.assertFalse(result.alert)
+                self.assertEqual(self.attempts[0].result, "confirmed")
+                self.assertEqual(self.check_reader.call_count, 2)
+                with self.assertRaises(recovery.Ineligible):
+                    self.promote()
+                self.assertEqual(len(self.writes), 1)
+
+    def test_closed_ready_held_or_unverified_never_reserve(self):
+        for changes in ({"state": "closed"}, {"draft": False}, {"labels": [{"name": readiness.HOLD_LABEL}]}):
+            with self.subTest(changes=changes), patch.dict(self.pr, changes), self.assertRaises(recovery.Ineligible):
+                self.promote()
+        for clear in (False, None, 1):
+            self.holds = replace(self.holds, clear=clear)
+            with self.subTest(clear=clear), self.assertRaises(recovery.Ineligible):
+                self.promote()
+        self.assertFalse(self.attempts or self.writes)
+
+    def test_requires_matching_fresh_reservation(self):
+        for reserve in (lambda e: None, lambda e: True,
+                        lambda e: readiness_github.ReadyAttempt(e, "denied"),
+                        lambda e: readiness_github.ReadyAttempt(replace(e, checks=()), "reserved")):
+            with self.subTest(reserve=reserve), self.assertRaises(recovery.Ineligible):
+                self.promote(reserve)
+        self.assertFalse(self.writes)
+
+    def test_rechecks_design_activity_actor_and_live_pr_after_reservation(self):
+        for obj, changes in (
+            (self.pr, {"draft": False}), (self.pr, {"state": "closed"}),
+            (self.pr["head"], {"sha": BASE}), (self.pr["user"], {"id": 99}),
+            (self.roles, {"author": "read"}), (self.roles, {"owner": "read"}), (self.roles, {"writer": "read"}),
+            (self.authority["repository"]["pullRequest"], {"viewerCanUpdate": False}),
+            (self.authority["repository"]["defaultBranchRef"]["target"], {"oid": HEAD}),
+            (self.artifacts["gates"], {"text": GATES.replace("approval: approved", "approval: pending")}),
+            (self.artifacts["questions"], {"text": "---\nstatus: open\n---"}),
+            (self.agent, {"status": "queued"}), (self.agent, {"id": 56}),
+            (self.pr, {"labels": [{"name": readiness.HOLD_LABEL}]}),
+        ):
+            with self.subTest(changes=changes), patch.dict(obj):
+                self.after_reserve = lambda: obj.update(changes)
+                with self.assertRaises(recovery.Ineligible):
+                    self.promote()
+        self.assertFalse(self.writes)
+
+    def test_rechecks_policy_on_disk(self):
+        for text in ('{"mode":"manual"}', 'invalid'):
+            with self.subTest(text=text):
+                self.reset_draft()
+                self.after_reserve = lambda: self.policy.write_text(text, encoding="utf-8")
+                with self.assertRaises(recovery.Ineligible):
+                    self.promote()
+                self.assertEqual(len(self.attempts), 1)
+                self.assertFalse(self.writes)
+
+    def test_rechecks_checks_and_hold_clearance(self):
+        for field, value in (
+            ("checks", (replace(self.checks[0], attempt=3),)),
+            ("holds", replace(self.holds, changes=(45, 46))), ("holds", replace(self.holds, clear=False)),
+        ):
+            with self.subTest(field=field), patch.object(self, field, getattr(self, field)):
+                self.after_reserve = lambda: setattr(self, field, value)
+                with self.assertRaises(recovery.Ineligible):
+                    self.promote()
+        self.assertFalse(self.writes)
+
+    def test_change_during_last_check_read_blocks_the_call(self):
+        for obj, changes in ((self.pr["head"], {"sha": "d" * 40}), (self.roles, {"writer": "read"}),
+                             (self.pr, {"labels": [{"name": "sdd:needs-input"}]})):
+            def check(api, draft):
+                if self.attempts:
+                    obj.update(changes)
+                return self.checks
+
+            with self.subTest(changes=changes), patch.dict(obj):
+                self.reset_draft()
+                self.check_reader.side_effect = check
+                with self.assertRaises(recovery.Ineligible):
+                    self.promote()
+        self.assertFalse(self.writes)
+
+    def test_last_pr_read_catches_retarget_or_exemption_without_a_push(self):
+        for obj, changes in ((self.pr["base"], {"ref": "release"}),
+                             (self.pr, {"labels": [{"name": "sdd:exempt"}]})):
+            def relay(args, *, timeout):
+                response = self.relay(args, timeout=timeout)
+                if self.attempts and args[:2] == ["api", "graphql"] and "viewerCanUpdate" in args[3]:
+                    obj.update(changes)
+                return response
+
+            with self.subTest(changes=changes), patch.dict(obj):
+                self.reset_draft()
+                self.api.relay = relay
+                with self.assertRaises(recovery.Ineligible):
+                    self.promote()
+                self.assertFalse(self.writes)
+
+    def test_in_flight_push_or_hold_reports_actual_state_and_alerts(self):
+        for race in ("push", "push restored", "label", "return", "other actor"):
+            with self.subTest(race=race):
+                self.reset_draft()
+
+                def race_write():
+                    response = self.accept()
+                    if race == "push":
+                        self.pr["head"]["sha"] = "d" * 40
+                    elif race == "push restored":
+                        return response.replace(HEAD, "d" * 40)
+                    elif race == "label":
+                        self.pr["labels"] = [{"name": readiness.HOLD_LABEL}]
+                    elif race == "return":
+                        self.pr["draft"] = True
+                        self.holds = replace(self.holds, clear=False, round_id="returned:34")
+                        raise TimeoutError
+                    else:
+                        self.holds = replace(self.holds, ready_actor_id=82)
+                    return response
+
+                self.during_write = race_write
+                result = self.promote()
+                self.assertEqual(result.result, "disputed")
+                self.assertEqual(result.head, self.pr["head"]["sha"])
+                self.assertEqual(result.state, "draft" if race == "return" else "ready")
+                self.assertIn("maintainer", result.alert.lower())
+                self.assertEqual(self.attempts[0].result, "disputed")
+                self.assertEqual(len(self.writes), 1)
+
+    def test_lost_response_reconciles_from_github_instead_of_retrying(self):
+        def timeout():
+            self.accept()
+            raise TimeoutError
+
+        self.during_write = timeout
+        self.assertEqual(self.promote().result, "confirmed")
+        self.assertEqual(len(self.writes), 1)
+
+    def test_ready_flag_without_verified_actor_is_not_confirmation(self):
+        def missing_event():
+            response = self.accept()
+            self.holds = replace(self.holds, ready_actor_id=None)
+            return response
+
+        self.during_write = missing_event
+        result = self.promote()
+        self.assertEqual((result.result, result.state, result.head), ("uncertain", "ready", HEAD))
+        self.assertTrue(result.alert)
+        self.assertEqual(len(self.writes), 1)
+
+    def test_denied_or_unconfirmed_attempt_is_not_repeated(self):
+        for reply, expected in (({"errors": [{"type": "FORBIDDEN"}]}, "denied"), ({}, "uncertain")):
+            with self.subTest(expected=expected):
+                self.reset_draft()
+                self.during_write = lambda: json.dumps(reply)
+                result = self.promote()
+                self.assertEqual((result.result, result.state, result.head), (expected, "draft", HEAD))
+                with self.assertRaises(recovery.Ineligible):
+                    self.promote(lambda evidence: self.attempts[0])
+                self.assertEqual(len(self.writes), 1)
+
+    def test_missing_readback_does_not_confirm_the_mutation(self):
+        def lost_readback():
+            response = self.accept()
+            self.api.gh = lambda args, timeout: "not JSON"
+            return response
+
+        self.during_write = lost_readback
+        result = self.promote()
+        self.assertEqual((result.result, result.state, result.head), ("uncertain", "unknown", None))
+        self.assertTrue(result.alert)
+        self.assertEqual(len(self.writes), 1)

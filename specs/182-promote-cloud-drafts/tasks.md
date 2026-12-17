@@ -23,7 +23,7 @@ not live writes. Record observed results in ledger history or on the PR.
 Goal: demonstrate the eligible transition with a fake writer, independently
 of workflow activation. Reject any unsupported evidence.
 
-- [ ] T004 [US1] Test then implement the pure decision and guarded operation in `tooling/ci/readiness.py`, `tooling/ci/readiness_github.py` and `tooling/tests/test_readiness.py` (FR-001–003/006; SC-001/002). Require affirmative hold clearance and a reserved attempt as inputs. Recheck all eligibility and the relay actor before the call; reconcile actual state and return a maintainer alert on conflict. Enforce `data-model.md`: `Authority.writer`, `Reservation.result`.
+- [X] T004 [US1] Test then implement the pure decision and guarded operation in `tooling/ci/readiness.py`, `tooling/ci/readiness_github.py` and `tooling/tests/test_readiness.py` (FR-001–003/006; SC-001/002). Require affirmative hold clearance and a reserved attempt as inputs. Recheck all eligibility and the relay actor before the call; reconcile actual state and return a maintainer alert on conflict. Enforce `data-model.md`: `Authority.writer`, `Reservation.result`.
   Check: `python3 -m unittest tooling.tests.test_readiness -v` (quickstart) records one fake ready write in either completion order, none for already-ready or closed PRs or any detected pre-call change. An in-flight push or hold yields actual state and head, an alert and no retry, reversal, downstream dispatch or verification claim.
 
 ## Phase 4: US2 — Keep control of a draft (P1)

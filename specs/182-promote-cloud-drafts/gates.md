@@ -62,3 +62,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T002–T003 (Phase 2: Foundations)
 - 2026-12-17 — T002–T003: tests first failed on missing readers; 20 readiness tests passed, including paginated authority, activity, changed attempts, source drift and incomplete job evidence. 126 recovery, 98 status/notification/sweep and 30 gate tests passed. Offline fixtures only; no writer or permissions changed.
 - 2026-12-17 — paused after T003: Phase 2: Foundations done
+- 2026-12-17 — resumed: T004 after Phase 2 foundations
+- 2026-12-17 — implement session: T004 (Phase 3: US1 — Start review without a click)
