@@ -256,7 +256,7 @@ Offline replay and ordinary CI do **not** verify live GitHub enforcement.
    If the required attempt is missing or ambiguous, generate a fresh PR
    event (push an update if needed) or ask a maintainer to rebuild the
    queue entry. Don't substitute a manual workflow dispatch for the check.
-6. **Recover failed starts and demonstrably legacy reviews.** A reservation
+6. **Recover failed starts and incomplete review history.** A reservation
    comment is a lookup aid, not proof of its contents. Before requesting a
    fresh review, reconstruct the complete record from authenticated
    publication receipts, source reviews, live mirror comments and verified
@@ -276,15 +276,15 @@ Offline replay and ordinary CI do **not** verify live GitHub enforcement.
    unavailable, remain blocked until original authenticated evidence is
    restored. Do not substitute #154 triage, a maintainer assertion, an
    editable bot comment, a digest, a clean review or a new request. An
-   alternative provenance mechanism is deferred. Fresh-review recovery for
-   legacy history is allowed only with authenticated evidence of the original
-   pre-structured workflow revision and publication, plus proof that no later
-   structured history or open finding is discarded; carry every known
-   finding forward. Missing records, age and an empty listing do not prove
-   legacy status. If any evidence, completeness or read-back is uncertain,
-   keep the PR blocked and ask a maintainer to restore the original evidence.
+   alternative provenance mechanism is deferred.
+
+   For an irreconcilable legacy review, keep the PR blocked and preserve
+   every known finding. Ask a maintainer to restore the original authenticated
+   publication evidence and verify the complete history as above. A fresh
+   review, bot identity, timestamps or a complete-looking or empty listing
+   cannot replace missing history. The evidence may never have existed or
+   may be impossible to restore. In that case the PR stays blocked.
    This recovery procedure does not activate enforcement or change settings.
-   Use `sdd:re-triage` for a missing decision index, not to replace a review.
    Use `sdd:re-triage` for a missing decision index, not to replace a review.
 7. **Roll back without losing findings.** Hold merges and queue entries
    first. Drain in-flight reviews and triage. Reconcile each open ID with

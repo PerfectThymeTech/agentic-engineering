@@ -416,7 +416,7 @@ recovery remains in scope.
   history must remain blocked. Run the targeted finding and sweep suites and
   record results in ledger history. (FR-005, FR-007; partial)
 
-- [ ] T026 [US3] First test irreconcilable legacy history in
+- [X] T026 [US3] First test irreconcilable legacy history in
   `tooling/tests/test_spec_findings.py` and `tooling/tests/test_sweep_replay.py`:
   a fresh review, bot identity, timestamps and a complete-looking listing
   must not replace missing history or clear known findings. Then make any

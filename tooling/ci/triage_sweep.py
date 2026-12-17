@@ -1271,6 +1271,8 @@ def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides
         indexes = triage_decisions.index_comments(timeline)
         if len(indexes) == 1:
             snapshot["index_url"] = indexes[0].get("html_url")
+    except spec_findings.IncompleteHistory:
+        snapshot = {"same_repo": True, "complete": False, "history_incomplete": True}
     except (ValueError, KeyError, IndexError, AttributeError, TypeError, OSError, RecursionError,
             subprocess.SubprocessError, zipfile.BadZipFile):
         # Still run the ledger and render the gate's recovery instructions.
@@ -1490,7 +1492,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
                 snapshot = live_review_snapshot(repo, old_pr, timeline, decides, recovery_request=previous)
                 if not snapshot.get("complete"):
-                    return recovery
+                    return reviews.HISTORY_RECOVERY if snapshot.get("history_incomplete") else recovery
                 url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
                 restored = outstanding_record_from_snapshot(
                     reviews, snapshot, prior, previous["request_id"], None, previous["open"], url, prior)
@@ -1501,25 +1503,30 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 save(previous)
 
         request = reviews.new_request(target, previous, revision, actor, retry, {})
+        if request and previous:
+            prior = previous["target"]
+            old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
+            snapshot = live_review_snapshot(repo, old_pr, timeline, decides)
+            if snapshot.get("history_incomplete"):
+                # Keep the existing reservation and refresh its stale checks, not the review.
+                if prior != target or previous["state"] != "dispatched":
+                    return reviews.HISTORY_RECOVERY
+                request = None
+            elif snapshot.get("complete"):
+                url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
+                try:
+                    record = outstanding_record_from_snapshot(
+                        reviews, snapshot, target, request["request_id"],
+                        request.get("outstanding_record"), previous.get("open", {}), url, prior)
+                except reviews.InvalidReview:
+                    if "outstanding_record" not in request:
+                        return recovery
+                else:
+                    request["outstanding_record"] = record
+                    request["open"] = reviews.outstanding_open(record)
+            elif "outstanding_record" not in request:
+                return recovery
         if request:
-            if previous:
-                prior = previous["target"]
-                old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
-                snapshot = live_review_snapshot(repo, old_pr, timeline, decides)
-                if snapshot.get("complete"):
-                    url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
-                    try:
-                        record = outstanding_record_from_snapshot(
-                            reviews, snapshot, target, request["request_id"],
-                            request.get("outstanding_record"), previous.get("open", {}), url, prior)
-                    except reviews.InvalidReview:
-                        if "outstanding_record" not in request:
-                            return recovery
-                    else:
-                        request["outstanding_record"] = record
-                        request["open"] = reviews.outstanding_open(record)
-                elif "outstanding_record" not in request:
-                    return recovery
             request["link_open"] = dict(request["open"])
             if "outstanding_record" in request:
                 request["link_record"] = request["outstanding_record"]
@@ -1541,6 +1548,8 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                     return "Review still active; the next sweep will reconcile."
                 time.sleep(DISPATCH_POLL_SECONDS)
         snapshot = live_review_snapshot(repo, pr, timeline, decides)
+        if snapshot.get("history_incomplete"):
+            recovery = reviews.HISTORY_RECOVERY
         expected = reviews.digest(snapshot)
         while True:
             checks = review_checks(pr, request)
@@ -1562,6 +1571,8 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 return "Waiting for completed SDD gates attempts. If they do not appear: " + recovery
             time.sleep(DISPATCH_POLL_SECONDS)
             pr = reviews.api(f"pulls/{number}")
+        if snapshot.get("history_incomplete"):
+            return reviews.HISTORY_RECOVERY
         if not pending:
             if not snapshot.get("complete") or snapshot.get("request_id") != request["request_id"]:
                 return recovery

@@ -955,6 +955,27 @@ class CollectionTest(unittest.TestCase):
         with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
             self.collect()
 
+    def test_legacy_review_requires_restoration_even_after_a_clean_review(self):
+        self.add_review(80, [])
+        footer = self.reviews[0]["body"].split("<!--", 1)[1]
+        self.reviews[0].update(body="Changes requested: legacy text\n<!--" + footer,
+                               submitted_at="2025-01-01T00:00:00Z")
+        self.artifacts.clear()
+        self.add_review(81, [])
+        with self.assertRaises(spec_findings.InvalidReview) as error:
+            self.collect()
+        with patch.object(spec_findings, "collect", side_effect=error.exception):
+            snapshot = sweep.review_snapshot(self.pr, [], [], lambda _: False)
+        self.assertFalse(snapshot["complete"])
+        blocked, lines = spec_findings.evaluate(json.dumps(snapshot), repository_id="42", pr="17",
+                                               head=HEAD, branch="feature/login", pr_url=PR_URL)
+        self.assertTrue(blocked)
+        summary = "\n".join(lines)
+        self.assertIn(HEAD, summary)
+        self.assertIn("restore original authenticated", summary)
+        self.assertIn("fresh review cannot replace", summary)
+        self.assertNotIn("sdd:re-review", summary)
+
     def test_a_predecessor_alone_does_not_cover_an_unavailable_publication(self):
         empty = spec_findings.make_outstanding_record(
             self.request["target"], "request-80", None, {})
@@ -965,6 +986,12 @@ class CollectionTest(unittest.TestCase):
         del self.artifacts[1080, "manifest"]
         del self.artifacts[1080, "receipt"]
         with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
+            self.collect()
+
+    def test_clean_listing_cannot_erase_a_known_open_finding(self):
+        self.request["open"] = {"R80F1": spec_findings.change_digest(CHANGE)}
+        self.add_review(81, [])
+        with self.assertRaisesRegex(spec_findings.IncompleteHistory, "restore original authenticated"):
             self.collect()
 
     def test_deleted_covered_review_does_not_count_as_readable_history(self):

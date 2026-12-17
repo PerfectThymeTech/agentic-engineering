@@ -693,7 +693,7 @@ class CoordinatorTest(unittest.TestCase):
         self.assertIn("fresh PR event", self.tick())
         self.assertFalse(self.calls or self.reruns)
 
-    def test_invalid_record_restores_verified_history_before_replacement(self):
+    def finding_snapshot(self):
         from tooling.tests.test_spec_findings import CHANGE, review_snapshot
 
         source = review_snapshot(81, [CHANGE])
@@ -702,7 +702,13 @@ class CoordinatorTest(unittest.TestCase):
         source["attempt"]["checkout"] = source["review"]["commit_id"] = target["head"]
         source["review"]["html_url"] = "https://github.com/octo/repo/pull/14#pullrequestreview-81"
         source["request_id"] = source["attempt"]["request_id"] = source["receipt"]["request_id"] = "c" * 32
-        self.snapshot = source
+        return source
+
+    def test_invalid_record_restores_verified_history_before_replacement(self):
+        from tooling.tests.test_spec_findings import CHANGE
+
+        self.snapshot = self.finding_snapshot()
+        target = self.snapshot["target"]
         self.request = dict(target=target, request_id="c"*32, revision=self.revision, actor="writer",
                             state="dispatched", run_id=91, run_attempt=1, retry=0, heads=[target["head"]],
                             open={"R81F1": reviews.change_digest(CHANGE)}, refresh={},
@@ -727,6 +733,30 @@ class CoordinatorTest(unittest.TestCase):
         self.assertIn("recovery", self.tick([event]))
         self.assertEqual(self.request, original)
         self.assertFalse(self.calls)
+
+    def test_legacy_history_blocks_retry_without_replacing_known_findings(self):
+        source = self.finding_snapshot()
+        target = source["target"]
+        record = reviews.restore_outstanding_record(source, source["request_id"], "https://github.com/octo/repo/pull/14")
+        request = reviews.new_request(target, None, self.revision, "writer", 0, {})
+        carried = reviews.carry_outstanding_record(record, target, request["request_id"])
+        request.update(state="dispatched", run_id=91, run_attempt=1, outstanding_record=carried,
+                       open=reviews.outstanding_open(carried))
+        self.request = deepcopy(request)
+        self.snapshot["history_incomplete"] = True
+        self.add_queue()
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        event = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"])
+        result = self.tick([event])
+        self.assertCountEqual(self.reruns, ["70", "71"])
+        self.observe_failure()
+        self.assertIn("restore original authenticated", self.tick([event]))
+        self.assertCountEqual(self.reruns, ["70", "71"])
+        self.assertEqual(self.request["request_id"], request["request_id"])
+        self.assertEqual(self.request["outstanding_record"], carried)
+        self.assertIn("R81F1", self.request["open"])
+        self.assertFalse(self.calls)
+        self.assertIn("restore original authenticated", result)
 
     def test_explicit_recovery_waits_for_a_current_failure_and_deduplicates_the_label(self):
         self.tick()

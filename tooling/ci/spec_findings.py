@@ -20,10 +20,22 @@ TRIAGE = ".github/workflows/sdd-review-triage.lock.yml"
 BOT = "github-actions[bot]"
 REQUEST_MARKER = "<!-- sdd-spec-request-v1 -->\n"
 OUTSTANDING_VERSION = 1
+HISTORY_RECOVERY = (
+    "Cannot establish complete review history. Maintainer: restore original authenticated "
+    "publication evidence (source reviews, receipts and complete finding and disposition history). "
+    "A fresh review cannot replace missing history. If restoration is impossible, keep the PR blocked."
+)
 
 
 class InvalidReview(ValueError):
     """A fixed diagnostic safe to show in the required check."""
+
+
+class IncompleteHistory(InvalidReview):
+    """A new review cannot establish the missing publication history."""
+
+    def __init__(self):
+        super().__init__(HISTORY_RECOVERY)
 
 
 class PendingReview(InvalidReview):
@@ -659,6 +671,9 @@ def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, p
         raise InvalidReview("Unknown review scope")
     if not snapshot["same_repo"]:
         return False, []
+    if snapshot.get("history_incomplete") is True:
+        revision = f"`{head}`" if re.fullmatch("[0-9a-f]{40}", head) else "an unknown revision"
+        return True, [f"1 blocker at {revision}: {HISTORY_RECOVERY}", ""]
     if snapshot.get("pending") is True:
         request_id = snapshot.get("request_id")
         if not isinstance(request_id, str) or not re.fullmatch("[0-9a-f]{32}", request_id):
@@ -1199,13 +1214,14 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
         run_url = f"{repo_url}/actions/runs/{covered['run']}"
         body = published_body(copies[0], run_url, covered["attempt"]) if len(copies) == 1 else None
         if not body or digest(parse_record(body)) != covered["sha256"]:
-            raise InvalidReview("Cannot establish complete review history")
+            raise IncompleteHistory()
 
     active, history = [], []
 
     def restore_covered(run_id: int, row: dict, artifacts: list) -> dict:
-        if f"sdd-receipt-{run_id}-{row['attempt']}" not in {meta["name"] for meta in artifacts}:
-            raise InvalidReview("Cannot establish complete review history")
+        if not any(meta["name"] == f"sdd-receipt-{run_id}-{row['attempt']}" and meta.get("expired") is False
+                   for meta in artifacts):
+            raise IncompleteHistory()
         receipt = artifact(run_id, row["attempt"], "receipt", artifacts)
         attempt = receipt.get("attempt")
         receipt_target = receipt.get("target")
@@ -1216,13 +1232,13 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
                 or receipt_target.get("repository_id") != target["repository_id"]
                 or receipt_target.get("pr") != number
                 or receipt.get("request_id") != attempt.get("request_id")):
-            raise InvalidReview("Cannot establish complete review history")
+            raise IncompleteHistory()
         verify_run(attempt, target["repository_id"], finished=True)
         review = next((candidate for candidate in runs[run_id] if candidate["id"] == row["review"]), None)
         run_url = f"{repo_url}/actions/runs/{run_id}"
         body = published_body(review, run_url, row["attempt"]) if review else None
         if not body or digest(parse_record(body)) != row["sha256"]:
-            raise InvalidReview("Cannot establish complete review history")
+            raise IncompleteHistory()
         return {"target": receipt_target, "attempt": attempt, "receipt": receipt,
                 "review": dict(review, body=body)}
 
@@ -1238,7 +1254,7 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
             covered = { (row["run"], row["attempt"]): row
                        for record in retained for row in record.get("coverage", []) if row["run"] == run_id }
             if not covered or {row["review"] for row in covered.values()} != {review["id"] for review in runs[run_id]}:
-                raise InvalidReview("Cannot establish complete review history")
+                raise IncompleteHistory()
             for row in covered.values():
                 history.append(restore_covered(run_id, row, artifacts))
             continue
@@ -1256,7 +1272,7 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
             if meta.get("expired") is True:
                 row = covered.get((run_id, ordinal))
                 if row is None:
-                    raise InvalidReview("Cannot establish complete review history")
+                    raise IncompleteHistory()
                 history.append(restore_covered(run_id, row, artifacts))
                 represented.add(row["review"])
                 continue
@@ -1297,7 +1313,7 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
             else:
                 history.append(entry)
         if expired_manifests and represented != {review["id"] for review in runs[run_id]}:
-            raise InvalidReview("Cannot establish complete review history")
+            raise IncompleteHistory()
     if len(active) != 1:
         raise InvalidReview("Expected a complete current review")
     sources = {p["review"]["id"] for p in [*history, *active]}
@@ -1322,7 +1338,7 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
     _validate_links(parse_record(snapshot["review"]["body"]), request.get("link_open", request["open"]))
     for key, expected in request["open"].items():
         if key not in findings or change_digest(findings[key]["item"]) != expected:
-            raise InvalidReview("Missing previously open finding")
+            raise IncompleteHistory()
     return snapshot
 
 
