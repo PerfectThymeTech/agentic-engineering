@@ -960,8 +960,10 @@ def live_findings(repo: str, pr: dict, context: dict) -> dict:
                     or reviews.digest(record) != source["sha256"] or saved["item"] not in record["findings"]
                     or key != saved["item"].get("prior_id", f"R{rid}{saved['item']['id']}")):
                 raise ValueError("Retained finding source changed since dispatch.")
-            rows[key] = dict(sources=[saved["source_url"]], roots=context["roots"][key],
-                             item=saved["item"], review_id=rid)
+            row = rows.setdefault(key, dict(sources=[], roots=context["roots"][key]))
+            if saved["source_url"] not in row["sources"]:
+                row["sources"].append(saved["source_url"])
+            row.update(item=saved["item"], review_id=rid)
             if key in context["handoffs"]:
                 rows[key]["handoff"] = context["handoffs"][key]
     for rid in sorted(context["publications"], key=int):
@@ -976,7 +978,8 @@ def live_findings(repo: str, pr: dict, context: dict) -> dict:
             if key in context["roots"] and item["intent"] == "change":
                 row = rows.setdefault(key, dict(sources=[], roots=context["roots"][key]))
                 row.update(item=item, review_id=int(rid))
-                row["sources"].append(review["html_url"])
+                if review["html_url"] not in row["sources"]:
+                    row["sources"].append(review["html_url"])
                 if key in context["handoffs"]:
                     row["handoff"] = context["handoffs"][key]
     return rows
@@ -1260,6 +1263,7 @@ def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides
                     else spec_findings.collect(pr))
         if snapshot.get("complete"):
             read_dispositions(snapshot, timeline, threads, decides)
+            spec_findings.validate_outstanding_closures(snapshot)
         blocking, escalated = blocking_threads(threads, decides, lock_times(timeline))
         snapshot["blocking_roots"] = [t["comments"][0]["databaseId"] for t in blocking]
         waiting = set(escalated)
@@ -1413,9 +1417,17 @@ def outstanding_record_from_snapshot(reviews, snapshot: dict, target: dict, requ
         raise reviews.InvalidReview("Cannot reconcile a partial publication")
     if previous:
         reviews.validate_outstanding_record(previous, previous["target"], previous["request_id"])
+    validation_snapshot = dict(snapshot)
+    if previous and "outstanding_record" not in validation_snapshot:
+        validation_snapshot["outstanding_record"] = previous
+    reviews.validate_outstanding_closures(validation_snapshot)
+    closures = {}
+    for row in [*((previous or {}).get("closures", [])), *snapshot.get("dispositions", [])]:
+        if isinstance(row, dict) and row.get("action") in ("fixed", "dismissed"):
+            closures[reviews.digest(row)] = row
     record = reviews.make_outstanding_record(
         target, request_id, previous.get("sha256") if previous else None, findings,
-        reviews.publication_coverage(snapshot, previous))
+        reviews.publication_coverage(snapshot, previous), [closures[key] for key in sorted(closures)])
     current_open = reviews.outstanding_open(record)
     dispositions = {item["id"] for item in snapshot.get("dispositions", [])
                     if isinstance(item, dict) and item.get("action") in ("fixed", "dismissed")}

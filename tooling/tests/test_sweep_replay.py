@@ -778,6 +778,59 @@ class CoordinatorTest(unittest.TestCase):
 
 
 class SweepReplayTest(unittest.TestCase):
+    def test_live_findings_preserves_lineage_from_both_retained_records(self):
+        from tooling.tests.test_spec_findings import CHANGE, PR_URL
+
+        target = {"repository_id": 42, "pr": 14, "branch": "topic", "head": HEAD}
+        original = dict(CHANGE)
+        carried = dict(CHANGE, id="F2", prior_id="R81F1")
+        rows = {}
+        coverage = []
+        reviews_by_id = {}
+        for review_id, item in ((81, original), (82, carried)):
+            source_request = f"request-{review_id}"
+            record = {"version": 1, "verdict": "changes-requested", "count": 1, "findings": [item]}
+            source_digest = reviews.digest(record)
+            source_url = f"{PR_URL.replace('/17', '/14')}#pullrequestreview-{review_id}"
+            receipt = {"review_id": review_id, "request_id": source_request, "target": target,
+                       "sha256": source_digest}
+            rows["R81F1"] = dict(item=item, target=target, request_id=source_request, receipt=receipt,
+                                 review_id=review_id, sources=[source_url])
+            reviews_by_id[review_id] = dict(id=review_id, commit_id=HEAD, html_url=source_url)
+            coverage.append({"run": review_id, "attempt": 1, "review": review_id, "sha256": source_digest})
+        link = reviews.make_outstanding_record(target, "current", None, {"R81F1": {
+            **rows["R81F1"], "item": original, "review_id": 81,
+            "request_id": "request-81", "receipt": {
+                "review_id": 81, "request_id": "request-81", "target": target,
+                "sha256": coverage[0]["sha256"]},
+            "sources": [f"{PR_URL.replace('/17', '/14')}#pullrequestreview-81"]}}, [coverage[0]])
+        outstanding = reviews.make_outstanding_record(target, "current", link["sha256"], rows, coverage)
+        request = dict(target=target, request_id="current", state="dispatched", link_record=link,
+                       outstanding_record=outstanding)
+        context = dict(request="current", publications={}, roots={"R81F1": [501]}, handoffs={}, automatic=[])
+        bodies = {
+            81: "**Changes requested**\n\n```sdd-review-v1\n" + json.dumps(
+                {"version": 1, "verdict": "changes-requested", "count": 1, "findings": [original]},
+                sort_keys=True, separators=(",", ":")) + "\n```",
+            82: "**Changes requested**\n\n```sdd-review-v1\n" + json.dumps(
+                {"version": 1, "verdict": "changes-requested", "count": 1, "findings": [carried]},
+                sort_keys=True, separators=(",", ":")) + "\n```",
+        }
+        env = patch.dict(os.environ, GITHUB_SERVER_URL="https://github.com", GITHUB_REPOSITORY="octo/repo",
+                         GITHUB_ACTOR="github-actions[bot]", GITHUB_RUN_ATTEMPT="1",
+                         GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
+                         TRUSTED_BRANCH="main")
+        with env, patch.object(reviews, "live_target", return_value=target), \
+                patch.object(reviews, "reservation", return_value=request), \
+                patch.object(reviews, "entries", return_value=list(reviews_by_id.values())), \
+                patch.object(reviews, "published_body", side_effect=lambda review, *_: bodies[review["id"]]):
+            result = triage_sweep.live_findings("octo/repo", {"number": 14}, context)
+
+        self.assertEqual(result["R81F1"]["sources"], [
+            f"{PR_URL.replace('/17', '/14')}#pullrequestreview-81",
+            f"{PR_URL.replace('/17', '/14')}#pullrequestreview-82",
+        ])
+
     def test_oversized_outstanding_history_is_rejected_without_truncation(self):
         with patch.object(triage_sweep, "gh_text") as publish:
             with self.assertRaises(reviews.InvalidReview):

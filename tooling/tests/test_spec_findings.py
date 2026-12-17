@@ -228,6 +228,7 @@ class HistoryTest(unittest.TestCase):
         active = review_snapshot(82, [dict(CHANGE, id="F2", prior_id="R81F1")])
         active["outstanding_record"] = spec_findings.carry_outstanding_record(
             first_record, active["target"], active["request_id"])
+        active["threads"] = deepcopy(source["threads"])
 
         restored, partial = spec_findings.reconcile(active, PR_URL)
         self.assertFalse(partial)
@@ -245,6 +246,45 @@ class HistoryTest(unittest.TestCase):
         corrupted["outstanding_record"]["findings"][0]["item_sha256"] = "0" * 64
         with self.assertRaises(spec_findings.InvalidReview):
             spec_findings.reconcile(corrupted, PR_URL)
+
+    def test_retained_record_revalidates_mirror_identity_and_content(self):
+        source = with_mirror(review_snapshot(81, [CHANGE]))
+        findings, _ = spec_findings.reconcile(source, PR_URL)
+        record = spec_findings.make_outstanding_record(
+            source["target"], "request-81", None, findings)
+        current = review_snapshot(82, [])
+        current["outstanding_record"] = spec_findings.carry_outstanding_record(
+            record, current["target"], current["request_id"])
+        current["threads"] = deepcopy(source["threads"])
+
+        restored, partial = spec_findings.reconcile(current, PR_URL)
+        self.assertFalse(partial)
+        self.assertEqual(restored["R81F1"]["roots"], [501])
+        self.assertEqual(restored["R81F1"]["mirrors"][0]["sha256"], source["receipt"]["mirrors"]["F1"]["sha256"])
+
+        current["threads"][0]["body"] = "F1: altered mirror"
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "mirror"):
+            spec_findings.reconcile(current, PR_URL)
+
+    def test_retained_closures_require_currently_verified_disposition_evidence(self):
+        source = review_snapshot(81, [CHANGE])
+        events, audit = triage_round(source, "R81F1", "dismissed")
+        read_outcomes(source, {120: (events, audit)})
+        findings, _ = spec_findings.reconcile(source, PR_URL)
+        self.assertEqual(findings, {})
+        record = spec_findings.make_outstanding_record(
+            source["target"], "request-81", None, findings, closures=source["dispositions"])
+        self.assertEqual(len(record["closures"]), 1)
+
+        current = review_snapshot(82, [])
+        current["outstanding_record"] = spec_findings.carry_outstanding_record(
+            record, current["target"], current["request_id"])
+        current["dispositions"] = []
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "closure"):
+            spec_findings.validate_outstanding_closures(current)
+
+        current["dispositions"] = deepcopy(source["dispositions"])
+        self.assertTrue(spec_findings.validate_outstanding_closures(current))
 
     def test_replay_and_carry_forward_preserve_original_identity_and_omissions(self):
         first = with_mirror(review_snapshot(81, [CHANGE, dict(CHANGE, id="F2")]))
@@ -517,6 +557,37 @@ class PublicationTest(unittest.TestCase):
         with patch.dict(review, user={"login": "other"}), self.assertRaises(spec_findings.InvalidReview):
             self.finish(manifest)
 
+    def test_publisher_call_reference_precedes_execution_metadata(self):
+        manifest = self.manifest()
+        body, execution = self.source["review"]["body"].split("<!-- gh-aw-execution:", 1)
+        self.source["review"]["body"] = body.rstrip() + "\n\n" + CALL_ID + "\n<!-- gh-aw-execution:" + execution
+        self.assertEqual(self.finish(manifest)["review_id"], 81)
+
+    def test_publisher_rendering_round_trips_records_and_mirrors(self):
+        record = spec_findings.parse_record(self.items[1]["body"])
+        original = "Check @reviewer and @org/team; keep `use @literal` and foo_bar."
+        record["findings"][0]["rationale"] = original
+        payload = json.dumps(record, sort_keys=True, separators=(",", ":"))
+        self.items[1]["body"] = f"**Changes requested**\n\n```sdd-review-v1\n{payload}\n```"
+        mirror = "F1: Check @reviewer and @org/team; keep `use @literal` and foo_bar."
+        self.items[0]["body"] = mirror
+        manifest = self.manifest()
+
+        published = deepcopy(record)
+        published["findings"][0]["rationale"] = (
+            "Check `@reviewer` and `@org/team`; keep `use @literal` and foo_bar.")
+        rendered_payload = json.dumps(published, sort_keys=True, separators=(",", ":"))
+        self.source["review"]["body"] = (
+            f"**Changes requested**\n\n```sdd-review-v1\n{rendered_payload}\n```" + self.footer)
+        self.source["threads"][0]["body"] = (
+            "F1: Check `@reviewer` and `@org/team`; keep `use @literal` and foo_bar.")
+        self.assertEqual(self.finish(manifest)["sha256"], manifest["sha256"])
+
+        self.source["review"]["body"] = self.source["review"]["body"].replace(
+            "`@reviewer`", "`@different-reviewer`")
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.finish(manifest)
+
     def test_no_receipt_for_missing_replayed_or_changed_proposal(self):
         manifest = self.manifest()
         for bad in (None, {}, dict(manifest, sha256="x"), dict(manifest, count=31),
@@ -708,7 +779,7 @@ class CollectionTest(unittest.TestCase):
         self.assertIn("#discussion_r901", "\n".join(lines))
 
     def test_collection_uses_the_authenticated_record_when_prior_artifacts_expire(self):
-        source = with_mirror(review_snapshot(80, [CHANGE]))
+        source = with_mirror(review_snapshot(80, [CHANGE]), root=500)
         record = spec_findings.restore_outstanding_record(source, "request-80", PR_URL)
         carried = spec_findings.carry_outstanding_record(
             record, self.request["target"], self.request["request_id"])
@@ -717,14 +788,79 @@ class CollectionTest(unittest.TestCase):
         self.add_review(80, [CHANGE])
         self.add_review(81, [dict(CHANGE, id="F2", prior_id="R80F1")])
         del self.artifacts[1080, "manifest"]
-        del self.artifacts[1080, "receipt"]
 
         snapshot = self.collect()
-        self.assertEqual(snapshot["history"], [])
+        self.assertEqual([entry["review"]["id"] for entry in snapshot["history"]], [80])
         self.assertEqual(snapshot["outstanding_record"], carried)
         self.assertIn("R80F1", spec_findings.reconcile(snapshot, PR_URL)[0])
         self.reviews[0]["body"] = self.reviews[0]["body"].replace("Show the missing message.", "Altered.")
         with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
+            self.collect()
+
+    def test_collection_rejects_retained_record_edits_not_supported_by_receipts(self):
+        source = with_mirror(review_snapshot(80, [CHANGE]), root=500)
+        record = spec_findings.restore_outstanding_record(source, "request-80", PR_URL)
+        self.request["outstanding_record"] = spec_findings.carry_outstanding_record(
+            record, self.request["target"], self.request["request_id"])
+        self.request["open"] = spec_findings.outstanding_open(self.request["outstanding_record"])
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [dict(CHANGE, id="F2", prior_id="R80F1")])
+        del self.artifacts[1080, "manifest"]
+        row = self.request["outstanding_record"]["findings"][0]
+        row["item"]["rationale"] = "Edited without a verified publication."
+        row["item_sha256"] = spec_findings.change_digest(row["item"])
+        self.request["open"] = spec_findings.outstanding_open(self.request["outstanding_record"])
+        self.request["outstanding_record"]["sha256"] = spec_findings.digest(
+            {key: value for key, value in self.request["outstanding_record"].items() if key != "sha256"})
+
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.collect()
+
+    def test_collection_blocks_when_receipt_and_manifest_are_unavailable(self):
+        source = with_mirror(review_snapshot(80, [CHANGE]), root=500)
+        record = spec_findings.restore_outstanding_record(source, "request-80", PR_URL)
+        self.request["outstanding_record"] = spec_findings.carry_outstanding_record(
+            record, self.request["target"], self.request["request_id"])
+        self.request["open"] = spec_findings.outstanding_open(self.request["outstanding_record"])
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [dict(CHANGE, id="F2", prior_id="R80F1")])
+        del self.artifacts[1080, "manifest"]
+        del self.artifacts[1080, "receipt"]
+
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
+            self.collect()
+
+    def test_collection_rejects_a_recomputed_record_that_drops_a_verified_finding(self):
+        source = with_mirror(review_snapshot(80, [CHANGE]), root=500)
+        record = spec_findings.restore_outstanding_record(source, "request-80", PR_URL)
+        self.request["outstanding_record"] = spec_findings.carry_outstanding_record(
+            record, self.request["target"], self.request["request_id"])
+        self.request["open"] = spec_findings.outstanding_open(self.request["outstanding_record"])
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [])
+        self.request["outstanding_record"]["findings"] = []
+        self.request["outstanding_record"]["count"] = 0
+        self.request["open"] = {}
+        self.request["outstanding_record"]["sha256"] = spec_findings.digest(
+            {key: value for key, value in self.request["outstanding_record"].items() if key != "sha256"})
+
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.collect()
+
+    def test_collection_rejects_removed_mirror_evidence_even_with_a_recomputed_record(self):
+        source = with_mirror(review_snapshot(80, [CHANGE]), root=500)
+        record = spec_findings.restore_outstanding_record(source, "request-80", PR_URL)
+        self.request["outstanding_record"] = spec_findings.carry_outstanding_record(
+            record, self.request["target"], self.request["request_id"])
+        self.request["open"] = spec_findings.outstanding_open(self.request["outstanding_record"])
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [])
+        self.comments.clear()
+        self.request["outstanding_record"]["findings"][0]["mirrors"] = []
+        self.request["outstanding_record"]["sha256"] = spec_findings.digest(
+            {key: value for key, value in self.request["outstanding_record"].items() if key != "sha256"})
+
+        with self.assertRaises(spec_findings.InvalidReview):
             self.collect()
 
     def test_collection_keeps_original_link_context_after_disposition(self):
@@ -755,7 +891,6 @@ class CollectionTest(unittest.TestCase):
         read_outcomes(snapshot, rounds)
         self.assertEqual(spec_findings.reconcile(snapshot, PR_URL)[0], {})
         del self.artifacts[1080, "manifest"]
-        del self.artifacts[1080, "receipt"]
         snapshot = self.collect()
         read_outcomes(snapshot, rounds)
         self.assertEqual(spec_findings.reconcile(snapshot, PR_URL)[0], {})
@@ -764,7 +899,7 @@ class CollectionTest(unittest.TestCase):
             self.collect()
 
     def test_collection_keeps_carried_lineage_after_persistence_and_expiry(self):
-        source = with_mirror(review_snapshot(80, [CHANGE]))
+        source = with_mirror(review_snapshot(80, [CHANGE]), root=500)
         first = spec_findings.restore_outstanding_record(source, source["request_id"], PR_URL)
         original = spec_findings.carry_outstanding_record(
             first, self.request["target"], self.request["request_id"])
@@ -773,7 +908,6 @@ class CollectionTest(unittest.TestCase):
         self.add_review(80, [CHANGE])
         self.add_review(81, [dict(CHANGE, id="F2", prior_id="R80F1")])
         del self.artifacts[1080, "manifest"]
-        del self.artifacts[1080, "receipt"]
 
         snapshot = self.collect()
         updated = sweep.outstanding_record_from_snapshot(

@@ -83,9 +83,10 @@ def audit_line(url: str, key: str, selected: Response) -> str:
 
 
 def publication_safe_reason(reason: str) -> str:
-    """Render mentions as inert code spans, matching the safe-output publisher."""
-    mention = re.compile(r"(?<![\w`])(@[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)(?![\w`])")
-    return mention.sub(r"`\1`", reason)
+    """Use the same canonical publisher rendering as review records and mirrors."""
+    import spec_findings
+
+    return spec_findings.publication_safe_text(reason)
 
 
 def recheck_line(root: int, source: str) -> str:

@@ -338,7 +338,7 @@ T023–T024 supersede the earlier recovery wording in completed T020–T022;
 those tasks document work under the previous design, not approval of this
 revision. Execute T023 before T024, only after renewed approval.
 
-- [ ] T023 [US3] Test then implement the revised `contracts/review.md`
+- [X] T023 [US3] Test then implement the revised `contracts/review.md`
   recovery and rendering contract in `tooling/ci/spec_findings.py`,
   `tooling/ci/triage_sweep.py`, `tooling/ci/triage_decisions.py` and affected
   workflows as needed. Follow `data-model.md`

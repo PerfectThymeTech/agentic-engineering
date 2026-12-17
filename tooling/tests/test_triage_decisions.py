@@ -74,6 +74,12 @@ class DecisionTest(unittest.TestCase):
     def view(self, timeline=(), pr=PR):
         return sweep.decision_view(REPO, pr, self.threads, self.writer, list(timeline))
 
+    def test_publication_renderer_handles_teams_code_spans_and_underscores(self):
+        text = "Notify @org/team and @reviewer; keep `example @literal`, foo_bar, and foo_@suffix."
+        self.assertEqual(
+            choices.publication_safe_reason(text),
+            "Notify `@org/team` and `@reviewer`; keep `example @literal`, foo_bar, and foo_@suffix.")
+
     def test_mixed_index_binds_sources_and_collapses_mirrors(self):
         rows = {"R81F1": finding(), "R81F2": finding(11), "R81F3": finding()}
         rows["R81F3"]["item"]["intent"] = "advice"
