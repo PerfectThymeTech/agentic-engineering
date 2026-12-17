@@ -69,3 +69,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T007 and T008 from convergence pass 1
 - 2026-12-17 — implement session: T007–T008 (Phase 7: Convergence)
 - 2026-12-17 — T007: missing recordRef reproduced before the fix. All 37 focused tests passed, including distinct same-cycle references and stable retries with no raw identities.
+- 2026-12-17 — T008: reproduced missing interruption details. All 40 focused tests pass, including damaged progress, read failure and final inventory conflict; only completed reads count.

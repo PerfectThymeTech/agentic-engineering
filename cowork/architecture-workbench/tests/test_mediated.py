@@ -545,6 +545,54 @@ class MediatedRecovery(UpdateCase):
             except StopIteration as done:
                 return done.value
 
+    def assert_interrupted(self, error, stage, checked):
+        details = error.details
+        self.assertIsInstance(details, dict)
+        self.assertEqual(details["status"], "interrupted")
+        self.assertFalse(details["cloudVerified"])
+        self.assertEqual(details["stage"], stage)
+        self.assertEqual(details["checked"], checked)
+        self.assertIn("reconcile", details["next"])
+        for private in (str(self.tmp), self.request["operator"], self.request["recordId"],
+                        self.request["operationId"], self.request["target"]["folderId"], "https://"):
+            self.assertNotIn(private, str(error) + str(details))
+
+    def test_interrupted_read_excludes_unverified_write_and_preserves_checkpoint(self):
+        flow = self.flow()
+        read = self.advance(flow, lambda c: c["action"] == "read" and c["kind"] == "file")
+        before = self.journal.read_bytes()
+        written = self.store.writes.copy()
+        self.assertGreater(len(written), 1)
+        with self.assertRaises(wb.WorkbenchError) as caught:
+            flow.send({**read, "ok": False, "error": "https://private.example/"})
+        self.assert_interrupted(caught.exception, "read-back", len(written) - 1)
+        self.assertEqual(self.journal.read_bytes(), before)
+        self.assertEqual(self.store.writes, written)
+
+    def test_lost_recovery_evidence_never_reports_unchecked_prefix_as_verified(self):
+        self.advance(self.flow(), lambda c: c["action"] == "read" and c["kind"] == "file")
+        saved = self.journal.read_bytes()
+        written = self.store.writes.copy()
+        self.store.receipt = None
+        damaged = wb.read_json(self.journal)
+        damaged["prefix"] *= 2
+        for progress in (damaged, None):
+            with self.assertRaises(wb.WorkbenchError) as caught:
+                self.advance(self.flow(resume=True, progress=progress))
+            self.assert_interrupted(caught.exception, "recovery", 0)
+            self.assertEqual(self.journal.read_bytes(), saved)
+            self.assertEqual(self.store.writes, written)
+
+    def test_final_inventory_failure_is_distinct_from_verified_individual_reads(self):
+        flow = self.flow()
+        final = self.advance(flow, lambda c: c.get("phase") == "final")
+        saved = self.journal.read_bytes()
+        with self.assertRaises(wb.WorkbenchError) as caught:
+            flow.send({**self.store.respond(final), "items": []})
+        self.assert_interrupted(caught.exception, "final-inventory", len(self.request["entries"]))
+        self.assertEqual(self.journal.read_bytes(), saved)
+        self.assertEqual(self.store.writes.count(wb.MANIFEST), 1)
+
     def test_lost_reply_at_every_write_reloads_original_work_and_never_duplicates(self):
         flow = self.flow()
         paths = [entry["path"] for entry in self.request["entries"]]
