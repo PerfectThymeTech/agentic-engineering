@@ -110,16 +110,19 @@ class HandoffTest(unittest.TestCase):
             self.fail(f"Unexpected command: {cmd}")
         return subprocess.CompletedProcess(cmd, 0, data if isinstance(data, str) else json.dumps(data), "")
 
+    def prior_requests(self, used):
+        self.evidence.return_value = verified(self.run_info["id"], used, head=self.pr["head"]["sha"])
+        self.comments = [
+            dict(self.comment(f"<!-- sdd-auto-continue:relay after={i} approval=1 session={i} tasks=0 passes=0 -->"),
+                 created_at="2026-12-15T10:50:00Z") for i in range(1, used + 1)]
+
     def test_last_sweeps_arrange_one_follow_up_without_project_ci_or_cron(self):
         for first, last, used, ci_at, later_ci in ((-146, -117, 2, 788, "failure"), (-36, -20, 7, 2476, "success")):
             with self.subTest(later_ci=later_ci):
                 self.waits.clear()
                 self.posts.clear()
                 self.rechecks.clear()
-                self.evidence.return_value = verified(88, used, head=self.pr["head"]["sha"])
-                self.comments = [{"user": {"type": "User", "login": "owner"}, "created_at": "2026-12-15T10:50:00Z",
-                                  "body": f"<!-- sdd-auto-continue:relay after={i} approval=1 session={i} tasks=0 passes=0 -->"}
-                                 for i in range(1, used + 1)]
+                self.prior_requests(used)
                 for self.seconds in (first, last):
                     self.assertEqual(triage_sweep.main(), 0)
                 self.assertEqual(self.posts, [])
