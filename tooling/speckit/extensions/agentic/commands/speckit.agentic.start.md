@@ -44,29 +44,27 @@ specify → [human] clarify loop → plan → tasks → [human] analyze loop + a
 - Always run the `speckit.git.commit` hooks when a command surfaces them; do not
   ask whether to commit. Use Conventional Commit messages that end with
   `Refs #<issue>`.
-- Push after every logical step: each implemented task (ticked `[X]` in
-  `tasks.md` in the same commit), each round of integrated answers, each
-  remediation. In a Copilot cloud agent session, push with `report_progress`
-  (you can't run `git push` there); elsewhere, run `git push`. A session on
-  GitHub Actions ends at its time limit (at most 59 minutes, setup
-  included), and work it hasn't pushed is lost.
+- Publish each round of integrated answers and each remediation. During
+  approved execution use the implementation checkpoint rules: one tested
+  commit per task with its `[X]` and evidence; publish at three tasks or ten
+  minutes from the first unpublished task commit, whichever comes first.
+  Flush earlier for safety or mandatory evidence. Publish immediately when
+  batching is unreliable. Only publish a clean tree with verified ownership
+  (`report_progress` in cloud, `git push` elsewhere); confirm the remote tip.
+  Resolve failed or uncertain publication before continuing.
 - Respect the session budget. Before each task, and before each round or
   pass of the clarify, analyze, and converge loops, run
-  `gates.py budget --feature-dir <FEATURE_DIR>`. When it exits non-zero, the
-  command pauses cleanly: it merges the default branch, logs
-  `paused ...` in the ledger, pushes, refreshes the status block, and ends
-  the session. A hook also checks the budget after every tool call and adds
-  a ⏱️ stop notice to the tool's result under the reserve: pause the same way
-  as soon as you see it. One implement session takes at most one `tasks.md` phase, and
-  at most 10 of its tasks (`gates.py progress` names them).
-- Keep the branch mergeable. When you resume an existing branch, and again
-  before you end a session that pushed commits, merge the latest default
-  branch into it: `git fetch origin <default>` and
-  `git merge --no-edit origin/<default>` (if git reports a shallow clone, run
-  `git fetch --unshallow origin` first). Never rebase or force-push. Resolve
-  conflicts so both sides' changes survive, then re-run the tests. GitHub
-  doesn't run pull request checks (CI, SDD gates) while a pull request
-  conflicts with its base, so a conflict blocks every gate silently.
+  `gates.py budget --feature-dir <FEATURE_DIR>`. Respect shutdown reserve.
+  During approved implementation and convergence also use the execution
+  preflight (`--event resume`, then between actions). Continue across phases,
+  task ten and follow-ups while authority, validation, dependencies and
+  verified time, context and cost permit. A checkpoint alone never pauses.
+  Log a genuine pause with one reason and refresh the status block.
+- Check base freshness on resume and before handoff. In approved execution
+  integrate only for conflicts, affected dependencies, required freshness
+  or final policy; revalidate affected checks. Never rebase or force-push.
+  On takeover, duplicate wake-up, triage or uncertain ownership yield without
+  writing; this overrides any instruction to log, push or refresh.
 - End every session with a clean working tree: commit and push everything,
   ledger updates included, and make sure the pull request's status block
   matches the ledger (step 7).
@@ -111,7 +109,8 @@ Decide once, at the start, and reuse the answer for every gate in this session:
      `gates.py init --feature-dir <FEATURE_DIR> --issue <N>`.
    - **Found**: resume. Read `gates.md` and, if it exists, `questions.md`.
      If the ledger's last History entry starts with `paused`, an earlier
-     session stopped cleanly with agent work left: log
+     session stopped cleanly with agent work left. For approved execution
+     verify the last confirmed remote checkpoint and current writer first. Log
      `gates.py log "resumed: <next task, round, or pass>"` and continue
      where it stopped (`gates.py progress` names the next tasks).
 
@@ -138,7 +137,7 @@ Decide once, at the start, and reuse the answer for every gate in this session:
 
    After each action, re-read the ledger. If `awaiting` is `human`, stop. If
    the action paused (the ledger's last History entry starts with `paused`),
-   stop too: this session's scope or time budget is used up.
+   stop too: consult its recorded blocker.
 
 6. **Plan input.** Build the `__SPECKIT_COMMAND_PLAN__` arguments from the
    issue's *Technical direction* and *Constraints*, the constitution
@@ -158,7 +157,7 @@ Decide once, at the start, and reuse the answer for every gate in this session:
      give the "How to answer" instructions.
    - An error you cannot resolve: add a `gates.py log` entry that describes the
      blocker, set `awaiting=human`, push, and explain what is needed.
-   - Paused (a command ended its session scope or hit the time budget with
+   - Paused (a command encountered a blocker or hit the time budget with
      agent work left): stop after pushing. The next session continues from
      the ledger and the ticked tasks.
    - Pull request ready: stop. Reviews are done by separate agents (Copilot

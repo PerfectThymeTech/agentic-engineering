@@ -127,8 +127,8 @@ artifact links and open questions below the ledger.
 
 Follow the revision and check links to see actual results. The block shows
 up to four matching check links and calls out partial or unavailable
-evidence rather than copying a pass/fail snapshot. The agent pushes after
-each task and round of answers, so the block can catch up even if a session
+evidence rather than copying a pass/fail snapshot. The agent publishes each
+checkpoint and round of answers, so the block can catch up even if a session
 stops early.
 
 Keep your notes and checklist outside the block. Refresh preserves custom
@@ -189,7 +189,7 @@ When clarify passes, the agent runs `/speckit-plan` using the issue's
 *Technical direction*, the constitution, and the conventions already in the
 code. Then it runs `/speckit-tasks`.
 
-Each task describes one push. The agent reads the project's checks and
+Each task describes one independently verifiable commit. The agent reads the project's checks and
 the rules they enforce without running them. If a validator requires every
 diagram to be indexed, the task adds both the diagram and its index entry.
 The same applies to a citation and its registration or a setting and its
@@ -204,7 +204,7 @@ request. `/speckit-analyze` flags instructions to put evidence anywhere in
 `tasks.md`, including “beside this task” or in a separate results section.
 
 Write tests first within the task that changes the behavior. A bug's first
-task still reproduces the failure. Otherwise, push a failing test on its
+task still reproduces the failure. Otherwise, commit a failing test on its
 own only if the project or feature explicitly requires that separate step.
 Name the expected failure and the task that makes the check pass. A test
 that confirms invalid input is rejected should itself pass.
@@ -228,7 +228,7 @@ groups into sub-issues. Each sub-issue can go to a different person or agent.
 
 `/speckit-analyze` checks the spec, plan, and tasks for consistency, coverage
 gaps, ambiguity, and constitution conflicts. It also checks what would be
-true after each push, without executing the project's commands. If T012
+true after each commit, without executing the project's commands. If T012
 adds a diagram and T013 indexes it, the agent cites the rule that would
 reject T012 and proposes moving the index entry into T012. An existing
 entry needs no edit. Older tasks can rely on an unambiguous check and
@@ -256,28 +256,38 @@ analyze questions are superseded on task regeneration even if the ledger
 already shows `analyze: pending` from a previous regeneration.
 
 The loop ends with an explicit approval question. Answer
-`@copilot approve` (or `Q1: A`) to start implementation, or describe the
-changes you want. On GitHub.com, choose **GPT-6.3 Astra** and **High** in the
+`@copilot approve <full reviewed head SHA>` to bind execution to the
+revision you checked, or describe the changes you want. A plain approval
+answer alone can't verify that revision for automatic continuation. See
+[capacity evidence](setup.md#session-time-limit-and-budget) if live readings
+are unavailable. On GitHub.com, choose **GPT-6.3 Astra** and **High** in the
 comment box's model picker before you send the approval, so implementation
 runs at high effort. The 🔔 notification for the approval says so too.
 
 ## 7. Implement and converge
 
-`/speckit-implement` works through `tasks.md` phase by phase, writing tests
-first where the constitution requires them. It makes one commit per task, with
-the task ticked in `tasks.md`, and pushes it right away. Each session takes
-one phase, at most 10 tasks of it, and checks its time budget before each
-task ([details](setup.md#session-time-limit-and-budget)). When the phase is
-done, or less than 12 minutes of the session remain, it pauses cleanly: the
-status block shows ⏸️ **Paused** and the task count (for example
-`12/30 tasks; next T013`). Comment `@copilot continue` on the pull request to
-start the next session, which resumes from the ticked tasks. With
-[automatic continuation](setup.md#automatic-continuation) on
-(`SDD_AUTO_CONTINUE=on`), the triage sweep posts that comment for you on
-same-repository `copilot/*` pull requests, up to 8 times per approval, and
-the status block shows 🔁 **Continues automatically**. Other branches keep
-the manual instructions. It stops with a 🔔 at the cap, or when a session
-makes no progress. Large features take several sessions this way.
+`/speckit-implement` makes one tested Conventional Commit per task, with
+its ID, checkbox in `tasks.md` and check result in `research.md`. It pushes
+at three completed tasks or ten minutes from the first unpublished task
+commit, whichever comes first. It checks between actions and publishes
+before a long or uncertain operation could cross that deadline. Unreliable
+checkpoint tracking means immediate publication instead.
+
+Phase completion, mandatory evidence, human decisions, risk transitions,
+shared-state changes, handoff, shutdown reserve and completion trigger
+earlier checkpoints. A checkpoint is not a pause. The same session can
+cross phases, task ten and convergence follow-ups while approval, ownership,
+checks, dependencies and [capacity](setup.md#session-time-limit-and-budget)
+permit. A reversible local dependency change requires revalidation but
+doesn't alone trigger a push.
+
+**Next** gives one reason and the next actor. Expand the ledger for the
+last published task, remaining work, replay bound, unfinished work and
+budget. After an interruption, resume from confirmed remote work only.
+With [automatic continuation](setup.md#automatic-continuation) enabled,
+the sweep can request up to 16 productive restarts per approval on
+same-repository `copilot/*` pull requests. A manual `@copilot continue`
+doesn't override a hold, missing capacity or a human gate.
 
 If the sweep sees a recorded pause before Copilot finishes, **SDD
 continuation wait** can check that PR for up to five minutes without
@@ -902,7 +912,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | Runs from a Copilot code review show *action_required* | Expected: GitHub holds runs that Copilot's reviews trigger. The *SDD triage sweep* waits up to 10 minutes for a requested review; later activity and the best-effort schedule can recover it. Check [the sweep result](setup.md#reading-sweep-results) before adding `sdd:re-triage`. |
 | Triage escalates every fix with "automatic push unavailable" on a test PR | gh-aw's push tool refuses branches and pull requests that look like probes or experiments. Name test branches and titles like real work. |
 | "No active feature found" | Run `/speckit-agentic-start <issue>`, or set `SPECIFY_FEATURE_DIRECTORY=specs/<feature>`. |
-| The session ended mid-task (Actions sessions stop at 59 minutes, setup steps included: the `timeout-minutes` in `copilot-setup-steps.yml`), or the status block shows ⏸️ **Paused** | Comment `@copilot continue` (with `SDD_AUTO_CONTINUE=on` the sweep does it, unless a 🔔 said it stopped). The agent pushes each task as it finishes and pauses before the limit, so the next session resumes from the ticked tasks; at most the task in progress is lost. |
+| The session ended mid-task or the status block shows ⏸️ **Paused** | Check **Next** and the remote checkpoint. Resolve the blocker and, if no session or relay is active, comment `@copilot continue`. At most three completed tasks may need replay, plus unfinished work. Never replay commits already included remotely, even after a lost acknowledgement. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `SDD gates` counts an escalated thread that I (or Copilot) resolved | Resolving a conversation isn't a decision. If still undecided, use **Review decisions** when eligible or expand the thread and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the gate passes once its reply follows yours. |
