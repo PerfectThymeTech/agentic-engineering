@@ -2707,6 +2707,12 @@ esac
         self.assertEqual(flags, {"A": (True, True), "B": (True, False), "C": (False, False)})
         self.assertFalse(data["explain_only"], "a run with a decision is a round")
 
+    def test_snapshot_ignores_unrelated_issue_comment_quoting_triage_footer(self):
+        quote = {"author": None, "body": "Quoted marker:" + self.FOOTER}
+        data = self.snapshot([self.escalated("A")], rounds=1, group=quote)
+        self.assertEqual(data["completed_rounds"], 1)
+        self.assertEqual(self.outputs["run_agent"], "false")
+
     def test_snapshot_names_each_decision_and_the_round_limit(self):
         replies = {"A": "triage: apply", "B": "triage: reject Not reachable.", "C": "triage: use a constant instead",
                    "D": "triage: explain why?"}

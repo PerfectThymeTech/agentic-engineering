@@ -1379,7 +1379,7 @@ jobs:
           # Reserve capacity only. The pre-agent guard still authenticates the complete selection.
           reserved = 30 if grouped else 0
           for page in pages(lambda after: connection(issue_q, "comments", after)):
-              rounds += sum(1 for c in page if by_triage(c) and "### Review triage: round" in (c.get("body") or ""))
+              rounds += sum(1 for c in page if "### Review triage: round" in (c.get("body") or "") and by_triage(c))
               if grouped:
                   for c in page:
                       if str(c.get("databaseId")) == os.environ["DECISION_ID"]:

@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 1
 converge_gap_passes: 1
@@ -84,3 +84,5 @@ on the human's behalf.
 - 2026-12-17 — T010: reproduced pre-check no-work despite unavailable permission between rounds 24 and 48. Unknown permission now blocks all three paths; write/read controls preserve 0/1 human blockers and no independent traversal or repeated work. 171 focused tests and five workflow compilations passed.
 - 2026-12-17 — T011: reproduced a superseded lock requirement, then verified original commands and audited completions without a second timeline. Six invalid controls still require evidence. Independent review exposed a UTC offset mismatch; normalized the verified source and retested. 705/705 tests passed with CI fixtures, five locks reproduced without drift, pins, actionlint and ShellCheck passed; one unrelated PowerShell warning, no errors.
 - 2026-12-17 — Independent review (T007): reproduced a confirmed non-writer blocking publication with a missing timestamp. Now omit confirmed denials on invalid time evidence, retaining errors for eligible or unknown authors. 106 sweep and grouped tests passed.
+- 2026-12-17 — Independent review (T008): reproduced an unrelated issue comment with a quoted footer aborting the snapshot. Check the round heading first; all 69 workflow tests and five compilations passed.
+- 2026-12-17 — implementation complete
