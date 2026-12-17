@@ -660,6 +660,13 @@ def _check_changes(pull, required, boundary):
     return changes
 
 
+def _review_is_stale(reviews, identifier, head):
+    copies = getattr(reviews, "disputed", {}).get(identifier)
+    if copies is None:
+        copies = [review for review in reviews or [] if review.get("id") == identifier]
+    return bool(copies) and all(github._sha(review.get("commit_id")) != head for review in copies)
+
+
 def _review_changes(pull, timeline, reviews, head, boundary):
     changes = []
     dismissals = {}
@@ -673,7 +680,9 @@ def _review_changes(pull, timeline, reviews, head, boundary):
         event = Event("timeline", item["id"], kind, pull.id, when)
         if kind == "review_dismissed":
             dismissed = github._object(item.get("dismissed_review"))
-            dismissals[github._id(dismissed.get("review_id"))] = (event, str(dismissed.get("state")).upper())
+            identifier = github._id(dismissed.get("review_id"))
+            if not _review_is_stale(reviews, identifier, pull.head):
+                dismissals[identifier] = (event, str(dismissed.get("state")).upper())
         elif kind == "head_ref_force_pushed":
             if when >= head.instant:
                 raise github.Ambiguous("Uncertain final revision")
@@ -687,8 +696,11 @@ def _review_changes(pull, timeline, reviews, head, boundary):
         if when > boundary:
             continue
         key = review["id"]
+        revision = github._sha(review.get("commit_id"))
+        if revision != pull.head:
+            continue
         actor = github.reviewer(review.get("user"))
-        if not actor or review.get("commit_id") != pull.head or when < head.instant:
+        if not actor or when < head.instant:
             raise github.Unavailable("Uncertain review applicability")
         if state == "DISMISSED":
             if key not in dismissals:
@@ -706,14 +718,26 @@ def _review_changes(pull, timeline, reviews, head, boundary):
     return changes
 
 
+def _disputed_final_reviews(reviews, head):
+    for copies in getattr(reviews, "disputed", {}).values():
+        for review in copies:
+            if review.get("state") in ("COMMENTED", "PENDING"):
+                continue
+            try:
+                if github._sha(review.get("commit_id")) == head:
+                    return True
+            except github.Unavailable:
+                return True
+    return False
+
+
 def _ready(pull, history, timeline, reviews, threads, merged, admission):
     boundary = (admission or merged).instant
     if (not history or history[-1].sha != pull.head or not history[-1].push_id
             or timeline is None or reviews is None):
         raise github.Unavailable("Missing final revision or review history")
     if any(r.get("event") in github.TIMELINE_EVENTS[2:]
-           for copies in timeline.disputed.values() for r in copies) or any(
-           r.get("state") not in ("COMMENTED", "PENDING") for copies in reviews.disputed.values() for r in copies):
+           for copies in timeline.disputed.values() for r in copies) or _disputed_final_reviews(reviews, pull.head):
         raise github.Ambiguous("Conflicting readiness evidence")
     head = Event("push", history[-1].push_id, "head", pull.id, _time(history[-1].published), pull.head)
     created = Event("PR", pull.number, "created_at", pull.id, _time(pull.created_at))

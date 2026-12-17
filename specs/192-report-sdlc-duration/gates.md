@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 4
 converge_gap_passes: 1
@@ -103,3 +103,4 @@ on the human's behalf.
 - 2026-12-17 — review round 3: 2 applied, 0 rejected, 0 escalated
 - 2026-12-17 — fresh converge pass requested by @marvinbuss after review triage; reviewed revision 1d26597
 - 2026-12-17 — converge pass 4 on 1d26597 found T020: valid final-head readiness is blocked by superseded earlier-revision reviews; other requested FR-003/FR-005/FR-009 cases are covered
+- 2026-12-17 — T020: focused regressions failed before the fix for superseded and dismissed prior-head reviews and disputed stale copies; after excluding non-final-head approvals and isolating stale conflicts, all 103 report tests passed; prior-head approval alone remains unavailable and final-head disputes ambiguous; reviewed revision 1d26597

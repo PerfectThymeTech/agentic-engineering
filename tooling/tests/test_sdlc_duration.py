@@ -825,6 +825,39 @@ class ReadinessTest(ReportFixture):
             {"id": 93, "state": "APPROVED"}]
         self.assertIn("20 min", self.row(self.report(), "Ready to merge"))
 
+    def test_superseded_prior_revision_review_does_not_block_final_readiness(self):
+        reviews = self.rest["pulls/7/reviews"]
+        reviews.insert(0, {"id": 90, "user": {"id": 8}, "state": "APPROVED",
+                           "commit_id": self.shas[-2], "submitted_at": stamp("10:40")})
+        self.assertIn("25 min", self.row(self.report(), "Ready to merge"))
+
+    def test_dismissed_prior_revision_review_does_not_block_final_readiness(self):
+        reviews = self.rest["pulls/7/reviews"]
+        reviews.insert(0, {"id": 90, "user": {"id": 8}, "state": "DISMISSED",
+                           "commit_id": self.shas[-2], "submitted_at": stamp("10:40")})
+        self.rest["issues/7/timeline"].append({"event": "review_dismissed", "id": 92,
+            "created_at": stamp("10:45"), "dismissed_review": {"review_id": 90, "state": "approved"}})
+        self.assertIn("25 min", self.row(self.report(), "Ready to merge"))
+
+    def test_prior_revision_approval_cannot_establish_final_readiness(self):
+        self.rest["pulls/7/reviews"][:] = [{"id": 90, "user": {"id": 8}, "state": "APPROVED",
+                                           "commit_id": self.shas[-2], "submitted_at": stamp("10:40")}]
+        self.suite["rule_evaluations"][1]["metadata"]["pull_request"]["reviews"] = [
+            {"id": 90, "state": "APPROVED"}]
+        self.assertIn("unavailable", self.row(self.report(), "Ready to merge"))
+
+    def test_conflicting_final_revision_reviews_remain_ambiguous(self):
+        reviews = self.rest["pulls/7/reviews"]
+        reviews.append(dict(reviews[0], state="CHANGES_REQUESTED"))
+        self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
+
+    def test_disputed_prior_revision_reviews_do_not_block_final_readiness(self):
+        reviews = self.rest["pulls/7/reviews"]
+        stale = {"id": 90, "user": {"id": 8}, "state": "APPROVED",
+                 "commit_id": self.shas[-2], "submitted_at": stamp("10:40")}
+        reviews.extend([stale, dict(stale, state="CHANGES_REQUESTED")])
+        self.assertIn("25 min", self.row(self.report(), "Ready to merge"))
+
     def test_no_guess_from_merge_or_current_state(self):
         self.rest["rulesets/81/history"].clear()
         report = self.report()
