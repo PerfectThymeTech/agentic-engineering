@@ -723,9 +723,10 @@ class CollectionTest(unittest.TestCase):
 
     def test_collection_keeps_original_link_context_after_disposition(self):
         source = review_snapshot(80, [CHANGE])
-        findings, _ = spec_findings.reconcile(source, PR_URL)
-        original = spec_findings.make_outstanding_record(
-            source["target"], self.request["request_id"], None, findings)
+        first = spec_findings.restore_outstanding_record(source, source["request_id"], PR_URL)
+        original = spec_findings.carry_outstanding_record(
+            first, source["target"], self.request["request_id"])
+        self.request["link_record"] = original
         self.request["link_open"] = spec_findings.outstanding_open(original)
         self.request["open"] = dict(self.request["link_open"])
         self.request["outstanding_record"] = original
@@ -744,6 +745,11 @@ class CollectionTest(unittest.TestCase):
             self.request["open"], PR_URL)
         self.request["open"] = {}
 
+        snapshot = self.collect()
+        read_outcomes(snapshot, rounds)
+        self.assertEqual(spec_findings.reconcile(snapshot, PR_URL)[0], {})
+        del self.artifacts[1080, "manifest"]
+        del self.artifacts[1080, "receipt"]
         snapshot = self.collect()
         read_outcomes(snapshot, rounds)
         self.assertEqual(spec_findings.reconcile(snapshot, PR_URL)[0], {})

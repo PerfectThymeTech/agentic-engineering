@@ -400,8 +400,9 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset()) -> tuple[dict,
             comments.setdefault(comment["pull_request_review_id"], []).append(comment)
 
     findings = {}
-    retained = snapshot.get("outstanding_record")
-    if retained is not None:
+    for retained in (snapshot.get("link_record"), snapshot.get("outstanding_record")):
+        if retained is None:
+            continue
         validate_outstanding_record(retained, target, snapshot.get("request_id"))
         for row in retained["findings"]:
             if row["source_review_id"] not in publications:
@@ -815,6 +816,7 @@ def new_request(target: dict, previous: dict | None, revision: str, actor: str, 
                    link_open=dict(outstanding), refresh={})
     if record is not None:
         request["outstanding_record"] = record
+        request["link_record"] = record
     return request
 
 
@@ -823,6 +825,10 @@ def validate_reservation_history(request: dict) -> None:
         record = validate_outstanding_record(request["outstanding_record"], request["target"], request["request_id"])
         if request["open"] != outstanding_open(record):
             raise InvalidReview("Reservation outstanding findings do not match its complete record")
+    if "link_record" in request:
+        record = validate_outstanding_record(request["link_record"], request["target"], request["request_id"])
+        if request.get("link_open") != outstanding_open(record):
+            raise InvalidReview("Reservation link authorization does not match its original record")
 
 
 def scheduling_record(number: int, *, validate_history: bool = True) -> tuple[int | None, dict | None]:
@@ -1065,6 +1071,8 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
                     request_id=request["request_id"], threads=roots)
     if "outstanding_record" in request:
         snapshot["outstanding_record"] = request["outstanding_record"]
+    if "link_record" in request:
+        snapshot["link_record"] = request["link_record"]
     findings, _ = reconcile(snapshot, pr_url)
     _validate_links(parse_record(snapshot["review"]["body"]), request.get("link_open", request["open"]))
     for key, expected in request["open"].items():
