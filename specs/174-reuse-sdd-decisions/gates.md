@@ -93,3 +93,4 @@ on the human's behalf.
 - 2026-12-17 — design revision: maintainer selected presentation-ID Option 1 for T012 and the presentation/reply contract; implementation paused pending a fresh approved plan and analysis
 - 2026-12-17 — design revision: contract, data model, plan and T012 now specify immutable presentation IDs, stale or ambiguous reply handling, and source-sync verification
 - 2026-12-17 — analyze pass 3 at dbb1b9fc2bf855bf2cbf691427eb123cf544fd0f: no unresolved findings in the revised presentation-ID contract, plan, data model and T012 replan; reconciler inventory finding_ids=[]; implementation approval reset
+- 2026-12-17 — superseded old Q5 implementation prompt for eec6321; Q6 is the sole approval prompt for the dbb1b9f revised presentation-ID design
