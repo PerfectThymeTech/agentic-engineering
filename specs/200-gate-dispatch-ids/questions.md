@@ -1,50 +1,26 @@
 ---
 feature: 200-gate-dispatch-ids
-gate: clarify
+gate: analyze
 round: 1
-status: answered
+status: open
 ---
 
-# Answered questions: clarify round 1
+# Open questions: analyze pass 1
 
-[Maintainer answers on PR #210](https://github.com/PerfectThymeTech/agentic-engineering/pull/210#issuecomment-7791475901):
-**Q1: B, Q2: A, Q3: A**.
+The [B/A/A clarification answers](spec.md#clarifications) are recorded.
+Answer the new question on [PR #210](https://github.com/PerfectThymeTech/agentic-engineering/pull/210)
+with `@copilot Q1: A` or another choice. Implementation approval is separate.
 
-## Q1: Unconfirmed lock
+## Q1: Test coverage in the first workflow change
 
-**Question:** If the PR head is unchanged but triage cannot verify its SDD gates run, should the review agent still start? (FR-004)
+**Question:** How should we ensure invalid and hostile dispatch responses are tested in the same change that first reads them? (C1, CRITICAL)
 
-Why it matters: Today the agent can start after a dispatch timeout even though an earlier green check may still be visible.
+Why it matters: [T002](tasks.md#phase-3-user-story-1--follow-the-right-attempt-p1-mvp) introduces receipt validation, but [T003](tasks.md#phase-4-user-story-2--recover-safely-p1) first specifies hostile-link and conflicting-field tests, leaving the first push short of [constitution principles III and VI](../../.specify/memory/constitution.md#iii-test-first-verifiable-acceptance-non-negotiable).
 
-**Recommended:** Option A - Preserve current behavior while making the uncertainty explicit. Neither option treats a receipt as a gate result or automatically retries the same dispatch.
-
-| Option | Description |
-| --- | --- |
-| A | Continue with a warning and instructions to check active runs and the current PR checks before intervening. |
-| B | Skip the agent, perform normal cleanup and ask the maintainer to verify the checks before starting a new round. |
-
-## Q2: Operator summary
-
-**Question:** How should the summary show which run belongs to triage and what the maintainer should do next? (FR-003)
-
-Why it matters: A link alone can look like confirmation that the gate has already reported the lock.
-
-**Recommended:** Option A - Put the verified link or unresolved status first, as requested in #200, and keep the result separate.
+**Recommended:** Option A - Test the parser before it ships while keeping recovery scenarios independently verifiable.
 
 | Option | Description |
 | --- | --- |
-| A | Lead with the linked run and attempt or “Unresolved”; follow with the PR revision and observed outcome or recovery action. |
-| B | Use a table with separate columns for PR revision, run and attempt, observed outcome and next action. |
-
-## Q3: Dispatch scope
-
-**Question:** Should triage capture receipts only when it starts a review round or also when it dispatches SDD gates after cleanup? (FR-001)
-
-Why it matters: Only the opening step guesses the run ID today; the optional closing dispatch does not wait for a result.
-
-**Recommended:** Option A - Fix the ambiguous lookup without changing the closing path that overlaps #185.
-
-| Option | Description |
-| --- | --- |
-| A | Capture the opening dispatch only; leave the closing path unchanged. |
-| B | Capture both when they already dispatch, without adding a closing wait or changing when checks are rerun or skipped. |
+| A | Move invalid IDs, hostile URLs, duplicate keys and conflicting identity tests into T002 before implementation. Keep transport, cancellation, head changes and cleanup in T003. |
+| B | Combine the implementation and all negative fixtures in T002. Use T003 to verify recovery and cleanup end to end with the offline harness. |
+| Short | Provide another test-first approach in ten words or fewer. |
