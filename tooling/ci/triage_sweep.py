@@ -84,8 +84,9 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from contextlib import contextmanager
 from functools import cache
-from typing import Callable
+from typing import Callable, Iterator
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -531,9 +532,35 @@ def ask_comment(pending: int) -> str:
     )
 
 
+_read_deadline: float | None = None
+
+
+@contextmanager
+def read_deadline(seconds: float) -> Iterator[None]:
+    """Bound every gh_text read in the block by one overall deadline, so optional reads can't outlast a job."""
+    global _read_deadline
+    previous = _read_deadline
+    deadline = time.monotonic() + seconds
+    _read_deadline = deadline if previous is None else min(previous, deadline)
+    try:
+        yield
+    finally:
+        _read_deadline = previous
+
+
+def remaining_read_time(timeout: float | None = None) -> float | None:
+    """The timeout for the next read: `timeout`, capped by any active read_deadline; expired raises."""
+    if _read_deadline is None:
+        return timeout
+    left = _read_deadline - time.monotonic()
+    if left <= 0:
+        raise subprocess.TimeoutExpired("gh", 0)
+    return left if timeout is None else min(timeout, left)
+
+
 def gh_text(args: list[str], *, timeout: float | None = None) -> str:
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, encoding="utf-8",
-                          timeout=timeout).stdout
+                          timeout=remaining_read_time(timeout)).stdout
 
 
 def gh_pages(path: str, *, timeout: float | None = None) -> list:

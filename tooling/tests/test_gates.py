@@ -3086,6 +3086,29 @@ class NotifyTest(unittest.TestCase):
             post.assert_called_once()
             self.assertIn("`triage: apply`", post.call_args.args[2])
 
+    def test_waiting_bounds_enrichment_reads_by_one_deadline_and_still_posts(self):
+        args = ["waiting", "--number", "14", "--label", "sdd:needs-input", "--requester", "alice",
+                "--threads", "PRRT_11"]
+        sweep = decisions.sweep
+        for seconds in (60, 0):
+            timeouts = []
+
+            def stall(cmd, **kwargs):
+                timeouts.append(kwargs.get("timeout"))
+                raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout") or 0)
+
+            with self.subTest(seconds=seconds), patch.dict(os.environ, {"GITHUB_REPOSITORY": decisions.REPO}), \
+                    redirect_stdout(StringIO()), patch.object(notify, "ENRICH_SECONDS", seconds), \
+                    patch.object(notify, "gh_list", side_effect=[[], []]), \
+                    patch.object(subprocess, "run", side_effect=stall), patch.object(notify, "post") as post:
+                self.assertEqual(notify.main(args), 0)
+                post.assert_called_once()
+                self.assertIn("`triage: apply`", post.call_args.args[2])
+                self.assertNotIn("#discussion_r", post.call_args.args[2])
+                self.assertEqual(len(timeouts), 1 if seconds else 0)
+                self.assertTrue(all(0 < t <= seconds for t in timeouts))
+                self.assertIsNone(sweep.remaining_read_time())
+
     def test_maintainers_from_the_variable_or_codeowners(self):
         self.assertEqual(notify.maintainers("@alice, bob  org/team bob github-actions[bot]", ""), ["alice", "bob"])
         codeowners = "# owners\n/.github/ @alice @org/team\n/tooling/ @Alice dev@example.com @carol # x\n"

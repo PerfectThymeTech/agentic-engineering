@@ -99,6 +99,8 @@ CODEOWNERS = Path(".github/CODEOWNERS")
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 NOTIFIER = "github-actions[bot]"
 COMMENT_LIMIT = 65536
+# SDD gates' job has five minutes; review enrichment must leave time for the waiting post itself.
+ENRICH_SECONDS = 60
 REVIEW_READ_ERRORS = (subprocess.SubprocessError, OSError, ValueError, LookupError, TypeError, AttributeError)
 NOT_PEOPLE = {"copilot", "copilot-swe-agent", "github-actions", "ghost"}
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -247,8 +249,11 @@ def valid_comment_id(value: object) -> bool:
 
 def visible_index(index: dict) -> bool:
     """The REST timeline alone doesn't tell us whether the comment is minimized."""
+    import triage_sweep as sweep
+
     query = """query($id: ID!) { node(id: $id) { ... on IssueComment { isMinimized updatedAt body } } }"""
-    data = json.loads(gh("api", "graphql", "-f", f"query={query}", "-f", f"id={index['node_id']}"))
+    data = json.loads(gh("api", "graphql", "-f", f"query={query}", "-f", f"id={index['node_id']}",
+                         timeout=sweep.remaining_read_time()))
     node = data["data"]["node"]
     return bool(node and node["isMinimized"] is False and node["updatedAt"] == index["updated_at"]
                 and node["body"] == index["body"])
@@ -446,9 +451,9 @@ def closing_issue(body: str) -> str:
 
 # --- GitHub I/O -------------------------------------------------------------
 
-def gh(*args: str, input_text: str | None = None) -> str:
+def gh(*args: str, input_text: str | None = None, timeout: float | None = None) -> str:
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True,
-                          encoding="utf-8", input=input_text).stdout
+                          encoding="utf-8", input=input_text, timeout=timeout).stdout
 
 
 def gh_json(path: str) -> dict:
@@ -555,15 +560,17 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     if threads:
         import triage_sweep as sweep
 
-        # Only the last reason (escalations) is optional to enrich. Never retry or delay a due post.
+        # Only the last reason (escalations) is optional to enrich. Never retry or delay a due post:
+        # one deadline bounds every enrichment read, and an expired read falls back to inline guidance.
         try:
             number = int(args.number)
-            reviews = sweep.fetch_threads(repo, number)
-            try:
-                timeline = sweep.fetch_timeline(repo, number)
-            except REVIEW_READ_ERRORS:
-                timeline = None  # Keep verified links and authors without guessing decision state.
-            reason = escalation_reason(repo, number, threads, reviews, timeline)
+            with sweep.read_deadline(ENRICH_SECONDS):
+                reviews = sweep.fetch_threads(repo, number)
+                try:
+                    timeline = sweep.fetch_timeline(repo, number)
+                except REVIEW_READ_ERRORS:
+                    timeline = None  # Keep verified links and authors without guessing decision state.
+                reason = escalation_reason(repo, number, threads, reviews, timeline)
             enriched = waiting_body(people, [*reasons[:-1], reason], args.label, args.round, threads)
             if len(enriched.encode()) <= COMMENT_LIMIT:
                 body = enriched
