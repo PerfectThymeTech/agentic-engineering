@@ -1392,6 +1392,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                         request["open"] = reviews.outstanding_open(record)
                 elif "outstanding_record" not in request:
                     return recovery
+            request["link_open"] = dict(request["open"])
             request["check_targets"] = reviews.check_targets(pr, target)
             save(request)
         else:

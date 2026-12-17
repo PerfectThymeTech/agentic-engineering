@@ -780,7 +780,8 @@ def new_request(target: dict, previous: dict | None, revision: str, actor: str, 
         record = make_outstanding_record(target, request_id, None, {})
         outstanding = {}
     request = dict(target=target, request_id=request_id, revision=revision, actor=actor, state="pending",
-                   retry=retry, heads=list(dict.fromkeys([*seen, target["head"]])), open=outstanding, refresh={})
+                   retry=retry, heads=list(dict.fromkeys([*seen, target["head"]])), open=outstanding,
+                   link_open=dict(outstanding), refresh={})
     if record is not None:
         request["outstanding_record"] = record
     return request
@@ -799,6 +800,11 @@ def scheduling_record(number: int) -> tuple[int | None, dict | None]:
             or request.get("state") not in ("pending", "sending", "dispatched")
             or not isinstance(request.get("target"), dict) or not isinstance(request.get("open"), dict)):
         raise InvalidReview("Malformed review reservation")
+    if "link_open" in request and (not isinstance(request["link_open"], dict)
+            or any(not isinstance(key, str) or not re.fullmatch(r"R[1-9][0-9]*F[1-9][0-9]*", key)
+                   or not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value)
+                   for key, value in request["link_open"].items())):
+        raise InvalidReview("Malformed review link authorization")
     if "outstanding_record" in request:
         record = validate_outstanding_record(request["outstanding_record"], request["target"], request["request_id"])
         if request["open"] != outstanding_open(record):
@@ -1008,7 +1014,7 @@ def collect(pr: dict) -> dict:
     if "outstanding_record" in request:
         snapshot["outstanding_record"] = request["outstanding_record"]
     findings, _ = reconcile(snapshot, pr_url)
-    _validate_links(parse_record(snapshot["review"]["body"]), request["open"])
+    _validate_links(parse_record(snapshot["review"]["body"]), request.get("link_open", request["open"]))
     for key, expected in request["open"].items():
         if key not in findings or change_digest(findings[key]["item"]) != expected:
             raise InvalidReview("Missing previously open finding")
@@ -1031,14 +1037,15 @@ def publish(stage: str) -> None:
                "checkout": target["head"]}
     if stage == "manifest":
         output = json.loads(Path(env["GH_AW_AGENT_OUTPUT"]).read_bytes(), object_pairs_hook=_unique_object)
-        data = proposal(output["items"], target, attempt, repo, request["open"])
+        data = proposal(output["items"], target, attempt, repo, request.get("link_open", request["open"]))
     elif stage == "receipt":
         verify_run(attempt, target["repository_id"], finished=False)
         artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
         manifest = artifact(run_id, number, "manifest", artifacts)
         url = f"{env['GITHUB_SERVER_URL']}/{repo}"
         data = read_back(manifest, target, attempt, f"{url}/actions/runs/{run_id}", f"{url}/pull/{pr}",
-                         entries(f"pulls/{pr}/reviews"), entries(f"pulls/{pr}/comments"), request["open"])
+                         entries(f"pulls/{pr}/reviews"), entries(f"pulls/{pr}/comments"),
+                         request.get("link_open", request["open"]))
         if live_target(api(f"pulls/{pr}"), target["repository_id"]) != target or reservation(target) != request:
             raise InvalidReview("Request moved during read-back")
     else:

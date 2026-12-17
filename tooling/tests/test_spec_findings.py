@@ -710,6 +710,36 @@ class CollectionTest(unittest.TestCase):
         self.assertEqual(snapshot["outstanding_record"], carried)
         self.assertIn("R80F1", spec_findings.reconcile(snapshot, PR_URL)[0])
 
+    def test_collection_keeps_original_link_context_after_disposition(self):
+        source = review_snapshot(80, [CHANGE])
+        findings, _ = spec_findings.reconcile(source, PR_URL)
+        original = spec_findings.make_outstanding_record(
+            source["target"], self.request["request_id"], None, findings)
+        self.request["link_open"] = spec_findings.outstanding_open(original)
+        self.request["open"] = dict(self.request["link_open"])
+        self.request["outstanding_record"] = original
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [dict(CHANGE, id="F2", prior_id="R80F1")])
+
+        self.comments.clear()
+        for artifact in self.artifacts.values():
+            artifact["mirrors"] = {}
+        snapshot = self.collect()
+        rounds = {120: triage_round(snapshot, "R80F1", "dismissed")}
+        read_outcomes(snapshot, rounds)
+        self.assertEqual(spec_findings.reconcile(snapshot, PR_URL)[0], {})
+        self.request["outstanding_record"] = sweep.outstanding_record_from_snapshot(
+            spec_findings, snapshot, snapshot["target"], snapshot["request_id"], original,
+            self.request["open"], PR_URL)
+        self.request["open"] = {}
+
+        snapshot = self.collect()
+        read_outcomes(snapshot, rounds)
+        self.assertEqual(spec_findings.reconcile(snapshot, PR_URL)[0], {})
+        self.request["link_open"]["R80F1"] = "0" * 64
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.collect()
+
     def test_clean_review_cannot_replace_legacy_history_with_missing_artifacts(self):
         self.add_review(80, [CHANGE])
         self.add_review(81, [])
