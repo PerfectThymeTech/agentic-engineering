@@ -13,6 +13,18 @@ short, read-only pull request (PR) discovery step of the SDD sweep. The
 [queue delays in #170](https://github.com/PerfectThymeTech/agentic-engineering/issues/170)
 motivate the comparison but do not establish which runner starts sooner.
 
+## Clarifications
+
+### Session 2026-12-17
+
+[Maintainer answers on PR #209](https://github.com/PerfectThymeTech/agentic-engineering/pull/209#issuecomment-7791475932)
+
+- Q: How many pairs may one manual request start? → A: Exactly one pair, with all three cases in each job.
+- Q: How should readers compare speed and reliability? → A: One table with adjacent rows per window, one per runner, then limitations and the recommendation.
+- Q: What is the minimum evidence for a switch? → A: At least 20 comparable pairs in each of two non-overlapping windows.
+- Q: What pickup improvement is meaningful? → A: In every window, median pickup at least 2 seconds and 10% lower, with no worse p95 pickup or failure rate.
+- Q: Should live jobs verify PR access? → A: Yes, with one separate bounded read per job; keep only success or failure and identify the check in execution timing.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Verify discovery offline (Priority: P1)
@@ -45,7 +57,7 @@ including one with a missing tool.
 **Acceptance Scenarios**:
 
 1. **Given** no explicit authorization, **when** routine repository activity occurs, **then** no benchmark jobs start.
-2. **Given** a valid manual request, **when** the pair runs, **then** both labels use the same pinned revision, cases and limits, with separately identifiable results.
+2. **Given** a valid manual request, **when** it runs, **then** exactly one job per label runs all three cases at the same pinned revision and limits, with separately identifiable results.
 3. **Given** a missing tool or denied read, **when** a job cannot complete, **then** the report identifies the failed check and preserves the other job's evidence without requesting more privileges.
 
 ---
@@ -78,9 +90,9 @@ and outputs, without allocating runners.
 
 ### Functional Requirements
 
-- **FR-001**: Require explicit manual maintainer opt-in for each bounded live
-  comparison. Reject missing or out-of-bounds requests. No scheduled traffic
-  or automatic retries. [NEEDS CLARIFICATION: How many job pairs may one request start?]
+- **FR-001**: Each explicit manual maintainer opt-in authorizes exactly one
+  pair of jobs. Require a new request for each repeat. Reject missing or
+  out-of-bounds requests. No scheduled traffic or automatic retries.
 - **FR-002**: Compare only the two specified GitHub-hosted labels, pairing
   identical read-only sweep discovery at the same trusted commit with the
   same deterministic inputs, expected answers and time limit. Pin any
@@ -89,6 +101,10 @@ and outputs, without allocating runners.
   against the expected sorted, unique PR numbers and against each other.
   Check checkout, Python, git, gh, jq, shell, the five-minute discovery
   timeout and read-only contents and PR access. Report incompatibilities.
+  Each authorized live job makes one bounded PR read in the benchmark
+  repository. Record only success or failure, identify its time within
+  execution and never use the response as discovery input. No offline reads
+  from GitHub.
 - **FR-004**: Record event identity, run, job and attempt IDs, job link, label,
   revision, input identity, UTC window, timing evidence, tool versions,
   check results, matching outputs and outcome per attempt. Identify missing
@@ -96,19 +112,24 @@ and outputs, without allocating runners.
 - **FR-005**: Separate time waiting on dependencies from pickup (eligibility
   to start) and execution (start to finish). Do not infer queue time from
   overall run duration. Exclude unresolvable timings from the affected statistics.
-- **FR-006**: Present one comparison table by window and label with job links,
+- **FR-006**: Present one table with two adjacent rows per window, one per
+  label. Include job links, output parity,
   median and 95th percentile (p95) for pickup and execution separately,
   sample sizes, failures and failure rates. Explain denominators, exclusions
   and percentile method. Keep failed attempts visible in reliability counts
-  even when excluded from paired timings.
+  even when excluded from paired timings. Follow the table with limitations
+  and the recommendation.
 - **FR-007**: Flag sparse samples, unavailable runners, skew in time or
   coverage and non-comparable jobs. Compare equivalent pairs within the same
-  window. [NEEDS CLARIFICATION: What minimum evidence makes a comparison representative?]
+  window. Require at least two non-overlapping windows with at least 20
+  comparable pairs each. Smaller samples are exploratory only. This minimum
+  of 80 jobs is an evidence threshold, not permission to launch them.
 - **FR-008**: Recommend adoption only for correct, identical outputs, compatible
-  jobs, no reliability regression and repeatable pickup improvement across
-  comparable windows. Otherwise retain `ubuntu-latest`, stating limitations
-  and distinguishing an inconclusive result from a measured regression.
-  [NEEDS CLARIFICATION: What pickup improvement warrants recommending a switch?]
+  jobs and sufficient evidence under FR-007. In every window, `ubuntu-slim`
+  must reduce median pickup by **both** at least 2 seconds and at least 10%
+  relative to `ubuntu-latest`, without increasing p95 pickup or failure rate.
+  Otherwise retain `ubuntu-latest`, distinguishing inconclusive evidence
+  from a measured regression.
 - **FR-009**: Document how to verify fixtures offline, authorize and run the
   bounded live comparison, inspect results, stop further sampling and roll
   back to `ubuntu-latest` if a separate migration is later made.
@@ -129,12 +150,13 @@ and outputs, without allocating runners.
 - **SC-001**: All three offline cases reproduce the expected lists on repeat
   runs with zero live requests, writes or follow-up actions.
 - **SC-002**: Every requested job is accounted for by a traceable result or
-  an explicit missing-result notice. No request exceeds its authorized limit.
+  an explicit missing-result notice. No request starts more than two jobs.
 - **SC-003**: A maintainer can reproduce both timing distributions and failure
   rates from the linked evidence, with zero dependency wait counted as pickup.
 - **SC-004**: Replaying identical evidence yields the same recommendation.
   Every example with unequal outputs, worse reliability or insufficient
-  evidence retains the current runner.
+  evidence retains the current runner. With all other criteria met, median
+  pickup of 18 vs 20 seconds qualifies; 19 vs 20 and 28 vs 30 do not.
 
 ## Assumptions
 

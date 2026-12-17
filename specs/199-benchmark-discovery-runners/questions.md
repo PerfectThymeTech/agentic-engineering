@@ -2,15 +2,13 @@
 feature: 199-benchmark-discovery-runners
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Answer on [PR #209](https://github.com/PerfectThymeTech/agentic-engineering/pull/209)
-in one comment starting with `@copilot`, or in a live session. Use a letter,
-`yes` for the recommendation, or a short alternative (up to five words) per
-question. These decisions do **not** authorize live jobs.
+[Maintainer response](https://github.com/PerfectThymeTech/agentic-engineering/pull/209#issuecomment-7791475932):
+Q1: A, Q2: A, Q3: B, Q4: B, Q5: A. These decisions do **not** authorize live jobs.
 
 ## Q1: Live job limit
 
