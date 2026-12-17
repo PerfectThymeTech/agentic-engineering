@@ -271,6 +271,82 @@ def compare_prose(old: Artifact, new: Artifact) -> tuple[Difference, ...]:
     return tuple(changes)
 
 
+class Result(NamedTuple):
+    decision: str
+    D: str | None
+    next_action: str
+    earliest_gate: str | None
+    differences: tuple[Difference, ...]
+    unavailable_reason: str = "No verified approval evidence"
+
+
+def _display(text):
+    """One bounded field for both the Actions log and Markdown summary."""
+    chars = []
+    for char in text[:160]:
+        if not char.isprintable():
+            chars.append(" ")
+        elif char in r"\[]`@#*_~&<>:|%$!":
+            chars.append(f"&#{ord(char)};")
+        else:
+            chars.append(char)
+    plain = re.sub(r"(?i)(www)\.", r"\1&#46;", "".join(chars))
+    return plain + ("…" if len(text) > 160 else "")
+
+
+def _location(lines):
+    if lines is None:
+        return "absent"
+    first, last = lines
+    _require(type(first) is int and type(last) is int and 1 <= first <= last, "Invalid line range")
+    return f"L{first}" if first == last else f"L{first}-L{last}"
+
+
+def _detail(diff):
+    change = diff.change
+    if diff.rule == "material":
+        # Only quote short limits or intent markers from the document, never arbitrary source text.
+        marker = r"(?:∅|[0-9]{1,9}|not|never|no|must|may|should|can|cannot)[.,!?;]?"
+        if not re.fullmatch(rf"{marker} → {marker}", change, re.I):
+            change = "Prose changed; inspect the indicated lines"
+    return (f"- {_display(diff.path)} (old {_location(diff.old_location)} → new {_location(diff.new_location)}): "
+            f"{_display(diff.rule)} — {_display(change)}\n")
+
+
+def render_report(result: Result, *, repository: str, candidate=None, validation="not evaluated") -> str:
+    """Render a decision without inferring anything about validation or changing approval."""
+    _require(result.decision in ("retained", "reopened", "review required", "not approved"),
+             "Unknown approval decision")
+    _require(re.fullmatch(r"[\w.-]{1,100}/[\w.-]{1,100}", repository, re.ASCII)
+             and not {".", ".."}.intersection(repository.split("/")), "Invalid repository")
+    if result.D is None:
+        _require(result.decision != "retained", "Cannot retain without a verified revision")
+        revision = f"unavailable ({_display(result.unavailable_reason)})"
+    else:
+        design = _revision(result.D)
+        base = f"https://github.com/{repository}"
+        revision = f"[{design}]({base}/tree/{design})"
+        if candidate is not None:
+            revision += f" · [Compare revisions]({base}/compare/{design}..{_revision(candidate)})"
+
+    heading = (f"Approval: {result.decision}\n\nApproved revision: {revision}\n\n"
+               f"Next action: {_display(result.next_action)}\n\n")
+    if result.earliest_gate:
+        heading += f"Earliest gate: {_display(result.earliest_gate)}\n\n"
+    footer = f"\nCurrent validation: {_display(validation)}"
+    # Reserve room for the omitted count and validation even on a very large diff.
+    remaining = 16384 - len((heading + footer).encode()) - 80
+    details = []
+    for index, diff in enumerate(result.differences):
+        line = _detail(diff)
+        remaining -= len(line.encode())
+        if remaining < 0:
+            details.append(f"- … {len(result.differences) - index} more differences\n")
+            break
+        details.append(line)
+    return heading + "".join(details) + footer
+
+
 def _record(commit, path):
     entry = _git("ls-tree", "-z", commit, "--", path)
     _require(entry.startswith(b"100644 blob "), "Expected a regular approval record")

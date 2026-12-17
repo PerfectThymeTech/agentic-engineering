@@ -584,5 +584,88 @@ class ProseComparisonTest(unittest.TestCase):
         self.assertEqual(differences[2].new_location, (13, 13))
 
 
+class ApprovalReportTest(unittest.TestCase):
+    design = "a" * 40
+    head = "b" * 40
+
+    def render(self, result, **kwargs):
+        return approval.render_report(result, repository="owner/project", **kwargs)
+
+    def test_retention_leads_with_original_revision_and_keeps_validation_separate(self):
+        before = approval.Artifact("spec.md", "100644", b'We don\'t say "keep records".')
+        after = before._replace(bytes="We don’t\nsay “keep records”.".encode())
+        result = approval.Result("retained", self.design, "No new approval needed.", None,
+                                 approval.compare_prose(before, after))
+        report = self.render(result, validation="Checks failed")
+        self.assertTrue(report.startswith("Approval: retained"))
+        for earlier, later in ((self.design, result.next_action), (result.next_action, "spec.md"),
+                               ("old L1 → new L1-L2", "soft-wrap"), ("soft-wrap", "apostrophe"),
+                               ("apostrophe", "quote-pair"), ("quote-pair", "Current validation: Checks failed")):
+            self.assertLess(report.index(earlier), report.index(later))
+        self.assertIn("https://github.com/owner/project/tree/" + self.design, report)
+        self.assertNotIn("Earliest gate", report)
+
+    def test_reopened_names_gate_and_every_difference_in_order(self):
+        differences = (
+            approval.Difference("spec.md", (5, 5), (5, 6), "30 → 90", "material"),
+            approval.Difference("plan.md", (1, 2), (1, 2), "not → ∅", "material"),
+            approval.Difference("contracts/old.md", (1, 8), None, "Removed file", "structure"),
+            approval.Difference("contracts/new.md", None, (1, 9), "Added file", "structure"),
+        )
+        result = approval.Result("reopened", self.design, "Revisit the specification.", "clarify", differences)
+        report = self.render(result, candidate=self.head)
+        self.assertTrue(report.startswith("Approval: reopened"))
+        self.assertIn("Earliest gate: clarify", report)
+        self.assertLess(report.index("30 → 90"), report.index("not → ∅"))
+        self.assertIn("old L1-L8 → new absent", report)
+        self.assertIn("old absent → new L1-L9", report)
+        self.assertIn("Current validation: not evaluated", report)
+        self.assertIn(f"https://github.com/owner/project/compare/{self.design}..{self.head}", report)
+
+    def test_absent_baseline_explains_why_without_claiming_approval(self):
+        for decision, reason in (("not approved", "No current approval"), ("review required", "Missing reply")):
+            result = approval.Result(decision, None, "Ask the owner.", None, (), reason)
+            report = self.render(result)
+            self.assertTrue(report.startswith(f"Approval: {decision}"))
+            self.assertIn(f"unavailable ({reason})", report)
+            self.assertIn("Ask the owner.", report)
+            self.assertNotIn("retained", report)
+            self.assertNotIn("https:", report)
+
+    def test_untrusted_fields_cannot_emit_workflow_commands_or_active_markup(self):
+        text = "\r\n::error::oops\n##[warning]`<img src=x>`[click](https://example.org) @team &amp; \x1b\u202e www.site.com"
+        difference = approval.Difference("contracts/" + text, None, (1, 1), text, text)
+        result = approval.Result("review required", None, text, None, (difference,), text)
+        report = self.render(result, validation=text)
+        for unsafe in ("::", "##[", "<img", "[click]", "https:", "@team", "&amp;", "\r", "\x1b", "\u202e", "www."):
+            self.assertNotIn(unsafe, report)
+        self.assertNotIn("\noops", report)
+        self.assertIn("contracts/", report)
+        with self.assertRaises(approval.ReviewRequired):
+            self.render(result._replace(D=text))
+        with self.assertRaises(approval.ReviewRequired):
+            approval.render_report(result._replace(D=self.design), repository="owner/project)[]")
+
+    def test_reject_unverified_retention_and_invalid_line_ranges(self):
+        result = approval.Result("retained", None, "No action.", None, ())
+        with self.assertRaises(approval.ReviewRequired):
+            self.render(result)
+        for lines in ((1, 0), (4, 3), ("\n::error::", 1)):
+            difference = approval.Difference("plan.md", lines, None, "Removed file", "structure")
+            with self.assertRaises(approval.ReviewRequired):
+                self.render(result._replace(decision="reopened", D=self.design, differences=(difference,)))
+
+    def test_bound_details_and_do_not_echo_arbitrary_literal_text(self):
+        difference = approval.Difference("spec.md", (1, 2), (1, 3), "privatevalue" * 500 + " → ∅", "material")
+        result = approval.Result("reopened", self.design, "Revisit the specification.", "clarify",
+                                 (difference,) * 1000)
+        report = self.render(result, candidate=self.head)
+        self.assertLessEqual(len(report.encode()), 16384)
+        self.assertNotIn("privatevalue", report)
+        self.assertIn("more differences", report)
+        self.assertIn("Compare revisions", report)
+        self.assertIn("Current validation:", report)
+
+
 if __name__ == "__main__":
     unittest.main()
