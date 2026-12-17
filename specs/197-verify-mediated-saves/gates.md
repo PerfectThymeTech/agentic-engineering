@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 2
+converge_passes: 3
 converge_gap_passes: 1
 review_rounds: 2
 updated: 2026-12-17
@@ -74,3 +74,5 @@ on the human's behalf.
 - 2026-12-17 — Candidate 20aeb6e4bd9e2cea02b0947fbee327f1c08d5aa7c3b2f86d09e85433975a4ca5: all 254 Workbench tests passed (40 mediated); repository tooling 471 tests, 4 skipped, no failures. Skill lint, schemas, diff check and all 13 extracted packages passed. Local rehearsals only; no trusted live publication or installation.
 - 2026-12-17 — converged after 2 pass(es); tests green
 - 2026-12-17 — review round 2: 0 applied, 0 rejected, 2 escalated (awaiting PR author patch per maintainer decision)
+- 2026-12-17 — Review fixes E4959805512 and E4959805572: verified every final file, distinct item counts and fixed interruption reasons. Workbench tree cda667cb725663380964fbeb32e35c33066808e7 passed 42 focused tests, all 256 Workbench tests, lint, schema checks and 13 temporary package checks (build a6c9e7c9a23a1e02c4ba5da0d2f0fd3e8964e8800f7b570211bc3478db8c51a9). Offline rehearsals only.
+- 2026-12-17 — converged after 3 pass(es); tests green
