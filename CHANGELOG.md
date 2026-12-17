@@ -10,8 +10,10 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
-- `SDD gates` now requires a verified current spec review for ready,
-  non-exempt same-repository SDD and assessment PRs with automation on.
+- Opt in after installation with `SDD_SPEC_FINDINGS=on` alongside
+  `AGENTIC_WORKFLOWS=on` to require a verified current spec review in
+  `SDD gates` for ready, non-exempt same-repository SDD and assessment PRs.
+  The default preserves existing PR and merge-group checks.
   [Required findings](docs/process.md#required-spec-findings) block even
   without inline comments; mirrored findings count once. New heads can
   trigger paid reviews. [Upgrade and verify PR and queue checks](docs/setup.md#upgrading-required-spec-reviews)

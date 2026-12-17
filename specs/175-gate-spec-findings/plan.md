@@ -2,11 +2,12 @@
 
 **Branch**: `copilot/fix-sdd-gates-green-status` | **Date**: 2026-12-16 | **Spec**: [#175](spec.md)
 
-**Input**: Issue #175 and both [clarification rounds](spec.md#clarifications).
+**Input**: Issue #175, both [clarification rounds and the installation decision](spec.md#clarifications).
 
 ## Summary
 
-Make the independent review and each required finding inputs to the existing
+Install without changing existing protections. Only on explicit activation
+make the independent review and each required finding inputs to the existing
 `SDD gates` result. Share one reconciler across the gate, review scheduler
 and triage so counts, actions and eligibility agree. See [research](research.md)
 for alternatives.
@@ -61,13 +62,16 @@ replacement before rollout, not just a successful dispatch.
    pre-check, lock, snapshot, output guard, audit and recovery. Preserve
    decision checks and the three-round limit. A verification-only round
    never pushes. Show the same next actor in the check and decision index.
-4. **FR-010:** Ship compatible readers and decision support before
-   switching publishers, then enforce only after verifying the end-to-end
-   path. No partial version may count an unrecognized record as clean.
-   Keep legacy recovery and deployment checks in the operator documentation.
-   A ready PR cannot install its own trusted validator. Treat the
-   [default-branch bootstrap](research.md#default-branch-bootstrap) as a
-   separate maintainer rollout prerequisite, not a reason to bypass checks.
+4. **FR-001, FR-010–011, SC-005:** Implement the [mode contract](contracts/review.md#activation)
+   across gate, sweep, publisher, triage and generated locks. First replay
+   the [pre-install baseline](research.md#default-branch-bootstrap) offline
+   with the new branch under test. Gate only the structured additions,
+   including imports and helper downloads, not the original jobs. Reuse
+   `Review target` eligibility; no new record format or decision channel.
+   Treat inactive installation and active enforcement as separate paths,
+   not a fallback on error. Ship the entire change together, inactive.
+   Follow the [operator procedure](../../docs/setup.md#upgrading-required-spec-reviews)
+   for later activation or rollback. No setting changes as part of #175.
 
 ## Project Structure
 

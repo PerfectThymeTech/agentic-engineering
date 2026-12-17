@@ -1,5 +1,48 @@
 # Review and gate contract v1
 
+## Activation
+
+Use the exact raw Actions variable values in step environments, not
+case-insensitive expression comparisons, labels, filenames, dispatch
+inputs or PR content. Missing, empty, mixed-case and padded values are
+not literal `on`. Do not change the automation switch's existing jobs.
+
+| `AGENTIC_WORKFLOWS` | `SDD_SPEC_FINDINGS` | Behavior |
+| --- | --- | --- |
+| Not `on` | Any | No structured enforcement; preserve existing automation and manual review policy. |
+| `on` | Not `on` | Native independent reviews and thread triage, no structured work. |
+| `on` | `on` | Apply the rest of v1 to eligible targets only; preserve all exclusions. |
+
+- **Inactive:** Use the pre-install PR and merge-group harness selection,
+  ledger, approval history, thread counts, locks, status and notices.
+  No structured import, trusted reader download, definition comparison,
+  snapshot, stamp, evaluation artifact, reservation or finding dispatch.
+  Retain same-repo and actor checks, native ready/label and triage
+  re-review triggers, same-head duplicate suppression, Copilot requests,
+  inline `COMMENT` review, labels and direct default-ref triage handoff.
+  Keep the ordinary sweep, #154 thread guards, replies, reruns and notices.
+  Refuse structured-only inputs in this mode rather than translating
+  them to native requests. Do not erase prior evidence or interpret a
+  mixed decision as a thread-only command.
+- **Active:** Pass both values to gate collection and evaluation, both
+  sweep steps, reviewer and triage guards, publication and finish jobs.
+  Bind prompts and writes to the validated route, not just nonempty inputs.
+  Check the trusted default revision for compatible v1 gate, reader,
+  sweep, publisher and triage support (including both locks) before
+  accepting evidence or dispatching. Pin these reads to one current
+  default-branch commit. Check explicit opt-in protocol support in
+  helpers and workflow definitions, not file existence alone; verify
+  source/lock agreement in CI. Require matching gate definitions on
+  checked revisions and recheck the trusted revision before success or
+  admission, as well as live target and attempt checks.
+  Missing or mismatched support, lookup failure or conflicting route
+  blocks with recovery; never retry using PR code or the inactive path.
+  Preserve ordinary thread work and both independent reviewers.
+- **Cutover:** Configuration is not a live cancellation signal. Follow the
+  [operator procedure](../../../docs/setup.md#upgrading-required-spec-reviews)
+  to drain old runs and obtain fresh checks. No history deletion, implicit
+  disposition or reuse of a prior-mode pass.
+
 ## Publication
 
 1. For an eligible target, submit one `COMMENT` with the human verdict
@@ -78,7 +121,7 @@
 
 ## Scheduling and refresh
 
-- Scope by `AGENTIC_WORKFLOWS == 'on'`, live same-repository, non-draft,
+- Scope by [active mode](#activation), live same-repository, non-draft,
   non-exempt feature, bug or assessment. For this scope route ready,
   re-review and triage requests through the same default-branch coordinator
   as pushes. Keep the original manual and excluded paths. Trigger from
@@ -131,7 +174,7 @@
   cannot be observed, stop publication and report the specific limitation.
   Request a fresh PR event (new commit if needed) or a maintainer-managed
   queue rebuild. A warning is **not** proof that an old green was revoked.
-  Do not enable rollout without demonstrating the required transitions.
+  Do not resume merges without demonstrating the required transitions.
 
 ## Decisions and output
 

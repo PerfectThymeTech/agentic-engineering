@@ -164,13 +164,30 @@ a paid review of the combined commit.
 
 ### Upgrading required spec reviews
 
-1. **Stage the complete change** in a maintainer-authorized test repository.
-   Install the gate reader, triage and sweep helpers and workflows together
-   on the trusted default branch, including the reviewer and triage sources
-   and matching compiled locks. Update open PR branches before relying on
-   the new publisher. A PR-only lock edit won't exercise a reserved review.
-   Keep the existing permissions, secrets, required checks and rulesets.
-2. **Verify before rollout.** On a ready test PR, compare the actual required
+These instructions apply to the complete opt-in version of #175 only.
+Offline replay and ordinary CI do **not** verify live GitHub enforcement.
+
+1. **Install with `SDD_SPEC_FINDINGS` unset or `off`.** Keep
+   `AGENTIC_WORKFLOWS` unchanged. With automation enabled, ready and
+   re-review events still start the independent reviewer. Copilot review,
+   thread triage, notices and existing PR and queue checks still apply.
+   Body-only findings need human follow-up in this mode. Review and merge
+   the reader, gate, sweep, triage, publisher and compiled locks together
+   through the ordinary process. No separate bootstrap PR, exemption,
+   new permissions, secrets or ruleset changes are needed.
+2. **Prepare the transition after merge.** Hold merges and new queue
+   entries. Drain old runs and queue work; inventory open PRs, reviews,
+   unresolved items and their evidence. Update open branches from the
+   default branch. Confirm the trusted helpers, workflow definitions and
+   matching compiled locks are installed. A PR-only lock edit won't
+   exercise a reserved review. If anything is missing, stop here.
+3. **Opt in separately.** With `AGENTIC_WORKFLOWS=on`, a maintainer sets
+   the Actions repository variable `SDD_SPEC_FINDINGS` to literal `on`
+   last. This can start paid reviews for eligible heads. The variable
+   alone neither starts automation nor replaces existing green checks.
+   Generate fresh PR events for open branches and require fresh queue
+   checks for rebuilt entries. Don't rely on rerunning old workflow code.
+4. **Verify before resuming merges.** Compare the actual required
    `SDD gates` results in the merge box with the review and sweep runs.
    Record run IDs, attempts, times and reviewed and checked SHAs. There must
    be no pass before publication. Before a replacement review starts, the
@@ -182,14 +199,13 @@ a paid review of the combined commit.
    leaves one blocker, and only the last can clear the review requirement.
    **Stop rollout** if these transitions or receipts can't be verified, or
    if extra permissions would be needed.
-3. **Reconcile existing PRs.** After verification, repeat step 1 in the
-   target repository. Check **Actions → SDD triage sweep** for the
+5. **Reconcile existing PRs.** Check **Actions → SDD triage sweep** for the
    PR number and latest head. A ready eligible head gets one automatic
    request; don't repeat a paid run just because an event was delayed.
    If the required attempt is missing or ambiguous, generate a fresh PR
    event (push an update if needed) or ask a maintainer to rebuild the
    queue entry. Don't substitute a manual workflow dispatch for the check.
-4. **Recover failed starts and legacy reviews.** Once no review is active,
+6. **Recover failed starts and legacy reviews.** Once no review is active,
    an unblocked writer can remove and reapply `sdd:re-review`, even on the
    same head. The sweep reserves a new request and passes the PR, head and
    eligible writer in `aw_context`. Check **SDD spec-conformance review**
@@ -199,6 +215,16 @@ a paid review of the combined commit.
    evidence is not approval. If reconciliation still fails, keep the PR
    blocked and investigate the publication with a maintainer. Use
    `sdd:re-triage` for a missing decision index, not to replace a review.
+7. **Roll back without losing findings.** Hold merges and queue entries
+   first. Drain in-flight reviews and triage. Reconcile each open ID with
+   its review, decision and evidence; keep affected PRs in draft if any
+   remain unresolved. Preserve reviews, comments, artifacts and links.
+   Set only `SDD_SPEC_FINDINGS=off` and refresh branches and checks as
+   above. Legacy checks don't enforce body-only changes: a green result
+   isn't a dismissal. Keep those PRs out of the queue until verified fixes
+   or authorized, reasoned dismissals are accounted for. If evidence is
+   uncertain, restore compatible components and repeat activation and
+   reconciliation before proceeding. Don't use rollback to clear a blocker.
 
 ### Tag ruleset and immutable releases
 

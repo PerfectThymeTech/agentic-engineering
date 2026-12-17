@@ -134,12 +134,14 @@ Marking the pull request ready starts the same reviews as for features
 - **Copilot code review** reviews the Markdown.
 - **Review triage** handles clear in-scope fixes. A change to the verdict
   or its supporting evidence always goes to a person. Use the **Review
-  decisions** comment for a finding without a thread. Only an unblocked
+  decisions** comment for a finding without a thread when structured
+  enforcement is active; otherwise follow up manually. Only an unblocked
   writer can dismiss a required finding, naming its ID and giving a reason.
 - **`SDD gates`** requires exactly one assessment directory and nothing else
   that changes behavior, a `Refs #<issue>` line for that idea, the required
   stages done, a verdict that matches `decision.md`, your acceptance, no open
-  questions, and no unresolved review threads. On eligible automated PRs
+  questions, and no unresolved review threads. On eligible PRs with both
+  `AGENTIC_WORKFLOWS=on` and `SDD_SPEC_FINDINGS=on`,
   it also requires a [current spec review](process.md#required-spec-findings)
   of the assessment itself, not a feature spec. Accepting the verdict
   doesn't clear a body-only change request. Explicit MINOR advice doesn't

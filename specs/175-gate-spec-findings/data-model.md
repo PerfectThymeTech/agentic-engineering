@@ -11,6 +11,12 @@
 
 ## Transitions
 
+- `Review target` eligibility includes the [two-switch condition](contracts/review.md#activation).
+  Derive it from repository configuration and live scope, not stored
+  requests. Inactive → active requires fresh evaluation; old passes are
+  not evidence. Active → inactive stops new structured work, not history.
+  Neither transition disposes of a finding. Reconcile open items and
+  in-flight attempts before new work; never reuse stale authorization.
 - **Outside scope** → existing gate policy. **Eligible** → awaiting current
   review → scheduled → running → published and verified, or blocked pending
   recovery. Missing data is not an empty list. A failed automatic attempt

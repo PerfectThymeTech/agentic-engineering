@@ -76,7 +76,7 @@ of live enforcement:
 
 ## Default-branch bootstrap
 
-At `d9373d3`, `main` has no `tooling/ci/spec_findings.py`. The eligible
+At `d9373d3`, `main` has no `tooling/ci/spec_findings.py`. At `777ba5e` the eligible
 path in `.github/workflows/sdd-gates.yml` extracts `tooling/ci` from the
 default branch and stops before evaluation without that reader, even if
 the general harness uses PR scripts. `trusted_gate_definitions` in
@@ -84,14 +84,27 @@ the general harness uses PR scripts. `trusted_gate_definitions` in
 on the trusted revision and checked targets. Installing only the reader,
 relabeling or rerunning this PR cannot solve both conditions.
 
-**Decision:** Keep the ready path blocked. A maintainer must separately
-stage the compatible reader, coordinator, triage and compiled publisher
-on the trusted branch and arrange a matching gate definition before
-activation. Plan that deployment under independent review and existing
-required checks; refresh open branches afterwards. This branch neither
-performs that staging nor establishes live readiness. A PR-supplied
-validator, temporary exemption or relaxed workflow comparison would
-let the change authorize itself.
+**Revised decision:** [Install before opting in](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7789738983).
+This replaces the separate staging prerequisite for the installation PR,
+not the trust checks for active enforcement. Use a second repository variable
+like the existing `SDD_AUTO_FIX_CI` opt-in. Don't set it in the automation
+installer. Compare raw values exactly: Actions expression equality alone
+is case-insensitive.
+
+**Baseline:** At [d9373d3](https://github.com/PerfectThymeTech/agentic-engineering/commit/d9373d3a5af34b372040df8ca6064549be3fea95),
+`sdd-gates.yml` selects the ordinary harness, counts review threads and
+evaluates the ledger for PRs and merge groups. `sdd-spec-review.md` accepts
+ready and label events, skips an already reviewed head, requests code
+review and hands off inline comments to triage. `sdd-review-triage.md`
+validates decisions without the new reader and can restart spec review.
+The sweep handles missed Copilot events independently of spec scheduling.
+
+**Rejected:** Gating only the reader still suppresses native reviews and
+breaks ordinary triage helper downloads. Skipping the entire sweep would
+strand Copilot threads. Inferring mode from missing files, a PR-provided
+validator or an exemption would let a broken installation pass. A variable
+change is not a PR event and cannot retroactively replace an old green run;
+drain existing work and refresh branches and checks at cutover.
 
 ## Decisions with no thread
 

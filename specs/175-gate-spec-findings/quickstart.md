@@ -2,7 +2,8 @@
 
 From repository root on Linux with Python 3, Bash, `jq`, Git and the CI
 tool versions in `.github/workflows/ci.yml`. Offline tests use synthetic
-GitHub responses, no credentials or paid dispatch.
+GitHub responses, no credentials or paid dispatch. Steps 1–4 exercise
+active mode with both variables set to literal `on` in fixtures only.
 
 1. Start implementation with `python3 -m unittest -v tooling.tests.test_spec_findings`.
    Before the fix, show that the existing gate still allows the replay
@@ -35,16 +36,31 @@ GitHub responses, no credentials or paid dispatch.
    **Live GitHub enforcement: not verified.** No separate live PR, queue
    exercise, enqueue, merge or settings change is part of this verification.
 
+## Installation regression (Phase 7)
+
+After renewed approval, **first** run the new cases with step 2's command
+against the pre-fix branch. Reproduce the unintended reader requirement,
+not a fixture error. Use the [d9373d3 baseline](research.md#default-branch-bootstrap)
+for expected results and a local Git fixture with no default-branch reader
+and a different gate definition. Do not depend on network or Git history
+in shallow CI. Exercise the actual workflow steps and CLI, not only YAML text.
+
+- For a ready PR and its merge group, compare clean, incomplete-ledger,
+  unresolved, escalated and locked cases across the [mode matrix](contracts/review.md#activation).
+  Unset and `off` with automation on must match the baseline, including
+  notices, reviews and ordinary triage, with no structured work. Include
+  invalid values, automation off with opt-in on, and scope exclusions.
+- With both on, reject that same baseline, a PR-only reader, stale or
+  incompatible components, failed attempts and missing evidence. With a
+  matching trusted installation repeat steps 1–4, including all three
+  regressions. Check mode changes with outstanding findings and stale
+  dispatches. Verify generated locks and normal hosted CI on the revision
+  under test. Record results in ledger history or the PR. Live GitHub
+  enforcement remains **not verified**.
+
 ## Separate maintainer rollout
 
-5. Resolve the [bootstrap prerequisite](research.md#default-branch-bootstrap).
-   Upgrade reader, triage and sweep support together with compiled workflows
-   on the trusted branch; update open branches before relying on the new
-   publisher. Reconcile old PRs, requesting `sdd:re-review` for unverifiable
-   records even on the same head. Retain unresolved history. Before rollout,
-   independently confirm the actual PR and queue checks: no early pass,
-   completed failures for every reserved target before replacement with
-   no competing success, and success only after the final disposition.
-   A dispatch, label or draft check is not proof. Stop rollout
-   if real required results diverge from replay, if the publisher cannot
-   produce verifiable receipts, or if permissions would have to increase.
+5. [Install inactive, then activate separately](../../docs/setup.md#upgrading-required-spec-reviews)
+   only after merge. Follow the refresh, evidence, recovery and rollback
+   steps there. A dispatch, label or draft check is not proof. No live
+   PR or queue exercise is required for implementation or convergence.

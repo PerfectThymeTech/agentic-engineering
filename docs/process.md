@@ -313,20 +313,28 @@ Moving the pull request out of draft starts the reviews:
 
 1. **Spec-conformance review.** The agentic workflow reads the feature directory
    and the constitution. It posts one review with a requirement → code → test
-   table, and labels the PR `sdd:spec-conformant` or
+   table (a structured finding list when opted in), and labels the PR
+   `sdd:spec-conformant` or
    `sdd:spec-changes-requested`. It also requests Copilot code review.
 2. **Copilot code review.** It reviews code quality, bugs, and security using
    `REVIEW.md` and the repository instructions. When rulesets are available,
    the ruleset requests it automatically on every push.
 3. **Checks.** On a pull request that isn't a draft, `SDD gates` requires
    every gate passed, every task checked, no open questions, every review
-   thread resolved, no outstanding required spec findings, and no triage
-   in progress. `CI` runs the harness tests and your project's build and tests.
+   thread resolved, no outstanding required spec findings when opted in,
+   and no triage in progress. `CI` runs the harness tests and your project's
+   build and tests.
 
 ### Required spec findings
 
-With `AGENTIC_WORKFLOWS=on`, a ready, same-repository feature, bug or
-assessment PR without `sdd:exempt` needs a verified review of its current
+Structured enforcement is [opt-in after installation](setup.md#upgrading-required-spec-reviews).
+With `AGENTIC_WORKFLOWS=on` alone, ready and `sdd:re-review` events still
+start the independent review and triage handles threads. An earlier green
+check doesn't clear a body-only finding; follow up manually.
+
+With **both** `AGENTIC_WORKFLOWS=on` and `SDD_SPEC_FINDINGS=on`, a ready,
+same-repository feature, bug or assessment PR without `sdd:exempt`
+needs a verified review of its current
 head. The sweep schedules one automatic review for the latest eligible
 revision, including after a push. Drafts, exempt PRs, forks and repositories
 with automation off keep their existing checks and manual review paths.
@@ -463,6 +471,7 @@ round reports. The count and head revision come first, with a single-use
 code and example when there are choices. Each entry identifies the next
 actor and links to the original review (`R…F…`) or thread (`E…`). For a
 mirrored finding use the single `R…F…` entry, not a second thread ID.
+Without structured enforcement, use only the thread IDs in the current index.
 
 Post **one new top-level PR comment** with one action, 1–30 distinct
 undecided IDs and the current code. These are alternatives, not three
@@ -864,7 +873,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | "No active feature found" | Run `/speckit-agentic-start <issue>`, or set `SPECIFY_FEATURE_DIRECTORY=specs/<feature>`. |
 | The session ended mid-task (Actions sessions stop at 59 minutes, setup steps included: the `timeout-minutes` in `copilot-setup-steps.yml`), or the status block shows ⏸️ **Paused** | Comment `@copilot continue` (with `SDD_AUTO_CONTINUE=on` the sweep does it, unless a 🔔 said it stopped). The agent pushes each task as it finishes and pauses before the limit, so the next session resumes from the ticked tasks; at most the task in progress is lost. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
-| Spec-conformance review didn't run, or the check can't verify it | Check **SDD triage sweep** first. Follow [fresh-review recovery](setup.md#upgrading-required-spec-reviews) before retrying with `sdd:re-review`. |
+| Spec-conformance review didn't run, or the check can't verify it | With structured enforcement, check **SDD triage sweep** and follow [fresh-review recovery](setup.md#upgrading-required-spec-reviews). Otherwise check the native reviewer run and use `sdd:re-review`. |
 | `SDD gates` counts an escalated thread that I (or Copilot) resolved | Expected: an escalated thread needs a person's decision in the thread. Expand it and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the gate passes once its reply follows yours. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
 | A 🔔 says the pull request runs an older copy of the review automation | Select **Update branch** on the pull request (or merge `main` into it). While a Copilot session works on it, comment `@copilot merge main into this branch` instead, so you don't push under the session. Until then, triage and the spec-conformance review follow the rules from before the change (#63). |
