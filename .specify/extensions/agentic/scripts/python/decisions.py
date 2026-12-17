@@ -216,6 +216,10 @@ def _terms(item):
             item["recommendation"], tuple(sorted(item["prerequisites"])))
 
 
+def _coverage_key(item):
+    return _identity(item), frozenset(item["requirements"])
+
+
 def _add_evidence(item, evidence):
     normalized = dict(evidence, premises=sorted(evidence["premises"]))
     if not any(dict(old, premises=sorted(old["premises"])) == normalized for old in item["evidence"]):
@@ -257,6 +261,7 @@ def _group(previous, candidates):
     """Map scan-local numbers to stable IDs without assigning a legacy collision."""
     historical = defaultdict(set)
     exact = defaultdict(set)
+    covered = defaultdict(set)
     owners = defaultdict(set)
     for item in previous:
         owners[item["id"]].add(_identity(item))
@@ -264,6 +269,7 @@ def _group(previous, candidates):
         if len(owners[item["id"]]) == 1:
             historical[_identity(item)].add(item["id"])
             exact[_terms(item)].add(item["id"])
+            covered[_coverage_key(item)].add(item["id"])
     highest = max((int(qid[1:]) for qid in owners), default=0)
     groups = _coalesce(candidates)
     aliases = {item["id"]: item for item in groups}
@@ -272,12 +278,23 @@ def _group(previous, candidates):
         if missing:
             raise ValueError(f"{item['id']} missing prerequisites: {sorted(missing)}")
     variants = Counter(_identity(item) for item in groups)
+    reserved = {qid for item in groups for qid in exact[_terms(item)]}
+    claims = Counter(qid for item in groups for qid in covered[_coverage_key(item)])
     used = set()
     next_number = highest + 1
     for item in groups:
         ids = exact[_terms(item)]
-        if not ids and variants[_identity(item)] == 1:
-            ids = historical[_identity(item)]
+        if not ids:
+            identity = _identity(item)
+            if variants[identity] == 1 and len(historical[identity]) == 1:
+                ids = historical[identity]
+            else:
+                # Only a one-to-one link match can recover a reopened variant.
+                matches = covered[_coverage_key(item)]
+                if len(matches) == 1:
+                    match, = matches
+                    if match not in reserved and claims[match] == 1:
+                        ids = matches
         qid = next(iter(ids)) if len(ids) == 1 else None
         if not qid or qid in used:
             qid = item["id"]
