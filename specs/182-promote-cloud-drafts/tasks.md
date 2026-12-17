@@ -30,7 +30,7 @@ of workflow activation. Reject any unsupported evidence.
 
 Goal: replay human actions independently of check outcomes and pushes.
 
-- [ ] T005 [US2] Test then implement independent label and conversion holds, verified maintainer release and ordered history comparisons before and after the call in `tooling/ci/readiness.py`, `tooling/ci/readiness_github.py` and `tooling/tests/test_readiness.py` (FR-003/004; SC-002). Enforce `data-model.md`: `Draft.creation`, `Draft.returnEvent`, `Draft.round`, `Draft.holds`.
+- [X] T005 [US2] Test then implement independent label and conversion holds, verified maintainer release and ordered history comparisons before and after the call in `tooling/ci/readiness.py`, `tooling/ci/readiness_github.py` and `tooling/tests/test_readiness.py` (FR-003/004; SC-002). Enforce `data-model.md`: `Draft.creation`, `Draft.returnEvent`, `Draft.round`, `Draft.holds`.
   Check: `python3 -m unittest tooling.tests.test_readiness -v` (quickstart) distinguishes creation and two same-SHA returns, blocks uncertain history and unauthorized removal, and detects a hold added and removed during the call. Only human readiness ends a conversion hold, even after a push or timeout.
 
 ## Phase 5: US3 — Recover safely (P1)

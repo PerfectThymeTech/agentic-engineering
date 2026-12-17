@@ -136,6 +136,18 @@ class DraftFixture(unittest.TestCase):
                                            "state": "OPEN", "viewerCanUpdate": True}},
         }
         self.api = github.GitHub(REPO, self.request, triage_sweep, relay=self.relay)
+        self.enterContext(patch("notify.load_maintainers", return_value=["owner"]))
+
+    def event(self, kind, *, login="owner", actor_id=41, actor_type="User"):
+        item = {"event": kind, "id": 100 + len(self.timeline), "created_at": "2026-12-10T11:00:00Z",
+                "actor": {"type": actor_type, "id": actor_id, "login": login}}
+        if kind in ("labeled", "unlabeled"):
+            item["label"] = {"name": readiness.HOLD_LABEL}
+            self.pr["labels"] = [item["label"]] if kind == "labeled" else []
+        elif kind in ("convert_to_draft", "converted_to_draft", "ready_for_review"):
+            self.pr["draft"] = kind != "ready_for_review"
+        self.timeline.append(item)
+        return item
 
     def relay(self, args, *, timeout):
         if args == ["api", "user"]:
@@ -155,7 +167,9 @@ class DraftFixture(unittest.TestCase):
         if path == "pulls/7":
             return json.dumps(self.pr)
         if path.startswith("collaborators/"):
-            return json.dumps({"permission": self.roles[path.split("/")[1]]})
+            login = path.split("/")[1]
+            return json.dumps({"permission": self.roles[login], "user": {
+                "login": login, "type": "User", "id": {"author": 33, "owner": 41, "writer": 81}[login]}})
         self.assertEqual(args[:3], ["api", "--paginate", "--slurp"])
         if path.startswith("actions/"):
             runs = self.triage if triage_sweep.TRIAGE_WORKFLOW in path else self.agents
@@ -422,6 +436,110 @@ class ChecksTest(unittest.TestCase):
             self.read()
 
 
+class HoldHistoryTest(DraftFixture):
+    def holds(self):
+        return readiness_github.read_holds(self.api, self.pr)
+
+    def test_creation_and_two_returns_on_one_head_have_distinct_rounds(self):
+        initial = self.holds()
+        self.assertTrue(initial.clear)
+        self.assertEqual(initial.round_id, "created:PR_7:2026-12-10T09:00:00Z")
+        self.assertIsNone(initial.return_event)
+        self.event("ready_for_review")
+        self.event("convert_to_draft")
+        first = self.holds()
+        self.assertEqual(first.round_id, "returned:101")
+        self.assertEqual(first.return_event.actor_id, 41)
+        self.assertTrue(first.return_held)
+        self.event("ready_for_review", login="author", actor_id=33)
+        released = self.holds()
+        self.assertTrue(released.clear)
+        self.assertEqual(released.round_id, first.round_id)
+        self.assertEqual(released.ready_actor_id, 33)
+        self.event("converted_to_draft", login="author", actor_id=33)
+        second = self.holds()
+        self.assertEqual(second.round_id, "returned:103")
+        self.assertEqual(second.return_event.actor_id, 33)
+        self.assertFalse(second.clear)
+        self.assertIsNone(second.ready_actor_id)
+
+    def test_maintainer_removal_only_releases_the_label_across_pushes(self):
+        self.event("converted_to_draft")
+        self.event("labeled")
+        both = self.holds()
+        self.assertTrue(both.label_held and both.return_held)
+        self.event("unlabeled")
+        self.pr["head"]["sha"] = "d" * 40
+        self.event("head_ref_force_pushed")
+        remaining = self.holds()
+        self.assertEqual(remaining.round_id, both.round_id)
+        self.assertFalse(remaining.label_held)
+        self.assertTrue(remaining.return_held)
+        self.assertFalse(remaining.clear)
+        self.event("ready_for_review", login="service[bot]", actor_type="Bot", actor_id=65)
+        self.assertTrue(self.holds().return_held)
+
+    def test_human_readiness_cannot_clear_label(self):
+        self.event("converted_to_draft")
+        self.event("labeled")
+        self.event("ready_for_review")
+        holds = self.holds()
+        self.assertFalse(holds.return_held)
+        self.assertTrue(holds.label_held)
+        self.assertFalse(holds.clear)
+
+    def test_removal_needs_person_maintainer_and_current_write_access(self):
+        initial = self.holds()
+        self.event("labeled")
+        self.assertTrue(self.holds().label_held)
+        removal = self.event("unlabeled")
+        for actor in ({"login": "author", "id": 33}, {"type": "Bot"}, {"id": 99}):
+            with self.subTest(actor=actor), patch.dict(removal["actor"], actor):
+                self.assertTrue(self.holds().label_held)
+        with patch.dict(self.roles, owner="read"):
+            self.assertTrue(self.holds().label_held)
+        with patch.dict(removal, performed_via_github_app={"id": 10}):
+            self.assertTrue(self.holds().label_held)
+        released = self.holds()
+        self.assertTrue(released.clear)
+        self.assertEqual(released.round_id, initial.round_id)
+        self.assertNotEqual(released.changes, initial.changes)
+
+    def test_same_second_reordered_events_cannot_prove_release(self):
+        self.event("labeled")
+        self.event("unlabeled")["id"] = 90
+        with self.assertRaises(recovery.Ineligible):
+            self.holds()
+
+    def test_ambiguous_readiness_does_not_release_a_return(self):
+        self.event("converted_to_draft")
+        self.event("ready_for_review", login="writer", actor_id=81)
+        self.event("ready_for_review")
+        with self.assertRaises(recovery.Ineligible):
+            self.holds()
+
+    def test_incomplete_or_conflicting_timeline_never_clears_a_draft(self):
+        self.event("labeled")
+        removal = self.event("unlabeled")
+        for changes in ({"id": 100}, {"actor": None}, {"actor": {"type": "User", "login": "owner"}},
+                        {"created_at": "2026-12-10T10:00:00Z"}, {"label": None}, {"event": None}):
+            with self.subTest(changes=changes), patch.dict(removal, changes), self.assertRaises(recovery.Ineligible):
+                self.holds()
+        self.timeline.pop(0)
+        with self.assertRaises(recovery.Ineligible):
+            self.holds()
+        self.timeline.clear()
+        self.event("ready_for_review")
+        self.pr["draft"] = True
+        self.assertFalse(self.holds().clear)
+
+    def test_unrelated_labels_and_commits_are_not_hold_changes(self):
+        initial = self.holds()
+        self.timeline.extend([{"event": "committed", "sha": HEAD},
+                              {"event": "labeled", "label": {"name": readiness.TRACKING_LABEL}}])
+        self.assertEqual(self.holds(), initial)
+
+
 class PromotionTest(DraftFixture):
     def setUp(self):
         super().setUp()
@@ -432,6 +550,7 @@ class PromotionTest(DraftFixture):
         self.reset_draft()
 
     def reset_draft(self):
+        self.timeline.clear()
         self.pr["draft"] = True
         self.pr["head"]["sha"] = HEAD
         self.pr["labels"] = []
@@ -456,6 +575,118 @@ class PromotionTest(DraftFixture):
         return readiness_github.promote(self.api, 7, root=self.root, checkout_sha=BASE,
                                         read_holds=lambda api, pr: self.holds, reserve=reserve or self.reserve)
 
+    def promote_with_history(self):
+        return readiness_github.promote(self.api, 7, root=self.root, checkout_sha=BASE, reserve=self.reserve)
+
+    def test_verified_release_can_promote_and_only_expected_ready_event_is_accepted(self):
+        self.event("labeled")
+        self.event("unlabeled")
+
+        def ready():
+            self.event("ready_for_review", login="writer", actor_id=81)
+            return self.accept()
+
+        self.during_write = ready
+        self.assertEqual(self.promote_with_history().result, "confirmed")
+        self.assertEqual(len(self.writes), 1)
+
+    def test_missing_timeline_page_after_reservation_blocks_write(self):
+        def incomplete(args, *, timeout):
+            if self.attempts and "issues/7/timeline?" in args[-1]:
+                return json.dumps([[], None])
+            return self.request(args, timeout=timeout)
+
+        self.api.gh = incomplete
+        with self.assertRaises(recovery.Unavailable):
+            self.promote_with_history()
+        self.assertEqual(len(self.attempts), 1)
+        self.assertFalse(self.writes)
+
+    def test_hold_label_on_last_read_is_case_insensitive(self):
+        def changed(api, pr):
+            holds = readiness_github.read_holds(api, pr)
+            if self.attempts:
+                self.pr["labels"] = [{"name": readiness.HOLD_LABEL.upper()}]
+            return holds
+
+        with self.assertRaises(recovery.Ineligible):
+            readiness_github.promote(self.api, 7, root=self.root, checkout_sha=BASE, reserve=self.reserve,
+                                     read_holds=changed)
+        self.assertFalse(self.writes)
+
+    def test_hold_added_and_removed_before_or_during_write(self):
+        def toggle():
+            self.event("labeled")
+            self.event("unlabeled")
+
+        self.after_reserve = toggle
+        with self.assertRaises(recovery.Ineligible):
+            self.promote_with_history()
+        self.assertFalse(self.writes)
+        self.reset_draft()
+
+        def race():
+            self.event("ready_for_review", login="writer", actor_id=81)
+            toggle()
+            return self.accept()
+
+        self.during_write = race
+        result = self.promote_with_history()
+        self.assertEqual((result.result, result.state), ("disputed", "ready"))
+        self.assertTrue(result.alert)
+        self.assertEqual(len(self.writes), 1)
+
+    def test_timeout_and_return_cannot_be_undone_on_replay(self):
+        def race():
+            self.event("ready_for_review", login="writer", actor_id=81)
+            self.event("convert_to_draft")
+            raise TimeoutError
+
+        self.during_write = race
+        result = self.promote_with_history()
+        self.assertEqual((result.result, result.state), ("disputed", "draft"))
+        self.event("labeled")
+        self.event("unlabeled")
+        with self.assertRaises(recovery.Ineligible):
+            self.promote_with_history()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_push_while_reading_the_last_timeline_page_blocks_the_write(self):
+        timeline_reads = 0
+
+        def changed(args, *, timeout):
+            nonlocal timeline_reads
+            response = self.request(args, timeout=timeout)
+            if self.attempts and "issues/7/timeline?" in args[-1]:
+                timeline_reads += 1
+                if timeline_reads == 2:  # After the candidate's activity check.
+                    self.pr["head"]["sha"] = "d" * 40
+            return response
+
+        self.api.gh = changed
+        with self.assertRaises(recovery.Ineligible):
+            self.promote_with_history()
+        self.assertEqual(timeline_reads, 2)
+        self.assertFalse(self.writes)
+
+    def test_human_return_while_reading_ready_history_reports_actual_draft(self):
+        def changed(args, *, timeout):
+            response = self.request(args, timeout=timeout)
+            if self.writes and "issues/7/timeline?" in args[-1]:
+                self.event("converted_to_draft")
+            return response
+
+        def ready():
+            self.event("ready_for_review", login="writer", actor_id=81)
+            return self.accept()
+
+        self.api.gh = changed
+        self.during_write = ready
+        result = self.promote_with_history()
+        self.assertEqual((result.result, result.state), ("disputed", "draft"))
+        self.assertTrue(result.alert)
+        self.assertEqual(len(self.writes), 1)
+
     def relay(self, args, *, timeout):
         if args[:2] != ["api", "graphql"] or "mutation" not in args[3]:
             return super().relay(args, timeout=timeout)
@@ -467,7 +698,8 @@ class PromotionTest(DraftFixture):
 
     def accept(self):
         self.pr["draft"] = False
-        self.holds = replace(self.holds, ready_actor_id=81)
+        event = readiness.HoldEvent(99, "ready_for_review", "2026-12-10T11:00:00Z", 81, True)
+        self.holds = replace(self.holds, ready_event=event)
         return json.dumps({"data": {"markPullRequestReadyForReview": {
             "pullRequest": {"id": "PR_7", "isDraft": False, "headRefOid": HEAD}}}})
 
@@ -600,7 +832,7 @@ class PromotionTest(DraftFixture):
                         self.holds = replace(self.holds, clear=False, round_id="returned:34")
                         raise TimeoutError
                     else:
-                        self.holds = replace(self.holds, ready_actor_id=82)
+                        self.holds = replace(self.holds, ready_event=replace(self.holds.ready_event, actor_id=82))
                     return response
 
                 self.during_write = race_write
@@ -624,7 +856,7 @@ class PromotionTest(DraftFixture):
     def test_ready_flag_without_verified_actor_is_not_confirmation(self):
         def missing_event():
             response = self.accept()
-            self.holds = replace(self.holds, ready_actor_id=None)
+            self.holds = replace(self.holds, ready_event=None)
             return response
 
         self.during_write = missing_event

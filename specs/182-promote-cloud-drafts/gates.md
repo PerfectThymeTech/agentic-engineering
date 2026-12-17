@@ -66,3 +66,6 @@ on the human's behalf.
 - 2026-12-17 — implement session: T004 (Phase 3: US1 — Start review without a click)
 - 2026-12-17 — T004 at 50608a1: test-first cases reproduced missing guards, late role/target changes and a transient head conflict. All 33 readiness tests and 254 related tests passed. Offline replay: one fake write for either completion order, none on stale eligibility, and a disputed result with live state and maintainer alert on a racing hold. No workflow activation or live mutation.
 - 2026-12-17 — paused after T004: Phase 3: US1 — Start review without a click (P1) done
+- 2026-12-17 — resumed: T005 after Phase 3 guarded readiness
+- 2026-12-17 — implement session: T005 (Phase 4: US2 — Keep control of a draft)
+- 2026-12-17 — T005: offline tests reproduced ambiguous event order, mismatched removal identity and late label or return races. Replay confirmed verified label removal preserves a return hold across pushes; only human readiness releases that hold. 48 readiness, 156 recovery/gate and 98 status/notification/sweep tests passed, as did the action-pin check. No live promotion or activation.

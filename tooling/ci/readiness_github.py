@@ -75,10 +75,10 @@ def _session(api: GitHub, pr: dict) -> int:
 
 
 def _draft_labels(pr: dict) -> set[str]:
-    labels = {label["name"] for label in _rows(pr["labels"])}
+    labels = {label["name"].casefold() for label in _rows(pr["labels"])}
     if labels.intersection({"sdd:exempt", auto_continue.NEEDS_INPUT_LABEL}):
         raise Ineligible("Draft is exempt or needs human input", Stop.DESIGN)
-    if auto_continue.triage_busy_reason(pr):
+    if labels.intersection(auto_continue.TRIAGE_BUSY_LABELS):
         raise Pending("Review triage has priority")
     return labels
 
@@ -252,6 +252,60 @@ READY_MUTATION = """mutation($id:ID!) {
 HoldReader = Callable[[GitHub, dict], readiness.Holds]
 
 
+def read_holds(api: GitHub, pr: dict) -> readiness.Holds:
+    """Read the complete timeline in GitHub order, including changes hidden by the current labels."""
+    @cache
+    def maintainer(login: str, actor_id: int) -> bool:
+        if (not re.fullmatch(r"[a-zA-Z0-9-]+", login) or login.casefold() in api.blocked
+                or login.casefold() not in maintainers):
+            return False
+        access = api.request([f"repos/{api.repo}/collaborators/{login}/permission"])
+        user = access["user"]
+        return (user["type"] == "User" and _id(user["id"]) == actor_id
+                and user["login"].casefold() == login.casefold() and access["permission"] in auto_continue.WRITE_ROLES)
+
+    try:
+        node_id, created_at = pr["node_id"], pr["created_at"]
+        if not isinstance(node_id, str) or not node_id or type(pr["draft"]) is not bool:
+            raise Unavailable("Missing draft identity")
+        previous = recovery._timestamp(created_at)
+        labeled = any(label["name"].casefold() == readiness.HOLD_LABEL for label in _rows(pr["labels"]))
+        maintainers = {name.casefold() for name in notify.load_maintainers()}
+        events = []
+        seen = set()
+        for item in api.pages(f"issues/{_id(pr['number'])}/timeline"):
+            kind = item["event"]
+            if not isinstance(kind, str) or not kind:
+                raise Unavailable("Unknown timeline event")
+            if kind in ("labeled", "unlabeled"):
+                if item["label"]["name"].casefold() != readiness.HOLD_LABEL:
+                    continue
+            elif kind == "converted_to_draft":
+                kind = "convert_to_draft"
+            elif kind not in ("convert_to_draft", "ready_for_review", "head_ref_force_pushed"):
+                continue
+            event_id = _id(item["id"])
+            stamp = recovery._timestamp(item["created_at"])
+            if stamp < previous or event_id in seen or (events and stamp == previous and event_id < events[-1].id):
+                raise Unavailable("Ambiguous draft history")
+            seen.add(event_id)
+            previous = stamp
+            actor = item["actor"]
+            login = actor["login"]
+            if not isinstance(login, str) or not login or actor["type"] not in ("User", "Bot"):
+                raise Unavailable("Unknown draft event actor")
+            human = (actor["type"] == "User" and notify.is_person(login)
+                     and item.get("performed_via_github_app") is None)
+            actor_id = _id(actor["id"])
+            release = kind == "unlabeled" and human and maintainer(login, actor_id)
+            events.append(readiness.HoldEvent(event_id, kind, item["created_at"], actor_id, human, release))
+        return readiness.hold_history(node_id, created_at, pr["draft"], labeled, tuple(events))
+    except Ineligible:
+        raise
+    except (KeyError, TypeError, AttributeError, ValueError, OSError):
+        raise Unavailable("Incomplete draft hold history") from None
+
+
 @dataclass(frozen=True)
 class Eligibility:
     draft: Candidate
@@ -268,8 +322,16 @@ class ReadyAttempt:
 
 
 def _live_state(api: GitHub, draft: Candidate, read_holds: HoldReader) -> readiness.LiveState:
+    path = f"repos/{api.repo}/pulls/{draft.number}"
+    original = None
     try:
-        pr = api.request([f"repos/{api.repo}/pulls/{draft.number}"])
+        original = api.request([path])
+        holds = read_holds(api, original)
+    except (Ineligible, KeyError, TypeError, AttributeError):
+        holds = None
+    try:
+        # A human can return the PR to draft while the timeline is being paginated.
+        pr = api.request([path])
         head = pr["head"]["sha"]
         if (pr["node_id"] != draft.node_id or pr["number"] != draft.number
                 or pr["base"]["repo"]["id"] != draft.repo_id or not re.fullmatch(r"[0-9a-f]{40}", head)
@@ -279,20 +341,20 @@ def _live_state(api: GitHub, draft: Candidate, read_holds: HoldReader) -> readin
     except (Ineligible, KeyError, TypeError, AttributeError):
         return readiness.LiveState("unknown", None, False, None)
     try:
-        blocked = (pr["base"]["ref"] != draft.base_ref or pr["base"]["sha"] != draft.base
-                   or pr["head"]["ref"] != draft.branch or pr["head"]["repo"]["id"] != draft.repo_id
-                   or pr["user"]["id"] != draft.author_id or readiness.HOLD_LABEL in _draft_labels(pr))
+        blocked = any(
+            item["node_id"] != draft.node_id or item["state"] != pr["state"] or item["draft"] != pr["draft"]
+            or item["base"]["ref"] != draft.base_ref or item["base"]["sha"] != draft.base
+            or item["head"]["ref"] != draft.branch or item["head"]["repo"]["id"] != draft.repo_id
+            or item["head"]["sha"] != head or item["user"]["id"] != draft.author_id
+            or readiness.HOLD_LABEL in _draft_labels(item)
+            for item in (original, pr) if item is not None)
     except (Ineligible, KeyError, TypeError, AttributeError):
         blocked = True
-    try:
-        holds = read_holds(api, pr)
-    except (Ineligible, KeyError, TypeError, AttributeError):
-        holds = None
     return readiness.LiveState(state, head, blocked, holds)
 
 
-def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str, read_holds: HoldReader,
-            reserve: Callable[[Eligibility], ReadyAttempt]) -> readiness.Outcome:
+def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str,
+            reserve: Callable[[Eligibility], ReadyAttempt], read_holds: HoldReader = read_holds) -> readiness.Outcome:
     """Under the per-PR queue, attempt one reserved transition; never retry here."""
     def observe(draft: Candidate, checks: tuple[Check, ...]) -> Eligibility:
         try:
