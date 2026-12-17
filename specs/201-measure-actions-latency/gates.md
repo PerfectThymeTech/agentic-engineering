@@ -57,3 +57,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T002–T003 (Phase 2: Foundational reads and coverage)
 - 2026-12-17 — T002: 7 new mocked pagination tests failed before the adapter existed; all 14 CLI tests then passed. A manual mocked attempt-jobs timeout on page 2 preserved 100 records with a timeout gap. No live reads.
 - 2026-12-17 — T003: tests first exposed ignored files and missing loader, then future jobs, cross-PR identity collisions and equivalent coverage timestamps. All 24 focused tests passed after fixes. Manual replay retained one action for two deliveries; supplemental facts were labelled and attempted history replacement exited 2 with fixed stderr.
+- 2026-12-17 — Phase 2 validation: 111 tests passed across actions_latency, doctor and triage_decisions after syncing main (97fbc72); git diff --check clean.
+- 2026-12-17 — paused after T003: Phase 2: Foundational reads and coverage done
