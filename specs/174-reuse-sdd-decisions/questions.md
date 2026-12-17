@@ -2,10 +2,13 @@
 feature: 174-reuse-sdd-decisions
 gate: analyze
 round: 2
-status: answered
+status: superseded
 ---
 
-# Approval after analysis pass 2
+# Superseded approval after analysis pass 2
+
+This presentation is superseded by the presentation-ID design revision
+selected in the PR review. It does not approve the revised plan or tasks.
 
 ## Q5: Implementation approval
 

@@ -4,8 +4,8 @@ issue: 174
 awaiting: agent
 clarify: passed
 clarify_rounds: 1
-plan: pending
-tasks: pending
+plan: done
+tasks: done
 analyze: in-progress
 analyze_passes: 2
 accepted_risks: 0
@@ -91,3 +91,4 @@ on the human's behalf.
 - 2026-12-17 — review round 2: 7 applied, 0 rejected, 2 escalated. Verified round 1 fixes at 7c73ca8 (339 focused tests pass; 10 new regressions fail against d045d88) and fixed the remaining one-at-a-time row in docs/devices.md. Escalated presentation identity for late option letters, and T012 plus convergence, which depend on that decision.
 - 2026-12-17 — review round 3: 0 applied, 0 rejected, 1 escalated
 - 2026-12-17 — design revision: maintainer selected presentation-ID Option 1 for T012 and the presentation/reply contract; implementation paused pending a fresh approved plan and analysis
+- 2026-12-17 — design revision: contract, data model, plan and T012 now specify immutable presentation IDs, stale or ambiguous reply handling, and source-sync verification

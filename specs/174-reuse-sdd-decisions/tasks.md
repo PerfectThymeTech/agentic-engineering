@@ -158,9 +158,19 @@ and human cases (US2), and continuous and restarted runs (US3).
   correction supersedes one of two conflicting sources and agrees with the
   other, retain the agreeing evidence and settle the choice. Continue to
   surface any remaining conflicts and invalidate affected dependents.
-- [ ] T012 Preserve replies to an unchanged presentation across an unrelated revision per FR-007 and FR-008 (partial).
-  Add a restart regression in `tooling/tests/test_sdd_decisions.py`: present
-  multiple choices, receive a partial named reply, change only the revision
-  and retain the answered choices. Continue rejecting replies to changed
-  presentations or options, and surface stale replies rather than silently
-  discarding them.
+- [ ] T012 Bind presentations and replies with an immutable presentation ID per FR-007 and FR-008 (consolidated).
+  Replan and test presentation identity as a contract boundary before
+  changing reconciler behavior. Add restart regressions in
+  `tooling/tests/test_sdd_decisions.py` for both (1) a partial named reply
+  to unchanged choices followed only by an unrelated revision, where the
+  valid partial answer survives, and (2) a changed option mapping or meaning
+  republished at the same revision, where the late letter is stale or
+  ambiguous and surfaced rather than interpreted against the new options.
+  Preserve T010 and T011, stable IDs, independent valid replies and
+  superseded history. Implement `presentation_id` in
+  `tooling/speckit/extensions/agentic/scripts/python/decisions.py`, the
+  shared contract and published/resumed questions. Verify source sync:
+  run Spec Kit sync and confirm the installed
+  `.specify/extensions/agentic/scripts/python/decisions.py` and relevant
+  wrapper/skill files match their committed source hashes. Do not bundle
+  unrelated triage or harness work.

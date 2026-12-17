@@ -60,6 +60,11 @@ Before research and after design: no exception required.
    partial replies and grouping. In `tooling/ci/status_block.py` retain
    escaped summaries, count only ready items and link the full record.
    Derive reply examples from active IDs, not a fixed Q1.
+   Bind each presented ready choice and reply to an immutable
+   `presentation_id`. Keep the ID stable across unrelated revisions and
+   replace it when option text or meaning changes, including a same-revision
+   republish. Reject stale or ambiguous letters instead of remapping them
+   to the current options, while preserving independent valid partial answers.
 2. **Evidence (FR-004–006).** Agents verify original human sources and
    record applicability. The reconciler rejects incomplete or inconsistent
    matches. It cannot establish whether a human actually approved a rule.

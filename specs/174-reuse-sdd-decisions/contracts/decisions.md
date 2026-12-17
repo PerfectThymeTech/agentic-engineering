@@ -57,6 +57,12 @@ on standard input: `feature`, `gate`, `revision`, `scan` (required for
 analysis), `previous` (prior choices and evidence), `candidates` (proposed
 groups with coverage and verified evidence), and `replies` (attributed
 items, possibly empty).
+Bind every published choice and every attributable reply to an immutable
+`presentation_id`. The ID is stable across unrelated artifact revisions.
+It changes when the choice's option mapping or meaning changes, including
+when a presentation is republished at the same artifact revision. A reply
+may apply only to its exact presentation ID and ready set. Never infer an
+option letter against a later presentation.
 These are transient projections of the records, not another store. Return
 JSON on standard output with `ready`, `blocked`, `settled`, `superseded`
 and a disposition for each finding. Invalid structure or missing coverage
