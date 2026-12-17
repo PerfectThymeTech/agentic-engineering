@@ -1,60 +1,40 @@
 ---
 feature: 202-scope-conflict-scans
 gate: analyze
-round: 5
-status: answered
+round: 6
+status: open
 ---
 
-# Answered questions: analyze round 5
+# Open questions: analyze round 6
 
-[@marvinbuss chose A/A](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7803725313):
-retain the provisional boundary and plan a reversible pre-merge trial.
-Neither implementation nor activation was authorized.
+[Pass 5 A/B](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7804114347)
+separates deterministic replay from live observations. The proposed
+replacement remains off. No implementation or trial is authorized.
 
-## Q1: Fewer starts than the original queue
+## Q1: Scope of #202
 
-**Question:** How should T010 address the tie with the original conflict
-queue before T011 changes workflows? (F1, HIGH, FR-008, SC-005)
+**Question:** Should #202 keep targeted discovery and move runner savings
+and pending-run replacement to a separate SDD issue? (F1, HIGH, FR-008, SC-005)
 
-Why it matters: `d071f5d` already replaces a pending conflict job. For one
-eligible non-default ref there is no freshness job to hold the caller open.
-With the [recorded pushes](research.md#pass-4-replay-inputs) at 0/98/160 s
-and the existing replay's available runner and 20 s jobs, both policies
-start **three** jobs. Even a burst during one active job can leave just one
-pending job under both policies. This is model reasoning, not a live result.
-Comparing against the PR's `queue: max` instead would change the baseline.
+Why it matters: F1 reappeared after remediation. The [recorded traces](research.md#pass-5-scheduling-comparison)
+predict **3 → 3** starts on the eligible `copilot/*` example even if admission
+is safe, and **4 → 4** on ineligible `main`. No push arrives while a job is
+pending. The baseline already replaces pending work. Live records do not
+demonstrate a saving. T010 cannot justify proceeding to T011 or a live trial.
 
-**Recommended:** Option A: revisit scheduling before implementation. Keep
-the bounded admission rule and require a concrete reason the candidate
-avoids a start the baseline cannot avoid under the same conditions.
+**Recommended:** Option A: split the work for replanning. Targeted discovery
+can reduce reads independently. Non-replacing queues protect distinct
+signals but can start more jobs during bursts.
 
-| Option | Description |
-| --- | --- |
-| A | Reopen the queue design in `plan.md` and T010–T011; retain both recorded traces, exact coverage and the native-only constraints. |
-| B | Supply another actual eligible push series and the observed scheduling difference to test in T010, in addition to both existing traces. Keep the stop on no savings. |
-| Short | Provide another resolution (10 words or fewer). |
-
-## Q2: Evidence of identical runner availability
-
-**Question:** How can T014 verify identical runner availability for the
-[isolated pre-merge trial](quickstart.md#pre-merge-trial)? (E1, HIGH, SC-005)
-
-Why it matters: The evidence gap reappeared after remediation. The trial
-now controls admission, workload and rollback, but GitHub run/job records
-show assignments, not when unused runners were available. Equal labels,
-drained queues and equal push intervals cannot establish that independently.
-No existing isolated test environment with those records is confirmed.
-
-**Recommended:** Option A if an independent source exists; otherwise choose
-B. Do not authorize a trial or provide credentials in the answer.
+See the [proposed scope](plan.md#summary). Report the cost; do not mark
+SC-005 satisfied.
 
 | Option | Description |
 | --- | --- |
-| A | Identify an existing isolated GitHub test environment and the independent capacity records to compare in T010 and T014. |
-| B | No such source is available. Return the measurement design to planning; keep replacement off and SC-005 unmet. |
+| A | Split. Reopen spec and clarification, then revise plan and tasks for one non-replacing route without the caller. Keep exact head/base discovery, full reconciliation, freshness, notices, active writers, recovery and cost reporting in #202. Defer the allocation target and optimization to a separate issue. |
+| B | Keep FR-008 and SC-005 together in #202. Hold implementation until a GitHub-native scheduling rule can avoid a specific baseline start on a recorded eligible workload without reducing coverage or adding infrastructure or credentials. |
 | Short | Provide another resolution (10 words or fewer). |
 
-[@marvinbuss answered Q1 A, Q2 B](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7804114347):
-revisit scheduling, use identical modeled conditions for recorded traces
-and report live measurements separately. Propose a split if savings cannot
-be demonstrated. No split, implementation or activation was approved.
+Comment `@copilot Q1: A` or `@copilot Q1: B` on PR #211. Neither choice
+approves implementation or activation. Fresh analysis and explicit
+implementation approval are still required.

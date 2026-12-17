@@ -1,13 +1,13 @@
 ---
 feature: 202-scope-conflict-scans
 issue: 202
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 5
+analyze_passes: 6
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -106,3 +106,4 @@ on the human's behalf.
 - 2026-12-17 — analyze pass 5: 2 HIGH findings posted as questions. F1 (T010–T011): both single-pending policies start three jobs at 0/98/160 s with available runners and 20 s jobs. E1 (T010/T014): no independent runner availability evidence confirmed for the isolated trial. 9 FRs, 5 SCs and 28 model fields mapped to 14 tasks; no accepted risks. No implementation or activation approval.
 - 2026-12-17 — PR #211 comment 7804114347: @marvinbuss answered pass 5 Q1 A (revisit scheduling) and Q2 B (no independent runner capacity source). Reopened plan, tasks and downstream gates. Compare recorded traces with identical modeled runners; live observations are separate. Keep replacement off and propose a scope split if savings remain unproven. No approval to split, implement or activate.
 - 2026-12-17 — Pass 5 remediation: separated identical-condition replay from live observations in the plan, model, contract, quickstart and T010–T014. Calculated starts tie on both recorded traces; no observed comparison establishes allocation savings. Proposed a discovery-only split for human decision. FR-008, SC-005 and completed tasks remain unchanged.
+- 2026-12-17 — analyze pass 6: 1 HIGH finding posted as Q1. F1 persists (FR-008/SC-005, T010–T011): 23 existing replay tests passed; baseline and current schedules tie at 4 starts on main and 3 on the recorded copilot ref. The proposed caller predicts the same. E1 resolved by separating modeled availability from live observations, not by proving savings. All 9 FRs, 5 SCs and 28 model fields map to tasks; 0 accepted risks. Awaiting explicit split or hold decision; no approval to implement or activate.
