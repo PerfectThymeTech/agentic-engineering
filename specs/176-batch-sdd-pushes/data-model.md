@@ -5,12 +5,12 @@ read-only GitHub APIs. No database or additional service.
 
 | Record | Identity and fields | Invariant |
 | --- | --- | --- |
-| Approval | Repository, PR, feature, approval transition commit, approving human, approved spec/plan/task baseline | Verify the actual transition and unchanged scope using the `sdd_gates.py` drift rules. Repeated log lines cannot create a new allowance. |
-| Session | Approval, branch, run ID (local session ID off Actions), starting revision, actor, remaining capacity | Match the current writer. Do not share a timer or a reservation between concurrent sessions. |
-| Published checkpoint | Verified remote branch SHA, ordered completed task IDs, latest task by commit order, open IDs | Derive from the confirmed revision, never the dirty checkout or highest numbered checkbox. No published task and unavailable history are different states. |
-| Pending batch | Previous checkpoint, local tip, ordered task commits, monotonic start of oldest pending task, publication outcome | Zero to three completed tasks. Unfinished changes stay separate. Only confirmation advances the checkpoint. |
-| Gap | Approved scope, canonical expected behavior and reproducible failure pair, supporting check and new follow-up ID | The pair identifies the gap. Keep stable behavior and outcome descriptors across reruns. Neither test/task name, volatile output, pass number nor suspected cause identifies it. |
-| Handoff | Existing PR/head/session key, approval, consumed restarts, last compared revision, reason and actor | One trusted automatic request per handoff. Count issued requests conservatively, including an unconfirmed pickup; never refund on retry. |
+| Approval | `Approval.scope` (repository, PR, feature, human and approved spec/plan/task baseline), `Approval.revision` (transition commit) | Verify the actual transition and unchanged scope using the `sdd_gates.py` drift rules. Repeated log lines cannot create a new allowance. |
+| Session | Approval, branch, run ID (local session ID off Actions), `Session.start_revision`, `Session.actor`, `Session.capacity` | Match the current writer. Do not share a timer or a reservation between concurrent sessions. |
+| Published checkpoint | `Checkpoint.sha` (verified remote tip), `Checkpoint.completed` (task IDs in commit order), `Checkpoint.open` (remaining IDs) | Derive from the confirmed revision, never the dirty checkout or highest numbered checkbox. No published task and unavailable history are different states. |
+| Pending batch | Previous checkpoint, local tip, `Batch.commits` (ordered task commits), `Batch.start` (monotonic start of oldest pending task), `Batch.outcome` (publication result) | Zero to three completed tasks. Unfinished changes stay separate. Only confirmation advances the checkpoint. |
+| Gap | Approved scope, `Gap.expected` (canonical behavior), `Gap.observed` (reproducible failure), supporting check and `Gap.follow_up` (new task ID) | The pair identifies the gap. Keep stable behavior and outcome descriptors across reruns. Neither test/task name, volatile output, pass number nor suspected cause identifies it. |
+| Handoff | Existing PR/head/session `Handoff.key`, approval, `Handoff.consumed` (restarts), `Handoff.baseline` (last compared revision), `Handoff.reason` and actor | One trusted automatic request per handoff. Count issued requests conservatively, including an unconfirmed pickup; never refund on retry. |
 
 ## Evidence and comparison
 
