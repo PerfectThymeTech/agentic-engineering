@@ -1,7 +1,7 @@
 ---
 feature: 182-promote-cloud-drafts
 issue: 182
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -54,3 +54,4 @@ on the human's behalf.
 - 2026-12-17 — plan created or updated: I1 dispute stop, U1 label-first reservation, U2 dispatch receipt and independent readback, C1 named state invariants.
 - 2026-12-17 — tasks created or updated: preserved T001–T011 and their order; all 23 named fields cited by implementing tasks. Added dispute, damaged tracking and receipt replay cases.
 - 2026-12-17 — analyze passed after 2 pass(es); waiting for approval. I1, U1, U2 and C1 resolved at dc04242; 9/9 requirements, 4/4 success criteria and 23/23 constrained fields covered. All 11 pushes mapped and independently verifiable; 0 unresolved findings, accepted risks or unchecked checklist items. 76 targeted harness tests passed.
+- 2026-12-17 — approved for implementation by @marvinbuss (PR #225 comment 7811135297 at a2bb46a; 0 unchecked checklist items). No live promotion, activation, permission change or merge authorized.
