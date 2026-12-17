@@ -15,10 +15,13 @@
   The called workflow excludes that same pattern and `gh-readonly-queue/**`
   on direct pushes. Keep `workflow_dispatch` there. Both routes use at most
   contents read, PR and issue write; no repository settings change.
-- Only eligible simple pushes with complete routing metadata share a replaceable
-  outer group keyed by ref and default/branch role. Isolate skipped or uncertain
-  events by run ID. Never replace across roles or refs. No outer replacement
-  on direct runs. Never cancel an active run or job.
+- **Queue redesign is unresolved.** The current outer caller's replaceable
+  group is not approved as the Option 1 solution: job counts regress on
+  repeated `main` and `copilot/*` pushes, and group names are case-insensitive.
+  Do not add a new workflow-level replacement group until a replay proves
+  fewer started jobs for both required workloads and preserves distinct
+  case-sensitive refs. Isolate any uncertain role/ref rather than silently
+  replacing it.
 - Both paths enter `sdd-conflicts` with `queue: max` for the entire conflict
   job. Keep `sdd-harness-freshness` separate, also non-replacing so a case
   variant cannot evict a real default push. The existing job condition is
@@ -26,6 +29,11 @@
   ref and payload default case-sensitively. `Main` may allocate a freshness
   runner on `main` but must not execute the freshness check. Missing push
   metadata fails visibly, never selects full by omission.
+- A proposed replacement policy must use actual event refs for conflict scope
+  and freshness eligibility. Native concurrency group comparison folds case;
+  never use the group match itself as proof that two refs or run roles are
+  equivalent. Keep this contract unchanged unless a maintainer answers the
+  open analysis question and the affected design gates are reopened.
 
 ## Command
 

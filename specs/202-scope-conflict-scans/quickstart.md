@@ -31,12 +31,18 @@ live comments or credentials. No separate build. Check these outcomes:
    unknown PR, five shared waits total and a nonzero result with recovery
    steps. Simulate a slow read and repeated head changes near the deadline:
    no work starts past the cutoff and no stale notice is sent.
-4. Compare the [redundant burst](research.md#measure-allocations-not-just-cancellations),
-   mixed workload and independent branches. Require fewer redundant starts
-   and fewer mixed reads. Report runs, actual starts, skips, pre-start
-   cancellations, reads including retries/pages, notices and event-to-notice
-   delay per workload. Distinguish simulated timing from unavailable live
-   evidence; do not infer savings from cancellation counts.
+4. Compare baseline `d071f5d` and any proposed queue design under identical
+   runner availability for repeated `main` pushes and repeated `copilot/*`
+   pushes separately. Include mixed and distinct-ref workloads and
+   case-colliding refs. Require fewer started jobs for each required redundant
+   workload and zero missed, duplicate, stale or ineligible notices, with
+   full reconciliation and freshness reminders intact. Report workflows,
+   actual starts, skips, pre-start cancellations, reads including
+   retries/pages, notices and event-to-notice delay separately. Validate the
+   scheduler result against GitHub Actions run/job records; do not count a
+   deterministic model's projected starts as live evidence or infer savings
+   from cancellations. If no candidate satisfies both savings and coverage,
+   stop for a maintainer decision rather than relaxing SC-005/FR-008.
 
 For rollout, update both workflows, notifier and lint configuration together.
 Drain legacy pending jobs and update active branches; stale copies can still

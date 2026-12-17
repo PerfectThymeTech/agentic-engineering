@@ -70,3 +70,19 @@ parallel; within US3, compare the three independent replay workloads.
 - [X] T009 Prevent a branch-only push from replacing a pending full scan across a case-only default change per FR-005 (partial).
   First extend `tooling/tests/test_conflict_replay.py` to vary the payload default per event and exercise the caller's case-insensitive group and both exact job guards. With an active run and a pending default `main` push, another `main` push after the default becomes `Main` must not evict full conflict or freshness coverage. Check the reverse and an ordinary default change too.
   Correct admission in `.github/workflows/sdd-conflicts-push.yml` within the approved contract: isolate uncertain roles, keep exact feature scope, no active cancellation or extra runner, and retain savings for equivalent work. Check `python3 -m unittest -v tooling.tests.test_conflict_replay` and the quickstart pin and actionlint checks pass, with no missed or duplicate notices and fewer redundant starts. Record results in ledger history.
+
+## Phase 8: Native queue feasibility (blocked pending human analysis)
+
+**Purpose**: Establish whether GitHub-native pending-work replacement can
+meet SC-005 on both required workloads without losing exact-ref, full-scan or
+freshness coverage. Do not change or activate production workflows until the
+analysis question is answered and implementation is separately approved.
+
+- [ ] T010 [US3] Extend `tooling/tests/test_conflict_replay.py` with documented workflow-level single-pending replacement semantics and compare `d071f5d` with the candidate under identical event timing and runner availability for redundant `main` and redundant `copilot/*` pushes separately. Include distinct case-colliding refs, exact branch oracles, full reconciliation, freshness reminders, active writers and separate workflow/job-start counts. Check: `python3 -m unittest -v tooling.tests.test_conflict_replay` reports whether the candidate satisfies the start and coverage oracles; manually compare controlled baseline/candidate GitHub Actions run and job records before claiming scheduler savings. Record replay outcomes or infeasibility evidence in `research.md` and `gates.py` history, never in this task.
+
+Historical implementation tasks T001–T009 are complete. T010 is the only
+next task and is blocked on the fresh human analysis decision. Do not create
+or implement a production workflow task until a safe design satisfies both
+start-savings comparisons and the exact coverage oracle. If the feasibility
+replay cannot satisfy the invariant, return the trade-off for a human scope
+decision and regenerate this plan and task list after the answer.

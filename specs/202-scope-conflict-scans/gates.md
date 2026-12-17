@@ -1,13 +1,13 @@
 ---
 feature: 202-scope-conflict-scans
 issue: 202
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
-plan: pending
-tasks: pending
-analyze: pending
-analyze_passes: 2
+plan: done
+tasks: done
+analyze: in-progress
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -93,3 +93,5 @@ on the human's behalf.
 - 2026-12-17 — review round 1: 0 applied, 1 rejected, 1 escalated
 - 2026-12-17 — PR #211 review thread (discussion_r4960161540): @marvinbuss chose option 1 for the SC-005/FR-008 savings finding. Keep SC-005 and FR-008 unchanged; reopened plan, tasks, analyze, approval, implement and converge. Redesign native Actions queuing so redundant pushes to main and copilot/* each start fewer jobs than the d071f5d baseline under identical runner availability, preserving full reconciliation, freshness checks, notification coverage and active writers. Add before/after replay totals for both workloads; fewer API reads or a digit-only default don't count. If the constraints conflict, return the trade-off to a human instead of relaxing the requirement. Wait for fresh analysis and implementation approval.
 - 2026-12-17 — review round 2: 0 applied, 0 rejected, 1 escalated (gates reopened per human decision; redesign handed to the SDD developer)
+- 2026-12-17 — Option 1 planning revision recorded; native per-ref workflow replacement remains blocked by case-folded group collisions
+- 2026-12-17 — analyze pass 3: 1 HIGH feasibility finding posted as a human question; no safe native queue design or implementation task is approved
