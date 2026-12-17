@@ -263,7 +263,17 @@ On GitHub.com, choose **GPT-6.3 Astra** and **High** in the comment box's
 model picker before sending. For a question allowing short answers,
 `@copilot approve` or `@copilot Q1: A` works only after one unedited
 `github-actions[bot]` notice identifying that exact request and design.
+If a notice for another request came before your reply, the short form is
+ambiguous: approve with the full R instead.
 An approval that explicitly requires R always needs the full command.
+
+Only comments from people with write, maintain or admin permission count
+as competing answers or disputes; checks read each commenter's actual
+repository permission, and a missing permission record requires review.
+After approval is recorded, later generic `Q1: A` or `Q1: B` replies answer
+the implement or converge question then open, not the approval. An explicit
+`withdraw`, `revoke`, `reject` or `request changes`, or a reply naming this R,
+still disputes it.
 
 Before recording the login, R and comment ID, the agent verifies the
 unedited reply, account and write access against live GitHub records
@@ -272,6 +282,13 @@ This check does not grant approval or write to the ledger. CI
 independently checks the full PR history and comments, even on drafts
 claiming approval. A continuation, ledger entry, latest PR description
 or successful build is not an approval.
+
+Approval retention isn't supported for pull requests from forks: they stay
+on the [manual review path](../CONTRIBUTING.md). `approval.py` names that
+reason, and `SDD gates` collects no approval evidence for a fork, so a
+claimed approval there needs review. The approval guard reads the working
+tree without following links, which native Windows doesn't support; run it
+from WSL, Linux or macOS. On native Windows it stops with that guidance.
 
 ### What keeps approval
 
@@ -292,7 +309,9 @@ the ledger.
   `soft-wrap` exchanges one
   interword space and one soft newline; `apostrophe` exchanges `'` and `’`
   between letters; `quote-pair` exchanges matched straight and curly double
-  quotes around unchanged text. Both sides must qualify. The grammar is
+  quotes around unchanged multiword prose (`“keep records”`). Single-word
+  quotes and statement-like text such as SQL need review. Both sides must
+  qualify. The grammar is
   deliberately narrow: ASCII words, single spaces or soft breaks,
   sentence case for multiword prose, and no splits between a number and
   its calendar unit. Ambiguous cases need review. No generic

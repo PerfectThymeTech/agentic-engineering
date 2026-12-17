@@ -192,6 +192,78 @@ class ApprovalHistoryTest(ApprovalHistory):
             with self.subTest(fields=fields), self.assertRaises(approval.ReviewRequired):
                 self.verify(comments=[dict(reply, **fields)])
 
+    def later(self, minute, body, login="reviewer"):
+        time = f"2026-01-01T12:{minute:02d}:00Z"
+        user = dict(self.reply["user"], login=login, id=17 if login == "reviewer" else 30 + minute)
+        return dict(self.reply, id=200 + minute, body=body, user=user, created_at=time, updated_at=time)
+
+    def test_later_generic_answers_belong_to_later_questions(self):
+        self.record_approval()
+        notice = self.notice()
+        for reply in (self.reply, dict(self.reply, body="@copilot Q1: A")):
+            for body in ("@copilot Q1: A", "@copilot Q1: B stop after this pass", f"@copilot approve {self.design}"):
+                with self.subTest(reply=reply["body"], body=body):
+                    self.assertEqual(self.verify(comments=[notice, reply, self.later(5, body)]), self.design)
+            for body in ("@copilot withdraw", "@copilot revoke approval", f"@copilot Q1: B reject {self.request}",
+                         f"@copilot approve {self.request}"):
+                with self.subTest(reply=reply["body"], body=body), self.assertRaises(approval.ReviewRequired):
+                    self.verify(comments=[notice, reply, self.later(5, body)])
+
+    def test_only_authenticated_writers_compete_with_the_recorded_answer(self):
+        self.record_approval()
+        reader = dict(self.later(2, "@copilot withdraw", login="reader"),
+                      created_at="2026-01-01T12:02:30Z", updated_at="2026-01-01T12:02:30Z")
+        copied = dict(reader, id=301, body=f"@copilot approve {self.request}")
+        bot = dict(reader, id=302, user={"login": "helper[bot]", "id": 5, "type": "Bot"})
+        writer = dict(reader, id=303, user=dict(reader["user"], login="maintainer", id=40))
+        access = {login: dict(self.permission, user=dict(self.permission["user"], login=login, id=uid), **role)
+                  for login, uid, role in (("reader", reader["user"]["id"], {"permission": "read", "role_name": "read"}),
+                                           ("maintainer", 40, {"permission": "admin", "role_name": "admin"}))}
+        permissions = {"reviewer": self.permission, **access}
+        for comment in (reader, copied, bot):
+            with self.subTest(comment=comment["body"]):
+                self.assertEqual(self.verify(comments=[self.reply, comment], permissions=permissions), self.design)
+        for comment, known in ((writer, permissions), (reader, {"reviewer": self.permission}),
+                               (dict(reader, user=dict(reader["user"], id=99)), permissions)):
+            with self.subTest(comment=comment["user"], known=list(known)), self.assertRaises(approval.ReviewRequired):
+                self.verify(comments=[self.reply, comment], permissions=known)
+
+    def test_short_reply_cannot_choose_between_open_requests(self):
+        self.record_approval()
+        notice = self.notice()
+        other = "f" * 40
+        competing = dict(notice, id=98, created_at="2026-01-01T12:01:40Z", updated_at="2026-01-01T12:01:40Z",
+                         body=f"Approval: {self.repository}#{self.number} {FEATURE} pass 2\n"
+                              f"Question: {other}\nDesign: {other}")
+        for command in ("@copilot approve", "@copilot Q1: A"):
+            with self.subTest(command=command), self.assertRaises(approval.ReviewRequired):
+                self.verify(comments=[notice, competing, dict(self.reply, body=command)])
+        self.assertEqual(self.verify(comments=[notice, competing, self.reply]), self.design)
+        older = dict(competing, created_at="2026-01-01T11:59:00Z", updated_at="2026-01-01T11:59:00Z")
+        with self.assertRaises(approval.ReviewRequired):
+            self.verify(comments=[older, notice, dict(self.reply, body="@copilot approve")])
+        answered = dict(self.reply, id=97, body="@copilot Q1: B", created_at="2026-01-01T11:59:30Z",
+                        updated_at="2026-01-01T11:59:30Z")
+        self.assertEqual(self.verify(comments=[older, answered, notice, dict(self.reply, body="@copilot approve")]),
+                         self.design)
+        later = dict(competing, created_at="2026-01-01T12:02:30Z", updated_at="2026-01-01T12:02:30Z")
+        self.assertEqual(self.verify(comments=[notice, dict(self.reply, body="@copilot approve"), later]),
+                         self.design)
+
+    def test_fork_pull_requests_stay_on_manual_review(self):
+        self.record_approval()
+        fork = dict(self.pr, head=dict(self.pr["head"], repo={"full_name": "contributor/project"}))
+        with self.assertRaisesRegex(approval.ReviewRequired, "fork pull requests"):
+            self.verify(pr=fork)
+
+    def test_feature_ids_are_posix_and_native_windows_fails_closed(self):
+        self.assertEqual(approval.feature_id("specs\\007-login", sep="\\"), FEATURE)
+        self.record_approval()
+        with patch.object(approval, "NATIVE_WINDOWS", True), redirect_stdout(StringIO()) as out:
+            self.assertEqual(approval.main(["--feature-dir", FEATURE, "--pr", "42"]), 1)
+        self.assertIn("WSL", out.getvalue())
+        self.assertIn("Approval: review required", out.getvalue())
+
     def test_withdrawal_cannot_be_undone_by_copying_approval_fields(self):
         self.record_approval()
         ledger = Path(FEATURE, "gates.md").read_text(encoding="utf-8")
@@ -289,7 +361,8 @@ MATERIAL_CASES = (
 
 
 class ApprovalIntegrationTest(ApprovalHistory):
-    plan = (ApprovalHistory.plan + '\nWe don\'t say "keep records".\n\n'
+    plan = (ApprovalHistory.plan + '\nWe don\'t say "keep records".\n\nSelect "name" from "users";\n\n'
+            'Say "yes" today.\n\n'
             "```text\nalpha\n\nbeta\n```\n\n| table entry |\n\nRun git status.\n\n"
             "Use user_id here.\n\nMeasure 12 cm carefully.\n\nExample:\n\nKeep this example.\n")
 
@@ -348,6 +421,9 @@ class ApprovalIntegrationTest(ApprovalHistory):
              "reopened", "tasks", "material"),
             ("plan.md", self.plan.replace("alpha\n\n", "alpha\n"), "reopened", "tasks", "protected"),
             ("plan.md", self.plan.replace('"keep records"', '“keep records"'), "review required", None, "ambiguous"),
+            ("plan.md", self.plan.replace('"name" from "users"', '“name” from “users”'),
+             "review required", None, "ambiguous"),
+            ("plan.md", self.plan.replace('"yes"', '“yes”'), "review required", None, "ambiguous"),
             ("contracts/new.md", "New contract", "reopened", "tasks", "structure"),
             ("contracts/nested/retention.md", None, "reopened", "tasks", "structure"),
             ("tasks.md", self.tasks.replace("[ ]", "[x]"), "retained", None, "task-tick"),
@@ -1015,12 +1091,14 @@ class ProseComparisonTest(unittest.TestCase):
 
     def test_only_paired_quotes_around_unchanged_prose(self):
         for old, new in (("don't", "don’t"), ('"keep records"', '“keep records”'),
-                         ('Say "yes" or "no".', 'Say “yes” or “no”.')):
+                         ('Say "keep records" or "delete records".', 'Say “keep records” or “delete records”.')):
             differences = self.compare(old, new)
             self.assertTrue(differences and all(d.allowed for d in differences))
         for old, new in (
             ('Say "yes".', 'Say “yes".'), ('Say "yes".', 'Say “yes“.'), ('Say "yes".', 'Say “no”.'),
-            ('Say "yes".', 'Say ”yes“.'),
+            ('Say "yes".', 'Say ”yes“.'), ('Say "yes" or "no".', 'Say “yes” or “no”.'),
+            ('Select "name" from "users";', 'Select “name” from “users”;'),
+            ('Select "first name" from "user table".', 'Select “first name” from “user table”.'),
             ('Say "yes" now.', 'Say "yes” now.'), ('Say "it\'s fine".', 'Say “it’s fine”.'),
             ('Say "keep records".', 'Say “keep\nrecords”.'),
             ('Say "keep records".', 'Say "keep\nrecords".'),

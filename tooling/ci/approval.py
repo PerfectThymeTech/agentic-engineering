@@ -95,8 +95,14 @@ def _committed(feature, revision):
         yield _artifact(path, mode, _git("cat-file", "blob", _revision(oid)))
 
 
+NATIVE_WINDOWS = os.name == "nt"
+_WINDOWS = ("Approval verification can't read the working tree safely on native Windows; "
+            "run it from WSL, Linux or macOS")
+
+
 @contextmanager
 def _directory(name, parent=None):
+    _require(not NATIVE_WINDOWS, _WINDOWS)
     fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
     try:
         yield fd
@@ -243,6 +249,15 @@ def _plain(text):
     return pairs
 
 
+_STATEMENT = re.compile(r"(?:select|insert|update|delete|create|drop|alter)\b", re.I)
+
+
+def _quoted_prose(text, pairs):
+    """Only multiword quotes outside statements; a single quoted word may be an identifier or literal."""
+    return all(" " in pair[0][1:-1] for pair in pairs) and not (
+        _STATEMENT.match(text) or re.search(r"\bselect\b.*\bfrom\b", text, re.I) or text.endswith(";"))
+
+
 def _changed_words(old, new):
     """Identify the changed span without quoting the surrounding paragraph."""
     left, right = old.split(), new.split()
@@ -265,6 +280,8 @@ def _paragraph_changes(old, new):
     if left != right:
         return [("material", _changed_words(left, right))]
     rules = []
+    if any(a[0][0] != b[0][0] for a, b in zip(before, after)) and not _quoted_prose(left, before):
+        return [("ambiguous", "Quoted span is not unambiguous multiword prose")]
     if any((a == "\n") != (b == "\n") for a, b in zip(old, new)):
         rules.append(("soft-wrap", "Interword space ↔ soft newline"))
     if any(a != b and a in "'’" for a, b in zip(old, new)):
@@ -766,11 +783,31 @@ def _created(comment):
     return created.replace(tzinfo=timezone.utc).timestamp()
 
 
-def _verify_comments(request, ledger, recorded, comments, permission):
+_NOTICE = re.compile(r"Approval: [\w.-]+/[\w.-]+#[0-9]+ \S+ pass [0-9]+\n"
+                     r"Question: [0-9a-f]{40}\nDesign: [0-9a-f]{40}")
+_NOTIFIER = {"login": "github-actions[bot]", "type": "Bot", "id": 41898282}
+
+
+def _writer(comment, permissions):
+    """Only a human with confirmed write access decides; unavailable evidence is never a denial."""
+    user = comment["user"]
+    if user["type"] != "User":
+        return False
+    access = permissions.get(user["login"])
+    _require(isinstance(access, dict), "Commenter permission unavailable")
+    _require(all(user[k] == access["user"][k] for k in ("id", "login", "type")), "Commenter identity mismatch")
+    roles = {access.get("permission"), access.get("role_name")}
+    return bool(roles & {"write", "maintain", "admin"}) and not roles & {"none", "read", "triage"}
+
+
+def _verify_comments(request, ledger, recorded, comments, permission, permissions=None):
+    if permissions is None:
+        permissions = {permission["user"]["login"]: permission}
     issue_url = f"https://api.github.com/repos/{request.repository}/issues/{request.number}"
     seen = set()
     notices = []
-    answers = []
+    others = []
+    commands = []
     for comment in comments:
         cid = comment["id"]
         _require(type(cid) is int and cid > 0 and cid not in seen and comment["issue_url"] == issue_url,
@@ -783,17 +820,33 @@ def _verify_comments(request, ledger, recorded, comments, permission):
                      and body.count("Approval: ") == 1 and request.notice() in body.split("\n\n"),
                      "Ambiguous or edited approval notice")
             notices.append(_created(comment))
+        elif all(user[k] == v for k, v in _NOTIFIER.items()) and any(map(_NOTICE.fullmatch, body.split("\n\n"))):
+            others.append(_created(comment))
         # The GitHub model picker qualifies the mention, not the command.
         command = re.fullmatch(r"@copilot(?:\+[a-z0-9.-]+:[a-z]+)? (.+)", body, re.S)
-        if not command or _created(comment) < request.published:
-            continue
-        text = command[1]
-        if text == f"approve {request.question}" or text in ("approve", "Q1: A"):
-            answers.append((comment, text))
-        elif re.match(r"(?:approve|Q1: B|reject|withdraw|revoke|request changes)\b", text, re.I):
-            raise ReviewRequired("Disputed approval")
+        if command:
+            commands.append((comment, command[1]))
 
     direct = f"approve {request.question}"
+    answers = []
+    for comment, text in commands:
+        created = _created(comment)
+        if created < request.published:
+            continue
+        if created <= recorded:
+            answer = text == direct or text in ("approve", "Q1: A")
+            dispute = not answer and re.match(r"(?:approve|Q1: B|reject|withdraw|revoke|request changes)\b", text, re.I)
+        else:
+            # Later generic answers belong to whichever implement or converge question is open.
+            answer = text == direct
+            dispute = not answer and (
+                re.match(r"(?:reject|withdraw|revoke|request changes)\b", text, re.I)
+                or (re.match(r"(?:approve|Q1: B)\b", text, re.I) and request.question in text))
+        if not (answer or dispute) or not _writer(comment, permissions):
+            continue
+        _require(not dispute, "Disputed approval")
+        answers.append((comment, text))
+
     linked = [(reply, command) for reply, command in answers if command == direct
               or (not request.direct_only and any(time < _created(reply) for time in notices))]
     _require(len(linked) == 1, "Missing or ambiguous approval reply")
@@ -811,26 +864,34 @@ def _verify_comments(request, ledger, recorded, comments, permission):
     _require(reply["created_at"] == reply["updated_at"] and request.published < _created(reply) <= recorded,
              "Edited or mistimed approval reply")
     if text in ("approve", "Q1: A"):
-        _require(not request.direct_only and len(notices) == 1 and request.published < notices[0] < _created(reply),
+        replied = _created(reply)
+        _require(not request.direct_only and len(notices) == 1 and request.published < notices[0] < replied,
                  "Short reply requires a unique preceding approval notice")
+        # Another request still unanswered at the reply makes a short answer ambiguous, even after a history
+        # rollback. An earlier writer's answer settles that request: its own check then sees two answers.
+        _require(all(time >= replied or any(
+            time < _created(comment) < replied and re.match(r"(?:approve|Q1: [AB])\b", command, re.I)
+            and _writer(comment, permissions) for comment, command in commands) for time in others),
+            "Short reply could answer another approval request; approve the full question commit")
 
 
 def _check_pr(feature, repository, number, head, pr):
     issue = _feature_issue(feature)
+    _require(pr["head"]["repo"]["full_name"] == repository,
+             "Approval retention isn't supported for fork pull requests; a maintainer reviews them by hand")
     _require(type(number) is int and number > 0 and pr["number"] == number
-             and re.fullmatch(r"[\w.-]+/[\w.-]+", repository, re.ASCII)
-             and pr["head"]["repo"]["full_name"] == repository and pr["head"]["sha"] == head
+             and re.fullmatch(r"[\w.-]+/[\w.-]+", repository, re.ASCII) and pr["head"]["sha"] == head
              and re.search(rf"(?im)^(?:- )?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#{issue}\b", pr["body"]),
              "Incomplete evidence or mismatched PR, issue or head")
 
 
-def _verified_history(feature, *, repository, number, head, pr, comments, complete, permission):
+def _verified_history(feature, *, repository, number, head, pr, comments, complete, permission, permissions=None):
     """Resolve D and subsequent task revisions using authenticated, fully paginated reads."""
     try:
         _require(complete is True, "Incomplete evidence for approval")
         _check_pr(feature, repository, number, head, pr)
         request, ledger, recorded, revisions = _history(feature, repository, number, _commit(head))
-        _verify_comments(request, ledger, recorded, comments, permission)
+        _verify_comments(request, ledger, recorded, comments, permission, permissions)
         return request.design, revisions
     except ReviewRequired:
         raise
@@ -953,15 +1014,26 @@ def collect(feature, repository, number, head, reply_id=None, *, snapshot=None):
         _require(len(replies) == 1, "Missing or duplicate recorded reply")
         login = replies[0]["user"]["login"]
         _require(re.fullmatch(r"[a-zA-Z0-9-]{1,39}", login), "Invalid approval author")
-        access = (snapshot["permissions"][login] if snapshot is not None else
-                  _api(f"{root}/collaborators/{login}/permission"))
-        permission = {k: access.get(k) for k in ("role_name", "permission")}
-        permission["user"] = {k: access["user"][k] for k in ("id", "login", "type")}
+        # Read each commenter's actual permission once; an unavailable record is left out, never assumed.
+        permissions = {}
+        logins = [login, *(c["user"]["login"] for c in comments
+                           if c["user"]["type"] == "User" and c["body"].startswith("@copilot"))]
+        for name in dict.fromkeys(logins):
+            if name in permissions or not re.fullmatch(r"[a-zA-Z0-9-]{1,39}", name):
+                continue
+            access = (snapshot["permissions"].get(name) if snapshot is not None else
+                      _api(f"{root}/collaborators/{name}/permission"))
+            if access is None:
+                continue
+            permissions[name] = {k: access.get(k) for k in ("role_name", "permission")}
+            permissions[name]["user"] = {k: access["user"][k] for k in ("id", "login", "type")}
+        permission = permissions[login]
         live = snapshot["live"] if snapshot is not None else _api(pull)
         _check_pr(feature, repository, number, head, live)
         _require(live["comments"] == len(comments) and live.get("updated_at") == pr.get("updated_at"),
                  "PR changed during approval verification")
         return dict(repository=repository, number=number, head=head, complete=True, permission=permission,
+                    permissions=permissions,
                     pr={"number": number, "body": live["body"], "head": {"sha": head, "repo": {"full_name": repository}}},
                     comments=comments)
     except ReviewRequired:
@@ -977,11 +1049,17 @@ def verify_reply(feature, reply_id, evidence):
              "Question changed before approval")
     login = evidence["permission"]["user"]["login"]
     _verify_comments(request, {"approval_reply": str(reply_id), "approved_by": login},
-                     datetime.now(timezone.utc).timestamp(), evidence["comments"], evidence["permission"])
+                     datetime.now(timezone.utc).timestamp(), evidence["comments"], evidence["permission"],
+                     evidence.get("permissions"))
     approved = inventory(feature, request.design)
     _require(approved == inventory(feature, evidence["head"]) == inventory(feature),
              "Design changed before recording approval")
     print(f"Verified reply {reply_id} by {login} for question {request.question}, design {request.design}")
+
+
+def feature_id(path, sep=os.sep):
+    """Feature IDs are repository paths, so keep them in POSIX form on every platform."""
+    return os.path.relpath(path).replace(sep, "/")
 
 
 def main(argv=None):
@@ -992,7 +1070,7 @@ def main(argv=None):
     mode.add_argument("--apply", action="store_true")
     mode.add_argument("--verify-reply", type=int)
     args = parser.parse_args(argv)
-    feature = os.path.relpath(args.feature_dir)
+    feature = feature_id(args.feature_dir)
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     try:
         if not repository:
