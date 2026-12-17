@@ -26,7 +26,7 @@ that state, and resumes exactly where the last session stopped. See the
 | Watch session logs | ✅ Agents tab | ✅ native logs | ✅ | ✅ Agents view | `gh agent-task view --follow` |
 | Steer a running cloud session | ✅ prompt box | ✅ follow-up | ✅ | ✅ | `copilot --resume` / `/resume` |
 | Answer questions asynchronously (`@copilot Q1: B …`) | ✅ | ✅ | ✅ | ✅ | `gh pr comment` |
-| Answer questions live, one at a time | — | via CLI remote control | ✅ local session | ✅ agent mode | ✅ |
+| Answer questions live (one reply across groups) | — | via CLI remote control | ✅ local session | ✅ agent mode | ✅ |
 | Review, request changes, merge (**Merge when ready** adds it to the merge queue) | ✅ | ✅ | ✅ (via GitHub) | ✅ | `gh pr merge` |
 | Get notified when you're needed (a 🔔 comment @mentions you once per waiting round; see [Notifications](setup.md#notifications)) | ✅ | ✅ push notifications | ✅ | — | — |
 
