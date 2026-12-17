@@ -1,7 +1,7 @@
 ---
 feature: 176-batch-sdd-pushes
 issue: 176
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -85,3 +85,4 @@ on the human's behalf.
 - 2026-12-17 — Rechecked after integrating main 0c46270 in 19c5aed: both harness imports retained, installed/source gates.py identical, nine manifest hashes verified, 487 targeted tests passed. No execution changes for the replan.
 - 2026-12-17 — Analyze pass 2: 12/12 FR and 6/6 SC mapped to 19 tasks. T014–T019 cover FR-011/012 and SC-006. Field citations and per-commit checks complete, checklist 16/16, no findings or accepted risks. Missing context/cost evidence remains a runtime stop.
 - 2026-12-17 — analyze passed after 2 passes; waiting for renewed human approval of T014–T019. No implementation or convergence authorized.
+- 2026-12-17 — approved for implementation by @marvinbuss (PR #221 comment 7810680041, analysis pass 2 at da82d6d6d529bc4ee9a24e398f99d2dcb79f74bc; T014–T019 subject to execution preflight)
