@@ -2,18 +2,14 @@
 feature: 182-promote-cloud-drafts
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: analysis pass 1
+# Answered questions: analysis pass 1
 
-The [clarification answers](spec.md#clarifications) are recorded. These
-are **new** questions about the design at `5236267`. Reply once on
-[PR #225](https://github.com/PerfectThymeTech/agentic-engineering/pull/225),
-for example `@copilot Q1: A, Q2: A, Q3: A, Q4: A` for all recommendations.
-You may instead give a short resolution (up to ten words per question).
-All four findings need fixes. Answers authorize revisions and another
-analysis pass, not implementation, activation or merge.
+[Answered at `70563b1` on PR #225](https://github.com/PerfectThymeTech/agentic-engineering/pull/225#issuecomment-7810652713):
+Q1: A, Q2: A, Q3: A, Q4: A. See [Clarifications](spec.md#clarifications).
+These answers authorize design revisions and another analysis pass only.
 
 ## Q1: A push or hold during the ready operation
 
