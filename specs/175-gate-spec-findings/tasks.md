@@ -388,7 +388,7 @@ revision. Execute T023 before T024, only after renewed approval.
   identical publisher-rendered content round-trips without accepting edits.
   (US3/AC3, FR-003, FR-005, FR-008–009)
 
-- [ ] T024 [US3] Update `docs/setup.md` for the revised recovery
+- [X] T024 [US3] Update `docs/setup.md` for the revised recovery
   contract after T023. Describe required original evidence, latest-edit and
   mirror/closure verification, coordinator read-back, failure and escalation
   paths, the deferred alternative provenance mechanism and retention limits;

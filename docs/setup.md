@@ -256,24 +256,35 @@ Offline replay and ordinary CI do **not** verify live GitHub enforcement.
    If the required attempt is missing or ambiguous, generate a fresh PR
    event (push an update if needed) or ask a maintainer to rebuild the
    queue entry. Don't substitute a manual workflow dispatch for the check.
-6. **Recover failed starts and legacy reviews.** Once no review is active,
-   an unblocked writer can remove and reapply `sdd:re-review`, even on the
-   same head. The sweep reserves a new request and passes the PR, head and
-   eligible writer in `aw_context`. Check **SDD spec-conformance review**
-   for a fresh `sdd-review-v1` body and the run's `sdd-manifest-…` and
-   `sdd-receipt-…` artifacts. Confirm that `SDD gates` evaluated that head
-   and accounts for earlier open items. When the reservation record is
-   missing, first restore the complete outstanding set from verifiable
-   publication artifacts and confirm the trusted coordinator persisted the
-   complete record before dispatching a fresh review. A clean replacement
-   review or a new request alone does not establish history.
-   If artifact recovery cannot establish the complete set, an authorized
-   maintainer must explicitly reconcile every known finding through the
-   existing attributed #154 triage process; verify that the trusted
-   coordinator persisted and read back that complete set before a fresh
-   review. Missing, expired or inconsistent evidence is not approval. If
-   completeness or persistence cannot be verified, keep the PR blocked and
-   follow the recovery instructions in the gate summary with a maintainer.
+6. **Recover failed starts and demonstrably legacy reviews.** A reservation
+   comment is a lookup aid, not proof of its contents. Before requesting a
+   fresh review, reconstruct the complete record from authenticated
+   publication receipts, source reviews, live mirror comments and verified
+   dispositions. Bind every finding to the repository, PR, reviewed revision,
+   request, workflow run and attempt. Match the exact current reservation to
+   that reconstruction; do not trust bot authorship, an editor, a timestamp
+   or a recomputable digest as proof of an edit. Revalidate each mirror root
+   and rendered-content digest against the live comment, and each closure
+   against its decision source, authorized actor and raw-reason digest.
+   Persist the reconstructed record under the per-PR coordinator, read it
+   back, and verify it before re-review. Keep the existing 65,000-byte limit:
+   never truncate an oversized record.
+
+   If a manifest has expired but its authenticated receipt survives, verify
+   that receipt against the source review and the publishing run and attempt.
+   If both the original verified receipt and authenticated reservation are
+   unavailable, remain blocked until original authenticated evidence is
+   restored. Do not substitute #154 triage, a maintainer assertion, an
+   editable bot comment, a digest, a clean review or a new request. An
+   alternative provenance mechanism is deferred. Fresh-review recovery for
+   legacy history is allowed only with authenticated evidence of the original
+   pre-structured workflow revision and publication, plus proof that no later
+   structured history or open finding is discarded; carry every known
+   finding forward. Missing records, age and an empty listing do not prove
+   legacy status. If any evidence, completeness or read-back is uncertain,
+   keep the PR blocked and ask a maintainer to restore the original evidence.
+   This recovery procedure does not activate enforcement or change settings.
+   Use `sdd:re-triage` for a missing decision index, not to replace a review.
    Use `sdd:re-triage` for a missing decision index, not to replace a review.
 7. **Roll back without losing findings.** Hold merges and queue entries
    first. Drain in-flight reviews and triage. Reconcile each open ID with
