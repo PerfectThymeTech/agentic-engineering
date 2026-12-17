@@ -348,7 +348,9 @@ class View:
                 self.entries.pop(alias, None)
         data = [repo, self.number, self.head, pr["head"].get("ref"), self.entries]
         if self.findings:
-            data.extend([self.findings, self.mirrors])
+            projection = {key: {field: row[field] for field in ("item", "sources", "roots", "review_id", "handoff")
+                                if field in row} for key, row in self.findings.items()}
+            data.extend([projection, self.mirrors])
         context = json.dumps(data, sort_keys=True, separators=(",", ":"))
         self.digest = hashlib.sha256(context.encode()).hexdigest()
         if len(self.render().encode()) > LIMIT:

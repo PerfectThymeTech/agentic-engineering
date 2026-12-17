@@ -167,7 +167,16 @@ class DecisionTest(unittest.TestCase):
             version=1, verdict="changes-requested", count=1, findings=[row["item"]])) + "\n```"
         review = dict(id=81, commit_id=HEAD, body=body, submitted_at=at(1),
                       user=dict(login=reviews.BOT), state="COMMENTED", html_url=row["sources"][0])
-        publication = dict(review=review, attempt=dict(run_id=71, run_attempt=1), history=[], request_id="c"*32)
+        target = dict(repository_id=42, pr=14, branch="feature", head=HEAD)
+        attempt = dict(run_id=71, run_attempt=1, request_id="c"*32, checkout=HEAD,
+                       workflow=reviews.WORKFLOW, ref="refs/heads/main")
+        record = reviews.parse_record(body)
+        publication = dict(review=review, target=target, attempt=attempt, history=[], request_id="c"*32,
+                           complete=True, default_ref="refs/heads/main", threads=[], dispositions=[],
+                           receipt=dict(target=target, request_id="c"*32, review_id=81,
+                                        sha256=reviews.digest(record), count=1,
+                                        verdict="changes-requested", mirrors={}))
+        rows, _ = reviews.reconcile(publication, "https://github.com/octo/repo/pull/14")
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GITHUB_REPOSITORY=REPO,
                 AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on",
                 GITHUB_REPOSITORY_ID="42", PR="14", DRY_RUN="true", GITHUB_ACTOR=reviews.BOT,
@@ -177,7 +186,7 @@ class DecisionTest(unittest.TestCase):
                 patch.object(sweep, "fetch_timeline", return_value=[]), patch.object(sweep, "fetch_triage_runs", return_value=[]), \
                 patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), patch.object(sweep, "gh_text", return_value="main"), \
                 patch.object(sweep, "permission_checker", return_value=self.writer), patch.object(sweep, "run_gh") as send, \
-                patch.object(sweep, "finding_batch", return_value=(publication, {"R81F1": row})), \
+                patch.object(sweep, "finding_batch", return_value=(publication, rows)), \
                 patch.object(sweep, "trusted_checkout") as trusted, \
                 patch.object(reviews, "reservation", return_value=dict(state="dispatched", request_id="c"*32)), \
                 patch.object(reviews, "entries", return_value=[review]):
