@@ -62,31 +62,32 @@ the existing relay and status. Compare eligibility and the displayed reason.
 - [X] T013 Extend `tooling/tests/test_checkpoint_replay.py` to drive the real decisions with T001's identical inputs and interruption variants. Record the comparison in `specs/176-batch-sdd-pushes/research.md` with #201 data if available, explicitly separating missing metrics and concurrent #205/#206 effects (FR-010, SC-001–005).
   Check: `python3 -m unittest tooling.tests.test_checkpoint_replay` demonstrates the quickstart's eight task pushes in one session, fewer total pushes and avoidable pauses, intact 18-task traces and bounded replay. Run `python3 -m unittest discover -s tooling/tests -v` with CI prerequisites; expect the harness green.
 
-## Phase 7: US3 — Verify the observation before admitting work
+## Phase 7: US3 — Verify checkpoint evidence and stop automatic continuation
 
-**Independent test:** Vary one identity, result or resource at a time while
-holding the rest of the observation fixed. No unknown may become permission.
+**Independent test:** Vary one identity or check at a time. Even a productive
+handoff with sufficient capacity must not start a wait or post a relay.
 
-- [ ] T014 [US3] In `tooling/ci/auto_continue.py` and `tooling/ci/execution_policy.py` bind the [data model](data-model.md) Observation to `Approval.revision`, `Session.actor`, run/attempt and `Handoff.key`. Match caller and owner independently, pin both PR tips and recheck trusted approval, writer and relay history before use (FR-008, FR-011).
+- [ ] T014 [US3] In `tooling/ci/auto_continue.py` and `tooling/ci/execution_policy.py` bind the [data model](data-model.md) Observation to `Approval.revision`, `Session.actor`, run/attempt and `Handoff.key` for checkpoint inspection. Pin PR tips, verify approval and history, and match the caller independently to the active owner. Keep partial facts separate from save authority (FR-008, FR-011).
   Check: `python3 -m unittest tooling.tests.test_auto_continue tooling.tests.test_reapproval` with new cases in `tooling/tests/test_auto_continue.py` rejects mixed revisions, stale attempts, untrusted or truncated history, changed approval, duplicate wake-up and takeover without losing confirmed facts.
-- [ ] T015 [US3] Replace assumed validation and dependency flags in `tooling/ci/auto_continue.py` and `tooling/ci/execution_policy.py` with the [plan](plan.md#execution-evidence-revision-fr-011012) path comparison and [contract](contracts/execution.md#observation-and-authority) check matching. Apply to relay, waiter and final recheck without changing dispatch (FR-004, FR-007, FR-011).
+- [ ] T015 [US3] Replace assumed validation and dependency flags in `tooling/ci/auto_continue.py` and `tooling/ci/execution_policy.py` with the [plan](plan.md#execution-evidence-revision-fr-011012) path comparison and [contract](contracts/execution.md#observation-and-authority) check matching. Distinguish pre-save tests for the exact batch from post-publication CI required before further work (FR-004, FR-007, FR-011).
   Check: `python3 -m unittest tooling.tests.test_auto_continue tooling.tests.test_execution_policy tooling.tests.test_continuation_wait` with cases in `tooling/tests/test_auto_continue.py` and `tooling/tests/test_execution_policy.py` distinguishes unrelated changes from affected paths, renames and ambiguous history. Only applicable, current successes qualify; reject stale green, wrong merge parents, superseded attempts, pending, failed or missing checks.
-- [ ] T016 [US3] Preserve resource-specific blockers in `tooling/ci/auto_continue.py` and `tooling/ci/execution_policy.py` for [data-model.md](data-model.md#capacity) `Session.capacity`. Remove assumed demand and usage. Require matching trusted readings or verified usage, reservations and remaining approved allowance; never override a hard stop (FR-005–006, FR-012).
-  Check: `python3 -m unittest tooling.tests.test_execution_policy tooling.tests.test_auto_continue` with cases in `tooling/tests/test_execution_policy.py` and `tooling/tests/test_auto_continue.py` accepts exact verified coverage and rejects missing, stale, exhausted, wrong-session, limit-only and unaccounted inputs with the specific reason and no relay.
+- [ ] T016 [US3] In `tooling/ci/auto_continue.py` enforce the production stop for new waits, callbacks and pre-post rechecks. Preserve [data-model.md](data-model.md#capacity) `Session.capacity` unknowns without assumed demand or usage in `tooling/ci/execution_policy.py`. Keep existing history and deduplicated notices; remove blind retry advice in `tooling/ci/notify.py` and continuation notes. No provider or activation (FR-005–006, FR-012, SC-004).
+  Update coupled cases in `tooling/tests/test_auto_continue.py`, `tooling/tests/test_continuation_wait.py`, `tooling/tests/test_sweep_replay.py`, `tooling/tests/test_execution_policy.py` and `tooling/tests/test_pr_state.py` together.
+  Check: `python3 -m unittest tooling.tests.test_auto_continue tooling.tests.test_continuation_wait tooling.tests.test_sweep_replay tooling.tests.test_execution_policy tooling.tests.test_pr_state` covers the quickstart stop matrix. Assert no new wait, relay, reservation or misleading notice even with otherwise eligible evidence; retain isolated policy and historical sweep comparisons.
 
 ## Phase 8: US1 and US2 — Exercise the installed commands and recovery
 
 **Independent test:** Run the [installed command matrix](quickstart.md#installed-command-regression-sc-006)
 against a temporary remote, including the missing-telemetry save and manual resume.
 
-- [ ] T017 [US1] First reproduce the installed CLI failure in `tooling/tests/test_gates.py`, then connect explicit budget events in `tooling/speckit/extensions/agentic/scripts/python/gates.py` to T014–T016. Compare actual Git refs, pending changes and validation; isolate the per-tool timer. Sync through Spec Kit, not manual edits (FR-002–004, FR-011–012, SC-006).
-  Check: `python3 -m unittest tooling.tests.test_gates.GatesLedgerTest tooling.tests.test_checkpoint_replay` runs source and installed `budget --event resume` and `--event before` as subprocesses, never by injecting `main()`. Assert the quickstart matrix including verified GitHub/Git inputs, unavailable, stale, untrusted and exhausted evidence, exact reasons and no network from the hook.
-- [ ] T018 [US2] Separate ordinary status, safe publication and manual reconciliation from work admission in `tooling/speckit/extensions/agentic/scripts/python/gates.py`, `tooling/ci/execution_policy.py` and `tooling/ci/status_block.py`. Sync the source command. Preserve ownership, clean-tree, tested-commit, hold, triage and confirmation guards (FR-008–009, FR-012, SC-003, SC-006).
-  Check: `python3 -m unittest tooling.tests.test_gates.GatesLedgerTest tooling.tests.test_checkpoint_replay tooling.tests.test_pr_state.StatusBlockTest` with cases in `tooling/tests/test_gates.py`, `tooling/tests/test_checkpoint_replay.py` and `tooling/tests/test_pr_state.py` compares installed `status` subprocess JSON and Markdown to PR status across the same matrix. Missing telemetry alone permits one safe save, not new work; lost acknowledgement, dirty checkout, takeover and manual resume never cause duplicate or unauthorized writes.
+- [ ] T017 [US1] In `tooling/tests/test_gates.py` and `tooling/tests/test_checkpoint_replay.py` reproduce the missing installed checkpoint decision. Connect explicit events in `tooling/speckit/extensions/agentic/scripts/python/gates.py` to the verified observation and enforce the [save predicate](contracts/execution.md#observation-and-authority) in `tooling/ci/execution_policy.py`. Preserve the offline hook and separate `publish` from `next`; sync via Spec Kit (FR-001–004, FR-008, FR-011–012, SC-002–003, SC-005–006).
+  Check: `python3 -m unittest tooling.tests.test_gates.GatesLedgerTest tooling.tests.test_checkpoint_replay tooling.tests.test_execution_policy` runs source and installed resume, before, handoff and confirmation subprocesses. Missing telemetry stops new work but permits one verified save; no unsafe or duplicate push on stale evidence, failed checks, dirty tree, takeover or lost acknowledgement. No network from the hook.
+- [ ] T018 [US2] In `tooling/speckit/extensions/agentic/scripts/python/gates.py` and `tooling/ci/status_block.py` show confirmed facts, unknowns, one reason and next actor without requiring work admission. Keep inspection and reconciliation read-only, including after manual takeover. Sync via Spec Kit (FR-008–009, FR-012, SC-003–004, SC-006).
+  Check: `python3 -m unittest tooling.tests.test_gates.GatesLedgerTest tooling.tests.test_checkpoint_replay tooling.tests.test_pr_state.StatusBlockTest` with cases in `tooling/tests/test_gates.py`, `tooling/tests/test_checkpoint_replay.py` and `tooling/tests/test_pr_state.py` compares installed status JSON and Markdown with PR status. Check exit 0, no writes or automatic retry hint, preserved checkpoint and no admission from manual reconciliation.
 
 ## Phase 9: Guidance and validation
 
-- [ ] T019 Align `tooling/speckit/extensions/agentic/commands/speckit.agentic.budget.md`, `tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.implement.wrap.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md`, `.github/copilot-instructions.md`, `docs/setup.md`, `docs/process.md` and `tooling/tests/test_agent_rules.py` with the revised contract. Explain automatic stops and manual recovery without promising telemetry (FR-011–012).
+- [ ] T019 Align `tooling/speckit/extensions/agentic/commands/speckit.agentic.budget.md`, `tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.implement.wrap.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md`, `.github/copilot-instructions.md`, `docs/setup.md`, `docs/process.md`, `tooling/tests/test_validator_tasks.py` and `tooling/tests/test_agent_rules.py` with the revised contract. Separate safe saves from work admission, and document the #228 stop without promising a retry (FR-004–005, FR-010–012, SC-001–006).
   Check: follow [quickstart.md](quickstart.md) to verify generated commands and manifest digests after normal sync. Run `python3 -m unittest discover -s tooling/tests -v` with CI prerequisites. Require the installed matrix, paired replay, agent rules and full harness green; record results and any unavailable runtime inputs in `specs/176-batch-sdd-pushes/research.md`.
 
 ## Dependencies and implementation strategy
@@ -99,7 +100,13 @@ checks may run together after each story: US1 clock and CLI cases, US2 lost
 acknowledgement and unrelated drift, US3 relay and status cases. Run the
 full paired comparison only after all adapters and guidance agree.
 
-T014 → T015 → T016 → T017 → T018 → T019 requires renewed approval and
-normal execution preflight before starting. The first increment verifies
-evidence without enabling any relay. No parallel writes: each step consumes
-the preceding contract. The isolated command and replay checks can run together.
+T001–T013 are historical completed work, not a claim that production
+continuation is eligible. T014 → T015 → T016 → T017 → T018 → T019 replace
+the six unstarted tasks under renewed approval. T014–T015 verify save facts;
+T016 stops dispatch rather than adding a provider; T017–T018 consume those
+facts once; T019 verifies the checkpoint increment. #228 alone owns proof of
+the native capacity source and positive installed admission. It is not a
+prerequisite for these checkpoint checks. Follow the [human implementation
+boundary](plan.md#summary); no agent may skip preflight. Independent
+authority, publication and status fixtures may run together after their
+prerequisites; no parallel writes.
