@@ -1,0 +1,70 @@
+# Tasks: Preserve SDD approval for proven editorial changes
+
+**Inputs:** [Plan](plan.md), [specification](spec.md), [data model](data-model.md),
+[comparison contract](contracts/approval.md) and [quickstart](quickstart.md).
+Paths below are repository-relative. Work only after explicit approval.
+
+Each task is one independently green push. For each functional change, write
+its tests first, demonstrate the expected failure locally and make them pass
+in the same task. Extend one shared case table in `tooling/tests/test_reapproval.py`.
+Use the [quickstart focused checks](quickstart.md#focused-checks) from the
+root. Record observed results only in ledger history, research or the PR.
+
+## Phase 1: Setup
+
+- [ ] T001 Before work, verify PR #224's actual human answer against [the contract](contracts/approval.md#request-and-answer) and confirm `gates.md` records its request commit and reply ID via `gates.py`; stop if unverified. Extend the temporary repository fixture in `tooling/tests/test_reapproval.py` with distinct design, request, recording and candidate commits, a squash queue, all design files and synthetic PR records. Test the fixture's distinct trees and identities without changing production behavior.
+  Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) passes, including a recording commit whose text differs from the requested revision.
+
+## Phase 2: Foundations
+
+- [ ] T002 Test and implement request and answer verification in `tooling/ci/approval.py` using `tooling/tests/test_reapproval.py` and the contract's two linkage forms (FR-001, FR-006). Enforce [data-model.md](data-model.md#inputs) `Request.D`, `Request.R`, repository/PR, issue, feature and pass, `Answer.ID`, account, permission, time and command, and `Approval.approved_by`, `Approval.approval_request`, `Approval.approval_reply` across approval history.
+  Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) resolves only the named D; missing, edited, stale, duplicated, conflicting, unauthorized or replayed evidence fails closed. Pending and withdrawn states cannot gain approval.
+- [ ] T003 Test and implement the candidate inventory in `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py` (FR-001, FR-003, FR-006). Enforce [data-model.md](data-model.md#inputs) `Artifact.path`, mode and bytes for the working tree, PR and queue. Use literal Git paths and validated revisions, no following symlinks or trusting partial history.
+  Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) sees untracked, renamed, nested and deleted contracts and model changes; absent required files, invalid inputs and unsafe paths block.
+
+## Phase 3: US1 — Retain the original decision (P1)
+
+**Independent test:** Two safe edits preserve the same D and person; the
+same text without a verified answer never authorizes work.
+
+- [ ] T004 [US1] Test and implement the ordered, two-sided paragraph comparison in `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py` (FR-002, FR-003). Cover every allowed prose rule and contrast each with the protected contexts, quote boundaries, meaningful spaces, mixed edits and structural changes in the contract.
+  Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) retains reflows, within-word apostrophes and matching quote pairs but rejects changed words, measurements, commands, examples, code, identifiers and tables.
+- [ ] T005 [US1] Test and render [data-model.md](data-model.md#inputs) `Result` decision, D, next action, affected gate and ordered differences in `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py` (FR-007). Keep validation separate and escape and bound display text.
+  Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) shows the decision first, then exact rules, locations and changes; hostile input cannot inject a workflow command or active markup.
+
+## Phase 4: US2 — Catch material changes (P1)
+
+**Independent test:** A changed limit during reflow, a removed negation in
+an earlier commit or a contract-only edit blocks under the old approval.
+
+- [ ] T006 [US2] Test and compose all file decisions and earliest reset in `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py` per [data-model.md transitions](data-model.md#state-transitions) (FR-003, FR-005, FR-006). Default to review for unsupported differences. Exercise resets against the existing ledger CLI in temporary repositories.
+  Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) reports separate number and negation failures, changed intent, constraints, risk and acceptance criteria, mixed files and model-only changes. Reset clears active attribution, preserves history and reopens started downstream work without creating approval.
+
+## Phase 5: US3 — Finish approved work without expanding it (P2)
+
+**Independent test:** Compare a tick and exact source-bound append with an
+added export requirement under the same source and a reordered task list.
+
+- [ ] T007 [US3] Test and implement ordered task comparison and fixed follow-up generation in `tooling/ci/approval.py` with `tooling/tests/test_reapproval.py` (FR-004, FR-005, FR-009). Enforce [data-model.md](data-model.md#inputs) `Task` phase, ID, completion state, instruction, continuation and source, including earlier appended work and multiple passes.
+  Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) permits only real ticks and exact allowed appends; moved details, deletion, duplicate IDs, inserted notes, changed checks, invalid sources, added wording and scope expansion block. External evidence is unaffected.
+
+## Phase 6: Integration and validation
+
+- [ ] T008 Test and wire approval-only notice links and request deduplication in `tooling/ci/notify.py`, `.github/workflows/sdd-gates.yml` and `tooling/tests/test_gates.py` (FR-001). Recheck live head, emit D and R only for a valid pinned request and preserve all other notices. Coordinate shared gate edits with #185.
+  Check: `python3 -m unittest tooling.tests.test_gates.NotifyTest -v` (quickstart) identifies one notice per request without stale or duplicate links. Run the quickstart CI pin and workflow lint checks; expect no errors.
+- [ ] T009 Test the full fixture oracle first, then connect `tooling/ci/approval.py` agent CLI and `--apply`, `tooling/ci/sdd_gates.py` and `.github/workflows/sdd-gates.yml` to the same evaluator (FR-001–009). Collect complete authenticated evidence through session reads and the workflow's read step, check head stability and isolate temporary inputs. Replace old drift exceptions and update their direct consumers in `tooling/tests/test_reapproval.py`, `tooling/tests/test_validator_tasks.py` and `tooling/tests/test_gates.py` together. Check this PR's own verified request and answer before enabling enforcement; no grandfathering.
+  Check: run `python3 -m unittest tooling.tests.test_reapproval -v`, the other two quickstart focused commands and CI pin and workflow lint checks. Every fixture yields the expected decision, attribution, reasons, action and resets across agent, PR and queue; only the agent mutates state. Queue-only changes block. Draft, assessment, exemption, review and current validation behavior remain independent.
+- [ ] T010 Test agent guidance first in `tooling/tests/test_validator_tasks.py` and `tooling/tests/test_agent_rules.py`. Update `.github/copilot-instructions.md`'s managed block, `tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md` and the specify, clarify, plan, tasks, analyze, implement and converge sources in `tooling/speckit/presets/agentic-sdd/commands/` (FR-001–009). Publish pinned requests, verify replies before recording references, call the guard on resume, design edits, before work and convergence handoff, and use the fixed append form. Preserve pre-approval resets, human questions and #160 evidence destinations.
+  Check: `python3 -m unittest tooling.tests.test_validator_tasks tooling.tests.test_agent_rules tooling.tests.test_reapproval -v` (CI unittest discovery subset) passes; all source entry points use the shared decision and none unconditionally retain additions or reset approved editorial changes.
+- [ ] T011 Document the allowlist, exact approval and recovery steps, separate validation and a mixed-edit report in `docs/process.md`. Check generated `speckit-*` skills and `.specify/integrations/copilot.manifest.json` after Spec Kit sync, without hand-editing generated files (FR-007–009).
+  Check: follow [quickstart.md](quickstart.md) and the committed-byte comparison in `tooling/speckit/presets/agentic-sdd/README.md`. Expect matching hashes, generated guard instructions, the documented retained and blocked reports and all existing CI checks green.
+
+## Dependencies and delivery
+
+T001 → T002 → T003 → US1 (T004–T005) → US2 (T006) → US3 (T007) →
+T008 → T009 → T010 → T011. US1 is the first demonstrable comparison,
+not a release gate. Keep the new comparison internal until all exception
+and blocking cases are ready. No parallel pushes: each story extends the
+same evaluator and fixtures. Independent case preparation can pair reflow
+with quotes in US1, number with negation in US2 and ticks with ordering
+in US3. Release only after integration, convergence and independent review.
