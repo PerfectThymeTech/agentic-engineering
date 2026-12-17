@@ -70,3 +70,5 @@ on the human's behalf.
 - 2026-12-17 — paused after T007: Phase 4 done
 - 2026-12-17 — resumed: T008
 - 2026-12-17 — implement session: T008–T011 (Phase 5: US3 — Explain and bound continuation)
+- 2026-12-17 — Phase 5: T008 (997f684), T009 (8b26f47), T010 (7d27598) and T011 (2112aec) published separately. 448 targeted tests passed, including 16 verified restarts and refusal at 17. Base current. T012 aligns guidance; T013 runs paired replay and full validation.
+- 2026-12-17 — paused after T011: Phase 5 done
