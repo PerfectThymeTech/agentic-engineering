@@ -110,13 +110,40 @@ not literal `on`. Do not change the automation switch's existing jobs.
    and attempt using an immutable Actions artifact with a unique attempt
    name. Include target, request, review ID, canonical SHA-256 of the
    record, verdict, count and mirror map. No raw logs or credentials.
+   Before accepting the publication, the serialized coordinator must persist
+   the complete outstanding change findings in the active bot-owned
+   reservation record. Carry forward every still-open item from the previous
+   complete record, apply only verified dispositions, then add findings from
+   this verified publication. Retain each stable finding ID, source review
+   and item identity, source target and request, severity, intent, location
+   or requirement, rationale and canonical item digest. Bind the record to
+   the repository and PR, its predecessor record, and the verified receipt
+   for each finding; bind new findings to the current reviewed target and
+   request. Include an explicit completeness marker, item count and canonical
+   digest. An empty set is an explicit complete record with count zero. On
+   every read, verify the single reservation comment's bot/App authorship,
+   marker, repository, PR, predecessor, target and request, schema, count,
+   digest and receipt links. The digest checks integrity, not provenance by
+   itself. Keep the serialized comment within the existing 65,000-byte
+   limit; on overflow, never truncate or accept the publication, and block
+   with recovery instructions.
 5. Consumers verify the artifact's owning run, trusted repository/workflow
    path, default ref and workflow revision, event, attempt and successful
    publication steps against GitHub, and compare with live review data.
    Bound artifact reads and parse only the expected data file. No execution
-   or arbitrary extraction. Paginate all sources; incomplete access, expired
-   receipts or legacy data require fresh review, not presumed success.
-   Carry forward identifiable open items before superseding prior records.
+   or arbitrary extraction. Paginate all sources. Separate current publication
+   readiness from historical artifact availability: a verified current
+   replacement may supersede an expired manifest or failed earlier
+   publication only when the authenticated reservation record proves
+   complete coverage of every outstanding change finding and the replacement
+   carries each item forward or verifies its disposition. A failed or partial
+   attempt cannot erase findings or establish completeness. If the record is
+   absent, malformed, incomplete, untrusted, over capacity, or fails to cover
+   a known item, block and give actionable reconciliation instructions; never
+   interpret missing evidence as an empty set. Legacy history without a
+   complete record requires explicit reconciliation of the full known
+   finding set through the existing triage process before a fresh trusted
+   review can replace it. A fresh-review request alone is not reconciliation.
    Treat untrusted copies as unrelated, not blockers or approval.
 
 ## Scheduling and refresh

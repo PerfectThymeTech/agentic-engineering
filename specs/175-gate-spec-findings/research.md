@@ -123,3 +123,31 @@ supporting evidence are human decisions, not autonomous fixes.
 command grammar, bot rejection or a mutable index as the only record would
 lose attribution. Treating a later clean review as a fix would discard
 unresolved findings without evidence.
+
+## Persisted finding history and replacement reviews
+
+**Decision:** In response to the linked maintainer decisions on
+[preserving open findings](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#discussion_r4960161489)
+and [recovering after failed historical attempts](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#discussion_r4960161511),
+persist a complete, authenticated snapshot of outstanding change findings
+in the bounded bot-owned reservation record when publication is verified.
+Carry that record across reservations. A fresh verified review may supersede
+expired manifests or failed earlier publication jobs only when the record
+proves complete coverage and the new review preserves or verifies the
+disposition of every open item. Missing, incomplete, untrusted or
+over-capacity state blocks with reconciliation instructions.
+
+**Why:** Review artifacts can expire or a publication job can fail after
+the latest known findings were recorded. Blocking every failed historical
+attempt prevents a valid replacement from restoring readiness, while
+skipping unavailable history can silently drop open findings. Persisting the
+verified outstanding set separates history retention from current
+publication readiness without treating absence as an empty set.
+
+**Rejected:** Discarding missing historical artifacts loses unresolved
+findings. Treating missing reservation state as empty violates FR-007.
+Keeping every expired or failed artifact permanently blocking prevents
+recovery even when a complete authenticated record and verified replacement
+are available. An unbounded record or truncating on overflow would make
+coverage unverifiable; use the existing bounded reservation-comment size
+and fail closed instead.

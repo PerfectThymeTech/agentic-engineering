@@ -3,9 +3,10 @@
 | Entity | Key and facts | Invariant |
 | --- | --- | --- |
 | Review target | repository ID, PR number, source branch, full head SHA, eligibility | Two PRs sharing a commit are not the same target. A queue SHA is a check target, not a reviewed head. |
-| Review attempt | target, request ID, trusted workflow ID, run ID and attempt, expected checkout, reserved check targets | One automatic request per target. Bind the PR and any active queue entry ID, ref and commit at reservation. Explicit recovery creates a new request. Delivery order cannot choose the winner. |
+| Review attempt | target, request ID, trusted workflow ID, run ID and attempt, expected checkout, reserved check targets, complete outstanding-finding record | One automatic request per target. Bind the PR and any active queue entry ID, ref and commit at reservation. Carry the last complete finding record across reservations. Explicit recovery creates a new request. Delivery order cannot choose the winner. |
 | Publication | attempt, GitHub review ID and URL, body digest, verdict, count, finding list, published inline IDs | Only a complete, verified publication for the active request satisfies review. A clean review lists zero findings. |
 | Finding | PR-local stable ID, source review and local key, prior_id, severity, intent, requirement or location, rationale, optional thread root | Body and inline sources describe one item. Same text alone never merges items. |
+| Outstanding-finding record | repository and PR, predecessor record, verified receipt per finding, source target and request per finding, completeness marker, count, canonical digest, unresolved finding identities and source digests | Stored in the single bot-owned reservation comment. Verify authorship, repository, PR, predecessor and receipt provenance; the digest is an integrity check, not provenance. Explicit empty is complete. Enforce the 65,000-byte serialized-comment limit without truncation. |
 | Disposition | finding, source snapshot, action, actor, source link, reason or proof, verified revision and time | History is append-only. Current status is derived, not supplied by the reviewer. |
 | Evaluation | target, required run and attempt, queue ref and SHA if applicable, snapshot digest, blockers, advice, recovery | Success requires a complete unchanged snapshot and all pre-existing checks. |
 
@@ -35,6 +36,14 @@
   once per review. Retain its ID and append the new source. Reject unknown,
   closed, foreign or conflicting matches. Without a link, keep the new and
   prior items distinct. Repeated identical input has no side effects.
+- At verified publication, persist the full unresolved change set and its
+  verified source identities in the reservation record before accepting the
+  result. Carry every item forward until a verified fix or authorized
+  dismissal. A replacement may supersede expired manifests or failed
+  historical publication attempts only when this authenticated record proves
+  complete coverage and the replacement reconciles every open item. Missing,
+  malformed, incomplete, untrusted or over-capacity records block; never
+  substitute an empty set.
 - **Required** → awaiting triage → fix awaiting verification, or awaiting
   human → verified fixed or dismissed with reason. An explanation,
   escalation, failed publication, thread resolution or label alone never

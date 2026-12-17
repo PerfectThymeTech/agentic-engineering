@@ -253,6 +253,52 @@ to active mode. Keep the branch draft; no deployment between tasks.
   history or the PR. Live GitHub enforcement: **not verified**. No separate
   test PR, queue exercise, merge or settings changes for convergence.
 
+## Phase 8: US3 — retain findings across review attempts (P1)
+
+**Independent test:** Lose a prior publication's artifacts between
+reservations. A verified replacement may restore readiness only when the
+authenticated reservation record proves complete coverage and every
+outstanding finding is carried forward or verified disposed.
+
+- [ ] T020 [US3] Test then implement persistence of the complete outstanding
+  change-finding set in the bot-owned reservation record at verified
+  publication in `tooling/ci/spec_findings.py` and
+  `tooling/ci/triage_sweep.py`, with regressions in
+  `tooling/tests/test_spec_findings.py` and
+  `tooling/tests/test_sweep_replay.py`. Bind the record to the verified
+  receipt and live repository, PR, target and request; validate bot
+  authorship, schema, explicit completeness, count and canonical digest.
+  Carry every unresolved item across reservations, including an explicit
+  complete empty set. Enforce the 65,000-byte reservation-comment bound
+  without truncation; missing, malformed, unauthenticated or over-capacity
+  state blocks with recovery. Run
+  `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay`
+  (quickstart history-retention regression): artifact loss preserves all
+  previously verified open findings and corrupted or incomplete records
+  never become an empty set.
+- [ ] T021 [US3] Test then separate historical retention from current
+  publication readiness in `tooling/ci/spec_findings.py` and
+  `tooling/ci/triage_sweep.py`, covering expired manifests and failed or
+  partial earlier publications in `tooling/tests/test_spec_findings.py`
+  and `tooling/tests/test_sweep_replay.py`. Allow a verified replacement to
+  supersede unavailable attempts only when T020's authenticated record
+  proves complete coverage and the replacement preserves or verifies every
+  open item. Missing, incomplete, untrusted or over-capacity history and
+  known findings absent from the record remain blocking. Run
+  `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay`
+  (quickstart history-retention regression): complete history permits a
+  valid replacement; incomplete history and unaccounted partial publications
+  block with actionable reconciliation instructions.
+- [ ] T022 [US3] Update `docs/setup.md` and
+  `specs/175-gate-spec-findings/quickstart.md` for recovery from expired
+  manifests, failed or partial publication, and missing or incomplete
+  reservation history. State that maintainers must reconcile known open
+  items before a fresh review can supersede unavailable history. Manually
+  verify the rollout heading, links, activation order and recovery steps
+  against `contracts/review.md`: the procedure remains actionable and never
+  directs users to activate enforcement, change settings or treat missing
+  evidence as success.
+
 ## Dependencies and execution order
 
 T001 → T002 → US1 (T003–T005) → US2 (T006–T008) → US3 (T009–T011)
@@ -260,7 +306,9 @@ T001 → T002 → US1 (T003–T005) → US2 (T006–T008) → US3 (T009–T011)
 not a deployable intermediate state. US2 uses its verified snapshots;
 US3 needs both the identity and refresh paths. After T013 and renewed
 approval, T017 → T018 → T019; run the independent mode cases in parallel,
-not the pushes.
+not the pushes. The review-history decision reopens the design after
+convergence: implement T020 → T021 → T022 only after fresh analysis and
+explicit approval, then converge and rerun the full hosted CI verification.
 
 ## Parallel opportunities and implementation strategy
 

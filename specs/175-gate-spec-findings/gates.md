@@ -6,13 +6,13 @@ clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: passed
-analyze_passes: 4
+analyze: in-progress
+analyze_passes: 5
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 4
 converge_gap_passes: 0
 review_rounds: 1
@@ -111,3 +111,7 @@ on the human's behalf.
 - 2026-12-17 — Converged after 3 passes; local tests green (578). Review fix 88132ac restricts the PR fixture to verified local commit IDs; all five PR/queue comparisons and the 2 → 2 → 1 → 0 replay passed. Lint and pin checks passed, five workflows compiled without drift. Hosted CodeQL tracked separately on #185. Live enforcement not verified.
 - 2026-12-17 — Converged after 4 passes; local tests green (597). Hosted CodeQL remained red on 0782513. Follow-up f9f66e5 selects only local fixture refs and verifies both commit IDs independently. Rechecked all five comparisons and the full suite after integrating 97fbc72; no lint errors or lock drift. Verify the new hosted result on #185 separately.
 - 2026-12-17 — review round 1: 2 applied, 0 rejected, 2 escalated
+- 2026-12-17 — plan and tasks reopened after maintainer decisions 4960161489 and 4960161511; outstanding findings persist in the bounded bot-owned reservation; expired or failed history is superseded only with complete authenticated coverage; implementation and convergence await fresh analysis and approval
+- 2026-12-17 — plan created or updated
+- 2026-12-17 — tasks created or updated
+- 2026-12-17 — analyze pass 5 started for the revised review-history design

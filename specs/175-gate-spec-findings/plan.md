@@ -1,6 +1,6 @@
 # Implementation Plan: Enforce spec findings without inline threads
 
-**Branch**: `copilot/fix-sdd-gates-green-status` | **Date**: 2026-12-16 | **Spec**: [#175](spec.md)
+**Branch**: `copilot/fix-sdd-gates-green-status` | **Date**: 2026-12-17 | **Spec**: [#175](spec.md)
 
 **Input**: Issue #175, both [clarification rounds and the installation decision](spec.md#clarifications).
 
@@ -17,8 +17,11 @@ for alternatives.
 - **Runtime:** existing Python 3 standard library for deterministic policy,
   Bash, `gh` and `jq` for Actions integration on GitHub-hosted Linux.
   Keep gh-aw for independent review and triage, not for the merge decision.
-- **Storage:** GitHub reviews, threads, comments and run artifacts. No
-  database, committed state, new dependency, permission, secret or ruleset.
+- **Storage:** GitHub reviews, threads, comments and run artifacts. The
+  serialized coordinator persists the complete outstanding finding set in
+  its bot-owned reservation comment, bounded by the existing 65,000-byte
+  comment limit and bound to verified publication receipts. No database,
+  committed state, new dependency, permission, secret or ruleset.
 - **Verification:** Per the [maintainer's direction](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7787714832),
   use offline integration replay and normal hosted CI for implementation
   and convergence. Keep Python `unittest`, action pin checks, actionlint,
@@ -62,12 +65,26 @@ replacement before rollout, not just a successful dispatch.
    pre-check, lock, snapshot, output guard, audit and recovery. Preserve
    decision checks and the three-round limit. A verification-only round
    never pushes. Show the same next actor in the check and decision index.
-4. **FR-001, FR-010–011, SC-005:** Implement the [mode contract](contracts/review.md#activation)
+   After every verified publication, persist the complete authenticated
+   outstanding-finding set in the bot-owned reservation before the result
+   can satisfy a gate. Carry it into the next reservation and update it only
+   from verified findings and dispositions. Bound the record by the existing
+   comment limit; overflow or incomplete provenance blocks.
+4. **Historical recovery:** Keep current publication readiness separate from
+   the availability of older manifests or publication jobs. A verified
+   replacement can supersede expired or failed historical attempts only when
+   the persisted record proves complete coverage and the replacement
+   reconciles every open item. Missing, incomplete, untrusted or oversized
+   records fail closed with actionable recovery. Add regression-first
+   coverage for artifact loss between reservations, expired manifests, and
+   failed or partial publications with complete and incomplete history.
+5. **FR-001, FR-010–011, SC-005:** Implement the [mode contract](contracts/review.md#activation)
    across gate, sweep, publisher, triage and generated locks. First replay
    the [pre-install baseline](research.md#default-branch-bootstrap) offline
    with the new branch under test. Gate only the structured additions,
    including imports and helper downloads, not the original jobs. Reuse
-   `Review target` eligibility; no new record format or decision channel.
+   `Review target` eligibility and extend the existing bot-owned reservation;
+   add no separate state store or decision channel.
    Treat inactive installation and active enforcement as separate paths,
    not a fallback on error. Ship the entire change together, inactive.
    Follow the [operator procedure](../../docs/setup.md#upgrading-required-spec-reviews)
@@ -98,3 +115,16 @@ specs/175-gate-spec-findings/
 - `tooling/tests/`: offline fixtures, policy, event replay and workflow
   integration. `docs/process.md`, `docs/setup.md`, `docs/assessment.md`
   and `CHANGELOG.md`: policy, recovery and upgrade order.
+
+## Review-history retention revision
+
+The maintainer decisions on [artifact loss](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#discussion_r4960161489)
+and [expired or failed attempts](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#discussion_r4960161511)
+are one design change. The trusted coordinator will store the complete
+outstanding change-finding set in the bot-owned reservation record when it
+verifies a publication. A later reservation carries the record forward.
+Historical artifacts may be unavailable without blocking a verified
+replacement only when this authenticated, bounded record proves complete
+coverage. Missing or incomplete history never means no findings. The
+regression-first work is planned in Phase 8 of `tasks.md`; implementation and
+convergence remain blocked on fresh analysis and explicit approval.

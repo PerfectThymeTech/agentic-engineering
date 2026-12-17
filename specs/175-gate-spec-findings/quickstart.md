@@ -64,3 +64,16 @@ in shallow CI. Exercise the actual workflow steps and CLI, not only YAML text.
    only after merge. Follow the refresh, evidence, recovery and rollback
    steps there. A dispatch, label or draft check is not proof. No live
    PR or queue exercise is required for implementation or convergence.
+
+## Review-history retention regression (Phase 8)
+
+Before implementing the revised history design, add the cases to
+`tooling.tests.test_spec_findings` and `tooling.tests.test_sweep_replay`.
+Use `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay`
+to verify that artifact loss between reservations preserves every known open
+finding; expired manifests and failed or partial earlier publications can be
+superseded only with complete authenticated reservation coverage; and missing,
+incomplete, untrusted or over-capacity records block with recovery
+instructions. The new verified review must not drop an unresolved item.
+This is offline evidence only; live GitHub enforcement remains **not
+verified**.
