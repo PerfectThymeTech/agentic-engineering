@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 
 from tooling.tests.test_agent_rules import IMPLEMENTATION_EVIDENCE
-from tooling.tests.test_gates import gates, sdd_gates
+from tooling.ci.approval import Artifact, TaskPlan
+from tooling.tests.test_gates import gates
 
 
 PRESET = Path(__file__).resolve().parents[1] / "speckit/presets/agentic-sdd"
@@ -62,12 +63,11 @@ class TaskGenerationTest(unittest.TestCase):
             progress = gates.task_progress(path.parent)
             self.assertEqual((progress["total"], progress["done"], progress["scope"]), (3, 1, ["T012"]))
 
-        def approved_lines(text):
-            return sdd_gates._task_blocks(text)[0]["T012"]
-
-        self.assertEqual(approved_lines(example), approved_lines(example.replace("[ ]", "[X]")))
-        self.assertNotEqual(approved_lines(example), approved_lines(task))
-        self.assertNotEqual(approved_lines(example), approved_lines(example.replace("make diagrams", "echo ok")))
+        plan = TaskPlan({"spec.md": Artifact("spec.md", "100644", b""),
+                         "tasks.md": Artifact("tasks.md", "100644", example.encode())})
+        self.assertEqual([d.rule for d in plan.compare(example.replace("[ ]", "[X]"))[0]], ["task-tick"])
+        for changed in (task, example.replace("make diagrams", "echo ok")):
+            self.assertTrue(any(not d.allowed for d in plan.compare(changed)[0]))
 
 
 class TaskImplementationTest(unittest.TestCase):

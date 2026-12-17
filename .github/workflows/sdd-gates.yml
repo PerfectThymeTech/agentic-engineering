@@ -211,6 +211,8 @@ jobs:
       - name: Evaluate gates
         id: eval
         env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
           EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           UNRESOLVED_THREADS: ${{ steps.threads.outputs.unresolved }}
@@ -227,7 +229,9 @@ jobs:
           TRIAGE_RUNNING="$(jq -r '[.labels[].name] | index("sdd:review-triage") != null' "${pr}")"
           PR_BODY="$(jq -r '.body // ""' "${pr}")"
           export BASE_SHA IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY
-          python3 "${HARNESS}/sdd_gates.py"
+          # Only the reader gets credentials. Stream evidence once, never via a checkout file or job output.
+          python3 -I "${HARNESS}/sdd_gates.py" --collect-approval |
+            env -u GH_TOKEN python3 -I "${HARNESS}/sdd_gates.py" --approval-stdin
 
       - name: Sync phase and needs-input labels
         # Not in the merge queue: the pull request's own runs keep its labels.

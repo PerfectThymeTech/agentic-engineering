@@ -1,5 +1,7 @@
 """Verify approval evidence, compare the approved design and apply agent-only resets."""
 
+import argparse
+import json
 import os
 import re
 import stat
@@ -736,10 +738,15 @@ def _history(feature, repository, number, head):
             _require(not pending and all(state[key] == current[key] for key in refs),
                      "Approval was withdrawn or replaced")
             question, _ = _record(revision, questions)
-            _require(question == {"feature": state["feature"], "gate": "analyze", "round": str(round_number),
-                                  "status": "answered"}, "Approval question superseded")
-            recorded = int(timestamp)
+            answered = question == {"feature": state["feature"], "gate": "analyze", "round": str(round_number),
+                                    "status": "answered"}
+            _require(answered or (question["feature"] == state["feature"]
+                                  and question["gate"] in ("implement", "converge")),
+                     "Approval question superseded")
+            # Walking backwards: only the actual transition must still carry the answered question.
+            recorded = int(timestamp) if answered else None
         else:
+            _require(recorded is not None, "Missing answered approval at recording")
             _require(state["approval"] == "pending" and state["awaiting"] == "human"
                      and not any(state.get(key) for key in refs), "Invalid approval transition")
             pending = True
@@ -808,15 +815,20 @@ def _verify_comments(request, ledger, recorded, comments, permission):
                  "Short reply requires a unique preceding approval notice")
 
 
+def _check_pr(feature, repository, number, head, pr):
+    issue = _feature_issue(feature)
+    _require(type(number) is int and number > 0 and pr["number"] == number
+             and re.fullmatch(r"[\w.-]+/[\w.-]+", repository, re.ASCII)
+             and pr["head"]["repo"]["full_name"] == repository and pr["head"]["sha"] == head
+             and re.search(rf"(?im)^(?:- )?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#{issue}\b", pr["body"]),
+             "Incomplete evidence or mismatched PR, issue or head")
+
+
 def _verified_history(feature, *, repository, number, head, pr, comments, complete, permission):
     """Resolve D and subsequent task revisions using authenticated, fully paginated reads."""
     try:
-        issue = _feature_issue(feature)
-        _require(complete is True and type(number) is int and number > 0 and pr["number"] == number
-                 and re.fullmatch(r"[\w.-]+/[\w.-]+", repository, re.ASCII)
-                 and pr["head"]["repo"]["full_name"] == repository and pr["head"]["sha"] == head
-                 and re.search(rf"(?im)^(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#{issue}\b", pr["body"]),
-                 "Incomplete evidence or mismatched PR, issue or head")
+        _require(complete is True, "Incomplete evidence for approval")
+        _check_pr(feature, repository, number, head, pr)
         request, ledger, recorded, revisions = _history(feature, repository, number, _commit(head))
         _verify_comments(request, ledger, recorded, comments, permission)
         return request.design, revisions
@@ -901,3 +913,110 @@ def apply_reset(feature, result):
                            check=True, capture_output=True, timeout=15)
     except (OSError, subprocess.SubprocessError) as exc:
         raise ReviewRequired("Could not record approval reset; inspect the ledger before continuing") from exc
+
+
+def _api(path, *options):
+    try:
+        response = subprocess.run(["gh", "api", path, *options], check=True, capture_output=True, timeout=30)
+        return json.loads(response.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ReviewRequired("Authenticated GitHub read failed or timed out") from exc
+
+
+def collect(feature, repository, number, head, reply_id=None):
+    """Authenticated reads only. Never load evidence from the candidate checkout."""
+    _feature_issue(feature)
+    _require(re.fullmatch(r"[\w.-]+/[\w.-]+", repository, re.ASCII)
+             and not {".", ".."}.intersection(repository.split("/")) and number > 0, "Invalid repository or PR")
+    root = f"repos/{repository}"
+    pull = f"{root}/pulls/{number}"
+    try:
+        if reply_id is None:
+            ledger, _ = _record(_commit(head), f"{feature}/gates.md")
+            reply_id = int(ledger["approval_reply"])
+        pr = _api(pull)
+        _check_pr(feature, repository, number, head, pr)
+        _require(type(pr["comments"]) is int and 0 < pr["comments"] <= 5000, "Invalid or excessive comment count")
+        pages = _api(f"{root}/issues/{number}/comments?per_page=100", "--paginate", "--slurp")
+        _require(isinstance(pages, list) and all(isinstance(page, list) for page in pages)
+                 and sum(map(len, pages)) == pr["comments"], "Incomplete PR comment history")
+        comments = []
+        for page in pages:
+            for item in page:
+                comment = {k: item[k] for k in ("id", "created_at", "updated_at", "issue_url")}
+                comment["user"] = {k: item["user"][k] for k in ("id", "login", "type")}
+                relevant = item["body"].startswith("@copilot") or comment["user"]["login"] == "github-actions[bot]"
+                comment["body"] = item["body"] if relevant else ""
+                comments.append(comment)
+        replies = [c for c in comments if c["id"] == reply_id]
+        _require(len(replies) == 1, "Missing or duplicate recorded reply")
+        login = replies[0]["user"]["login"]
+        _require(re.fullmatch(r"[a-zA-Z0-9-]{1,39}", login), "Invalid approval author")
+        access = _api(f"{root}/collaborators/{login}/permission")
+        permission = {k: access.get(k) for k in ("role_name", "permission")}
+        permission["user"] = {k: access["user"][k] for k in ("id", "login", "type")}
+        live = _api(pull)
+        _check_pr(feature, repository, number, head, live)
+        _require(live["comments"] == len(comments) and live.get("updated_at") == pr.get("updated_at"),
+                 "PR changed during approval verification")
+        return dict(repository=repository, number=number, head=head, complete=True, permission=permission,
+                    pr={"number": number, "body": live["body"], "head": {"sha": head, "repo": {"full_name": repository}}},
+                    comments=comments)
+    except ReviewRequired:
+        raise
+    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+        raise ReviewRequired("Malformed GitHub evidence or approval references") from exc
+
+
+def verify_reply(feature, reply_id, evidence):
+    """Check a proposed transition without writing or granting approval."""
+    request = pending_request(feature, evidence["repository"], evidence["number"], evidence["head"])
+    _require(not _git("diff", "--name-only", request.question, "--", f"{feature}/questions.md"),
+             "Question changed before approval")
+    login = evidence["permission"]["user"]["login"]
+    _verify_comments(request, {"approval_reply": str(reply_id), "approved_by": login},
+                     datetime.now(timezone.utc).timestamp(), evidence["comments"], evidence["permission"])
+    approved = inventory(feature, request.design)
+    _require(approved == inventory(feature, evidence["head"]) == inventory(feature),
+             "Design changed before recording approval")
+    print(f"Verified reply {reply_id} by {login} for question {request.question}, design {request.design}")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--feature-dir", required=True)
+    parser.add_argument("--pr", type=int, required=True)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true")
+    mode.add_argument("--verify-reply", type=int)
+    args = parser.parse_args(argv)
+    feature = os.path.relpath(args.feature_dir)
+    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    try:
+        if not repository:
+            repository = subprocess.check_output(["gh", "repo", "view", "--json", "nameWithOwner", "--jq",
+                                                  ".nameWithOwner"], text=True, stderr=subprocess.PIPE,
+                                                 timeout=15).strip()
+        head = _git("rev-parse", "HEAD").decode().strip()
+        if args.verify_reply is not None:
+            verify_reply(feature, args.verify_reply, collect(feature, repository, args.pr, head, args.verify_reply))
+            return 0
+        evidence = {}
+        if _working_ledger(feature).get("approval") == "approved":
+            evidence = collect(feature, repository, args.pr, head)
+        result = evaluate(feature, **evidence)
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
+        reason = str(exc) if isinstance(exc, ReviewRequired) else "Unable to verify approval evidence"
+        result = Result("review required", None, _REVIEW, None, (), reason)
+    try:
+        print(render_report(result, repository=repository))
+        if args.apply:
+            apply_reset(feature, result)
+    except ReviewRequired as exc:
+        print(f"Approval: review required. {_display(str(exc))}. {_REVIEW}")
+        return 1
+    return int(result.decision != "retained")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

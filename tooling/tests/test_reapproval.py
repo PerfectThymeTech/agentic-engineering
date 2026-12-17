@@ -5,7 +5,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import chdir
+from contextlib import chdir, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,8 +18,6 @@ sdd_gates = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sdd_gates)
 GATES = ROOT / "tooling/speckit/extensions/agentic/scripts/python/gates.py"
 FEATURE = "specs/007-login"
-TASKS = ("# Tasks\n\n- T000 Record the event\n- [ ] T001 Build the form\n  Require MFA.\n"
-         "- [ ] T002 Validate input\n  No authentication required.\n\n## Docs\n\n- [ ] T003 Update the guide\n")
 
 
 class ApprovalRepository(unittest.TestCase):
@@ -46,144 +45,6 @@ class ApprovalRepository(unittest.TestCase):
     def commit(self, message):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", message)
-
-
-class ApprovalDriftTest(ApprovalRepository):
-    """SDD gates reopens analyze and approval when approved artifacts change afterwards."""
-
-    def setUp(self):
-        super().setUp()
-        self.write("spec.md", "# Spec\n\nFR-001 Log in.\n")
-        self.write("plan.md", "# Plan\n\nUse a form.\n")
-        self.write("tasks.md", TASKS)
-        self.ledger("pending")
-        self.commit("plan and tasks")
-        self.ledger("approved")
-        self.commit("approve")
-
-    def ledger(self, approval):
-        self.write("gates.md", f"---\nfeature: 007-login\nissue: 7\napproval: {approval}\n---\n")
-
-    def test_unchanged_artifacts_ticked_and_added_tasks_pass(self):
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
-        tasks = TASKS.replace("- [ ] T001", "- [x] T001").replace("- T000", "- [x] T000")
-        tasks = tasks.replace("\n## Docs", "- [ ] T011 Fix a converge gap\n  Under T002's phase.\n\n## Docs")
-        self.write("tasks.md", tasks + "- [ ] T012 Another gap\n")
-        self.write("spec.md", "# Spec\r\n\r\nFR-001 Log in.  \r\n")
-        self.commit("implement and converge")
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "ticks, added tasks, and CRLF don't count")
-
-    def test_evidence_on_an_approved_task_is_drift_but_external_notes_and_follow_ups_are_not(self):
-        ticked = TASKS.replace("[ ] T001", "[X] T001")
-        note = "Baseline passed; allocated IDs 4–6."
-        self.write("tasks.md", ticked.replace("  Require MFA.", f"  Require MFA.\n  {note}"))
-        self.assertIn("`tasks.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
-
-        self.write("tasks.md", ticked)
-        self.write("research.md", note)
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
-
-        follow_up = ("\n## Phase 4: Convergence\n\n"
-                     "- [ ] T004 Verify the missing ID allocations per FR-001 (partial)\n"
-                     "  Check: the validator should report zero duplicate IDs.\n"
-                     "  Record the observed result and allocations with `gates.py log`.\n")
-        self.write("tasks.md", ticked + follow_up)
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
-
-    def test_changed_spec_plan_or_reworded_task_fails(self):
-        self.write("plan.md", "# Plan\n\nUse a form and a captcha.\n")
-        self.write("tasks.md", TASKS.replace("Validate input", "Validate input on the server"))
-        problems = sdd_gates.approval_drift(FEATURE)
-        self.assertEqual(len(problems), 1)
-        self.assertIn("`plan.md`, `tasks.md` changed after the implementation was approved", problems[0])
-        self.assertIn("analyze=in-progress approval=pending implement=pending converge=pending", problems[0])
-        Path(FEATURE, "spec.md").unlink()
-        self.assertIn("`spec.md`", sdd_gates.approval_drift(FEATURE)[0], "a deleted artifact counts")
-
-    def test_moved_task_details_and_blank_lines_in_examples_count(self):
-        swapped = TASKS.replace("Require MFA.", "@").replace("No authentication required.", "Require MFA.")
-        self.write("tasks.md", swapped.replace("@", "No authentication required."))
-        self.assertIn("`tasks.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
-        self.write("tasks.md", TASKS)
-        self.write("plan.md", "# Plan\n\nUse a form.\n\n```text\nalpha\n\nbeta\n```\n")
-        self.commit("plan example")
-        self.ledger("pending")
-        self.commit("reopen")
-        self.ledger("approved")
-        self.commit("approve the example")
-        self.write("plan.md", "# Plan\n\nUse a form.\n\n```text\nalpha\nbeta\n```\n")
-        self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
-
-    def test_artifact_added_after_approval_counts(self):
-        self.ledger("pending")
-        Path(FEATURE, "plan.md").unlink()
-        self.commit("reopen without a plan")
-        self.ledger("approved")
-        self.commit("approve without a plan")
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "absent then and now is not drift")
-        self.write("plan.md", "# Plan\n\nUse a passkey.\n")
-        self.commit("add the plan")
-        self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
-
-    def test_reopening_and_approving_again_moves_the_baseline(self):
-        self.write("spec.md", "# Spec\n\nFR-001 Log in with a passkey.\n")
-        self.commit("requirement change")
-        self.assertEqual(len(sdd_gates.approval_drift(FEATURE)), 1)
-        self.ledger("pending")
-        self.commit("reopen approval")
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "a pending approval is the normal gate's job")
-        self.ledger("approved")
-        self.commit("approve again")
-        with patch.object(sdd_gates, "_git", wraps=sdd_gates._git) as git:
-            self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
-        reads = [call for call in git.call_args_list if call.args[0] == "show" and call.args[1].endswith("/gates.md")]
-        self.assertEqual(len(reads), 2, "no need to read ledger revisions before the gate reopened")
-
-    def test_quoting_current_approval_does_not_hide_drift_or_move_baseline(self):
-        self.write("plan.md", "# Plan\n\nUse a passkey.\n")
-        for approval in ('"approved"', "'approved'"):
-            with self.subTest(approval=approval):
-                self.ledger(approval)
-                self.commit("change approval formatting")
-                self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
-
-    def test_quoted_historical_approval_sets_baseline(self):
-        self.ledger("pending")
-        self.commit("reopen approval")
-        self.ledger('"approved"')
-        self.write("plan.md", "# Plan\n\nUse a passkey.\n")
-        self.commit("approve again")
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
-        self.write("plan.md", "# Plan\n\nUse a password instead.\n")
-        self.ledger("approved")
-        self.commit("change the plan and remove approval quotes")
-        self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE)))
-
-    def test_squash_queue_commit_uses_the_pull_request_history(self):
-        self.write("plan.md", "# Plan\n\nUse a passkey.\n")
-        self.commit("change the plan after approval")
-        head = self.squash_for_queue()
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "a squash commit has no approval history")
-        self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE, head)))
-
-    def test_without_history_or_approval_nothing_is_reported(self):
-        self.git("checkout", "-q", "--orphan", "fresh")
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "no commit recorded the approval")
-        self.assertEqual(sdd_gates.approval_drift("specs/999-missing"), [])
-
-    def test_evaluate_fails_a_ready_and_a_draft_pull_request(self):
-        target = Path(".specify/extensions/agentic/scripts/python")
-        target.mkdir(parents=True)
-        (target / "gates.py").write_bytes(GATES.read_bytes())
-        self.write("plan.md", "# Plan\n\nSomething else.\n")
-        for draft in (True, False):
-            result = sdd_gates.evaluate([f"{FEATURE}/plan.md"], draft=draft, exempt=False)
-            self.assertFalse(result["ok"])
-            self.assertTrue(any("changed after the implementation was approved" in m for m in result["messages"]))
-        self.commit("change the plan")
-        head = self.squash_for_queue()
-        result = sdd_gates.evaluate([f"{FEATURE}/plan.md"], draft=False, exempt=False, approval_history=head)
-        self.assertTrue(any("changed after the implementation was approved" in m for m in result["messages"]))
 
 
 class ApprovalHistory(ApprovalRepository):
@@ -228,19 +89,19 @@ class ApprovalHistory(ApprovalRepository):
                       "html_url": f"https://github.com/{self.repository}/pull/{self.number}#issuecomment-101",
                       "created_at": "2026-01-01T12:02:00Z", "updated_at": "2026-01-01T12:02:00Z"}
 
-    def record_approval(self, *, tick=True):
+    def record_approval(self, *, tick=True, minute=3):
         self.write("questions.md", self.question.replace("status: open", "status: answered"))
         self.write("gates.md", self.analyzed + "approval: approved\nawaiting: agent\n"
                    f"approved_by: {self.reply['user']['login']}\napproval_request: {self.request}\n"
                    f"approval_reply: {self.reply['id']}\n---\n\n## History\n\n"
                    f"- Approved design {self.design} via {self.reply['html_url']}\n")
-        self.recording = self.revision("record approval", 3)
+        self.recording = self.revision("record approval", minute)
         tasks = Path(FEATURE, "tasks.md").read_text(encoding="utf-8")
         if tick:
             self.write("tasks.md", tasks.replace("[ ] T001", "[X] T001"))
         else:
             self.write("research.md", "Implementation evidence.\n")
-        self.candidate = self.revision("complete task", 4)
+        self.candidate = self.revision("complete task", minute + 1)
         self.pr = {"number": self.number, "body": "Closes #7",
                    "head": {"sha": self.candidate, "repo": {"full_name": self.repository}}}
 
@@ -347,6 +208,19 @@ class ApprovalHistoryTest(ApprovalHistory):
         with self.assertRaises(approval.ReviewRequired):
             self.verify()
 
+    def test_later_work_questions_do_not_replace_the_recording_transition(self):
+        self.record_approval()
+        for gate in ("implement", "converge"):
+            self.write("questions.md", self.question.replace("gate: analyze", f"gate: {gate}"))
+            self.candidate = self.revision("ask about work", 6)
+            self.pr["head"]["sha"] = self.candidate
+            self.assertEqual(self.verify(), self.design)
+        self.write("questions.md", self.question)
+        self.candidate = self.revision("reopen approval", 7)
+        self.pr["head"]["sha"] = self.candidate
+        with self.assertRaises(approval.ReviewRequired):
+            self.verify()
+
     def test_duplicate_ledger_keys_fail_closed(self):
         self.analyzed += "approval: pending\n"
         self.record_approval()
@@ -410,6 +284,204 @@ MATERIAL_CASES = (
     ("contract", "contracts/nested/retention.md", "Return the date.", "Hide the date.", "tasks"),
     ("instruction", "tasks.md", "- [ ] T001 Keep records.", "- [ ] T001 Delete records.", "analyze"),
 )
+
+
+class ApprovalIntegrationTest(ApprovalHistory):
+    plan = (ApprovalHistory.plan + '\nWe don\'t say "keep records".\n\n'
+            "```text\nalpha\n\nbeta\n```\n\n| table entry |\n\nRun git status.\n\n"
+            "Use user_id here.\n\nMeasure 12 cm carefully.\n\nExample:\n\nKeep this example.\n")
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.dict(os.environ, GITHUB_REPOSITORY=self.repository))
+        self.enterContext(patch.object(sdd_gates, "GATES", GATES))
+        self.args = ["--feature-dir", FEATURE, "--pr", str(self.number)]
+        self.ledger = Path(FEATURE, "gates.md")
+        self.tasks = Path(FEATURE, "tasks.md").read_text()
+
+    def oracle(self, decision, gate=None, rule=None, **changes):
+        head = self.git("rev-parse", "HEAD")
+        self.pr["head"]["sha"] = self.candidate = head
+        self.pr["body"] = "## Summary\n\n- Fixes #7"
+        evidence = self.evidence() | changes
+        expected = approval.evaluate(FEATURE, **evidence)
+        self.assertEqual((expected.decision, expected.earliest_gate), (decision, gate))
+        if rule:
+            self.assertIn(rule, [d.rule for d in expected.differences])
+        if decision in ("retained", "reopened"):
+            self.assertEqual(expected.D, self.design)
+        before = self.ledger.read_bytes()
+        queue = self.git("commit-tree", "HEAD^{tree}", "-m", "squash")
+        for revision in (head, queue):
+            result = sdd_gates.evaluate([f"{FEATURE}/spec.md"], draft=True, exempt=False,
+                                        candidate=revision, evidence=evidence)
+            self.assertEqual(result["approval"], expected)
+            self.assertEqual(result["ok"], decision in ("retained", "not approved"), result["messages"])
+            self.assertEqual(before, self.ledger.read_bytes())
+        with patch.object(approval, "collect", return_value=evidence), redirect_stdout(StringIO()) as out:
+            self.assertEqual(approval.main(self.args + ["--apply"]), int(decision != "retained"))
+        self.assertIn(approval.render_report(expected, repository=self.repository), out.getvalue())
+        fields, _ = approval._parse_record(self.ledger.read_bytes())
+        if gate:
+            gates = ("clarify", "plan", "tasks", "analyze", "approval", "implement", "converge")
+            for key in gates[gates.index(gate):]:
+                self.assertEqual(fields[key], "pending")
+            self.assertFalse(fields["approved_by"])
+        elif decision == "review required":
+            self.assertEqual((fields["awaiting"], fields["approved_by"]), ("human", "reviewer"))
+        else:
+            self.assertEqual(before, self.ledger.read_bytes())
+
+    def test_shared_candidate_matrix(self):
+        self.record_approval(tick=False)
+        original = self.candidate
+        section = TaskApprovalTest.section
+        rows = [
+            ("research.md", "External evidence", "retained", None, None),
+            ("plan.md", self.plan.replace("Keep records", "Keep\nrecords"), "retained", None, "soft-wrap"),
+            ("plan.md", self.plan.replace("don't", "don’t"), "retained", None, "apostrophe"),
+            ("plan.md", self.plan.replace('"keep records"', '“keep records”'), "retained", None, "quote-pair"),
+            ("plan.md", self.plan.replace("records for 30", "records\nfor 90"), "reopened", "tasks", "material"),
+            ("plan.md", self.plan.replace("Do not export", "Do\nexport"),
+             "reopened", "tasks", "material"),
+            ("plan.md", self.plan.replace("alpha\n\n", "alpha\n"), "reopened", "tasks", "protected"),
+            ("plan.md", self.plan.replace('"keep records"', '“keep records"'), "review required", None, "ambiguous"),
+            ("contracts/new.md", "New contract", "reopened", "tasks", "structure"),
+            ("contracts/nested/retention.md", None, "reopened", "tasks", "structure"),
+            ("tasks.md", self.tasks.replace("[ ]", "[x]"), "retained", None, "task-tick"),
+            ("tasks.md", self.tasks + section, "retained", None, "convergence"),
+            ("tasks.md", self.tasks + section.replace("expect 30", "expect 90"), "reopened", "analyze", "material"),
+            ("tasks.md", self.tasks + section.replace("for 30", "for 90"), "reopened", "clarify", "scope"),
+            ("tasks.md", self.tasks + section.replace("FR-001", "FR-999"), "review required", None, "unsupported"),
+            ("tasks.md", self.tasks + "  Observed results.\n", "reopened", "analyze", "material"),
+            ("tasks.md", self.tasks.split("  Check:")[0], "reopened", "analyze", "material"),
+            ("tasks.md", self.tasks + "- [ ] T001 Duplicate\n", "reopened", "analyze", "material"),
+            ("spec.md", None, "review required", None, "missing"),
+        ]
+        for word in ("table", "git", "user_id", "cm", "this"):
+            rows.append(("plan.md", self.plan.replace(word, "changed"), "reopened", "tasks", None))
+        for _, path, _, new, gate in MATERIAL_CASES:
+            rows.append((path, new + "\n", "reopened", gate, None))
+        for path, text, decision, gate, rule in rows:
+            with self.subTest(path=path, text=text):
+                self.git("checkout", "-q", "--detach", "-f", original)
+                if text is None:
+                    Path(FEATURE, path).unlink()
+                else:
+                    self.write(path, text)
+                self.commit("edit candidate")
+                self.oracle(decision, gate, rule)
+
+    def test_incomplete_or_disputed_evidence(self):
+        self.record_approval()
+        for changes in ({"complete": False}, {"comments": []}, {"head": self.design},
+                        {"comments": [dict(self.reply, updated_at="2026-01-01T12:03:00Z")]},
+                        {"comments": [self.reply, dict(self.reply, id=102, body="@copilot withdraw")]},
+                        {"permission": dict(self.permission, permission="read")}):
+            with self.subTest(changes=changes):
+                self.git("restore", "--", str(self.ledger))
+                self.oracle("review required", **changes)
+
+    def test_queue_only_change_and_independent_validation(self):
+        self.record_approval()
+        self.write("contracts/nested/retention.md", "Queue only.\n")
+        head = self.squash_for_queue()
+        paths = [f"{FEATURE}/spec.md"]
+        for sha, decision in ((head, "retained"), (self.git("rev-parse", "HEAD"), "reopened")):
+            result = sdd_gates.evaluate(paths, draft=False, exempt=False, unresolved=1,
+                                        candidate=sha, evidence=self.evidence())
+            self.assertEqual(result["approval"].decision, decision)
+            self.assertFalse(result["ok"])
+            self.assertIn("unresolved", " ".join(result["messages"]))
+
+    def test_workflow_reader_and_tokenless_queue_summary(self):
+        self.record_approval()
+        self.write("plan.md", self.plan.replace("30", "90"))
+        head = self.squash_for_queue()
+        Path("paths").write_text(f"{FEATURE}/spec.md\n")
+        env = dict(PR="42", HEAD_SHA=self.git("rev-parse", "HEAD"), BASE_SHA=self.design,
+                   APPROVAL_HISTORY=head, CHANGED_FILES="paths", IS_DRAFT="true", EXEMPT="false",
+                   GITHUB_STEP_SUMMARY="summary", GITHUB_OUTPUT="outputs")
+        with patch.dict(os.environ, env), patch.object(sdd_gates.approval, "collect", return_value=self.evidence()) as read, \
+                patch.object(sys, "argv", ["gates", "--collect-approval"]), redirect_stdout(StringIO()) as pipe:
+            self.assertEqual(sdd_gates.main(), 0)
+            read.assert_called_once_with(FEATURE, self.repository, self.number, head)
+            self.assertNotIn("approved_by", pipe.getvalue())
+        with patch.dict(os.environ, env), patch.object(sys, "stdin", StringIO(pipe.getvalue())), \
+                patch.object(sys, "argv", ["gates", "--approval-stdin"]), redirect_stdout(StringIO()), \
+                patch.object(sdd_gates.approval, "_api", side_effect=AssertionError):
+            self.assertEqual(sdd_gates.main(), 1)
+        summary = Path("summary").read_text()
+        self.assertIn("Approval: reopened", summary)
+        self.assertIn("30 → 90", summary)
+        self.assertLess(summary.index("Next action:"), summary.index("Current validation:"))
+        self.assertNotIn(self.reply["body"], summary)
+
+    def test_fresh_approval_advances_baseline_only_after_new_reply(self):
+        self.record_approval()
+        self.write("plan.md", self.plan.replace("30", "90"))
+        self.write("gates.md", self.analyzed.replace("analyze: passed", "analyze: in-progress")
+                   + "approval: pending\nawaiting: agent\n---\n")
+        old_design = self.design
+        self.design = self.revision("reopen approval", 5)
+        self.oracle("not approved")
+        self.analyzed = self.analyzed.replace("passes: 1", "passes: 2")
+        self.question = self.question.replace("round: 1", "round: 2").replace("pass 1", "pass 2")
+        self.question = self.question.replace(old_design, self.design)
+        self.write("questions.md", self.question)
+        self.write("gates.md", self.analyzed + "approval: pending\nawaiting: human\n---\n")
+        self.request = self.revision("second request", 6)
+        original = self.reply
+        self.reply = dict(original, id=102, body=f"@copilot approve {self.request}",
+                          created_at="2026-01-01T12:07:00Z", updated_at="2026-01-01T12:07:00Z")
+        self.record_approval(tick=False, minute=8)
+        self.oracle("retained", comments=[original, self.reply])
+
+    def test_repeat_wrap_and_quoted_ledger_do_not_move_baseline(self):
+        self.record_approval()
+        self.write("gates.md", self.ledger.read_text().replace("approval: approved", 'approval: "approved"'))
+        self.write("plan.md", self.plan.replace("Keep records", "Keep\nrecords"))
+        self.commit("first wrap")
+        self.oracle("retained", rule="soft-wrap")
+        self.write("plan.md", self.plan.replace("records for", "records\nfor").replace("don't", "don’t"))
+        self.commit("second wrap")
+        self.oracle("retained", rule="apostrophe")
+        self.write("plan.md", self.plan.replace("30", "90"))
+        self.commit("change limit")
+        self.write("plan.md", self.plan.replace("records for 30", "records\nfor 90"))
+        self.commit("wrap again")
+        self.oracle("reopened", "tasks", "material")
+
+    def test_agent_read_failure_and_pending_are_not_approval(self):
+        with patch.object(approval, "_api", side_effect=approval.ReviewRequired("Unavailable")), \
+                redirect_stdout(StringIO()) as out:
+            self.assertEqual(approval.main(self.args), 1)
+            self.assertIn("Approval: not approved", out.getvalue())
+            self.record_approval()
+            self.assertEqual(approval.main(self.args), 1)
+            self.assertIn("Approval: review required", out.getvalue())
+            self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_authenticated_collection_requires_complete_pages_and_stable_head(self):
+        self.record_approval()
+        pr = dict(self.pr, comments=1)
+        with patch.object(approval, "_api", side_effect=[pr, [[self.reply]], self.permission, pr]) as api:
+            evidence = approval.collect(FEATURE, self.repository, self.number, self.candidate)
+            self.assertEqual(approval.verified_design(FEATURE, **evidence), self.design)
+            self.assertIn("--paginate", api.call_args_list[1].args)
+        for responses in ([pr, [[]]], [pr, [[self.reply]], self.permission, dict(pr, head={"sha": self.design})]):
+            with patch.object(approval, "_api", side_effect=responses), self.assertRaises(approval.ReviewRequired):
+                approval.collect(FEATURE, self.repository, self.number, self.candidate)
+
+    def test_verify_before_recording_is_read_only(self):
+        pr = {"number": 42, "body": "Closes #7", "comments": 1,
+              "head": {"sha": self.request, "repo": {"full_name": self.repository}}}
+        with patch.object(approval, "_api", side_effect=[pr, [[self.reply]], self.permission, pr]), \
+                redirect_stdout(StringIO()) as out:
+            self.assertEqual(approval.main(self.args + ["--verify-reply", "101"]), 0)
+        for ref in (self.request, self.design, "reviewer", "101"):
+            self.assertIn(ref, out.getvalue())
+        self.assertEqual(self.git("status", "--porcelain"), "")
 
 
 class ApprovalDecisionTest(ApprovalHistory):

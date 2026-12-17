@@ -416,6 +416,15 @@ class SddGatesTest(unittest.TestCase):
         self.assertEqual((draft["label"], draft["issue"]), ("sdd:clarify", "7"))
         self.assertFalse(sdd_gates.evaluate(paths, draft=False, exempt=False)["ok"])
 
+    def test_claimed_approval_needs_evidence_even_on_a_draft(self):
+        run("set", "--feature-dir", str(self.feature), *PASSED)
+        paths = ["specs/007-login/spec.md"]
+        for draft in (True, False):
+            result = sdd_gates.evaluate(paths, draft=draft, exempt=False)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["approval"].decision, "review required")
+        self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=True)["ok"])
+
     def test_unreadable_gate_metadata_cannot_confirm_issue_ownership(self):
         read = sdd_gates.run_gates
 
