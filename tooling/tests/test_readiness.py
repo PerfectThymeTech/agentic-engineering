@@ -1760,6 +1760,23 @@ class PromotionTest(PromotionFixture):
         self.assertEqual(len(self.attempts), 1)
         self.assertFalse(self.writes)
 
+    def test_work_started_during_final_authority_read_blocks_write(self):
+        relay = self.api.relay
+
+        def start_work(args, *, timeout):
+            response = relay(args, timeout=timeout)
+            if self.attempts and "viewerCanUpdate" in " ".join(args):
+                self.timeline.append({"event": "copilot_work_started", "id": 120, "created_at": "2026-12-10T11:00:00Z",
+                                      "actor": {"type": "Bot", "id": 198982749, "login": "Copilot"}})
+            return response
+
+        self.api.relay = start_work
+        with self.assertRaises(recovery.Pending) as raised:
+            self.promote_with_history()
+        self.assertEqual(raised.exception.stage, "activity")
+        self.assertEqual(len(self.attempts), 1)
+        self.assertFalse(self.writes)
+
     def test_hold_label_on_last_read_is_case_insensitive(self):
         def changed(api, pr):
             holds = readiness_github.read_holds(api, pr)
@@ -1817,14 +1834,14 @@ class PromotionTest(PromotionFixture):
             response = self.request(args, timeout=timeout)
             if self.attempts and "issues/7/timeline?" in args[-1]:
                 timeline_reads += 1
-                if timeline_reads == 2:  # After the candidate's activity check.
+                if timeline_reads == 3:  # After the candidate's and the final activity checks.
                     self.pr["head"]["sha"] = "d" * 40
             return response
 
         self.api.gh = changed
         with self.assertRaises(recovery.Ineligible):
             self.promote_with_history()
-        self.assertEqual(timeline_reads, 2)
+        self.assertEqual(timeline_reads, 3)
         self.assertFalse(self.writes)
 
     def test_human_return_while_reading_ready_history_reports_actual_draft(self):

@@ -411,6 +411,9 @@ def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str,
             policy = readiness.read_policy(root, checkout_sha=checkout_sha, default_sha=draft.base)
         except ValueError:
             raise Ineligible("Readiness policy unavailable", Stop.MANUAL) from None
+        # Cloud work can start after the candidate's activity check, during its authority read.
+        if notify.copilot_working(api.pages(f"issues/{draft.number}/timeline")):
+            raise Pending("Cloud activity is pending", "activity")
         live = _live_state(api, draft, read_holds)
         if live.holds is None or not readiness.permits_ready(policy, draft.base, draft.head, live):
             raise Ineligible("Automatic readiness disabled, held or no longer current", Stop.MANUAL)
