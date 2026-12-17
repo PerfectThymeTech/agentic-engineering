@@ -7,7 +7,7 @@ status: open
 
 # Review-history analysis
 
-## Renewed implementation approval
+## Q1: Renewed implementation approval
 
 **Question:** Do you approve the revised spec, plan, and tasks for implementation?
 
@@ -22,7 +22,7 @@ permissions, run a live merge-queue trial, or merge.
 | A | `@copilot approve` to start implementation |
 | B | `@copilot Q1: <requested changes>` |
 
-## Q1: Proof of the latest coordinator edit (analysis pass 8, HIGH)
+## Answered Q1: Proof of the latest coordinator edit (analysis pass 8, HIGH)
 
 The [contract](contracts/review.md#publication) and T023 require the latest
 reservation edit to be verified as a trusted coordinator update. The existing
@@ -60,7 +60,7 @@ timestamp or recomputable digest is insufficient. If the binding or complete
 set cannot be established, require authenticated restoration or remain blocked.
 This answer does not approve implementation.
 
-## Q2: Legacy review recovery boundary (analysis pass 8, HIGH)
+## Answered Q2: Legacy review recovery boundary (analysis pass 8, HIGH)
 
 [US3 scenario 3](spec.md#user-story-3---resolve-or-recover-without-an-inline-anchor-priority-p1),
 FR-010 and SC-004 expect a fresh review to recover irreconcilable legacy
