@@ -82,6 +82,12 @@ def audit_line(url: str, key: str, selected: Response) -> str:
             f"([source]({url}#issuecomment-{selected.id}))")
 
 
+def publication_safe_reason(reason: str) -> str:
+    """Render mentions as inert code spans, matching the safe-output publisher."""
+    mention = re.compile(r"(?<![\w`])(@[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)(?![\w`])")
+    return mention.sub(r"`\1`", reason)
+
+
 def recheck_line(root: int, source: str) -> str:
     return f"Decision E{root}: [decision]({source})"
 
@@ -202,9 +208,10 @@ def check_findings(view: View, keys: list[str], items: list[dict], limit: bool) 
         result = {"digest": hashlib.sha256(line.encode()).hexdigest(), "review_id": row["review_id"],
                   "finding": hashlib.sha256(encoded.encode()).hexdigest()}
         if action == "reject":
-            if text != "Not applied: " + view.response.reason:
+            if text != "Not applied: " + publication_safe_reason(view.response.reason):
                 raise ValueError("Dismissal requires the original reason.")
             result["action"] = "dismissed"
+            result["reason_digest"] = hashlib.sha256(view.response.reason.encode()).hexdigest()
         elif re.fullmatch(r"Escalated: \S.+; Maintainer: \S.+; Verify: \S.+", text):
             result["action"] = "escalated"
         else:

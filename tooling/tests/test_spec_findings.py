@@ -67,7 +67,8 @@ def with_mirror(snapshot, key="F1", root=501):
     return snapshot
 
 
-def triage_round(snapshot, key, action, run=120, pushed=""):
+def triage_round(snapshot, key, action, run=120, pushed="", reason="obsolete requirement",
+                 published_reason=None):
     choices = sweep.triage_decisions
     rows, _ = spec_findings.reconcile(snapshot, PR_URL)
     pr = dict(number=17, head=dict(sha=HEAD, ref="feature/login"))
@@ -78,10 +79,10 @@ def triage_round(snapshot, key, action, run=120, pushed=""):
     if action == "dismissed":
         source = dict(event="commented", user=dict(login="owner", type="User"), id=400,
                       created_at="2026-12-16T10:58:00Z", updated_at="2026-12-16T10:58:00Z",
-                      body=f"triage: reject {key} @{view.code} -- obsolete requirement")
+                      body=f"triage: reject {key} @{view.code} -- {reason}")
         view.response = choices.parse(source)
         events.append(source)
-        text = "Not applied: obsolete requirement"
+        text = "Not applied: " + (published_reason if published_reason is not None else reason)
     elif action == "escalated":
         text = "Escalated: unclear scope; Maintainer: clarify login; Verify: login test on original branch."
     else:
@@ -164,6 +165,27 @@ class HistoryTest(unittest.TestCase):
         restored = spec_findings.restore_outstanding_record(source, "request-83", PR_URL)
         self.assertEqual(restored["count"], 1)
         self.assertIn("R82F1", spec_findings.outstanding_open(restored))
+
+    def test_coordinator_restores_only_complete_verified_history_and_covers_known_items(self):
+        source = review_snapshot(82, [CHANGE])
+        record = sweep.outstanding_record_from_snapshot(
+            spec_findings, source, source["target"], "request-83", None, {}, PR_URL)
+        self.assertEqual(record["count"], 1)
+        self.assertIn("R82F1", spec_findings.outstanding_open(record))
+
+        with self.assertRaises(spec_findings.InvalidReview):
+            sweep.outstanding_record_from_snapshot(
+                spec_findings, dict(source, complete=False), source["target"], "request-83", None, {}, PR_URL)
+        with self.assertRaises(spec_findings.InvalidReview):
+            sweep.outstanding_record_from_snapshot(
+                spec_findings, source, source["target"], "request-83", None,
+                {"R81F1": "0" * 64}, PR_URL)
+
+        partial = with_mirror(review_snapshot(83, [CHANGE]))
+        partial["receipt"]["mirrors"] = {}
+        with self.assertRaises(spec_findings.InvalidReview):
+            sweep.outstanding_record_from_snapshot(
+                spec_findings, partial, partial["target"], "request-84", None, {}, PR_URL)
 
     def test_new_reservation_carries_authenticated_history_without_dropping_items(self):
         source = review_snapshot(81, [CHANGE])
@@ -314,6 +336,63 @@ class HistoryTest(unittest.TestCase):
                        "\n<!-- gh-aw-agentic-workflow: workflow_id: other -->")):
             read_outcomes(snapshot, {120: ([events[0], dict(events[-1], **change)], audit)})
             self.assertTrue(self.evaluate(snapshot)[0])
+
+    def test_published_mention_rendering_preserves_the_raw_dismissal_commitment(self):
+        snapshot = review_snapshot(81, [dict(CHANGE, severity="BLOCKING")])
+        events, audit = triage_round(
+            snapshot, "R81F1", "dismissed", reason="duplicates @another-reviewer report",
+            published_reason="duplicates `@another-reviewer` report")
+        result = audit[0]["results"]["R81F1"]
+        self.assertEqual(result["reason_digest"],
+                         hashlib.sha256(b"duplicates @another-reviewer report").hexdigest())
+        read_outcomes(snapshot, {120: (events, audit)})
+        self.assertFalse(self.evaluate(snapshot)[0])
+        self.assertEqual(snapshot["dispositions"][0]["source"], 400)
+        self.assertEqual(snapshot["dispositions"][0]["reason_digest"], result["reason_digest"])
+
+        bad_events = deepcopy(events)
+        bad_events[-1]["body"] = bad_events[-1]["body"].replace(
+            "`@another-reviewer`", "`@different-reviewer`")
+        read_outcomes(snapshot, {120: (bad_events, audit)})
+        self.assertTrue(self.evaluate(snapshot)[0])
+
+        bad_audit = deepcopy(audit)
+        bad_audit[0]["results"]["R81F1"]["reason_digest"] = "0" * 64
+        read_outcomes(snapshot, {120: (events, bad_audit)})
+        self.assertTrue(self.evaluate(snapshot)[0])
+
+        with self.assertRaises(ValueError):
+            triage_round(review_snapshot(81, [dict(CHANGE, severity="BLOCKING")]), "R81F1",
+                         "dismissed", reason="duplicates @another-reviewer report",
+                         published_reason="different reason")
+
+    def test_footer_only_inline_mirror_is_bound_to_verified_first_attempt_audit(self):
+        snapshot = with_mirror(review_snapshot(81, [dict(CHANGE, severity="BLOCKING")]))
+        events, audit = triage_round(snapshot, "R81F1", "dismissed")
+        summary = events[-1]["body"]
+        line = next(row for row in summary.splitlines() if row.startswith("Finding R81F1:"))
+        footer = ("\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-review-triage, "
+                  f"run: https://github.com/octo/example/actions/runs/120 -->")
+
+        def thread(reply_body, **reply_fields):
+            reply = {"databaseId": 700, "body": reply_body,
+                     "author": {"__typename": "Bot", "login": "github-actions[bot]"},
+                     "lastEditedAt": None, "isMinimized": False, **reply_fields}
+            return [{"id": "T501", "isResolved": False,
+                     "comments": [{"databaseId": 501}, reply]}]
+
+        read_outcomes(snapshot, {120: (events, audit)}, threads=thread(line + footer))
+        self.assertFalse(self.evaluate(snapshot)[0])
+
+        for body, fields in (
+            (line + footer.replace("/120 -->", "/121 -->"), {}),
+            (line + footer + '\n<!-- gh-aw-execution: {"run_attempt":"2","run_id":"120"} -->', {}),
+            (line + footer + "\n<!-- gh-aw-execution: invalid -->", {}),
+            (line + footer, {"lastEditedAt": "2026-12-16T11:01:00Z"}),
+        ):
+            with self.subTest(body=body, fields=fields):
+                read_outcomes(snapshot, {120: (events, audit)}, threads=thread(body, **fields))
+                self.assertTrue(self.evaluate(snapshot)[0])
 
     def test_handoff_and_unrelated_checks_never_close_a_finding(self):
         snapshot = review_snapshot(81, [CHANGE])

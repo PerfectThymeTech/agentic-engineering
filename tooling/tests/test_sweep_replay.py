@@ -26,6 +26,7 @@ import spec_findings as reviews  # noqa: E402
 
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/sdd-triage-sweep.yml"
+SPEC_REVIEW_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/sdd-spec-review.md"
 QUEUE_BRANCH = "gh-readonly-queue/main/pr-14-abcdef"
 
 
@@ -742,6 +743,91 @@ class CoordinatorTest(unittest.TestCase):
 
 
 class SweepReplayTest(unittest.TestCase):
+    def test_oversized_outstanding_history_is_rejected_without_truncation(self):
+        with patch.object(triage_sweep, "gh_text") as publish:
+            with self.assertRaises(reviews.InvalidReview):
+                triage_sweep.save_reservation(175, None, {"history": "x" * 65000})
+        publish.assert_not_called()
+
+    def test_spec_review_waits_only_for_the_matching_dispatch_reservation(self):
+        source = SPEC_REVIEW_WORKFLOW.read_text(encoding="utf-8").splitlines()
+        start = next(index for index, line in enumerate(source) if "script: |" in line)
+        indent = len(source[start]) - len(source[start].lstrip()) + 2
+        script = []
+        for line in source[start + 1:]:
+            current = len(line) - len(line.lstrip())
+            if line.strip() and current < indent:
+                break
+            script.append(line[indent:] if line.strip() else "")
+
+        runner = r"""
+const fs = require("fs");
+const script = process.argv[1];
+const scenario = JSON.parse(process.argv[2]);
+const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
+const pr = {state: "open", draft: false, changed_files: 1, labels: [],
+  head: {sha: scenario.head, ref: "feature", repo: {id: 42}},
+  base: {repo: {id: 42}}};
+let commentReads = 0;
+const commentsEndpoint = {};
+const filesEndpoint = {};
+const github = {rest: {pulls: {get: async () => ({data: pr}), listFiles: filesEndpoint},
+  issues: {listComments: commentsEndpoint}}, paginate: async endpoint => {
+    if (endpoint === filesEndpoint) return [{filename: "specs/175-feature/spec.md"}];
+    const records = scenario.comments[Math.min(commentReads, scenario.comments.length - 1)];
+    commentReads++;
+    return records;
+  }};
+const output = {};
+const notices = [];
+const core = {notice: value => notices.push(value), setOutput: (key, value) => output[key] = value};
+const context = {repo: {owner: "octo", repo: "repo"}, runId: 123, sha: scenario.revision,
+  actor: "github-actions[bot]", ref: "refs/heads/main", eventName: "workflow_dispatch",
+  payload: {inputs: {item_number: "17", request_id: "request-1", review_head: scenario.head,
+    aw_context: JSON.stringify({actor: "maintainer", pr_head_sha: scenario.head})},
+    repository: {default_branch: "main"}}};
+const proc = {env: {AGENTIC_WORKFLOWS: "on", SDD_SPEC_FINDINGS: "on", GITHUB_RUN_ATTEMPT: "1"}};
+(async () => {
+  await new AsyncFunction("context", "github", "core", "process", "setTimeout", script)(
+    context, github, core, proc, callback => { callback(); });
+  console.log(JSON.stringify({output, notices, commentReads}));
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+
+        head, revision = "a" * 40, "b" * 40
+        marker = "<!-- sdd-spec-request-v1 -->\n"
+
+        def comment(state="sending", **updates):
+            record = {"state": state, "request_id": "request-1", "revision": revision, "actor": "maintainer",
+                      "target": {"pr": 17, "repository_id": 42, "head": head, "branch": "feature"},
+                      **updates}
+            return [{"user": {"login": "github-actions[bot]"}, "body": marker + json.dumps(record)}]
+
+        def evaluate(comments):
+            scenario = {"head": head, "revision": revision, "comments": comments}
+            result = subprocess.run(
+                ["node", "-e", runner, "\n".join(script), json.dumps(scenario)],
+                capture_output=True, check=True, text=True)
+            return json.loads(result.stdout)
+
+        dispatched = comment("dispatched", run_id=123, run_attempt=1)
+        visible = evaluate([comment(), dispatched])
+        self.assertEqual(visible["output"]["same_repo"], "true")
+        self.assertEqual(visible["commentReads"], 2)
+
+        for stale in (
+            comment("dispatched", run_id=124, run_attempt=1),
+            comment("dispatched", run_id=123, run_attempt=2),
+            comment("sending", request_id="replacement"),
+            comment("pending"),
+        ):
+            with self.subTest(stale=stale):
+                result = evaluate([comment(), stale])
+                self.assertEqual(result["output"]["same_repo"], "false")
+        timeout = evaluate([comment()])
+        self.assertEqual(timeout["output"]["same_repo"], "false")
+        self.assertEqual(timeout["commentReads"], 5)
+
     def test_older_dispatched_wait_cannot_replace_a_newer_native_request(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         waiter = workflow.split("\njobs:\n  wait:")[1].split("\n  resolve:")[0]

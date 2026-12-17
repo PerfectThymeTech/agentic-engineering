@@ -123,3 +123,5 @@ on the human's behalf.
 - 2026-12-17 — approved for implementation by @marvinbuss in PR comment 7802943490; Phase 8 T020–T022 only at analysis pass 6
 - 2026-12-17 — implement session: T020–T022 (Phase 8: US3 — retain findings across review attempts)
 - 2026-12-17 — review round 2: 1 applied, 0 rejected, 3 escalated; acknowledged maintainer design instructions 4960161489 and 4960161511, carried out by e5ce16c, d7a24ba and the Phase 8 approval
+- 2026-12-17 — implement session: T020–T022 (Phase 8)
+- 2026-12-17 — T020 complete: persisted and recovered only complete verified outstanding-finding history; tested coverage loss, partial evidence, safe dismissal reason rendering, footer-only inline audit binding, and dispatch ordering. Targeted unittest suite passed 140 tests; gh-aw v1.4.8 lock validation and action-pin check passed.

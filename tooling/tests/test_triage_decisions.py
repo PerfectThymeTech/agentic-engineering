@@ -1,5 +1,6 @@
 """Exercise the sweep and the trusted grouped-decision checks without posting to GitHub."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -138,6 +139,13 @@ class DecisionTest(unittest.TestCase):
         self.assertEqual(check("Not applied: obsolete")["R81F1"]["action"], "dismissed")
         with self.assertRaises(ValueError):
             check("Not applied: different reason")
+        view.response = view.response._replace(reason="duplicates @another-reviewer report")
+        prefix = choices.finding_prefix(view, "R81F1")
+        dismissed = check("Not applied: duplicates `@another-reviewer` report")["R81F1"]
+        self.assertEqual(dismissed["reason_digest"],
+                         hashlib.sha256(b"duplicates @another-reviewer report").hexdigest())
+        with self.assertRaises(ValueError):
+            check("Not applied: duplicates @another-reviewer report")
 
     def test_finding_dispatch_binds_the_live_claim_and_omits_agent_text(self):
         view = sweep.decision_view(REPO, PR, [], self.writer, [], {"R81F1": finding()})

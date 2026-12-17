@@ -1002,17 +1002,35 @@ def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
 
 
 def audit_run(body: str, base: str) -> int | None:
-    """Only the final workflow footer and its execution metadata identify this write."""
+    """Only a final workflow footer with first-attempt execution metadata identifies a summary."""
+    return _audit_run(body, base, allow_missing_execution=False)
+
+
+def _audit_run(body: str, base: str, *, allow_missing_execution: bool) -> int | None:
     footer = body.rpartition("<!-- gh-aw-agentic-workflow:")[2]
-    marker, _, suffix = footer.partition("-->")
+    marker, separator, suffix = footer.partition("-->")
     run = re.search(r",\s*run:\s*" + re.escape(base) + r"/actions/runs/([1-9][0-9]*)\s*(?:,|$)", marker)
     execution = re.fullmatch(r"\s*<!-- gh-aw-execution:\s*(\{.*\})\s*-->\s*", suffix)
-    if run and TRIAGE_FOOTER.search(marker) and execution:
+    if not separator or not run or not TRIAGE_FOOTER.search(marker):
+        return None
+    if not execution:
+        return int(run[1]) if allow_missing_execution and not suffix.strip() else None
+    try:
         metadata = json.loads(execution[1])
-        if (str(metadata.get("run_attempt")) == "1" and str(metadata.get("run_id", run[1])) == run[1]
-                and metadata.get("publishing_job", {}).get("key", "safe_outputs") == "safe_outputs"):
-            return int(run[1])
+    except (ValueError, TypeError):
+        return None
+    if (str(metadata.get("run_attempt")) == "1" and str(metadata.get("run_id", run[1])) == run[1]
+            and metadata.get("publishing_job", {}).get("key", "safe_outputs") == "safe_outputs"):
+        return int(run[1])
     return None
+
+
+def inline_audit_run(comment: dict, base: str) -> int | None:
+    """Allow footer-only inline mirrors only when the workflow-bot reply is original."""
+    if (comment.get("lastEditedAt") or comment.get("isMinimized")
+            or not is_triage_reply(comment)):
+        return None
+    return _audit_run(comment.get("body") or "", base, allow_missing_execution=True)
 
 
 def verified_fix(result: dict, landing: dict, head: str, detail: str) -> bool:
@@ -1104,10 +1122,12 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
                 outcome = dict(id=key, finding=result["finding"], run=run, summary=summary["id"],
                                time=summary["created_at"], action=action, detail=detail)
                 if action == "dismissed":
+                    reason_digest = hashlib.sha256(selected.reason.encode()).hexdigest() if selected else ""
                     if (not selected or selected.action != "reject" or landing["pushed"]
-                            or detail != "Not applied: " + selected.reason):
+                            or result.get("reason_digest") != reason_digest
+                            or detail != "Not applied: " + triage_decisions.publication_safe_reason(selected.reason)):
                         continue
-                    outcome.update(source=selected.id, actor=selected.login)
+                    outcome.update(source=selected.id, actor=selected.login, reason_digest=reason_digest)
                 elif action == "fixed":
                     if not verified_fix(result, landing, target["head"], detail):
                         outcome["action"] = "escalated"
@@ -1119,7 +1139,10 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
                 for root in row["roots"]:
                     replies = [c for c in by_root.get(root, {}).get("comments", [])[1:]
                                if is_triage_reply(c) and not c.get("lastEditedAt") and not c.get("isMinimized")
-                               and audit_run(c["body"], base) == run and line in c["body"].splitlines()]
+                               and inline_audit_run(c, base) == run
+                               and c["body"].splitlines().count(line) == 1
+                               and len([entry for entry in c["body"].splitlines()
+                                        if entry.startswith("Finding R")]) == 1]
                     if len(replies) != 1:
                         outcome["action"] = "escalated"
                         break
@@ -1298,7 +1321,8 @@ def outstanding_record_from_snapshot(reviews, snapshot: dict, target: dict, requ
     record = reviews.make_outstanding_record(
         target, request_id, previous.get("sha256") if previous else None, findings)
     current_open = reviews.outstanding_open(record)
-    dispositions = {item["id"] for item in snapshot.get("dispositions", []) if isinstance(item, dict)}
+    dispositions = {item["id"] for item in snapshot.get("dispositions", [])
+                    if isinstance(item, dict) and item.get("action") in ("fixed", "dismissed")}
     for key, expected in known_open.items():
         if current_open.get(key) != expected and key not in dispositions:
             raise reviews.InvalidReview("Verified history does not cover every previously open finding")

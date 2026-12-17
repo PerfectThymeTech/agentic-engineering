@@ -408,7 +408,8 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset()) -> tuple[dict,
                 or not _text(outcome.get("time")) or not _text(outcome.get("detail"))
                 or outcome.get("action") not in ("fixed", "dismissed", "escalated")
                 or (outcome["action"] == "dismissed" and
-                    (not _positive(outcome.get("source")) or not _text(outcome.get("actor"))))
+                    (not _positive(outcome.get("source")) or not _text(outcome.get("actor"))
+                     or not re.fullmatch("[0-9a-f]{64}", outcome.get("reason_digest", ""))))
                 or (outcome["action"] == "fixed" and outcome.get("commit") != target["head"])):
             raise InvalidReview("Missing or inconsistent disposition evidence")
         if outcome["action"] == "escalated":

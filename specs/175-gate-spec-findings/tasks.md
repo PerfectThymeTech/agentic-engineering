@@ -260,7 +260,7 @@ reservations. A verified replacement may restore readiness only when the
 authenticated reservation record proves complete coverage and every
 outstanding finding is carried forward or verified disposed.
 
-- [ ] T020 [US3] Test then implement persistence of the complete outstanding
+- [x] T020 [US3] Test then implement persistence of the complete outstanding
   change-finding set in the bot-owned reservation record (`data-model.md`
   `Outstanding-finding record`) at verified publication in
   `tooling/ci/spec_findings.py` and

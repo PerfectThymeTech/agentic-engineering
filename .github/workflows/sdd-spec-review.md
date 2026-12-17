@@ -62,19 +62,39 @@ on:
                 process.env.GITHUB_RUN_ATTEMPT !== "1") {
               return refuse("Ready SDD reviews are reserved by the sweep. Use sdd:re-review for recovery.");
             }
-            const marker = "<!-- sdd-spec-request-v1 -->\n";
-            const comments = await github.paginate(github.rest.issues.listComments,
-              {...context.repo, issue_number: pr, per_page: 100});
-            const records = comments.filter(c => c.user?.login === "github-actions[bot]" && c.body?.startsWith(marker));
-            if (records.length !== 1) return refuse("Missing or ambiguous reservation.");
-            const r = JSON.parse(records[0].body.slice(marker.length));
             const aw = JSON.parse(inputs.aw_context);
-            if (r.state !== "dispatched" || r.run_id !== context.runId || r.run_attempt !== 1 ||
-                r.request_id !== inputs.request_id || r.revision !== context.sha || r.actor !== aw.actor ||
-                r.target.pr !== pr || r.target.repository_id !== p.base.repo.id ||
-                r.target.head !== p.head.sha || r.target.branch !== p.head.ref || aw.pr_head_sha !== p.head.sha) {
-              return refuse("Stale reservation. Remove and reapply sdd:re-review.");
+            const marker = "<!-- sdd-spec-request-v1 -->\n";
+            const deadline = Date.now() + 30000;
+            let confirmed = false;
+            for (let attempt = 0; attempt < 5; attempt++) {
+              const comments = await github.paginate(github.rest.issues.listComments,
+                {...context.repo, issue_number: pr, per_page: 100});
+              const records = comments.filter(c => c.user?.login === "github-actions[bot]" && c.body?.startsWith(marker));
+              if (records.length !== 1) return refuse("Missing or ambiguous reservation.");
+              let r;
+              try {
+                r = JSON.parse(records[0].body.slice(marker.length));
+              } catch {
+                return refuse("Malformed reservation.");
+              }
+              if (r.request_id !== inputs.request_id || r.revision !== context.sha || r.actor !== aw.actor ||
+                  r.target?.pr !== pr || r.target?.repository_id !== p.base.repo.id ||
+                  r.target?.head !== p.head.sha || r.target?.branch !== p.head.ref || aw.pr_head_sha !== p.head.sha) {
+                return refuse("Stale reservation. Remove and reapply sdd:re-review.");
+              }
+              if (r.state === "dispatched") {
+                if (r.run_id !== context.runId || r.run_attempt !== 1) {
+                  return refuse("Stale reservation. Remove and reapply sdd:re-review.");
+                }
+                confirmed = true;
+                break;
+              }
+              if (r.state !== "sending" || Date.now() >= deadline || attempt === 4) {
+                return refuse("Dispatch reservation did not become current. Remove and reapply sdd:re-review.");
+              }
+              await new Promise(resolve => setTimeout(resolve, Math.min(5000, deadline - Date.now())));
             }
+            if (!confirmed) return refuse("Dispatch reservation did not become current. Remove and reapply sdd:re-review.");
           }
           core.setOutput("same_repo", "true");
     - name: Check required secrets
