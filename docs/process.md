@@ -924,10 +924,23 @@ SDD gates) until that's resolved:
 - The `sdd-developer` agent merges the latest `main` into its branch when it
   resumes and before it ends a session, so answering its next question also
   clears the conflict.
-- **SDD conflicts** mentions the requester and the maintainers once per head
-  commit on pull requests that aren't drafts ([notifications](setup.md#notifications)). For Copilot's pull
-  request, comment `@copilot merge main into this branch and resolve the
-  conflicts`; for your own, merge `main` or select **Resolve conflicts**.
+- **SDD conflicts** mentions the requester and maintainers once per pull
+  request and head commit. For Copilot's pull request, comment `@copilot
+  merge main into this branch and resolve the conflicts`; for your own,
+  merge `main` or select **Resolve conflicts**. Substitute the actual base
+  branch if it isn't `main`.
+
+**Missing notice?** A feature push checks open, non-draft pull requests
+from this repository whose current head or base matches the branch exactly.
+A renamed branch's old push won't follow it, and reopening a pull request
+doesn't trigger a scan or reset the notice for that head. A default-branch
+push checks all bases. If a push was skipped, a queue filled up, an old branch
+missed the workflow, or a scan failed with unknown results, don't wait for CI:
+choose
+**Actions → SDD conflicts → Run workflow** on the default branch. This single
+workflow checks all eligible pull requests and runs freshness independently.
+Verify both jobs succeeded. See
+[scan routes, queue limits and rollback](setup.md#conflict-scans-and-recovery).
 
 Harness fixes reach open pull requests in two ways. `SDD gates` runs its
 scripts from `main`. Reserved reviews and finding triage are dispatched

@@ -25,6 +25,13 @@ and how to upgrade a repository created from the template.
   compares pickup, execution and reliability on `ubuntu-latest` and
   `ubuntu-slim` without changing the production sweep (#199).
 
+### Changed
+
+- [SDD conflicts](docs/setup.md#conflict-scans-and-recovery) checks only affected
+  pull requests on non-default branch pushes. Default-branch pushes and manual
+  runs still reconcile all open pull requests. Queuing rather than replacing
+  pending scans can start more jobs during bursts (#202).
+
 ## [1.6.0] - 2026-12-16
 
 See the [upgrade notes from 1.5.0](docs/versioning.md#150-to-160).
