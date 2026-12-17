@@ -1,12 +1,12 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: in-progress
+analyze: passed
 analyze_passes: 9
 accepted_risks: 0
 approval: pending
@@ -140,3 +140,4 @@ on the human's behalf.
 - 2026-12-17 — Design validation: walked receipt/reservation loss, verified surviving evidence, edited reservation, mirror mismatch, withdrawn closure, overflow and publisher rendering cases in quickstart; python3 -m unittest -v tooling.tests.test_gates passed 169 tests. These are not implementation or live-enforcement evidence.
 - 2026-12-17 — integrated analyze pass 8 answers Q1=B and Q2=A; revised spec, plan, contract, tasks and recovery guidance
 - 2026-12-17 — analyze pass 9: integrated reviewed requirements; no unresolved artifact findings; existing merge markers are deferred implementation work in T023 after renewed approval
+- 2026-12-17 — analyze passed after 9 pass(es); waiting for renewed implementation approval

@@ -2,10 +2,25 @@
 feature: 175-gate-spec-findings
 gate: analyze
 round: 8
-status: answered
+status: open
 ---
 
 # Review-history analysis
+
+## Renewed implementation approval
+
+**Question:** Do you approve the revised spec, plan, and tasks for implementation?
+
+Why it matters: implementation starts only after explicit renewed approval.
+This revision adds the pass-8 edit-provenance and legacy-recovery boundaries
+plus the exact pinned caller-marker and generated-lock requirements.
+Approval does not activate enforcement, change repository settings or
+permissions, run a live merge-queue trial, or merge.
+
+| Option | Decision |
+| --- | --- |
+| A | `@copilot approve` to start implementation |
+| B | `@copilot Q1: <requested changes>` |
 
 ## Q1: Proof of the latest coordinator edit (analysis pass 8, HIGH)
 
