@@ -195,6 +195,15 @@ class HistoryTest(unittest.TestCase):
             sweep.outstanding_record_from_snapshot(
                 spec_findings, partial, partial["target"], "request-84", None, {}, PR_URL)
 
+    def test_unchanged_reconciliation_preserves_the_record_hash(self):
+        source = review_snapshot(82, [CHANGE])
+        first = sweep.outstanding_record_from_snapshot(
+            spec_findings, source, source["target"], source["request_id"], None, {}, PR_URL)
+        again = sweep.outstanding_record_from_snapshot(
+            spec_findings, source, source["target"], source["request_id"], first,
+            spec_findings.outstanding_open(first), PR_URL)
+        self.assertEqual(again, first)
+
     def test_new_reservation_carries_authenticated_history_without_dropping_items(self):
         source = review_snapshot(81, [CHANGE])
         findings, _ = spec_findings.reconcile(source, PR_URL)

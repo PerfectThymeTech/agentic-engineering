@@ -1326,6 +1326,10 @@ def outstanding_record_from_snapshot(reviews, snapshot: dict, target: dict, requ
     for key, expected in known_open.items():
         if current_open.get(key) != expected and key not in dispositions:
             raise reviews.InvalidReview("Verified history does not cover every previously open finding")
+    if previous and previous.get("target") == target and previous.get("request_id") == request_id:
+        reviews.validate_outstanding_record(previous, target, request_id)
+        if previous["findings"] == record["findings"]:
+            return previous
     return record
 
 
