@@ -10,7 +10,7 @@ Put observed evidence only in ledger history, feature research or the PR.
 
 ## Phase 1: Setup
 
-- [ ] T001 Capture the old 4/11/2/1 workload as a test-only fixture in `tooling/tests/test_checkpoint_replay.py`, with a fixed clock, temporary Git histories, separate event counters and an invariant for each task's checks, Conventional Commit, issue reference and checkbox (FR-001, FR-010).
+- [X] T001 Capture the old 4/11/2/1 workload as a test-only fixture in `tooling/tests/test_checkpoint_replay.py`, with a fixed clock, temporary Git histories, separate event counters and an invariant for each task's checks, Conventional Commit, issue reference and checkbox (FR-001, FR-010).
   Check: `python3 -m unittest tooling.tests.test_checkpoint_replay` reproduces 18 task pushes in five sessions, detects a missing task tick and counts non-task publications separately.
 
 ## Phase 2: Foundations

@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -53,3 +53,5 @@ on the human's behalf.
 - 2026-12-17 — analyze pass 1: 10/10 requirements and 5/5 success criteria mapped to 13 tasks; all constrained fields covered; 16/16 checklist items complete; no findings or accepted risks
 - 2026-12-17 — analyze passed after 1 pass; waiting for approval
 - 2026-12-17 — approved for implementation by @marvinbuss (PR #221 comment 7806517491, analysis pass 1 at 841f5a4; T001–T013, 0 unchecked checklist items)
+- 2026-12-17 — implement session: T001 (Phase 1: Setup)
+- 2026-12-17 — T001: python3 -m unittest tooling.tests.test_checkpoint_replay passed (3 tests). After approval: 18 verified task commits / 18 task pushes; 6 non-task commits / 6 non-task pushes. Five sessions (4/10/1/2/1), four restarts, zero replayed tasks. Stops: phase end twice, ten-task limit once, convergence follow-up once, completion once. Missing ticks rejected; up-to-date pushes excluded. 50 ledger, approval and status tests passed.
