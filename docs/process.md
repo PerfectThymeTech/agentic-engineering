@@ -47,8 +47,8 @@ GitHub Mobile.
 `specs/042-<slug>/`.
 
 Whenever a stage waits on a person (clarify or analyze questions, the
-approval, an escalated review thread, an intake's request for more
-information, or a pull request ready for review), a 🔔 comment @mentions the
+approval, an escalated review thread or an intake's request for more
+information), a 🔔 comment @mentions the
 requester and the maintainers once per round, so you hear about it on any
 device ([Notifications](setup.md#notifications)).
 
@@ -384,13 +384,32 @@ analyzed and approved again before anything else is built.
 When every gate passes, `/speckit-agentic-pr` refreshes the status block.
 (`SDD gates` also refreshes the block from the ledger when the checked-out
 commit still matches the PR head, and links to artifacts at that commit.)
-Locally, it marks the pull request ready for review. In a cloud session,
-`SDD gates` mentions you to select **Ready for review** only if the evaluated
-commit is still the draft's current head. That's one tap in GitHub Mobile.
+Locally, it marks the pull request ready for review. In the cloud, finish
+the session. The [triage sweep](setup.md#cloud-draft-readiness) automatically
+marks an eligible same-repository `copilot/*` feature ready after the session
+ends and the mandatory draft checks pass on the approved, converged revision.
+No extra push, opt-in or pre-review is needed.
+
+Read the state, revision and next action at the top of the PR status or in
+the check summary. **Waiting for evidence** means restore the named check or
+wait for the author to finish. **Held** means leave the draft alone: a
+maintainer can remove `sdd:hold-ready`, but a human return to draft persists
+across pushes until a person marks it ready. For **Manual action required**
+(for example, a fork, restricted author or manual policy), a maintainer
+checks prerequisites and holds before selecting **Ready for review**. If
+the result is disputed or tracking history is missing, inspect the timeline
+instead; don't repeat the operation or remove `sdd:ready-tracked`.
 
 ## 8. Review by separate agents, then automated triage
 
-Moving the pull request out of draft starts the reviews:
+Moving the pull request out of draft requests review. For cloud features,
+check the three start rows separately, even without a new push. A request
+isn't a start, a start isn't a pass, and readiness isn't approval. Follow
+the [recovery steps](setup.md#cloud-draft-readiness) immediately for known
+suppression, or at the first recheck at or after five minutes for missing
+work. Never resend an
+uncertain validation dispatch. All final checks, findings, queue validation
+and the human merge decision still apply.
 
 1. **Spec-conformance review.** The agentic workflow reads the feature directory
    and the constitution. It posts one review with a requirement → code → test

@@ -532,21 +532,15 @@ def _actions_bot(actor: dict) -> bool:
             or actor.get("login") == "github-actions" and actor.get("__typename") == "Bot")
 
 
-class RecoveryStore:
-    """Use only under the repository's serialized per-PR recovery job."""
+class BotCommentStore:
+    """Job-token writes and independent edit verification for serialized PR records."""
 
-    def __init__(self, api: GitHub, snapshot: recovery.Target, key: bytes, current: Callable[[], bool]):
-        if not key:
-            raise Ineligible("Missing recovery signing key", Stop.ACCESS)
+    def __init__(self, api: GitHub, number: int):
         self.api = api
-        self.snapshot = snapshot
-        self.key = key
-        self.current = current
-        self.issue = f"issues/{snapshot.number}"
+        self.issue = f"issues/{number}"
 
-    def _recheck(self) -> None:
-        if self.api.snapshot(self.snapshot.number) != self.snapshot or not self.current():
-            raise Ineligible("PR ownership, settings or CI evidence changed")
+    def _write(self, method: str, path: str, field: str):
+        return self.api.request(["--method", method, f"repos/{self.api.repo}/{path}", "-f", field])
 
     def _edit_count(self, comment: dict) -> int:
         metadata = None
@@ -571,6 +565,22 @@ class RecoveryStore:
         if not all(times) or times != sorted(times, reverse=True):
             raise Ineligible("Out-of-order recovery edit history")
         return len(edits) - int(metadata[1])
+
+
+class RecoveryStore(BotCommentStore):
+    """Use only under the repository's serialized per-PR recovery job."""
+
+    def __init__(self, api: GitHub, snapshot: recovery.Target, key: bytes, current: Callable[[], bool]):
+        if not key:
+            raise Ineligible("Missing recovery signing key", Stop.ACCESS)
+        super().__init__(api, snapshot.number)
+        self.snapshot = snapshot
+        self.key = key
+        self.current = current
+
+    def _recheck(self) -> None:
+        if self.api.snapshot(self.snapshot.number) != self.snapshot or not self.current():
+            raise Ineligible("PR ownership, settings or CI evidence changed")
 
     def _observe(self) -> tuple[bool, dict | None, int]:
         try:
@@ -600,9 +610,6 @@ class RecoveryStore:
             raise Ineligible("Recovery status disappeared; do not reset the budget")
         return recovery.read_state(comment["body"], self.key, self.snapshot.repo_id, self.snapshot.number,
                                    comment["id"], edits)
-
-    def _write(self, method: str, path: str, field: str):
-        return self.api.request(["--method", method, f"repos/{self.api.repo}/{path}", "-f", field])
 
     def open(self) -> recovery.State:
         tracked, comment, edits = self._observe()
