@@ -90,3 +90,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T012 after convergence pass 1
 - 2026-12-17 — implement session: T012–T015 (Phase 8: Convergence)
 - 2026-12-17 — T012: Three failing offline replays now pass with all 99 readiness tests. A pre-call hold or check change permits a verified fresh sweep; aborting a retry preserves the first uncertain call. Crashes and damaged records stay blocked.
+- 2026-12-17 — T013: Reproduced a nonzero GraphQL refusal misclassified as uncertain. All 102 offline readiness tests passed, including explicit denial, malformed output and loss after success. Replays issued no second call or raw diagnostics.

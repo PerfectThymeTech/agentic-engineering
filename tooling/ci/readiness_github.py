@@ -1,5 +1,6 @@
 """GitHub evidence and guarded transition for cloud SDD draft readiness."""
 
+import json
 import os
 import re
 import subprocess
@@ -381,6 +382,14 @@ def _live_state(api: GitHub, draft: Candidate, read_holds: HoldReader) -> readin
     return readiness.LiveState(state, head, blocked, holds)
 
 
+def _ready_denied(response: object) -> bool:
+    if not isinstance(response, dict) or response.get("data") not in (None, {"markPullRequestReadyForReview": None}):
+        return False
+    errors = response.get("errors")
+    return (isinstance(errors, list) and bool(errors)
+            and all(isinstance(error, dict) and error.get("type") == "FORBIDDEN" for error in errors))
+
+
 def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str,
             reserve: Callable[[Eligibility], ReadyAttempt], read_holds: HoldReader = read_holds) -> readiness.Outcome:
     """Under the per-PR queue, attempt one reserved transition; never retry here."""
@@ -418,10 +427,16 @@ def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str,
         if reported is not None:
             response_conflict = (reported.get("id") != draft.node_id or reported.get("headRefOid") != draft.head
                                  or reported.get("isDraft") is not False)
-        denied = any(error.get("type") == "FORBIDDEN" for error in _rows(response.get("errors", [])))
+        denied = _ready_denied(response)
     except (Ineligible, AttributeError) as exc:
-        # The transport wraps timeouts and non-transient failures in the same sanitized error.
-        timeout = isinstance(exc.__context__, (TimeoutError, subprocess.TimeoutExpired))
+        # gh exits nonzero even for a structured GraphQL refusal. Never infer denial from stderr.
+        cause = exc.__context__
+        timeout = isinstance(cause, (TimeoutError, subprocess.TimeoutExpired))
+        if isinstance(cause, subprocess.CalledProcessError) and cause.stdout:
+            try:
+                denied = _ready_denied(json.loads(cause.stdout))
+            except (ValueError, RecursionError):
+                pass
     live = _live_state(api, draft, read_holds)
     outcome = readiness.reconcile(draft.head, draft.writer_id, expected.holds, live, denied=denied,
                                   response_conflict=response_conflict)

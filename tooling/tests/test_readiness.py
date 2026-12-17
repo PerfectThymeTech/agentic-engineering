@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1329,6 +1330,43 @@ class SweepTest(TrackingFixture):
         self.assertNotIn("Ready for review", self.comments[0]["body"])
         self.assertEqual(len(self.writes), 1)
         self.ci.assert_not_called()
+
+    def cli_failure(self, output):
+        raise subprocess.CalledProcessError(1, "gh", output=output, stderr="raw diagnostic FORBIDDEN")
+
+    def test_nonzero_graphql_denial_reports_manual_action_once(self):
+        self.during_write = lambda: self.cli_failure(json.dumps({
+            "data": {"markPullRequestReadyForReview": None},
+            "errors": [{"type": "FORBIDDEN", "message": "raw diagnostic"}]}))
+        self.sweep()
+        self.sweep()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.store.existing().attempts[0].result, "denied")
+        for body in (self.pr["body"], self.comments[0]["body"]):
+            self.assertIn("GitHub denied", body)
+            self.assertIn("Ready for review", body)
+            self.assertNotIn("raw diagnostic", body)
+
+    def test_nonzero_ambiguous_output_is_not_a_denial(self):
+        self.during_write = lambda: self.cli_failure('{"errors":[{"type":"FORBIDDEN"}')
+        self.sweep()
+        self.sweep()
+        self.assertEqual(len(self.writes), 1)
+        self.assertIn("uncertain", self.pr["body"])
+        self.assertNotIn("Ready for review", self.pr["body"])
+        self.assertNotIn("raw diagnostic", self.comments[0]["body"])
+
+    def test_nonzero_exit_after_success_uses_readback(self):
+        def lost_response():
+            self.ready()
+            self.cli_failure(None)
+
+        self.during_write = lost_response
+        self.sweep()
+        self.sweep()
+        self.assertEqual(len(self.writes), 1)
+        self.assertIn("**Ready**", self.pr["body"])
+        self.assertNotIn("Ready for review", self.comments[0]["body"])
 
     def test_unsupported_check_scope_and_unattributed_session_are_manual(self):
         self.check_reader.side_effect = recovery.Ineligible("unknown scope")
