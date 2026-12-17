@@ -1345,6 +1345,20 @@ class SweepTest(TrackingFixture):
         self.assertEqual(len(self.writes), 1)
         self.assertEqual(len(self.comments), 1)
 
+    def test_crashed_reservation_notice_survives_a_gates_refresh(self):
+        def crash():
+            raise RuntimeError("interrupted")
+
+        self.during_write = crash
+        with self.assertRaises(RuntimeError):
+            self.sweep()
+        self.sweep()
+        self.assertIn("uncertain", self.comments[0]["body"])
+        with patch.object(triage_sweep, "gh_text", self.request):
+            item = status_block.tracked_notice(REPO, self.pr)
+        self.assertEqual((item.kind, item.head), ("uncertain", HEAD))
+        self.assertEqual(len(self.writes), 1)
+
     def test_manual_ready_observes_even_without_relay_and_uncertain_ci_is_actionable(self):
         self.ready()
         self.api.relay = None

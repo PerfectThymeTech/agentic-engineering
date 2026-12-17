@@ -430,7 +430,8 @@ def tracked_notice(repo: str, pr: dict) -> notify.Handoff | None:
         if item.starts and any(not link.startswith(f"https://github.com/{repo}/")
                                for row in item.starts for link in row.links):
             return None
-        if item.kind != "disputed":
+        # Manual-recovery notices exist because of an unresolved attempt; only other claims need an undisputed record.
+        if item.kind not in ("disputed", "uncertain"):
             state.require_undisputed(item.head)
         if item.kind == "hold" and holds.clear:
             return None
