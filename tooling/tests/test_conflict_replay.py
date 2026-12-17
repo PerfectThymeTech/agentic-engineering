@@ -61,6 +61,8 @@ class ConflictWorkflowTest(unittest.TestCase):
         self.assertEqual(group, "group: >- ${{ github.actor && github.actor != 'dependabot[bot]' && "
                          "toJSON(github.event.deleted) == 'false' && github.event.ref && "
                          "github.event.ref == github.ref && github.event.repository.default_branch && "
+                         "(github.ref != format('refs/heads/{0}', github.event.repository.default_branch) || "
+                         "(github.ref_name && !contains(github.ref_name, 'e') && format('1{0}', github.ref_name) > 0)) && "
                          "format('sdd-conflicts-push-{0}-{1}', github.ref, "
                          "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || "
                          "format('sdd-conflicts-isolated-{0}', github.run_id) }} cancel-in-progress: false")
@@ -155,6 +157,11 @@ class Push:
     actor: str = "alice"
     manual: bool = False
     tag: bool = False
+    default: str = "main"
+
+    @property
+    def possible_default(self):
+        return self.branch.lower() == self.default.lower()
 
 
 FIRST = (11, "a" * 40)
@@ -187,7 +194,7 @@ def baseline(events):
     for job, duration in JOB_SECONDS.items():
         starts = result.starts[job]
         for run, push in enumerate(events, 1):
-            if push.deleted or (job == "harness" and push.branch.lower() != "main"):
+            if push.deleted or (job == "harness" and not push.possible_default):
                 result.skipped.append((job, run))
                 continue
             # Only the last reservation can still be pending. A replacement
@@ -198,7 +205,7 @@ def baseline(events):
             available = starts[-1][1] + duration if starts else 0
             starts.append((run, max(push.second, available)))
 
-    # Single-page fixtures: local PRs into main stay conflicted from opening.
+    # Single-page fixtures: local PRs into the default stay conflicted from opening.
     # Sample after push settling and model publication at conflict job end.
     opened = {push.opens: push.second for push in events if push.opens}
     notified = set()
@@ -298,7 +305,7 @@ class Repository:
             return json.dumps({"user": {"login": "carol"}})
         self.reads[path.split("/")[0] or "repo"] += 1
         if not path:
-            return json.dumps({"default_branch": "main"})
+            return json.dumps({"default_branch": self.default})
         if path == "commits":
             return json.dumps([{"sha": CHANGE}])
         if path.startswith("git/ref/pull/"):
@@ -309,12 +316,13 @@ class Repository:
 
     def run(self, job, push, *, start=None, incomplete=False):
         self.now = push.second if start is None else start
+        self.default = push.default
         event = "workflow_dispatch" if push.manual else "push"
         deadline = str(self.now + 480)
-        step = route(JOBS[job], push.branch, event=event, deadline=deadline)
+        step = route(JOBS[job], push.branch, push.default, event=event, deadline=deadline)
         step.check_returncode()
         if not step.stdout:  # Case variant of the default: allocated, but no freshness reads.
-            if job != "harness" or push.manual or push.branch == "main":
+            if job != "harness" or push.manual or push.branch == push.default:
                 raise AssertionError("Missing helper invocation")
             return
         env = dict(GITHUB_REPOSITORY="o/r", GITHUB_EVENT_NAME=event, SDD_MAINTAINERS="bob",
@@ -341,7 +349,7 @@ def admitted(job, push):
         return ready
     if guard == (">- " + eligible + " && (github.event_name == 'workflow_dispatch' || "
                  "github.ref == format('refs/heads/{0}', github.event.repository.default_branch))"):
-        return ready and (push.manual or push.branch.lower() == "main")
+        return ready and (push.manual or push.possible_default)
     raise AssertionError(guard)
 
 
@@ -359,7 +367,13 @@ def schedule(events):
         second, run = heappop(queue)
         push = events[run - 1]
         grouped = not push.manual and re.fullmatch(simple, push.branch) and admitted("conflicts", push)
-        key = push.branch if grouped else None
+        if grouped and push.possible_default:
+            # Model the caller's numeric coercion on its [a-z0-9]+ input.
+            try:
+                grouped = "e" not in push.branch and float("1" + push.branch) > 0
+            except ValueError:
+                grouped = False
+        key = (push.branch, push.possible_default) if grouped else None
         if second != push.second and pending.get(key) != run:
             continue
         if key and second < busy_until.get(key, 0):
@@ -394,8 +408,8 @@ def replay(events):
         push = events[run - 1]
         for (number, sha), source in opened.items():
             if source.second <= start + (0 if push.manual else 15):
-                ref = f"work/{number}" if source.branch == "main" else source.branch
-                repo.pulls[number] = pull(number, ref=ref, sha=sha, body="")
+                ref = f"work/{number}" if source.branch == source.default else source.branch
+                repo.pulls[number] = pull(number, ref=ref, sha=sha, base=source.default, body="")
         repo.reads = result.reads[job]
         prior = len(repo.notices)
         repo.run(job, push, start=start)
@@ -434,8 +448,51 @@ class ConflictBaselineTest(unittest.TestCase):
 
 
 class ScopedReplayTest(unittest.TestCase):
-    def test_redundant_workflow_waits_for_both_jobs_before_releasing_latest_push(self):
-        before, after = baseline(STAGGERED), replay(STAGGERED)
+    def test_default_change_cannot_replace_the_other_scope(self):
+        for branch, old, new in (("main", "main", "Main"), ("main", "Main", "main"),
+                                 ("main", "main", "trunk"), ("main", "trunk", "main"),
+                                 ("2026", "2026", "trunk"), ("2026", "trunk", "2026")):
+            with self.subTest(branch=branch, old=old, new=new):
+                events = (Push(0, branch, default=old), Push(16, branch, default=old), Push(17, branch, default=new))
+                result = schedule(events)
+                self.assertEqual(result.replaced, [])
+                self.assertCountEqual([run for run, _ in result.starts["conflicts"]], [1, 2, 3])
+                repo = Repository([])
+                reads = defaultdict(Counter)
+                for job, starts in result.starts.items():
+                    for run, start in starts:
+                        if start >= 16:
+                            # This conflict appears after the first poll and matches neither end.
+                            repo.pulls[11] = pull(11, base="release", body="")
+                        repo.reads = reads[run]
+                        repo.run(job, events[run - 1], start=start)
+                for run, push in enumerate(events, 1):
+                    if push.default == branch:
+                        self.assertEqual(reads[run]["repo"], 1)
+                        self.assertEqual(reads[run]["commits"], 3)
+                    else:  # Two filtered lists and no freshness or unrelated PR reads.
+                        self.assertEqual(reads[run], {"pulls": 2})
+                self.assertEqual(repo.notices, [FIRST])
+
+    def test_possible_default_pushes_are_isolated_even_for_number_like_names(self):
+        for branch in ("main", "1e3", "0xff"):
+            with self.subTest(branch=branch):
+                events = tuple(Push(p.second, branch, p.opens, default=branch) for p in STAGGERED)
+                after = replay(events)
+                self.assertEqual(after.starts, {"conflicts": [(1, 0), (2, 30), (3, 60)],
+                                                "harness": [(1, 0), (2, 90), (3, 180)]})
+                self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 50)])
+                self.assertEqual(totals(after), (3, 6, 0, 0, 35, 2))
+
+    def test_redundant_feature_pushes_replace_only_equivalent_work(self):
+        result = replay((Push(0, "fix", FIRST), Push(1, "fix", SECOND), Push(2, "fix")))
+        self.assertEqual(result.replaced, [("workflow", 2)])
+        self.assertEqual(result.starts["conflicts"], [(1, 0), (3, 20)])
+        self.assertEqual(result.posts, [(FIRST, 20), (SECOND, 20)])
+
+    def test_redundant_numeric_default_waits_for_both_jobs_before_releasing_latest_push(self):
+        events = tuple(Push(p.second, "2026", p.opens, default="2026") for p in STAGGERED)
+        before, after = baseline(events), replay(events)
         self.assertEqual(after.runs, before.runs)
         self.assertEqual(after.starts, {"conflicts": [(1, 0), (3, 90)], "harness": [(1, 0), (3, 90)]})
         self.assertEqual(after.replaced, [("workflow", 2)])

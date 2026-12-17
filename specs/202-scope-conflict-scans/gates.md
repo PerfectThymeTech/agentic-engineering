@@ -83,3 +83,7 @@ on the human's behalf.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — Convergence pass 1: F1 (HIGH, FR-005 partial), appended T009. For refs/heads/main the caller at sdd-conflicts-push.yml:22–23 folds both main and Main defaults into the same true group. Traced the actual shell steps: full conflict and freshness for main, branch-only for Main. The latter can evict a required pending full scan. The replay fixes the default at main and keys by branch only.
 - 2026-12-17 — paused in converge after pass 1: T009 awaits a fresh implementation session after Phase 6
+- 2026-12-17 — resumed: T009 pending full coverage across default changes
+- 2026-12-17 — implement session: T009–T009 (Phase 7: Convergence)
+- 2026-12-17 — T009: reproduced loss of run 2 for main ↔ Main; ordinary changes passed. Isolated ambiguous roles by run ID. Six transitions now preserve full and freshness coverage, two filtered reads on branch-only pushes, one full-only notice each. All 23 replay and 39 focused notifier tests, pins and pinned actionlint passed.
+- 2026-12-17 — T009 simulation supersedes T006 for main. Tuples are workflows/starts/replacements/skips/reads/notices; delays in seconds. Staggered main: 3/5/1/0/26/2 → 3/6/0/0/35/2, 20,20 both. Same times and runners with digit-only default 2026: 3/5/1/0/26/2 → 3/4/1/0/23/2, 20,20 → 20,80. Repeated fix: 3/2/1/3/10/2 → 3/2/1/2/14/2, 20,19 both. Distinct starts 2 → 3, mixed reads 52 → 42 as before. No missed or duplicate eligible notices after recovery. No live savings or latency inferred.

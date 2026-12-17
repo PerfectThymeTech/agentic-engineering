@@ -62,6 +62,16 @@ The middle pending workflow is replaced, not the running jobs. Expect three
 workflow creations in each case. Keep the conflicts eligible through the
 final check and report the latency cost of waiting.
 
+**T009 correction.** That prediction applies to a digit-only default such
+as `2026`, not `main`. An Actions equality match cannot distinguish `main`
+from `Main` at admission. Use a run-specific group for ambiguous matches;
+using the folded role alone could replace full work with a branch scan.
+Within the caller's lowercase alphanumeric filter, prefixing `1` before
+[numeric comparison](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#operators)
+prevents a hexadecimal prefix, and excluding `e` prevents exponents. Only
+digits can then pass. Replay both defaults with identical push times and
+runner availability, and report the extra cost on `main` separately.
+
 **Why.** #202's 26 cancellations in 34 runs do not prove savings. The old
 group already collapses many bursts. Separate mixed and distinct-branch
 workloads may start more jobs. Use #201's run/job/attempt distinctions when

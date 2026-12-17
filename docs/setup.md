@@ -1312,7 +1312,10 @@ branches (`[a-z0-9]+`) by calling `sdd-conflicts.yml` at the same commit, withou
 an extra runner. Other branch names, including `copilot/...`, go directly to
 `SDD conflicts` (`sdd-conflicts.yml`). Only the caller can replace a pending
 run for the same ref and role while the preceding run finishes both jobs.
-Actions ignores case in group names, so mixed-case refs bypass replacement.
+Actions ignores case in group names and comparisons. Mixed-case refs bypass
+replacement, as do possible default matches containing letters: a `main` push
+is full for `main` but branch-only for `Main`. Only digit-only defaults can
+coalesce. Expect more starts on repeated `main` pushes than with the old queue.
 Count started jobs separately from created runs: coalescing can delay a notice,
 and distinct branches can start more jobs. Compare the simulated workloads
 with `python3 -m unittest -v tooling.tests.test_conflict_replay`.
