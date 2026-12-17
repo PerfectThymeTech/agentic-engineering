@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 4
 converge_gap_passes: 1
-review_rounds: 3
+review_rounds: 4
 updated: 2026-12-17
 ---
 
@@ -125,3 +125,4 @@ on the human's behalf.
 - 2026-12-17 — converged after 3 pass(es); tests green
 - 2026-12-17 — Review follow-up (PR #211 comment 7808277210): verified mixed replay 52→42 reads, 10→10 starts; checked single-unit rollback and full recovery. Historical T006 clarified in research only. Pass 4: 39 notifier and 27 replay tests, action pins and pinned actionlint passed; prior T012 full-suite evidence applies to unchanged code.
 - 2026-12-17 — converged after 4 pass(es); tests green
+- 2026-12-17 — review round 4: 3 applied (verified existing fixes 135861a, 33c81a0, 370aba8 per maintainer triage: apply), 0 rejected, 0 escalated
