@@ -1,7 +1,7 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -79,3 +79,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T008
 - 2026-12-17 — implement session: T008–T011 (Phase 6: Integration and validation)
 - 2026-12-17 — T008: 13 notification tests passed, including a stale live head, duplicate request across pushes, an escalation and a changed question. Action pins and pinned actionlint passed. Synced main; #185 remains independent of the notice step.
+- 2026-12-17 — Blocked before T009 enforcement: can a maintainer resume with authenticated GitHub reads for PR #224, all comments and writer permissions? GitHub returned invalid session and the local CLI could not read the PR. Recheck reply 7811328855 and the live head before proceeding; do not infer approval from Git. Local history resolved dd0225f to e414061 with only eight task ticks changed. 138 focused tests passed. Comment @copilot continue in a fresh authenticated session.
