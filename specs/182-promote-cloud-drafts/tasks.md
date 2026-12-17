@@ -69,3 +69,14 @@ pushes: the adapter, status code and fixtures overlap. Within a story,
 independent scenarios can be prepared together (US1 completion orders,
 US2 hold types, US3 lost/denied responses, US4 three missing-start cases).
 No task authorizes rollout, live testing, approval or merge.
+
+## Phase 8: Convergence
+
+- [ ] T012 Test then distinguish a proven pre-call abort from an interrupted ready attempt in `tooling/ci/readiness_github.py` and `tooling/ci/readiness.py` per FR-003/004/006 and US2/AC3 (partial). Do not strand an unchanged head behind a reservation when the uninterrupted writer knows no request was sent. Preserve consumed attempts, disputes and human returns.
+  Check: `python3 -m unittest tooling.tests.test_readiness -v` with a hold or pending check introduced after reservation. Expect no stale call, accurate held/waiting status, then exactly one fresh promotion after verified release or completion; crashes, ambiguous writes and damaged records must not authorize another call.
+- [ ] T013 Test then recognize verified permission denials through the actual nonzero `gh` transport path in `tooling/ci/readiness_github.py` per FR-005/006 and US3/AC1 (partial). Keep ambiguous failures uncertain, reconcile live state first and never expose raw diagnostics.
+  Check: `python3 -m unittest tooling.tests.test_readiness -v` with synthetic subprocess failures including a structured GraphQL refusal, an ambiguous failure and a lost response after success. Expect a single call, the precise manual Ready for review step for a denied unchanged draft, and no retry or misleading prompt on replay.
+- [ ] T014 Test then surface confirmed skipped work within a completed current run in `tooling/ci/readiness_github.py` per FR-007/008 and SC-003 (partial). Distinguish explicit suppression of required jobs or steps from queued or incomplete evidence and from work that started but failed.
+  Check: `python3 -m unittest tooling.tests.test_readiness -v` with skipped review, ready gates and receipt-bound CI work before 300 seconds. Expect immediate recovery only for the affected row, pending for queued work, no stale proof or redispatch, and independent updates on late evidence.
+- [ ] T015 Test then separate observation of an undisputed ready handoff from active-work restrictions in `tooling/ci/readiness_github.py` per FR-005/007/008 and US4/AC2 (partial). Do not let a pending author request or triage run hide independent starts on an already verified cloud feature. Preserve eligibility and attribution checks for writes.
+  Check: `python3 -m unittest tooling.tests.test_readiness tooling.tests.test_pr_state tooling.tests.test_sweep_replay -v` with manual readiness or a replay during active work. Expect three current start rows and timely recovery, no unsafe dispatch or promotion, no duplicate notice and no observations attributed to unrelated or disputed revisions.
