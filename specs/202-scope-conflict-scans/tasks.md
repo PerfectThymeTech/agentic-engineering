@@ -10,7 +10,7 @@ in ledger history, not here.
 
 Reuse the existing Python harness; no project scaffolding or dependencies.
 
-- [ ] T001 Capture the pre-change scheduling baseline from `d071f5d` in `tooling/tests/test_conflict_replay.py`. Use a deterministic clock and separate runs, started jobs, pending replacements, skips, reads, posts and delay per `data-model.md` (`Replay.events`, `Replay.observations`). Check: `python3 -m unittest -v tooling.tests.test_conflict_replay` (quickstart) reproduces three runs, three conflict starts and two freshness starts for the staggered default burst in `research.md`.
+- [X] T001 Capture the pre-change scheduling baseline from `d071f5d` in `tooling/tests/test_conflict_replay.py`. Use a deterministic clock and separate runs, started jobs, pending replacements, skips, reads, posts and delay per `data-model.md` (`Replay.events`, `Replay.observations`). Check: `python3 -m unittest -v tooling.tests.test_conflict_replay` (quickstart) reproduces three runs, three conflict starts and two freshness starts for the staggered default burst in `research.md`.
 
 ## Phase 2: Foundation
 
