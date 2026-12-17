@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -8,6 +9,7 @@ import unittest
 from contextlib import chdir, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from textwrap import dedent
 from unittest.mock import patch
 
 from tooling.ci import approval
@@ -394,28 +396,75 @@ class ApprovalIntegrationTest(ApprovalHistory):
             self.assertFalse(result["ok"])
             self.assertIn("unresolved", " ".join(result["messages"]))
 
-    def test_workflow_reader_and_tokenless_queue_summary(self):
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow needs bash and jq")
+    def test_workflow_reader_and_tokenless_pr_and_queue_summary(self):
         self.record_approval()
         self.write("plan.md", self.plan.replace("30", "90"))
         head = self.squash_for_queue()
-        Path("paths").write_text(f"{FEATURE}/spec.md\n")
-        env = dict(PR="42", HEAD_SHA=self.git("rev-parse", "HEAD"), BASE_SHA=self.design,
-                   APPROVAL_HISTORY=head, CHANGED_FILES="paths", IS_DRAFT="true", EXEMPT="false",
-                   GITHUB_STEP_SUMMARY="summary", GITHUB_OUTPUT="outputs")
-        with patch.dict(os.environ, env), patch.object(sdd_gates.approval, "collect", return_value=self.evidence()) as read, \
-                patch.object(sys, "argv", ["gates", "--collect-approval"]), redirect_stdout(StringIO()) as pipe:
-            self.assertEqual(sdd_gates.main(), 0)
-            read.assert_called_once_with(FEATURE, self.repository, self.number, head)
-            self.assertNotIn("approved_by", pipe.getvalue())
-        with patch.dict(os.environ, env), patch.object(sys, "stdin", StringIO(pipe.getvalue())), \
-                patch.object(sys, "argv", ["gates", "--approval-stdin"]), redirect_stdout(StringIO()), \
-                patch.object(sdd_gates.approval, "_api", side_effect=AssertionError):
-            self.assertEqual(sdd_gates.main(), 1)
-        summary = Path("summary").read_text()
-        self.assertIn("Approval: reopened", summary)
-        self.assertIn("30 → 90", summary)
-        self.assertLess(summary.index("Next action:"), summary.index("Current validation:"))
-        self.assertNotIn(self.reply["body"], summary)
+        workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+
+        def step(name):
+            block = workflow.split(f"      - name: {name}\n", 1)[1].split("\n      - name:", 1)[0]
+            return dedent(block.split("        run: |\n", 1)[1])
+
+        runner = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        pr = dict(self.pr, comments=2, draft=True, labels=[], base={"repo": {"full_name": self.repository}})
+        (runner / "pr.json").write_text(json.dumps(pr))
+        (runner / "paths").write_text(f"{FEATURE}/spec.md\n")
+        ledger_script = Path(".specify/extensions/agentic/scripts/python/gates.py")
+        ledger_script.parent.mkdir(parents=True)
+        shutil.copyfile(GATES, ledger_script)
+        env = dict(os.environ, PR="42", RUNNER_TEMP=str(runner), EVENT_BASE_SHA=self.design,
+                   HARNESS=str(ROOT / "tooling/ci"), GITHUB_OUTPUT="outputs")
+        env.pop("GH_TOKEN", None)
+        fake = """gh() {
+          case "$*" in
+            *--paginate*--slurp*issues/42/comments*) echo "$PAGES" ;;
+            *collaborators/reviewer/permission) echo "$ACCESS" ;;
+            *pulls/42) cat "$RUNNER_TEMP/pr.json" ;;
+            *) exit 1 ;;
+          esac
+        }
+        """
+        pages = [[dict(self.reply, id=100, body="unrelated text")], [self.reply]]
+        queue = self.git("rev-parse", "HEAD")
+        for candidate, history, paths, code, decision in (
+                (head, "", "", 0, "retained"), (queue, head, str(runner / "paths"), 1, "reopened")):
+            with self.subTest(decision=decision):
+                self.git("switch", "-q", "--detach", candidate)
+                Path("outputs").write_text("")
+                inputs = dict(env, HEAD_SHA=candidate, APPROVAL_HISTORY=history, CHANGED_FILES=paths,
+                              GITHUB_STEP_SUMMARY=decision)
+                reader = dict(inputs, GH_TOKEN="fixture", PAGES=json.dumps(pages), ACCESS=json.dumps(self.permission))
+                subprocess.run(["bash", "-c", fake + step("Collect approval evidence")], check=True, env=reader)
+                evidence = Path(Path("outputs").read_text().strip().removeprefix("file="))
+                self.assertEqual(evidence.parent, runner)
+                self.assertEqual(evidence.stat().st_mode & 0o077, 0)
+                self.assertNotIn("unrelated text", evidence.read_text())
+                result = subprocess.run(["bash", "-c", step("Evaluate gates")], env=dict(inputs, EVIDENCE=str(evidence)),
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertFalse(evidence.exists())
+                summary = Path(decision).read_text()
+                self.assertIn(f"Approval: {decision}", summary)
+                if history:
+                    self.assertIn("30 → 90", summary)
+                self.assertLess(summary.index("Next action:"), summary.index("Current validation:"))
+                self.assertNotIn(self.reply["body"], summary)
+
+    def test_offline_reader_never_retries_missing_or_stale_evidence_with_github(self):
+        self.record_approval()
+        pr = dict(self.pr, comments=1)
+        snapshot = dict(pr=pr, live=pr, pages=[[self.reply]], permissions={"reviewer": self.permission})
+        with patch.dict(os.environ, PR="42"), patch.object(sdd_gates.approval, "_api", side_effect=AssertionError):
+            for data, expected in ((snapshot, "retained"), (None, "review required"),
+                                   (dict(snapshot, permissions={}), "review required"),
+                                   (dict(snapshot, pages=[[]]), "review required"),
+                                   (dict(snapshot, live=dict(pr, updated_at="changed")), "review required")):
+                with self.subTest(expected=expected, data=data):
+                    evidence = sdd_gates.collect_approval([f"{FEATURE}/spec.md"], self.candidate, data)
+                    decision = sdd_gates.approval.evaluate(FEATURE, candidate=self.candidate, **evidence)
+                    self.assertEqual(decision.decision, expected)
 
     def test_fresh_approval_advances_baseline_only_after_new_reply(self):
         self.record_approval()

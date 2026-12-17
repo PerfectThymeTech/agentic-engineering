@@ -923,8 +923,8 @@ def _api(path, *options):
         raise ReviewRequired("Authenticated GitHub read failed or timed out") from exc
 
 
-def collect(feature, repository, number, head, reply_id=None):
-    """Authenticated reads only. Never load evidence from the candidate checkout."""
+def collect(feature, repository, number, head, reply_id=None, *, snapshot=None):
+    """Read GitHub directly for agents or consume only the workflow reader's snapshot in CI."""
     _feature_issue(feature)
     _require(re.fullmatch(r"[\w.-]+/[\w.-]+", repository, re.ASCII)
              and not {".", ".."}.intersection(repository.split("/")) and number > 0, "Invalid repository or PR")
@@ -934,10 +934,11 @@ def collect(feature, repository, number, head, reply_id=None):
         if reply_id is None:
             ledger, _ = _record(_commit(head), f"{feature}/gates.md")
             reply_id = int(ledger["approval_reply"])
-        pr = _api(pull)
+        pr = snapshot["pr"] if snapshot is not None else _api(pull)
         _check_pr(feature, repository, number, head, pr)
         _require(type(pr["comments"]) is int and 0 < pr["comments"] <= 5000, "Invalid or excessive comment count")
-        pages = _api(f"{root}/issues/{number}/comments?per_page=100", "--paginate", "--slurp")
+        pages = (snapshot["pages"] if snapshot is not None else
+                 _api(f"{root}/issues/{number}/comments?per_page=100", "--paginate", "--slurp"))
         _require(isinstance(pages, list) and all(isinstance(page, list) for page in pages)
                  and sum(map(len, pages)) == pr["comments"], "Incomplete PR comment history")
         comments = []
@@ -952,10 +953,11 @@ def collect(feature, repository, number, head, reply_id=None):
         _require(len(replies) == 1, "Missing or duplicate recorded reply")
         login = replies[0]["user"]["login"]
         _require(re.fullmatch(r"[a-zA-Z0-9-]{1,39}", login), "Invalid approval author")
-        access = _api(f"{root}/collaborators/{login}/permission")
+        access = (snapshot["permissions"][login] if snapshot is not None else
+                  _api(f"{root}/collaborators/{login}/permission"))
         permission = {k: access.get(k) for k in ("role_name", "permission")}
         permission["user"] = {k: access["user"][k] for k in ("id", "login", "type")}
-        live = _api(pull)
+        live = snapshot["live"] if snapshot is not None else _api(pull)
         _check_pr(feature, repository, number, head, live)
         _require(live["comments"] == len(comments) and live.get("updated_at") == pr.get("updated_at"),
                  "PR changed during approval verification")

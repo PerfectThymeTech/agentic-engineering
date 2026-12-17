@@ -449,7 +449,8 @@ class SddGatesTest(unittest.TestCase):
         Path("specs/008-other").mkdir()
         Path("pr-files.txt").write_text("src/app.py\nspecs/007-login/spec.md\n\n", encoding="utf-8")
         env = {"BASE_SHA": "no-such-base", "HEAD_SHA": "no-such-head", "IS_DRAFT": "true", "EXEMPT": "false",
-               "PR_BODY": "Closes #7", "CHANGED_FILES": "pr-files.txt", "GITHUB_OUTPUT": "out.txt"}
+               "PR_BODY": "Closes #7", "CHANGED_FILES": "pr-files.txt", "GITHUB_OUTPUT": "out.txt",
+               "GITHUB_REPOSITORY": "example/project"}
         with patch.dict(os.environ, env), redirect_stdout(StringIO()):
             self.assertEqual(sdd_gates.main(), 0)
         self.assertIn("label=sdd:clarify", Path("out.txt").read_text(encoding="utf-8"))
@@ -534,9 +535,14 @@ class GateScriptsSourceTest(unittest.TestCase):
         self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 4)
 
     def test_approval_reader_and_tokenless_evaluator_run_isolated(self):
-        self.assertIn('python3 -I "${HARNESS}/sdd_gates.py" --collect-approval |\n'
-                      '            env -u GH_TOKEN python3 -I "${HARNESS}/sdd_gates.py" --approval-stdin',
-                      self.WORKFLOW)
+        steps = self.WORKFLOW.split("      - name: ")
+        reader = next(step for step in steps if step.startswith("Collect approval evidence\n"))
+        evaluator = next(step for step in steps if step.startswith("Evaluate gates\n"))
+        self.assertLess(steps.index(reader), steps.index(evaluator))
+        self.assertIn("GH_TOKEN: ${{ github.token }}", reader)
+        self.assertNotRegex(reader, r"HARNESS|\.specify/|tooling/ci|python3")
+        self.assertNotRegex(evaluator, r"GH_TOKEN|GITHUB_TOKEN|github\.token|secrets\.|gh api")
+        self.assertIn('python3 -I "${HARNESS}/sdd_gates.py" --approval-stdin <', evaluator)
 
     def pick(self, event="pull_request", change_ci=False, has_base=True, from_merge=True):
         """Runs the step in a temporary repository: main changed gate.py after the feature branched; the

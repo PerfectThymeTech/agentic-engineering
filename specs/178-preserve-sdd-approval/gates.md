@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 1
+converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 3
 updated: 2026-12-17
@@ -91,3 +91,5 @@ on the human's behalf.
 - 2026-12-17 — review round 1: 0 applied, 0 rejected, 5 escalated
 - 2026-12-17 — review round 2: 0 applied, 0 rejected, 1 escalated
 - 2026-12-17 — review round 3: 0 applied, 0 rejected, 1 escalated
+- 2026-12-17 — Pass 2: T009 workflow isolation (review 4967754914). The reader uses GitHub CLI and jq only; uncredentialed evaluation reads a private runner snapshot. 155 focused tests, action pins and pinned actionlint passed. Live PR evidence retained e414061 with independent review blockers intact; the synthetic queue-only edit reopened approval. Other review threads remain with triage.
+- 2026-12-17 — converged after 2 pass(es); tests green

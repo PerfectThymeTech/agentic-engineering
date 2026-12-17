@@ -120,16 +120,17 @@ def run_gates(*args: str) -> tuple[int, str]:
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
-def collect_approval(paths, history):
-    """Only the authenticated workflow reader calls this, before running any ledger commands."""
+def collect_approval(paths, history, snapshot):
+    """Verify the isolated reader's inputs without falling back to authenticated reads."""
     dirs = feature_dirs(paths)
-    if len(dirs) != 1 or assessment_dirs(paths):
+    if not isinstance(snapshot, dict) or not snapshot or len(dirs) != 1 or assessment_dirs(paths):
         return {}
     try:
         ledger, _ = approval._record(approval._commit(history), f"{dirs[0]}/gates.md")
         if ledger.get("approval") != "approved":
             return {}
-        return approval.collect(dirs[0], os.environ["GITHUB_REPOSITORY"], int(os.environ["PR"]), history)
+        return approval.collect(dirs[0], os.environ["GITHUB_REPOSITORY"], int(os.environ["PR"]), history,
+                                snapshot=snapshot)
     except (KeyError, ValueError) as exc:
         print(f"Approval evidence unavailable: {exc if isinstance(exc, approval.ReviewRequired) else 'invalid input'}",
               file=sys.stderr)
@@ -290,15 +291,9 @@ def main() -> int:
     listed = os.environ.get("CHANGED_FILES", "")
     paths = listed_files(listed) if listed else changed_files(base, head)
     history = os.environ.get("APPROVAL_HISTORY") or head
-    if sys.argv[1:] == ["--collect-approval"]:
-        print(json.dumps({} if exempt else collect_approval(paths, history)))
-        return 0
     evidence = {}
-    if sys.argv[1:] == ["--approval-stdin"]:
-        evidence = json.load(sys.stdin)
-        if evidence and (evidence["repository"] != os.environ["GITHUB_REPOSITORY"]
-                         or evidence["number"] != int(os.environ["PR"]) or evidence["head"] != history):
-            evidence = {}
+    if sys.argv[1:] == ["--approval-stdin"] and not exempt:
+        evidence = collect_approval(paths, history, json.load(sys.stdin))
     result = evaluate(paths, draft, exempt, closes, existed_at(base),
                       unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
