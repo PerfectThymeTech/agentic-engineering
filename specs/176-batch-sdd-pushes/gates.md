@@ -1,12 +1,12 @@
 ---
 feature: 176-batch-sdd-pushes
 issue: 176
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
 approval: pending
@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # Gate ledger: 176-batch-sdd-pushes
@@ -93,3 +93,5 @@ on the human's behalf.
 - 2026-12-17 — Tasks updated: T001–T013 retained. T014–T019 now cover checkpoint evidence, production stop, independent saves, read-only status and validation. No task started or ticked.
 - 2026-12-17 — Analyze pass 3: FR-001–012 and SC-001–006 mapped to 19 tasks, 18/18 constrained fields cited. Checked ordered commits, companion tests, evidence destinations and constitution; no unmapped tasks, ambiguity, duplication, findings or accepted risks. Checklist 16/16. Live admission proof is outside this increment.
 - 2026-12-17 — Analyze passed after 3 passes; waiting for renewed human approval of checkpoint-only T014–T019. Execution remains paused. No agent admission, reservation, automatic continuation or activation authorized.
+- 2026-12-18 — Pass 3 Q1 B: @marvinbuss requested changes in PR #221 comment 7823904862 against edcc7555480f06172e33f24d9d19f1aaad3b94c2. Reopened clarification through convergence to preserve unaffected restarts and isolate checkpoint work without fallback. No approval, implementation, retry, activation or merge.
+- 2026-12-18 — Q1 B integrated in FR-005, Story 3 and SC-004/006. Fresh clarification scan after two rounds: no new questions or deferrals, existing visual structure retained, checklist 16/16 unchanged. Replan and renewed approval required.

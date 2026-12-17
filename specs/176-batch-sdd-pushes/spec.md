@@ -8,9 +8,10 @@
 
 **Status**: Draft
 
-**Input**: Batch SDD pushes across approved phases. Deliver checkpoints
-independently of automatic continuation, which remains blocked under
-[#228](https://github.com/PerfectThymeTech/agentic-engineering/issues/228).
+**Input**: Batch SDD pushes across approved phases for checkpoint work.
+Keep its automatic continuation blocked under
+[#228](https://github.com/PerfectThymeTech/agentic-engineering/issues/228)
+without changing existing restarts for unaffected work.
 
 ## Clarifications
 
@@ -39,6 +40,10 @@ supersedes the evidence assumptions at `6f67a02f`, not the approval gate.
 Maintainer direction following the conflict repair at `007dc7f`:
 
 - Q: Must checkpoint delivery wait for a live continuation provider? → A: No. Separate checkpoint work from automatic continuation; keep execution paused pending review. The earlier restart and capacity decisions remain constraints, not permission to restart.
+
+### Session 2026-12-18
+
+- Q: Which work must stop pending native evidence? → A: [Q1 B on PR #221](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7823904862) at `edcc7555480f06172e33f24d9d19f1aaad3b94c2` limits the stop to the checkpoint path. Preserve ordinary implementation and convergence restarts under existing controls. Never retry a failed checkpoint decision as ordinary work. This is not implementation approval.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -113,7 +118,7 @@ an exhausted budget and a human hold. None may request another session.
 
 **Acceptance Scenarios**:
 
-1. **Given** an enabled continuation setting, productive session and open
+1. **Given** checkpoint work, an enabled continuation setting and open
    tasks, **When** a checkpoint is confirmed, **Then** no automatic restart
    is scheduled or requested, even for the first handoff. No allowance is spent.
 2. **Given** a stall, alternating previously seen outcomes, unknown capacity,
@@ -139,6 +144,14 @@ an exhausted budget and a human hold. None may request another session.
    evidence, **Then** report the missing session cost reading or verified
    fallback usage and allowance. Status remains readable and a manual
    request cannot override this stop.
+9. **Given** an unaffected approved feature, **When** implementation or
+   convergence pauses, **Then** the existing restart, wait, progress and
+   stop rules apply without requiring checkpoint telemetry. An eligible
+   eighth restart remains possible, never a ninth.
+10. **Given** a checkpoint approval, **When** a caller omits checkpoint
+    options, edits the plan, repeats a failed request or returns from a
+    wait with stale scope, **Then** it cannot obtain an ordinary restart.
+    Ambiguous scope permits inspection only.
 
 ### Edge Cases
 
@@ -154,6 +167,10 @@ an exhausted budget and a human hold. None may request another session.
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
+
+Except for the isolation requirements in FR-005, the checkpoint rules
+below apply only to work assigned to the bounded checkpoint path. They
+do not replace ordinary publication, execution or restart rules.
 
 - **FR-001**: Local and cloud implementation and convergence MUST use one
   default policy. Each completed task MUST retain one test-backed Conventional
@@ -178,8 +195,19 @@ an exhausted budget and a human hold. None may request another session.
   Respect the five-pass convergence stop, shutdown reserve, human questions and
   holds, triage priority, independent reviews, required checks and human merge.
   Stop on changed scope and reopen the affected gates.
-- **FR-005**: This increment MUST issue zero automatic continuation requests
-  and start no continuation waits. Keep the ceiling of 16 automatic restarts
+- **FR-005**: Determine scope before evaluating work or restart eligibility.
+  An explicit bounded-checkpoint selection in the human-approved feature
+  plan covers the feature's implementation and convergence, including
+  follow-ups and manual resumes. This proposal selects it for #176.
+  A verified ordinary plan with no such selection or conflicting history
+  MUST retain existing controls, including automatic waits and restarts,
+  task/pass progress rules and the eight-restart ceiling. Unavailable,
+  ambiguous or changed scope MUST stop, not default to ordinary work.
+  A checkpoint stop MUST NOT transfer work to the ordinary path.
+
+  On the checkpoint path, issue zero automatic continuation requests
+  and start no continuation waits pending separate review of #228. No
+  new agent work without verified admission. Keep the ceiling of 16 automatic restarts
   per approval, not an entitlement. Pauses, pushes, additional tasks, duplicate
   requests and manual resumes MUST NOT renew the budget. Use live readings
   for time, context and cost wherever available. For each missing reading,
@@ -255,7 +283,10 @@ an exhausted budget and a human hold. None may request another session.
   wake-up, manual takeover and competing writer trials produce zero false
   completions, overwritten updates or duplicate continuations.
 - **SC-004**: Local and cloud decisions agree for every Story 3 case.
-  At zero, eight, fifteen and sixteen prior requests, even productive
+  For unaffected implementation and convergence, match the existing
+  decisions, waits, notifications and restart counts on identical inputs,
+  including an eligible eighth restart and refusal of a ninth. For
+  checkpoint work at zero, eight, fifteen and sixteen prior requests, even productive
   handoffs produce zero new waits, requests or reservations. Repeated
   gaps or ledger-only changes also earn no progress. Each stop identifies one reason
   and next actor in Next, with recovery details visible in the gate table.
@@ -267,7 +298,9 @@ an exhausted budget and a human hold. None may request another session.
   specific blocker and retain every independently confirmed checkpoint.
   Without live continuation telemetry, demonstrate one otherwise safe save,
   no duplicate after lost acknowledgement, readable status and zero new
-  agent actions. Per-tool timing requires zero network requests.
+  agent actions. Across missing or conflicting scope, stale callbacks and
+  failed checkpoint decisions, observe zero fallbacks to ordinary execution.
+  Per-tool timing requires zero network requests.
 
 ## Assumptions
 
@@ -277,8 +310,8 @@ an exhausted budget and a human hold. None may request another session.
   separate proof and review of the native evidence source and positive
   admission path. Neither delivery nor approval here enables continuation.
 
-- The updated issue supersedes the opt-in pilot. Immediate per-task pushes
-  are the comparison baseline and safety fallback, not a second policy.
+- Immediate per-task publication remains ordinary behavior and the
+  checkpoint timing fallback. It never changes a feature's execution rules.
 - Existing dispatch eligibility and completion-race protections remain in
   force. Task quality (#156), completion coordination (#164) and queue
   efficiency (#170) are separate work. No new infrastructure or credentials.
