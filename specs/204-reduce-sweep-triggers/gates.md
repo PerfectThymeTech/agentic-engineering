@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-17
 ---
 
@@ -71,3 +71,4 @@ on the human's behalf.
 - 2026-12-17 — T011: 379 quickstart tests passed (42 replay, 111 latency, 100 sweep/continuation, 126 CI recovery). The #201 fixture returned 3 starts and 29 runner-seconds per push on both sides. Verified the guide offline: subscription exclusion creates no run, job skip leaves a run, summary skip uses a runner. Checked numbered default-branch recheck inputs, best-effort fallback and unchanged workflow/helper against main 9ec4833; no dispatch or rollback. Action pins, ShellCheck and pinned actionlint passed.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — converged after 1 pass; tests green. No gaps across FR-001–008, SC-001–005, seven acceptance scenarios and T001–T011. CI run 50139211129 and SDD gates run 50139211238 passed at c231f24. Local PSScriptAnalyzer 1.25 reported one unchanged warning, no errors. Independent reviews and human merge remain separate.
+- 2026-12-17 — review round 1: 3 applied, 0 rejected, 0 escalated
