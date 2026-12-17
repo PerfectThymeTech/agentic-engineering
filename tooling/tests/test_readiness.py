@@ -408,6 +408,21 @@ class ChecksTest(unittest.TestCase):
             with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaises(recovery.Ineligible):
                 self.read()
 
+    def test_review_triggered_gates_run_counts_only_for_gates(self):
+        self.runs[10][0]["event"] = "pull_request_review"
+        self.assertEqual(next(c for c in self.read() if c.name == "SDD gates").run_id, 11)
+        for changes in ({"head_sha": self.merge}, {"head_branch": "copilot/other"}, {"pull_requests": []}):
+            with self.subTest(changes=changes), patch.dict(self.runs[10][0], changes), \
+                    self.assertRaises(recovery.Ineligible):
+                self.read()
+        self.runs[10][0]["event"] = "workflow_dispatch"
+        with self.assertRaises(recovery.Ineligible):
+            self.read()
+        self.runs[10][0]["event"] = "pull_request"
+        self.runs[20][0]["event"] = "pull_request_review"
+        with self.assertRaises(recovery.Ineligible):
+            self.read()
+
     def test_missing_duplicate_or_superseded_job_is_not_proof(self):
         self.jobs[21].append(self.jobs[21][0])
         with self.assertRaises(recovery.Ineligible):

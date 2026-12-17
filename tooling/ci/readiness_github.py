@@ -190,8 +190,12 @@ def _latest_run(api: GitHub, draft: Candidate, path: str, workflow_id: int) -> d
     if len({_id(run["run_number"]) for run in runs}) != len(runs):
         raise Unavailable("Ambiguous workflow run order")
     run = max(runs, key=lambda item: item["run_number"])
+    checked = run
+    # A review on the draft also runs SDD gates for the same PR head; identity checks still apply.
+    if path == ".github/workflows/sdd-gates.yml" and run["event"] == "pull_request_review":
+        checked = {**run, "event": "pull_request"}
     try:
-        _check_run(run, draft, path, workflow_id, _id(run["id"]), _id(run["run_attempt"]), draft.head)
+        _check_run(checked, draft, path, workflow_id, _id(run["id"]), _id(run["run_attempt"]), draft.head)
     except Pending as exc:
         # The identity checks passed. CI may still be running optional jobs.
         if path != ".github/workflows/ci.yml" or not exc.running or run["conclusion"] is not None:
