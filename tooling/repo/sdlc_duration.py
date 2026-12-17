@@ -165,8 +165,14 @@ def _push(change, rev, kind):
     return Event("push", rev.push_id, kind, change.pull.id, instant(rev.published), rev.sha)
 
 
+def _passes(fields):
+    count = fields.get("converge_passes", "")
+    return int(count) if re.fullmatch(r"[0-9]+", count) else None
+
+
 def publication_rows(change, opened, history, gap):
     spec = start = finish = None
+    finished_passes = None
     for previous, rev in pairwise(history):
         if previous.spec is None or rev.spec is None:
             break
@@ -191,11 +197,14 @@ def publication_rows(change, opened, history, gap):
                 raise github.Unavailable("Missing task history")
             tasks = re.findall(r"^- \[([ xX])\] T\d+\b", rev.tasks or "", re.M)
             if converged and tasks and " " not in tasks:
-                finish = finish or _push(change, rev, "converge")
+                passes = _passes(fields)
+                # A later successful pass can publish without an intermediate unconverged state.
+                if not finish or (passes is not None and (finished_passes is None or passes > finished_passes)):
+                    finish, finished_passes = _push(change, rev, "converge"), passes
             else:
-                finish = None
+                finish = finished_passes = None
         if history and history[-1].sha != change.head:
-            finish = None
+            finish = finished_passes = None
             gap = gap or Gap.UNAVAILABLE
     except (github.Unavailable, github.Ambiguous) as error:
         finish = None
@@ -348,7 +357,7 @@ def human_rows(change, history, comments, comment_gap):
             current = None
             continue
         approval = gate == "analyze" and re.search(
-            r"^#+ (?:Implementation approval|Q\d+: Approval to implement)\b", rev.questions, re.M | re.I)
+            r"^#+ (?:Implementation approval|Q\d+: (?:Approval to implement|Implementation approval))\b", rev.questions, re.M | re.I)
         key = ("Approval" if approval else gate.capitalize(), number)
         if fields.get("status") == "open":
             # Recording a partial answer changes the file, not the published questions.
@@ -381,6 +390,7 @@ def _triage(change, submission, threads, comments, source_gap):
     roots = {c["id"] for c in threads or [] if c.get("pull_request_review_id") == review
              and not c.get("in_reply_to_id")}
     rounds = {}
+    decisions = {}
     for reply in threads or []:
         parent = reply.get("in_reply_to_id")
         if type(parent) is not int or parent not in roots:
@@ -389,6 +399,21 @@ def _triage(change, submission, threads, comments, source_gap):
         if key:
             event = Event("reply", reply["id"], "created_at", change.pull.id, instant(reply.get("created_at")))
             rounds.setdefault(key, []).append((parent, event))
+        elif re.match(r"\s*triage:(?!\s*explain\b)", str(reply.get("body")), re.I):
+            decisions.setdefault(parent, []).append(instant(reply.get("created_at")))
+
+    def required(key, start):
+        """Roots a round had to answer: no earlier disposition, or a decision reopened them."""
+        if start is None:
+            return roots
+        needed = set()
+        for root in roots:
+            prior = [e.instant for other, results in rounds.items() if other != key
+                     for parent, e in results if parent == root and e.instant and e.instant < start]
+            if not prior or any(t is None or max(prior) < t < start for t in decisions.get(root, [])):
+                needed.add(root)
+        return needed
+
     url = f"https://github.com/{change.pull.repo}/pull/{change.pull.number}#pullrequestreview-{review}"
     for comment in comments or []:
         key = github.triage_round(comment)
@@ -405,7 +430,8 @@ def _triage(change, submission, threads, comments, source_gap):
         parents = {parent for parent, _ in results}
         known = sorted((e for _, e in results if e.instant), key=lambda e: e.instant)
         gap = None
-        if len(known) != len(results) or (None not in parents and not roots <= parents):
+        if len(known) != len(results) or (
+                None not in parents and not required(key, known[0].instant if known else None) <= parents):
             gap = Gap.INCOMPLETE
         if contested or key == "unknown" or (
                 known and submission.instant and known[0].instant < submission.instant):
@@ -660,13 +686,6 @@ def _check_changes(pull, required, boundary):
     return changes
 
 
-def _review_is_stale(reviews, identifier, head):
-    copies = getattr(reviews, "disputed", {}).get(identifier)
-    if copies is None:
-        copies = [review for review in reviews or [] if review.get("id") == identifier]
-    return bool(copies) and all(github._sha(review.get("commit_id")) != head for review in copies)
-
-
 def _review_changes(pull, timeline, reviews, head, boundary):
     changes = []
     dismissals = {}
@@ -681,8 +700,7 @@ def _review_changes(pull, timeline, reviews, head, boundary):
         if kind == "review_dismissed":
             dismissed = github._object(item.get("dismissed_review"))
             identifier = github._id(dismissed.get("review_id"))
-            if not _review_is_stale(reviews, identifier, pull.head):
-                dismissals[identifier] = (event, str(dismissed.get("state")).upper())
+            dismissals[identifier] = (event, str(dismissed.get("state")).upper())
         elif kind == "head_ref_force_pushed":
             if when >= head.instant:
                 raise github.Ambiguous("Uncertain final revision")
@@ -697,32 +715,41 @@ def _review_changes(pull, timeline, reviews, head, boundary):
             continue
         key = review["id"]
         revision = github._sha(review.get("commit_id"))
-        if revision != pull.head:
-            continue
         actor = github.reviewer(review.get("user"))
-        if not actor or when < head.instant:
-            raise github.Unavailable("Uncertain review applicability")
+        dismissal = None
         if state == "DISMISSED":
             if key not in dismissals:
                 raise github.Unavailable("Missing dismissal history")
             dismissal, state = dismissals.pop(key)
             if dismissal.instant <= when:
                 raise github.Ambiguous("Uncertain dismissal order")
-            changes.append((dismissal, actor, None))
         if state not in ("APPROVED", "CHANGES_REQUESTED"):
             raise github.Unavailable("Unknown review state")
-        event = Event("review", key, "submitted_at", pull.id, when, pull.head)
+        event = Event("review", key, "submitted_at", pull.id, when, revision)
+        if revision != pull.head and state == "APPROVED":
+            # It cannot approve the final head, but it supersedes the reviewer's earlier change request.
+            if actor:
+                changes.append((event, actor, None))
+            continue
+        # A change request on an earlier revision keeps blocking until dismissed or superseded.
+        if not actor or (revision == pull.head and when < head.instant):
+            raise github.Unavailable("Uncertain review applicability")
         changes.append((event, actor, state == "APPROVED"))
+        if dismissal:
+            changes.append((dismissal, actor, event))
     if dismissals:
         raise github.Unavailable("Missing dismissed review")
     return changes
 
 
-def _disputed_final_reviews(reviews, head):
+def _disputed_effective_reviews(reviews, head):
     for copies in getattr(reviews, "disputed", {}).values():
         for review in copies:
-            if review.get("state") in ("COMMENTED", "PENDING"):
+            state = review.get("state")
+            if state in ("COMMENTED", "PENDING"):
                 continue
+            if state in ("CHANGES_REQUESTED", "DISMISSED"):
+                return True
             try:
                 if github._sha(review.get("commit_id")) == head:
                     return True
@@ -737,7 +764,7 @@ def _ready(pull, history, timeline, reviews, threads, merged, admission):
             or timeline is None or reviews is None):
         raise github.Unavailable("Missing final revision or review history")
     if any(r.get("event") in github.TIMELINE_EVENTS[2:]
-           for copies in timeline.disputed.values() for r in copies) or _disputed_final_reviews(reviews, pull.head):
+           for copies in timeline.disputed.values() for r in copies) or _disputed_effective_reviews(reviews, pull.head):
         raise github.Ambiguous("Conflicting readiness evidence")
     head = Event("push", history[-1].push_id, "head", pull.id, _time(history[-1].published), pull.head)
     created = Event("PR", pull.number, "created_at", pull.id, _time(pull.created_at))
@@ -776,18 +803,23 @@ def _ready(pull, history, timeline, reviews, threads, merged, admission):
             seen[condition] = event
             if condition in ("draft", "published") or isinstance(condition, tuple):
                 passing[condition] = event if ok else None
+            elif isinstance(ok, Event):
+                # A dismissal withdraws only the review it names, not a newer one.
+                if votes.get(condition, (None,))[0] == ok:
+                    del votes[condition]
             elif ok is None:
                 votes.pop(condition, None)
             else:
-                votes[condition] = event if ok else None
+                votes[condition] = (event, ok)
         ready = (passing.get("published") and passing.get("draft", True)
                  and all(passing.get(("check", name)) for name in checks)
-                 and all(votes.values()) and sum(v.identifier in approvals for v in votes.values()) >= required)
+                 and all(ok for _, ok in votes.values())
+                 and sum(v.identifier in approvals for v, _ in votes.values()) >= required)
         candidate = (candidate or event) if ready else None
     if not candidate:
         raise github.Unavailable("No sustained readiness evidence")
     evidence.extend(passing.values())
-    evidence.extend(votes.values())
+    evidence.extend(v for v, _ in votes.values())
     if admission:
         evidence.append(admission)
     return interval("Ready to merge", "", [candidate], [merged],

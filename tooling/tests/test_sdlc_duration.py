@@ -341,6 +341,18 @@ class PublicationTest(ReportFixture):
         self.assertIn(self.shas[2], implementation)
         self.assertIn(self.shas[5], implementation)
 
+    def test_later_convergence_pass_advances_final_verification(self):
+        def converged(passes):
+            ledger = ("---\nfeature: 042-example\nissue: 42\nimplement: done\n"
+                      f"converge: converged\nconverge_passes: {passes}\n---\n")
+            return {"spec": {"oid": "1" * 40}, "gates": self.blob(ledger),
+                    "tasks": self.blob("- [X] T001 task"), "questions": None}
+        for sha, passes in zip(self.shas[3:], ("1", "1", "2")):
+            self.snapshots[sha] = converged(passes)
+        self.assertIn("50 min", self.row(self.report(), "Implementation"))
+        self.snapshots[self.shas[-1]] = converged("1")
+        self.assertIn("20 min", self.row(self.report(), "Implementation"))
+
     def test_missing_publication_and_reopened_work_leave_gaps(self):
         self.pushes.pop(0)
         self.snapshots[self.shas[-1]]["tasks"] = self.blob("- [ ] T002 follow-up")
@@ -572,6 +584,11 @@ class HumanWaitTest(ReportFixture):
         self.assertIn("incomplete", self.row(self.report(), "Approval 1"))
         self.comments[-1]["body"] = "looks good"
         self.assertIn("incomplete", self.row(self.report(), "Approval 1"))
+        self.comments[-1]["body"] = "@copilot approve"
+        for i in (3, 4):
+            blob = self.snapshots[self.shas[i]]["questions"]
+            blob["text"] = blob["text"].replace("Approval to implement", "Implementation approval")
+        self.assertIn("7 min", self.row(self.report(), "Approval 1"))
 
 
 class ReviewTest(ReportFixture):
@@ -710,6 +727,17 @@ class ReviewTest(ReportFixture):
         report = self.report()
         self.assertIn("4 min", self.row(report, "Triage 11 / 41"))
         self.assertIn("5 min", self.row(report, "Triage 11 / 42"))
+
+    def test_later_round_needs_only_reopened_or_undecided_threads(self):
+        later = self.footer.replace("41", "42")
+        self.threads.extend([dict(comment(30, "10:36", "triage: apply"), in_reply_to_id=22),
+                             dict(comment(31, "10:38", later, True), in_reply_to_id=22)])
+        self.assertIn("6 min", self.row(self.report(), "Triage 11 / 42"))
+        self.threads.append(dict(comment(32, "10:36", "triage: explain why"), in_reply_to_id=21))
+        self.assertIn("6 min", self.row(self.report(), "Triage 11 / 42"))
+        self.threads[-1]["body"] = "triage: reject not needed"
+        self.assertIn("incomplete", self.row(self.report(), "Triage 11 / 42"))
+        self.assertIn("3 min", self.row(self.report(), "Triage 11 / 41"))
 
     def test_ambiguous_unrequested_and_unanswered_reviews(self):
         self.timeline.append(dict(self.timeline[0], id=3, created_at=stamp("10:31")))
@@ -862,7 +890,35 @@ class ReadinessTest(ReportFixture):
         reviews = self.rest["pulls/7/reviews"]
         stale = {"id": 90, "user": {"id": 8}, "state": "APPROVED",
                  "commit_id": self.shas[-2], "submitted_at": stamp("10:40")}
-        reviews.extend([stale, dict(stale, state="CHANGES_REQUESTED")])
+        reviews.extend([stale, dict(stale, state="COMMENTED")])
+        self.assertIn("25 min", self.row(self.report(), "Ready to merge"))
+        reviews[-1]["state"] = "CHANGES_REQUESTED"
+        self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
+
+    def test_prior_revision_change_request_blocks_until_dismissed_or_superseded(self):
+        reviews = self.rest["pulls/7/reviews"]
+        reviews.insert(0, {"id": 90, "user": {"id": 8}, "state": "CHANGES_REQUESTED",
+                           "commit_id": self.shas[-2], "submitted_at": stamp("10:20")})
+        self.assertIn("unavailable", self.row(self.report(), "Ready to merge"))
+        reviews[0]["state"] = "DISMISSED"
+        self.rest["issues/7/timeline"].append({"event": "review_dismissed", "id": 92,
+            "created_at": stamp("11:38"), "dismissed_review": {"review_id": 90, "state": "changes_requested"}})
+        self.assertIn("22 min", self.row(self.report(), "Ready to merge"))
+        reviews[0]["state"] = "CHANGES_REQUESTED"
+        self.rest["issues/7/timeline"].clear()
+        reviews.insert(1, {"id": 89, "user": {"id": 8}, "state": "APPROVED",
+                           "commit_id": self.shas[-2], "submitted_at": stamp("10:25")})
+        self.assertIn("25 min", self.row(self.report(), "Ready to merge"))
+
+    def test_dismissing_older_approval_keeps_newer_final_head_approval(self):
+        reviews = self.rest["pulls/7/reviews"]
+        reviews.append({"id": 93, "user": {"id": 9}, "state": "APPROVED",
+                        "commit_id": self.shas[-1], "submitted_at": stamp("11:00")})
+        reviews[0]["state"] = "DISMISSED"
+        self.rest["issues/7/timeline"].append({"event": "review_dismissed", "id": 92,
+            "created_at": stamp("11:38"), "dismissed_review": {"review_id": 91, "state": "approved"}})
+        self.suite["rule_evaluations"][1]["metadata"]["pull_request"]["reviews"] = [
+            {"id": 93, "state": "APPROVED"}]
         self.assertIn("25 min", self.row(self.report(), "Ready to merge"))
 
     def test_no_guess_from_merge_or_current_state(self):
