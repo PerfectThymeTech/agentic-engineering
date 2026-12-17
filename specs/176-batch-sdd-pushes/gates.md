@@ -55,3 +55,4 @@ on the human's behalf.
 - 2026-12-17 — approved for implementation by @marvinbuss (PR #221 comment 7806517491, analysis pass 1 at 841f5a4; T001–T013, 0 unchecked checklist items)
 - 2026-12-17 — implement session: T001 (Phase 1: Setup)
 - 2026-12-17 — T001: python3 -m unittest tooling.tests.test_checkpoint_replay passed (3 tests). After approval: 18 verified task commits / 18 task pushes; 6 non-task commits / 6 non-task pushes. Five sessions (4/10/1/2/1), four restarts, zero replayed tasks. Stops: phase end twice, ten-task limit once, convergence follow-up once, completion once. Missing ticks rejected; up-to-date pushes excluded. 50 ledger, approval and status tests passed.
+- 2026-12-17 — paused after T001: Phase 1 done
