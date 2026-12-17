@@ -57,3 +57,4 @@ on the human's behalf.
 - 2026-12-17 — approved for implementation by @marvinbuss (PR #225 comment 7811135297 at a2bb46a; 0 unchecked checklist items). No live promotion, activation, permission change or merge authorized.
 - 2026-12-17 — implement session: T001 (Phase 1: Setup)
 - 2026-12-17 — T001: readiness tests first failed on the missing module, then 6/6 passed (auto/manual, revision mismatch, invalid or redirected policy, distinct catalog labels). 59 setup, recovery, ledger and reapproval tests passed; no approval drift. Offline only; no writer connected.
+- 2026-12-17 — paused after T001: Phase 1: Setup done
