@@ -36,6 +36,12 @@ before and after the upgrade. Once the template tags below are available,
 it can flag local customizations against your recorded version. Run it
 before changing `tooling/TEMPLATE_VERSION` to keep that comparison meaningful.
 
+With a doctor that supports [required ruleset checks](setup.md#compare-required-ruleset-checks),
+add `--github --repo OWNER/REPO` before upgrading to record any existing
+differences. Repeat after upgrading against the same repository: the doctor
+now uses the updated checkout's ruleset. Verify missing checks and provider
+changes in GitHub even if all workflow runs passed.
+
 1. **Read the changelog** from your `tooling/TEMPLATE_VERSION` to the target
    release. A major release lists the actions it needs.
 2. **Bring in the template's changes** on a branch, for example:
