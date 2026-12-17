@@ -205,6 +205,14 @@ even when a bot write triggers no follow-up event. The queue checks the
 participating PR's reviewed head against live membership; it never requests
 a paid review of the combined commit.
 
+When one agentic workflow starts another (the spec-conformance review starts
+the triage, and the triage restarts the spec review after fixing its
+findings), it passes gh-aw's `aw_context` with the pull request, its head
+commit, and the person who started the first run. gh-aw checks out the pull
+request for a dispatched run only on behalf of a person with write access. If
+no person can be named, the workflow comments instead and asks you to add
+`sdd:re-triage` or `sdd:re-review`.
+
 ### Upgrading required spec reviews
 
 These instructions apply to the complete opt-in version of #175 only.
@@ -452,8 +460,8 @@ secret:
   and the people whose review was requested. If there's nobody, it comments
   once and asks for `sdd:re-triage`.
 - The triage's own guards still apply: its roles check, pre-check, lock label,
-  and 3-round limit. Its lock job also reruns `SDD gates`, which replaces the
-  held gate run.
+  and 3-round limit. Its lock job dispatches a separate `SDD gates` run;
+  see the triage run summary for its link or recovery instructions.
 
 Public repositories don't pay for GitHub-hosted Actions minutes, so the sweep
 runs every 15 minutes, and the `wait` job can wait up to 10 minutes for each
@@ -517,6 +525,82 @@ that formerly waited 600 seconds. The trace assumes five seconds for each
 dispatch to appear. These figures are not production savings: neither
 runner setup nor queue latency, billing, agent execution or service outages
 are simulated. Faster allocation cannot be inferred from fewer jobs.
+
+#### Compare discovery runners
+
+The [Discovery runner benchmark](../.github/workflows/discovery-benchmark.yml)
+compares `ubuntu-latest` and `ubuntu-slim` for read-only PR discovery. It
+doesn't run triage, change the production sweep or schedule more jobs.
+
+**Check offline first.** From the repository root with Python 3.10+,
+run these commands without credentials or network access:
+
+```bash
+python3 tooling/ci/discovery_benchmark.py replay
+python3 -m unittest discover -s tooling/tests -p 'test_discovery_benchmark.py' -v
+```
+
+Repeat `replay`. Expect the same SHA-256 digest and `[]`, `[7]`, `[7, 9]`
+from the sweep resolver on fixed PR pages. The tests use synthetic timings
+and logs. Neither command measures hosted runner speed.
+
+**Live sampling requires separate approval.** After merge, agree on a maximum
+number of pairs, one default-branch commit and non-overlapping UTC windows
+before starting. The evidence threshold below isn't permission to spend
+runner minutes.
+
+1. An administrator sets the Actions repository variable
+   `SDD_BENCHMARK_ACTOR_ID` to the authorized maintainer's numeric GitHub
+   account ID, not a login or token. Leave it unset otherwise.
+2. For each approved pair, that maintainer selects **Actions → Discovery
+   runner benchmark → Run workflow**, chooses the default branch, checks
+   `confirm` and dispatches once. Record the run ID and SHA. Don't rerun or
+   automate repeats. Stop if the SHA changes or the budget is reached.
+   Count unavailable runners and failures; don't replace them with retries.
+3. Stop dispatching and remove the variable when sampling ends.
+
+Only the first attempt runs: two independent GitHub-hosted jobs, five
+minutes each, with read-only contents and PR access. Both check out the
+dispatch SHA, check Python, git, gh, jq, Bash and `timeout`, and replay the
+same fixtures. Each job makes one separate PR read with a ten-second
+timeout, discards the response and records only success or failure and
+elapsed time.
+
+**Collect and compare.** Use the benchmark revision locally and existing
+`gh` read access to the repository, Actions runs and logs. Set `REPO` to
+`OWNER/REPO` and `SAMPLES` to a new empty directory outside the checkout.
+After each run finishes, set `RUN_ID` and collect once before logs expire:
+
+```bash
+python3 tooling/ci/discovery_benchmark.py collect --repo "$REPO" --run "$RUN_ID" --attempt 1 > "$SAMPLES/$RUN_ID-1.json"
+```
+
+Keep one file per attempt, including failures. If a rerun occurred, collect
+it separately with its own attempt number and filename. Reconcile every
+dispatch with the files and job links. Run `report` offline, replacing the
+example windows with the ones agreed in advance (start included, end excluded):
+
+```bash
+python3 tooling/ci/discovery_benchmark.py report \
+  --window 2026-12-17T08:00:00Z/2026-12-17T10:00:00Z \
+  --window 2026-12-18T08:00:00Z/2026-12-18T10:00:00Z "$SAMPLES"/*.json
+```
+
+Compare adjacent rows within each window. Pickup estimates job creation to
+start, including scheduling overhead, not pure provisioning time. These jobs
+have no dependency wait. Execution includes the separately timed PR read.
+Only complete matching pairs contribute timings. Failure rates include
+failures and timeouts even when timings are excluded.
+
+**Retain `ubuntu-latest`** unless at least two windows each have 20 or more
+comparable pairs at the same SHA, with matching outputs, compatible checks
+and no unresolved exclusions. In **every** window slim must cut median
+pickup by both 2 seconds and 10% or more, without worse p95 pickup or
+failure rate. One pair is exploratory only. Verify the linked evidence
+before considering a separate change to discovery alone. The benchmark
+needs no production rollback. If a later migration regresses, revert only
+the discovery runner to `ubuntu-latest` in a reviewed PR and verify replay
+parity and normal CI.
 
 ## Secrets for the agentic workflows
 
