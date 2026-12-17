@@ -268,7 +268,7 @@ def _history(row, stream, repo, observed_at):
     """Project GitHub metadata; retain partial records but not future endpoints."""
     fields = {
         "runs": ("id", "workflow_id", "run_attempt", "path", "event", "status", "conclusion",
-                 "created_at", "attempt_created_at", "display_title"),
+                 "created_at", "attempt_created_at", "updated_at", "display_title"),
         "jobs": ("id", "run_id", "run_attempt", "name", "status", "conclusion", "runner_id",
                  "runner_name", "created_at", "started_at", "completed_at", "attempt_created_at"),
         "steps": ("name", "status", "conclusion", "started_at", "completed_at"),
@@ -305,6 +305,8 @@ def _history(row, stream, repo, observed_at):
             record[key] = value
     if "created_at" in future or (stream == "steps" and "started_at" in future):
         return None
+    if stream == "runs" and "attempt_created_at" in future:
+        record["attempt_after_observation"] = True
     if "started_at" in future or "completed_at" in future:
         record.pop("conclusion", None)
         record.pop("status", None)
@@ -315,6 +317,12 @@ def _history(row, stream, repo, observed_at):
         if stream == "steps" or _allocated(record):
             record["status"] = "in_progress"
     return record
+
+
+def _future_jobs(gaps):
+    """Attempts with at least one job record dropped because it was created after the observation."""
+    return {identity[:2] for stream, identity, reason in gaps
+            if stream == "jobs" and reason == "future" and len(identity) == 3}
 
 
 EVENTS = ("push", "review", "task", "pause")
@@ -461,7 +469,7 @@ def load_evidence(args, *, live=None, defer_links=False) -> Evidence:
     coverage = facts("coverage", ("kind", "start", "end"))
     actions = facts("actions", ("kind", "id"))
     evidence = Evidence(observed_at, runs, linked, events, actions, coverage, gaps)
-    _runs_as_of(evidence)
+    _runs_as_of(evidence, replay=bool(args.replay))
     if not defer_links:
         _link_actions(evidence)
     return evidence
@@ -626,6 +634,7 @@ class HandoffReader:
         self.runs = {}
         self.session_jobs = {}
         self.session_job_gaps = set()
+        self.session_job_future = set()
         self.job_cache = job_cache if job_cache is not None else {}
         self.gaps = []
         self.limited = False
@@ -861,11 +870,25 @@ class HandoffReader:
                         continue
                     if record:
                         self.session_jobs[key].append(record)
+                    else:
+                        self.session_job_future.add(key)
             incomplete |= key in self.session_job_gaps
             if any(not isinstance(j.get("name"), str) or not j["name"]
                    or not positive_int(j.get("id")) for j in self.session_jobs[key]):
                 incomplete = True
             jobs = [j for j in self.session_jobs[key] if j.get("name") == "copilot"]
+            if not jobs and attempt > 1 and key not in self.session_job_gaps:
+                # A retry proven later than the relay cannot hold the paused session.
+                if not self.session_jobs[key] and key in self.session_job_future:
+                    continue
+                if attempt == attempts and run.get("attempt_after_observation"):
+                    continue
+                origins = {j.get("attempt_created_at") for j in self.session_jobs[key]}
+                if attempt == attempts:
+                    origins.add(run.get("attempt_created_at"))
+                origins.discard(None)
+                if origins and all(utc_instant(at) > relay_at for at in origins):
+                    continue
             if not jobs:
                 incomplete = True
             for job in jobs:
@@ -894,14 +917,18 @@ class HandoffReader:
         jobs = {}
         for job in evidence.jobs:
             jobs.setdefault(job["run_id"], {}).setdefault(job["run_attempt"], []).append(job)
+        future = _future_jobs(evidence.gaps)
         for run in evidence.runs:
             self.runs[run["id"]] = run
             self.prs.update(pr["number"] for pr in run.get("pull_requests", []))
             if run.get("path") == SESSION_PATH:
-                for attempt, records in jobs.get(run["id"], {}).items():
+                retained = jobs.get(run["id"], {})
+                for attempt in sorted(retained.keys() | {a for r, a in future if r == run["id"]}):
                     key = (run["id"], attempt)
                     if key not in self.session_jobs:
-                        self.session_jobs[key] = records
+                        self.session_jobs[key] = retained.get(attempt, [])
+                        if key in future:
+                            self.session_job_future.add(key)
                         if any(stream == "jobs" and reason != "future"
                                and (not identity or identity[0] == run["id"]
                                     and (len(identity) == 1 or identity[1] == key[1]))
@@ -985,7 +1012,7 @@ def _state(record):
     return "unknown"
 
 
-def _runs_as_of(evidence):
+def _runs_as_of(evidence, *, replay=False):
     """Reconcile each run's latest attempt with its jobs at the observation cutoff."""
     partial, everything = set(), False
     for stream, identity, reason in evidence.gaps:
@@ -995,6 +1022,8 @@ def _runs_as_of(evidence):
             everything = True
         else:
             partial.add(identity[:2] if len(identity) > 1 else (identity[0], None))
+    # Partial includes attempts whose jobs were dropped as future-dated.
+    gapped = {run_id for run_id, _ in partial}
     attempts = {}
     for job in evidence.jobs:
         attempts.setdefault((job["run_id"], job["run_attempt"]), set()).add(_state(job))
@@ -1015,6 +1044,12 @@ def _runs_as_of(evidence):
             status = "in_progress"
         elif "queued" in states:
             status = "queued"
+        elif (not observable and not everything and run["id"] not in gapped and positive_int(key[1])
+              and run.get("updated_at") and run.get("created_at") and not run.get("attempt_after_observation")
+              and not (replay and _coverage_gap(evidence, "jobs", _instant(run["created_at"]),
+                                                require_record=True))):
+            # A complete, empty job list keeps a final state last updated by the cutoff.
+            continue
         elif everything or key in partial or (run["id"], None) in partial or "unknown" in states or not observable:
             status = "unknown"
         else:
@@ -1178,6 +1213,11 @@ def _window_gaps(evidence, window):
         yield stream, identity, reason
 
 
+def _instant(at):
+    start = utc_instant(at)
+    return start, start + timedelta(microseconds=1)
+
+
 def _coverage_gap(evidence, kind, window, *, require_record):
     """Only a continuous, non-conflicting set of records covers a window."""
     start, end = window
@@ -1324,16 +1364,18 @@ def measure_handoffs(evidence, window):
             obligations.setdefault(obligation, set()).add(kind)
         for action in actions:
             obligations.setdefault(action["obligation"], set()).add(action["kind"])
+        # A final miss contradicts the trigger's terminal stage; the initiation stays independent.
+        terminal = {stages[1], "noop", "miss"}
         conflicts = {name for name, kinds in obligations.items()
-                     if (("miss" in kinds and ({"outcome", "noop"} & kinds))
-                         or ("noop" in kinds and stages[1] in kinds))}
+                     if "miss" in kinds and ({stages[1], "noop"} & kinds)
+                     or "noop" in kinds and stages[1] in kinds}
         first = {}
         seen = set()
         references = []
         resolved = False
         for action in actions:
             kind, obligation = action["kind"], action["obligation"]
-            if obligation in conflicts:
+            if obligation in conflicts and kind in terminal:
                 failures[kind] = "ambiguous"
                 continue
             if (kind, obligation) in seen:

@@ -312,6 +312,27 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(counts["completed"], 0)
         self.assertIsNone(evidence.runs[0].get("conclusion"))
 
+    def test_complete_empty_job_list_keeps_final_state_at_the_cutoff(self):
+        jobs_covered = dict(COVERAGE, kind="jobs", end=REPLAY["observed_at"])
+        final = dict(RUN, run_attempt=1, updated_at=END)
+        for run, state in ((dict(final, status="completed", conclusion="cancelled"), "cancelled"),
+                           (dict(final, status="completed", conclusion="skipped"), "skipped"),
+                           (dict(final, status="completed", conclusion="success"), "completed")):
+            with self.subTest(state=state):
+                evidence = self.load(dict(REPLAY, runs=[run], jobs=[], coverage=[jobs_covered]))
+                counts = actions_latency.count_runs(evidence.runs)
+                self.assertEqual((counts[state], counts["unknown"]), (1, 0))
+        cancelled = dict(final, status="completed", conclusion="cancelled")
+        future_job = dict(EXECUTED, run_id=42, run_attempt=1, created_at="2024-02-29T11:45:00Z")
+        for run, jobs, coverage in ((cancelled, [future_job], [jobs_covered]), (cancelled, [], []),
+                                    (dict(cancelled, updated_at="2024-02-29T11:45:00Z"), [], [jobs_covered]),
+                                    (dict(cancelled, run_attempt=2, attempt_created_at="2024-02-29T11:45:00Z"),
+                                     [], [jobs_covered])):
+            with self.subTest(run=run, jobs=jobs, coverage=coverage):
+                evidence = self.load(dict(REPLAY, runs=[run], jobs=jobs, coverage=coverage))
+                counts = actions_latency.count_runs(evidence.runs)
+                self.assertEqual((counts["cancelled"], counts["unknown"]), (0, 1))
+
     def test_supplement_preserves_live_facts_and_can_link_to_live_triggers(self):
         live = {"events": [REVIEW], "coverage": [dict(COVERAGE, complete=False)]}
         data = {"repo": REPO, "events": [dict(REVIEW, eligible=False)],
@@ -1080,6 +1101,49 @@ class LiveHandoffTest(unittest.TestCase):
         self.assertEqual(paths.count("actions/runs/42/attempts/1/jobs"), 1)
         self.assertEqual(paths.count("actions/runs/42/attempts/2/jobs"), 0)
 
+    def test_relay_skips_retry_proven_later_than_the_relay(self):
+        self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY]})
+        earlier = dict(EXECUTED, name="copilot")
+        self.pages["actions/runs/42/attempts/1/jobs"] = [earlier]
+        future = dict(earlier, id=89, run_attempt=2, created_at="2024-02-29T12:05:00Z",
+                      started_at=None, completed_at=None)
+        after_relay = "2024-02-29T11:30:00Z"
+        cases = (("retry created after cutoff", dict(SESSION, run_attempt=2), [future], []),
+                 ("retry created after the relay without a copilot job yet",
+                  dict(SESSION, run_attempt=2, attempt_created_at=after_relay),
+                  [dict(earlier, id=90, run_attempt=2, name="setup", created_at=after_relay,
+                        attempt_created_at=after_relay)], None),
+                 ("live retry page with only future jobs", dict(SESSION, run_attempt=2), [],
+                  [future]),
+                 ("retry attempt created after cutoff", dict(SESSION, run_attempt=2,
+                                                            attempt_created_at="2024-02-29T12:05:00Z"), [], []))
+        for name, run, jobs, page in cases:
+            with self.subTest(name):
+                self.get.side_effect = None
+                self.get.return_value = ({"permission": "write"}, None)
+                if page is None:
+                    self.pages.pop("actions/runs/42/attempts/2/jobs", None)
+                    live = {"runs": [run], "jobs": jobs}
+                elif page:
+                    self.pages["actions/runs/42/attempts/2/jobs"] = page
+                    live = {"runs": [], "jobs": []}
+                    self.get.side_effect = [({"permission": "write"}, None), (run, None)]
+                else:
+                    self.pages.pop("actions/runs/42/attempts/2/jobs", None)
+                    live = {"runs": [run], "jobs": jobs}
+                result = self.collect(**live)
+                self.assertEqual([(e["kind"], e["at"]) for e in result.events],
+                                 [("pause", earlier["completed_at"])])
+                self.assertNotIn(("pause", (7,), "incomplete"), result.gaps)
+        for retry in (dict(earlier, id=90, run_attempt=2, name="setup", created_at=after_relay),
+                      dict(earlier, id=90, run_attempt=2, name="setup", created_at=after_relay,
+                           attempt_created_at="2024-02-29T10:30:00Z")):
+            with self.subTest(retry=retry):
+                self.get.side_effect = None
+                result = self.collect(runs=[dict(SESSION, run_attempt=2)], jobs=[retry])
+                self.assertFalse(result.events)
+                self.assertIn(("pause", (7,), "incomplete"), result.gaps)
+
     def test_relay_rejects_multiple_matches_or_incomplete_attempts(self):
         self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY]})
         self.get.return_value = ({"permission": "write"}, None)
@@ -1308,12 +1372,20 @@ class HandoffReportTest(unittest.TestCase):
 
     def test_posted_continuation_can_coexist_with_confirmed_missed_start(self):
         miss = dict(NEXT, kind="miss", id="79", final=True)
-        result = self.measure([PAUSE], [REQUEST, NEXT, miss])
-        self.assertEqual(result.counts["started"], 1)
-        self.assertEqual(result.counts["missed"], 1)
-        self.assertEqual(result.counts["unknown"], 0)
+        result = self.measure([PAUSE], [REQUEST, miss])
+        self.assertEqual((result.counts["started"], result.counts["missed"], result.counts["unknown"]), (0, 1, 0))
         self.assertEqual(result.samples["continue"][0][1], 60)
-        self.assertEqual(result.samples["start"][0][1], 300)
+        self.assertEqual(result.samples["start"][0][1], "unavailable")
+
+    def test_verified_start_and_final_miss_for_one_pause_are_ambiguous(self):
+        miss = dict(NEXT, kind="miss", id="79", final=True)
+        for order in ([REQUEST, NEXT, miss], [miss, NEXT, REQUEST]):
+            with self.subTest(order=[a["kind"] for a in order]):
+                result = self.measure([PAUSE], order)
+                self.assertEqual((result.counts["started"], result.counts["missed"], result.counts["unknown"]),
+                                 (0, 0, 1))
+                self.assertEqual(result.samples["continue"][0][1], 60)
+                self.assertEqual(result.samples["start"][0][1], "ambiguous")
 
     def test_disputed_publication_invalidates_only_its_own_final_miss(self):
         miss = dict(OUTCOME, kind="miss", id="30", final=True)

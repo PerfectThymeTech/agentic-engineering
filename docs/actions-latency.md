@@ -80,7 +80,10 @@ and no steps; missing runner metadata leaves it `cancelled unknown`.
 A running job can have pickup evidence without a finish. A run's final
 state can postdate the observation: a run whose retained jobs were queued
 or running then counts as outstanding, and one whose job evidence is
-partial or inconclusive counts as unknown, never as a later completion. A held review
+partial or inconclusive counts as unknown, never as a later completion.
+A run last updated by the observation whose complete job list is empty (for
+example, cancelled while pending) keeps its final state; replay needs `jobs`
+coverage for that, and a future-dated job leaves it unknown. A held review
 trigger with no jobs is distinct from a later [sweep dispatch](setup.md#copilot-code-reviews-and-the-triage-sweep).
 
 Read each handoff interval from its **trigger**, not from the previous
@@ -96,8 +99,10 @@ stage:
   example shows 60 s and 300 s. The live collector checks the unedited
   relay, its author's write access and the named session job's finish.
   It considers all attempts completed by the relay; multiple matches or
-  incomplete attempt evidence leave a gap. A later run on the same branch
-  does not prove the next session started.
+  incomplete attempt evidence leave a gap. A retry is skipped only when it
+  was provably created after the relay or its only jobs postdate the
+  observation. A later run on the same branch does not prove the next
+  session started.
 
 Repeated delivery of the same record is not a duplicate action. Separate
 threads can each need a reply. An extra distinct action for the same
@@ -110,7 +115,9 @@ dispatch. A run that replies again in a thread an earlier run answered is a
 duplicate.
 Success alone proves neither an actionable
 result nor a no-op. A miss requires an explicit final record of nonfulfillment;
-otherwise unresolved work is outstanding or unknown.
+otherwise unresolved work is outstanding or unknown. A miss together with a
+published outcome, no-op or verified session start for the same obligation is
+ambiguous, while the request's continuation or dispatch timing stays valid.
 
 ## Supply missing evidence
 
