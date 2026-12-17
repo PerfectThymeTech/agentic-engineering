@@ -129,6 +129,18 @@ ready choices. Group by five (clarify) or ten (analyze) for display only.
 Show all groups; invite one named response across them. Escape untrusted
 text. Never offer approval alongside this list.
 
+For analyze decisions only, put the original `scan` object before the
+groups. Replace the example with the actual values from the read-only
+report. Keep it unchanged across partial replies, even as items move to
+Settled. Reload this JSON as `scan`, not the notification round or the IDs
+remaining in Ready. Start a new inventory only on a new scan.
+
+### Analysis scan
+
+```json
+{"revision": "abc1234", "pass": 2, "finding_ids": ["F1", "F2"]}
+```
+
 ## Ready
 
 ## Qn: [Topic]

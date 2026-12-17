@@ -607,6 +607,18 @@ class LoopContractTest(unittest.TestCase):
             with self.subTest(term=term):
                 self.assertIn(term, text)
 
+    def test_published_scan_example_loads_independently_of_the_groups(self):
+        text = (self.extension / "templates/questions-template.md").read_text(encoding="utf-8")
+        header = text.split("## Ready", 1)[0]
+        self.assertIn("### Analysis scan", header)
+        scan = json.loads(header.split("### Analysis scan", 1)[1].split("```json", 1)[1].split("```", 1)[0])
+        data = analysis()
+        data["scan"] = scan
+        self.assertEqual(set(decisions.reconcile(data)["dispositions"]), {"F1", "F2"})
+        data["candidates"][0]["findings"].pop()
+        with self.assertRaisesRegex(ValueError, "missing .*F2"):
+            decisions.reconcile(data)
+
     def test_each_loop_checks_replies_and_full_scan_before_asking(self):
         for gate, scan, ask in (("clarify", "2. **Run one round", "**Live**: present"),
                                 ("analyze", "2. **Run a pass", "3. **Ask about each remaining finding.")):
