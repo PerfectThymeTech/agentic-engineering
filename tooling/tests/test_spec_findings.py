@@ -125,6 +125,62 @@ class HistoryTest(unittest.TestCase):
         return spec_findings.evaluate(json.dumps(snapshot), repository_id="42", pr="17", head=head,
                                       branch="feature/login", pr_url=PR_URL)
 
+    def test_outstanding_record_is_complete_bound_and_carries_verified_sources(self):
+        source = review_snapshot(81, [CHANGE, dict(CHANGE, id="F2")])
+        findings, partial = spec_findings.reconcile(source, PR_URL)
+        self.assertFalse(partial)
+        record = spec_findings.make_outstanding_record(source["target"], "request-82", None, findings)
+        self.assertEqual(record["complete"], True)
+        self.assertEqual(record["count"], 2)
+        self.assertEqual(spec_findings.outstanding_open(record), {
+            "R81F1": spec_findings.change_digest(CHANGE),
+            "R81F2": spec_findings.change_digest(CHANGE),
+        })
+        self.assertEqual(
+            spec_findings.validate_outstanding_record(record, source["target"], "request-82"), record)
+        for update in (
+            {"complete": False},
+            {"count": 1},
+            {"request_id": "other"},
+            {"target": dict(source["target"], pr=18)},
+            {"sha256": "0" * 64},
+        ):
+            with self.subTest(update=update), self.assertRaises(spec_findings.InvalidReview):
+                spec_findings.validate_outstanding_record({**record, **update}, source["target"], "request-82")
+        corrupted = deepcopy(record)
+        corrupted["findings"][0]["receipt"]["request_id"] = "other"
+        corrupted["sha256"] = spec_findings.digest({k: v for k, v in corrupted.items() if k != "sha256"})
+        with self.assertRaises(spec_findings.InvalidReview):
+            spec_findings.validate_outstanding_record(corrupted, source["target"], "request-82")
+
+    def test_complete_empty_outstanding_record_and_history_restoration_are_explicit(self):
+        target = review_snapshot(81, [])["target"]
+        empty = spec_findings.make_outstanding_record(target, "request-81", None, {})
+        self.assertEqual(empty["complete"], True)
+        self.assertEqual(empty["count"], 0)
+        self.assertEqual(empty["findings"], [])
+        self.assertEqual(spec_findings.outstanding_open(empty), {})
+        source = review_snapshot(82, [CHANGE])
+        restored = spec_findings.restore_outstanding_record(source, "request-83", PR_URL)
+        self.assertEqual(restored["count"], 1)
+        self.assertIn("R82F1", spec_findings.outstanding_open(restored))
+
+    def test_new_reservation_carries_authenticated_history_without_dropping_items(self):
+        source = review_snapshot(81, [CHANGE])
+        findings, _ = spec_findings.reconcile(source, PR_URL)
+        record = spec_findings.make_outstanding_record(source["target"], "request-81", None, findings)
+        previous = {
+            "target": source["target"], "request_id": "request-81", "retry": 0, "heads": [HEAD],
+            "open": spec_findings.outstanding_open(record), "outstanding_record": record,
+            "state": "dispatched", "refresh": {},
+        }
+        target = dict(source["target"], head="d" * 40)
+        request = spec_findings.new_request(target, previous, "a" * 40, "owner", 1, {})
+        carried = spec_findings.validate_outstanding_record(
+            request["outstanding_record"], target, request["request_id"])
+        self.assertEqual(carried["predecessor"], record["sha256"])
+        self.assertEqual(request["open"], spec_findings.outstanding_open(record))
+
     def test_replay_and_carry_forward_preserve_original_identity_and_omissions(self):
         first = with_mirror(review_snapshot(81, [CHANGE, dict(CHANGE, id="F2")]))
         repeat = review_snapshot(82, [dict(CHANGE, id="F3", prior_id="R81F1")])

@@ -19,6 +19,7 @@ WORKFLOW = ".github/workflows/sdd-spec-review.lock.yml"
 TRIAGE = ".github/workflows/sdd-review-triage.lock.yml"
 BOT = "github-actions[bot]"
 REQUEST_MARKER = "<!-- sdd-spec-request-v1 -->\n"
+OUTSTANDING_VERSION = 1
 
 
 class InvalidReview(ValueError):
@@ -137,6 +138,118 @@ def digest(value: dict) -> str:
 
 def change_digest(item: dict) -> str:
     return digest({k: item.get(k) for k in ("intent", "severity", "location", "requirement", "rationale")})
+
+
+def finding_digest(row: dict) -> str:
+    return digest({key: row[key] for key in ("sources", "roots", "review_id", "item")})
+
+
+def _review_source_url(url: str, pr: int, review_id: int) -> bool:
+    return bool(re.search(rf"/pull/{pr}#pullrequestreview-{review_id}\Z", url))
+
+
+def _seal_outstanding(target: dict, request_id: str, predecessor: str | None, findings: list[dict]) -> dict:
+    if (not isinstance(target, dict) or not _positive(target.get("repository_id")) or not _positive(target.get("pr"))
+            or not _text(target.get("branch")) or not re.fullmatch("[0-9a-f]{40}", target.get("head", ""))
+            or not _text(request_id) or (predecessor is not None
+                                         and not re.fullmatch("[0-9a-f]{64}", predecessor))):
+        raise InvalidReview("Invalid outstanding-finding record binding")
+    payload = {"version": OUTSTANDING_VERSION, "complete": True, "repository_id": target["repository_id"],
+               "pr": target["pr"], "target": target, "request_id": request_id, "predecessor": predecessor,
+               "count": len(findings), "findings": findings}
+    return {**payload, "sha256": digest(payload)}
+
+
+def make_outstanding_record(target: dict, request_id: str, predecessor: str | None, findings: dict) -> dict:
+    """Persist only unresolved changes whose current source has a verified receipt."""
+    items = []
+    for key, row in sorted(findings.items()):
+        item = row.get("item")
+        source_target = row.get("target")
+        source_request = row.get("request_id")
+        receipt = row.get("receipt")
+        review_id = row.get("review_id")
+        sources = row.get("sources")
+        if (not isinstance(key, str) or not re.fullmatch(r"R[1-9][0-9]*F[1-9][0-9]*", key)
+                or not isinstance(item, dict) or item.get("intent") != "change" or item.get("disposition") != "open"
+                or not isinstance(source_target, dict) or source_target.get("repository_id") != target.get("repository_id")
+                or source_target.get("pr") != target.get("pr") or not _text(source_request)
+                or not _positive(review_id) or not isinstance(receipt, dict)
+                or receipt.get("review_id") != review_id or receipt.get("request_id") != source_request
+                or receipt.get("target") != source_target
+                or not re.fullmatch("[0-9a-f]{64}", receipt.get("sha256", ""))
+                or not isinstance(sources, list) or not sources or not _text(sources[-1])
+                or not _review_source_url(sources[-1], target["pr"], review_id)):
+            raise InvalidReview("Outstanding finding lacks a verified publication receipt")
+        items.append({"id": key, "item": item, "source_review_id": review_id, "source_url": sources[-1],
+                      "source_target": source_target, "source_request_id": source_request,
+                      "receipt": {"review_id": review_id, "request_id": source_request,
+                                  "target": source_target, "sha256": receipt["sha256"]},
+                      "item_sha256": change_digest(item)})
+    return _seal_outstanding(target, request_id, predecessor, items)
+
+
+def validate_outstanding_record(record: dict, target: dict, request_id: str) -> dict:
+    """Validate schema, binding, completeness, count, digest and every source receipt link."""
+    fields = {"version", "complete", "repository_id", "pr", "target", "request_id", "predecessor", "count",
+              "findings", "sha256"}
+    if (not isinstance(record, dict) or set(record) != fields or record.get("version") != OUTSTANDING_VERSION
+            or record.get("complete") is not True or record.get("repository_id") != target.get("repository_id")
+            or record.get("pr") != target.get("pr") or record.get("target") != target
+            or record.get("request_id") != request_id or type(record.get("count")) is not int
+            or not isinstance(record.get("findings"), list) or record["count"] != len(record["findings"])
+            or (record.get("predecessor") is not None
+                and not re.fullmatch("[0-9a-f]{64}", record["predecessor"]))):
+        raise InvalidReview("Missing or incomplete outstanding-finding record")
+    payload = {key: value for key, value in record.items() if key != "sha256"}
+    if not re.fullmatch("[0-9a-f]{64}", record.get("sha256", "")) or digest(payload) != record["sha256"]:
+        raise InvalidReview("Outstanding-finding record digest mismatch")
+    seen = set()
+    for row in record["findings"]:
+        if (not isinstance(row, dict)
+                or set(row) != {"id", "item", "source_review_id", "source_url", "source_target",
+                                "source_request_id", "receipt", "item_sha256"}
+                or not isinstance(row.get("id"), str)
+                or not re.fullmatch(r"R[1-9][0-9]*F[1-9][0-9]*", row["id"])
+                or row["id"] in seen or not isinstance(row.get("item"), dict)
+                or row["item"].get("intent") != "change" or row["item"].get("disposition") != "open"
+                or not _positive(row.get("source_review_id"))
+                or not _text(row.get("source_request_id"))
+                or not isinstance(row.get("source_target"), dict)
+                or row["source_target"].get("repository_id") != record["repository_id"]
+                or row["source_target"].get("pr") != record["pr"]
+                or not isinstance(row.get("source_url"), str)
+                or not _review_source_url(row["source_url"], record["pr"], row["source_review_id"])
+                or not isinstance(row.get("receipt"), dict)
+                or set(row["receipt"]) != {"review_id", "request_id", "target", "sha256"}
+                or row["receipt"].get("review_id") != row["source_review_id"]
+                or row["receipt"].get("request_id") != row["source_request_id"]
+                or row["receipt"].get("target") != row["source_target"]
+                or not re.fullmatch("[0-9a-f]{64}", row["receipt"].get("sha256", ""))
+                or row.get("item_sha256") != change_digest(row["item"])):
+            raise InvalidReview("Invalid outstanding finding or publication provenance")
+        seen.add(row["id"])
+    return record
+
+
+def outstanding_open(record: dict) -> dict:
+    return {row["id"]: row["item_sha256"] for row in record["findings"]}
+
+
+def carry_outstanding_record(record: dict, target: dict, request_id: str) -> dict:
+    validate_outstanding_record(record, record["target"], record["request_id"])
+    return _seal_outstanding(target, request_id, record["sha256"], record["findings"])
+
+
+def restore_outstanding_record(snapshot: dict, request_id: str, pr_url: str,
+                               predecessor: str | None = None) -> dict:
+    """Rebuild the complete record only from a complete, verified publication snapshot."""
+    if snapshot.get("complete") is not True:
+        raise InvalidReview("Cannot restore complete review history")
+    findings, partial = reconcile(snapshot, pr_url)
+    if partial:
+        raise InvalidReview("Cannot restore history from a partial publication")
+    return make_outstanding_record(snapshot["target"], request_id, predecessor, findings)
 
 
 def _validate_links(record: dict, prior: dict) -> None:
@@ -277,7 +390,8 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset()) -> tuple[dict,
                     raise InvalidReview("Unknown, closed or conflicting prior finding")
                 linked.add(stable)
             finding = findings.setdefault(stable, {"sources": [], "roots": []})
-            finding.update(item=item, review_id=review_id)
+            finding.update(item=item, review_id=review_id, target=entry["target"],
+                           request_id=entry["attempt"]["request_id"], receipt=entry.get("receipt"))
             finding["sources"].append(entry["review"]["html_url"])
             if key in actual:
                 finding["roots"].append(actual[key]["root"])
@@ -289,7 +403,7 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset()) -> tuple[dict,
             raise InvalidReview("Invalid disposition")
         key = outcome.get("id")
         row = findings.get(key) if isinstance(key, str) else None
-        if (not row or row["item"]["intent"] != "change" or outcome.get("finding") != digest(row)
+        if (not row or row["item"]["intent"] != "change" or outcome.get("finding") != finding_digest(row)
                 or not _positive(outcome.get("summary")) or not _positive(outcome.get("run"))
                 or not _text(outcome.get("time")) or not _text(outcome.get("detail"))
                 or outcome.get("action") not in ("fixed", "dismissed", "escalated")
@@ -637,9 +751,23 @@ def new_request(target: dict, previous: dict | None, revision: str, actor: str, 
         retry = max(retry, previous["retry"])
     if not _text(actor) or not re.fullmatch("[0-9a-f]{40}", revision):
         raise InvalidReview("Missing review authority or workflow revision")
-    return dict(target=target, request_id=secrets.token_hex(16), revision=revision, actor=actor,
-                state="pending", retry=retry, heads=list(dict.fromkeys([*seen, target["head"]])),
-                open=outstanding, refresh={})
+    request_id = secrets.token_hex(16)
+    if previous and "outstanding_record" in previous:
+        record = validate_outstanding_record(previous["outstanding_record"], previous["target"],
+                                             previous["request_id"])
+        record = carry_outstanding_record(record, target, request_id)
+        outstanding = outstanding_open(record)
+    elif previous:
+        record = None
+        outstanding = dict(previous.get("open", outstanding))
+    else:
+        record = make_outstanding_record(target, request_id, None, {})
+        outstanding = {}
+    request = dict(target=target, request_id=request_id, revision=revision, actor=actor, state="pending",
+                   retry=retry, heads=list(dict.fromkeys([*seen, target["head"]])), open=outstanding, refresh={})
+    if record is not None:
+        request["outstanding_record"] = record
+    return request
 
 
 def scheduling_record(number: int) -> tuple[int | None, dict | None]:
@@ -650,9 +778,15 @@ def scheduling_record(number: int) -> tuple[int | None, dict | None]:
     if len(records) != 1:
         raise InvalidReview("Expected one active review reservation")
     request = json.loads(records[0]["body"][len(REQUEST_MARKER):], object_pairs_hook=_unique_object)
-    if (not _positive(records[0]["id"]) or not re.fullmatch("[0-9a-f]{32}", request["request_id"])
-            or request["state"] not in ("pending", "sending", "dispatched") or not isinstance(request["open"], dict)):
+    if (not _positive(records[0]["id"]) or not isinstance(request, dict)
+            or not re.fullmatch("[0-9a-f]{32}", request.get("request_id", ""))
+            or request.get("state") not in ("pending", "sending", "dispatched")
+            or not isinstance(request.get("target"), dict) or not isinstance(request.get("open"), dict)):
         raise InvalidReview("Malformed review reservation")
+    if "outstanding_record" in request:
+        record = validate_outstanding_record(request["outstanding_record"], request["target"], request["request_id"])
+        if request["open"] != outstanding_open(record):
+            raise InvalidReview("Reservation outstanding findings do not match its complete record")
     return records[0]["id"], request
 
 

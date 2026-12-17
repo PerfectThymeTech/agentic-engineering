@@ -1092,7 +1092,7 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
             for key, result in audit["results"].items():
                 row = findings.get(key)
                 if (not row or row["item"]["intent"] != "change" or (selected and key not in selected.ids)
-                        or row["review_id"] != result["review_id"] or result["finding"] != reviews.digest(row)
+                        or row["review_id"] != result["review_id"] or result["finding"] != reviews.finding_digest(row)
                         or row["review_id"] > entry["review"]["id"]):
                     continue
                 lines = [s for s in summary["body"].splitlines() if s.startswith(f"Finding {key}: ")]
@@ -1285,6 +1285,26 @@ def review_authority(pr: dict, timeline: list[dict], decides: Callable) -> tuple
     return next((login for login in dict.fromkeys(people) if decides(login)), ""), retry
 
 
+def outstanding_record_from_snapshot(reviews, snapshot: dict, target: dict, request_id: str,
+                                     previous: dict | None, known_open: dict, pr_url: str,
+                                     source_target: dict | None = None) -> dict:
+    expected_source = source_target or (previous["target"] if previous else target)
+    if (snapshot.get("complete") is not True or snapshot.get("target") != expected_source
+            or snapshot.get("request_id") != snapshot.get("attempt", {}).get("request_id")):
+        raise reviews.InvalidReview("Cannot confirm complete review history")
+    findings, partial = reviews.reconcile(snapshot, pr_url)
+    if partial:
+        raise reviews.InvalidReview("Cannot reconcile a partial publication")
+    record = reviews.make_outstanding_record(
+        target, request_id, previous.get("sha256") if previous else None, findings)
+    current_open = reviews.outstanding_open(record)
+    dispositions = {item["id"] for item in snapshot.get("dispositions", []) if isinstance(item, dict)}
+    for key, expected in known_open.items():
+        if current_open.get(key) != expected and key not in dispositions:
+            raise reviews.InvalidReview("Verified history does not cover every previously open finding")
+    return record
+
+
 def coordinate_review(repo: str, number: int, decides: Callable) -> str:
     """Run only under the default-branch sweep's per-PR writer lock."""
     if not findings_enabled():
@@ -1327,15 +1347,23 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
 
         if request:
             if previous:
-                request["open"] = previous["open"].copy()
                 prior = previous["target"]
                 old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
                 snapshot = live_review_snapshot(repo, old_pr, timeline, decides)
                 if snapshot.get("complete"):
                     url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
-                    findings, _ = reviews.reconcile(snapshot, url)
-                    request["open"] = {key: reviews.change_digest(row["item"]) for key, row in findings.items()
-                                       if row["item"]["intent"] == "change"}
+                    try:
+                        record = outstanding_record_from_snapshot(
+                            reviews, snapshot, target, request["request_id"],
+                            request.get("outstanding_record"), previous.get("open", {}), url, prior)
+                    except reviews.InvalidReview:
+                        if "outstanding_record" not in request:
+                            return recovery
+                    else:
+                        request["outstanding_record"] = record
+                        request["open"] = reviews.outstanding_open(record)
+                elif "outstanding_record" not in request:
+                    return recovery
             request["check_targets"] = reviews.check_targets(pr, target)
             save(request)
         else:
@@ -1376,7 +1404,19 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             time.sleep(DISPATCH_POLL_SECONDS)
             pr = reviews.api(f"pulls/{number}")
         if not pending:
-            return "Review checks current." if snapshot.get("complete") else recovery
+            if not snapshot.get("complete") or snapshot.get("request_id") != request["request_id"]:
+                return recovery
+            url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
+            try:
+                record = outstanding_record_from_snapshot(
+                    reviews, snapshot, target, request["request_id"], request.get("outstanding_record"),
+                    request.get("open", {}), url)
+                request["outstanding_record"] = record
+                request["open"] = reviews.outstanding_open(record)
+                save(request)
+            except reviews.InvalidReview:
+                return recovery
+            return "Review checks current."
 
         # A new queue entry, competing attempt, or changed permission invalidates admission.
         if not trusted_gate_definitions(checks, revision):
