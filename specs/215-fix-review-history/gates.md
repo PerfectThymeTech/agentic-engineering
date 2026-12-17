@@ -1,7 +1,7 @@
 ---
 feature: 215-fix-review-history
 issue: 215
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 1
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -49,3 +49,4 @@ on the human's behalf.
 - 2026-12-17 — plan created or updated: compare independent coverage only at decisive resolved-thread boundaries
 - 2026-12-17 — tasks created or updated: T001 reproduces the false count; T002 restores green
 - 2026-12-17 — analyze passed after 1 pass(es); waiting for approval. All 5 requirements and 4 success criteria covered by 6 tasks; 16/16 checklist items complete; no findings or accepted risks.
+- 2026-12-17 — approved for implementation by @marvinbuss: T001–T006 at fe02cdb96a6f6c81d630759b9a355845b0b70cc0 (PR #223 comment 7806317049); 16/16 checklist items complete
