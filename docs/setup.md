@@ -1266,8 +1266,8 @@ GitHub Mobile like any mention.
 | Missing information in a new issue (`sdd:needs-info`, `assess:needs-info`) | The issue | The intake's `notify` job |
 | A pull request that's ready for review | The pull request | `SDD gates`: requests reviews from the maintainers other than the author. For Copilot's pull requests (`copilot/*` branches) it also mentions the requester and any maintainer it couldn't request (GitHub can't request the author, and Copilot's pull requests are authored by the person whose token assigned it). |
 | Copilot's draft pull request whose ledger passed every gate. A cloud agent session can't mark it ready itself | The pull request | `SDD gates`: mentions the requester and the maintainers to select **Ready for review**, once per draft round (until it's converted back to draft) |
-| A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | `SDD conflicts` (`.github/workflows/sdd-conflicts.yml`), on every push, which checks every open pull request that isn't a draft (Copilot's drafts merge the base branch when their session resumes). Once per head commit; for Copilot's pull requests it gives the one comment that asks Copilot to merge the base branch |
-| A pull request that still runs an older copy of the review automation. Pull request events run review triage, the spec-conformance review, and the triage sweep's review waiter from the pull request's merge commit. GitHub rebuilds it when the pull request's head changes, but not reliably when `main` moves: on #63 it stayed five hours old through two merges to `main`, while on #88 it once followed `main` within seconds | The pull request | `SDD conflicts`, on pushes to the default branch (`notify.py harness`): for open, mergeable pull requests that aren't drafts, whose merge commit lacks a latest change to one of those workflows. It checks commit ancestry rather than timestamps and asks once per change for **Update branch**, or, while a Copilot session works on the pull request, for `@copilot merge main into this branch` |
+| A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | [SDD conflicts](#conflict-scans-and-recovery), once per pull request and head commit. For Copilot's pull requests it gives the comment that asks Copilot to merge the actual base branch |
+| A pull request that still runs an older copy of the review automation. Pull request events run review triage, the spec-conformance review, and the triage sweep's review waiter from the pull request's merge commit. GitHub rebuilds it when the pull request's head changes, but not reliably when `main` moves: on #63 it stayed five hours old through two merges to `main`, while on #88 it once followed `main` within seconds | The pull request | `SDD conflicts`, on default-branch pushes and manual runs (`notify.py harness`): for open, mergeable, non-draft pull requests from this repository into its default branch. It checks commit ancestry rather than timestamps and asks once per missing change for **Update branch**, or, while a Copilot session works on the pull request, for `@copilot merge main into this branch` |
 | A shell command or URL that review triage was denied, so it couldn't verify a fix ([details](#let-review-triage-run-your-checks-and-read-sources)) | The pull request | Review triage's `denied` job (`notify.py denied`), after the round's threat detection passed: one comment that names the fix for each new command or host, once per pull request |
 
 - **The requester** is the author of the issue the pull request implements
@@ -1291,6 +1291,46 @@ GitHub Mobile like any mention.
   `github-actions[bot]` comment produced an unread notification with reason
   `mention` for the mentioned maintainer, also on a pull request they
   authored. Team mentions from bots aren't relied on (teams are skipped).
+
+### Conflict scans and recovery
+
+**To recover a missed or incomplete scan**, choose
+**Actions → SDD conflicts → Run workflow** on the default branch.
+Check that both **SDD conflicts** and
+**SDD harness freshness** finish successfully. No pull request event is needed.
+Repeating the run checks prior bot comments before posting again.
+
+| Event | What runs |
+| --- | --- |
+| Push to the exact default branch, or manual dispatch from any ref | All open, non-draft pull requests from this repository, across all bases, plus the independent freshness check |
+| Other branch push | One conflict job looks up open pull requests **from or into** that exact branch. It checks each eligible local match once. No matches means two filtered lists, no individual PR reads and no full scan. A case variant such as `Main` on `main` can start a freshness runner, but it exits before calling the helper |
+| Branch deletion or Dependabot push | A run can appear with both jobs skipped |
+| Tag or `gh-readonly-queue/**` push | Neither workflow starts |
+
+`SDD conflicts push` (`sdd-conflicts-push.yml`) handles lowercase alphanumeric
+branches (`[a-z0-9]+`) by calling `sdd-conflicts.yml` at the same commit, without
+an extra runner. Other branch names, including `copilot/...`, go directly to
+`SDD conflicts` (`sdd-conflicts.yml`). Only the caller can replace a pending
+run for the same ref and role while the preceding run finishes both jobs.
+Actions ignores case in group names, so mixed-case refs bypass replacement.
+Count started jobs separately from created runs: coalescing can delay a notice,
+and distinct branches can start more jobs. Compare the simulated workloads
+with `python3 -m unittest -v tooling.tests.test_conflict_replay`.
+
+Conflict jobs serialize discovery through publication; freshness has its own
+queue. Each holds up to 100 pending jobs. A cancellation at capacity, a missing
+push (including a `GITHUB_TOKEN` push), or a reopened PR without a push can
+leave a gap. A failed scan is **not** a clean result: incomplete reads, unknown
+mergeability after shared retries, an unconfirmed comment or the eight-minute
+conflict deadline require another check. Inspect the failed step, correct any
+access or configuration problem, then run full recovery above.
+
+**Upgrade or roll back together.** Ship both workflows, `tooling/ci/notify.py`,
+the matching `.github/actionlint.yaml` exception and tests as a unit. Old
+branches can still run the old queue policy or lack a workflow. Let old jobs
+drain without cancelling active writers, update active branches and run full
+recovery. To roll back, revert the unit together (remove the caller and restore
+the previous all-branch full scan), update branches and repeat recovery.
 
 ## Public repositories
 
