@@ -196,6 +196,7 @@ jobs:
           HARNESS: ${{ steps.harness.outputs.dir }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
           CHANGED_FILES: ${{ steps.pr.outputs.changed_files }}
           EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
@@ -203,7 +204,7 @@ jobs:
         run: |
           set -euo pipefail
           pr="${RUNNER_TEMP}/pr.json"
-          if [[ "$AGENTIC_WORKFLOWS" == on ]] && jq -e '
+          if [[ "$AGENTIC_WORKFLOWS" == on && "${SDD_SPEC_FINDINGS:-}" == on ]] && jq -e '
             .draft == false and .head.repo.id == .base.repo.id and
             ([.labels[].name] | index("sdd:exempt") == null)' "$pr" >/dev/null; then
             if [[ -z "$CHANGED_FILES" ]]; then
@@ -249,7 +250,7 @@ jobs:
           PR: ${{ steps.pr.outputs.number }}
           REVIEW_HARNESS: ${{ steps.threads.outputs.review_harness }}
           AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
-          SPEC_REVIEW_SNAPSHOT: ${{ runner.temp }}/spec-review.json
+          SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
         run: |
           set -euo pipefail
           pr="${RUNNER_TEMP}/pr.json"
@@ -259,10 +260,13 @@ jobs:
           TRIAGE_RUNNING="$(jq -r '[.labels[].name] | index("sdd:review-triage") != null' "${pr}")"
           PR_BODY="$(jq -r '.body // ""' "${pr}")"
           if [[ -n "$REVIEW_HARNESS" ]]; then
+            export SPEC_REVIEW_SNAPSHOT="$RUNNER_TEMP/spec-review.json"
             HARNESS="$REVIEW_HARNESS"
             REVIEW_BRANCH="$(jq -er .head.ref "$pr")"
             export REVIEW_BRANCH
-          elif jq -e '.head.repo.id != null and .head.repo.id != .base.repo.id' "$pr" >/dev/null; then
+          elif [[ "$AGENTIC_WORKFLOWS" == on && "${SDD_SPEC_FINDINGS:-}" == on ]] &&
+               jq -e '.head.repo.id != null and .head.repo.id != .base.repo.id' "$pr" >/dev/null; then
+            export SPEC_REVIEW_SNAPSHOT="$RUNNER_TEMP/spec-review.json"
             echo '{"same_repo":false}' > "$SPEC_REVIEW_SNAPSHOT"
           fi
           export BASE_SHA IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY
@@ -368,6 +372,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HARNESS: ${{ steps.threads.outputs.review_harness }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
           PR: ${{ steps.pr.outputs.number }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}

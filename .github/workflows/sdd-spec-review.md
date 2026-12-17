@@ -31,6 +31,9 @@ on:
       # this step, which also stops the run.
       if: vars.AGENTIC_WORKFLOWS == 'on' && (github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'sdd:re-review') && steps.check_membership.outputs.is_team_member == 'true'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+        SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
       with:
         script: |
           const raw = String(context.payload.pull_request?.number ?? context.payload.inputs?.item_number ?? "").trim();
@@ -43,12 +46,16 @@ on:
             return refuse(`PR #${pr} comes from a fork; agents don't run on fork pull requests. Review it by hand.`);
           }
           const inputs = context.payload.inputs || {};
+          if (process.env.AGENTIC_WORKFLOWS !== "on" || process.env.SDD_SPEC_FINDINGS !== "on") {
+            if (inputs.request_id || inputs.review_head) return refuse("Structured review is inactive.");
+            return core.setOutput("same_repo", "true");
+          }
           const files = await github.paginate(github.rest.pulls.listFiles, {...args, per_page: 100});
           if (files.length !== p.changed_files) return refuse("Incomplete path list.");
           const owned = files.some(f => [f.filename, f.previous_filename].some(
             path => /^(specs|\.specify\/assessments)\/[^/]+\//.test(path || "")));
           const eligible = owned && !p.draft && !p.labels.some(l => l.name === "sdd:exempt");
-          if (eligible || inputs.request_id) {
+          if (eligible || inputs.request_id || inputs.review_head) {
             if (!eligible || !inputs.request_id || context.eventName !== "workflow_dispatch" ||
                 context.ref !== `refs/heads/${context.payload.repository.default_branch}` ||
                 context.actor !== "github-actions[bot]" || inputs.review_head !== p.head.sha ||
@@ -149,6 +156,8 @@ pre-agent-steps:
       PR: ${{ github.event.pull_request.number || inputs.item_number }}
       REQUEST_ID: ${{ inputs.request_id }}
       REVIEW_HEAD: ${{ inputs.review_head }}
+      AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+      SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
     run: |
       set -euo pipefail
       out=/tmp/gh-aw/pr
@@ -156,7 +165,11 @@ pre-agent-steps:
       # The live pull request's base branch and head (also for manual dispatches).
       read -r base_ref head_sha < <(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefName,headRefOid --jq '"\(.baseRefName) \(.headRefOid)"')
       if [ -n "$REQUEST_ID" ]; then
+        [[ "$AGENTIC_WORKFLOWS" == on && "$SDD_SPEC_FINDINGS" == on ]]
         [[ "$head_sha" == "$REVIEW_HEAD" && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+        echo reserved > "$out/route.txt"
+      else
+        echo native > "$out/route.txt"
       fi
       # Fail closed unless the workspace is the pull request's head: gh-aw checks
       # out the pull request only for pull request events and dispatches that
@@ -195,8 +208,11 @@ safe-outputs:
         REQUEST_ID: ${{ inputs.request_id }}
         REVIEW_HEAD: ${{ inputs.review_head }}
         VALIDATOR_SHA: ${{ needs.review_guard.outputs.digest }}
+        AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+        SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
       run: |
         set -euo pipefail
+        [[ "$AGENTIC_WORKFLOWS" == on && "$SDD_SPEC_FINDINGS" == on ]]
         guard="$RUNNER_TEMP/validator/spec_findings.py"
         [[ "$VALIDATOR_SHA" =~ ^[0-9a-f]{64}$ ]]
         printf '%s  %s\n' "$VALIDATOR_SHA" "$guard" | sha256sum --check
@@ -250,10 +266,13 @@ jobs:
         id: guard
         if: inputs.request_id != ''
         env:
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          [[ "$AGENTIC_WORKFLOWS" == on && "$SDD_SPEC_FINDINGS" == on ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
           guard="$RUNNER_TEMP/spec_findings.py"
           gh api "repos/$GITHUB_REPOSITORY/contents/tooling/ci/spec_findings.py?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > "$guard"
@@ -288,6 +307,8 @@ jobs:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       EVENT_ACTOR: ${{ github.actor }}
       AW_CONTEXT: ${{ inputs.aw_context }}
+      AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+      SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
     steps:
       - name: Verify spec publication
         if: inputs.request_id != '' && needs.safe_outputs.result == 'success'
@@ -296,6 +317,7 @@ jobs:
           REVIEW_HEAD: ${{ inputs.review_head }}
         run: |
           set -euo pipefail
+          [[ "$AGENTIC_WORKFLOWS" == on && "$SDD_SPEC_FINDINGS" == on ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
           guard="$RUNNER_TEMP/spec_findings.py"
           gh api "repos/$GITHUB_REPOSITORY/contents/tooling/ci/spec_findings.py?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > "$guard"
@@ -331,6 +353,7 @@ jobs:
       - name: Reconcile the reserved review even on failed publication
         if: always() && inputs.request_id != ''
         run: |
+          [[ "$AGENTIC_WORKFLOWS" == on && "$SDD_SPEC_FINDINGS" == on ]] || exit 0
           [[ "$PR" =~ ^[1-9][0-9]*$ ]] || exit 1
           gh workflow run sdd-triage-sweep.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f pr="$PR"
 ---
@@ -358,8 +381,11 @@ repositories the GitHub tools withhold pull request diffs and file contents
 incomplete because they withheld something. Use them for the pull request,
 its reviews, comments, and labels.
 
-0. A new reservation can require a fresh review of the same head. Never
-   treat an existing label, comment or footer as evidence to skip it.
+0. Read `/tmp/gh-aw/pr/route.txt` written by the workflow. For `native`,
+   if a bot already reviewed the current head commit with gh-aw's footer
+   `workflow_id: sdd-spec-review`, remove `sdd:re-review` if present and
+   stop without another review. For `reserved`, always review even the
+   same head. Stop on a missing or unknown route.
 1. If Copilot code review hasn't been requested on this pull request yet (no
    review and no pending review request from `copilot-pull-request-reviewer`),
    request it with `add_reviewer` and the reviewer `copilot`, so general code
@@ -375,7 +401,12 @@ its reviews, comments, and labels.
    against the idea issue and the pull request comments that answered
    questions or accepted the verdict, and title the review "Assessment
    review".
-3. For non-exempt PRs this publication format replaces the imported format.
+3. For `native`, submit exactly one `COMMENT` review in the imported
+   format. First use `create_pull_request_review_comment` on the affected
+   line for every change needed, including BLOCKING findings, so thread
+   triage can act. Then call `submit_pull_request_review`.
+
+   Only for `reserved`, this publication format replaces the imported format.
    Use `create_pull_request_review_comment` for at most 30 certain diff
    anchors, prefixing each body with its local key and colon (e.g. `F1: `).
    Omit uncertain anchors and overflow, never omit the finding. Then

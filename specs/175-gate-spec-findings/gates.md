@@ -11,7 +11,7 @@ analyze_passes: 4
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -101,3 +101,5 @@ on the human's behalf.
 - 2026-12-17 — Tasks updated: original T001–T016 unchanged. Phase 7 after renewed approval: T017 regression-first switch routing and both compiled locks, T018 trusted compatibility checks, T019 integration replay and normal hosted CI. No live rollout.
 - 2026-12-17 — Analyze passed after 4 passes; waiting for renewed approval of 5c1fd07. Pass 4: 11 FRs and 5 SCs mapped to 19 tasks, 18 scenarios, 40/40 constrained fields cited. Reviewed push order, lock companions, checks and evidence destinations. No unresolved findings, accepted risks or unchecked checklist items. Implementation and convergence remain pending; live GitHub enforcement not verified.
 - 2026-12-17 — Approved for implementation by @marvinbuss: [round 4 Q1, comment 7790168711](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7790168711) approves 5c1fd07, T017–T019 only. Keep #185 draft; no activation, enqueue or merge. Live GitHub enforcement not verified.
+- 2026-12-17 — implement session: T017–T019 (Phase 7: US2 — install inactive, enforce only on opt-in)
+- 2026-12-17 — T017: before routing, eight isolated ready-PR/queue absent and off cases demanded a missing reader against the d9373d3 contract. After routing, all 263 focused tests passed, including native locks, notices, thread decisions, retained index and structured dispatch. Both locks compiled with pinned gh-aw (cooldown metadata warning); actionlint and pins passed. No live activation.

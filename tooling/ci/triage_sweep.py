@@ -874,8 +874,14 @@ def prepare_findings(view: triage_decisions.View, keys: list[str], snapshot: dic
     snapshot["explain_only"] = False
 
 
+def findings_enabled() -> bool:
+    return os.environ.get("AGENTIC_WORKFLOWS") == "on" and os.environ.get("SDD_SPEC_FINDINGS") == "on"
+
+
 def validate_live_decisions(repo: str, number: int, decides: Callable[[str], bool]) -> None:
     locator = os.environ.get("DECISION_ID")
+    if os.environ.get("FINDING_CONTEXT") and not findings_enabled():
+        raise ValueError("Structured finding triage is inactive; request a fresh round after activation.")
     context = json.loads(os.environ.get("FINDING_CONTEXT") or "null")
     guards = json.loads(os.environ.get("INLINE_GUARDS") or "[]")
     pr = select_prs(repo, str(number), "")[0]
@@ -1239,14 +1245,14 @@ def review_authority(pr: dict, timeline: list[dict], decides: Callable) -> tuple
 
 def coordinate_review(repo: str, number: int, decides: Callable) -> str:
     """Run only under the default-branch sweep's per-PR writer lock."""
+    if not findings_enabled():
+        return "Structured spec review off."
     import spec_findings as reviews
     import zipfile
 
     recovery = ("Cannot confirm required checks. Request a fresh PR event or a maintainer queue rebuild; "
                 "remove and reapply sdd:re-review for deliberate recovery.")
     try:
-        if os.environ.get("AGENTIC_WORKFLOWS") != "on":
-            return "Automation off."
         pr = reviews.api(f"pulls/{number}")
         repo_id = int(os.environ["GITHUB_REPOSITORY_ID"])
         try:
@@ -1575,7 +1581,7 @@ def main() -> int:
             return 1
         timeline = fetch_timeline(repo, int(only))
         checked = with_group_history(repo, int(only), fetch_threads(repo, int(only)), timeline, has_write)
-        if path := os.environ.get("SPEC_REVIEW_SNAPSHOT"):
+        if findings_enabled() and (path := os.environ.get("SPEC_REVIEW_SNAPSHOT")):
             pr = json.loads((Path(os.environ["RUNNER_TEMP"]) / "pr.json").read_text(encoding="utf-8"))
             snapshot = review_snapshot(pr, checked, timeline, has_write)
             Path(path).write_text(json.dumps(snapshot), encoding="utf-8")
@@ -1623,9 +1629,14 @@ def main() -> int:
             action, reason, actor = plan(pr, timeline, load_threads, load_runs, has_write,
                                          lambda since: fetch_recent_triage_runs(repo, since))
             indexes = triage_decisions.index_comments(timeline)
-            review, findings = finding_batch(repo, pr, timeline, load_threads(), has_write)
+            review, findings = {}, {}
+            if findings_enabled():
+                review, findings = finding_batch(repo, pr, timeline, load_threads(), has_write)
             if len(indexes) > 1:
                 print(f"::warning::PR #{number}: multiple decision indexes; use inline replies until reconciled.")
+            elif indexes and not findings_enabled() and re.search(r"^\*\*\[" + triage_decisions.FINDING + r"\]",
+                                                                 indexes[0]["body"], re.M):
+                print(f"PR #{number}: preserving the finding index while inactive; use inline thread replies.")
             elif findings or indexes or any(
                     is_triage_reply(c) and ESCALATION.match(c.get("body") or "")
                     for t in load_threads() for c in t["comments"][1:]):

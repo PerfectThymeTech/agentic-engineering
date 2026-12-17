@@ -5,6 +5,7 @@ import io
 import itertools
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -403,6 +404,7 @@ class PublicationTest(unittest.TestCase):
 class CollectionTest(unittest.TestCase):
     def setUp(self):
         self.env = patch.dict(os.environ, GITHUB_REPOSITORY="octo/example", GITHUB_REPOSITORY_ID="42",
+                              AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on",
                               GITHUB_SERVER_URL="https://github.com", DEFAULT_BRANCH="main")
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -729,7 +731,8 @@ class SpecFindingsTest(unittest.TestCase):
             "PATH": os.environ["PATH"], "BASE_SHA": "b" * 40, "HEAD_SHA": HEAD,
             "GITHUB_REPOSITORY": "octo/example", "GITHUB_REPOSITORY_ID": "42", "PR": "17",
             "PR_BODY": "Closes #7", "IS_DRAFT": "false", "EXEMPT": "false",
-            "AGENTIC_WORKFLOWS": "on", "UNRESOLVED_THREADS": "0", "ESCALATED_THREADS": "0",
+            "AGENTIC_WORKFLOWS": "on", "SDD_SPEC_FINDINGS": "on",
+            "UNRESOLVED_THREADS": "0", "ESCALATED_THREADS": "0",
             "TRIAGE_RUNNING": "false", "CHANGED_FILES": "paths", "SPEC_REVIEW_SNAPSHOT": "review.json",
             "GITHUB_STEP_SUMMARY": str(summary),
             **env_overrides,
@@ -738,6 +741,53 @@ class SpecFindingsTest(unittest.TestCase):
                                 env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.stderr, "")
         return result.returncode, summary.read_text(encoding="utf-8")
+
+    def test_inactive_installation_keeps_preinstall_pr_and_queue_results(self):
+        # d9373d3: the original harness counts threads without a reader or a review snapshot.
+        workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text()
+        count, evaluate = workflow.split("- name: Count review threads", 1)[1].split("- name: Evaluate gates", 1)
+        scripts = [step.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0]
+                   for step in (count, evaluate)]
+        harness = self.root / "tooling/ci"
+        harness.mkdir(parents=True)
+        (harness / "triage_sweep.py").write_text(
+            'import os, sys\nassert sys.argv[1:] == ["--count-review-threads"]\n'
+            'assert "SPEC_REVIEW_SNAPSHOT" not in os.environ\n'
+            'with open(os.environ["GITHUB_OUTPUT"], "a") as out: print("escalated_ids=", file=out)\n')
+        (harness / "sdd_gates.py").write_bytes((ROOT / "tooling/ci/sdd_gates.py").read_bytes())
+        for command in (["init", "-q"], ["add", "tooling"]):
+            subprocess.run(["git", *command], cwd=self.root, check=True)
+        tree = subprocess.check_output(["git", "write-tree"], cwd=self.root, text=True).strip()
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", tree], cwd=self.root, check=True)
+        (harness / "spec_findings.py").write_text('raise AssertionError("unexpected PR reader")\n')
+        output = self.root / "out"
+        pr = dict(draft=False, labels=[], body="Closes #7", base={"repo": {"id": 42}},
+                  head={"repo": {"id": 42}, "ref": "topic", "sha": HEAD})
+        for queued in (False, True):
+            for flag in (None, "off"):
+                env = dict(PATH=os.environ["PATH"], RUNNER_TEMP=".", GITHUB_OUTPUT="out", DEFAULT_BRANCH="main",
+                           AGENTIC_WORKFLOWS="on", HARNESS="tooling/ci", REVIEW_HARNESS="", CHANGED_FILES="paths",
+                           EVENT_BASE_SHA="b"*40, HEAD_SHA="d"*40 if queued else HEAD, APPROVAL_HISTORY=HEAD if queued else "",
+                           QUEUE_REF="refs/heads/gh-readonly-queue/main/pr-17-"+"e"*40 if queued else "")
+                if flag:
+                    env["SDD_SPEC_FINDINGS"] = flag
+                with self.subTest(queued=queued, flag=flag):
+                    shutil.rmtree(self.root / "review-gate", ignore_errors=True)
+                    (self.root / "pr.json").write_text(json.dumps(pr))
+                    result = subprocess.run(["bash", "-c", scripts[0]], cwd=self.root, env=env, text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertNotIn("review_harness=", output.read_text())
+                    for unresolved, escalated, lock, incomplete in ((0,0,False,False), (1,0,False,False),
+                            (1,1,False,False), (0,0,True,False), (0,0,False,True)):
+                        labels = [{"name": "sdd:review-triage"}] if lock else []
+                        (self.root / "pr.json").write_text(json.dumps(dict(pr, labels=labels)))
+                        (self.root / "specs/007-login/tasks.md").write_text(
+                            "- [ ] T001 Add login\n" if incomplete else "- [X] T001 Add login\n")
+                        output.write_text("")
+                        result = subprocess.run(["bash", "-c", scripts[1]], cwd=self.root, text=True, capture_output=True,
+                                                env=dict(env, UNRESOLVED_THREADS=str(unresolved), ESCALATED_THREADS=str(escalated)))
+                        self.assertEqual(result.returncode, int(bool(unresolved or lock or incomplete)), result.stdout + result.stderr)
+                        self.assertIn("needs_input=" + str(bool(escalated)).lower(), output.read_text())
 
     def test_pending_reservation_overrides_clean_review_and_names_cause_on_queue(self):
         snapshot = review_snapshot(80, [])
@@ -815,7 +865,9 @@ class SpecFindingsTest(unittest.TestCase):
 
     def test_excluded_targets_keep_their_existing_checks(self):
         snapshot = review_snapshot(81, [CHANGE])
-        for env in ({"IS_DRAFT": "true"}, {"EXEMPT": "true"}, {"AGENTIC_WORKFLOWS": "off"}):
+        for env in ({"IS_DRAFT": "true"}, {"EXEMPT": "true"}, {"AGENTIC_WORKFLOWS": "off"},
+                    {"AGENTIC_WORKFLOWS": "ON"}, {"SDD_SPEC_FINDINGS": ""}, {"SDD_SPEC_FINDINGS": "off"},
+                    {"SDD_SPEC_FINDINGS": "ON"}, {"SDD_SPEC_FINDINGS": "on "}):
             with self.subTest(env=env):
                 code, summary = self.gate(snapshot, **env)
                 self.assertEqual(code, 0, summary)

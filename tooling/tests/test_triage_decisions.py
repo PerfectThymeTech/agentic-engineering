@@ -160,6 +160,7 @@ class DecisionTest(unittest.TestCase):
                       user=dict(login=reviews.BOT), state="COMMENTED", html_url=row["sources"][0])
         publication = dict(review=review, attempt=dict(run_id=71, run_attempt=1), history=[], request_id="c"*32)
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GITHUB_REPOSITORY=REPO,
+                AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on",
                 GITHUB_REPOSITORY_ID="42", PR="14", DRY_RUN="true", GITHUB_ACTOR=reviews.BOT,
                 GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main", TRUSTED_BRANCH="main",
                 GITHUB_RUN_ATTEMPT="1", RUNNER_TEMP=tmp, ROUND_LIMIT="false"), \
@@ -171,8 +172,18 @@ class DecisionTest(unittest.TestCase):
                 patch.object(reviews, "reservation", return_value=dict(state="dispatched", request_id="c"*32)), \
                 patch.object(reviews, "entries", return_value=[review]):
             with patch.object(sys, "argv", ["sweep", "--sweep-one"]):
+                with patch.dict(os.environ, SDD_SPEC_FINDINGS="off"):
+                    sweep.main()
+                    send.assert_not_called()
                 sweep.main()
             args = send.call_args.args[0]
+            index = next(arg[5:] for arg in send.call_args_list[0].args[0] if arg.startswith("body="))
+            send.reset_mock()
+            with patch.dict(os.environ, SDD_SPEC_FINDINGS="off"), \
+                    patch.object(sweep, "fetch_timeline", return_value=[comment(index)]), \
+                    patch.object(sys, "argv", ["sweep", "--sweep-one"]):
+                sweep.main()
+                send.assert_not_called()
             os.environ["FINDING_CONTEXT"] = next(arg.split("=", 1)[1] for arg in args if arg.startswith("finding_context="))
             review["body"] += ("\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, "
                                "run: https://github.com/octo/repo/actions/runs/71 -->")
@@ -186,6 +197,8 @@ class DecisionTest(unittest.TestCase):
             data.write_text(json.dumps({"items": [dict(type="add_comment", body="### Review triage: round 1\n"
                                                         + prefix + "Escalated: scope; Maintainer: clarify; Verify: spec")]}))
             os.environ["GH_AW_AGENT_OUTPUT"] = str(data)
+            with patch.dict(os.environ, SDD_SPEC_FINDINGS="off"), self.assertRaises(ValueError):
+                sweep.validate_live_decisions(REPO, 14, self.writer)
             sweep.validate_live_decisions(REPO, 14, self.writer)
             audit = json.loads(Path(tmp, "disposition.json").read_text())
             self.assertEqual(audit["results"]["R81F1"]["action"], "escalated")

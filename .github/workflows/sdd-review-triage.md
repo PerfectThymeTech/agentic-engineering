@@ -41,6 +41,8 @@ on:
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+        AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+        SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
       with:
         script: |
           // Deterministic pre-check: run the agent only when an unresolved
@@ -114,10 +116,11 @@ on:
             if (p.state !== "OPEN" || p.isDraft) return done(false, `PR #${pr} is ${p.isDraft ? "a draft" : p.state.toLowerCase()}.`);
             // Fork pull requests get no secrets, and triage can't push to them.
             if (p.isCrossRepository) return done(false, `PR #${pr} comes from a fork; agents don't run on fork pull requests.`);
+            const structured = process.env.AGENTIC_WORKFLOWS === "on" && process.env.SDD_SPEC_FINDINGS === "on";
             if (context.eventName === "workflow_dispatch" && context.payload.inputs?.finding_context) {
-              return done(context.actor === "github-actions[bot]", "Finding dispatch requires the sweep and live validation.");
+              return done(structured && context.actor === "github-actions[bot]", "Finding dispatch requires the active sweep and live validation.");
             }
-            if (context.eventName === "pull_request" && context.payload.label?.name === "sdd:re-triage") {
+            if (structured && context.eventName === "pull_request" && context.payload.label?.name === "sdd:re-triage") {
               const comments = await github.paginate(github.rest.issues.listComments,
                 {...context.repo, issue_number: pr, per_page: 100});
               if (comments.some(c => c.user?.login === "github-actions[bot]" && c.body?.startsWith("<!-- sdd-spec-request-v1 -->\n"))) {
@@ -327,6 +330,8 @@ pre-agent-steps:
       PR: ${{ inputs.item_number }}
       DECISION_ID: ${{ inputs.decision_id }}
       FINDING_CONTEXT: ${{ inputs.finding_context }}
+      AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+      SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
       BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
       THREADS_JSON: /tmp/gh-aw/pr/threads.json
       TRUSTED_BRANCH: ${{ github.event.repository.default_branch }}
@@ -336,7 +341,12 @@ pre-agent-steps:
       [[ -n "$FINDING_CONTEXT" || "$DECISION_ID" =~ ^[1-9][0-9]*$ ]]
       # GITHUB_SHA is the default-branch dispatch revision, not the PR checkout.
       trusted="$(mktemp -d)"
-      for file in triage_sweep.py triage_decisions.py auto_continue.py continuation_wait.py spec_findings.py; do
+      files=(triage_sweep.py triage_decisions.py auto_continue.py continuation_wait.py)
+      if [[ -n "$FINDING_CONTEXT" ]]; then
+        [[ "$AGENTIC_WORKFLOWS" == on && "$SDD_SPEC_FINDINGS" == on ]]
+        files+=(spec_findings.py)
+      fi
+      for file in "${files[@]}"; do
         gh api "repos/$GITHUB_REPOSITORY/contents/tooling/ci/$file?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > "$trusted/$file"
       done
       python3 -I "$trusted/triage_sweep.py" --prepare-group
@@ -464,6 +474,8 @@ safe-outputs:
         PR: ${{ github.event.pull_request.number || inputs.item_number }}
         DECISION_ID: ${{ inputs.decision_id }}
         FINDING_CONTEXT: ${{ inputs.finding_context }}
+        AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+        SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
         ROUND_LIMIT: ${{ needs.lock.outputs.round_limit }}
         INLINE_GUARDS: ${{ needs.lock.outputs.inline_guards }}
         BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
@@ -483,7 +495,12 @@ safe-outputs:
           read -r ref < "$trusted/revision"
         fi
         [[ "$ref" =~ ^[0-9a-f]{40}$ ]]
-        for file in triage_sweep.py triage_decisions.py auto_continue.py continuation_wait.py spec_findings.py; do
+        files=(triage_sweep.py triage_decisions.py auto_continue.py continuation_wait.py)
+        if [[ -n "$FINDING_CONTEXT" ]]; then
+          [[ "$AGENTIC_WORKFLOWS" == on && "$SDD_SPEC_FINDINGS" == on ]]
+          files+=(spec_findings.py)
+        fi
+        for file in "${files[@]}"; do
           gh api "repos/$GITHUB_REPOSITORY/contents/tooling/ci/$file?ref=$ref" -H 'Accept: application/vnd.github.raw+json' > "$trusted/$file"
         done
         grep -q -- '--verify-decisions' "$trusted/triage_sweep.py"
@@ -1174,6 +1191,7 @@ jobs:
       # Whether triage pushed with GH_AW_AGENT_TOKEN, not the GITHUB_TOKEN fallback.
       AGENT_TOKEN_SET: ${{ secrets.GH_AW_AGENT_TOKEN != '' }}
       AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+      SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
       SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -1257,7 +1275,8 @@ jobs:
             fi
           fi
           # The serialized sweep refreshes the actual checks on structured PRs.
-          if [[ "${AGENTIC_WORKFLOWS:-}" == on ]] && jq -e '.isDraft == false and (.labels | all(.name != "sdd:exempt"))' <<<"$info" >/dev/null; then
+          if [[ "${AGENTIC_WORKFLOWS:-}" == on && "${SDD_SPEC_FINDINGS:-}" == on ]] &&
+             jq -e '.isDraft == false and (.labels | all(.name != "sdd:exempt"))' <<<"$info" >/dev/null; then
             paths="$(gh api --paginate "repos/$repo/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')"
             if grep -Eq '^(specs|\.specify/assessments)/[^/]+/' <<<"$paths"; then
               exit 0
@@ -1347,6 +1366,7 @@ jobs:
       - name: Reconcile review requests and check results
         if: always()
         run: |
+          [[ "$AGENTIC_WORKFLOWS" == on && "$SDD_SPEC_FINDINGS" == on ]] || exit 0
           [[ "$PR" =~ ^[1-9][0-9]*$ ]] || exit 1
           gh workflow run sdd-triage-sweep.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f pr="$PR"
       - name: Record actual landing and starting checks
@@ -1354,6 +1374,7 @@ jobs:
         env:
           EVIDENCE: ${{ needs.lock.outputs.evidence }}
         run: |
+          [[ "$AGENTIC_WORKFLOWS" == on && "$SDD_SPEC_FINDINGS" == on ]] || exit 1
           jq -en --arg pushed "$PUSHED_SHA" --argjson start "$EVIDENCE" \
             '{pushed: $pushed, start: $start}' > "$RUNNER_TEMP/landing.json"
       - name: Upload finding landing

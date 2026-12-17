@@ -28,7 +28,7 @@ Environment: BASE_SHA, HEAD_SHA, IS_DRAFT ("true"/"false"), EXEMPT
 TRIAGE_RUNNING ("true"/"false"), optional CHANGED_FILES (a file listing the
 pull request's own changed paths, one per line, used instead of
 ``git diff BASE_SHA...HEAD_SHA``; the merge queue sets it), optional
-GITHUB_STEP_SUMMARY and GITHUB_OUTPUT. When AGENTIC_WORKFLOWS=on, ready
+GITHUB_STEP_SUMMARY and GITHUB_OUTPUT. When AGENTIC_WORKFLOWS=on and SDD_SPEC_FINDINGS=on, ready
 non-exempt SDD PRs use the collector's SPEC_REVIEW_SNAPSHOT file, PR,
 GITHUB_REPOSITORY, GITHUB_REPOSITORY_ID and HEAD_SHA.
 """
@@ -45,7 +45,6 @@ from pathlib import Path
 from typing import Callable, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import spec_findings  # noqa: E402
 
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 CLOSING_RE = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
@@ -362,6 +361,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
 
 
 def snapshot_review(head: str, handoffs: list[str]) -> tuple[bool, list[str]]:
+    import spec_findings
+
     try:
         with open(os.environ["SPEC_REVIEW_SNAPSHOT"], encoding="utf-8") as f:
             raw = f.read(1_048_577)
@@ -405,8 +406,8 @@ def main() -> int:
                       approval_history=os.environ.get("APPROVAL_HISTORY") or "HEAD")
 
     review = []
-    if spec_findings.in_scope(enabled=os.environ.get("AGENTIC_WORKFLOWS") == "on", draft=draft,
-                              exempt=exempt, owned=bool(result["features"] or result["assessments"])):
+    if (os.environ.get("AGENTIC_WORKFLOWS") == "on" and os.environ.get("SDD_SPEC_FINDINGS") == "on"
+            and not draft and not exempt and (result["features"] or result["assessments"])):
         handoffs = []
         blocked, review = snapshot_review(os.environ.get("APPROVAL_HISTORY") or head, handoffs)
         if blocked:

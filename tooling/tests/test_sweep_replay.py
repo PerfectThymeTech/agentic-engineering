@@ -458,7 +458,7 @@ class CoordinatorTest(unittest.TestCase):
         self.clock = 0
         self.after_sleep = None
         self.env = patch.dict(os.environ, GITHUB_REPOSITORY="octo/repo", GITHUB_REPOSITORY_ID="42",
-                              AGENTIC_WORKFLOWS="on", DEFAULT_BRANCH="main")
+                              AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on", DEFAULT_BRANCH="main")
         self.env.start()
         self.addCleanup(self.env.stop)
         self.new_run(self.pr["head"]["sha"], 70)
@@ -690,6 +690,9 @@ class CoordinatorTest(unittest.TestCase):
         self.assertFalse(self.calls)
 
     def test_live_exclusions_do_not_reserve(self):
+        for value in ("", "off", "ON", " on"):
+            with patch.dict(os.environ, SDD_SPEC_FINDINGS=value):
+                self.tick()
         for changes in (dict(draft=True), dict(state="closed"), dict(labels=[{"name":"sdd:exempt"}]),
                         dict(head=dict(self.pr["head"], repo={"id": 99}))):
             with patch.dict(self.pr, changes):

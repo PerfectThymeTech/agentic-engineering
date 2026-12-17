@@ -209,7 +209,7 @@ verification. Keep T013's ID and execute in file order.
 for US2 scenarios 5 and 7–9. The completed structured tasks above apply
 to active mode. Keep the branch draft; no deployment between tasks.
 
-- [ ] T017 [US2] First reproduce the unintended reader requirement for a
+- [X] T017 [US2] First reproduce the unintended reader requirement for a
   ready PR and merge group in `tooling/tests/test_gates.py` using the
   pre-install `d9373d3` baseline. Exercise the workflow steps and CLI.
   Add routing failures to `tooling/tests/test_spec_findings.py`,

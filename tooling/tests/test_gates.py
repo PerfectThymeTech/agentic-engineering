@@ -526,21 +526,36 @@ class GateScriptsSourceTest(unittest.TestCase):
             root = Path(tmp)
             harness = root / "tooling/ci"
             harness.mkdir(parents=True)
-            (harness / "triage_sweep.py").write_text("raise SystemExit('unexpected collection')\n")
+            (harness / "triage_sweep.py").write_text(
+                "import os\nassert 'SPEC_REVIEW_SNAPSHOT' not in os.environ\n"
+                "with open(os.environ['GITHUB_OUTPUT'], 'a') as f: print('escalated_ids=', file=f)\n")
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/sdd-gates.yml").write_text("# pre-install d9373d3\n")
             subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
-            subprocess.run(["git", "add", "tooling"], cwd=tmp, check=True)
+            subprocess.run(["git", "add", "tooling", ".github"], cwd=tmp, check=True)
             tree = subprocess.check_output(["git", "write-tree"], cwd=tmp, text=True).strip()
             subprocess.run(["git", "update-ref", "refs/remotes/origin/main", tree], cwd=tmp, check=True)
             (harness / "spec_findings.py").write_text("raise SystemExit('unexpected PR reader')\n")
             pr = dict(draft=False, labels=[], base={"repo": {"id": 42}}, head={"repo": {"id": 42}})
             (root / "pr.json").write_text(json.dumps(pr))
             (root / "paths").write_text("specs/014-feature/spec.md\ntooling/ci/spec_findings.py\n")
-            env = dict(os.environ, DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", CHANGED_FILES="paths",
+            env = dict(os.environ, DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on", CHANGED_FILES="paths",
                        RUNNER_TEMP=".", HARNESS="tooling/ci", GITHUB_OUTPUT="out.txt")
-            result = subprocess.run(["bash", "-c", script], cwd=tmp, env=env, text=True, capture_output=True)
-            self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn("Install the trusted review reader on the default branch", result.stdout)
-            self.assertFalse((root / "out.txt").exists())
+            for queue in ("", "refs/heads/gh-readonly-queue/main/pr-14-" + "a" * 40):
+                for flag in ("", "off", "on"):
+                    with self.subTest(queue=queue, flag=flag):
+                        shutil.rmtree(root / "review-gate", ignore_errors=True)
+                        out = root / "out.txt"
+                        out.unlink(missing_ok=True)
+                        result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True,
+                                                env=dict(env, QUEUE_REF=queue, SDD_SPEC_FINDINGS=flag))
+                        if flag == "on":
+                            self.assertEqual(result.returncode, 1, result.stderr)
+                            self.assertIn("Install the trusted review reader on the default branch", result.stdout)
+                            self.assertFalse(out.exists())
+                        else:
+                            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                            self.assertEqual(out.read_text(), "escalated_ids=\n")
 
     def test_every_gate_script_runs_from_the_picked_directory(self):
         calls = re.findall(r"python3 (\S+)", self.WORKFLOW)
@@ -2107,21 +2122,35 @@ async function test() {
 }
 (async()=>{
   process.env.GITHUB_RUN_ATTEMPT = "1";
+  process.env.AGENTIC_WORKFLOWS = "on";
+  process.env.SDD_SPEC_FINDINGS = "on";
   await test();
   context.runId = 92; await test();
   context.runId = 91; request.state = "pending"; await test();
   request.state = "dispatched"; head.sha = "b".repeat(40); await test();
   context.eventName = "pull_request"; context.payload.pull_request = {number:14}; delete context.payload.inputs;
   await test();
+  for (const flag of ["off", "", "ON", " on"]) {
+    process.env.SDD_SPEC_FINDINGS = flag;
+    await test();
+  }
+  context.eventName = "workflow_dispatch"; context.payload.inputs = inputs; await test();
+  delete context.payload.inputs; context.eventName = "pull_request";
+  process.env.SDD_SPEC_FINDINGS = "on";
   pr.labels = [{name:"sdd:exempt"}]; await test();
   head.repo.id = 43; await test();
 })();
 """ % script
         result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=True)
-        self.assertEqual(result.stdout.splitlines(), ["true", "false", "false", "false", "false", "true", "false"])
+        self.assertEqual(result.stdout.splitlines(), ["true", "false", "false", "false", "false",
+                                                      "true", "true", "true", "true", "false", "true", "false"])
 
     def test_only_reserved_attempts_activate_and_bot_finishes_wake_the_sweep(self):
         workflows = ROOT / ".github/workflows"
+        prompt = (workflows / "sdd-spec-review.md").read_text().split("# SDD spec-conformance review\n", 1)[1]
+        for instruction in ("route.txt", "For `native`", "stop without another review", "add_reviewer",
+                            "create_pull_request_review_comment", "Only for `reserved`", "sdd-review-v1"):
+            self.assertIn(instruction, prompt)
         sweep = (workflows / "sdd-triage-sweep.yml").read_text().split("\n  sweep:\n")[1]
         self.assertIn("sdd-triage-sweep-pr-${{ matrix.pr }}", sweep)
         self.assertIn("--coordinate-review", sweep)
@@ -2407,11 +2436,20 @@ class TriageWorkflowTest(unittest.TestCase):
                          "true")
 
     def test_isolated_decision_scripts_have_all_local_imports(self):
-        bundles = re.findall(r"for file in (triage_sweep\.py [^;]+); do", self.WORKFLOW)
+        bundles = re.findall(r"files=\(triage_sweep\.py .*?fi\n\s+for file in", self.WORKFLOW, re.S)
         self.assertEqual(len(bundles), 2, "preparation and publication both use isolated helpers")
-        for files in bundles:
-            with self.subTest(files=files), tempfile.TemporaryDirectory() as tmp:
-                for filename in files.split():
+        for bundle in bundles:
+            script = 'set -eu\n' + bundle.rsplit("for file in", 1)[0] + 'echo "${files[@]}"'
+            for flag, context in [("", ""), ("off", "{}"), ("on", "{}")]:
+                env = dict(os.environ, AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS=flag, FINDING_CONTEXT=context)
+                result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+                if flag == "off":
+                    self.assertNotEqual(result.returncode, 0)
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual("spec_findings.py" in result.stdout.split(), bool(context))
+            with self.subTest(bundle=bundle), tempfile.TemporaryDirectory() as tmp:
+                for filename in bundle.split("(", 1)[1].split(")", 1)[0].split():
                     shutil.copyfile(ROOT / "tooling/ci" / filename, Path(tmp, filename))
                 result = subprocess.run([sys.executable, "-I", "-c",
                                          "import sys; sys.path.insert(0, sys.argv[1]); import triage_sweep", tmp],
@@ -2431,8 +2469,10 @@ class TriageWorkflowTest(unittest.TestCase):
 
     def test_threadless_spec_dispatch_requires_a_guarded_strong_round(self):
         payload = {"inputs": {"item_number": "14", "finding_context": "{}"}}
-        self.assertEqual(self.precheck("workflow_dispatch", payload)["needs_triage"], "true")
-        with patch.dict(os.environ, FINDING_CONTEXT="{}"):
+        with patch.dict(os.environ, AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="off"):
+            self.assertEqual(self.precheck("workflow_dispatch", payload)["needs_triage"], "false")
+        with patch.dict(os.environ, AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on", FINDING_CONTEXT="{}"):
+            self.assertEqual(self.precheck("workflow_dispatch", payload)["needs_triage"], "true")
             data = self.snapshot([], rounds=3, evidence={"head": "a"*40, "branch": "feature"})
         self.assertEqual(self.outputs["run_agent"], "true")
         self.assertEqual(self.outputs["tier"], "strong")
@@ -2818,7 +2858,7 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertIn(f"COPILOT_MODEL: ${{{{ needs.lock.outputs.model || '{tiers['strong']}' }}}}\n", lock)
         self.assertIn(f"COPILOT_MODEL: {tiers['strong']}\n", lock)
     def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", owned=False,
-               retry=False):
+               retry=False, findings="on"):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
@@ -2863,12 +2903,16 @@ esac
                        GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT="success",
                        RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
                        EVENT_ACTOR="writer", AW_CONTEXT="", LABELS='[{"name":"sdd:re-review"}]' if retry else "[]",
-                       DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", OWNED="1" if owned else "0")
+                       DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS=findings, OWNED="1" if owned else "0")
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
                            capture_output=True, text=True, encoding="utf-8")
             return log.read_text(encoding="utf-8").splitlines()
 
     def test_finish_reruns_failed_gates_but_stops_when_the_head_moves(self):
+        for flag in ("", "off", "ON"):
+            calls = self.finish(current_head=None, owned=True, retry=True, findings=flag)
+            self.assertIn("run rerun 111 --repo octo/repo", calls)
+            self.assertTrue(any(c.startswith("workflow run sdd-spec-review.lock.yml") for c in calls))
         self.assertFalse(any(c.startswith(("run rerun", "workflow run"))
                              for c in self.finish(current_head=None, owned=True, retry=True)))
         self.assertTrue(any(c.startswith("workflow run sdd-spec-review.lock.yml")
