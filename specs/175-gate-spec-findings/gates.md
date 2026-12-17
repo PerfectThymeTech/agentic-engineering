@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -131,3 +131,4 @@ on the human's behalf.
 - 2026-12-17 — converge pass 5: appended T023 for the missing authorized, attributed recovery when verified publication history cannot establish completeness; current coordinator fails closed and has no reconciliation path for incomplete history.
 - 2026-12-17 — post-merge verification: full unittest suite passed (767 tests, 2 environment-only skips with GITHUB_ACTIONS unset); action-pin check and pinned gh-aw spec-review validation passed; CodeQL reported no alerts. The SDD gates check is expected to remain non-green while T023 is open.
 - 2026-12-17 — paused in converge after pass 5: T023 was appended after this session had already implemented Phase 8 tasks; a fresh session must implement T023 before the next convergence pass.
+- 2026-12-17 — implementation paused at T023: human decision required on provenance when both receipt and authenticated reservation are unavailable; verified-history restoration and grouped review fixes pushed, recovery remains fail-closed

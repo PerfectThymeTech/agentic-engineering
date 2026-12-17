@@ -1,11 +1,28 @@
 ---
 feature: 175-gate-spec-findings
-gate: analyze
-round: 6
-status: answered
+gate: implement
+round: 1
+status: open
 ---
 
 # Review-history analysis
+
+## Open Q1: Provenance when the receipt is lost
+
+The approved recovery contract requires a verified publication receipt for
+each outstanding finding, but also allows attributed human reconciliation
+after publication history cannot establish completeness. If both a finding's
+receipt and its authenticated reservation record are unavailable, what
+evidence may establish that finding's provenance?
+
+| Option | Decision |
+| --- | --- |
+| A | Allow an authorized, attributed #154 reconciliation to supply alternative provenance, bound to the exact finding and source evidence; revise the design and obtain fresh approval. |
+| B | Require the original verified receipt; remain blocked until it is recovered, even after human reconciliation. |
+| Short | Specify another verifiable provenance rule. |
+
+No option permits a fresh review alone to erase findings or authorizes
+activation, settings changes, a live queue exercise, or merge.
 
 ### Answered Q1 (analysis pass 5): Recovery without a complete authenticated record
 
