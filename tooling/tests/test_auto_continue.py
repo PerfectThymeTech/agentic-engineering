@@ -392,8 +392,7 @@ class SweepWiringTest(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True), patch.object(triage_sweep.sys, "argv", ["x"]), \
                 patch.object(triage_sweep, "select_prs", return_value=[pr]), \
                 patch.object(triage_sweep, "permission_checker", return_value=lambda login: True), \
-                patch.object(triage_sweep, "fetch_timeline", return_value=[]), \
-                patch.object(triage_sweep, "fetch_threads", return_value=[]), \
+                patch.object(triage_sweep, "verified_review_history", return_value=([], [])), \
                 patch.object(triage_sweep, "gates_stale", return_value=stale), \
                 patch.object(triage_sweep, "refresh_gates") as refresh, \
                 patch.object(triage_sweep, "plan", return_value=(triage_action, "why", "owner")), \

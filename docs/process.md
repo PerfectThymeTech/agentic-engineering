@@ -395,13 +395,14 @@ author or an assignee with write access). It also dispatches triage for a
 person's `triage:` reply that no triage reply followed, acting for that
 person, once no triage run for the pull request is still going. While the
 sweep waits for that run, it doesn't start another one for a newer Copilot review.
-Add `sdd:re-triage` to request another round. For ordinary threads a
-pre-check starts the agent only when an unresolved thread has no triage reply yet,
-or a person with write access answered `triage: ...` and no triage reply
-followed (also in a resolved thread, unless the answer is a reject). The
-same check runs again at the start of the round, after the workflow takes the
-lock, so a round whose threads were resolved in the meantime ends without
-running the agent. Triage takes each unresolved thread and decides, using the
+Add `sdd:re-triage` to start triage right away. For ordinary threads, a deterministic pre-check runs first
+and starts the agent only when an unresolved thread has no triage reply yet,
+or a writer's `triage: ...` instruction still needs action (also in a
+resolved thread, unless the answer is a reject). A reply from a round that
+started before the instruction doesn't by itself acknowledge it. The
+same check runs again after the workflow takes the lock. If no work
+remains, the round ends without running the agent. Triage takes each
+unresolved thread and decides, using the
 rubric in [`.github/agents/review-triager.agent.md`](../.github/agents/review-triager.agent.md):
 
 | Decision | When | What happens |
@@ -664,6 +665,34 @@ You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage acts on required findings and unresolved threads. On
 resolved threads it records mirrored outcomes, carries out a person's
 inline or grouped decision or answers a question.
+
+### Comparing review history
+
+`SDD gates` counts merge blockers, not just work for the agent. An
+escalation waiting on a person can block while triage has nothing to do.
+If the checks disagree about a pending instruction, look for `Review history:`
+in **Count review threads**, **Find review threads that need triage** and,
+if the round started, **Write the review threads for the agent**.
+
+1. Compare `reader`, `revision` (the selected script or workflow SHA) and
+   `head` (the PR commit). Check the UTC `started` and `finished` times:
+   a decision or round can arrive between reads without a new commit.
+2. Compare `pages`, `events` and `locks` **within each source** across runs.
+   `timeline` counts all issue timeline events; `labels` counts only label
+   additions. Both count acquisitions of `sdd:review-triage` as locks.
+   `unknown` is not zero. `not required` means the reader didn't need a
+   second source to decide a resolved thread.
+3. Check `coverage` and `reason`. When a resolved thread's outcome depends
+   on a round start, both sources must agree on the latest lock at or before
+   the relevant triage reply or escalation. Equal totals don't prove that
+   the starts match, and a shorter history alone doesn't prove truncation.
+
+**Review history incomplete** means the check couldn't establish the
+result. Check access to the timeline, review comments and decision authors'
+repository permissions. Restore missing access or wait for the PR head to
+stabilize, then refresh the affected check. Don't request another triage
+round to repair a missing read. If the conflict persists, report the first
+difference using the diagnostic fields above, not raw comments or API data.
 
 ### Post-convergence CI recovery
 
@@ -953,13 +982,14 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | The session ended mid-task (Actions sessions stop at 59 minutes, setup steps included: the `timeout-minutes` in `copilot-setup-steps.yml`), or the status block shows ⏸️ **Paused** | Comment `@copilot continue` (with `SDD_AUTO_CONTINUE=on` the sweep does it, unless a 🔔 said it stopped). The agent pushes each task as it finishes and pauses before the limit, so the next session resumes from the ticked tasks; at most the task in progress is lost. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run, or the check can't verify it | With structured enforcement, check **SDD triage sweep** and follow [fresh-review recovery](setup.md#upgrading-required-spec-reviews). Otherwise check the native reviewer run and use `sdd:re-review`. |
-| `SDD gates` counts an escalated thread that I (or Copilot) resolved | Resolving a conversation isn't a decision. If still undecided, use **Review decisions** when eligible or expand the thread and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the gate passes once its reply follows yours. |
+| `Review history incomplete`, or gates and triage disagree | [Compare the two reads](#comparing-review-history). Restore access and refresh the check on a stable PR head before acting on counts. |
+| `SDD gates` counts an escalated thread that I (or Copilot) resolved | Resolving a conversation isn't a decision. If still undecided, use **Review decisions** when eligible or expand the thread and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the thread still blocks until triage acknowledges the decision. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
 | A 🔔 says the pull request runs an older copy of the review automation | Select **Update branch** on the pull request (or merge `main` into it). While a Copilot session works on it, comment `@copilot merge main into this branch` instead, so you don't push under the session. Until then, triage and the spec-conformance review follow the rules from before the change (#63). |
 | A `triage:` reply got no response | Add `sdd:re-triage`. The reply's own run uses the triage workflow from the pull request's merge commit, so on a pull request behind `main` an older copy can skip it (#63). The triage sweep also starts triage for a reply that no triage reply followed, within minutes or by schedule (best effort). Updating the branch from `main` avoids the older copy. |
 | Triage answered my `triage: explain` and nothing else happened | Expected: an explanation isn't a decision, so the thread stays escalated. Reply in the thread with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. |
 | Triage escalates fixes it couldn't verify, or a 🔔 says it was denied a command or URL | Its agent runs unattended, so the Copilot CLI denies every shell command outside `tools.bash` in `.github/workflows/sdd-review-triage.md`, and every URL. Add your project checks' command names there (and their package ecosystem to `network.allowed`), or the hosts of the sources it should check plus `web-fetch:`, then run `gh aw compile` ([setup](setup.md#let-review-triage-run-your-checks-and-read-sources)). Answer the escalated threads as usual. |
-| Triage says it couldn't finish a round | Some or all of its push and replies were rejected, usually because someone (often Copilot) pushed to the branch during the round. Threads it couldn't answer still need action. Add `sdd:re-triage` to run it again. |
+| Triage says it couldn't finish a round | Inspect the failed step and which replies were published. For [incomplete review history](#comparing-review-history), restore the missing evidence first. If a concurrent push prevented publication and verified work remains, add `sdd:re-triage`. |
 | A re-run triage run fails, saying it reused or found the thread snapshot of an earlier attempt | Expected after **Re-run failed jobs**: the round would reuse an earlier attempt's threads and model tier, so the agent and the publishing job don't run. Add `sdd:re-triage` (or use **Re-run all jobs**) instead. |
 | `sdd:review-triage` is stuck on the PR | A triage run was cancelled before its last job. Check the *SDD review triage* run in the **Actions** tab, remove the label, and add `sdd:re-triage`. |
 | A converged PR is red and no recovery request appeared | Check the [opt-in and exact workflow policy](setup.md#automatic-ci-recovery), then the latest **Reconcile required CI** job and [manual steps](#post-convergence-ci-recovery). A missing or edited status, an unconfirmed write or unavailable history is not permission to retry. |
