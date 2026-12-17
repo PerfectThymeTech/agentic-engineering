@@ -895,6 +895,7 @@ class AuthorGateTest(unittest.TestCase):
 
 
 class TriageSweepTest(unittest.TestCase):
+    HEAD = "a" * 40
     REVIEW_AT = "2026-12-05T21:29:06Z"
     COPILOT = {"login": "Copilot", "type": "Bot"}
 
@@ -902,7 +903,7 @@ class TriageSweepTest(unittest.TestCase):
         repo = {"full_name": "octo/repo"}
         pr = {"number": 14, "state": "open", "draft": False, "labels": [], "assignees": [],
               "user": {"login": "maintainer", "type": "User"},
-              "head": {"repo": repo, "sha": "abc123", "ref": "feature/x"}, "base": {"repo": repo}}
+              "head": {"repo": repo, "sha": self.HEAD, "ref": "feature/x"}, "base": {"repo": repo}}
         pr.update(extra)
         return pr
 
@@ -1146,6 +1147,7 @@ class TriageSweepTest(unittest.TestCase):
         threads = [self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply"))]
         responses = {
             ("api", "repos/octo/repo/pulls/14"): json.dumps(self.pr()),
+            ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): self.HEAD,
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
             ("api", "repos/octo/repo/collaborators/maintainer/permission"): '{"permission":"admin"}',
         }
@@ -1165,7 +1167,7 @@ class TriageSweepTest(unittest.TestCase):
                 self.assertEqual(dispatch.called, dispatched)
                 if dispatched:
                     dispatch.assert_called_once_with(
-                        triage_sweep.dispatch_command("octo/repo", "main", 14, "abc123", "maintainer"), False)
+                        triage_sweep.dispatch_command("octo/repo", "main", 14, self.HEAD, "maintainer"), False)
                     recent.assert_any_call("octo/repo", "2026-12-05T22:00:00Z")
 
     def escalation(self, at="2026-12-05T21:50:00Z"):
@@ -1228,17 +1230,15 @@ class TriageSweepTest(unittest.TestCase):
                 self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if reopen else [])
 
     def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None,
-                   gates_pages=None, live_head="abc123", failed_read=None, sweep_runs=(), dispatched=None,
+                   gates_pages=None, live_head=HEAD, failed_read=None, sweep_runs=(), dispatched=None,
                    triage_runs=(), live_changes=None, recent=()):
         calls = []
-        runs_api = "repos/octo/repo/actions/workflows/sdd-gates.yml/runs?head_sha=abc123&per_page=100"
+        runs_api = f"repos/octo/repo/actions/workflows/sdd-gates.yml/runs?head_sha={self.HEAD}&per_page=100"
         pr_api = "repos/octo/repo/pulls/14"
         if gates_pages is None:
             gates_pages = [{"workflow_runs": []}]
         responses = {
-            ("api", pr_api): json.dumps(self.pr(
-                body="Closes #3", labels=[{"name": name} for name in labels],
-                head={"repo": {"full_name": "octo/repo"}, "sha": "abc123", "ref": "feature/x"})),
+            ("api", pr_api): json.dumps(self.pr(body="Closes #3", labels=[{"name": name} for name in labels])),
             ("api", pr_api, "--jq", ".head.sha"): live_head + "\n",
             ("api", "--paginate", "--slurp", runs_api): json.dumps(gates_pages),
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
@@ -1273,6 +1273,7 @@ class TriageSweepTest(unittest.TestCase):
         with patch.object(triage_sweep.os, "environ", environ), patch.object(triage_sweep.sys, "argv", ["x", *argv]), \
                 redirect_stdout(StringIO()) as out, \
                 patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
+                patch.object(triage_sweep, "_review_head", return_value=self.HEAD), \
                 patch.object(triage_sweep, "fetch_threads", return_value=threads), \
                 patch.object(triage_sweep, "refresh_index") as refresh_index, \
                 patch.object(triage_sweep, "fetch_timeline",
@@ -1671,14 +1672,14 @@ class TriageSweepTest(unittest.TestCase):
         closed = self.pr(number=16, state="closed")
         responses = {
             ("api", "repos/octo/repo/pulls/14"): self.pr(),
-            ("api", "--paginate", "--slurp", "repos/octo/repo/commits/abc123/pulls?per_page=100"):
+            ("api", "--paginate", "--slurp", f"repos/octo/repo/commits/{self.HEAD}/pulls?per_page=100"):
                 [[self.pr(), other], [closed]],
             ("api", "--paginate", "--slurp", "repos/octo/repo/pulls?state=open&per_page=100"):
                 [[self.pr(), other]],
         }
         with patch.object(triage_sweep, "gh_text", side_effect=lambda args, **kw: json.dumps(responses[tuple(args)])):
             self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "14", "")], [14])
-            self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "", "abc123")], [14])
+            self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "", self.HEAD)], [14])
             self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "", "")], [14, 15])
             self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "14", "abc123")], [14])
 
@@ -1742,7 +1743,7 @@ class TriageSweepTest(unittest.TestCase):
             self.assertEqual(out.getvalue().strip(), "prs=[14, 17]")
 
     def test_head_completion_routes_only_eligible_prs_and_skips_visible_dispatch(self):
-        sha = "a" * 40
+        sha = "b" * 40
         head = {"repo": {"full_name": "octo/repo"}, "sha": sha, "ref": "feature/x"}
         prs = [self.pr(head=head), self.pr(number=15, draft=True, head=head),
                self.pr(number=16, head=dict(head, repo={"full_name": "stranger/repo"})),
@@ -1751,6 +1752,7 @@ class TriageSweepTest(unittest.TestCase):
             ("api", "--paginate", "--slurp", f"repos/octo/repo/commits/{sha}/pulls?per_page=100"):
                 json.dumps([prs]),
             ("api", "repos/octo/repo/pulls/14"): json.dumps(prs[0]),
+            ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): sha,
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
             ("api", "repos/octo/repo/collaborators/requester/permission"): '{"permission":"write"}',
         }
@@ -1778,12 +1780,30 @@ class TriageSweepTest(unittest.TestCase):
         self.assertIn("PR #16: skip: the branch isn't in this repository", out.getvalue())
         self.assertIn("PR #14: skip: triage was already started", out.getvalue())
 
+    def test_sweep_isolates_incomplete_history_to_the_affected_pr(self):
+        prs = [self.pr(), self.pr(number=15)]
+        histories = [triage_sweep.HistoryIncomplete("PR head changed"), (self.timeline(), [self.thread()])]
+        env = {"GITHUB_REPOSITORY": "octo/repo", "DRY_RUN": "true"}
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
+                patch.object(triage_sweep, "select_prs", side_effect=[prs, [prs[1]]]), \
+                patch.object(triage_sweep, "verified_review_history", side_effect=histories), \
+                patch.object(triage_sweep, "permission_checker", return_value=lambda login: True), \
+                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "gh_text", return_value="main"), \
+                patch.object(triage_sweep, "run_gh") as run, redirect_stdout(StringIO()) as out:
+            self.assertEqual(triage_sweep.main(), 1)
+            run.assert_called_once_with(triage_sweep.dispatch_command(
+                "octo/repo", "main", 15, self.HEAD, "requester"), True)
+            self.assertIn("PR #14: Review history incomplete", out.getvalue())
+
     def test_event_without_untriaged_threads_never_loads_triage_runs_or_dispatches(self):
         env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14"}
         responses = {
             ("api", "repos/octo/repo/pulls/14"): json.dumps(self.pr()),
             ("api", "--paginate", "--slurp", "repos/octo/repo/issues/14/timeline?per_page=100"):
                 json.dumps([self.timeline()]),
+            ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): self.HEAD,
         }
         with patch.object(triage_sweep.os, "environ", env), redirect_stdout(StringIO()) as out, \
                 patch.object(triage_sweep, "fetch_triage_runs", side_effect=AssertionError("unexpected run lookup")), \
@@ -1792,7 +1812,7 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_threads", return_value=[self.thread("a-person")]) as threads:
             self.assertEqual(triage_sweep.main(), 0)
         self.assertEqual([tuple(call.args[0]) for call in gh.call_args_list], list(responses))
-        threads.assert_called_once_with("octo/repo", 14)
+        threads.assert_called_once_with("octo/repo", 14, head=self.HEAD)
         self.assertIn("PR #14: skip: no Copilot thread waits for triage", out.getvalue())
 
     def test_waits_for_the_requested_copilot_review(self):
@@ -3350,6 +3370,31 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                 redirect_stdout(StringIO()) as out:
             status = triage_sweep.main()
         return status, out.getvalue()
+
+    def test_sweep_verifies_history_before_dispatch_or_no_work(self):
+        events, threads, more = self.long_review_history()
+        repo = {"full_name": "octo/repo"}
+        pr = {"number": 14, "state": "open", "labels": [], "base": {"repo": repo},
+              "head": {"repo": repo, "ref": "feature", "sha": "a" * 40}}
+        env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "DRY_RUN": "true"}
+        for end, live, expected in [(741, "a", 0), (600, "a", 1), (741, "b", 1)]:
+            reads = []
+            api = self.history_api(events[:end], threads, more, self.label_events(events), reads=reads)
+            with self.subTest(end=end, live=live), api, patch.dict(os.environ, env, clear=True), \
+                    patch.object(sys, "argv", ["sweep", "--sweep-one"]), \
+                    patch.object(triage_sweep, "select_prs", return_value=[pr]), \
+                    patch.object(triage_sweep, "_review_head", return_value=live * 40), \
+                    patch.object(triage_sweep, "run_gh") as run, redirect_stdout(StringIO()) as out, \
+                    patch.object(triage_sweep, "plan", wraps=triage_sweep.plan) as plan:
+                self.assertEqual(triage_sweep.main(), expected, out.getvalue())
+                self.assertEqual(reads, [None])
+                run.assert_not_called()
+                if expected:
+                    plan.assert_not_called()
+                    self.assertIn("Review history incomplete", out.getvalue())
+                    self.assertNotIn("re-triage", out.getvalue())
+                else:
+                    self.assertIn("PR #14: skip:", out.getvalue())
 
     def test_gates_block_when_clean_timeline_end_contradicts_label_history(self):
         events, threads, more = self.long_review_history()

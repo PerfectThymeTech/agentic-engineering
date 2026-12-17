@@ -870,8 +870,7 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
             or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or not (locator or guards)
             or (locator and os.environ["GITHUB_RUN_ATTEMPT"] != "1")):
         raise ValueError("Decisions require the original locked round on an open same-repository PR.")
-    timeline = fetch_timeline(repo, number)
-    threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
+    timeline, threads = verified_review_history(repo, number, decides, head=pr["head"].get("sha") or "")
     path = Path(os.environ["THREADS_JSON"]) if "--prepare-group" in sys.argv else None
     snapshot = json.loads(path.read_text(encoding="utf-8")) if path else None
     if locator:
@@ -1096,12 +1095,25 @@ def _label_locks(events: Iterator[dict], time_field: str) -> list[str]:
     return locks
 
 
-def verified_review_history(repo: str, number: int, decides: Callable[[str], bool]) -> tuple[list[dict], list[dict]]:
-    """Read one stable observation. Confirm only starts that could affect resolved work."""
-    def live_head():
-        return gh_text(["api", f"repos/{repo}/pulls/{number}", "--jq", ".head.sha"]).strip()
+def _review_head(repo: str, number: int) -> str:
+    return gh_text(["api", f"repos/{repo}/pulls/{number}", "--jq", ".head.sha"]).strip()
 
-    head = live_head()
+
+def verified_review_history(repo: str, number: int, decides: Callable[[str], bool], *,
+                            head: str | None = None) -> tuple[list[dict], list[dict]]:
+    """Bind the read to the selected PR head. Gates has no prior selection."""
+    try:
+        return _read_review_history(repo, number, decides, _review_head(repo, number) if head is None else head)
+    except HistoryIncomplete:
+        raise
+    except (PermissionUnavailable, subprocess.SubprocessError, OSError,
+            ValueError, KeyError, TypeError, AttributeError, OverflowError) as err:
+        raise HistoryIncomplete("review data unavailable or invalid") from err
+
+
+def _read_review_history(repo: str, number: int, decides: Callable[[str], bool],
+                         head: str) -> tuple[list[dict], list[dict]]:
+    """Read one stable observation. Confirm only starts that could affect resolved work."""
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         raise HistoryIncomplete("missing PR head")
     timeline = fetch_timeline(repo, number, verify=True)
@@ -1118,7 +1130,7 @@ def verified_review_history(repo: str, number: int, decides: Callable[[str], boo
                 raise HistoryIncomplete("missing round start")
             if primary != other:
                 raise HistoryIncomplete("round starts disagree")
-    if live_head() != head:
+    if _review_head(repo, number) != head:
         raise HistoryIncomplete("PR head changed")
     return timeline, threads
 
@@ -1210,7 +1222,21 @@ def write_output(line: str) -> None:
             fh.write(line + "\n")
 
 
+def history_error(err: HistoryIncomplete | PermissionUnavailable) -> str:
+    reason = str(err) if isinstance(err, HistoryIncomplete) else "repository permission unavailable"
+    return (f"Review history incomplete: {reason}. "
+            "Check timeline, review and permission access and refresh the check on a stable PR head.")
+
+
 def main() -> int:
+    try:
+        return _main()
+    except (HistoryIncomplete, PermissionUnavailable) as err:
+        print(f"::error::{history_error(err)}")
+        return 1
+
+
+def _main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if "--recover-ci" in sys.argv[1:]:
@@ -1284,15 +1310,8 @@ def main() -> int:
         if not only:
             print("::error::--count-review-threads needs PR.")
             return 1
-        try:
-            timeline, checked = verified_review_history(repo, int(only), has_write)
-            unresolved, escalated = review_thread_counts(checked, has_write, lock_times(timeline))
-        except (PermissionUnavailable, subprocess.SubprocessError, OSError,
-                ValueError, KeyError, TypeError, AttributeError, OverflowError) as err:
-            reason = str(err) if isinstance(err, HistoryIncomplete) else "review data unavailable or invalid"
-            print(f"::error::Review history incomplete: {reason}. "
-                  "Check timeline, review and permission access and refresh the check on a stable PR head.")
-            return 1
+        timeline, checked = verified_review_history(repo, int(only), has_write)
+        unresolved, escalated = review_thread_counts(checked, has_write, lock_times(timeline))
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
@@ -1308,23 +1327,25 @@ def main() -> int:
     continue_on = auto_continue.enabled(os.environ.get("SDD_AUTO_CONTINUE"))
     relay_token = os.environ.get("RELAY_TOKEN", "")
     rows = []
+    failed = False
     for pr in prs:
         number = int(pr["number"])
-        threads: list[list[dict]] = []
-
-        def load_threads(n: int = number) -> list[dict]:
-            if not threads:
-                threads.append(with_group_history(repo, n, fetch_threads(repo, n), timeline, has_write))
-            return threads[0]
-
         action, reason, actor = "skip", precheck(pr), ""
         grouped = None
         waiting_for_input = False
         if not reason:
-            timeline = fetch_timeline(repo, number)
-            locks = lock_times(timeline)
             try:
-                waiting_for_input = gates_stale(pr, load_threads(), has_write, locks)
+                timeline, threads = verified_review_history(repo, number, has_write, head=pr["head"].get("sha") or "")
+                waiting_for_input = gates_stale(pr, threads, has_write, lock_times(timeline))
+                action, reason, actor = plan(pr, timeline, lambda: threads, load_runs, has_write,
+                                             lambda since: fetch_recent_triage_runs(repo, since))
+            except (HistoryIncomplete, PermissionUnavailable) as err:
+                failed = True
+                reason = history_error(err)
+                print(f"::error::PR #{number}: {reason}")
+                rows.append(f"| #{number} | blocked | {reason} |")
+                continue
+            try:
                 if waiting_for_input:
                     # SDD gates counts the threads, sets sdd:needs-input, and mentions the people it waits on.
                     refresh_gates(repo, pr, dry_run)
@@ -1332,15 +1353,13 @@ def main() -> int:
                 # Retried on the next sweep; triage dispatch below doesn't depend on it.
                 print(f"::warning::PR #{number}: couldn't rerun SDD gates: "
                       f"{(getattr(err, 'stderr', None) or '').strip() or err}")
-            action, reason, actor = plan(pr, timeline, load_threads, load_runs, has_write,
-                                         lambda since: fetch_recent_triage_runs(repo, since))
             indexes = triage_decisions.index_comments(timeline)
             if len(indexes) > 1:
                 print(f"::warning::PR #{number}: multiple decision indexes; use inline replies until reconciled.")
             elif indexes or any(
                     is_triage_reply(c) and ESCALATION.match(c.get("body") or "")
-                    for t in load_threads() for c in t["comments"][1:]):
-                view = decision_view(repo, pr, load_threads(), has_write, timeline)
+                    for t in threads for c in t["comments"][1:]):
+                view = decision_view(repo, pr, threads, has_write, timeline)
                 # Maintaining an existing index can itself write to the PR.
                 if blocker := target_blocker(repo, pr):
                     print(f"PR #{number}: skip: {blocker}.")
@@ -1387,7 +1406,7 @@ def main() -> int:
             if not blocker and snapshot and not grouped:
                 # A newly visible dispatch may already cover this decision, but a
                 # completed run before the decision must not suppress a later one.
-                decided_at, _ = pending_decision(load_threads(), timeline, has_write)
+                decided_at, _ = pending_decision(threads, timeline, has_write)
                 blocker = dispatched_since(snapshot, number, max(decided_at, latest_copilot_review(timeline)),
                                            "the pending work")
             if blocker:
@@ -1408,7 +1427,7 @@ def main() -> int:
                 print(f"::warning::PR #{number}: the dispatched triage run wasn't listed within "
                       f"{DISPATCH_VISIBLE_SECONDS} seconds; a sweep right after this one may start it again.")
         elif action == "ask":
-            body = ask_comment(untriaged_copilot_threads(load_threads()))
+            body = ask_comment(untriaged_copilot_threads(threads))
             run_gh(["pr", "comment", str(number), "--repo", repo, "--body", body], dry_run)
         rows.append(f"| #{number} | {action} | {reason} |")
         if continue_on and ((pr.get("head") or {}).get("ref") or "").startswith("copilot/"):
@@ -1443,12 +1462,8 @@ def main() -> int:
         table = "| PR | Result | Why |\n| --- | --- | --- |\n" + "\n".join(rows) if rows else "No open pull requests."
         with open(summary, "a", encoding="utf-8") as fh:
             fh.write(f"### Triage sweep\n\n{table}\n")
-    return 0
+    return int(failed)
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except PermissionUnavailable as err:
-        print(f"::error::{err}")
-        sys.exit(1)
+    sys.exit(main())

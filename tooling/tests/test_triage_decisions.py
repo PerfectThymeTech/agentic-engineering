@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
@@ -55,6 +57,7 @@ def blocked(root=11, decision="discussion_r77", branch="feature", sha=HEAD):
 class DecisionTest(unittest.TestCase):
     def setUp(self):
         self.threads = [thread(11), thread(22), thread(33)]
+        self.enterContext(patch.object(sweep, "_review_head", return_value=HEAD))
         self.writer = lambda name: name in ("owner", "writer")
         env = patch.dict(os.environ, {"GITHUB_SERVER_URL": "https://github.com"})
         env.start()
@@ -94,10 +97,11 @@ class DecisionTest(unittest.TestCase):
 
     def test_sweep_uses_later_thread_and_reply_pages_for_one_index(self):
         def page(nodes, more=False):
-            return {"nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": "cursor"}}
+            return {"nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": "cursor" if more else "end"}}
 
         def threads_page(nodes, more=False):
-            return json.dumps({"data": {"repository": {"pullRequest": {"reviewThreads": page(nodes, more)}}}})
+            return json.dumps({"data": {"repository": {"pullRequest": {
+                "headRefOid": HEAD, "reviewThreads": page(nodes, more)}}}})
 
         a, b, _ = self.threads
         pages = [threads_page([dict(a, comments=page(a["comments"]))], True),
@@ -705,6 +709,34 @@ class DecisionTest(unittest.TestCase):
             a["comments"].pop()
         with patch.object(sweep, "original_response", return_value=False):
             self.assertEqual(counts()[0], 3)
+
+    def test_unconfirmed_escalation_blocks_preparation_and_publication(self):
+        locked = dict(PR, labels=[{"name": sweep.LOCK_LABEL}])
+        env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1",
+               "DECISION_ID": "401", "THREADS_JSON": "snapshot.json", "GH_AW_AGENT_OUTPUT": "detected.json"}
+        t = self.threads[0]
+        t["isResolved"] = True
+        t["comments"].insert(1, reply(77, "triage: reject", 1, {"__typename": "User", "login": "owner"}))
+        t["comments"].append(reply(78, "Later reply." + FOOTER, 5))
+        events = [{"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(i)} for i in (1, 4)]
+        # The later reply has a confirmed lock. Only the escalation's start is missing.
+        labels = [{"id": "L4", "label": {"name": sweep.LOCK_LABEL}, "createdAt": at(4)}]
+        inline = dict(env, DECISION_ID="", INLINE_GUARDS=json.dumps([{"thread": t["id"]}]))
+        for mode, inputs in (("--prepare-group", env), ("--verify-decisions", env), ("--verify-decisions", inline)):
+            with self.subTest(mode=mode, grouped=bool(inputs["DECISION_ID"])), patch.dict(os.environ, inputs, clear=True), \
+                    patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "select_prs", return_value=[locked]), \
+                    patch.object(sweep, "fetch_timeline", return_value=events), \
+                    patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                    patch.object(sweep, "_pr_nodes", return_value=iter(labels)), \
+                    patch.object(sweep, "permission_checker", return_value=self.writer), \
+                    patch.object(Path, "read_text") as read, \
+                    patch.object(Path, "write_text") as write, patch.object(sweep, "validate_group") as validate, \
+                    redirect_stdout(StringIO()) as out:
+                self.assertEqual(sweep.main(), 1)
+                self.assertIn("Review history incomplete", out.getvalue())
+                read.assert_not_called()
+                write.assert_not_called()
+                validate.assert_not_called()
 
     def test_live_publication_requires_fresh_permission_and_output_associations(self):
         events = self.claimed()
