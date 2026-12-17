@@ -2,7 +2,7 @@
 feature: 175-gate-spec-findings
 issue: 175
 awaiting: agent
-clarify: pending
+clarify: passed
 clarify_rounds: 2
 plan: pending
 tasks: pending
@@ -151,3 +151,4 @@ on the human's behalf.
 - 2026-12-17 — T025: regression first reproduced expired historical manifest rejection; receipt-backed recovery validates source run/attempt, target, request, review body digest, complete retained coverage and mirror/closure evidence. 108 tests passed in tooling.tests.test_spec_findings and tooling.tests.test_sweep_replay; bad receipt digest remains blocked.
 - 2026-12-17 — analyze pass 10: one HIGH finding posted as question A1. Current code authenticates structured publications only; no existing verifier proves a legacy review's original workflow revision/publication and complete unstructured finding history. T026 remains blocked; no positive legacy recovery was invented.
 - 2026-12-17 — Analyze pass 10 Q1 answered B by @marvinbuss in PR #185 comment 7815565199: irreconcilable legacy history remains blocked until original authenticated evidence is restored; preserve known findings and receipt-backed recovery with sufficient proof. Spec, plan and T026 revised; gates reopened; no implementation approval.
+- 2026-12-17 — Clarify re-scan after pass-10 answer: no new material questions; requirements checklist remains 16/16; pass-10 boundary supersedes earlier legacy fresh-review path.
