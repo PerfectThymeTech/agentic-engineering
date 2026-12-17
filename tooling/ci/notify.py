@@ -33,7 +33,8 @@ Commands:
       commit, and say how to resolve it. GitHub doesn't run pull_request
       workflows on a conflicted pull request, so CI and SDD gates stay silent
       until then (sdd-conflicts.yml). Incomplete scans fail with instructions
-      for running a full check manually.
+      for running a full check manually. The workflow sets SDD_CONFLICT_DEADLINE
+      before checkout to include checkout and push settling in the same budget.
   harness [--number N]
       For open, mergeable pull requests from this repository into the default
       branch, drafts excluded, whose merge commit lacks a latest change
@@ -858,6 +859,19 @@ class ConflictScan:
 
     def run(self, number: str | None) -> int:
         try:
+            if "SDD_CONFLICT_DEADLINE" in os.environ:
+                try:
+                    cutoff = float(os.environ["SDD_CONFLICT_DEADLINE"])
+                except ValueError:
+                    cutoff = 0
+                if not 0 < cutoff <= self.deadline:
+                    raise subprocess.TimeoutExpired("invalid conflict deadline", 0)
+                self.deadline = cutoff
+                # GitHub recomputes mergeability in the background after a push.
+                if os.environ.get("GITHUB_EVENT_NAME") == "push":
+                    if self.remaining() <= 15:
+                        raise subprocess.TimeoutExpired("push settling", 0)
+                    time.sleep(15)
             if (not REPO_NAME.fullmatch(self.repo)
                     or (number is not None and not re.fullmatch(r"[1-9][0-9]*", number))
                     or (self.branch is not None and not valid_branch_ref(self.branch))):

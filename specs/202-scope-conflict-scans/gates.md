@@ -67,3 +67,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T004
 - 2026-12-17 — implement session: T004–T005 (Phase 4: US2 — Publish one current notice (P1))
 - 2026-12-17 — T004: 39 focused conflict/freshness tests and 139 related tests passed. Mock supersession changed head, base and requester: one shared wait, two history checks and only the new notice. Missing revisions, exhausted revalidation and ambiguous writes reported incomplete without a second POST.
+- 2026-12-17 — T005: 8 workflow/baseline tests and 137 related tests passed, as did the action pin check and pinned actionlint on both workflows. Executed the pre-checkout step (480 s monotonic budget); mock checkout of 20 s and push settling left 445 s. Shell traces: manual feature dispatch ran both helpers, Main against main ran branch-only, missing metadata failed with recovery. Queue policy checked statically, not live runner allocations.
