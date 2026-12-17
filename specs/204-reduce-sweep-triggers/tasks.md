@@ -38,7 +38,7 @@ from an unknown producer or outcome without claiming a saving.
   Check: run the offline #201 command in [quickstart.md](quickstart.md);
   both rates are three starts per push. Manually trace both issue windows
   to their sources and exclusions; neither implies an allocation or a saving.
-- [ ] T004 [US1] Test and implement comparison accounting in `tooling/tests/test_sweep_replay.py` per [contracts/comparison.md](contracts/comparison.md) (FR-004).
+- [X] T004 [US1] Test and implement comparison accounting in `tooling/tests/test_sweep_replay.py` per [contracts/comparison.md](contracts/comparison.md) (FR-004).
   Use `Execution.Workflow/run ID`, `Execution.attempt`, `Execution.PR`, `Execution.allocation`,
   `Execution.cancellation` and `Execution.request counts` from [data-model.md](data-model.md).
   Count mocked sweep requests including pages and retries, not report reads.

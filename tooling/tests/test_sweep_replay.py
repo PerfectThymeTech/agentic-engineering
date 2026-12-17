@@ -5,8 +5,10 @@ running check. The other events arrive while it is publishing, and all their
 lookups finish before its lock is released. Separate bursts do not overlap.
 """
 
+import json
 import os
 import re
+import subprocess
 import sys
 import unittest
 from collections import Counter, defaultdict
@@ -678,3 +680,237 @@ class PairedReplayTest(unittest.TestCase):
                             "github.event.check_run.check_suite.head_branch": result.branch or "",
                         })
                         self.assertEqual(key, ("head", HEAD) if control.observations else ("run", 1))
+
+
+class SweepRequests:
+    """Mock gh_text for sweep calls only. Each slurped page is a separate request."""
+    def __init__(self, responses):
+        self.responses = iter(responses)
+        self.count = 0
+
+    def __call__(self, args, *, timeout=None):
+        response = next(self.responses)
+        self.count += 1
+        if isinstance(response, Exception):
+            raise response
+        if "--paginate" in args:
+            self.count += max(0, len(response) - 1)
+        return json.dumps(response)
+
+
+@dataclass(frozen=True)
+class Execution:
+    """One synthetic sweep job. The delivery occurrence identifies the sweep, not its upstream run."""
+    run_id: int
+    job: str
+    state: str = "completed"
+    pr: int | None = None
+    attempt: int = 1
+    allocation: int | None = None
+    completed: int | None = None
+    requests: int | None = None
+
+    def state_at(self, cutoff):
+        if self.allocation is not None and self.allocation > cutoff:
+            return "queued"
+        if self.completed is not None and self.completed > cutoff:
+            if self.allocation is not None:
+                return "running"
+            return "queued" if self.state == "cancelled_before" else "unknown"
+        if self.state == "cancelled":
+            return "cancelled_unknown" if self.allocation is None else "cancelled_after"
+        return self.state
+
+
+NON_STARTS = {"skipped", "replaced", "held", "queued", "cancelled_before"}
+JOB_STATES = NON_STARTS | {"completed", "cancelled_unknown", "cancelled_after", "running", "unknown"}
+JOB_METRICS = JOB_STATES | {"cancelled", "executed", "starts", "seconds", "requests"}
+
+
+@dataclass
+class Accounting:
+    workload: Workload
+    counts: Counter = field(default_factory=Counter)
+    starts_by_job: Counter = field(default_factory=Counter)
+    gaps: set[str] = field(default_factory=set)
+
+    @property
+    def denominator(self):
+        return sum(d.second <= self.workload.cutoff for d in self.workload.deliveries)
+
+    def total(self, metric):
+        if metric != "created" and metric not in JOB_METRICS:
+            raise KeyError(metric)
+        return None if metric in self.gaps else self.counts[metric]
+
+    def rate(self, metric):
+        total = self.total(metric)
+        return total / self.denominator if total is not None and self.denominator else None
+
+    def saving(self, other, metric):
+        if self.workload != other.workload:
+            raise ValueError("Savings require the same original workload")
+        left, right = self.total(metric), other.total(metric)
+        return left - right if left is not None and right is not None else None
+
+
+def account(trace, jobs):
+    """Count sweep work only. jobs supplies each admitted run's evidence as of the cutoff."""
+    result = Accounting(trace.workload)
+    counts = result.counts
+    counts["created"] = len(trace.created)
+    for delivery in trace.created:
+        if not trace.workload.enabled or not delivery.result.admitted():
+            counts["skipped"] += 1  # Resolve skipped; the workflow still exists.
+            continue
+        seen = set()
+        started = uncertain = False
+        for row in jobs(delivery):
+            key = (row.attempt, row.job, row.pr)
+            if row.run_id != delivery.occurrence or key in seen:
+                raise ValueError("Unlinked or duplicate sweep job")
+            seen.add(key)
+            state = row.state_at(trace.workload.cutoff)
+            if state not in JOB_STATES:
+                raise ValueError("Unknown sweep job state")
+            counts[state] += 1
+            if state.startswith("cancelled_"):
+                counts["cancelled"] += 1
+            if state == "cancelled_unknown":
+                result.gaps.update(("cancelled_before", "cancelled_after"))
+            if state == "unknown":
+                result.gaps.update(("queued", "running"))
+            if state in NON_STARTS:
+                continue
+            if row.allocation is None:
+                uncertain = True
+                result.gaps.update(("starts", "seconds", "requests"))
+                continue
+            if row.allocation < delivery.second:
+                raise ValueError("Allocation outside the observed run")
+            started = True
+            counts["starts"] += 1
+            result.starts_by_job[row.job] += 1
+            if row.requests is None or (row.completed is not None and row.completed > trace.workload.cutoff):
+                result.gaps.add("requests")
+            else:
+                counts["requests"] += row.requests
+            if state == "running" or row.completed is None:
+                result.gaps.add("seconds")
+            elif row.completed < row.allocation:
+                raise ValueError("Completion precedes allocation")
+            else:
+                counts["seconds"] += row.completed - row.allocation
+        if not seen:
+            result.gaps.update(JOB_METRICS)
+        elif started:
+            counts["executed"] += 1
+        elif uncertain:
+            result.gaps.add("executed")
+    return result
+
+
+class AccountingTest(unittest.TestCase):
+    def traces(self, count, suppress=lambda d: False):
+        check = Completion(0, "check_run", "external", HEAD)
+        deliveries = tuple(Delivery(i, i, check) for i in range(1, count + 1))
+        return paired_replay(Workload("accounting", 30, (check,), deliveries, ()), suppress)
+
+    def test_paired_totals_keep_attempts_and_pr_jobs_but_not_extra_creations(self):
+        control, variant = self.traces(2, lambda d: d.occurrence == 1)
+
+        def jobs(d):
+            yield Execution(d.occurrence, "resolve", allocation=2, completed=5, requests=1)
+            if d.occurrence == 1:
+                yield Execution(1, "writer", pr=14, allocation=5, completed=9, requests=2)
+                yield Execution(1, "writer", pr=15, allocation=5, completed=9, requests=1)
+                yield Execution(1, "writer", pr=14, attempt=2, allocation=10, completed=12, requests=1)
+
+        before, after = account(control, jobs), account(variant, jobs)
+        self.assertEqual((before.denominator, after.denominator), (2, 2))
+        for metric, left, right in (("created", 2, 1), ("executed", 2, 1), ("starts", 5, 1),
+                                    ("seconds", 16, 3), ("requests", 6, 1)):
+            with self.subTest(metric=metric):
+                self.assertEqual((before.total(metric), after.total(metric)), (left, right))
+                self.assertEqual((before.rate(metric), after.rate(metric)), (left / 2, right / 2))
+                self.assertEqual(before.saving(after, metric), left - right)
+                self.assertEqual(after.saving(before, metric), right - left)
+        self.assertEqual(before.starts_by_job, {"resolve": 2, "writer": 3})
+        with self.assertRaisesRegex(ValueError, "workload"):
+            before.saving(account(self.traces(1)[0], jobs), "starts")
+
+    def test_non_creation_skip_replacement_hold_and_cancellations(self):
+        queue = Completion(0, "workflow_run", "CI", HEAD, branch=QUEUE_BRANCH)
+        actions = Completion(0, "check_run", "github-actions", HEAD)
+        check = Completion(0, "check_run", "external", HEAD)
+        deliveries = tuple(Delivery(i, 0, r) for i, r in enumerate((queue, actions) + (check,) * 6))
+        control, _ = paired_replay(Workload("states", 10, (queue, actions, check), deliveries, ()))
+        rows = {2: Execution(2, "resolve", "replaced"),
+                3: Execution(3, "resolve", "held"),
+                4: Execution(4, "resolve", "queued"),
+                5: Execution(5, "resolve", "cancelled_before"),
+                6: Execution(6, "resolve", "cancelled", allocation=6, completed=9, requests=1),
+                7: Execution(7, "resolve", allocation=7, completed=7, requests=0)}
+        counts = account(control, lambda d: [rows[d.occurrence]])
+        self.assertEqual((counts.denominator, counts.total("created"), counts.total("executed")), (8, 7, 2))
+        self.assertEqual((counts.total("starts"), counts.total("seconds"), counts.total("requests")), (2, 3, 1))
+        self.assertEqual(counts.total("cancelled"), 2)
+        for state in ("skipped", "replaced", "held", "queued", "cancelled_before", "cancelled_after"):
+            self.assertEqual(counts.total(state), 1, state)
+
+    def test_missing_evidence_blocks_only_unsupported_rates_and_savings(self):
+        control, removed = self.traces(1, lambda d: True)
+        empty = account(removed, self.fail)
+        unknown = account(control, lambda d: [Execution(1, "resolve", "cancelled")])
+        self.assertEqual(unknown.total("cancelled_unknown"), 1)
+        self.assertEqual(unknown.total("cancelled"), 1)
+        self.assertIsNone(unknown.total("cancelled_before"))
+        self.assertIsNone(unknown.total("cancelled_after"))
+        self.assertEqual(unknown.total("created"), 1)
+        for metric in ("executed", "starts", "seconds", "requests"):
+            self.assertIsNone(unknown.total(metric))
+            self.assertIsNone(unknown.rate(metric))
+            self.assertIsNone(unknown.saving(empty, metric))
+            self.assertEqual(empty.total(metric), 0)
+        running = account(control, lambda d: [Execution(1, "resolve", "running", allocation=3)])
+        self.assertEqual(running.total("starts"), 1)
+        self.assertIsNone(running.total("seconds"))
+        self.assertIsNone(running.total("requests"))
+        missing = account(control, lambda d: [])
+        self.assertEqual(missing.total("created"), 1)
+        for metric in ("starts", "skipped", "cancelled", "held"):
+            self.assertIsNone(missing.total(metric))
+        self.assertIsNone(account(self.traces(0)[0], self.fail).rate("starts"))
+
+    def test_unlinked_or_duplicate_rows_do_not_inflate_costs(self):
+        control, _ = self.traces(1)
+        row = Execution(1, "resolve", allocation=1, completed=2, requests=1)
+        for rows in ([row, row], [Execution(2, "resolve")]):
+            with self.assertRaisesRegex(ValueError, "sweep job"):
+                account(control, lambda d: rows)
+
+    def test_cancelled_after_cutoff_is_still_running_at_observation(self):
+        control, _ = self.traces(31)
+        counts = account(control, lambda d: [Execution(d.occurrence, "resolve", "cancelled",
+                                                     allocation=d.second, completed=31)])
+        self.assertEqual((counts.denominator, counts.total("created"), counts.total("running")), (30, 30, 30))
+        self.assertEqual(counts.total("cancelled_after"), 0)
+        self.assertEqual(counts.total("cancelled"), 0)
+        self.assertIsNone(counts.total("seconds"))
+
+    def test_only_mocked_sweep_requests_count_including_failed_poll_and_pages(self):
+        since = "2026-12-17T09:00:00Z"
+        run = {"id": 3, "created_at": since, "display_title": "SDD review triage: PR #14"}
+        api = SweepRequests([subprocess.CalledProcessError(1, "gh"),
+                             [{"workflow_runs": []}, {"workflow_runs": [run]}]])
+        with patch.object(triage_sweep, "gh_text", side_effect=api):
+            self.assertTrue(triage_sweep.wait_until_dispatched(
+                lambda: triage_sweep.fetch_dispatched_triage_runs("example/repo", since),
+                14, since, set(), lambda delay: None))
+        self.assertEqual(api.count, 3)
+        control, _ = self.traces(1)
+        counts = account(control, lambda d: [Execution(1, "writer", pr=14, allocation=2, completed=9,
+                                                      requests=api.count)])
+        self.assertEqual(counts.total("requests"), 3)
+        self.assertEqual(counts.rate("requests"), 3)
+        self.assertEqual(api.count, 3)
