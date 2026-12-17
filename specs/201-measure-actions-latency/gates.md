@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 5
 converge_gap_passes: 1
-review_rounds: 7
+review_rounds: 8
 updated: 2026-12-17
 ---
 
@@ -104,3 +104,4 @@ on the human's behalf.
 - 2026-12-17 — converged after 5 pass(es); focused 108 tests green; local suite 781 tests green with 2 CI-prerequisite skips; deterministic replay matched; independent GitHub review and CI pending
 - 2026-12-17 — review round 6: 0 applied, 0 rejected, 2 escalated (triage round limit reached; @marvinbuss decisions on rate-limit stream gaps, earlier-attempt relay matching and events-feed scoping verified as landed in 8f5be69)
 - 2026-12-17 — review round 7: 0 applied, 0 rejected, 1 escalated (triage round limit reached; start plus final miss for the same pause obligation escalated)
+- 2026-12-17 — review round 8: 3 applied, 0 rejected, 0 escalated (@marvinbuss decisions in discussion_r4964078677, discussion_r4964078688 and discussion_r4964224192: later retries no longer hide an earlier pause; complete empty job lists keep their final run state; a verified start plus final miss for one pause obligation is ambiguous). 9 new regression subtests failed before the fix; all 111 actions_latency tests pass.
