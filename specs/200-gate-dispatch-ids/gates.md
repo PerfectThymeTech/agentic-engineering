@@ -56,3 +56,4 @@ on the human's behalf.
 - 2026-12-17 — paused after T001: Phase 2 done. All 29 TriageWorkflowTest cases passed; offline discovery measurement in research.md. Next: T002.
 - 2026-12-17 — resumed: T002, verify the opening dispatch
 - 2026-12-17 — implement session: T002–T002 (Phase 3: User Story 1 — Follow the right attempt)
+- 2026-12-17 — paused after T002: Phase 3 done. Verified receipt and snapshot gating in ba90ecd; 96 targeted tests passed and pinned recompilation produced no drift. Next: T003 recovery and cleanup.
