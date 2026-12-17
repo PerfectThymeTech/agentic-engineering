@@ -306,6 +306,12 @@ class EvidenceTest(unittest.TestCase):
             self.assertEqual(len(result.gaps), 3)
             self.assertEqual(len(result.events), 1)
 
+    def test_repository_identity_ignores_case_but_not_other_repositories(self):
+        run = dict(RUN, repository={"full_name": REPO.upper()})
+        self.assertEqual(actions_latency._history(run, "runs", REPO, NOW)["id"], 42)
+        with self.assertRaises(ValueError):
+            actions_latency._history(dict(run, repository={"full_name": "example-org/other"}), "runs", REPO, NOW)
+
     def test_missing_conflicting_or_unrelated_links_leave_gaps(self):
         for change in ({"pr": 8}, {"trigger_id": "unknown"}, {"trigger_kind": "pause", "kind": "start"},
                        {"kind": "miss"}, {"kind": "miss", "final": False}, {"at": None},
@@ -959,6 +965,13 @@ class LiveHandoffTest(unittest.TestCase):
         self.pages["pulls/7/comments"] = [dict(ROOT, created_at="2024-02-29T09:59:59Z"), REPLY]
         self.assertEqual(len(self.collect().actions), 2)
 
+    def test_review_before_window_still_links_its_later_triage_actions(self):
+        self.pages["pulls/7/reviews"] = [dict(SUBMISSION, submitted_at="2024-02-29T09:59:00Z")]
+        result = self.collect()
+        self.assertEqual(sorted(a["kind"] for a in result.actions), ["dispatch", "outcome"])
+        self.assertFalse(result.gaps)
+        self.assertEqual(actions_latency.measure_handoffs(result, self.args.window).counts["requests"], 0)
+
     def test_unallocated_cancelled_job_does_not_establish_session_end(self):
         self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY]})
         self.get.return_value = ({"permission": "write"}, None)
@@ -1092,6 +1105,14 @@ class HandoffReportTest(unittest.TestCase):
         self.assertEqual(result.counts["outstanding"], 0)
         self.assertEqual(result.counts["unknown"], 1)
 
+    def test_followup_coverage_rejects_disputed_overlaps_and_joins_adjacent_records(self):
+        full = dict(COVERAGE, kind="actions", end="2024-02-29T12:00:00Z")
+        first, second = dict(full, end=END), dict(full, start=END)
+        disputed = [first, dict(first, complete=False)]
+        self.assertEqual(self.measure([REVIEW], [], [full, *disputed]).counts["unknown"], 1)
+        self.assertEqual(self.measure([REVIEW], [], [first, second]).counts["outstanding"], 1)
+        self.assertEqual(self.measure([REVIEW], [], [dict(first, end=at(30)), second]).counts["unknown"], 1)
+
     def test_links_for_extra_distinct_results_and_duplicate_actions(self):
         extra = dict(OUTCOME, id="23", at=END, source=SOURCE + "/pull/7#discussion_r23")
         separate = dict(extra, id="24", obligation="thread:25", source=SOURCE + "/pull/7#discussion_r24")
@@ -1154,6 +1175,15 @@ class WorkloadTest(unittest.TestCase):
             self.assertEqual(self.measure(order).counts["task"], 1)
             self.assertEqual(self.measure(order, window=[self.args.window[1], NOW]).counts["task"], 1)
         self.assertIsNone(self.measure([TASK, dict(TASK, at=at(1))]).rate("jobs", "task"))
+
+    def test_disputed_task_times_still_precede_a_later_repeat(self):
+        repeat = dict(TASK, at="2024-02-29T11:30:00Z", source=SOURCE + "/commit/" + "b" * 40)
+        later = [self.args.window[1], NOW]
+        result = self.measure([TASK, dict(TASK, at=at(1)), repeat], window=later)
+        self.assertEqual(result.counts["task"], 0)
+        self.assertIsNone(result.rate("jobs", "task"))
+        straddling = self.measure([TASK, dict(TASK, at=END), repeat], window=later)
+        self.assertEqual(straddling.gaps["task"], "partial evidence")
 
     def test_adjacent_windows_and_job_conflicts_are_scoped_to_original_run(self):
         jobs = [dict(EXECUTED, id=i, run_id=42 if i <= 12 else 43) for i in range(1, 19)]

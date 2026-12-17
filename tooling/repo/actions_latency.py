@@ -267,7 +267,9 @@ def _history(row, stream, repo, observed_at):
     }
     if "repository" in row:
         repository = row["repository"]
-        if not isinstance(repository, dict) or repository.get("full_name") != repo:
+        name = repository.get("full_name") if isinstance(repository, dict) else None
+        # GitHub repository names are case-insensitive; responses use canonical capitalization.
+        if not isinstance(name, str) or name.lower() != repo.lower():
             raise ValueError("wrong repository")
     if stream == "jobs" and not all(positive_int(row.get(k)) for k in ("run_id", "run_attempt")):
         raise ValueError("missing job linkage")
@@ -670,7 +672,8 @@ class HandoffReader:
         for review in self._pages(f"pulls/{pr}/reviews", "reviews", pr):
             if review.get("state") == "PENDING":
                 continue
-            at = self._time(review.get("submitted_at"), "reviews", pr)
+            # Earlier submissions stay linkable; window filters exclude them from measurements.
+            at = self._time(review.get("submitted_at"), "reviews", pr, allow_earlier=True)
             if at:
                 rid = review["id"]
                 events.append(dict(kind="review", id=str(rid), pr=pr, at=at, origin="live",
@@ -1037,12 +1040,28 @@ def measure_workload(evidence, window, runs, measurements, *, replay):
         identity = (kind, event.get("pr"), event["id"])
         observation = (utc_instant(event["at"]), event["origin"])
         first[identity] = min(observation, first.get(identity, observation))
+    # A quarantined record still dates its identity; each disputed time is a possible first occurrence.
+    disputed = {}
+    for stream, gap, reason in evidence.gaps:
+        if (stream != "events" or reason not in ("ambiguous", "conflicting supplement")
+                or not isinstance(gap, _DatedGap) or not all(gap.origins)):
+            continue
+        pr, rest = (gap.identity[0], gap.identity[1:]) if positive_int(gap.identity[0]) else (None, gap.identity)
+        if rest[0] in DENOMINATORS:
+            disputed.setdefault((rest[0], pr, rest[1]), set()).update(utc_instant(at) for at in gap.origins)
     counts = Counter()
     supplied = Counter()
-    for (kind, _, _), (at, origin) in first.items():
-        if window[0] <= at < window[1]:
+    unresolved = set()
+    for identity in first.keys() | disputed.keys():
+        kind = identity[0]
+        at, origin = first.get(identity, (None, None))
+        candidates = {min(c, at) if at else c for c in disputed.get(identity, ())} or {at}
+        inside = {window[0] <= c < window[1] for c in candidates}
+        if len(inside) > 1:
+            unresolved.add(kind)
+        elif inside.pop():
             counts[kind] += 1
-            if origin == "supplied":
+            if origin == "supplied" and at in candidates:
                 supplied[kind] += 1
     counts["runs"] = len(runs)
     counts["jobs"] = measurements.counts["started"]
@@ -1057,6 +1076,8 @@ def measure_workload(evidence, window, runs, measurements, *, replay):
             gaps[kind] = reason
     if any(not run.get("created_at") for run in evidence.runs):
         gaps["runs"] = "unattributed runs"
+    for kind in unresolved:
+        gaps[kind] = "partial evidence"
     for stream, identity, _ in _window_gaps(evidence, window):
         if stream == "coverage":
             stream = identity[0]
@@ -1097,15 +1118,12 @@ def _followup_covered(evidence, event):
     for stream, identity, _ in evidence.gaps:
         if stream == "handoffs" or (stream == comments and identity == (event["pr"],)):
             return False
-    covered = False
-    for row in evidence.coverage:
-        if row["kind"] != "actions" or utc_instant(row["end"]) <= start:
-            continue
-        if not row["complete"]:
+        # Quarantined or unsourced action coverage leaves the follow-up period unproven.
+        if stream == "coverage" and identity[0] == "actions" and (
+                len(identity) != 3 or utc_instant(identity[2]) > start):
             return False
-        if utc_instant(row["start"]) <= start and utc_instant(row["end"]) >= evidence.observed_at:
-            covered = True
-    return covered
+    period = (start, max(evidence.observed_at, start + timedelta(microseconds=1)))
+    return _coverage_gap(evidence, "actions", period, require_record=True) is None
 
 
 def measure_handoffs(evidence, window):
