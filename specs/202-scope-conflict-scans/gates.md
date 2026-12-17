@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 1
 converge_gap_passes: 1
@@ -87,3 +87,4 @@ on the human's behalf.
 - 2026-12-17 — implement session: T009–T009 (Phase 7: Convergence)
 - 2026-12-17 — T009: reproduced loss of run 2 for main ↔ Main; ordinary changes passed. Isolated ambiguous roles by run ID. Six transitions now preserve full and freshness coverage, two filtered reads on branch-only pushes, one full-only notice each. All 23 replay and 39 focused notifier tests, pins and pinned actionlint passed.
 - 2026-12-17 — T009 simulation supersedes T006 for main. Tuples are workflows/starts/replacements/skips/reads/notices; delays in seconds. Staggered main: 3/5/1/0/26/2 → 3/6/0/0/35/2, 20,20 both. Same times and runners with digit-only default 2026: 3/5/1/0/26/2 → 3/4/1/0/23/2, 20,20 → 20,80. Repeated fix: 3/2/1/3/10/2 → 3/2/1/2/14/2, 20,19 both. Distinct starts 2 → 3, mixed reads 52 → 42 as before. No missed or duplicate eligible notices after recovery. No live savings or latency inferred.
+- 2026-12-17 — implementation complete
