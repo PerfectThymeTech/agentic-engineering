@@ -79,3 +79,23 @@ require its positive output and `finish` runs even when the agent skips.
 PR #185 at `e4232d0` retains this pattern and delegates eligible closing
 refreshes to the sweep only in the opt-in path. Do not introduce its flags
 on branches without it.
+
+## Offline parity (T004, FR-005–FR-006, SC-004)
+
+Compared with `main` at `97fbc72`, the triage source and generated lock
+change only the opening step and snapshot condition, apart from a comment
+and compiler metadata. Permissions, credentials, pre-lock evidence and the
+entire `finish` job are unchanged. The fixtures retained the completion
+wait and snapshot eligibility for verified success and failure. Without
+proof, the agent stayed skipped and cleanup released the lock. The closing
+dispatch and eligible reruns still defer to a changed head.
+
+Independent review, human gates, required checks and merge queue logic
+are unchanged. The queue fixture checked each PR's own files. PR #185
+was absent from this base, so its two sweep modes were not exercised.
+No live dispatches, reruns or settings changes were made.
+
+All 529 harness tests passed with the pinned dependency-review fixture
+and PSScriptAnalyzer 1.24.0. Action pins passed in 18 files. Recompiling
+all five workflows with gh-aw v1.4.8 produced no drift and only the two
+warnings noted in T002. `git diff --check` passed.

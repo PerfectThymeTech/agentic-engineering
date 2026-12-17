@@ -32,7 +32,7 @@ an unchanged head and another matching run, skip the agent and release the lock.
 
 ## Phase 5: Cross-cutting validation
 
-- [ ] T004 Verify parity against `specs/200-gate-dispatch-ids/quickstart.md` and record results in `specs/200-gate-dispatch-ids/research.md` (FR-005–FR-006, SC-004). Compare source and generated lock against the base for unchanged permissions, pre-lock evidence, independent review, closing dispatch and rerun eligibility, human gates, branch protection and queue checks. If #185 is present, verify default-off and opt-in sweep behavior; otherwise record its absence.
+- [X] T004 Verify parity against `specs/200-gate-dispatch-ids/quickstart.md` and record results in `specs/200-gate-dispatch-ids/research.md` (FR-005–FR-006, SC-004). Compare source and generated lock against the base for unchanged permissions, pre-lock evidence, independent review, closing dispatch and rerun eligibility, human gates, branch protection and queue checks. If #185 is present, verify default-off and opt-in sweep behavior; otherwise record its absence.
   Check: `python3 -m unittest discover -s tooling/tests -v`, `python3 tooling/ci/check_action_pins.py` and `gh aw compile --validate --no-check-update` (Harness checks) pass with no generated drift. No live runs or settings changes.
 
 ## Dependencies and implementation strategy
