@@ -2,7 +2,7 @@
 feature: 175-gate-spec-findings
 gate: analyze
 round: 10
-status: open
+status: answered
 ---
 
 # Review-history analysis
@@ -240,7 +240,7 @@ settings changes, a live test PR, enqueue or merge.
 
 ## Analyze pass 10: T026 legacy recovery evidence
 
-## Q1: Legacy recovery evidence
+## Answered Q1: Legacy recovery evidence (analysis pass 10)
 
 **Question:** What existing authenticated GitHub evidence and deterministic verification rule should T026 use to prove the exact legacy workflow revision and publication, complete relevant history, and every known finding before a fresh review?
 
@@ -268,3 +268,11 @@ the current structured manifest/receipt path. A positive recovery path based
 only on bot authorship, a workflow footer, timestamps, a body digest, a clean
 review, or a complete-looking current listing would violate the approved
 fail-closed boundary.
+
+**Answer:** B — [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7815565199)
+directed that irreconcilable legacy reviews remain blocked until original
+authenticated evidence is restored. A fresh review, bot identity, timestamps
+or a complete-looking listing cannot replace missing history. Preserve known
+findings, receipt-backed recovery when sufficient proof survives, and explicit
+recovery diagnostics. Do not invent a verifier or assume evidence existed.
+This answer does not approve implementation.

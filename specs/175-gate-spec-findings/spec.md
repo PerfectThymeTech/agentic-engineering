@@ -36,6 +36,7 @@ a merge, or identical framework versions.
 - Q: Does installing the change activate structured enforcement? → A: [No, opt in separately after merge](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7789738983). Preserve existing protections until both automation and structured enforcement are enabled. Once active, missing prerequisites block rather than restoring the old behavior.
 - Q: How should evidence for the latest trusted coordinator edit be authenticated? → A: [B](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7809947968). Defer a new edit-attestation mechanism. The reservation comment is lookup aid only; accept it only when existing authenticated publication receipts, source reviews, mirror mappings and disposition evidence independently bind the complete current record to this repository, PR, revision, request, run and attempt. Bot authorship, editor fields, timestamps or recomputable digests do not authenticate an edit. Missing binding or completeness requires authenticated restoration or remains blocked.
 - Q: Where is the legacy-review recovery boundary? → A: [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7809947968). Permit fresh-review recovery only for demonstrably legacy reviews with authenticated evidence of the original pre-structured workflow revision and publication, plus proof that no later structured history or open finding is discarded. Carry forward every known finding. Missing records, age or an empty listing do not prove legacy status; uncertainty keeps the case blocked.
+- Q: What happens when legacy publication and complete history cannot be authenticated? → A: [B](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7815565199), superseding the pass-8 legacy recovery path. Remain blocked until the original authenticated evidence is restored; a fresh review, bot identity, timestamps or a complete-looking listing cannot replace missing history. Preserve known findings and verified recovery when sufficient original evidence survives.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -138,8 +139,9 @@ finding and for an older review with no reliable record.
    a thread, or supplies an invalid dismissal, **then** it stays open and
    the responsible person can see what is missing.
 3. **Given** an irreconcilable legacy review, **when** a maintainer follows
-   the upgrade instructions, **then** a fresh trusted review can replace
-   missing evidence even on the same head, without erasing known findings.
+   the upgrade instructions or requests a fresh review, **then** the check
+   remains blocked with restoration instructions until the original
+   authenticated evidence is restored; known findings remain accounted for.
 4. **Given** a BLOCKING item, **when** an authorized person dismisses it
    with a reason, **then** only that item clears. Without a reason it stays
    open. Neither case waives a missing review or a failing CI check.
@@ -218,8 +220,9 @@ finding and for an older review with no reliable record.
   context. Reject blanket, ambiguous, stale, edited, replayed or unauthorized
   decisions. Dismissal never waives the review itself, CI or another gate.
 - **FR-010**: Document severity and dismissal rules, upgrade order, how to
-  diagnose a blocked result and how to obtain a fresh review when legacy
-  evidence cannot be reconciled. Separate installation from post-merge
+  diagnose a blocked result and restore original authenticated evidence when
+  legacy history cannot be reconciled. A fresh review cannot replace missing
+  history. Separate installation from post-merge
   activation. Explain how to refresh open branches and checks, preserve
   unresolved findings and roll back without inferring approval.
 - **FR-011**: Without activation, preserve the pre-installation PR and
@@ -248,7 +251,8 @@ finding and for an older review with no reliable record.
   eligible person's reason. No invalid decision changes that count.
 - **SC-004**: From the required check alone, a maintainer can identify
   the count, revision, ID, next actor and action for every blocker, even
-  without the index, and recover a legacy review without bypassing checks.
+  without the index, and identify the evidence-restoration steps for an
+  irreconcilable legacy review without bypassing checks.
 - **SC-005**: For both ready PRs and merge groups, all unset and off cases
   match the pre-installation results, including independent blockers, with
   zero structured requests. With both switches on, no missing or incompatible

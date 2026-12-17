@@ -93,11 +93,12 @@ replacement before rollout, not just a successful dispatch.
    history restoration, artifact loss between reservations, edit provenance,
    mirror and closure restoration, publisher transformations, expired manifests, and failed or partial publications
    with complete and incomplete history.
-   Apply the pass-8 boundary: no fresh review or editable comment proves
-   legacy status or replaces missing authenticated evidence. Legacy recovery
-   is permitted only with authenticated evidence of the original
-   pre-structured workflow revision and publication and proof that later
-   structured history or open findings are not discarded. Otherwise block.
+   Apply the pass-10 boundary: an irreconcilable legacy review remains blocked
+   until original authenticated evidence is restored. No fresh review, bot
+   identity, timestamp or complete-looking listing replaces missing history.
+   Do not assume such evidence exists or invent an alternative verifier.
+   Preserve known findings and receipt-backed recovery when sufficient
+   authenticated evidence survives.
    Restore source/lock consistency for review triage by reconciling the
    source and regenerating locks with the pinned gh-aw compiler. Include the
    exact pinned terminal caller marker
@@ -165,6 +166,7 @@ mechanism is deferred because no surviving source was identified that proves
 both complete history and exact run-to-review binding. A human assertion,
 editable bot comment, recomputable digest or fresh review cannot do so.
 Reuse existing permissions and #154 for ordinary dispositions; do not
-activate enforcement. T023 and its follow-up in
-`tasks.md` require fresh analysis and explicit approval before implementation
-or convergence resumes.
+activate enforcement. The pass-10 decision supersedes the earlier legacy fresh-review path;
+irreconcilable legacy history remains blocked until original authenticated
+evidence is restored. T026 in `tasks.md` requires fresh analysis and explicit
+approval before implementation or convergence resumes.

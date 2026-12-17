@@ -126,3 +126,5 @@ T023 turns them into offline regression tests after approval.
 | Reservation read-back fails, record exceeds the limit, or the head changes | Block and retry against a fresh snapshot; no partial state authorizes dispatch. |
 | Underscores, team mentions and existing code spans in reasons, review records or mirrors | The same pinned-publisher-compatible rendering is hashed and checked on read-back; preserve original decision links and raw-reason digests. |
 | Published rendered text is altered | Reject the read-back; a matching display or digest alone does not authenticate the decision. |
+| Irreconcilable legacy history, including a fresh review, bot identity, timestamp or complete-looking listing | Block with instructions to restore original authenticated evidence; retain known findings and do not assume that evidence exists. |
+| Expired historical manifest with a valid authenticated receipt and complete retained coverage | Preserve receipt-backed recovery after validating the source, run and attempt, mirrors and dispositions. |

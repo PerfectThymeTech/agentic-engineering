@@ -398,6 +398,10 @@ revision. Execute T023 before T024, only after renewed approval.
 
 ## Phase 10: Convergence
 
+The pass-10 decision supersedes the legacy fresh-review clause in completed
+T023; T026 applies the revised fail-closed boundary. T025's receipt-backed
+recovery remains in scope.
+
 - [X] T025 [US3] First test a listed-but-expired historical manifest with a
   still-valid authenticated receipt and complete retained coverage in
   `tooling/tests/test_spec_findings.py` and
@@ -410,15 +414,17 @@ revision. Execute T023 before T024, only after renewed approval.
   history must remain blocked. Run the targeted finding and sweep suites and
   record results in ledger history. (FR-005, FR-007; partial)
 
-- [ ] T026 [US3] First test a demonstrably legacy review with authenticated
-  evidence of its original pre-structured workflow revision and publication
-  in `tooling/tests/test_spec_findings.py` and
-  `tooling/tests/test_sweep_replay.py`, then implement the bounded recovery in
-  `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py`. Use existing
-  authenticated GitHub evidence to verify the legacy publication and a
-  complete history boundary that proves no later structured publication or
-  known open finding is discarded; carry every known finding forward before
-  a fresh review. Missing records, age, an empty listing, a clean review or
-  an incomplete inventory cannot prove legacy status and must remain blocked.
-  Run the targeted finding and sweep suites and record results in ledger
-  history. (FR-010, SC-004, US3/AC3; missing)
+- [ ] T026 [US3] First test irreconcilable legacy history in
+  `tooling/tests/test_spec_findings.py` and `tooling/tests/test_sweep_replay.py`:
+  a fresh review, bot identity, timestamps and a complete-looking listing
+  must not replace missing history or clear known findings. Then make any
+  necessary changes in `tooling/ci/spec_findings.py`,
+  `tooling/ci/triage_sweep.py` and `docs/setup.md` so the result remains
+  blocked with explicit instructions to restore original authenticated
+  evidence. Do not assume evidence exists or add an alternative verifier.
+  Preserve known findings and T025's receipt-backed recovery when sufficient
+  authenticated evidence survives. Run
+  `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay`;
+  the legacy cases remain blocked with recovery diagnostics and the T025
+  recovery regression passes. Record results in ledger history.
+  (FR-010, SC-004, US3/AC3)

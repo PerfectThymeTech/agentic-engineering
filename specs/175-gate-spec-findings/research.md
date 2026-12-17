@@ -191,6 +191,14 @@ when evidence identifies the pre-structured workflow revision and publication
 and proves that no later structured history or open finding is discarded.
 All uncertainty, including missing records, age and an empty listing, blocks.
 
+**Pass-10 decision:** [Q1:B](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7815565199)
+supersedes the pass-8 legacy fresh-review path. An irreconcilable legacy
+review remains blocked until original authenticated evidence is restored.
+A fresh review, bot identity, timestamp or complete-looking listing cannot
+replace missing history; do not assume evidence exists or invent a verifier.
+Preserve known findings and receipt-backed recovery when sufficient
+authenticated evidence survives.
+
 **Generated and caller provenance:** The reconciled source must compile to
 both review-triage and spec-review lock files with no merge markers or
 generated drift. The pinned publisher's exact terminal caller marker is
