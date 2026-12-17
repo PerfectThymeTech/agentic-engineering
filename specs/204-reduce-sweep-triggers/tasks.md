@@ -52,7 +52,7 @@ from an unknown producer or outcome without claiming a saving.
 **Goal and independent test:** Reject lost, late or unauthorized effects
 even when totals look better. Run each candidate against the same histories.
 
-- [ ] T005 [US2] Test and add per-action matching and timing in `tooling/tests/test_sweep_replay.py` (FR-005, SC-002–003).
+- [X] T005 [US2] Test and add per-action matching and timing in `tooling/tests/test_sweep_replay.py` (FR-005, SC-002–003).
   Follow [data-model.md](data-model.md) for `Obligation.PR number`,
   `Obligation.current revision`, `Obligation.action kind`,
   `Obligation.originating decision/review/session/incident ID`, `Obligation.eligible time`,

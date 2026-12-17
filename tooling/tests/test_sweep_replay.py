@@ -12,9 +12,10 @@ import subprocess
 import sys
 import unittest
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
+from statistics import median
 from unittest.mock import patch
 
 from tooling.tests import test_continuation_wait as handoff_tests
@@ -914,3 +915,126 @@ class AccountingTest(unittest.TestCase):
         self.assertEqual(counts.total("requests"), 3)
         self.assertEqual(counts.rate("requests"), 3)
         self.assertEqual(api.count, 3)
+
+
+@dataclass(frozen=True)
+class Obligation:
+    pr: int
+    head: str
+    kind: str
+    origin: str | None
+    eligible: int
+    deadline: int | None = None
+    repo: str = "example/repo"
+
+
+@dataclass(frozen=True)
+class Outcome:
+    obligation: Obligation
+    at: int | None
+    dispatch: str | None
+    queue: int = 0
+    failed: bool = False
+    delivery: int | None = None
+
+
+@dataclass
+class Actions:
+    delays: dict = field(default_factory=dict)
+    dispatches: set = field(default_factory=set)
+    failed: set = field(default_factory=set)
+    duplicates: set = field(default_factory=set)
+    missed: set = field(default_factory=set)
+    unknown: set = field(default_factory=set)
+    invalid: set = field(default_factory=set)
+
+    @property
+    def safe(self):
+        return not (self.duplicates or self.missed or self.unknown or self.invalid)
+
+    def extra(self, control):
+        return {o: self.delays[o] - control.delays[o] for o in self.delays.keys() & control.delays.keys()}
+
+    def late(self, control):
+        return {o for o, extra in self.extra(control).items() if o.deadline is None and extra > 60}
+
+
+def match_actions(expected, outcomes, cutoff, *, complete=True):
+    """Match effects, not notifications. One dispatch can cover several replies."""
+    actions = Actions()
+    expected = set(expected)
+    seen = set()
+    for result in outcomes:
+        o, at, dispatch = result.obligation, result.at, result.dispatch
+        if not o.origin or not o.head or not dispatch or at is None or at > cutoff:
+            actions.unknown.add(o)
+            continue
+        if (o, dispatch) in seen:
+            continue
+        seen.add((o, dispatch))
+        if result.failed:
+            actions.failed.add(dispatch)
+            continue
+        actions.dispatches.add(dispatch)
+        elapsed = at - result.queue
+        if o not in expected or elapsed < o.eligible or (o.deadline is not None and elapsed > o.deadline):
+            actions.invalid.add(o)
+        elif o in actions.delays:
+            actions.duplicates.add(dispatch)
+        else:
+            actions.delays[o] = elapsed - o.eligible
+    for o in expected - actions.delays.keys() - actions.unknown:
+        if (not complete or not o.origin or o.eligible > cutoff
+                or replace(o, origin=None) in actions.unknown):
+            actions.unknown.add(o)
+        else:
+            actions.missed.add(o)
+    return actions
+
+
+class ActionTimingTest(unittest.TestCase):
+    def test_distinct_replies_redelivery_batch_and_failed_attempt(self):
+        a, b = (Obligation(14, HEAD, "reply", key, 1) for key in ("reply-A", "reply-B"))
+        first = Outcome(a, 3, "dispatch-A", delivery=1)
+        second = Outcome(b, 4, "dispatch-B", delivery=2)
+        actions = match_actions((a, b), [first, second, replace(first, delivery=3)], cutoff=10)
+        self.assertEqual(actions.delays, {a: 2, b: 3})
+        self.assertEqual(actions.dispatches, {"dispatch-A", "dispatch-B"})
+        self.assertTrue(actions.safe)
+        batch = match_actions((a, b), [Outcome(a, 2, "failed", failed=True), first,
+                                       replace(first, obligation=b)], cutoff=10)
+        self.assertEqual(batch.dispatches, {"dispatch-A"})
+        self.assertEqual(batch.failed, {"failed"})
+        self.assertTrue(batch.safe)
+        duplicate = match_actions((a, b), [first, second, replace(first, dispatch="extra")], cutoff=10)
+        self.assertEqual(duplicate.duplicates, {"extra"})
+        self.assertFalse(duplicate.safe)
+
+    def test_per_action_limit_not_median_and_no_deadline_grace(self):
+        expected = tuple(Obligation(14, HEAD, "reply", str(i), 10) for i in range(3))
+        a, b, c = expected
+        control = match_actions(expected, [Outcome(o, 30, o.origin) for o in expected], cutoff=200)
+        for extra in (60, 61):
+            candidate = match_actions(expected, [Outcome(a, 30 + extra + 40, "a", queue=40),
+                                                  Outcome(b, 11, "b"), Outcome(c, 12, "c")], cutoff=200)
+            self.assertLess(median(candidate.delays.values()), median(control.delays.values()))
+            self.assertEqual(candidate.extra(control)[a], extra)
+            self.assertEqual(candidate.late(control), {a} if extra > 60 else set())
+        fixed = replace(a, deadline=30)
+        for at in (9, 30, 31):
+            result = match_actions((fixed,), [Outcome(fixed, at, "a")], cutoff=50)
+            self.assertEqual(result.safe, at == 30)
+
+    def test_incomplete_is_not_a_miss_and_wrong_revision_never_matches(self):
+        action = Obligation(14, HEAD, "review", "review-A", 1)
+        for outcome in (Outcome(action, None, "x"), Outcome(action, 2, None),
+                        Outcome(replace(action, origin=None), 2, "x"), Outcome(action, 21, "x")):
+            result = match_actions((action,), [outcome], cutoff=20)
+            self.assertFalse(result.safe)
+            self.assertFalse(result.missed)
+            self.assertTrue(result.unknown)
+        self.assertEqual(match_actions((action,), [], cutoff=20, complete=False).unknown, {action})
+        stale = Outcome(replace(action, head="b" * 40), 2, "x")
+        result = match_actions((action,), [stale], cutoff=20)
+        self.assertEqual(result.missed, {action})
+        self.assertEqual(result.invalid, {stale.obligation})
