@@ -5,10 +5,11 @@ publication and before acting on a handoff; a decision is not a reservation.
 """
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, NamedTuple
 
 
 MAX_GAP_PASSES = 5
+MAX_RESTARTS = 16
 Publication = Literal["none", "due", "reconcile"]
 
 
@@ -19,6 +20,7 @@ class ApprovalScope:
     feature: str
     human: str
     baseline: str
+    revision: str
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,142 @@ class Writer:
     branch: str
     session: str
     actor: str
+
+
+class Consumed(NamedTuple):
+    restarts: int
+    sessions: int
+
+
+def _identifier(value: str) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _quantity(value: int) -> bool:
+    """Use whole units (e.g. seconds or tokens); booleans are not measurements."""
+    return type(value) is int and value >= 0
+
+
+@dataclass(frozen=True)
+class Usage:
+    """Complete, approval-scoped history, including the current run on local admission."""
+    scope: ApprovalScope
+    requests: tuple[str, ...]
+    runs: tuple[tuple[str, str | None], ...]  # Run ID and matched request, if automatic.
+    verified: bool
+
+    def consumed(self) -> Consumed | None:
+        if (self.verified is not True or not isinstance(self.runs, tuple) or not self.runs
+                or not isinstance(self.requests, tuple) or not all(map(_identifier, self.requests))):
+            return None
+        requests = set(self.requests)
+        runs = {}
+        matched = set()
+        for entry in self.runs:
+            if not isinstance(entry, tuple) or len(entry) != 2:
+                return None
+            run, request = entry
+            if not _identifier(run):
+                return None
+            if run in runs:
+                if runs[run] != request:
+                    return None
+                continue
+            if request is not None:
+                if not _identifier(request) or request not in requests or request in matched:
+                    return None
+                matched.add(request)
+            runs[run] = request
+        return Consumed(len(requests), len(runs) + len(requests - matched))
+
+
+@dataclass(frozen=True)
+class Reading:
+    unit: str
+    value: int
+    observed_at: int
+    session: str | None  # None denotes a reading for a prospective session only.
+    trusted: bool
+    scope: ApprovalScope
+
+
+@dataclass(frozen=True)
+class Bound:
+    """Fallback from the approved plan or verified human approval, not a local balance."""
+    scope: ApprovalScope
+    unit: str
+    per_session: int
+    total: int
+
+
+@dataclass(frozen=True)
+class Resource:
+    unit: str
+    needed: int
+    live: Reading | None = None
+    bound: Bound | None = None
+    spent: Reading | None = None
+    reserved: bool = False  # The current session was admitted against this bound.
+
+
+@dataclass(frozen=True)
+class Capacity:
+    usage: Usage
+    now: int
+    max_age: int
+    reserve_seconds: int
+    time: Resource
+    context: Resource
+    cost: Resource
+
+    def _fresh(self, reading: Reading | None, unit: str, session: str | None) -> bool:
+        return (isinstance(reading, Reading) and reading.trusted is True and reading.scope == self.usage.scope
+                and reading.session == session and reading.unit == unit
+                and _quantity(reading.value) and _quantity(reading.observed_at)
+                and 0 <= self.now - reading.observed_at <= self.max_age)
+
+    def blocker(self, scope: ApprovalScope, writer: Writer, *, restart: bool) -> str:
+        if not all(map(_quantity, (self.now, self.max_age, self.reserve_seconds))):
+            return "invalid capacity timing"
+        consumed = self.usage.consumed() if isinstance(self.usage, Usage) else None
+        if (consumed is None or self.usage.scope != scope
+                or not any(run == writer.session for run, _ in self.usage.runs)):
+            return "capacity history unverified"
+        if restart and consumed.restarts >= MAX_RESTARTS:
+            return "automatic restart limit reached"
+
+        session = None if restart else writer.session
+        for name, resource in (("time", self.time), ("context", self.context), ("cost", self.cost)):
+            if (not isinstance(resource, Resource) or not _identifier(resource.unit) or not _quantity(resource.needed)
+                    or (name == "time" and resource.unit != "seconds")):
+                return f"{name} capacity requirement unknown"
+            needed = resource.needed + (self.reserve_seconds if name == "time" else 0)
+            live = resource.live
+            if live is not None:
+                if not self._fresh(live, resource.unit, session):
+                    return f"{name} capacity reading invalid or stale"
+                if live.value <= 0 or live.value < needed:
+                    return f"{name} capacity insufficient"
+                if restart or resource.reserved is False:
+                    continue
+
+            bound = resource.bound
+            if (not isinstance(bound, Bound) or bound.scope != scope or bound.unit != resource.unit
+                    or not _quantity(bound.per_session) or not bound.per_session
+                    or not _quantity(bound.total)):
+                return f"{name} capacity bound missing or invalid"
+            # The local run is already charged. A new request reserves a full
+            # additional session even if the first action needs less.
+            if (consumed.sessions + int(restart)) * bound.per_session > bound.total:
+                return f"{name} capacity allowance insufficient"
+            remaining = bound.per_session
+            if not restart:
+                if resource.spent is None or not self._fresh(resource.spent, resource.unit, session):
+                    return f"{name} capacity usage unverified"
+                remaining -= resource.spent.value
+            if remaining <= 0 or remaining < needed:
+                return f"{name} capacity insufficient"
+        return ""
 
 
 @dataclass(frozen=True)
@@ -42,6 +180,7 @@ class Execution:
     dependencies_ready: bool
     work_remaining: bool  # Includes convergence passes and approved follow-ups.
     converged: bool
+    capacity: Capacity | None
     publish: Publication = "none"
 
 
@@ -85,9 +224,10 @@ def decide(state: Execution, *, handoff: Handoff | None = None) -> Decision:
     approval = state.approval
     owner = state.owner
     approved = (approval is not None and state.scope == approval and type(approval.pr) is int
-                and approval.pr > 0 and approval.repository and approval.feature
-                and approval.human and approval.baseline)
-    owns = (owner is not None and state.writer == owner and owner.branch and owner.session and owner.actor)
+                and approval.pr > 0 and all(map(_identifier, (approval.repository, approval.feature,
+                                                            approval.human, approval.baseline, approval.revision))))
+    owns = (owner is not None and state.writer == owner
+            and all(map(_identifier, (owner.branch, owner.session, owner.actor))))
     superseded = handoff.yield_reason() if handoff is not None else ""
     may_publish = approved and owns and not superseded and state.triage_busy is False and state.hold is False
     publish = state.publish if may_publish else "none"
@@ -121,6 +261,11 @@ def decide(state: Execution, *, handoff: Handoff | None = None) -> Decision:
         return stop("dependency blocked")
     if state.work_remaining is False and state.converged is True:
         return Decision(publish, "complete", "converged", "reviewers")
+    if state.capacity is None:
+        return stop("capacity unknown")
+    blocker = state.capacity.blocker(approval, owner, restart=handoff is not None)
+    if blocker:
+        return stop(blocker)
     if state.work_remaining is not True or state.converged is not False:
         return stop("no eligible work")
     if handoff is None or publish == "due":

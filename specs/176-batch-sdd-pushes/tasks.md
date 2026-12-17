@@ -17,7 +17,7 @@ Put observed evidence only in ledger history, feature research or the PR.
 
 - [X] T002 Introduce pure action and handoff decisions in `tooling/ci/execution_policy.py` and `tooling/tests/test_execution_policy.py` per `contracts/execution.md`. Enforce [data-model.md](data-model.md) Approval.scope, Session.actor and Handoff.reason: human holds, changed approval, open questions, triage, blocked dependencies, failed validation and the five-pass limit outrank more work (FR-004, FR-008).
   Check: `python3 -m unittest tooling.tests.test_execution_policy` gives one blocker and next actor for simultaneous stops, and never treats publication as authorization.
-- [ ] T003 Implement [data-model.md](data-model.md) `Session.capacity` and `Handoff.consumed` in `tooling/ci/execution_policy.py` and `tooling/tests/test_execution_policy.py`, including fresh readings, preapproved bounds, reservation accounting and invalid or stale inputs (FR-005).
+- [X] T003 Implement [data-model.md](data-model.md) `Session.capacity` and `Handoff.consumed` in `tooling/ci/execution_policy.py` and `tooling/tests/test_execution_policy.py`, including fresh readings, preapproved bounds, reservation accounting and invalid or stale inputs (FR-005).
   Check: `python3 -m unittest tooling.tests.test_execution_policy` permits exact coverage, rejects missing or insufficient allowance and exhausted live readings, and never double charges a matched request/run or replenishes on manual takeover.
 
 ## Phase 3: US1 — Continue approved work (P1, first increment)

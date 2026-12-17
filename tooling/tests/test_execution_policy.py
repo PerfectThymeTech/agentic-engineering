@@ -4,11 +4,22 @@ from dataclasses import replace
 from tooling.ci import execution_policy as policy
 
 
-SCOPE = policy.ApprovalScope("owner/repo", 7, "007-example", "maintainer", "baseline")
+SCOPE = policy.ApprovalScope("owner/repo", 7, "007-example", "maintainer", "baseline", "approval-1")
 WRITER = policy.Writer("copilot/example", "run-1", "agent")
+HISTORY = policy.Usage(SCOPE, requests=(), runs=(("run-1", None),), verified=True)
+
+
+def resource(unit, needed, maximum):
+    return policy.Resource(unit, needed, bound=policy.Bound(SCOPE, unit, maximum, 2 * maximum),
+                           spent=policy.Reading(unit, 0, 100, "run-1", trusted=True, scope=SCOPE))
+
+
+CAPACITY = policy.Capacity(HISTORY, now=100, max_age=10, reserve_seconds=20,
+                           time=resource("seconds", 80, 100), context=resource("tokens", 30, 30),
+                           cost=resource("units", 5, 5))
 READY = policy.Execution(SCOPE, SCOPE, WRITER, WRITER, hold=False, questions_open=False,
                          gap_passes=0, triage_busy=False, validated=True, dependencies_ready=True,
-                         work_remaining=True, converged=False)
+                         work_remaining=True, converged=False, capacity=CAPACITY)
 RELAY = policy.Handoff(enabled=True, eligible_branch=True, active_session=False,
                        manual_takeover=False, duplicate=False, progress="verified")
 
@@ -87,3 +98,115 @@ class ExecutionTest(unittest.TestCase):
                 decision = policy.decide(replace(READY, hold=hold, publish="due"), handoff=handoff)
                 self.assertEqual(decision.publish, "none")
                 self.assertEqual(decision.actor, "human" if hold else "current writer")
+
+
+class CapacityTest(unittest.TestCase):
+    def test_exact_coverage_and_reserve_for_each_resource(self):
+        self.assertTrue(policy.decide(READY).can_work)
+        self.assertTrue(policy.decide(READY, handoff=RELAY).can_relay)
+        for name in ("time", "context", "cost"):
+            item = getattr(CAPACITY, name)
+            bound = item.bound
+            for change in (None, replace(bound, total=bound.total - 1),
+                           replace(bound, scope=replace(SCOPE, revision="different")),
+                           replace(bound, unit="wrong"), replace(bound, per_session=0)):
+                with self.subTest(name=name, bound=change):
+                    capacity = replace(CAPACITY, **{name: replace(item, bound=change)})
+                    decision = policy.decide(replace(READY, capacity=capacity), handoff=RELAY)
+                    self.assertFalse(decision.can_relay)
+                    self.assertIn(name, decision.reason)
+            for spent in (None, replace(item.spent, value=1), replace(item.spent, observed_at=89),
+                          replace(item.spent, session="other"), replace(item.spent, trusted=False)):
+                with self.subTest(name=name, spent=spent):
+                    capacity = replace(CAPACITY, **{name: replace(item, spent=spent)})
+                    self.assertFalse(policy.decide(replace(READY, capacity=capacity)).can_work)
+
+    def test_live_readings_are_session_scoped_and_never_replaced_by_fallback(self):
+        live = policy.Reading("seconds", 100, 90, "run-1", trusted=True, scope=SCOPE)
+        for session, handoff in (("run-1", None), (None, RELAY)):
+            reading = replace(live, session=session)
+            time = replace(CAPACITY.time, live=reading, bound=None, spent=None)
+            decision = policy.decide(replace(READY, capacity=replace(CAPACITY, time=time)), handoff=handoff)
+            self.assertTrue(decision.can_work if handoff is None else decision.can_relay)
+            for change in (dict(value=0), dict(value=99), dict(unit="minutes"), dict(trusted=False),
+                           dict(session="run-1" if handoff else None), dict(observed_at=101),
+                           dict(observed_at=89), dict(observed_at=True), dict(scope=replace(SCOPE, pr=8))):
+                with self.subTest(change=change, session=session):
+                    time = replace(CAPACITY.time, live=replace(reading, **change))
+                    state = replace(READY, capacity=replace(CAPACITY, time=time))
+                    self.assertEqual(policy.decide(state, handoff=handoff).next, "human")
+
+    def test_unknown_or_invalid_inputs_block_before_no_eligible_work(self):
+        for value in (-1, True, None, "5", float("nan"), float("inf")):
+            for capacity in (None, replace(CAPACITY, reserve_seconds=value), replace(CAPACITY, now=value),
+                             replace(CAPACITY, max_age=value), replace(CAPACITY, cost=None),
+                             replace(CAPACITY, cost=replace(CAPACITY.cost, needed=value)),
+                             replace(CAPACITY, cost=replace(CAPACITY.cost, bound=replace(
+                                 CAPACITY.cost.bound, total=value)))):
+                with self.subTest(capacity=capacity):
+                    state = replace(READY, capacity=capacity, work_remaining=False)
+                    self.assertIn("capacity", policy.decide(state).reason)
+                    self.assertEqual(policy.decide(replace(state, validated=False)).reason, "validation failed")
+
+    def test_outstanding_and_matched_requests_reserve_once_and_manual_runs_cost_a_session(self):
+        pending = replace(HISTORY, requests=("relay-1",))
+        matched = replace(pending, runs=HISTORY.runs + (("run-2", "relay-1"),))
+        repeated = replace(matched, runs=matched.runs * 2, requests=matched.requests * 2)
+        manual = replace(matched, runs=matched.runs + (("manual", None),))
+        for usage, sessions in ((pending, 2), (matched, 2), (repeated, 2), (manual, 3)):
+            with self.subTest(usage=usage):
+                self.assertEqual(usage.consumed(), (1, sessions))
+                state = replace(READY, capacity=replace(CAPACITY, usage=usage))
+                self.assertFalse(policy.decide(state, handoff=RELAY).can_relay)
+                self.assertEqual(policy.decide(state).can_work, sessions <= 2)
+
+    def test_invalid_or_incomplete_usage_fails_closed(self):
+        for usage in (None, replace(HISTORY, verified=False), replace(HISTORY, scope=replace(SCOPE, pr=8)),
+                      replace(HISTORY, requests=None), replace(HISTORY, runs=(("run-1",),)),
+                      replace(HISTORY, runs=(("run-1", []),)), replace(HISTORY, runs=(("other", None),)),
+                      replace(HISTORY, runs=()), replace(HISTORY, requests=("",)),
+                      replace(HISTORY, runs=(("run-1", "missing"),)),
+                      replace(HISTORY, requests=("r",), runs=(("run-1", "r"), ("run-2", "r"))),
+                      replace(HISTORY, requests=("r",), runs=(("run-1", None), ("run-1", "r")))):
+            with self.subTest(usage=usage):
+                state = replace(READY, capacity=replace(CAPACITY, usage=usage))
+                self.assertFalse(policy.decide(state).can_work)
+                self.assertFalse(policy.decide(state, handoff=RELAY).can_relay)
+
+    def test_live_reading_cannot_extend_an_existing_reservation(self):
+        cost = CAPACITY.cost
+        live = replace(cost.spent, value=100)
+        for spent in (None, replace(cost.spent, value=1)):
+            current = replace(cost, live=live, spent=spent, reserved=True)
+            state = replace(READY, capacity=replace(CAPACITY, cost=current))
+            self.assertFalse(policy.decide(state).can_work)
+        self.assertTrue(policy.decide(replace(READY, capacity=replace(
+            CAPACITY, cost=replace(cost, live=live, reserved=True)))).can_work)
+
+    def test_new_approval_needs_its_own_history_and_allowances(self):
+        approval = replace(SCOPE, revision="approval-2")
+        state = replace(READY, scope=approval, approval=approval)
+        self.assertFalse(policy.decide(state, handoff=RELAY).can_relay)
+        capacity = replace(CAPACITY, usage=replace(HISTORY, scope=approval))
+        self.assertFalse(policy.decide(replace(state, capacity=capacity), handoff=RELAY).can_relay)
+        for name in ("time", "context", "cost"):
+            item = getattr(capacity, name)
+            capacity = replace(capacity, **{name: replace(item, bound=replace(item.bound, scope=approval))})
+        self.assertTrue(policy.decide(replace(state, capacity=capacity), handoff=RELAY).can_relay)
+
+    def test_automatic_cap_is_per_approval_not_per_session(self):
+        def funded(item):
+            return replace(item, bound=replace(item.bound, total=item.bound.per_session * 30),
+                           spent=replace(item.spent, session="manual"))
+
+        manual = replace(WRITER, session="manual")
+        for count in (8, 15, 16, 17):
+            requests = tuple(f"request-{i}" for i in range(count))
+            matched = tuple((f"automatic-{i}", request) for i, request in enumerate(requests))
+            usage = replace(HISTORY, requests=requests, runs=HISTORY.runs + matched + (("manual", None),))
+            capacity = replace(CAPACITY, usage=usage, time=funded(CAPACITY.time),
+                               context=funded(CAPACITY.context), cost=funded(CAPACITY.cost))
+            state = replace(READY, owner=manual, writer=manual, capacity=capacity)
+            self.assertEqual(usage.consumed(), (count, count + 2))
+            self.assertEqual(policy.decide(state, handoff=RELAY).can_relay, count < 16)
+            self.assertTrue(policy.decide(state).can_work)
