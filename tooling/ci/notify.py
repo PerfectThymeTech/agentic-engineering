@@ -21,8 +21,8 @@ Commands:
       every SDD gates run, so a cancelled run never loses the notification.
       For Copilot's draft whose ledger is ready to merge (PHASE is
       `sdd:review` and `gates.py check --require merge` passes for
-      LEDGER_DIR): mention them once per draft round to select Ready for
-      review, provided the evaluated checkout is still the live PR head.
+      LEDGER_DIR): the enabled sweep owns the handoff notice. Otherwise
+      mention them once per draft round if the evaluated head is still live.
       PHASE and LEDGER_DIR come from the environment, so an older
       checked-out notify.py ignores them.
   conflict [--number N | --branch=REF]
@@ -485,6 +485,9 @@ MANUAL_REASONS = {
     "policy": "Repository policy requires a manual handoff.",
     "denied": "GitHub denied the automatic ready change.",
     "access": "The writer's existing permissions could not be verified.",
+    "session": "Copilot involvement could not be verified.",
+    "evidence": "The mandatory checks or workflow sources need manual verification.",
+    "status": "The status block is missing or ambiguous.",
 }
 HANDOFF_GUIDANCE = {
     "hold": ("Held", "Maintainer: leave the draft in place until the `sdd:hold-ready` hold is released."),
@@ -698,8 +701,16 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
 
 
 def cmd_done(repo: str, args: argparse.Namespace, pr: dict) -> int:
-    """Copilot's draft passed every gate: only a person can mark it ready."""
+    """Manual fallback when the serialized sweep isn't running."""
     events = gh_list(f"repos/{repo}/issues/{args.number}/events?per_page=100")
+    # Older callers don't pass the switch. Keep their original draft-round behavior.
+    disabled = "AGENTIC_WORKFLOWS" in os.environ
+    if disabled and (any(e.get("event") in ("convert_to_draft", "converted_to_draft")
+                         or (e.get("label") or {}).get("name", "").casefold() in ("sdd:hold-ready", "sdd:ready-tracked")
+                         for e in events) or any(label["name"].casefold() in ("sdd:hold-ready", "sdd:ready-tracked")
+                                                for label in pr.get("labels", []))):
+        print("Check the existing readiness record and holds. Do not repeat a handoff.")
+        return 0
     since = latest(events, lambda e: e.get("event") == "convert_to_draft") or pr.get("created_at") or ""
     if earlier(gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100"), "done", since):
         print("Already asked to mark this draft ready.")
@@ -716,7 +727,12 @@ def cmd_done(repo: str, args: argparse.Namespace, pr: dict) -> int:
         if live_pr.get("state") != "open" or not live_pr.get("draft"):
             print(f"Skipping draft-ready notice for #{args.number}: it is no longer an open draft.")
             return 0
-        post(repo, args.number, done_body(people))
+        body = done_body(people)
+        if disabled:
+            body = (f"🔔 {mention_line(people)}: **Manual action required** · `{head_sha[:12]}` · "
+                    "Automation is disabled. Maintainer: verify prerequisites and holds, then select "
+                    f"**Ready for review**.\n\n{marker('done')}")
+        post(repo, args.number, body)
         print(f"Asked {', '.join(people)} to mark the draft ready.")
     return 0
 
@@ -733,8 +749,14 @@ def merge_ready(ledger_dir: str) -> bool:
 def cmd_ready(repo: str, args: argparse.Namespace) -> int:
     pr = gh_json(f"repos/{repo}/pulls/{args.number}")
     copilot = ((pr.get("head") or {}).get("ref") or "").startswith("copilot/")
+    cloud = (copilot and os.environ.get("PHASE") == "sdd:review"
+             and os.environ.get("LEDGER_DIR", "").startswith("specs/"))
+    sweep = cloud and os.environ.get("AGENTIC_WORKFLOWS") == "on"
     if (pr.get("state") == "open" and pr.get("draft") and copilot
             and os.environ.get("PHASE") == "sdd:review" and merge_ready(os.environ.get("LEDGER_DIR", ""))):
+        if sweep:
+            print("Cloud readiness and its notice are reconciled after this check by the triage sweep.")
+            return 0
         return cmd_done(repo, args, pr)
     if pr.get("draft") or pr.get("state") != "open":
         print("The pull request isn't open and ready.")
@@ -752,7 +774,7 @@ def cmd_ready(repo: str, args: argparse.Namespace) -> int:
             handled |= {r.lower() for r in reviewers}
         except subprocess.CalledProcessError as err:
             print(f"::warning::Couldn't request reviews from {', '.join(reviewers)}: {err.stderr.strip()}")
-    if not ((pr.get("head") or {}).get("ref") or "").startswith("copilot/"):
+    if not copilot or sweep:
         return 0
     if earlier(gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100"), "ready", since):
         print("Already notified for this ready round.")

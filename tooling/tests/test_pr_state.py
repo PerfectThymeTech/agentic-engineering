@@ -738,6 +738,16 @@ class DivertedNoticeTest(unittest.TestCase):
         self.assertEqual(self.run_ready(ref="feature"), [])
         self.assertEqual(self.run_ready(ready=False), [], "unchecked tasks or open questions")
 
+    def test_disabled_sweep_respects_conversion_and_does_not_duplicate_tracking(self):
+        with patch.dict(os.environ, AGENTIC_WORKFLOWS="off"):
+            for event in ({"event": "convert_to_draft"}, {"event": "converted_to_draft"},
+                          {"event": "labeled", "label": {"name": "sdd:ready-tracked"}},
+                          {"event": "labeled", "label": {"name": "sdd:hold-ready"}}):
+                self.assertFalse(self.run_ready(events=[event]))
+            notice, = self.run_ready()
+            self.assertIn(self.CHECKED_OUT_SHA[:12], notice)
+            self.assertIn("disabled", notice)
+
     def test_does_not_announce_a_draft_whose_head_moved_before_posting(self):
         self.assertEqual(self.run_ready(head_at_post="b" * 40), [])
 
@@ -902,6 +912,25 @@ class DeniedNoticeTest(unittest.TestCase):
 
 
 class HandoffTest(unittest.TestCase):
+    def test_cloud_sweep_owns_draft_and_ready_notice_not_reviewer_requests(self):
+        args = SimpleNamespace(number="7", requester="", issue="3")
+        env = {"AGENTIC_WORKFLOWS": "on", "LEDGER_DIR": "specs/003-feature", "PHASE": "sdd:review"}
+        self.pr["head"]["ref"] = "copilot/feature"
+        with patch.dict(os.environ, env), patch.object(notify, "gh_json", return_value=self.pr), \
+                patch.object(notify, "gh_list", return_value=[]), patch.object(notify, "merge_ready", return_value=True), \
+                patch.object(notify, "cmd_done") as done, patch.object(notify, "post") as post, \
+                patch.object(notify, "load_maintainers", return_value=["owner"]), patch.object(notify, "gh") as gh:
+            notify.cmd_ready("o/r", args)
+            done.assert_not_called()
+            self.pr["draft"] = False
+            notify.cmd_ready("o/r", args)
+            gh.assert_called_once()
+            post.assert_not_called()
+            self.pr["draft"] = True
+            with patch.dict(os.environ, {"AGENTIC_WORKFLOWS": "off"}):
+                notify.cmd_ready("o/r", args)
+                done.assert_called_once()
+
     HEAD = "a" * 40
     ROUND = "created:PR_7:2026-12-10T09:00:00Z"
 
@@ -1015,6 +1044,16 @@ class HandoffTest(unittest.TestCase):
         self.assertFalse(self.notices)
         self.assertTrue(self.summary.getvalue())
         self.assertTrue(self.pr["body"].endswith("Author edit"))
+
+    def test_hold_between_reads_stops_notice_even_if_status_already_matches(self):
+        self.publish()
+        self.notices.clear()
+        old = self.holds(self.pr)
+        new = self.holds(dict(self.pr, labels=[{"name": "sdd:hold-ready"}]))
+        with patch.object(self, "holds", side_effect=[old, new]):
+            self.assertFalse(self.publish())
+        self.assertFalse(self.notices)
+        self.assertNotIn("Ready for review", self.summary.getvalue())
 
     def test_fork_uses_step_summary_without_privileged_reads_or_writes(self):
         def unexpected(*args):

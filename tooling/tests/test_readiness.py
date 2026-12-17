@@ -1,8 +1,10 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -144,7 +146,9 @@ class DraftFixture(unittest.TestCase):
                 "actor": {"type": actor_type, "id": actor_id, "login": login}}
         if kind in ("labeled", "unlabeled"):
             item["label"] = {"name": readiness.HOLD_LABEL}
-            self.pr["labels"] = [item["label"]] if kind == "labeled" else []
+            self.pr["labels"] = [label for label in self.pr["labels"] if label != item["label"]]
+            if kind == "labeled":
+                self.pr["labels"].append(item["label"])
         elif kind in ("convert_to_draft", "converted_to_draft", "ready_for_review"):
             self.pr["draft"] = kind != "ready_for_review"
         self.timeline.append(item)
@@ -1194,6 +1198,181 @@ class DispatchTest(HandoffFixture):
         self.api.gh = changed
         self.assertIsNone(self.verify())
         self.assertEqual(len(self.dispatches), 1)
+
+
+class SweepTest(TrackingFixture):
+    def setUp(self):
+        super().setUp()
+        self.pr["body"] += f"\n{status_block.START}\n### SDD status\n\nGate details\n{status_block.END}"
+        self.timeline.append({"event": "committed", "sha": HEAD})
+        self.summary = StringIO()
+        self.ci = self.enterContext(patch.object(readiness_github, "full_validation", return_value=None))
+        self.enterContext(patch.object(readiness_github, "_workflow_start", return_value=None))
+        self.during_write = self.ready
+
+    def request(self, args, *, timeout):
+        if args[1:4] == ["--method", "PATCH", f"repos/{REPO}/pulls/7"]:
+            self.pr["body"] = args[-1].removeprefix("body=")
+            return json.dumps(self.pr)
+        if args[-1].startswith(f"repos/{REPO}/pulls/7/reviews?"):
+            return "[[]]"
+        if args[-1] == f"repos/{REPO}":
+            return json.dumps({"id": 18, "default_branch": "main"})
+        if args[-1] == f"repos/{REPO}/branches/main":
+            return json.dumps({"commit": {"sha": BASE}})
+        return super().request(args, timeout=timeout)
+
+    def ready(self):
+        self.event("ready_for_review", login="writer", actor_id=81)
+        return self.accept()
+
+    def sweep(self, checkout=BASE):
+        readiness_github.sweep(self.api, 7, root=self.root, branch="main", checkout_sha=checkout,
+                               run_id=12, run_attempt=1, summary=self.summary)
+
+    def test_promote_then_reobserve_without_duplicate_notice_or_mutation(self):
+        self.sweep()
+        self.sweep()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(len(self.comments), 1)
+        self.assertEqual(self.ci.call_count, 2)
+        for text in (self.pr["body"], self.comments[0]["body"]):
+            for part in ("**Ready**", HEAD[:12], "Code review", "Spec review", "Full validation"):
+                self.assertIn(part, text)
+        self.assertFalse(self.summary.getvalue())
+
+    def test_manual_ready_observes_even_without_relay_and_uncertain_ci_is_actionable(self):
+        self.ready()
+        self.api.relay = None
+        self.ci.side_effect = recovery.Ineligible("raw diagnostic", recovery.Stop.UNCERTAIN)
+        self.sweep()
+        self.assertFalse(self.writes)
+        self.assertIn("Reconcile manually; do not resend", self.pr["body"])
+        self.assertNotIn("raw diagnostic", self.pr["body"])
+
+    def test_hold_manual_policy_checks_activity_author_and_access_fallback(self):
+        self.event("labeled")
+        self.sweep()
+        self.assertIn("**Held**", self.pr["body"])
+        self.event("unlabeled")
+        self.policy.write_text('{"mode":"manual"}')
+        self.sweep()
+        self.assertIn("Repository policy", self.pr["body"])
+        self.policy.write_text('{"mode":"auto"}')
+        self.agents[0]["status"] = "in_progress"
+        self.sweep()
+        self.assertIn("author activity", self.pr["body"])
+        self.agents[0]["status"] = "completed"
+        self.check_reader.side_effect = recovery.Pending("no checks")
+        self.sweep()
+        self.assertIn("mandatory checks", self.pr["body"])
+        self.roles["author"] = "read"
+        self.sweep()
+        self.assertIn("author is not eligible", self.pr["body"])
+        self.roles["author"] = "write"
+        self.api.relay = None
+        self.sweep()
+        self.assertIn("existing permissions", self.pr["body"])
+        self.assertIn("Ready for review", self.pr["body"])
+        self.assertEqual(len(self.comments), 1)
+        self.assertFalse(self.writes)
+
+    def test_denial_does_not_repeat_and_return_never_prompts(self):
+        self.during_write = lambda: json.dumps({"errors": [{"type": "FORBIDDEN"}]})
+        self.sweep()
+        self.sweep()
+        self.assertIn("denied", self.pr["body"])
+        self.ready()
+        self.event("converted_to_draft")
+        self.sweep()
+        self.assertIn("returned to draft", self.pr["body"])
+        self.assertNotIn("Ready for review", self.comments[0]["body"])
+        self.assertEqual(len(self.writes), 1)
+        self.ci.assert_not_called()
+
+    def test_unsupported_check_scope_and_unattributed_session_are_manual(self):
+        self.check_reader.side_effect = recovery.Ineligible("unknown scope")
+        self.sweep()
+        self.assertIn("manual verification", self.pr["body"])
+        self.agents.clear()
+        self.sweep()
+        self.assertIn("Copilot involvement", self.pr["body"])
+        self.assertIn("Ready for review", self.pr["body"])
+        self.assertFalse(self.writes)
+
+    def test_cloud_author_on_unsupported_branch_gets_manual_guidance(self):
+        self.pr["user"] = {"login": "Copilot", "id": 198982749, "type": "Bot"}
+        self.pr["head"]["ref"] = "other/feature"
+        self.sweep()
+        self.assertIn("outside automatic readiness", self.summary.getvalue())
+        self.assertFalse(self.calls or self.writes)
+
+    def test_push_during_mutation_reports_actual_revision_and_stops_on_replay(self):
+        def race():
+            self.pr["head"]["sha"] = "d" * 40
+            return self.ready()
+
+        self.during_write = race
+        self.sweep()
+        self.assertIn("racing change", self.pr["body"])
+        self.assertIn("d" * 12, self.pr["body"])
+        self.sweep()
+        self.assertIn("racing change", self.summary.getvalue())
+        self.ci.assert_not_called()
+
+    def test_racing_hold_alerts_on_replay_without_dispatch(self):
+        def race():
+            self.event("labeled")
+            return self.ready()
+
+        self.during_write = race
+        self.sweep()
+        self.sweep()
+        self.assertIn("racing change", self.pr["body"])
+        self.assertIn("GitHub shows **ready**", self.pr["body"])
+        self.assertNotIn("Full validation", self.pr["body"])
+        self.ci.assert_not_called()
+
+    def test_fork_stale_checkout_ambiguous_status_and_damaged_history_never_write(self):
+        with patch.dict(self.pr["head"]["repo"], full_name="other/fork"):
+            self.sweep()
+        self.assertIn("fork", self.summary.getvalue())
+        self.sweep(checkout="d" * 40)
+        with patch.dict(self.pr, body="Closes #42"):
+            self.sweep()
+        self.assertIn("status block", self.summary.getvalue())
+        self.assertNotIn("tracking history", self.summary.getvalue())
+        self.pr["labels"].append({"name": readiness.TRACKING_LABEL})
+        self.sweep()
+        self.assertIn("tracking history", self.summary.getvalue())
+        self.assertFalse(self.writes or self.calls)
+
+    def test_excluded_targets_do_not_receive_notices(self):
+        for changes in ({"state": "closed"}, {"head": dict(self.pr["head"], ref="feature/local")},
+                        {"labels": [{"name": "sdd:exempt"}]}):
+            with patch.dict(self.pr, changes):
+                self.sweep()
+        self.issue_labels = [{"name": "assess:idea"}]
+        self.sweep()
+        self.assertFalse(self.writes or self.calls or self.summary.getvalue())
+
+    def test_environment_rejects_nondefault_wait_callback_and_noncanonical_targets(self):
+        env = {"AGENTIC_WORKFLOWS": "on", "GITHUB_REF": "refs/heads/main", "DEFAULT_BRANCH": "main",
+               "GITHUB_EVENT_NAME": "schedule", "GITHUB_REPOSITORY": REPO, "GITHUB_SERVER_URL": "https://github.com",
+               "GITHUB_RUN_ID": "51", "GITHUB_RUN_ATTEMPT": "1", "PR": "7", "GH_TOKEN": "fixture",
+               "RELAY_TOKEN": "other-fixture", "CHECKOUT_SHA": BASE, "GITHUB_SHA": BASE}
+        with patch.object(readiness_github, "sweep") as run:
+            for change in ({"GITHUB_REF": "refs/heads/topic"}, {"GITHUB_EVENT_NAME": "pull_request"},
+                           {"GITHUB_EVENT_NAME": "merge_group"}, {"HANDOFF": "callback"}, {"WAIT": "true"},
+                           {"REQUESTED_AT": "now"}, {"AGENTIC_WORKFLOWS": "off"}, {"PR": "07"}, {"PR": "7;exit"},
+                           {"CHECKOUT_SHA": HEAD}, {"GITHUB_HEAD_REF": "fork"}):
+                with patch.dict(os.environ, env | change, clear=True):
+                    readiness_github.main()
+                    run.assert_not_called()
+            for event in ("schedule", "workflow_run", "issue_comment", "workflow_dispatch", "check_run"):
+                with patch.dict(os.environ, env | {"GITHUB_EVENT_NAME": event}, clear=True):
+                    readiness_github.main()
+            self.assertEqual(run.call_count, 5)
 
 
 class PromotionTest(PromotionFixture):

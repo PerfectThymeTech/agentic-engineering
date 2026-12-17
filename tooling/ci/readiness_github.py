@@ -1,19 +1,26 @@
 """GitHub evidence and guarded transition for cloud SDD draft readiness."""
 
+import os
 import re
 import subprocess
+import sys
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
+from typing import TextIO
 from urllib.parse import quote
 
 import auto_continue
 import ci_recovery as recovery
 import notify
 import readiness
+import status_block
+import triage_sweep
 from ci_recovery import Ineligible, Pending, Stop, Unavailable
-from ci_recovery_github import BotCommentStore, GitHub, _actions_bot, _check_run, _id, _rows
+from ci_recovery_github import TRUSTED_EVENTS, BotCommentStore, GitHub, _actions_bot, _check_run, _id, _rows, _transport
 
 AUTHORITY_QUERY = """query($owner:String!, $name:String!, $pr:Int!) {
   viewer { databaseId }
@@ -84,6 +91,14 @@ def _draft_labels(pr: dict) -> set[str]:
     return labels
 
 
+class UnsupportedAuthor(Ineligible):
+    pass
+
+
+class UnverifiedSession(Ineligible):
+    pass
+
+
 def candidate(api: GitHub, number: int) -> Candidate:
     """Observe the draft afresh, without treating policy, holds or checks as cleared."""
     try:
@@ -101,9 +116,9 @@ def candidate(api: GitHub, number: int) -> Candidate:
         author_id = _id(author["id"])
         if author["login"] in ("Copilot", "copilot-swe-agent[bot]"):
             if author["type"] != "Bot" or author_id != 198982749:
-                raise Ineligible("Unverified Copilot author")
+                raise UnsupportedAuthor("Unverified Copilot author")
         elif author["type"] != "User" or not api.can_write(author["login"]):
-            raise Ineligible("Draft author lacks verified write access", Stop.ACCESS)
+            raise UnsupportedAuthor("Draft author lacks verified write access", Stop.ACCESS)
         feature, issue, approver, paused = api.feature(pr)
         if paused:
             raise Pending("Implementation has not converged")
@@ -112,8 +127,16 @@ def candidate(api: GitHub, number: int) -> Candidate:
             raise Ineligible("Expected a cloud SDD feature issue")
         if not api.can_write(approver):
             raise Ineligible("Cannot verify implementation approver", Stop.ACCESS)
+        try:
+            session = _session(api, pr)
+        except Pending:
+            raise Pending("Cloud activity is pending", "activity") from None
+        except Unavailable:
+            raise
+        except Ineligible:
+            raise UnverifiedSession("Cannot verify Copilot involvement") from None
         return Candidate(repo_id, number, head["ref"], head["sha"], base["sha"], base["ref"],
-                         issue, feature, _session(api, pr), approver, pr["node_id"], author_id, _writer(api, pr))
+                         issue, feature, session, approver, pr["node_id"], author_id, _writer(api, pr))
     except (KeyError, TypeError, AttributeError, IndexError):
         raise Unavailable("Missing or malformed draft evidence") from None
 
@@ -774,3 +797,182 @@ def observe_starts(store: ReadinessStore, handoff: readiness.ReadyHandoff, *, no
     if ready_handoff(store) != handoff:
         raise Ineligible("Ready event changed during observation")
     return readiness.start_rows(handoff, now, proofs, blocked)
+
+
+def _draft_action(store: ReadinessStore, pr: dict, policy: readiness.Policy, *, root: Path,
+                  run_id: int, run_attempt: int) -> str:
+    holds = read_holds(store.api, pr)
+    if holds.return_held:
+        return "return"
+    if holds.label_held:
+        return "hold"
+    if not policy.automatic:
+        return "policy"
+    if not store.api.relay:
+        return "access"
+    try:
+        outcome = promote_tracked(store, root=root, checkout_sha=policy.revision,
+                                  run_id=run_id, run_attempt=run_attempt)
+    except UnsupportedAuthor:
+        return "author"
+    except UnverifiedSession:
+        return "session"
+    except Pending as exc:
+        return "activity" if exc.stage == "activity" else "checks"
+    except Ineligible as exc:
+        if exc.stop == Stop.ACCESS:
+            return "access"
+        if exc.stop == Stop.DESIGN:
+            return "approval"
+        return "evidence"
+    return outcome.result
+
+
+def _starts(store: ReadinessStore, run_id: int, run_attempt: int) -> notify.Handoff:
+    event = ready_handoff(store)
+    suppressed = ()
+    try:
+        # The entry point admits only GitHub.com, with the receipt-returning dispatch API.
+        ci = full_validation(store, event, run_id=run_id, run_attempt=run_attempt, receipt_supported=True)
+    except Ineligible as exc:
+        ci = None
+        if exc.stop in (Stop.MANUAL, Stop.UNCERTAIN, Stop.ACCESS):
+            suppressed = ("ci",)
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return status_block.start_notice(event, observe_starts(store, event, now=now, ci=ci, suppressed=suppressed))
+
+
+def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: str,
+          run_id: int, run_attempt: int, summary: TextIO) -> None:
+    """One bounded observation under the existing per-PR sweep lock, before normal triage."""
+    path = f"repos/{api.repo}/pulls/{number}"
+
+    def read_pr() -> dict:
+        return api.request([path])
+
+    pr = read_pr()
+    head, base = pr["head"], pr["base"]
+    if (pr["state"] != "open" or pr["number"] != number or type(pr["draft"]) is not bool
+            or base["repo"]["full_name"] != api.repo
+            or not head["ref"].startswith("copilot/") and pr["user"]["id"] != 198982749
+            or not re.fullmatch(r"[a-f0-9]{40}", head["sha"])
+            or any(row["name"].casefold() == "sdd:exempt" for row in _rows(pr["labels"]))):
+        return
+    repo_id = _id(base["repo"]["id"])
+    if head["repo"]["id"] != repo_id or head["repo"]["full_name"] != api.repo:
+        if pr["draft"]:
+            print(f"**Manual action required** · `{head['sha'][:12]}` · Maintainer: fork PR. "
+                  "Verify prerequisites and holds, then select **Ready for review**.", file=summary)
+        return
+    store = ReadinessStore(api, repo_id, number)
+    actual = "draft" if pr["draft"] else "ready"
+    # A push racing promotion can invalidate the feature evidence itself. Never lose the dispute.
+    tracked = any(row["name"].casefold() == readiness.TRACKING_LABEL for row in pr["labels"])
+    try:
+        _, issue, approver, paused = api.feature(pr)
+    except Ineligible as exc:
+        if tracked:
+            state = store.existing()
+            if state and any(a.result == "disputed" and head["sha"] in (a.head, a.observed_head) for a in state.attempts):
+                holds = read_holds(api, pr)
+                print(notify.handoff_body(notify.Handoff(head["sha"], holds.round_id, "disputed", actual)), file=summary)
+                return
+        if tracked or exc.stop == Stop.DESIGN or isinstance(exc, Unavailable):
+            print(f"**Waiting for evidence** · `{head['sha'][:12]}` · Author: check approval and questions.", file=summary)
+        return
+    if paused:
+        return
+    labels = {row["name"] for row in api.pages(f"issues/{_id(issue)}/labels")}
+    if "sdd:feature" not in labels or "assess:idea" in labels:
+        return
+    holds = read_holds(api, pr)
+    item = notify.Handoff(head["sha"], holds.round_id, "record", actual)
+    repo = api.request([f"repos/{api.repo}"])
+    tip = api.request([f"repos/{api.repo}/branches/{quote(branch, safe='')}"])
+    if (repo["id"] != repo_id or repo["default_branch"] != branch or tip["commit"]["sha"] != checkout_sha
+            or base["ref"] != branch or base["sha"] != checkout_sha or not head["ref"].startswith("copilot/")
+            or not notify.valid_branch_ref(head["ref"])):
+        if pr["draft"]:
+            print(notify.handoff_body(status_block.current_handoff(item._replace(kind="branch"), holds)), file=summary)
+        return
+    try:
+        status_block.with_handoff(pr["body"], None)
+    except ValueError:
+        if pr["draft"]:
+            item = status_block.current_handoff(item._replace(kind="status"), holds)
+        print(notify.handoff_body(item), file=summary)
+        return
+    try:
+        state = store.existing()
+    except Ineligible:
+        print(notify.handoff_body(item), file=summary)
+        return
+    try:
+        policy = readiness.read_policy(root, checkout_sha=checkout_sha, default_sha=base["sha"])
+    except ValueError:
+        policy = readiness.Policy(checkout_sha, "manual")
+
+    attempts = state.attempts if state else ()
+    prior = next((a for a in reversed(attempts) if a.operation == "ready"
+                  and head["sha"] in (a.head, a.observed_head)
+                  and (a.round_id == holds.round_id or a.result in ("reserved", "disputed"))), None)
+    if prior and prior.result in ("reserved", "disputed"):
+        kind = "disputed" if prior.result == "disputed" else "uncertain"
+    elif pr["draft"]:
+        if prior:
+            kind = "denied" if prior.result == "denied" else "uncertain"
+        else:
+            kind = _draft_action(store, pr, policy, root=root, run_id=run_id, run_attempt=run_attempt)
+    else:
+        if not api.can_write(approver):
+            raise Ineligible("Unverified approval")
+        _session(api, pr)
+        kind = "confirmed"
+
+    live = read_pr()
+    if live["state"] != "open":
+        return
+    if kind != "disputed" and live["head"]["sha"] != head["sha"]:
+        raise Ineligible("Head changed during handoff")
+    if kind == "confirmed":
+        item = _starts(store, run_id, run_attempt)
+    else:
+        item = notify.Handoff(live["head"]["sha"], read_holds(api, live).round_id, kind,
+                              "draft" if live["draft"] else "ready")
+    status_block.publish_handoff(
+        item, repo=api.repo, issue=str(issue), pr=read_pr(), read_pr=read_pr,
+        read_holds=lambda current: read_holds(api, current),
+        patch_body=lambda body: api.request(["--method", "PATCH", path, "-f", f"body={body}"]),
+        notice=store.notice, summary=summary)
+
+
+def main() -> None:
+    env = os.environ
+    repo, branch = env.get("GITHUB_REPOSITORY", ""), env.get("DEFAULT_BRANCH", "")
+    sha = env.get("CHECKOUT_SHA", "")
+    if (env.get("AGENTIC_WORKFLOWS") != "on" or env.get("GITHUB_EVENT_NAME") not in TRUSTED_EVENTS
+            or env.get("GITHUB_SERVER_URL") != "https://github.com" or env.get("GITHUB_HEAD_REF")
+            or env.get("GITHUB_REF") != f"refs/heads/{branch}" or not notify.valid_branch_ref(branch)
+            or not re.fullmatch(r"[a-f0-9]{40}", sha) or env.get("GITHUB_SHA") != sha
+            or env.get("HANDOFF") or env.get("REQUESTED_AT") or env.get("WAIT", "") not in ("", "false")
+            or env.get("DRY_RUN") in ("1", "true") or not notify.REPO_NAME.fullmatch(repo)
+            or not all(re.fullmatch(r"[1-9][0-9]{0,18}", env.get(key, ""))
+                       for key in ("PR", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))):
+        return
+    token, relay = env.get("GH_TOKEN"), env.get("RELAY_TOKEN")
+    if not token:
+        return
+    api = GitHub(repo, _transport(token), triage_sweep, timeout=105, blocked_users=env.get("BLOCKED_USERS", ""),
+                 relay=_transport(relay) if relay and relay != token else None)
+    output = env.get("GITHUB_STEP_SUMMARY")
+    with open(output, "a", encoding="utf-8") if output else nullcontext(sys.stdout) as summary:
+        try:
+            sweep(api, int(env["PR"]), root=Path.cwd(), branch=branch, checkout_sha=sha,
+                  run_id=int(env["GITHUB_RUN_ID"]), run_attempt=int(env["GITHUB_RUN_ATTEMPT"]), summary=summary)
+        except notify.REVIEW_READ_ERRORS:
+            print(f"PR #{env['PR']}: Maintainer: check the current revision, holds, tracking record and Actions. "
+                  "Reconcile any uncertain operation manually; do not repeat it.", file=summary)
+
+
+if __name__ == "__main__":
+    main()

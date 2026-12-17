@@ -392,8 +392,14 @@ def publish_handoff(item: notify.Handoff, *, repo: str, issue: str, pr: dict,
             patch_body(updated)
             live = read_pr()
             expected = {**pr, "body": updated, "updated_at": live.get("updated_at")}
-            if revision(live) != revision(expected) or current_handoff(item, read_holds(live)) != item:
+            if revision(live) != revision(expected):
                 raise ValueError("Handoff changed while publishing")
+        else:
+            live = pr
+        current = current_handoff(item, read_holds(live))
+        if current != item:
+            text = notify.handoff_body(current)
+            raise ValueError("Hold changed before notice")
         notice(item.round_id, text)
         return True
     except notify.REVIEW_READ_ERRORS:
