@@ -5,8 +5,8 @@ running check. The other events arrive while it is publishing, and all their
 lookups finish before its lock is released. Separate bursts do not overlap.
 """
 
-import os
 import json
+import os
 import re
 import subprocess
 import sys
@@ -14,12 +14,18 @@ import tempfile
 import unittest
 from copy import deepcopy
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from contextlib import redirect_stdout
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatchcase
+from math import ceil
 from pathlib import Path
+from statistics import median
 from unittest.mock import patch
 
+from tooling.tests import test_ci_recovery_github as ci_tests
 from tooling.tests import test_continuation_wait as handoff_tests
+from tooling.tests import test_triage_decisions as decisions
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import triage_sweep  # noqa: E402
@@ -134,10 +140,13 @@ def subscribed(event):
     if event.source not in ("ci", "gates", "queue", "triage"):
         return True
     source = {"ci": "CI", "gates": "SDD gates", "queue": "CI", "triage": "SDD review triage"}[event.source]
+    return workflow_subscribed(source, QUEUE_BRANCH if event.source == "queue" else "feature/topic")
+
+
+def workflow_subscribed(source, branch):
     triggers = WORKFLOW.read_text(encoding="utf-8").split("\n  workflow_run:\n")[1].split("\n  check_run:")[0]
     workflows = re.search(r"workflows: \[(.+)\]", triggers)[1].split(", ")
     ignored = re.findall(r'^      - "(.+)"$', triggers.partition("    branches-ignore:")[2], re.M)
-    branch = QUEUE_BRANCH if event.source == "queue" else "feature/topic"
     return source in workflows and not any(fnmatchcase(branch, glob) for glob in ignored)
 
 
@@ -224,7 +233,7 @@ def publication(change, already_visible):
     return action, clock[0]
 
 
-def shutdown(first, last, used):
+def shutdown(first, last, used, *, stop=None, event="workflow_run", last_event="workflow_run"):
     """Start the actual waiter at the first observation; the second arrives during its first sleep."""
     case = handoff_tests.HandoffTest()
     case.setUp()
@@ -233,21 +242,39 @@ def shutdown(first, last, used):
             dict(case.comment(f"<!-- sdd-auto-continue:relay after={i} approval=1 session={i} tasks=0 passes=0 -->"),
                  created_at="2026-12-15T10:50:00Z") for i in range(1, used + 1)]
         case.seconds = first
+        os.environ["GITHUB_EVENT_NAME"] = event
         case.assertEqual(triage_sweep.main(), 0)
 
         def advance(seconds):
             end = case.seconds + seconds
-            if case.seconds < last <= end:
+            if last is not None and case.seconds < last <= end:
                 case.seconds = last
-                with patch.dict(os.environ, {"HANDOFF": "", "GITHUB_RUN_ID": "91"}):
+                with patch.dict(os.environ, {"HANDOFF": "", "GITHUB_RUN_ID": "91", "GITHUB_EVENT_NAME": last_event}):
                     case.assertEqual(triage_sweep.main(), 0)
             case.seconds = end
 
         with patch.object(triage_sweep.time, "sleep", side_effect=advance):
             case.assertEqual(case.wait(), 0)
+        if first <= -300:
+            case.assertEqual(case.wait(run_id="91"), 0)
+            case.assertEqual(case.seconds, first + 300)
+            case.assertEqual((len(case.waits), case.rechecks, case.posts), (1, [], []))
+            return case.seconds, None
         case.assertEqual((len(case.waits), len(case.rechecks), len(case.posts)), (1, 1, 0))
         case.assertTrue(0 <= case.seconds <= 60)
+        if stop == "manual":
+            case.comments.append(case.comment("@copilot continue"))
+        elif stop == "head":
+            case.pr["head"]["sha"] = "c" * 40
+        elif stop == "human":
+            case.ledger = case.ledger.replace("awaiting: agent", "awaiting: human")
+        elif stop == "off":
+            os.environ["SDD_AUTO_CONTINUE"] = "off"
         case.recheck()
+        case.recheck()
+        if stop:
+            case.assertFalse(case.posts)
+            return case.seconds, None
         case.assertEqual(len(case.posts), 1)
         marker = re.search(r"after=88 approval=1 session=(\d+) ", case.posts[0][-1])
         case.assertIsNotNone(marker)
@@ -1234,3 +1261,1264 @@ const proc = {env: {AGENTIC_WORKFLOWS: "on", SDD_SPEC_FINDINGS: "on", GITHUB_RUN
         first_only = replay(lambda burst: baseline(burst)[:1])
         self.assertEqual(set(EXPECTED) - set(first_only.effects),
                          {(14, "decision A"), (15, "decision B"), (14, "new review"), (17, "new head")})
+
+
+# The #204 control is the policy after #172, not replay()'s c698dfee baseline.
+CONTROL_WORKFLOWS = ("CI", "SDD gates", "SDD review triage")
+CONTROL_QUEUE = "gh-readonly-queue/**"
+
+
+@dataclass(frozen=True)
+class Completion:
+    """An upstream result can exist without a delivery, or have several."""
+    second: int
+    event: str
+    producer: str | None
+    head: str | None
+    branch: str | None = None
+    trigger: str | None = None
+    run_id: int | None = None
+    attempt: int | None = None
+    conclusion: str | None = None
+
+    def subscribed(self):
+        return self.event == "check_run" or (
+            self.event == "workflow_run" and self.producer in CONTROL_WORKFLOWS
+            and not fnmatchcase(self.branch or "", CONTROL_QUEUE))
+
+    def admitted(self):
+        if not self.head:
+            return False
+        if self.event == "workflow_run":
+            return self.trigger != "merge_group"
+        return (self.producer != "github-actions"
+                and not (self.branch or "").startswith("gh-readonly-queue/"))
+
+
+@dataclass(frozen=True)
+class Delivery:
+    occurrence: int
+    second: int
+    result: Completion
+    pr_hints: tuple[int, ...] | None = None
+    cancelled_before_lookup: bool = False
+
+
+@dataclass(frozen=True)
+class Workload:
+    case: str
+    cutoff: int
+    results: tuple[Completion, ...]
+    deliveries: tuple[Delivery, ...]
+    expected_actions: tuple[tuple[int, str], ...]
+    enabled: bool = True
+    policy_revision: str = field(default="9ec4833ce9b12bfc29df7a6343f999a784c06e1e", init=False)
+
+    def __post_init__(self):
+        if len({d.occurrence for d in self.deliveries}) != len(self.deliveries):
+            raise ValueError("Each delivery needs a unique occurrence")
+        for d in self.deliveries:
+            if d.result not in self.results or d.second < d.result.second:
+                raise ValueError("Delivery must follow an upstream result in the workload")
+
+
+@dataclass(frozen=True)
+class CompletionTrace:
+    workload: Workload
+    results: tuple[Completion, ...]
+    created: tuple[Delivery, ...]
+    skipped: frozenset[int] = frozenset()
+
+    def visible_at(self, second):
+        return tuple(result for result in self.results if result.second <= second)
+
+    @property
+    def observations(self):
+        """Evidence at admission, before queueing or any later writer reads."""
+        return tuple((d, self.visible_at(d.second)) for d in self.created
+                     if self.workload.enabled and d.result.admitted() and not d.cancelled_before_lookup
+                     and d.occurrence not in self.skipped)
+
+
+def paired_replay(workload, suppress=lambda delivery: False):
+    """Share only immutable inputs. Suppression never removes a fact from the clock."""
+    results = tuple(sorted((r for r in workload.results if r.second <= workload.cutoff), key=lambda r: r.second))
+    deliveries = sorted(workload.deliveries, key=lambda d: (d.second, d.occurrence))
+    created = tuple(d for d in deliveries if d.second <= workload.cutoff and d.result.subscribed())
+    return (CompletionTrace(workload, results, created),
+            CompletionTrace(workload, results, tuple(d for d in created if not suppress(d))))
+
+
+def workflow_trace(workload):
+    """Read deployed subscriptions and grouping guards, independently of the control constants."""
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    created, skipped = [], set()
+    for d in sorted(workload.deliveries, key=lambda item: (item.second, item.occurrence)):
+        r = d.result
+        if d.second > workload.cutoff or f"\n  {r.event}:\n" not in workflow:
+            continue
+        if r.event == "workflow_run" and not workflow_subscribed(r.producer, r.branch or ""):
+            continue
+        created.append(d)
+        key = activity_key({
+            "vars.AGENTIC_WORKFLOWS": "on" if workload.enabled else "off",
+            "github.event_name": r.event, "github.run_id": d.occurrence,
+            f"github.event.{r.event}.head_sha": r.head,
+            "github.event.workflow_run.event": r.trigger,
+            "github.event.check_run.app.slug": r.producer,
+            "github.event.check_run.check_suite.head_branch": r.branch or "",
+        })
+        if key == ("run", d.occurrence):
+            skipped.add(d.occurrence)
+        elif key != ("head", r.head):
+            raise AssertionError(f"Unexpected completion group: {key}")
+    results = tuple(sorted((r for r in workload.results if r.second <= workload.cutoff), key=lambda r: r.second))
+    return CompletionTrace(workload, results, tuple(created), frozenset(skipped))
+
+
+class PairedReplayTest(unittest.TestCase):
+    def test_suppress_only_the_notification_not_the_upstream_result(self):
+        ci = Completion(2, "workflow_run", "CI", HEAD, run_id=41, attempt=2, conclusion="failure")
+        gates = Completion(7, "workflow_run", "SDD gates", HEAD, run_id=42, attempt=1, conclusion="success")
+        first = Delivery(1, 4, ci, pr_hints=())
+        second = Delivery(2, 8, gates, pr_hints=(14,))
+        case = Workload("shared head", 10, (ci, gates), (first, second), ((14, "decision A"),))
+        control, variant = paired_replay(case, suppress=lambda d: d == first)
+        repeat, unchanged = paired_replay(case)
+        self.assertEqual(control, repeat)
+        self.assertEqual(control, unchanged)
+        self.assertEqual(control.created, (first, second))
+        self.assertEqual(variant.created, (second,))
+        self.assertEqual(control.observations, ((first, (ci,)), (second, (ci, gates))))
+        self.assertEqual(variant.observations, ((second, (ci, gates)),))
+        for trace in (control, variant):
+            self.assertEqual(trace.workload.policy_revision, "9ec4833ce9b12bfc29df7a6343f999a784c06e1e")
+            self.assertEqual(trace.workload.expected_actions, ((14, "decision A"),))
+            self.assertEqual(trace.visible_at(1), ())
+            self.assertEqual(trace.visible_at(2), (ci,))
+            self.assertEqual(trace.visible_at(6), (ci,))
+            self.assertEqual(trace.visible_at(7), (ci, gates))
+            self.assertEqual([(r.run_id, r.attempt) for r in trace.results], [(41, 2), (42, 1)])
+
+    def test_occurrences_order_and_cutoff_are_independent_of_run_metadata(self):
+        check = Completion(1, "check_run", None, HEAD)
+        late = Completion(6, "workflow_run", "CI", HEAD)
+        first, duplicate = Delivery(1, 3, check), Delivery(2, 3, check)
+        case = Workload("redelivery", 3, (check, late), (duplicate, Delivery(3, 7, late), first), ())
+        control, variant = paired_replay(case, suppress=lambda d: d.occurrence == 1)
+        self.assertEqual(control.created, (first, duplicate))
+        self.assertEqual(variant.created, (duplicate,))
+        self.assertEqual(variant.observations, ((duplicate, (check,)),))
+        self.assertEqual(variant.visible_at(7), (check,))
+        self.assertEqual((check.run_id, check.attempt, duplicate.pr_hints), (None, None, None))
+        with self.assertRaisesRegex(ValueError, "occurrence"):
+            paired_replay(Workload("ambiguous", 3, (check,), (first, first), ()))
+        with self.assertRaisesRegex(ValueError, "upstream"):
+            paired_replay(Workload("premature", 3, (late,), (Delivery(1, 2, late),), ()))
+
+    def test_control_matches_completion_subscriptions_and_admission(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        block = workflow.split("\n  workflow_run:\n")[1].split("\n  workflow_dispatch:")[0]
+        entries = [line.strip() for line in block.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        self.assertEqual(entries, [f"workflows: [{', '.join(CONTROL_WORKFLOWS)}]", "types: [completed]",
+                                   "branches-ignore:", f'- "{CONTROL_QUEUE}"', "check_run:", "types: [completed]"])
+        # Verify the resolver uses the same completion guards exercised by activity_key below.
+        resolve = workflow.split("\n  resolve:\n")[1].split("    if: >-")[1].split("    runs-on:")[0]
+        lookup = " ".join(resolve.split()).split(" || ")
+        group = workflow.split("\nconcurrency:\n")[1].split("\njobs:")[0]
+        clauses = " ".join(group.split("${{", 1)[1].split()).split(" || ")
+        enabled_guard = "vars.AGENTIC_WORKFLOWS == 'on' && "
+        self.assertEqual(lookup[0], enabled_guard + "!cancelled() && ( github.event_name == 'schedule'")
+        self.assertEqual([clause.split(" && format(")[0] for clause in clauses[:2]],
+                         [enabled_guard + guard[1:-1] for guard in lookup[1:3]])
+        for result, created, admitted in (
+            (Completion(0, "workflow_run", "CI", HEAD), True, True),
+            (Completion(0, "workflow_run", "SDD gates", HEAD), True, True),
+            (Completion(0, "workflow_run", "SDD review triage", HEAD), True, True),
+            (Completion(0, "workflow_run", "Other", HEAD), False, False),
+            (Completion(0, "workflow_run", "CI", HEAD, branch=QUEUE_BRANCH), False, False),
+            (Completion(0, "workflow_run", "CI", HEAD, trigger="merge_group"), True, False),
+            (Completion(0, "workflow_run", "CI", None), True, False),
+            (Completion(0, "check_run", "github-actions", HEAD), True, False),
+            (Completion(0, "check_run", "external", HEAD, branch=QUEUE_BRANCH), True, False),
+            (Completion(0, "check_run", "external", None), True, False),
+            (Completion(0, "check_run", "external", HEAD), True, True),
+            (Completion(0, "check_run", None, HEAD), True, True),
+        ):
+            for enabled in (True, False):
+                with self.subTest(result=result, enabled=enabled):
+                    delivery = Delivery(1, 0, result)
+                    case = Workload("admission", 0, (result,), (delivery,), (), enabled=enabled)
+                    control, _ = paired_replay(case)
+                    self.assertEqual(bool(control.created), created)
+                    self.assertEqual(bool(control.observations), enabled and admitted)
+                    integrated = workflow_trace(case)
+                    self.assertEqual(integrated.created, control.created)
+                    self.assertEqual(integrated.skipped, {1} if created and not control.observations else set())
+
+
+class SweepRequests:
+    """Mock gh_text for sweep calls only. Each slurped page is a separate request."""
+    def __init__(self, responses):
+        self.responses = iter(responses)
+        self.count = 0
+
+    def __call__(self, args, *, timeout=None):
+        response = next(self.responses)
+        self.count += 1
+        if isinstance(response, Exception):
+            raise response
+        if "--paginate" in args:
+            self.count += max(0, len(response) - 1)
+        return json.dumps(response)
+
+
+@dataclass(frozen=True)
+class Execution:
+    """One synthetic sweep job. The delivery occurrence identifies the sweep, not its upstream run."""
+    run_id: int
+    job: str
+    state: str = "completed"
+    pr: int | None = None
+    attempt: int = 1
+    allocation: int | None = None
+    completed: int | None = None
+    requests: int | None = None
+
+    def state_at(self, cutoff):
+        if self.allocation is not None and self.allocation > cutoff:
+            return "queued"
+        if self.completed is not None and self.completed > cutoff:
+            if self.allocation is not None:
+                return "running"
+            return "queued" if self.state == "cancelled_before" else "unknown"
+        if self.state == "cancelled":
+            return "cancelled_unknown" if self.allocation is None else "cancelled_after"
+        return self.state
+
+
+NON_STARTS = {"skipped", "replaced", "held", "queued", "cancelled_before"}
+JOB_STATES = NON_STARTS | {"completed", "cancelled_unknown", "cancelled_after", "running", "unknown"}
+JOB_METRICS = JOB_STATES | {"cancelled", "executed", "starts", "seconds", "requests"}
+
+
+@dataclass
+class Accounting:
+    workload: Workload
+    counts: Counter = field(default_factory=Counter)
+    starts_by_job: Counter = field(default_factory=Counter)
+    gaps: set[str] = field(default_factory=set)
+
+    @property
+    def denominator(self):
+        return sum(d.second <= self.workload.cutoff for d in self.workload.deliveries)
+
+    def total(self, metric):
+        if metric != "created" and metric not in JOB_METRICS:
+            raise KeyError(metric)
+        return None if metric in self.gaps else self.counts[metric]
+
+    def rate(self, metric):
+        total = self.total(metric)
+        return total / self.denominator if total is not None and self.denominator else None
+
+    def saving(self, other, metric):
+        if self.workload != other.workload:
+            raise ValueError("Savings require the same original workload")
+        left, right = self.total(metric), other.total(metric)
+        return left - right if left is not None and right is not None else None
+
+
+def account(trace, jobs):
+    """Count sweep work only. jobs supplies each admitted run's evidence as of the cutoff."""
+    result = Accounting(trace.workload)
+    counts = result.counts
+    counts["created"] = len(trace.created)
+    for delivery in trace.created:
+        if not trace.workload.enabled or not delivery.result.admitted() or delivery.occurrence in trace.skipped:
+            counts["skipped"] += 1  # Resolve skipped; the workflow still exists.
+            continue
+        if delivery.cancelled_before_lookup:
+            counts["cancelled_before"] += 1
+            counts["cancelled"] += 1
+            continue
+        seen = set()
+        started = uncertain = False
+        for row in jobs(delivery):
+            key = (row.attempt, row.job, row.pr)
+            if row.run_id != delivery.occurrence or key in seen:
+                raise ValueError("Unlinked or duplicate sweep job")
+            seen.add(key)
+            state = row.state_at(trace.workload.cutoff)
+            if state not in JOB_STATES:
+                raise ValueError("Unknown sweep job state")
+            counts[state] += 1
+            if state.startswith("cancelled_"):
+                counts["cancelled"] += 1
+            if state == "cancelled_unknown":
+                result.gaps.update(("cancelled_before", "cancelled_after"))
+            if state == "unknown":
+                result.gaps.update(("queued", "running"))
+            if state in NON_STARTS:
+                continue
+            if row.allocation is None:
+                uncertain = True
+                result.gaps.update(("starts", "seconds", "requests"))
+                continue
+            if row.allocation < delivery.second:
+                raise ValueError("Allocation outside the observed run")
+            started = True
+            counts["starts"] += 1
+            result.starts_by_job[row.job] += 1
+            if row.requests is None or (row.completed is not None and row.completed > trace.workload.cutoff):
+                result.gaps.add("requests")
+            else:
+                counts["requests"] += row.requests
+            if state == "running" or row.completed is None:
+                result.gaps.add("seconds")
+            elif row.completed < row.allocation:
+                raise ValueError("Completion precedes allocation")
+            else:
+                counts["seconds"] += row.completed - row.allocation
+        if not seen:
+            result.gaps.update(JOB_METRICS)
+        elif started:
+            counts["executed"] += 1
+        elif uncertain:
+            result.gaps.add("executed")
+    return result
+
+
+class AccountingTest(unittest.TestCase):
+    def traces(self, count, suppress=lambda d: False):
+        check = Completion(0, "check_run", "external", HEAD)
+        deliveries = tuple(Delivery(i, i, check) for i in range(1, count + 1))
+        return paired_replay(Workload("accounting", 30, (check,), deliveries, ()), suppress)
+
+    def test_paired_totals_keep_attempts_and_pr_jobs_but_not_extra_creations(self):
+        control, variant = self.traces(2, lambda d: d.occurrence == 1)
+
+        def jobs(d):
+            yield Execution(d.occurrence, "resolve", allocation=2, completed=5, requests=1)
+            if d.occurrence == 1:
+                yield Execution(1, "writer", pr=14, allocation=5, completed=9, requests=2)
+                yield Execution(1, "writer", pr=15, allocation=5, completed=9, requests=1)
+                yield Execution(1, "writer", pr=14, attempt=2, allocation=10, completed=12, requests=1)
+
+        before, after = account(control, jobs), account(variant, jobs)
+        self.assertEqual((before.denominator, after.denominator), (2, 2))
+        for metric, left, right in (("created", 2, 1), ("executed", 2, 1), ("starts", 5, 1),
+                                    ("seconds", 16, 3), ("requests", 6, 1)):
+            with self.subTest(metric=metric):
+                self.assertEqual((before.total(metric), after.total(metric)), (left, right))
+                self.assertEqual((before.rate(metric), after.rate(metric)), (left / 2, right / 2))
+                self.assertEqual(before.saving(after, metric), left - right)
+                self.assertEqual(after.saving(before, metric), right - left)
+        self.assertEqual(before.starts_by_job, {"resolve": 2, "writer": 3})
+        with self.assertRaisesRegex(ValueError, "workload"):
+            before.saving(account(self.traces(1)[0], jobs), "starts")
+
+    def test_non_creation_skip_replacement_hold_and_cancellations(self):
+        queue = Completion(0, "workflow_run", "CI", HEAD, branch=QUEUE_BRANCH)
+        actions = Completion(0, "check_run", "github-actions", HEAD)
+        check = Completion(0, "check_run", "external", HEAD)
+        deliveries = tuple(Delivery(i, 0, r) for i, r in enumerate((queue, actions) + (check,) * 6))
+        control, _ = paired_replay(Workload("states", 10, (queue, actions, check), deliveries, ()))
+        rows = {2: Execution(2, "resolve", "replaced"),
+                3: Execution(3, "resolve", "held"),
+                4: Execution(4, "resolve", "queued"),
+                5: Execution(5, "resolve", "cancelled_before"),
+                6: Execution(6, "resolve", "cancelled", allocation=6, completed=9, requests=1),
+                7: Execution(7, "resolve", allocation=7, completed=7, requests=0)}
+        counts = account(control, lambda d: [rows[d.occurrence]])
+        self.assertEqual((counts.denominator, counts.total("created"), counts.total("executed")), (8, 7, 2))
+        self.assertEqual((counts.total("starts"), counts.total("seconds"), counts.total("requests")), (2, 3, 1))
+        self.assertEqual(counts.total("cancelled"), 2)
+        for state in ("skipped", "replaced", "held", "queued", "cancelled_before", "cancelled_after"):
+            self.assertEqual(counts.total(state), 1, state)
+
+    def test_missing_evidence_blocks_only_unsupported_rates_and_savings(self):
+        control, removed = self.traces(1, lambda d: True)
+        empty = account(removed, self.fail)
+        unknown = account(control, lambda d: [Execution(1, "resolve", "cancelled")])
+        self.assertEqual(unknown.total("cancelled_unknown"), 1)
+        self.assertEqual(unknown.total("cancelled"), 1)
+        self.assertIsNone(unknown.total("cancelled_before"))
+        self.assertIsNone(unknown.total("cancelled_after"))
+        self.assertEqual(unknown.total("created"), 1)
+        for metric in ("executed", "starts", "seconds", "requests"):
+            self.assertIsNone(unknown.total(metric))
+            self.assertIsNone(unknown.rate(metric))
+            self.assertIsNone(unknown.saving(empty, metric))
+            self.assertEqual(empty.total(metric), 0)
+        running = account(control, lambda d: [Execution(1, "resolve", "running", allocation=3)])
+        self.assertEqual(running.total("starts"), 1)
+        self.assertIsNone(running.total("seconds"))
+        self.assertIsNone(running.total("requests"))
+        missing = account(control, lambda d: [])
+        self.assertEqual(missing.total("created"), 1)
+        for metric in ("starts", "skipped", "cancelled", "held"):
+            self.assertIsNone(missing.total(metric))
+        self.assertIsNone(account(self.traces(0)[0], self.fail).rate("starts"))
+
+    def test_unlinked_or_duplicate_rows_do_not_inflate_costs(self):
+        control, _ = self.traces(1)
+        row = Execution(1, "resolve", allocation=1, completed=2, requests=1)
+        for rows in ([row, row], [Execution(2, "resolve")]):
+            with self.assertRaisesRegex(ValueError, "sweep job"):
+                account(control, lambda d: rows)
+
+    def test_cancelled_after_cutoff_is_still_running_at_observation(self):
+        control, _ = self.traces(31)
+        counts = account(control, lambda d: [Execution(d.occurrence, "resolve", "cancelled",
+                                                     allocation=d.second, completed=31)])
+        self.assertEqual((counts.denominator, counts.total("created"), counts.total("running")), (30, 30, 30))
+        self.assertEqual(counts.total("cancelled_after"), 0)
+        self.assertEqual(counts.total("cancelled"), 0)
+        self.assertIsNone(counts.total("seconds"))
+
+    def test_only_mocked_sweep_requests_count_including_failed_poll_and_pages(self):
+        since = "2026-12-17T09:00:00Z"
+        run = {"id": 3, "created_at": since, "display_title": "SDD review triage: PR #14"}
+        api = SweepRequests([subprocess.CalledProcessError(1, "gh"),
+                             [{"workflow_runs": []}, {"workflow_runs": [run]}]])
+        with patch.object(triage_sweep, "gh_text", side_effect=api):
+            self.assertTrue(triage_sweep.wait_until_dispatched(
+                lambda: triage_sweep.fetch_dispatched_triage_runs("example/repo", since),
+                14, since, set(), lambda delay: None))
+        self.assertEqual(api.count, 3)
+        control, _ = self.traces(1)
+        counts = account(control, lambda d: [Execution(1, "writer", pr=14, allocation=2, completed=9,
+                                                      requests=api.count)])
+        self.assertEqual(counts.total("requests"), 3)
+        self.assertEqual(counts.rate("requests"), 3)
+        self.assertEqual(api.count, 3)
+
+
+@dataclass(frozen=True)
+class Obligation:
+    pr: int
+    head: str
+    kind: str
+    origin: str | None
+    eligible: int
+    deadline: int | None = None
+    repo: str = "example/repo"
+
+
+@dataclass(frozen=True)
+class Outcome:
+    obligation: Obligation
+    at: int | None
+    dispatch: str | None
+    queue: int = 0
+    failed: bool = False
+    delivery: int | None = None
+
+
+@dataclass
+class Actions:
+    delays: dict = field(default_factory=dict)
+    dispatches: set = field(default_factory=set)
+    failed: set = field(default_factory=set)
+    duplicates: set = field(default_factory=set)
+    missed: set = field(default_factory=set)
+    unknown: set = field(default_factory=set)
+    invalid: set = field(default_factory=set)
+
+    @property
+    def safe(self):
+        return not (self.duplicates or self.missed or self.unknown or self.invalid)
+
+    def extra(self, control):
+        return {o: self.delays[o] - control.delays[o] for o in self.delays.keys() & control.delays.keys()}
+
+    def late(self, control):
+        return {o for o, extra in self.extra(control).items() if o.deadline is None and extra > 60}
+
+
+def partially_matches(incomplete, obligation):
+    """Missing origin or head is unknown, not a mismatch; an explicit different value still differs."""
+    return replace(incomplete, origin=incomplete.origin or obligation.origin,
+                   head=incomplete.head or obligation.head) == obligation
+
+
+def match_actions(expected, outcomes, cutoff, *, complete=True):
+    """Match effects, not notifications. One dispatch can cover several replies."""
+    actions = Actions()
+    expected = set(expected)
+    seen = set()
+    for result in outcomes:
+        o, at, dispatch = result.obligation, result.at, result.dispatch
+        if not o.origin or not o.head or not dispatch or at is None or at > cutoff:
+            actions.unknown.add(o)
+            continue
+        if (o, dispatch) in seen:
+            continue
+        seen.add((o, dispatch))
+        if result.failed:
+            actions.failed.add(dispatch)
+            continue
+        actions.dispatches.add(dispatch)
+        elapsed = at - result.queue
+        if o not in expected or elapsed < o.eligible or (o.deadline is not None and elapsed > o.deadline):
+            actions.invalid.add(o)
+        elif o in actions.delays:
+            actions.duplicates.add(dispatch)
+        else:
+            actions.delays[o] = elapsed - o.eligible
+    for o in expected - actions.delays.keys() - actions.unknown:
+        if (not complete or not o.origin or o.eligible > cutoff
+                or any(partially_matches(u, o) for u in actions.unknown)):
+            actions.unknown.add(o)
+        else:
+            actions.missed.add(o)
+    return actions
+
+
+class ActionTimingTest(unittest.TestCase):
+    def test_distinct_replies_redelivery_batch_and_failed_attempt(self):
+        a, b = (Obligation(14, HEAD, "reply", key, 1) for key in ("reply-A", "reply-B"))
+        first = Outcome(a, 3, "dispatch-A", delivery=1)
+        second = Outcome(b, 4, "dispatch-B", delivery=2)
+        actions = match_actions((a, b), [first, second, replace(first, delivery=3)], cutoff=10)
+        self.assertEqual(actions.delays, {a: 2, b: 3})
+        self.assertEqual(actions.dispatches, {"dispatch-A", "dispatch-B"})
+        self.assertTrue(actions.safe)
+        batch = match_actions((a, b), [Outcome(a, 2, "failed", failed=True), first,
+                                       replace(first, obligation=b)], cutoff=10)
+        self.assertEqual(batch.dispatches, {"dispatch-A"})
+        self.assertEqual(batch.failed, {"failed"})
+        self.assertTrue(batch.safe)
+        duplicate = match_actions((a, b), [first, second, replace(first, dispatch="extra")], cutoff=10)
+        self.assertEqual(duplicate.duplicates, {"extra"})
+        self.assertFalse(duplicate.safe)
+
+    def test_per_action_limit_not_median_and_no_deadline_grace(self):
+        expected = tuple(Obligation(14, HEAD, "reply", str(i), 10) for i in range(3))
+        a, b, c = expected
+        control = match_actions(expected, [Outcome(o, 30, o.origin) for o in expected], cutoff=200)
+        for extra in (60, 61):
+            candidate = match_actions(expected, [Outcome(a, 30 + extra + 40, "a", queue=40),
+                                                  Outcome(b, 11, "b"), Outcome(c, 12, "c")], cutoff=200)
+            self.assertLess(median(candidate.delays.values()), median(control.delays.values()))
+            self.assertEqual(candidate.extra(control)[a], extra)
+            self.assertEqual(candidate.late(control), {a} if extra > 60 else set())
+        fixed = replace(a, deadline=30)
+        for at in (9, 30, 31):
+            result = match_actions((fixed,), [Outcome(fixed, at, "a")], cutoff=50)
+            self.assertEqual(result.safe, at == 30)
+
+    def test_incomplete_is_not_a_miss_and_wrong_revision_never_matches(self):
+        action = Obligation(14, HEAD, "review", "review-A", 1)
+        for outcome in (Outcome(action, None, "x"), Outcome(action, 2, None),
+                        Outcome(replace(action, origin=None), 2, "x"), Outcome(replace(action, head=""), 2, "x"),
+                        Outcome(replace(action, origin=None, head=""), 2, "x"), Outcome(action, 21, "x")):
+            result = match_actions((action,), [outcome], cutoff=20)
+            self.assertFalse(result.safe)
+            self.assertFalse(result.missed)
+            self.assertTrue(result.unknown)
+        self.assertEqual(match_actions((action,), [], cutoff=20, complete=False).unknown, {action})
+        stale = Outcome(replace(action, head="b" * 40), 2, "x")
+        result = match_actions((action,), [stale], cutoff=20)
+        self.assertEqual(result.missed, {action})
+        self.assertEqual(result.invalid, {stale.obligation})
+        unattributed = Outcome(replace(action, origin=None, head="b" * 40), 2, "x")
+        self.assertEqual(match_actions((action,), [unattributed], cutoff=20).missed, {action})
+
+
+SOURCES = ("external", *CONTROL_WORKFLOWS)
+REPO = "example/repo"
+
+
+def pull(number, *, head=HEAD, repo=REPO, state="open"):
+    return {"number": number, "state": state, "draft": False,
+            "head": {"sha": head, "ref": "feature", "repo": {"full_name": repo}},
+            "base": {"repo": {"full_name": REPO}}, "user": {"login": "owner", "type": "User"}}
+
+
+def completion_pair(source, substitute="absent", *, at=2, cutoff=20, conclusion="success", gap=5):
+    """The substitute result exists even if its notification never arrives."""
+    def result(name, second):
+        event = "check_run" if name == "external" else "workflow_run"
+        return Completion(second, event, name, HEAD, conclusion=conclusion)
+
+    first = result(source, at)
+    alternative = "CI" if source == "external" else "external"
+    other = result(source if substitute == "same-source" else alternative, at + gap)
+    deliveries = (Delivery(1, at, first),)
+    if substitute != "absent":
+        deliveries += (Delivery(2, other.second, other, cancelled_before_lookup=substitute == "cancelled"),)
+    case = Workload(f"{source}/{substitute}", cutoff, (first, other), deliveries, ())
+    return paired_replay(case, lambda d: d.result.producer == source)
+
+
+def head_runs(observations, busy_until):
+    """Same-head runs: one stays active while its writers wait for the lock; the newest pending replaces older ones."""
+    survivors, state = [], {}
+    for delivery, _ in observations:
+        head, now = delivery.result.head, delivery.second
+        end, pending = state.get(head, (None, None))
+        if pending and end <= now:
+            survivors.append((pending, end))
+            end, pending = max(busy_until, end), None
+        if end is None or end <= now:
+            survivors.append((delivery, now))
+            end = max(busy_until, now)
+        else:
+            pending = delivery
+        state[head] = end, pending
+    survivors += [(pending, end) for end, pending in state.values() if pending]
+    return survivors
+
+
+def discover_actions(trace, pages, live, expected, busy_until=0):
+    """Every surviving run's PR writer queues behind the active writer and re-checks under its lock."""
+    writers = []
+    for delivery, start in head_runs(trace.observations, busy_until):
+        head = delivery.result.head
+        with patch.object(triage_sweep, "gh_text", side_effect=SweepRequests([pages])) as read:
+            try:
+                numbers = triage_sweep.resolve_numbers(REPO, "", head)
+            except subprocess.CalledProcessError:
+                continue
+            read.assert_called_once_with(
+                ["api", "--paginate", "--slurp", f"repos/{REPO}/commits/{head}/pulls?per_page=100"], timeout=None)
+        writers += [(number, max(busy_until, start), delivery) for number in sorted(set(numbers))]
+
+    outcomes = []
+    published = set()
+    for number, at, delivery in writers:
+        pr = next(p for page in pages for p in page if p["number"] == number)
+        with patch.object(triage_sweep, "gh_text", side_effect=SweepRequests([live[number]])):
+            if triage_sweep.target_blocker(REPO, pr):
+                continue
+        action, _ = publication((number, "held"), number in published)
+        if action == "dispatch":
+            published.add(number)
+            review = Obligation(number, pr["head"]["sha"], "review", "held", 1)
+            outcomes.append(Outcome(review, at, f"{delivery.occurrence}:{number}", delivery=delivery.occurrence))
+    return match_actions(expected, outcomes, trace.workload.cutoff)
+
+
+class DiscoveryReplayTest(unittest.TestCase):
+    def setUp(self):
+        self.pages = [[pull(14), pull(15, repo="fork/repo"), pull(16, state="closed")],
+                      [pull(14), pull(17), pull(18, head="b" * 40), pull(19)]]
+        self.live = {14: pull(14), 17: pull(17), 19: pull(19, head="c" * 40)}
+        self.expected = tuple(Obligation(n, HEAD, "review", "held", 1) for n in (14, 17))
+
+    def test_all_pages_not_hints_and_no_stale_writes(self):
+        for conclusion in ("success", "failure"):
+            for hints in (None, (), (0, -1), (15, 18)):
+                check = Completion(1, "check_run", "external", HEAD, conclusion=conclusion)
+                case = Workload("external", 20, (check,), (Delivery(1, 2, check, hints),), ())
+                control, variant = paired_replay(case, lambda d: d.result.event == "check_run")
+                actions = discover_actions(control, self.pages, self.live, self.expected)
+                self.assertTrue(actions.safe)
+                self.assertEqual(actions.delays, {o: 1 for o in self.expected})
+                lost = discover_actions(variant, self.pages, self.live, self.expected)
+                self.assertEqual(lost.missed, set(self.expected))
+
+    def test_each_source_sole_cancelled_or_overlapping(self):
+        for source in SOURCES:
+            for substitute in ("absent", "cancelled", "delivered"):
+                control, candidate = completion_pair(source, substitute)
+                before, after = [discover_actions(t, self.pages, self.live, self.expected)
+                                 for t in (control, candidate)]
+                self.assertTrue(before.safe)
+                self.assertEqual(after.safe, substitute == "delivered")
+                self.assertEqual(after.missed, set() if after.safe else set(self.expected))
+                if after.safe:
+                    self.assertEqual(after.extra(before), {o: 5 for o in self.expected})
+                elif substitute == "cancelled":
+                    counts = account(candidate, lambda d: self.fail("Cancelled lookup started"))
+                    self.assertEqual((counts.total("created"), counts.total("cancelled"), counts.total("starts")),
+                                     (1, 1, 0))
+
+    def test_reordered_duplicate_coalesces_behind_writer_without_queue_displacement(self):
+        early = Completion(1, "check_run", "external", HEAD)
+        later = Completion(2, "workflow_run", "CI", HEAD)
+        excluded = (replace(early, branch=QUEUE_BRANCH), replace(later, trigger="merge_group"),
+                    replace(later, branch=QUEUE_BRANCH), replace(early, producer="github-actions"))
+        deliveries = (Delivery(1, 4, early), Delivery(2, 3, later), Delivery(3, 5, early),
+                      *(Delivery(i, i + 2, result) for i, result in enumerate(excluded, 4)))
+        case = Workload("burst", 20, (early, later, *excluded), deliveries, ())
+        control, candidate = paired_replay(case, lambda d: d.result == early)
+        self.assertEqual([(d.occurrence, at) for d, at in head_runs(control.observations, 12)], [(2, 3), (3, 12)])
+        for trace, runs in ((control, 2), (candidate, 1)):
+            with patch.object(triage_sweep, "target_blocker", wraps=triage_sweep.target_blocker) as checked:
+                actions = discover_actions(trace, self.pages, self.live, self.expected, busy_until=12)
+            self.assertEqual(checked.call_count, 3 * runs, "every surviving PR writer rechecks under its lock")
+            self.assertEqual(actions.delays, {o: 11 for o in self.expected})
+            self.assertEqual(actions.dispatches, {"2:14", "2:17"})
+            self.assertTrue(actions.safe)
+
+    def test_empty_or_failed_lookup_cannot_broaden_scope(self):
+        trace, _ = completion_pair("external", "absent")
+        for pages in ([], [[]], subprocess.CalledProcessError(1, "gh")):
+            actions = discover_actions(trace, pages, {}, self.expected)
+            self.assertFalse(actions.dispatches)
+            self.assertEqual(actions.missed, set(self.expected))
+
+
+def recover_review(trace, visible, *, native_wait=False):
+    """A conflict suppressed the request run unless a native wait is explicitly present."""
+    start = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    bot = {"login": "Copilot"}
+    request = {"event": "review_requested", "requested_reviewer": bot, "created_at": "2026-12-15T00:00:00Z"}
+    review = {"event": "reviewed", "user": bot,
+              "submitted_at": (start + timedelta(seconds=visible)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    runs = [{"event": "pull_request_review", "conclusion": "action_required", "jobs": [],
+             "display_title": "SDD review triage: PR #14", "created_at": review["submitted_at"]}]
+    obligation = Obligation(14, HEAD, "triage", "held", visible, visible + 20 if visible <= 720 else None)
+    checks = [d.second for d, _ in trace.observations]
+    waiter = 120 if native_wait else None
+    if not native_wait:
+        for at in checks:
+            if at < visible and triage_sweep.needs_waiter(
+                    [request], 14, lambda since: [], start + timedelta(seconds=at)):
+                waiter = at
+                break
+    finish = None
+    if waiter is not None:
+        clock = [waiter]
+        with patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
+            triage_sweep.wait_for_review(
+                lambda remaining: [request, review] if clock[0] >= visible else [request],
+                lambda delay: clock.__setitem__(0, clock[0] + delay))
+        finish = clock[0]
+        checks.append(finish)  # The workflow also runs its final writer on timeout.
+    outcomes = []
+    def listing(path):
+        # A held review event never appears in a workflow_dispatch listing.
+        return [{"workflow_runs": [r for r in runs if "event=workflow_dispatch" not in path
+                                   or r["event"] == "workflow_dispatch"]}]
+
+    thread = {"comments": [{"author": {"login": "Copilot", "__typename": "Bot"}}]}
+    with patch.object(triage_sweep, "gh_pages", side_effect=listing):
+        for at in sorted(checks):
+            timeline = [request, review] if at >= visible else [request]
+            action, _, _ = triage_sweep.plan(pull(14), timeline, lambda: [thread],
+                                             lambda: triage_sweep.fetch_triage_runs(REPO), lambda user: user == "owner")
+            if action == "dispatch":
+                outcomes.append(Outcome(obligation, at, f"triage:{at}"))
+                runs.append(dict(runs[0], event="workflow_dispatch", status="queued"))
+    return match_actions([obligation], outcomes, trace.workload.cutoff), finish
+
+
+def decision_actions(trace, grouped_reply, trusted):
+    """The direct reply event competes with a writer; only later activity can retry."""
+    threads = [decisions.thread(11), decisions.thread(22)]
+    can_write = lambda login: trusted and login == "owner"
+    author = {"login": "owner", "__typename": "User"}
+    timeline = []
+
+    def view():
+        return triage_sweep.decision_view(decisions.REPO, decisions.PR, threads, can_write, timeline)
+
+    if grouped_reply:
+        index = view()
+        timeline.extend([decisions.comment(index.render()),
+                         decisions.comment(f"triage: apply E11 E22 @{index.code}", 401, 4, "owner", "User")])
+    else:
+        threads[0]["comments"].append(decisions.reply(401, "triage: apply", 4, author))
+
+    def reply(item):
+        return Obligation(14, HEAD, "reply", f"401:{item}", 6, repo=decisions.REPO)
+
+    expected = [reply("E11"), reply("E22")] if grouped_reply else [reply("E11")]
+    outcomes = []
+    for at in [4, *(d.second for d, _ in trace.observations)]:
+        active = [{"display_title": "SDD review triage: PR #14", "status": "in_progress"}] if at < 6 else []
+        if grouped_reply:
+            original = decisions.reply(401, timeline[1]["body"], 4, author)
+            with patch.object(triage_sweep, "_review_query", return_value={"node": original}), \
+                    patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=active), \
+                    patch.object(triage_sweep, "run_gh"):
+                selected = triage_sweep.grouped_decision(view(), timeline, can_write, False)
+            if selected:
+                outcomes.extend(Outcome(reply(item), at, f"group:{at}") for item in selected.ids)
+        else:
+            action, _, _ = triage_sweep.plan(decisions.PR, timeline, lambda: threads, lambda: [],
+                                             can_write, lambda since: active)
+            if action == "dispatch":
+                outcomes.append(Outcome(reply("E11"), at, f"inline:{at}"))
+    return match_actions(expected if trusted else [], outcomes, trace.workload.cutoff)
+
+
+class ReviewRecoveryTest(unittest.TestCase):
+    def test_missed_request_after_conflict_and_final_check(self):
+        for source in SOURCES:
+            control, suppressed = completion_pair(source, "cancelled", at=120, cutoff=800)
+            for visible, check in ((121, 140), (700, 700), (719, 720), (720, 720)):
+                result, finish = recover_review(control, visible)
+                self.assertEqual(finish, check)
+                self.assertTrue(result.safe)
+                self.assertEqual(list(result.delays.values()), [check - visible])
+                lost, finish = recover_review(suppressed, visible)
+                self.assertIsNone(finish)
+                self.assertEqual(len(lost.missed), 1)
+
+    def test_held_review_after_wait_requires_later_activity(self):
+        for source in SOURCES:
+            control, suppressed = completion_pair(source, at=730, cutoff=800)
+            for trace, covered in ((control, True), (suppressed, False)):
+                result, finish = recover_review(trace, 721, native_wait=True)
+                self.assertEqual(finish, 720)
+                self.assertEqual(result.safe, covered)
+                self.assertEqual(len(result.missed), int(not covered))
+                if covered:
+                    self.assertEqual(list(result.delays.values()), [9])
+
+    def test_substitute_recovers_the_same_request_and_deduplicates(self):
+        for source in SOURCES:
+            before, after = [recover_review(trace, 121)[0]
+                             for trace in completion_pair(source, "delivered", at=120, cutoff=800)]
+            self.assertTrue(before.safe and after.safe)
+            self.assertEqual(list(before.delays.values()), [4])
+            self.assertEqual(list(after.delays.values()), [4])
+            self.assertEqual(len(before.dispatches), 1)
+
+    def test_inline_and_grouped_decisions_wait_for_writer_and_require_trust(self):
+        for source in SOURCES:
+            for grouped_reply in (False, True):
+                for trusted in (False, True):
+                    control, candidate = completion_pair(source, "cancelled", at=6)
+                    before, after = [decision_actions(t, grouped_reply, trusted) for t in (control, candidate)]
+                    self.assertTrue(before.safe)
+                    self.assertEqual(len(before.dispatches), int(trusted))
+                    self.assertEqual(len(before.delays), (2 if grouped_reply else 1) if trusted else 0)
+                    self.assertEqual(len(after.missed), len(before.delays))
+                    self.assertFalse(after.dispatches)
+
+    def test_unanswered_escalation_refreshes_index_and_gates_not_independent_review(self):
+        threads = [decisions.thread(11)]
+        writer = lambda user: user == "owner"
+        original = triage_sweep.decision_view(REPO, pull(14), threads, writer, [])
+        index = decisions.comment(original.render())
+        threads.append(dict(decisions.thread(22), isResolved=True))
+        self.assertEqual(triage_sweep.review_thread_counts(threads, writer), (2, ["PRRT_11", "PRRT_22"]))
+        stopped = dict(pull(14), labels=[{"name": "sdd:needs-input"}])
+        self.assertFalse(triage_sweep.gates_stale(stopped, threads, writer, []))
+        for source in SOURCES:
+            for eligible, trace in zip((True, False), completion_pair(source, "cancelled")):
+                with patch.object(triage_sweep, "run_gh") as write, redirect_stdout(None):
+                    for delivery, _ in trace.observations:
+                        view = triage_sweep.decision_view(REPO, pull(14), threads, writer, [index])
+                        triage_sweep.refresh_index(view, False)
+                        if triage_sweep.gates_stale(pull(14), threads, writer, []):
+                            cancelled = {"id": 91, "status": "completed", "event": "pull_request",
+                                         "conclusion": "cancelled"}
+                            with patch.object(triage_sweep, "gh_pages", return_value=[{"workflow_runs": [cancelled]}]), \
+                                    patch.object(triage_sweep, "gh_text", side_effect=[delivery.result.head, "b" * 40]):
+                                triage_sweep.refresh_gates(REPO, pull(14), False)
+                                triage_sweep.refresh_gates(REPO, pull(14), False)
+                    self.assertEqual(write.call_count, 2 if eligible else 0)
+                    if eligible:
+                        update, rerun = [call.args[0] for call in write.call_args_list]
+                        self.assertIn("PATCH", update)
+                        self.assertIn("E22", update[-1])
+                        self.assertEqual(rerun, ["run", "rerun", "91", "--repo", REPO])
+
+    def test_notice_and_dispatch_visibility_across_overlapping_checks(self):
+        for source in SOURCES:
+            for trace in completion_pair(source, "delivered"):
+                for kind, expected in (("notice", ("ask", 0)), ("new review", ("dispatch", 5))):
+                    actions = []
+                    for _ in trace.observations:
+                        result = publication((14, kind), bool(actions))
+                        if result[0] != "skip":
+                            actions.append(result)
+                    self.assertEqual(actions, [expected])
+        clock = [0]
+        with patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
+            self.assertFalse(triage_sweep.wait_until_dispatched(
+                lambda: [], 14, decisions.at(1), set(), lambda delay: clock.__setitem__(0, clock[0] + delay)))
+        self.assertEqual(clock[0], 30)
+
+
+def pause_pair(source, first, last, overlap):
+    return completion_pair(source, "delivered" if overlap else "same-source",
+                           at=first, gap=last - first, cutoff=60)
+
+
+def relay_actions(trace, used, stop=None):
+    relay = Obligation(14, HEAD, "relay", "session-88", 0, 60, repo="o/r")
+    observations = [d for d, _ in trace.observations]
+    outcomes = []
+    if observations:
+        first, last = observations[0], observations[-1]
+        at, session = shutdown(first.second, last.second if last != first else None, used, stop=stop,
+                               event=first.result.event, last_event=last.result.event)
+        if session is not None:
+            if session != used + 1:
+                raise AssertionError("Relay used the wrong continuation allowance")
+            outcomes.append(Outcome(relay, at, f"session:{session}", delivery=first.occurrence))
+    return match_actions([] if stop else [relay], outcomes, trace.workload.cutoff)
+
+
+def recovery_actions(trace, coordinate, enabled, *, opt_out=False):
+    """Project #185 writer admission only. CI recovery executes against the existing fake services."""
+    case = ci_tests.SweepIntegrationTest()
+    case.setUp()
+    try:
+        first = trace.workload.results[0]
+        clean = first.conclusion == "success"
+        incident = Obligation(7, HEAD, "clear" if clean else "retry", "run-101", first.second, repo=ci_tests.REPO)
+        review = Obligation(7, HEAD, "coordinate", "ready", first.second, repo=ci_tests.REPO)
+        expected = ([review] if coordinate else []) + ([incident] if enabled and not opt_out else [])
+        if clean:
+            # Both sides begin with the same outstanding retry, even when later opted out.
+            case.assertEqual(case.sweep()[0], 0)
+            case.ci.rerun("success")
+        case.env["SDD_AUTO_FIX_CI"] = "on" if enabled else "off"
+        case.variables["SDD_AUTO_FIX_CI"] = "on" if enabled and not opt_out else "off"
+        writes = len(case.history.writes)
+        outcomes = []
+        pending_review = coordinate
+        for d, _ in trace.observations:
+            if pending_review and d.result.head == case.pr.pr["head"]["sha"]:
+                outcomes.append(Outcome(review, d.second, f"writer:{d.occurrence}"))
+                pending_review = False
+            case.env["GITHUB_EVENT_NAME"] = d.result.event
+            retries = len(case.retry.endpoints)
+            updates = len(case.history.writes)
+            case.assertEqual(case.sweep()[0], 0)
+            if clean:
+                case.assertEqual(len(case.retry.endpoints), retries)
+                changed = len(case.history.writes) > updates and "passed" in case.history.comments[0]["body"]
+            else:
+                changed = len(case.retry.endpoints) > retries
+            if changed:
+                outcomes.append(Outcome(incident, d.second, f"ci:{d.occurrence}"))
+        if not enabled or opt_out:
+            case.assertEqual(len(case.history.writes), writes)
+        case.assertFalse(case.relay_comments)
+        case.assertLessEqual(len(case.retry.endpoints), 1)
+        return match_actions(expected, outcomes, trace.workload.cutoff)
+    finally:
+        case.doCleanups()
+
+
+def retry_deadline(trace, running, first_observation):
+    case = ci_tests.NotificationTest()
+    case.setUp()
+    try:
+        case.assertEqual(case.watch().outcome, "requested")
+        if running:
+            case.ci.run.update(status="in_progress", run_started_at="2026-12-10T11:05:00Z", run_attempt=2)
+        start = datetime.fromisoformat(ci_tests.LATER.replace("Z", "+00:00"))
+        stop = Obligation(7, HEAD, "stop", "run-101", first_observation, first_observation, ci_tests.REPO)
+        outcomes = []
+        deadline = 300 + 7200 if running else 1200
+        for at in [deadline - 1, *(d.second for d, _ in trace.observations)]:
+            alerts = len(case.alerts)
+            case.watch((start + timedelta(seconds=at)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            if len(case.alerts) > alerts:
+                outcomes.append(Outcome(stop, at, f"alert:{at}"))
+        case.assertEqual(len(case.retry.endpoints), 1)
+        case.assertEqual(len(case.alerts), 1)
+        return match_actions([stop], outcomes, trace.workload.cutoff)
+    finally:
+        case.doCleanups()
+
+
+class ShutdownReplayTest(unittest.TestCase):
+    def test_suppress_initial_observation_before_starting_either_waiter(self):
+        for first, last, used in ((-146, -117, 2), (-36, -20, 7)):
+            for source in SOURCES:
+                for overlap in (False, True):
+                    control, candidate = pause_pair(source, first, last, overlap)
+                    before, after = [relay_actions(trace, used) for trace in (control, candidate)]
+                    self.assertTrue(before.safe)
+                    self.assertEqual(len(before.dispatches), 1)
+                    self.assertEqual(after.safe, overlap)
+                    self.assertEqual(len(after.dispatches), int(overlap))
+                    self.assertEqual(len(after.missed), int(not overlap))
+
+    def test_manual_takeover_new_head_human_gate_and_opt_out_before_recheck(self):
+        for stop in ("manual", "head", "human", "off"):
+            for trace in pause_pair("external", -36, -20, True):
+                result = relay_actions(trace, 7, stop)
+                self.assertTrue(result.safe)
+                self.assertFalse(result.dispatches)
+
+    def test_duplicate_cannot_restart_expired_wait(self):
+        control, _ = pause_pair("CI", -600, -580, False)
+        self.assertEqual(len(relay_actions(control, 2).missed), 1)
+
+
+class RecoveryModeTest(unittest.TestCase):
+    def test_coordination_and_ci_are_independent_for_failure_and_clean_completion(self):
+        for source in SOURCES:
+            for coordination in (False, True):
+                for recovery in (False, True):
+                    for conclusion in ("failure", "success"):
+                        for substitute in ("delivered", "cancelled"):
+                            pair = completion_pair(source, substitute, conclusion=conclusion)
+                            before, after = [recovery_actions(t, coordination, recovery) for t in pair]
+                            self.assertTrue(before.safe)
+                            self.assertEqual(len(before.delays), int(coordination) + int(recovery))
+                            if substitute == "delivered":
+                                self.assertTrue(after.safe)
+                                self.assertEqual(after.extra(before), {o: 5 for o in before.delays})
+                            else:
+                                self.assertEqual(after.missed, set(before.delays))
+
+    def test_live_opt_out_prevents_retry_not_review_coordination(self):
+        for trace in completion_pair("SDD gates", "delivered", conclusion="failure"):
+            result = recovery_actions(trace, True, True, opt_out=True)
+            self.assertTrue(result.safe)
+            self.assertEqual([o.kind for o in result.delays], ["coordinate"])
+
+    def test_next_observation_cannot_move_retry_deadlines(self):
+        for source in SOURCES:
+            for running, deadline in ((False, 1200), (True, 300 + 7200)):
+                for offset in (0, 19):
+                    at = deadline + offset
+                    pair = completion_pair(source, "delivered", at=at, cutoff=at + 10)
+                    before, after = [retry_deadline(t, running, at) for t in pair]
+                    self.assertTrue(before.safe)
+                    self.assertEqual(list(before.delays.values()), [0])
+                    self.assertEqual(after.invalid, set(before.delays))
+
+
+FILTERS = (
+    ("checks", "external", "native", lambda d: d.result.event == "check_run"),
+    *((name, name, "native", lambda d, name=name: d.result.event == "workflow_run" and d.result.producer == name)
+      for name in CONTROL_WORKFLOWS),
+    ("branch", "CI", "native", lambda d: d.result.event == "workflow_run"
+     and fnmatchcase(d.result.branch or "", "feature/**")),
+    ("no hints", "external", "job", lambda d: d.result.event == "check_run" and not d.pr_hints),
+    ("app", "external", "job", lambda d: d.result.event == "check_run" and d.result.producer == "external"),
+    ("unknown app", None, "job", lambda d: d.result.event == "check_run" and not d.result.producer),
+    ("green check", "external", "job", lambda d: d.result.event == "check_run" and d.result.conclusion == "success"),
+    ("green workflow", "CI", "job", lambda d: d.result.event == "workflow_run" and d.result.conclusion == "success"),
+)
+
+
+def matrix_pair(source, substitute, stage, predicate, gap=10):
+    def result(name, at, run_id):
+        event = "workflow_run" if name in CONTROL_WORKFLOWS else "check_run"
+        return Completion(at, event, name, HEAD, "feature/topic", run_id=run_id, attempt=1, conclusion="success")
+
+    first = result(source, 2, 41)
+    second = result("external" if first.event == "workflow_run" else "CI", 2 + gap, 42)
+    deliveries = (Delivery(1, first.second, first, ()),)
+    if substitute != "absent":
+        deliveries += (Delivery(2, second.second, second, (), cancelled_before_lookup=substitute == "cancelled"),)
+    case = Workload(f"{source}/{substitute}", 80, (first, second), deliveries, ((14, "held"), (17, "held")))
+    if stage == "native":
+        return paired_replay(case, predicate)
+    if stage != "job":
+        raise ValueError("Unknown filter stage")
+    control, candidate = paired_replay(case)
+    return control, replace(candidate, skipped=frozenset(d.occurrence for d in candidate.created if predicate(d)))
+
+
+def percentiles(values):
+    ordered = sorted(values)
+    return (median(ordered), ordered[ceil(.95 * len(ordered)) - 1]) if ordered else (None, None)
+
+
+@dataclass
+class Projection:
+    cost: Accounting
+    actions: Actions
+    visibility: int = 0
+
+    def timing(self):
+        delays = self.actions.delays
+        return len(delays), len(self.cost.workload.expected_actions), *percentiles(delays.values())
+
+    def worst(self, control):
+        return max(self.actions.extra(control.actions).values(), default=None)
+
+    def qualifies(self, control):
+        return (control.actions.safe and self.actions.safe and self.actions.delays.keys() == control.actions.delays.keys()
+                and not self.actions.late(control.actions)
+                and any((control.cost.saving(self.cost, key) or 0) > 0 for key in ("created", "starts")))
+
+    def comparison(self, control):
+        def totals(row):
+            return (*(row.cost.total(k) for k in ("created", "executed", "starts", "seconds", "skipped",
+                                                  "cancelled", "requests")),
+                    len(row.actions.missed), len(row.actions.duplicates), row.visibility)
+
+        left, right = totals(control), totals(self)
+        delta = tuple(None if a is None or b is None else a - b for a, b in zip(left, right))
+        denominator = self.cost.denominator
+        rates = tuple(tuple(None if n is None or not denominator else n / denominator for n in row)
+                      for row in (left, right, delta))
+        return (left, right, delta, denominator, rates, control.timing(), self.timing(), self.worst(control))
+
+
+def measure(trace, recovery):
+    """Two held reviews on ordinary branches. Each job takes one synthetic second plus actual modeled waits."""
+    expected = [Obligation(n, HEAD, "review", origin, i)
+                for i, (n, origin) in enumerate(trace.workload.expected_actions, 1)]
+    prs = {n: pull(n) for n in (14, 17)}
+    for pr in prs.values():
+        pr.update(labels=[], requested_reviewers=[])
+        pr["head"]["ref"] = "feature/topic"
+        pr["base"].update(ref="main", sha="b" * 40)
+        for side in ("head", "base"):
+            pr[side]["repo"]["id"] = 1
+    pages = [[pr] for pr in prs.values()]
+    outcomes = []
+    dispatched = {}
+    visibility = 0
+
+    def jobs(d):
+        nonlocal visibility
+        lookup = SweepRequests([pages])
+        with patch.object(triage_sweep, "gh_text", side_effect=lookup):
+            numbers = triage_sweep.resolve_numbers(REPO, "", d.result.head)
+        yield Execution(d.occurrence, "resolve", allocation=d.second, completed=d.second + 1, requests=lookup.count)
+        end = d.second + 2
+        listing = [{"workflow_runs": list(dispatched.values())}]
+        for number in numbers:
+            pr = prs[number]
+            at = d.second + 2
+            since = "2026-12-17T09:00:00Z"
+            timeline = [{"event": "reviewed", "submitted_at": since, "user": {"login": "Copilot"}}]
+            thread = {"comments": [{"author": {"login": "Copilot", "__typename": "Bot"}}]}
+            reads = SweepRequests([listing, listing, listing, pr])
+            with patch.object(triage_sweep, "gh_text", side_effect=reads):
+                action, _, actor = triage_sweep.plan(pr, timeline, lambda: [thread],
+                                                     lambda: triage_sweep.fetch_triage_runs(REPO),
+                                                     lambda user: user == "owner")
+                if action == "dispatch":
+                    snapshot = triage_sweep.fetch_dispatched_triage_runs(REPO, since)
+                    if triage_sweep.publication_blocker(REPO, pr, triage_sweep._runs_for(snapshot, number)):
+                        raise AssertionError("Unexpected competing writer")
+            requests = reads.count
+            wait = 0
+            if action == "dispatch":
+                command = triage_sweep.dispatch_command(REPO, "main", number, pr["head"]["sha"], actor)
+                with patch.object(subprocess, "run") as send:
+                    triage_sweep.run_gh(command, False)
+                context = json.loads(next(arg.removeprefix("aw_context=") for arg in send.call_args.args[0]
+                                          if arg.startswith("aw_context=")))
+                if (context["repo"], context["item_number"], context["pr_head_sha"]) != (REPO, str(number), HEAD):
+                    raise AssertionError("Dispatch targeted the wrong PR or revision")
+                run = {"id": number, "created_at": since, "display_title": f"SDD review triage: PR #{number}",
+                       "status": "queued"}
+                polls = SweepRequests([listing, [{"workflow_runs": [run]}]])
+                clock = [0]
+                with patch.object(triage_sweep, "gh_text", side_effect=polls), \
+                        patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
+                    if not triage_sweep.wait_until_dispatched(
+                            lambda: triage_sweep.fetch_dispatched_triage_runs(REPO, since),
+                            number, since, {r["id"] for r in snapshot},
+                            lambda delay: clock.__setitem__(0, clock[0] + delay)):
+                        raise AssertionError("Dispatch never listed")
+                dispatched[number] = run
+                requests += send.call_count + polls.count
+                wait = clock[0]
+                visibility += wait
+                obligation = next(o for o in expected if o.pr == number)
+                outcomes.append(Outcome(obligation, at, f"{d.occurrence}:{number}", delivery=d.occurrence))
+            yield Execution(d.occurrence, "writer", pr=number, allocation=at - 1, completed=at + wait, requests=requests)
+            end = max(end, at + wait)
+        if recovery:
+            for number in numbers:
+                read = SweepRequests([prs[number]])
+                api = ci_tests.github.GitHub(REPO, read, triage_sweep)
+                try:
+                    api.snapshot(number)
+                except ci_tests.recovery.Ineligible:
+                    yield Execution(d.occurrence, "recover", pr=number, allocation=end, completed=end + 1,
+                                    requests=read.count)
+                else:
+                    raise AssertionError("Ordinary branch unexpectedly eligible for automatic repair")
+
+    cost = account(trace, jobs)
+    return Projection(cost, match_actions(expected, outcomes, trace.workload.cutoff), visibility)
+
+
+class CandidateMatrixTest(unittest.TestCase):
+    def test_each_filter_with_overlap_missing_and_cancelled_substitutes(self):
+        rows = {}
+        for name, source, stage, predicate in FILTERS:
+            for substitute in ("delivered", "absent", "cancelled"):
+                for recovery in (False, True):
+                    with self.subTest(name=name, substitute=substitute, recovery=recovery):
+                        control, candidate = matrix_pair(source, substitute, stage, predicate)
+                        self.assertEqual(control.results, candidate.results)
+                        before, after = [measure(t, recovery) for t in (control, candidate)]
+                        covered = substitute == "delivered"
+                        self.assertEqual(before.timing(), (2, 2, 2.5, 3))
+                        self.assertEqual(after.timing(), (2, 2, 12.5, 13) if covered else (0, 2, None, None))
+                        self.assertEqual(after.worst(before), 10 if covered else None)
+                        self.assertEqual(after.qualifies(before), covered)
+                        self.assertEqual(after.actions.missed, set() if covered else set(before.actions.delays))
+                        self.assertEqual(before.cost.saving(after.cost, "created"), int(stage == "native"))
+                        self.assertEqual(before.cost.saving(after.cost, "starts"), 5 if recovery else 3)
+                        self.assertEqual(before.cost.saving(after.cost, "skipped"), -int(stage == "job"))
+                        self.assertEqual(after.cost.total("cancelled"), int(substitute == "cancelled"))
+                        self.assertEqual(before.cost.denominator, 1 if substitute == "absent" else 2)
+                        comparison = after.comparison(before)
+                        extra = 2 if recovery else 0
+                        self.assertEqual(comparison[2], (int(stage == "native"), 1, 3 + extra,
+                                         (3 if covered else 13) + extra, -int(stage == "job"), 0,
+                                         (4 if covered else 16) + extra, 0 if covered else -2, 0, 0 if covered else 10))
+                        key = stage, substitute, "CI" if recovery else "no-CI"
+                        self.assertEqual(rows.setdefault(key, comparison), comparison)
+        for key, row in rows.items():
+            print(*key, "control, variant, savings, N, rates, timing, worst:", *row)
+
+    def test_no_credit_for_zero_saving_unknown_safety_or_late_delivery(self):
+        before, same = [measure(t, False) for t in matrix_pair("external", "delivered", "job", lambda d: False)]
+        self.assertFalse(same.qualifies(before))
+        for gap in (60, 61):
+            control, candidate = matrix_pair("external", "delivered", "native", lambda d: d.result.event == "check_run",
+                                             gap=gap)
+            before, after = [measure(t, False) for t in (control, candidate)]
+            self.assertEqual(after.qualifies(before), gap == 60)
+            after.actions.unknown.update(after.actions.delays)
+            self.assertFalse(after.qualifies(before))
+
+    def test_comparison_keeps_unknown_accounting_and_empty_workload_rates_undefined(self):
+        before, after = [measure(t, False) for t in matrix_pair("external", "delivered", "native",
+                                                                lambda d: d.result.event == "check_run")]
+        after.cost.gaps.add("seconds")
+        left, right, delta, denominator, rates, *_ = after.comparison(before)
+        self.assertIsNotNone(left[3])
+        self.assertIsNone(right[3])
+        self.assertIsNone(delta[3])
+        self.assertEqual(delta[2], before.cost.saving(after.cost, "starts"))
+        self.assertEqual([row[3] for row in rates], [left[3] / denominator, None, None])
+        empty = replace(after, cost=replace(after.cost, workload=replace(after.cost.workload, deliveries=())))
+        self.assertEqual(empty.cost.denominator, 0)
+        self.assertTrue(all(rate is None for row in empty.comparison(before)[4] for rate in row))
+
+    def test_percentile_uses_nearest_rank_not_maximum(self):
+        self.assertEqual(percentiles(range(1, 21)), (10.5, 19))
+        self.assertEqual(percentiles([]), (None, None))
+
+    def test_retained_workflow_matches_control_even_without_a_substitute(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'^\s*- cron: "([^"]+)"', workflow, re.M), ["8,23,38,53 * * * *"])
+        self.assertIn("HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}",
+                      workflow)
+        recover, writer = workflow.split("\n  recover:\n")[1].split("\n  sweep:\n")
+        self.assertIn("vars.SDD_AUTO_FIX_CI == 'on'", recover)
+        self.assertIn("needs.sweep.result == 'success'", recover)
+        self.assertIn("SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}", writer)
+        for block in (recover.split("    runs-on:")[0], writer.split("START_WAITER:")[1]):
+            events = re.search(r"contains\(fromJSON\('(\[.*?\])'\), github.event_name\)", block)
+            self.assertIsNotNone(events)
+            self.assertTrue({"workflow_run", "check_run"} <= set(json.loads(events[1])))
+        for source in (*SOURCES, None):
+            for substitute in ("delivered", "absent", "cancelled"):
+                control, _ = matrix_pair(source, substitute, "native", lambda d: False)
+                integrated = workflow_trace(control.workload)
+                self.assertEqual(integrated.created, control.created)
+                self.assertEqual(integrated.observations, control.observations)
+                for recovery in (False, True):
+                    before, after = [measure(t, recovery) for t in (control, integrated)]
+                    self.assertTrue(after.actions.safe)
+                    self.assertEqual(after, before)
+                    self.assertEqual(after.worst(before), 0)

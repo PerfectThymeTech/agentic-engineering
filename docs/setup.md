@@ -503,12 +503,25 @@ for one pull request), or add `sdd:re-triage` to the pull request.
 
 #### Reading sweep results
 
+The [completion audit](../specs/204-reduce-sweep-triggers/research.md#integrated-result)
+kept `check_run` completions and `workflow_run` completions for `CI`,
+`SDD gates` and `SDD review triage`. In synthetic replays, two PRs shared
+a commit. When the other signal was lost or cancelled, each of the ten
+proposed filters missed both reviews. With the workflow unchanged, savings
+are zero workflow creations and zero runner starts. No rollback is needed.
+
 | What you see | What it means |
 | --- | --- |
 | No new run for a `gh-readonly-queue/**` workflow completion | The subscription excludes synthetic merge-queue revisions, not the PR's own head. |
-| Skipped job or replaced pending activity | No runner for that job. Closed-PR comments, bot or issue comments, Actions checks, identified queue checks and completions without a head can't evict eligible work. A skipped `resolve` is normal on a direct route. |
+| Skipped job or replaced pending activity | GitHub created the run, but that job didn't start a runner. Closed-PR comments, bot or issue comments, Actions checks, identified queue checks and completions without a head can't evict eligible work. A skipped `resolve` is normal on a direct route. |
 | PR summary says `skip` | A runner checked current state. It may have found no outstanding work, a changed head, an active round or an existing dispatch. Check that round before retrying. |
 | Review wait timed out | The final sweep still checks for a review. If the review arrives later, use normal activity, the schedule or a manual sweep. See [continuation recovery](#automatic-continuation) for a paused session. |
+
+If a review, `triage:` reply or eligible pause goes unhandled, check the
+sweep summary for **each PR on that commit**. Look for a missing PR, a
+missed deadline or duplicate dispatches for the same action. Check the
+current head, human stops and active work before retrying. Later activity
+and the 15-minute schedule are best-effort fallbacks, not deadlines.
 
 For a manual recheck, use **Actions → SDD triage sweep → Run workflow** on
 the default branch. Enter the PR number, leave `handoff` and `requested_at`
@@ -518,7 +531,8 @@ an active writer to make room for another check.
 #### Offline sweep replay
 
 Run `python3 -m unittest discover -s tooling/tests -p 'test_sweep_replay.py' -v`
-from the repository root. This compares a frozen `c698dfee` model with the
+from the repository root. The figures below are from an earlier comparison,
+not the completion audit. The replay compares a frozen `c698dfee` model with the
 current workflow's routing rules and Python helpers using synthetic events,
 simulated time and local GitHub responses. The trace deliberately overlaps
 events while a writer is busy. It includes a shared head, unrelated checks,
