@@ -2,14 +2,13 @@
 feature: 200-gate-dispatch-ids
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: analyze pass 1
+# Answered questions: analyze pass 1
 
-The [B/A/A clarification answers](spec.md#clarifications) are recorded.
-Answer the new question on [PR #210](https://github.com/PerfectThymeTech/agentic-engineering/pull/210)
-with `@copilot Q1: A` or another choice. Implementation approval is separate.
+[Q1: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/210#issuecomment-7799474340)
+resolves C1. Implementation approval is separate.
 
 ## Q1: Test coverage in the first workflow change
 

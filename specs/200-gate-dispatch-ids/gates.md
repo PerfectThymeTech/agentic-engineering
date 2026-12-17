@@ -1,12 +1,12 @@
 ---
 feature: 200-gate-dispatch-ids
 issue: 200
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -49,3 +49,4 @@ on the human's behalf.
 - 2026-12-17 — plan created or updated
 - 2026-12-17 — tasks created or updated
 - 2026-12-17 — analyze pass 1: 1 finding posted as a question (C1: T002/T003 hostile-input test ordering; 10/10 FR and SC mapped, no accepted risks)
+- 2026-12-17 — analyze pass 1: @marvinbuss chose Q1: A (PR #210 comment 7799474340). Resolved C1 by moving invalid ID, hostile URL, duplicate key and identity conflict tests before parser implementation in T002. Recovery and cleanup remain in T003. Task wording changed; analysis and approval reset.
