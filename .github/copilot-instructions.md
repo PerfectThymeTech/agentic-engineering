@@ -145,8 +145,14 @@ approve, merge or enqueue the PR as part of a repair.
 
 #### Interaction mode
 
+- **Clarify and analyze** (both modes): follow the shared policy in
+  `.specify/extensions/agentic/templates/questions-template.md`. Verify
+  original human decisions and reconcile before applying replies and after
+  full scans. Present all ready choices together, then blocked items and
+  sourced context. Accept one named reply across groups, keep omissions
+  open and ask for implementation approval separately.
 - **Live** (a person is chatting with you now, or you have a tool that asks
-  and waits): ask one question at a time and wait for each answer.
+  and waits): wait for the reply. At other gates ask one question at a time.
 - **Async** (issue assignment, pull request mention, agentic workflow, or
   headless run): write the questions to `specs/<feature>/questions.md`, set
   `awaiting=human`, refresh the pull request status block, push, and end the

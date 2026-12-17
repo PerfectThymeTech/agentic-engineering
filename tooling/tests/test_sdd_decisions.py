@@ -586,6 +586,80 @@ class TransitionTest(unittest.TestCase):
             self.assertFalse(decisions.reconcile(data)["settled"])
 
 
+class LoopContractTest(unittest.TestCase):
+    root = Path(__file__).resolve().parents[2]
+    extension = root / "tooling/speckit/extensions/agentic"
+    template = ".specify/extensions/agentic/templates/questions-template.md"
+
+    def wrapper(self, command):
+        path = self.root / f"tooling/speckit/presets/agentic-sdd/commands/speckit.{command}.wrap.md"
+        before, _ = path.read_text(encoding="utf-8").split("{CORE_TEMPLATE}")
+        return " ".join(before.split())
+
+    def test_shared_record_maps_to_reconciler_and_separates_context_from_prompts(self):
+        text = (self.extension / "templates/questions-template.md").read_text(encoding="utf-8")
+        self.assertLess(text.index("## Ready"), text.index("## Blocked"))
+        self.assertLess(text.index("## Blocked"), text.index("## Settled"))
+        self.assertNotIn("\n## Q", text.split("## Blocked", 1)[1])
+        for term in ("decisions.py", "finding_ids", "dispositions", "feature-answer", "binding-technical-rule",
+                     "supersedes", "constitution", "scope", "premises", "verification", "escalation",
+                     "presented", "source", "revision", "direct reply links", "gates.py log"):
+            with self.subTest(term=term):
+                self.assertIn(term, text)
+
+    def test_each_loop_checks_replies_and_full_scan_before_asking(self):
+        for gate, scan, ask in (("clarify", "2. **Run one round", "**Live**: present"),
+                                ("analyze", "2. **Run a pass", "3. **Ask about each remaining finding.")):
+            with self.subTest(gate=gate):
+                text = self.wrapper(gate)
+                ingest = text.index("1. **Ingest pending answers.")
+                self.assertLess(text.index(self.template), ingest)
+                self.assertIn("decisions.py", text[ingest:text.index(scan)])
+                self.assertIn("decisions.py", text[text.index(scan):text.index(ask)])
+                for guard in ("gates.py budget", "awaiting=human", "status: open", "display only"):
+                    self.assertIn(guard, text)
+                self.assertNotIn("one question at a time", text.lower())
+        clarify = self.wrapper("clarify")
+        self.assertIn("structure and intended reading", clarify)
+        self.assertIn("fresh scan", clarify)
+        self.assertIn("approved_by=", clarify)
+
+    def test_analysis_inventory_precedes_reconciliation_and_approval_is_separate(self):
+        text = self.wrapper("analyze")
+        inventory = text.index("finding_ids", text.index("2. **Run a pass"))
+        self.assertLess(inventory, text.index("decisions.py", text.index("2. **Run a pass")))
+        for term in ("50", "read-only", "reappeared after remediation", "HIGH", "CRITICAL",
+                     "## Qn: Implementation approval", "approved_by=<login>", "approval=pending",
+                     "clarify=pending", "implement=pending converge=pending"):
+            self.assertIn(term, text)
+        self.assertNotIn("Ignore findings already", text)
+
+    def test_direct_reentry_resets_authority_and_changed_prompts_get_new_rounds(self):
+        clarify = self.wrapper("clarify")
+        setup = clarify.split("1. **Ingest pending answers.")[0]
+        for reset in ("plan=pending tasks=pending analyze=pending approval=pending approved_by=",
+                      "implement=pending converge=pending"):
+            self.assertIn(reset, setup)
+        self.assertIn("highest published", clarify)
+        self.assertNotIn("round: <clarify_rounds + 1>", clarify)
+        analyze = self.wrapper("analyze")
+        setup = analyze.split("1. **Ingest pending answers.")[0]
+        self.assertIn("analyze=in-progress approval=pending approved_by=", setup)
+        self.assertIn("analyze=passed approval=pending approved_by=", analyze)
+
+    def test_start_status_and_live_instructions_agree_on_ready_items(self):
+        start, status = [(self.extension / f"commands/speckit.agentic.{name}.md").read_text(encoding="utf-8")
+                         for name in ("start", "status")]
+        instructions = (self.root / ".github/copilot-instructions.md").read_text(encoding="utf-8")
+        developer = instructions.split("### Implementing an SDD feature", 1)[1].split("### Assessing an idea", 1)[0]
+        for text in (start, developer):
+            self.assertIn(self.template, text)
+            self.assertIn("ready", text)
+        self.assertIn("read-only", status)
+        for heading in ("Ready", "Blocked", "Settled"):
+            self.assertIn(heading, status)
+
+
 class RecordBoundaryTest(unittest.TestCase):
     def test_clarify_round_trip_is_read_only_and_does_not_write_gates(self):
         data = clarify()

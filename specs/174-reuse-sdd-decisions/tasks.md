@@ -83,7 +83,7 @@ answer and surface a new severe finding before separate approval.
   Check: `python3 -m unittest tooling.tests.test_sdd_decisions` preserves
   unrelated decisions, rejects stale options and never treats a citation,
   risk, batch reply or past approval as remediation or final approval.
-- [ ] T006 [US3] Activate all three stories together in the live and resumed loops with source contract tests first in `tooling/tests/test_sdd_decisions.py` (FR-001–011).
+- [X] T006 [US3] Activate all three stories together in the live and resumed loops with source contract tests first in `tooling/tests/test_sdd_decisions.py` (FR-001–011).
   Put the shared policy and record layout in `tooling/speckit/extensions/agentic/templates/questions-template.md`.
   In that extension's `commands/speckit.agentic.start.md` and
   `commands/speckit.agentic.status.md`, align resumption and read-only
