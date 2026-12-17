@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 0
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-17
@@ -86,3 +86,5 @@ on the human's behalf.
 - 2026-12-17 — T010: 87 guidance and approval checks passed. Seven preset commands, resume and the managed agent rules call the shared guard. The approval question pins D, recording requires a verified reply and convergence replaces free-form additions with the fixed inline check.
 - 2026-12-17 — T011: 141 quickstart tests passed. Verified retained soft-wrap and reopened 30 → 90 reports. Spec Kit sync d045796 generated all eight guarded skills. Re-ran specify integration upgrade copilot --force on the composed preset to regenerate seven stale digests; all manifest entries match committed bytes. Live comparison retained e414061 with eleven ticks only. Fixed isolated workflow path assertions in 5bfe50b. Local discovery passed 898/899; only the pinned PowerShell fixture requires hosted CI (local 1.25.0, required 1.24.0). ShellCheck, action pins and actionlint passed.
 - 2026-12-17 — implementation complete
+- 2026-12-17 — Pass 1: checked FR-001–009, SC-001–004, all 11 scenarios, 11 tasks, five plan areas and principles I–VII. No remaining gaps. 154 focused tests passed; hosted CI 50123901981 passed on 175b1fb including the pinned PowerShell fixture and workflow lock check. SDD gates 50123901944 independently retained e414061 with 11 task ticks. CodeQL: no Python or Actions alerts.
+- 2026-12-17 — converged after 1 pass(es); tests green
