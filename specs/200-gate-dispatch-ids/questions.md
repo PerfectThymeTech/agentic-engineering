@@ -2,14 +2,13 @@
 feature: 200-gate-dispatch-ids
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Reply in one comment on [PR #210](https://github.com/PerfectThymeTech/agentic-engineering/pull/210)
-with `@copilot Q1: A, Q2: A, Q3: A` to accept all recommendations, or
-substitute your choices. You can also answer in a live session.
+[Maintainer answers on PR #210](https://github.com/PerfectThymeTech/agentic-engineering/pull/210#issuecomment-7791475901):
+**Q1: B, Q2: A, Q3: A**.
 
 ## Q1: Unconfirmed lock
 
@@ -49,6 +48,3 @@ Why it matters: Only the opening step guesses the run ID today; the optional clo
 | --- | --- |
 | A | Capture the opening dispatch only; leave the closing path unchanged. |
 | B | Capture both when they already dispatch, without adding a closing wait or changing when checks are rerun or skipped. |
-
-For each question, reply with a letter, `yes` or `recommended` for the
-recommendation, or a different short answer (five words or fewer).
