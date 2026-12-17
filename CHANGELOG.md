@@ -21,9 +21,23 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
-- An opt-in [discovery runner benchmark](docs/setup.md#compare-discovery-runners)
-  compares pickup, execution and reliability on `ubuntu-latest` and
-  `ubuntu-slim` without changing the production sweep (#199).
+- Offline sweep tests now check empty, single and paginated discovery results
+  directly against the production resolver.
+
+### Changed
+
+- `SDD gates` reads issue and waiting-round fields together and stops looking
+  through older ledger revisions once it finds the latest approval boundary.
+
+### Removed
+
+- Retired the unreleased discovery runner benchmark and its CLI (#199, #209).
+  The [one exploratory pair](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50042407115)
+  was excluded from the comparison. It doesn't establish which runner is
+  faster. Production discovery stays on `ubuntu-latest`.
+- Removed the unused SDD-only Python aliases `ALLOWED`, `DEFAULTS` and
+  `PHASE_LABELS` from the Spec Kit extension source. Use `SCHEMAS["sdd"]`
+  for the corresponding `allowed`, `defaults` and `labels` mappings.
 
 ### Changed
 
