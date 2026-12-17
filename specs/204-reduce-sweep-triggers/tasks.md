@@ -16,7 +16,7 @@ then make it pass within the same task. Keep the existing protections green.
 
 ## Phase 2: Foundational replay
 
-- [ ] T002 Test and add paired traces in `tooling/tests/test_sweep_replay.py` (FR-002).
+- [X] T002 Test and add paired traces in `tooling/tests/test_sweep_replay.py` (FR-002).
   Use `Workload.policy revision`, `Workload.cutoff`, `Workload.expected actions`,
   `Delivery.Unique occurrence`, `Delivery.run/check ID`, `Delivery.attempt`,
   `Delivery.head SHA` and `Delivery.PR hints`

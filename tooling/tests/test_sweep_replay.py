@@ -507,3 +507,174 @@ class SweepReplayTest(unittest.TestCase):
         first_only = replay(lambda burst: baseline(burst)[:1])
         self.assertEqual(set(EXPECTED) - set(first_only.effects),
                          {(14, "decision A"), (15, "decision B"), (14, "new review"), (17, "new head")})
+
+
+# The #204 control is the policy after #172, not replay()'s c698dfee baseline.
+CONTROL_WORKFLOWS = ("CI", "SDD gates", "SDD review triage")
+CONTROL_QUEUE = "gh-readonly-queue/**"
+
+
+@dataclass(frozen=True)
+class Completion:
+    """An upstream result can exist without a delivery, or have several."""
+    second: int
+    event: str
+    producer: str | None
+    head: str | None
+    branch: str | None = None
+    trigger: str | None = None
+    run_id: int | None = None
+    attempt: int | None = None
+    conclusion: str | None = None
+
+    def subscribed(self):
+        return self.event == "check_run" or (
+            self.event == "workflow_run" and self.producer in CONTROL_WORKFLOWS
+            and not fnmatchcase(self.branch or "", CONTROL_QUEUE))
+
+    def admitted(self):
+        if not self.head:
+            return False
+        if self.event == "workflow_run":
+            return self.trigger != "merge_group"
+        return (self.producer != "github-actions"
+                and not (self.branch or "").startswith("gh-readonly-queue/"))
+
+
+@dataclass(frozen=True)
+class Delivery:
+    occurrence: int
+    second: int
+    result: Completion
+    pr_hints: tuple[int, ...] | None = None
+
+
+@dataclass(frozen=True)
+class Workload:
+    case: str
+    cutoff: int
+    results: tuple[Completion, ...]
+    deliveries: tuple[Delivery, ...]
+    expected_actions: tuple[tuple[int, str], ...]
+    enabled: bool = True
+    policy_revision: str = field(default="9ec4833ce9b12bfc29df7a6343f999a784c06e1e", init=False)
+
+    def __post_init__(self):
+        if len({d.occurrence for d in self.deliveries}) != len(self.deliveries):
+            raise ValueError("Each delivery needs a unique occurrence")
+        for d in self.deliveries:
+            if d.result not in self.results or d.second < d.result.second:
+                raise ValueError("Delivery must follow an upstream result in the workload")
+
+
+@dataclass(frozen=True)
+class CompletionTrace:
+    workload: Workload
+    results: tuple[Completion, ...]
+    created: tuple[Delivery, ...]
+
+    def visible_at(self, second):
+        return tuple(result for result in self.results if result.second <= second)
+
+    @property
+    def observations(self):
+        """Evidence at admission, before queueing or any later writer reads."""
+        return tuple((d, self.visible_at(d.second)) for d in self.created
+                     if self.workload.enabled and d.result.admitted())
+
+
+def paired_replay(workload, suppress=lambda delivery: False):
+    """Share only immutable inputs. Suppression never removes a fact from the clock."""
+    results = tuple(sorted((r for r in workload.results if r.second <= workload.cutoff), key=lambda r: r.second))
+    deliveries = sorted(workload.deliveries, key=lambda d: (d.second, d.occurrence))
+    created = tuple(d for d in deliveries if d.second <= workload.cutoff and d.result.subscribed())
+    return (CompletionTrace(workload, results, created),
+            CompletionTrace(workload, results, tuple(d for d in created if not suppress(d))))
+
+
+class PairedReplayTest(unittest.TestCase):
+    def test_suppress_only_the_notification_not_the_upstream_result(self):
+        ci = Completion(2, "workflow_run", "CI", HEAD, run_id=41, attempt=2, conclusion="failure")
+        gates = Completion(7, "workflow_run", "SDD gates", HEAD, run_id=42, attempt=1, conclusion="success")
+        first = Delivery(1, 4, ci, pr_hints=())
+        second = Delivery(2, 8, gates, pr_hints=(14,))
+        case = Workload("shared head", 10, (ci, gates), (first, second), ((14, "decision A"),))
+        control, variant = paired_replay(case, suppress=lambda d: d == first)
+        repeat, unchanged = paired_replay(case)
+        self.assertEqual(control, repeat)
+        self.assertEqual(control, unchanged)
+        self.assertEqual(control.created, (first, second))
+        self.assertEqual(variant.created, (second,))
+        self.assertEqual(control.observations, ((first, (ci,)), (second, (ci, gates))))
+        self.assertEqual(variant.observations, ((second, (ci, gates)),))
+        for trace in (control, variant):
+            self.assertEqual(trace.workload.policy_revision, "9ec4833ce9b12bfc29df7a6343f999a784c06e1e")
+            self.assertEqual(trace.workload.expected_actions, ((14, "decision A"),))
+            self.assertEqual(trace.visible_at(1), ())
+            self.assertEqual(trace.visible_at(2), (ci,))
+            self.assertEqual(trace.visible_at(6), (ci,))
+            self.assertEqual(trace.visible_at(7), (ci, gates))
+            self.assertEqual([(r.run_id, r.attempt) for r in trace.results], [(41, 2), (42, 1)])
+
+    def test_occurrences_order_and_cutoff_are_independent_of_run_metadata(self):
+        check = Completion(1, "check_run", None, HEAD)
+        late = Completion(6, "workflow_run", "CI", HEAD)
+        first, duplicate = Delivery(1, 3, check), Delivery(2, 3, check)
+        case = Workload("redelivery", 3, (check, late), (duplicate, Delivery(3, 7, late), first), ())
+        control, variant = paired_replay(case, suppress=lambda d: d.occurrence == 1)
+        self.assertEqual(control.created, (first, duplicate))
+        self.assertEqual(variant.created, (duplicate,))
+        self.assertEqual(variant.observations, ((duplicate, (check,)),))
+        self.assertEqual(variant.visible_at(7), (check,))
+        self.assertEqual((check.run_id, check.attempt, duplicate.pr_hints), (None, None, None))
+        with self.assertRaisesRegex(ValueError, "occurrence"):
+            paired_replay(Workload("ambiguous", 3, (check,), (first, first), ()))
+        with self.assertRaisesRegex(ValueError, "upstream"):
+            paired_replay(Workload("premature", 3, (late,), (Delivery(1, 2, late),), ()))
+
+    def test_control_matches_completion_subscriptions_and_admission(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        block = workflow.split("\n  workflow_run:\n")[1].split("\n  workflow_dispatch:")[0]
+        entries = [line.strip() for line in block.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        self.assertEqual(entries, [f"workflows: [{', '.join(CONTROL_WORKFLOWS)}]", "types: [completed]",
+                                   "branches-ignore:", f'- "{CONTROL_QUEUE}"', "check_run:", "types: [completed]"])
+        # Verify the resolver uses the same completion guards exercised by activity_key below.
+        resolve = workflow.split("\n  resolve:\n")[1].split("    if: >-")[1].split("    runs-on:")[0]
+        lookup = " ".join(resolve.split()).split(" || ")
+        group = workflow.split("\nconcurrency:\n")[1].split("\njobs:")[0]
+        clauses = " ".join(group.split("${{", 1)[1].split()).split(" || ")
+        enabled_guard = "vars.AGENTIC_WORKFLOWS == 'on' && "
+        self.assertEqual(lookup[0], enabled_guard + "!cancelled() && ( github.event_name == 'schedule'")
+        self.assertEqual([clause.split(" && format(")[0] for clause in clauses[:2]],
+                         [enabled_guard + guard[1:-1] for guard in lookup[1:3]])
+        for result, created, admitted in (
+            (Completion(0, "workflow_run", "CI", HEAD), True, True),
+            (Completion(0, "workflow_run", "SDD gates", HEAD), True, True),
+            (Completion(0, "workflow_run", "SDD review triage", HEAD), True, True),
+            (Completion(0, "workflow_run", "Other", HEAD), False, False),
+            (Completion(0, "workflow_run", "CI", HEAD, branch=QUEUE_BRANCH), False, False),
+            (Completion(0, "workflow_run", "CI", HEAD, trigger="merge_group"), True, False),
+            (Completion(0, "workflow_run", "CI", None), True, False),
+            (Completion(0, "check_run", "github-actions", HEAD), True, False),
+            (Completion(0, "check_run", "external", HEAD, branch=QUEUE_BRANCH), True, False),
+            (Completion(0, "check_run", "external", None), True, False),
+            (Completion(0, "check_run", "external", HEAD), True, True),
+            (Completion(0, "check_run", None, HEAD), True, True),
+        ):
+            for enabled in (True, False):
+                with self.subTest(result=result, enabled=enabled):
+                    delivery = Delivery(1, 0, result)
+                    case = Workload("admission", 0, (result,), (delivery,), (), enabled=enabled)
+                    control, _ = paired_replay(case)
+                    self.assertEqual(bool(control.created), created)
+                    self.assertEqual(bool(control.observations), enabled and admitted)
+                    if created:
+                        key = activity_key({
+                            "vars.AGENTIC_WORKFLOWS": "on" if enabled else "off",
+                            "github.event_name": result.event, "github.run_id": 1,
+                            f"github.event.{result.event}.head_sha": result.head,
+                            "github.event.workflow_run.event": result.trigger,
+                            "github.event.check_run.app.slug": result.producer,
+                            "github.event.check_run.check_suite.head_branch": result.branch or "",
+                        })
+                        self.assertEqual(key, ("head", HEAD) if control.observations else ("run", 1))

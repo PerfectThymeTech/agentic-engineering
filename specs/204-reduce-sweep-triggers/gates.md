@@ -54,3 +54,5 @@ on the human's behalf.
 - 2026-12-17 — approved for implementation by @marvinbuss: [PR #227, comment 7817040058](https://github.com/PerfectThymeTech/agentic-engineering/pull/227#issuecomment-7817040058), T001–T011 at 0bcc8e9 after analysis pass 2. No manual trial, live settings changes or merge.
 - 2026-12-17 — implement session: T001 (Phase 1: Setup)
 - 2026-12-17 — paused after T001: Phase 1: Setup done. Control at 9ec4833 reproduced all nine effects twice (10 replay tests per run); 28 gate tests passed. Next: T002 paired traces.
+- 2026-12-17 — resumed: T002 paired completion traces
+- 2026-12-17 — implement session: T002 (Phase 2: Foundational replay)
