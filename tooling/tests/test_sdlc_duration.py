@@ -719,6 +719,17 @@ class ReviewTest(ReportFixture):
         self.assertIn("incomplete", self.row(report, "Triage 11 / 41"))
         self.assertIn("incomplete", self.row(report, "Triage 12"))
 
+    def test_edited_triage_outcomes_cannot_date_their_round(self):
+        self.threads[-1]["updated_at"] = stamp("10:50")
+        report = self.report()
+        self.assertIn("ambiguous", self.row(report, "Triage 11 / 41"))
+        self.assertIn("reply #24", self.row(report, "Triage 11 / 41"))
+        self.assertNotIn("3 min", self.row(report, "Triage 11 / 41"))
+        self.threads[-1]["updated_at"] = self.threads[-1]["created_at"]
+        self.rest["issues/7/comments"][0]["updated_at"] = stamp("10:50")
+        self.assertIn("ambiguous", self.row(self.report(), "Triage 12 / 41"))
+        self.assertNotIn("4 min", self.row(self.report(), "Triage 12 / 41"))
+
     def test_repeated_triage_runs_and_unordered_replies(self):
         self.threads.insert(0, dict(comment(26, "10:36", self.footer, True), in_reply_to_id=22))
         for parent in (21, 22):
@@ -920,6 +931,21 @@ class ReadinessTest(ReportFixture):
         self.suite["rule_evaluations"][1]["metadata"]["pull_request"]["reviews"] = [
             {"id": 93, "state": "APPROVED"}]
         self.assertIn("25 min", self.row(self.report(), "Ready to merge"))
+
+    def test_dismissal_after_admission_keeps_original_review_state(self):
+        reviews = self.rest["pulls/7/reviews"]
+        reviews.append({"id": 93, "user": {"id": 9}, "state": "APPROVED",
+                        "commit_id": self.shas[-1], "submitted_at": stamp("11:00")})
+        reviews[0]["state"] = "DISMISSED"
+        self.rest["issues/7/timeline"].append({"event": "review_dismissed", "id": 92,
+            "created_at": stamp("11:55"), "dismissed_review": {"review_id": 91, "state": "approved"}})
+        self.suite["rule_evaluations"][1]["metadata"]["pull_request"]["reviews"] = [
+            {"id": 93, "state": "APPROVED"}]
+        row = self.row(self.report(), "Ready to merge")
+        self.assertIn("25 min", row)
+        self.assertNotIn("timeline #92", row)
+        self.rest["issues/7/timeline"][-1]["created_at"] = stamp("10:50")
+        self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
 
     def test_no_guess_from_merge_or_current_state(self):
         self.rest["rulesets/81/history"].clear()

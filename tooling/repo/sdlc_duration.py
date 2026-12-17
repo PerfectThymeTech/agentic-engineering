@@ -391,6 +391,8 @@ def _triage(change, submission, threads, comments, source_gap):
              and not c.get("in_reply_to_id")}
     rounds = {}
     decisions = {}
+    # An edit can add the disposition or review reference after the record was created.
+    edited = set()
     for reply in threads or []:
         parent = reply.get("in_reply_to_id")
         if type(parent) is not int or parent not in roots:
@@ -399,6 +401,8 @@ def _triage(change, submission, threads, comments, source_gap):
         if key:
             event = Event("reply", reply["id"], "created_at", change.pull.id, instant(reply.get("created_at")))
             rounds.setdefault(key, []).append((parent, event))
+            if reply.get("created_at") != reply.get("updated_at"):
+                edited.add(key)
         elif re.match(r"\s*triage:(?!\s*explain\b)", str(reply.get("body")), re.I):
             decisions.setdefault(parent, []).append(instant(reply.get("created_at")))
 
@@ -420,6 +424,8 @@ def _triage(change, submission, threads, comments, source_gap):
         if (key and "### Review triage: round" in comment["body"]
                 and re.search(re.escape(url) + r"\b", comment["body"], re.I)):
             rounds.setdefault(key, []).append((None, _comment(change, comment, "summary")))
+            if comment.get("created_at") != comment.get("updated_at"):
+                edited.add(key)
     contested = any(
         c.get("pull_request_review_id") == review or c.get("in_reply_to_id") in roots or c.get("id") in roots
         for copies in getattr(threads, "disputed", {}).values() for c in copies) or any(
@@ -433,7 +439,7 @@ def _triage(change, submission, threads, comments, source_gap):
         if len(known) != len(results) or (
                 None not in parents and not required(key, known[0].instant if known else None) <= parents):
             gap = Gap.INCOMPLETE
-        if contested or key == "unknown" or (
+        if contested or key == "unknown" or key in edited or (
                 known and submission.instant and known[0].instant < submission.instant):
             gap = Gap.AMBIGUOUS
         end = [known.pop()] if known and not gap else []
@@ -694,13 +700,15 @@ def _review_changes(pull, timeline, reviews, head, boundary):
         if kind in ("review_requested", "review_request_removed"):
             continue
         when = _time(item.get("created_at"))
-        if when > boundary:
+        # A later dismissal stays outside the replay but still names the review's original state.
+        late = when > boundary
+        if late and kind != "review_dismissed":
             continue
         event = Event("timeline", item["id"], kind, pull.id, when)
         if kind == "review_dismissed":
             dismissed = github._object(item.get("dismissed_review"))
             identifier = github._id(dismissed.get("review_id"))
-            dismissals[identifier] = (event, str(dismissed.get("state")).upper())
+            dismissals[identifier] = (event, str(dismissed.get("state")).upper(), late)
         elif kind == "head_ref_force_pushed":
             if when >= head.instant:
                 raise github.Ambiguous("Uncertain final revision")
@@ -720,9 +728,11 @@ def _review_changes(pull, timeline, reviews, head, boundary):
         if state == "DISMISSED":
             if key not in dismissals:
                 raise github.Unavailable("Missing dismissal history")
-            dismissal, state = dismissals.pop(key)
+            dismissal, state, late = dismissals.pop(key)
             if dismissal.instant <= when:
                 raise github.Ambiguous("Uncertain dismissal order")
+            if late:
+                dismissal = None
         if state not in ("APPROVED", "CHANGES_REQUESTED"):
             raise github.Unavailable("Unknown review state")
         event = Event("review", key, "submitted_at", pull.id, when, revision)
@@ -737,7 +747,7 @@ def _review_changes(pull, timeline, reviews, head, boundary):
         changes.append((event, actor, state == "APPROVED"))
         if dismissal:
             changes.append((dismissal, actor, event))
-    if dismissals:
+    if any(not late for _, _, late in dismissals.values()):
         raise github.Unavailable("Missing dismissed review")
     return changes
 
