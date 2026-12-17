@@ -570,9 +570,13 @@ names pending overflow. Add `sdd:re-triage` to process the next batch; the
 limit never splits a grouped decision or starts another round by itself.
 
 **Loop guards.** Triage never submits reviews. While a round runs, the
-workflow holds the `sdd:review-triage` label as a lock and reruns `SDD gates`
-before the agent starts, so the gate fails for the whole round. It removes the
-label afterward, even when the round fails. Rounds for the same PR queue instead of overlapping. Replies, labels,
+workflow holds the `sdd:review-triage` label as a lock and waits for the
+specific `SDD gates` run it dispatched. A failure can be due to the lock;
+the result alone doesn't establish the cause. If triage can't verify the
+run and its completion on the current head, it skips the agent. Look for
+**Unresolved** in the run summary and check active runs and current PR
+checks before adding `sdd:re-triage`. Cleanup removes the lock even when
+the round fails. Rounds for the same PR queue instead of overlapping. Replies, labels,
 and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
 output never starts another round, and the pre-check skips the agent when
 nothing needs action. After 3 rounds per PR, triage stops deciding on its
