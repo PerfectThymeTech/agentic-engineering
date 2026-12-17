@@ -604,7 +604,14 @@ class GateScriptsSourceTest(unittest.TestCase):
             root = Path(tmp)
 
             def git(*args):
-                return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+                subprocess.run(["git", *args], cwd=root, check=True)
+
+            def fixture_commit():
+                output = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD^{commit}"], cwd=root, text=True)
+                match = re.fullmatch(r"([0-9a-f]{40})\n", output)
+                if not match:
+                    self.fail("Expected one full Git commit ID from the fixture repository")
+                return match[1]
 
             git("init", "-q")
             git("config", "user.name", "fixture")
@@ -613,11 +620,11 @@ class GateScriptsSourceTest(unittest.TestCase):
                 shutil.copytree(ROOT / directory, root / directory, ignore=shutil.ignore_patterns("__pycache__"))
             git("add", ".")
             git("commit", "-qm", "trusted")
-            trusted = git("rev-parse", "HEAD")
+            trusted = fixture_commit()
             git("update-ref", "refs/remotes/origin/main", trusted)
             (root / ".github/workflows/sdd-gates.yml").write_text("# incompatible gate\n")
             git("commit", "-qam", "incompatible")
-            other = git("rev-parse", "HEAD")
+            other = fixture_commit()
             (root / "tooling/ci/spec_findings.py").write_text("raise SystemExit('PR reader')\n")
             (root / "paths").write_text("specs/014-feature/spec.md\n")
             for head, checked, queued in ((trusted, trusted, False), (trusted, trusted, True),
