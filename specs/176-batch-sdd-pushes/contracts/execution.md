@@ -2,8 +2,45 @@
 
 This increment covers checkpoints for SDD implementation and convergence.
 Preserve gate commands, task syntax, CI checks, review ownership and settings.
-No implementation or convergence relay or new continuation wait is eligible
-in #176. This restriction does not disable review triage or unrelated workflows.
+
+## Scope selection
+
+For implementation and convergence, resolve [Approval.route](../data-model.md)
+before asking for checkpoint evidence. Bind the unique feature ledger to
+the live PR, pinned head and current human approval transition. Compare
+the approved plan with the current one under the existing drift rules.
+Read only the feature's own plan, not other files merged from the base.
+Do not infer scope from a title, branch slug, task count, CLI flag,
+environment variable, missing telemetry or the presence of shared tooling.
+
+| Verified scope | Decision |
+| --- | --- |
+| One exact standalone `Checkpoint policy: bounded-v1` line in the approved plan header before the first `##` section | Bounded for the entire approval, including convergence, follow-ups, manual resumes and returning waits. |
+| Existing valid approval with a readable unchanged plan, no checkpoint declaration and no conflicting checkpoint history | Ordinary. Use existing controls without collecting checkpoint capacity or requiring a new approval. |
+| Missing or ambiguous identity, approval or plan; malformed, duplicate or unsupported declaration; conflicting history or changed scope | Stop with the specific reason. Read-only status remains available. No work, save, wait or relay. |
+
+Use the existing verified approval baseline, not a mutable working copy.
+Treat edits, removal or relocation of the declaration as scope changes.
+Neither a failed preflight nor a new invocation changes route. A prior
+bounded approval or outstanding checkpoint cannot silently become ordinary
+through reapproval. Require reconciliation and explicit human scope review;
+no automatic downgrade in this increment. Recheck the binding at resume,
+before work, wait, callback, save and final post. Discard decisions when
+it changes. A callback cannot acquire authority from an earlier wait.
+
+**Ordinary path.** Preserve the existing enablement switch, eligible branch,
+approved agent work, open-question and triage guards, trusted sender,
+manual takeover, active-session exclusion, serialized waiter and final
+head check. Preserve the first eligible restart, then require increased
+completed tasks or convergence passes since the last trusted request in
+that approval round. Cap at eight; deduplicate by session and retain the
+20-minute no-start stop, existing status guidance and notices. Do not
+apply the bounded 16-request accounting or #228 to ordinary work.
+
+**Bounded path only.** The following sections apply to checkpoint work.
+No new agent task, convergence pass, automatic wait or restart without
+verified admission under #228. This increment does not enable that path.
+Non-execution commands, assessments and review triage keep their own rules.
 
 ## Observation and authority
 
@@ -22,7 +59,7 @@ stale results as unknown; an actual failure is a failure. A changed base
 requires reassessment, not an unconditional merge. Local task results
 must cover the exact changes tested and cannot replace required CI.
 
-| Operation | With unavailable session telemetry |
+| Bounded operation | With unavailable session telemetry |
 | --- | --- |
 | `status` | Return success for a readable ledger. Report independently confirmed facts, unknowns, one primary reason and next actor. No admission or publication side effects. |
 | `budget --event resume` / `--event before` | Return nonzero for blocked work, identifying the missing resource and field after higher-priority stops. No new task, convergence pass or automatic restart. |

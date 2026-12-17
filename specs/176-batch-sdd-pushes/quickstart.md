@@ -14,9 +14,24 @@ python3 -m unittest -v tooling.tests.test_checkpoint_replay
 
 The full harness and its prerequisites are defined in `.github/workflows/ci.yml`.
 
+## Scope regression (SC-004, SC-006)
+
+Run the suites above plus `python3 -m unittest tooling.tests.test_sweep_replay`.
+Pair otherwise identical implementation and convergence fixtures. Use pinned
+approvals and the [scope selection](contracts/execution.md#scope-selection)
+rules. Exercise the real decision, wait/callback, final post, status and
+installed command boundaries with recorded effects only. No live dispatch.
+
+| Fixture | Expected result |
+| --- | --- |
+| Ordinary approved plan without a declaration, no checkpoint telemetry | Match `0978b4f`: first eligible relay, task or pass growth allows the eighth, ninth refused, no checkpoint capacity lookup. Preserve per-task push, phase/ten-task scope, existing guidance and counts. |
+| Ordinary active, then completed session | One eligible wait and one eligible relay after recheck. Suppress duplicate, stalled, held, triage-busy, manually superseded, disabled, stale or untrusted requests; keep the no-start timeout and deduplicated notice. |
+| Same fixtures with bounded approval | No automatic wait, relay, reservation or restart, no ordinary eligibility call. Failed checkpoint preflight remains blocking across manual retries and convergence. |
+| Missing plan read, conflicting evidence, duplicate or unknown declaration, removed marker, changed approval/head during a wait or just before posting | No fallback, save or dispatch. Preserve readable status with the actual blocker. Repeat with omitted event flags and local plan edits; timer-only success never authorizes work. |
+
 ## Installed command regression (SC-006)
 
-In the isolated fixture, run each command as a subprocess from its checkout
+In the isolated bounded fixture, run each command as a subprocess from its checkout
 with `DIR` pointing to the fixture feature. Exercise the normal entry point,
 not an import or `main(execution=...)`. Use a bare Git remote and replay
 responses at the existing GitHub CLI boundary, not a ready-made decision.
@@ -72,7 +87,7 @@ python3 "$g" budget --feature-dir "$DIR" --event confirmed --format json
    takeover, duplicate wake-up and a stale waiter. Expect no extra relay
    or overwritten work. Test both base checks with unrelated drift and
    each integration reason; require affected validation only when applicable.
-3. **Eligibility:** Test the production stop with 0, 8, 15 and 16 previous
+3. **Bounded eligibility:** Test the checkpoint stop with 0, 8, 15 and 16 previous
    requests, even with verified progress and a returning waiter. Expect
    zero new waits, relays or reservations. Keep the 16/17 policy boundary
    as an offline test only. Test a new approval, no progress, holds, missing or

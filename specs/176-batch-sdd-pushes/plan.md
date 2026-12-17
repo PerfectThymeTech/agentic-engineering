@@ -1,19 +1,21 @@
 # Implementation Plan: Bounded SDD checkpoints and continuation
 
-**Branch**: `copilot/feature-batch-sdd-pushes` | **Date**: 2026-12-17 | **Spec**: [#176](spec.md)
+**Branch**: `copilot/feature-batch-sdd-pushes` | **Date**: 2026-12-18 | **Spec**: [#176](spec.md)
+
+Checkpoint policy: bounded-v1
 
 ## Summary
 
 Deliver bounded publication, reconciliation and truthful status independently
 of agent admission. A successful push changes the recovery point, not the
-approval or session budget. Keep all automatic implementation/convergence
-waits and relays blocked, including when the repository switch is on.
+approval or session budget. Only the bounded path blocks automatic waits
+and relays pending #228. Ordinary SDD features keep their current restarts.
 
 **Bootstrap and handoff.** Execution stays paused for renewed review. After
 approval a human contributor can implement and verify the checkpoint tasks
 under normal SDD controls without launching an agent to repair its own
 preflight. This is not a human-mode flag or a manual agent exemption. No
-agent starts a task or convergence pass without positive preflight; if
+checkpoint agent starts a task or convergence pass without positive preflight; if
 unavailable, report that stop. Keep independent review, CI, convergence and
 human merge mandatory. Offline checkpoint acceptance needs no live restart.
 
@@ -32,10 +34,10 @@ before considering any enablement. No setting, retry or rollout here.
 - **State:** Confirmed branch history, approved artifacts, existing run and
   trusted comment history. Session timing in the extension's ignored runtime
   directory is disposable. See [data model](data-model.md).
-- **Limits:** Three task commits or 600 seconds, earlier triggers, existing
+- **Checkpoint limits:** Three task commits or 600 seconds, earlier triggers, existing
   shutdown reserve and five-pass convergence stop. Preserve historical
   reservations and the 16-restart ceiling; issue none. No network calls
-  from the per-tool timer.
+  from the per-tool timer. Ordinary work retains its eight-restart cap.
 - **Validation:** Test first with `unittest` and temporary Git fixtures.
   Use [quickstart](quickstart.md) for targeted checks and paired replay.
   CI's harness runs `python3 -m unittest discover -s tooling/tests -v`,
@@ -68,6 +70,21 @@ quickstart and task list.
 
 ### Source Code (repository root)
 
+**Choose scope first (FR-005).** In `tooling/ci/execution_policy.py` use one
+pure classification of the [approved plan](contracts/execution.md#scope-selection).
+The explicit line above selects bounded work only upon approval. Use the
+existing approval transition and drift checks with revision-pinned Git or
+GitHub reads. Resolve the same scope for the CLI, sweep, waiter and status.
+No feature-number special case, user-selectable switch or second attempt.
+
+For ordinary work retain the behavior of `main` at `0978b4f`: immediate
+per-task pushes, phase/ten-task session limits, existing convergence handoffs,
+budget, base checks and automatic restart controls. Restore those semantics
+where T001–T013 changed shared defaults. Keep ordinary decisions independent
+of checkpoint evidence collection; do not require a new approval format,
+provider, marker or migration. Compare both paths using the same inputs.
+The numbered checkpoint design below applies only to bounded work.
+
 1. **Local execution (US1).** Put pure decisions in `tooling/ci/execution_policy.py`.
    The source `tooling/speckit/extensions/agentic/scripts/python/gates.py`
    loads it from the known repository layout for execution; keep standalone
@@ -81,7 +98,7 @@ quickstart and task list.
    confirm afterwards. Do not let a publishing tool include partial edits.
    Base integration is conditional and affected checks must pass again.
    Use isolated bare remotes in tests, not live branch writes.
-3. **Continuation stop (US3).** Enforce one stop at the production decision
+3. **Continuation stop (US3).** Enforce the bounded stop at the production decision
    shared by `tooling/ci/auto_continue.py`, `continuation_wait.py` and
    status. Reject even an otherwise eligible candidate before scheduling a
    wait, after a returning wait and at the final pre-post check. Retain
@@ -96,14 +113,15 @@ quickstart and task list.
    outside the new execution policy. Update affected `tooling/tests` contracts
    with each source change. No hand edits to generated files. Verify a
    disposable sync and committed skill digests through the normal sync process;
-   missing evidence cannot authorize new work. No second operating mode.
+   missing evidence cannot authorize checkpoint work. Never switch scope
+   to recover from a failed decision.
 5. **Evaluation.** Exercise the same inputs against a test-only baseline
    and the real decisions. Record counts and stop reasons in feature research
    or the PR, never in approved task text. No dependency on #201.
 
 ## Execution evidence revision (FR-011–012)
 
-1. **Collect once per decision.** Route installed and source `gates.py`
+1. **Collect once per bounded decision.** Route installed and source `gates.py`
    execution events and execution status through the same bounded read-only
    GitHub/Git observation used by `auto_continue.py` and `status_block.py`.
    Reuse existing authentication, pagination limits and deadlines. Do not

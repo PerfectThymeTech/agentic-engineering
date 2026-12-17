@@ -3,7 +3,15 @@
 Use one decision model with different readers for local Git and the existing
 read-only GitHub APIs. No database or additional service.
 
-One observation supports three independent answers: confirmed facts for
+`Approval.route` is derived, never a writable setting. Bind it to repository,
+PR, feature, approval revision and approved plan blob. The
+[scope contract](contracts/execution.md#scope-selection) distinguishes
+ordinary, bounded and unresolved scope. A new head requires rechecking this
+binding. A resolution failure invalidates the decision, not its history.
+Ordinary work retains the existing approval-round counters and task/pass
+comparison; it does not need any of the bounded capacity fields below.
+
+For bounded work one observation supports three independent answers: confirmed facts for
 display, whether an existing batch can be saved, and whether new work is
 allowed. Missing capacity affects only the last answer. An unknown writer
 also prevents a save, but cannot erase a confirmed remote revision. Never
@@ -53,12 +61,12 @@ persist a positive decision to authorize a later action.
   requests under the same approval even if older markers lack the new fields;
   when attribution or progress cannot be reconstructed, stop for a person
   rather than resetting the count or using legacy eligibility. Checkpoints
-  neither create a reservation nor consume a restart. In #176 no comparison
+  neither create a reservation nor consume a restart. On the bounded path no comparison
   transitions a handoff to an automatic request, even with verified progress.
 
 ## Capacity
 
-These are retained requirements for new agent work. #176 reports unavailable
+These are retained requirements for new checkpoint agent work. #176 reports unavailable
 inputs and preserves existing accounting; it does not manufacture readings,
 mint reservations or add a provider. Proving a positive native observation
 and its consumption belongs to #228, not checkpoint acceptance.

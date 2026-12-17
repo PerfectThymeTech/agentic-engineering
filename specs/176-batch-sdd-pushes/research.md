@@ -58,6 +58,26 @@ break it. Blocking an otherwise safe save instead risks losing tested work.
 Historical positive relay tests below describe the original policy model,
 not permission to dispatch or acceptance criteria for this revision.
 
+## Isolation revision (pass 3 Q1 B)
+
+**Decision.** [The maintainer's request](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7823904862)
+against `edcc7555480f06172e33f24d9d19f1aaad3b94c2` narrows the preceding
+stop to bounded work. Tie scope to the approved plan using the existing
+`sdd_gates.py` approval transition and drift boundary. Ordinary plans need
+no edit. The declaration in this plan proposes bounded work; it is not approval.
+
+**Evidence.** At `0978b4f`, `auto_continue.py` uses `CAP = 8`, first-request
+eligibility and subsequent task/pass growth. `check_pr` rechecks a live
+branch, trusted requests and manual continuation. `continuation_wait.py`
+coordinates the active session; `status_block.py` reflects that decision.
+Use this behavior as the ordinary regression baseline, not the broader
+checkpoint defaults already present on this unmerged branch.
+
+**Alternatives rejected.** A global stop breaks unaffected work. Falling
+back on missing evidence, using a local flag or reading only the current
+plan makes a failed checkpoint check avoidable. Branch names and hard-coded
+PR numbers cannot represent an approved feature scope.
+
 ## Local verification
 
 | Task | Check | Expected | Observed | Result |
