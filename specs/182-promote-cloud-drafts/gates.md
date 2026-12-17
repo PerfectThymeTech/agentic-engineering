@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 1
 accepted_risks: 0
@@ -52,3 +52,4 @@ on the human's behalf.
 - 2026-12-17 — analyze pass 1: @marvinbuss answered Q1–Q4 A/A/A/A on PR #225 comment 7810652713 at 70563b1. Reopened design gates for race handling, tracking history, dispatch proof and field citations. No implementation, activation, permission changes or merge authorized.
 - 2026-12-17 — clarify passed after 1 round(s); fresh scan after analysis answers found no remaining questions. Checklist 16/16 unchanged; 28 ledger and approval tests passed.
 - 2026-12-17 — plan created or updated: I1 dispute stop, U1 label-first reservation, U2 dispatch receipt and independent readback, C1 named state invariants.
+- 2026-12-17 — tasks created or updated: preserved T001–T011 and their order; all 23 named fields cited by implementing tasks. Added dispute, damaged tracking and receipt replay cases.
