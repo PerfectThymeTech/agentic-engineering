@@ -158,7 +158,8 @@ def positive(value) -> bool:
 def timestamp(value: str) -> datetime:
     if not re.fullmatch(UTC, value):
         raise ValueError("invalid UTC time")
-    return datetime.fromisoformat(value[:-1] + "+00:00")
+    # Python 3.10 accepts only 3 or 6 fractional digits. seconds() uses the original fraction.
+    return datetime.fromisoformat(value[:-1].partition(".")[0] + "+00:00")
 
 
 def validate_probe(data: dict, identity: dict) -> None:
@@ -292,8 +293,7 @@ def collect(repo: str, run: str, attempt: str) -> dict:
 
 
 def seconds(value: str) -> Decimal:
-    # datetime validates the calendar but truncates fractions beyond microseconds.
-    whole = timestamp(value).replace(microsecond=0)
+    whole = timestamp(value)
     return Decimal(int(whole.timestamp())) + Decimal("0." + value[:-1].partition(".")[2])
 
 

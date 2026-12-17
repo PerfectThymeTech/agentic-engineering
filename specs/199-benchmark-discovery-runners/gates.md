@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 2
 converge_gap_passes: 2
@@ -75,3 +75,7 @@ on the human's behalf.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — Convergence pass 2: checked 10 FRs, 4 SCs, 9 acceptance scenarios, 7 tasks, 4 design decisions and 7 principles. T007 closed the missing Python diagnostic. F1 (HIGH, partial FR-004/FR-005/SC-002): simulating CPython 3.10 fromisoformat (python/cpython#95221) rejected both seven-digit log markers as missing or invalid probes; six-digit controls passed. Appended T008. All 9 non-lock workflows passed pinned actionlint, and action pins passed.
 - 2026-12-17 — paused in converge after pass 2: Phase 7 done; T008 needs a fresh implementation session. Full CI unit-test step passed on c04937b (job 154169034784).
+- 2026-12-17 — resumed: T008
+- 2026-12-17 — implement session: T008 (Phase 8: Convergence)
+- 2026-12-17 — T008: reproduced a missing seven-digit probe under simulated Python 3.10 parsing on Python 3.12. After separating calendar validation from the decimal fraction, both probes survived, 1–9 fractional digits stayed exact and malformed UTC times were rejected. Manual synthetic pickup across a second boundary was 0.000000002 s. All 33 benchmark tests, repeated offline replay, action pins and pinned actionlint passed. No live sampling.
+- 2026-12-17 — implementation complete

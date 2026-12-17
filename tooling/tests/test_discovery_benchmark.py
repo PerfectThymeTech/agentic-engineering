@@ -252,6 +252,31 @@ class CollectionTest(unittest.TestCase):
             self.assertEqual(job["probe"]["outputs"], [[], [7], [7, 9]])
             self.assertEqual(job["limitations"], [])
 
+    def test_fractional_timestamps_with_python_310_parser(self):
+        def fromisoformat(value):
+            fraction = re.search(r"\.(\d+)", value)
+            if fraction and len(fraction[1]) not in (3, 6):
+                raise ValueError("unsupported fractional precision")
+            return datetime.fromisoformat(value)
+
+        with patch.object(benchmark, "datetime") as parser:
+            parser.fromisoformat.side_effect = fromisoformat
+            record = self.collect()
+            for job in record["slots"].values():
+                self.assertIsNotNone(job["probe"])
+            for width in range(1, 10):
+                digits = "123456789"[:width]
+                with self.subTest(width=width):
+                    actual = benchmark.seconds(f"1970-01-01T00:00:01.{digits}Z")
+                    self.assertEqual(actual, Decimal(f"1.{digits}"))
+
+    def test_invalid_utc_timestamps_are_rejected(self):
+        for value in ("2026-02-29T08:00:10.1234567Z", "2026-12-17T24:00:00.1Z",
+                      "2026-12-17T08:00:10.Z", "2026-12-17T08:00:10.1234567890Z",
+                      "2026-12-17T08:00:10.123456xZ", "2026-12-17T08:00:10.1+00:00"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                benchmark.seconds(value)
+
     def test_missing_job_expired_log_and_failure_remain_visible(self):
         self.jobs.pop()
         self.jobs[0].update(conclusion="timed_out", started_at=None)
