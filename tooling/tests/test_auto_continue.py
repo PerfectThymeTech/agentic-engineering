@@ -4,7 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from io import StringIO
@@ -20,6 +20,8 @@ import status_block  # noqa: E402
 
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
 AGENT = auto_continue.AGENT_PATH
+SESSION_BOUNDS = ('SDD capacity: {"time":["seconds",3600,72000],"context":["tokens",100,2000],'
+                  '"cost":["units",10,200]}')
 
 
 def ledger_text(implement="in-progress", converge="pending", awaiting="agent", approval="approved",
@@ -44,6 +46,20 @@ def run(run_id, status="completed", conclusion="success", at="2026-12-10T11:00:0
 def relay(after, session, tasks, approval=1, passes=0, at="2026-12-10T11:30:00Z"):
     return {"after": str(after), "session": str(session), "tasks": str(tasks), "approval": str(approval),
             "passes": str(passes), "created_at": at}
+
+
+def verified(session=7, used=0, progress="verified", head="d" * 40):
+    p = auto_continue.policy
+    scope = p.ApprovalScope("o/r", 14, "042-x", "owner", "a" * 40, "b" * 40)
+    writer = p.Writer("copilot/x", str(session), "agent")
+    usage = p.Usage(scope, tuple(map(str, range(used))), ((str(session), None),), True)
+    capacity = auto_continue._capacity(scope, usage, SESSION_BOUNDS, "", NOW)
+    state = p.Execution(scope, scope, writer, writer, False, False, 0, False, True, True, True, False,
+                        capacity, session=p.Session(scope.revision, head, False, False))
+    return dict(state=state, progress=progress, usage=usage, checkpoint=p.Checkpoint(head, ("T001",), ("T002",)))
+
+
+REQUEST = {"after": "7", "session": 1, "approved": "b" * 40, "head": "d" * 40}
 
 
 class EvidenceTest(unittest.TestCase):
@@ -74,10 +90,11 @@ class EvidenceTest(unittest.TestCase):
             sha = path.split("/")[-1].split("?")[0]
             index = list(self.files).index(sha)
             names = [f"{self.directory}/{name}" for name in self.files[sha]]
-            if sha == self.completed:
+            if "tasks.md" in self.files[sha] and index:
                 names.append("lib.py")
+            task = self.files[sha].get("tasks.md", "").count("[X]")
             return json.dumps({"sha": sha, "parents": [{"sha": list(self.files)[index-1]}] if index else [],
-                               "commit": {"message": "feat(x): order output (T001) Refs #42",
+                               "commit": {"message": f"feat(x): order output (T{task:03d}) Refs #42",
                                           "committer": {"date": "2026-12-10T11:02:00Z"}},
                                "files": [{"filename": name} for name in names]})
         name, sha = path.split("/")[-1].split("?ref=")
@@ -142,6 +159,30 @@ class EvidenceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.snapshot()
 
+    def test_reconstructs_sixteen_productive_handoffs_from_published_records(self):
+        self.files.pop(self.head)
+        self.files.pop(self.completed)
+        self.files[self.pending].update({"tasks.md": tasks_text(0, 18), "plan.md": SESSION_BOUNDS})
+        research = "## Checks\n"
+        for n in range(1, 18):
+            head = f"{n:040x}"
+            self.pr["head"]["sha"] = head
+            research += self.check.replace("T001", f"T{n:03d}")
+            self.files[head] = {"tasks.md": tasks_text(n, 18), "research.md": research}
+            led = ledger(done=n, total=18)
+            with patch.object(auto_continue, "gh_text", side_effect=self.github):
+                decision, evidence = auto_continue.evaluate("o/r", self.pr, self.directory, led, self.runs,
+                                                            self.comments, lambda c: True, NOW)
+            self.assertEqual(evidence["usage"].consumed(), (n - 1, n))
+            if n == 17:
+                self.assertEqual(decision["reason"], "automatic restart limit reached")
+                break
+            self.assertEqual(decision["session"], n)
+            self.comments.append(dict(self.comments[0], body=auto_continue.relay_body(led, decision), id=12 + n,
+                                      created_at=f"2026-12-10T11:{2*n+1:02d}:00Z"))
+            self.runs.append(dict(run(7 + n, at=f"2026-12-10T11:{2*n+2:02d}:00Z"),
+                                  head_sha=head, head_branch="copilot/x"))
+
 
 class LedgerTest(unittest.TestCase):
     def test_parses_the_fields_the_relay_needs(self):
@@ -167,8 +208,9 @@ class LedgerTest(unittest.TestCase):
 
 
 class DecideTest(unittest.TestCase):
-    def decide(self, led=None, runs=(run(7),), earlier=(), now=NOW):
-        return auto_continue.decide(led or ledger(), list(runs), list(earlier), now)
+    def decide(self, led=None, runs=(run(7),), earlier=(), now=NOW, progress="verified", used=0):
+        evidence = verified(runs[-1]["id"], used, progress)
+        return auto_continue.decide(led or ledger(), list(runs), list(earlier), now, evidence=evidence)
 
     def test_relays_once_per_ended_session(self):
         decision = self.decide()
@@ -193,25 +235,25 @@ class DecideTest(unittest.TestCase):
         decision = self.decide(runs=[run(9, path="dynamic/agents/copilot-pull-request-reviewer", status="in_progress")])
         self.assertEqual((decision["action"], decision["reason"]), ("skip", "no Copilot session has run on this branch"))
 
-    def test_progress_must_rise_between_relays(self):
+    def test_progress_required_even_for_first_relay_and_new_convergence_pass(self):
+        self.assertEqual(auto_continue.decide(ledger(), [run(7)], [], NOW)["action"], "stop")
+        self.assertEqual(self.decide(progress="stall")["action"], "stop")
+        self.assertEqual(self.decide(progress="oscillation")["action"], "stop")
         earlier = [relay(7, 1, tasks=3)]
         self.assertEqual(self.decide(led=ledger(done=5), runs=[run(7), run(8, at="2026-12-10T11:40:00Z")],
-                                     earlier=earlier)["session"], 2)
-        stall = self.decide(led=ledger(done=3), runs=[run(7), run(8, at="2026-12-10T11:40:00Z")], earlier=earlier)
+                                     earlier=earlier, used=1)["session"], 2)
+        stall = self.decide(runs=[run(7), run(8, at="2026-12-10T11:40:00Z")], earlier=earlier, progress="stall")
         self.assertEqual((stall["action"], stall["key"]), ("stop", "stall-8"))
-        # In converge, a new pass counts as progress.
         converging = ledger(done=3, implement="done", converge="in-progress", passes=2)
         self.assertEqual(self.decide(led=converging, runs=[run(7), run(8, at="2026-12-10T11:40:00Z")],
-                                     earlier=earlier)["action"], "relay")
+                                     earlier=earlier, progress="stall")["action"], "stop")
 
     def test_stops_at_the_cap_per_approval(self):
-        runs = [run(n, at=f"2026-12-10T1{n % 10}:00:00Z") for n in range(1, 10)]
-        earlier = [relay(n, n, tasks=n) for n in range(1, 9)]
-        decision = self.decide(led=ledger(done=12), runs=runs, earlier=earlier)
-        self.assertEqual((decision["action"], decision["key"]), ("stop", "cap-1"))
-        # A new approval starts a new count.
-        reapproved = ledger(done=12, history=("approved for implementation by @a", "approved for implementation by @a"))
-        self.assertEqual(self.decide(led=reapproved, runs=runs, earlier=earlier)["session"], 1)
+        for used in (8, 15):
+            self.assertEqual(self.decide(used=used)["session"], used + 1)
+        repeated = ledger(history=("approved for implementation by @a", "approved for implementation by @a"))
+        self.assertEqual(self.decide(led=repeated, used=16)["reason"], "automatic restart limit reached")
+        self.assertEqual(self.decide(led=repeated, used=0)["session"], 1)
 
     def test_stops_when_copilot_never_starts_the_relayed_session(self):
         earlier = [relay(7, 1, 3, at="2026-12-10T11:30:00Z")]
@@ -221,15 +263,15 @@ class DecideTest(unittest.TestCase):
 
     def test_relay_body_names_the_issue_and_carries_its_marker(self):
         led = ledger(done=3, total=20)
-        body = auto_continue.relay_body(led, {"after": "7", "session": 2})
+        body = auto_continue.relay_body(led, dict(REQUEST, session=2))
         self.assertTrue(body.startswith("@copilot continue: run `/speckit-agentic-start 42`"))
         # The relayed session runs without the custom agent, so the comment names where the rules are.
         self.assertIn("*Implementing an SDD feature* rules in `.github/copilot-instructions.md`", body)
-        self.assertIn("Automatic continuation 2 of up to 8", body)
+        self.assertIn("Automatic continuation 2 of up to 16", body)
         self.assertIn("3/20 tasks done", body)
         trusted = lambda c: True
         parsed = auto_continue.relays([{"body": body, "created_at": "2026-12-10T11:30:00Z"}], trusted)
-        self.assertEqual(parsed, [relay(7, 2, 3, at="2026-12-10T11:30:00Z")])
+        self.assertEqual(parsed, [dict(relay(7, 2, 3), approved=REQUEST["approved"], head=REQUEST["head"])])
         # Only trusted authors' markers count.
         self.assertEqual(auto_continue.relays([{"body": body, "created_at": "x"}], lambda c: False), [])
 
@@ -238,23 +280,22 @@ class StatusNoteTest(unittest.TestCase):
     STATUS = ("| Implement | 🔄 in-progress | 3/20 tasks; next T004 |\n\n⏸️ **Paused** after T003: Phase 1 done. "
               + auto_continue.MANUAL_HINT)
 
-    def note(self, led=None, earlier=(), runs=(run(7),), now=NOW, value="on"):
+    def note(self, led=None, earlier=(), runs=(run(7),), now=NOW, value="on", used=0, progress="verified"):
         led = led or ledger()
-        decision = auto_continue.decide(led, list(runs), list(earlier), now)
+        evidence = verified(runs[-1]["id"], used, progress) if runs else None
+        decision = auto_continue.decide(led, list(runs), list(earlier), now, evidence=evidence)
         return auto_continue.status_note(value, led, list(earlier), decision)
 
     def test_follows_the_sweeps_decision(self):
-        self.assertIn("1 of up to 8 automatic sessions used", self.note(earlier=[relay(6, 1, 2, at="2026-12-10T11:50:00Z")]))
+        self.assertIn("1 of up to 16 automatic sessions used", self.note(used=1))
         self.assertIn(auto_continue.CONTINUES_MARK, self.note(runs=[run(7, status="in_progress")]))
         self.assertEqual(self.note(value="off"), "")
         self.assertEqual(self.note(led=ledger(awaiting="human")), "")
         self.assertEqual(self.note(runs=()), "", "no Copilot session: the sweep never relays")
         # Each stop the sweep would ring the bell for shows here too, with the manual way on.
-        runs = [run(n, at=f"2026-12-10T1{n % 10}:00:00Z") for n in range(1, 10)]
-        capped = self.note(led=ledger(done=12), runs=runs, earlier=[relay(n, n, tasks=n) for n in range(1, 9)])
-        self.assertIn("⏹️ **Automatic continuation stopped**: it reached its cap of 8", capped)
-        stalled = self.note(runs=[run(7), run(8, at="2026-12-10T11:40:00Z")], earlier=[relay(7, 1, tasks=3)])
-        self.assertIn("ticked no task", stalled)
+        capped = self.note(used=16)
+        self.assertIn("⏹️ **Automatic continuation stopped**: automatic restart limit reached", capped)
+        self.assertIn("no progress", self.note(progress="stall"))
         never = self.note(earlier=[relay(7, 1, 3, at="2026-12-10T11:30:00Z")])
         self.assertIn("didn't start a session", never)
 
@@ -295,7 +336,17 @@ class TrustTest(unittest.TestCase):
 
 
 class CheckPrTest(unittest.TestCase):
-    PR = {"number": 14, "state": "open", "head": {"ref": "copilot/x", "sha": "abc", "repo": {"full_name": "o/r"}}}
+    PR = {"number": 14, "state": "open", "head": {"ref": "copilot/x", "sha": "d" * 40, "repo": {"full_name": "o/r"}}}
+
+    def setUp(self):
+        self.evidence = self.enterContext(patch.object(auto_continue, "remote_evidence", return_value=verified()))
+
+    def test_capacity_and_progress_are_rechecked_immediately_before_posting(self):
+        missing = verified()
+        missing["state"] = replace(missing["state"], capacity=None)
+        for change in (missing, verified(progress="stall"), ValueError("partial history")):
+            self.evidence.side_effect = [verified(), change]
+            self.assertEqual(self.check()[1], [])
 
     def check(self, pr=None, gates=ledger_text(), runs=(run(7),), comments=(), token="pat",
               files=("specs/042-x/gates.md",), live_pr=None, sender="owner"):
@@ -407,14 +458,14 @@ class CheckPrTest(unittest.TestCase):
         self.assertEqual(self.check(pr=fork)[0][0], "skip")
 
     def test_counts_only_relays_from_people_with_write_access(self):
-        body = auto_continue.relay_body(ledger(), {"after": "7", "session": 1})
+        body = auto_continue.relay_body(ledger(), REQUEST)
         forged = {"body": body, "created_at": "2026-12-10T11:30:00Z", "user": {"login": "stranger", "type": "User"}}
         self.assertEqual(self.check(comments=[forged])[0][0], "relay")
         real = dict(forged, user={"login": "owner", "type": "User"}, created_at="2026-12-10T11:55:00Z")
         self.assertEqual(self.check(comments=[real])[0][0], "skip")
 
     def test_a_stop_rings_the_bell(self):
-        body = auto_continue.relay_body(ledger(), {"after": "7", "session": 1})
+        body = auto_continue.relay_body(ledger(), REQUEST)
         old = {"body": body, "created_at": "2026-12-10T11:00:00Z", "user": {"login": "owner", "type": "User"}}
         (action, _), posted, notified = self.check(comments=[old])
         self.assertEqual((action, posted), ("stop", []))
@@ -423,6 +474,9 @@ class CheckPrTest(unittest.TestCase):
 
 
 class StatusEligibilityTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(auto_continue, "remote_evidence", return_value=verified()))
+
     def test_preserves_manual_resume_when_the_pull_request_is_ineligible(self):
         pr = CheckPrTest.PR
         head = pr["head"]
@@ -445,7 +499,7 @@ class StatusEligibilityTest(unittest.TestCase):
                         patch.object(status_block, "gh", side_effect=[json.dumps(live_pr), "[[]]"]) as gh, \
                         patch.object(auto_continue, "branch_runs", return_value=[run(7)]), \
                         patch.object(auto_continue, "ledger_dir", return_value=directory.as_posix() if single_ledger else ""):
-                    note = status_block.continuation_note("o/r", "14", directory, "abc")
+                    note = status_block.continuation_note("o/r", "14", directory, head["sha"])
                     updated = auto_continue.apply_note(status, note)
                     if eligible:
                         self.assertIn("Continues automatically", updated)
@@ -461,7 +515,7 @@ class StatusEligibilityTest(unittest.TestCase):
             directory.mkdir(parents=True)
             (directory / "gates.md").write_text(ledger_text(), encoding="utf-8")
             (directory / "tasks.md").write_text(tasks_text(3, 20), encoding="utf-8")
-            body = auto_continue.relay_body(ledger(), {"after": "7", "session": 1})
+            body = auto_continue.relay_body(ledger(), REQUEST)
             relay_comment = {"body": body, "created_at": "2026-12-09T08:00:00Z", "user": {"login": "owner", "type": "User"}}
 
             def note(env):
@@ -470,7 +524,7 @@ class StatusEligibilityTest(unittest.TestCase):
                         patch.object(auto_continue, "gh_text", return_value='{"permission":"admin"}'), \
                         patch.object(auto_continue, "branch_runs", return_value=[run(7)]), \
                         patch.object(auto_continue, "ledger_dir", return_value=directory.as_posix()):
-                    return status_block.continuation_note("o/r", "14", directory, "abc")
+                    return status_block.continuation_note("o/r", "14", directory, CheckPrTest.PR["head"]["sha"])
 
             # Copilot never started the relayed session: the block says so instead of "continues automatically".
             self.assertIn("⏹️ **Automatic continuation stopped**", note({"SDD_AUTO_CONTINUE": "on", "BLOCKED_USERS": ""}))

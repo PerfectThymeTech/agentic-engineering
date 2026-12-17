@@ -809,6 +809,14 @@ and record lower-severity findings as risks.
                 self.assertIn("| **Changes** | No changed paths |\n\n<details open>", body)
                 self.assertIn("</details>\n\nRevision:", body)
 
+    def test_unverified_first_session_cannot_promise_automatic_continuation(self):
+        from tooling.tests.test_auto_continue import ledger, run, NOW
+        relay = status_block.auto_continue
+        decision = relay.decide(ledger(), [run(7)], [], NOW)
+        note = relay.status_note("on", ledger(), [], decision)
+        self.assertNotIn(relay.CONTINUES_MARK, note)
+        self.assertIn("evidence unavailable", note)
+
     def test_refresh_migrates_bullets_once_and_updates_continuation_in_place(self):
         prefix = "Closes #3\n\nKeep these notes.\n\n" + status_block.START + "\n"
         bullets = ("### SDD status\n\n- **Stage:** Implement\n- **Tasks:** 1/2\n"

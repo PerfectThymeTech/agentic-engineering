@@ -256,12 +256,13 @@ def continuation_note(repo: str, number: str, ledger_dir: Path, head_sha: str) -
     if auto_continue.ledger_dir(repo, int(number)) != ledger_dir.as_posix():
         return ""
     comments = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/issues/{number}/comments?per_page=100") or "[]")
-    trusted = auto_continue.comment_trust(auto_continue.write_checker(repo, os.environ["BLOCKED_USERS"]))
-    earlier = auto_continue.relays([c for page in comments for c in page], trusted)
+    trusted = auto_continue.comment_trust(auto_continue.write_checker(repo, os.environ["BLOCKED_USERS"], strict=True))
+    comments = [c for page in comments for c in page]
     # Copilot's runs for the branch: needs `actions: read` (sdd-gates.yml).
     runs = auto_continue.branch_runs(repo, pr["head"]["ref"])
-    decision = auto_continue.decide(ledger, runs, earlier, datetime.now(timezone.utc))
-    return auto_continue.status_note(mode, ledger, earlier, decision)
+    decision, _ = auto_continue.evaluate(repo, pr, ledger_dir.as_posix(), ledger, runs, comments, trusted,
+                                         datetime.now(timezone.utc))
+    return auto_continue.status_note(mode, ledger, auto_continue.relays(comments, trusted), decision)
 
 
 def status_region(body: str) -> re.Match | None:

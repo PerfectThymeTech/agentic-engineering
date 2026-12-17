@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "tooling/ci"))
 import auto_continue  # noqa: E402
 import continuation_wait  # noqa: E402
 import triage_sweep  # noqa: E402
+from tooling.tests.test_auto_continue import verified  # noqa: E402
 
 
 class HandoffTest(unittest.TestCase):
@@ -38,6 +39,8 @@ class HandoffTest(unittest.TestCase):
         self.rechecks = []
         self.posts = []
         self.seconds = -146
+        self.evidence = self.enterContext(patch.object(auto_continue, "remote_evidence",
+                                                       return_value=verified(88, head=self.pr["head"]["sha"])))
         self.enterContext(patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "PR": "14", "DEFAULT_BRANCH": "main",
                                                  "SDD_AUTO_CONTINUE": "on", "RELAY_TOKEN": "fake",
                                                  "START_WAITER": "true", "GITHUB_EVENT_NAME": "workflow_run"}, clear=True))
@@ -113,6 +116,7 @@ class HandoffTest(unittest.TestCase):
                 self.waits.clear()
                 self.posts.clear()
                 self.rechecks.clear()
+                self.evidence.return_value = verified(88, used, head=self.pr["head"]["sha"])
                 self.comments = [{"user": {"type": "User", "login": "owner"}, "created_at": "2026-12-15T10:50:00Z",
                                   "body": f"<!-- sdd-auto-continue:relay after={i} approval=1 session={i} tasks=0 passes=0 -->"}
                                  for i in range(1, used + 1)]
@@ -224,9 +228,11 @@ class HandoffTest(unittest.TestCase):
         def marker(i, tasks=0):
             return self.comment(f"<!-- sdd-auto-continue:relay after={i} approval=1 session=1 tasks={tasks} passes=0 -->")
 
-        for comments in ([marker(i) for i in range(8)], [marker(87, 1)], [marker(88)],
-                         [self.comment("@copilot continue")]):
+        for comments, progress in (([marker(i) for i in range(16)], "verified"), ([marker(87, 1)], "stall"),
+                                   ([marker(88)], "verified"), ([self.comment("@copilot continue")], "verified"),
+                                   ([], "stall")):
             self.comments = comments
+            self.evidence.return_value = verified(88, len(comments), progress, self.pr["head"]["sha"])
             triage_sweep.main()
         self.assertEqual((self.waits, self.posts), ([], []))
 
