@@ -278,6 +278,9 @@ authorize dispatch.
 - Start the check with blocker count and reviewed/current revisions, then
   one row per blocker: ID, next actor, action, source and index link.
   Separate advice. For absent index, tell maintainers how to refresh triage;
-  for failed, legacy or inconsistent reviews, explain `sdd:re-review` and
-  how to confirm a fresh publication. Escape untrusted Markdown, mentions
-  and workflow commands. No partial result may certify success.
+  for failed or inconsistent reviews, explain `sdd:re-review` and how to
+  confirm a fresh publication. For irreconcilable legacy history, identify
+  the missing original authenticated evidence and instruct the maintainer to
+  restore it; explain that a fresh review cannot replace missing history and
+  that restoration may be impossible. Escape untrusted Markdown, mentions and
+  workflow commands. No partial result may certify success.
