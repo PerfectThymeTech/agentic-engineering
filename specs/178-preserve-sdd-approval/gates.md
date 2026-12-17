@@ -1,13 +1,13 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -51,3 +51,4 @@ on the human's behalf.
 - 2026-12-17 — analyze pass 1: 3 finding(s) posted as questions (I1, I2, C1; HIGH). 9/9 requirements and 4/4 success criteria mapped to 11 tasks. No accepted risks. 80 existing focused tests passed with main at 0c46270; no implementation.
 - 2026-12-17 — Analysis pass 1: all three findings answered A by @marvinbuss at https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7810652647 for c5deae1873f632fbb5e11573a8fd9f957d2e28e5. Plan and task revisions reopen tasks, analysis and approval; no implementation approval.
 - 2026-12-17 — Plan and tasks updated for I1 (direct revision-bound reply before T001), I2 (unique approved inline check and outcome) and C1 (field citations); all 11 task IDs and unchecked states preserved.
+- 2026-12-17 — analyze passed after 2 passes; waiting for approval. Design e414061e5ba9320af0b25edc53e3e17d8f428da8: I1, I2 and C1 resolved; 9/9 requirements, 4/4 success criteria, 42/42 fields mapped, 11 tasks with checks, 16/16 checklist items complete. No unresolved findings or accepted risks. 80 existing focused tests passed; implementation not authorized.
