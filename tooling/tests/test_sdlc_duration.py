@@ -831,6 +831,13 @@ class ReadinessTest(ReportFixture):
                            "commit_id": self.shas[-2], "submitted_at": stamp("10:40")})
         self.assertIn("25 min", self.row(self.report(), "Ready to merge"))
 
+    def test_same_reviewer_prior_revision_approval_does_not_block_final_readiness(self):
+        reviews = self.rest["pulls/7/reviews"]
+        self.assertEqual((9, self.shas[-1]), (reviews[0]["user"]["id"], reviews[0]["commit_id"]))
+        reviews.insert(0, {"id": 90, "user": {"id": 9}, "state": "APPROVED",
+                           "commit_id": self.shas[-2], "submitted_at": stamp("10:40")})
+        self.assertIn("25 min", self.row(self.report(), "Ready to merge"))
+
     def test_dismissed_prior_revision_review_does_not_block_final_readiness(self):
         reviews = self.rest["pulls/7/reviews"]
         reviews.insert(0, {"id": 90, "user": {"id": 8}, "state": "DISMISSED",
