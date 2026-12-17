@@ -599,31 +599,61 @@ def _reply_issue(view, qid, source, presentation_id, reason):
         view["reply_issues"].append(entry)
 
 
+def _frozen_ready(data):
+    """Check the original list before filtering individual replies against current choices."""
+    if "presentation" not in data:
+        return {}
+    frozen = data["presentation"]
+    _record(frozen, "presentation", ("gate", "revision", "presentation_id", "ready_ids", "prior_ids"))
+    _stage(frozen)
+    pid = frozen["presentation_id"]
+    _presentation_id(pid)
+    for prior in _array(frozen["prior_ids"], "prior presentation IDs"):
+        _presentation_id(prior)
+    for qid in _array(frozen["ready_ids"], "ready IDs"):
+        _qid(qid)
+    expected = set(frozen["ready_ids"])
+    if (frozen["gate"] != data["gate"] or pid in frozen["prior_ids"]
+            or len(expected) != len(frozen["ready_ids"])):
+        return {}
+
+    shown = defaultdict(list)
+    ambiguous = set()
+    for old in data["previous"]:
+        snapshot = old.get("presented")
+        if not snapshot:
+            continue
+        if snapshot.get("presentation_id") != pid:
+            if snapshot["gate"] == data["gate"] and snapshot["status"] in ("ready", "blocked"):
+                ambiguous.add(old["id"])
+            continue
+        if (snapshot["gate"] != frozen["gate"] or snapshot["revision"] != frozen["revision"]
+                or snapshot["status"] == "superseded"):
+            return {}
+        if snapshot["status"] == "ready":
+            shown[old["id"]].append(old)
+        else:
+            ambiguous.add(old["id"])
+    if shown.keys() != expected:
+        return {}
+    return {qid: records for qid, records in shown.items() if qid not in ambiguous}
+
+
 def _named_replies(data, choices, view):
     """Resolve against the frozen presentation, never a newly allocated or unblocked ID."""
-    shown = defaultdict(list)
-    active_ids = defaultdict(set)
-    for old in data["previous"]:
-        presentation = old.get("presented")
-        if (presentation and presentation.get("presentation_id")
-                and presentation["status"] in ("ready", "blocked", "superseded")):
-            shown[old["id"], presentation["presentation_id"]].append(old)
-            if presentation["gate"] == data["gate"] and presentation["status"] in ("ready", "blocked"):
-                active_ids[old["id"]].add(presentation["presentation_id"])
+    shown = _frozen_ready(data)
+    frozen = data.get("presentation", {})
     available = {item["id"]: item for item in choices}
-
     answers = defaultdict(list)
 
     for reply in data["replies"]:
+        matches = (reply["gate"] == data["gate"] and _attributed(reply["author"], reply["source"])
+                   and reply.get("presentation_id") == frozen.get("presentation_id")
+                   and reply["revision"] == frozen.get("revision"))
         for qid, raw in reply["answers"].items():
-            records = shown[qid, reply.get("presentation_id")]
+            records = shown.get(qid)
             item = available.get(qid)
-            valid = (reply["gate"] == data["gate"] and _attributed(reply["author"], reply["source"])
-                     and item and records and len(active_ids[qid]) == 1
-                     and all(old["presented"]["gate"] == reply["gate"]
-                             and old["presented"]["status"] == "ready"
-                             and _unchanged(old, item) for old in records)
-                     and any(old["presented"]["revision"] == reply["revision"] for old in records))
+            valid = matches and item and records and all(_unchanged(old, item) for old in records)
             if not valid:
                 _reply_issue(view, qid, reply["source"], reply.get("presentation_id"),
                              "stale or ambiguous presentation")
@@ -645,7 +675,8 @@ def _named_replies(data, choices, view):
 
 def reconcile(data):
     """Return a read-only decision view, not a gate result."""
-    _record(data, "input", ("feature", "gate", "revision", "previous", "candidates", "replies"), ("scan",))
+    _record(data, "input", ("feature", "gate", "revision", "previous", "candidates", "replies"),
+            ("scan", "presentation"))
     feature = data["feature"]
     _identifier(feature, r"[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*", "feature")
     _stage(data)

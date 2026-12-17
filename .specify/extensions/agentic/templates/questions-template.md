@@ -75,6 +75,14 @@ Project the following fields from these records; no additional store:
   reason when reuse would require judgment. Each finding has revision,
   pass (positive integer), id, severity, location, summary and source link.
   Keep distinct obligations separate even when labels recur.
+- For replies, project `presentation` = {gate, revision, presentation_id,
+  ready_ids, prior_ids} from the original publication and its versioned
+  history. `ready_ids` lists every Q ID originally ready across all groups,
+  not just the unanswered ones. `prior_ids` lists all earlier presentation
+  IDs for the feature (initially `[]`). Count each publication once, not
+  each restart or reply. Never derive these arrays from current candidates
+  or a reply. If the list or history cannot be verified, omit `presentation`
+  and surface the affected replies for confirmation.
 - Include the frozen previous presentation as `presented` = {gate, revision,
   presentation_id, status: ready|blocked|settled|superseded} per choice. Preserve prior
   evidence separately from obsolete prompts. Mark failed fixes for
@@ -132,8 +140,9 @@ For each published decision list, allocate a fresh compact, unique opaque
 `presentation_id` (letters, digits, `.`, `_`, `:` or `-`, at most 128
 characters) and record it in front matter and each frozen presentation.
 Show it prominently and require it in the human reply, including live replies.
-Persist the original ready set, options and revision with that ID; never
-reconstruct it from current artifacts. Preserve it across an unrelated revision
+Persist the `presentation` object with the question record and keep the
+original ready set, statuses, options and revision frozen through partial
+answers. Never reconstruct it from current artifacts. Preserve it across an unrelated revision
 or restart when the list is unchanged. Changed choices, recommendation or
 option mapping require a fresh ID even at the same revision; never reuse an
 old ID if a list later returns to its former contents. Mark the old

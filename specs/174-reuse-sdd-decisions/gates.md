@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 4
 converge_gap_passes: 3
@@ -101,3 +101,7 @@ on the human's behalf.
 - 2026-12-17 — implementation complete; T012 awaits independent checks and convergence
 - 2026-12-17 — converge pass 4: T013 added for immutable ID reuse across changed ready sets; reconciler matches individual choices without validating the complete frozen list
 - 2026-12-17 — paused in converge after pass 4: T013 awaits a fresh implementation session
+- 2026-12-17 — resumed: T013 after convergence pass 4
+- 2026-12-17 — implement session: T013 (Phase 9: Convergence)
+- 2026-12-17 — T013: restart regressions initially accepted Q1 without a frozen list and rejected the publication projection. Validate exact ready membership and prior IDs before mapping replies, including A→B→A; isolate conflicting question snapshots. All 200 focused checks passed, including 74 decision tests. Local Spec Kit regeneration matches both sources byte for byte.
+- 2026-12-17 — implementation complete; T013 awaits sync verification and convergence

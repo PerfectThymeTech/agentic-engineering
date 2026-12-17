@@ -54,8 +54,16 @@ def run_cli(text, cwd=None):
                           capture_output=True, text=True, timeout=10)
 
 
+def publication(data, ids, presentation_id="p1"):
+    previous = data.get("presentation")
+    prior = previous["prior_ids"] + [previous["presentation_id"]] if previous else []
+    return dict(gate=data["gate"], revision=data["revision"], presentation_id=presentation_id,
+                ready_ids=ids, prior_ids=prior)
+
+
 def present(data):
     view = decisions.reconcile(data)
+    data["presentation"] = publication(data, [q["id"] for q in view["ready"]])
     for status in ("ready", "blocked"):
         for item in view[status]:
             data["previous"].append(dict(item, presented={
@@ -71,13 +79,71 @@ def reply(answers, gate="clarify", revision=REVISION):
 
 
 class GroupedReplyTest(unittest.TestCase):
+    def test_restart_rejects_recycled_list_id_even_when_membership_returns(self):
+        for returned in (False, True):
+            with self.subTest(returned=returned):
+                data = clarify()
+                data["presentation"] = publication(data, ["Q1"])
+                data["candidates"].append(dict(choice("Q2"), scope="Another export"))
+                if returned:
+                    data["presentation"] = publication(data, ["Q1", "Q2"], "p2")
+                    data["candidates"].pop()
+                present(data)
+                data["replies"] = [reply({"Q1": "A"})]
+                result = run_cli(json.dumps(data))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                view = json.loads(result.stdout)
+                self.assertEqual(view["settled"], [])
+                self.assertEqual([issue["id"] for issue in view["reply_issues"]], ["Q1"])
+                data["presentation"]["presentation_id"] = "p3"
+                for old in data["previous"]:
+                    old["presented"]["presentation_id"] = "p3"
+                data["replies"][0]["presentation_id"] = "p3"
+                self.assertEqual([q["id"] for q in decisions.reconcile(data)["settled"]], ["Q1"])
+
+    def test_restart_requires_exact_frozen_ready_set_before_interpreting_letters(self):
+        data = clarify()
+        data["candidates"].append(dict(choice("Q2"), scope="Another export"))
+        present(data)
+        data["replies"] = [reply({"Q1": "A"})]
+        frozen = data.pop("presentation")
+        for ids in (None, ["Q1"], ["Q1", "Q2", "Q3"], ["Q1", "Q2", "Q2"], ["Q2", "Q1"]):
+            with self.subTest(ids=ids):
+                if ids is not None:
+                    data["presentation"] = dict(frozen, ready_ids=ids)
+                result = run_cli(json.dumps(data))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                view = json.loads(result.stdout)
+                valid = ids == ["Q2", "Q1"]
+                self.assertEqual([q["id"] for q in view["settled"]], ["Q1"] if valid else [])
+                self.assertEqual([q["id"] for q in view["reply_issues"]], [] if valid else ["Q1"])
+
+    def test_ambiguous_question_does_not_discard_an_independent_reply(self):
+        data = clarify()
+        data["candidates"].append(dict(choice("Q2"), scope="Another export"))
+        present(data)
+        other = deepcopy(data["previous"][0])
+        other["presented"]["presentation_id"] = "p2"
+        data["previous"].append(other)
+        data["replies"] = [reply({"Q1": "A", "Q2": "B"})]
+        view = decisions.reconcile(data)
+        self.assertEqual([q["id"] for q in view["settled"]], ["Q2"])
+        self.assertEqual([q["id"] for q in view["reply_issues"]], ["Q1"])
+
+    def test_retired_snapshot_cannot_share_a_list_id_with_a_different_ready_choice(self):
+        data = clarify()
+        present(data)
+        data["previous"].append(dict(choice("Q2"), scope="Other", presented=dict(
+            data["previous"][0]["presented"], status="superseded")))
+        data["replies"] = [reply({"Q1": "A"})]
+        view = decisions.reconcile(data)
+        self.assertEqual(view["settled"], [])
+        self.assertEqual([q["id"] for q in view["reply_issues"]], ["Q1"])
+
     def test_partial_reply_survives_unrelated_revision_with_presentation_id(self):
         data = clarify()
         data["candidates"].append(dict(choice("Q2"), scope="Another export"))
-        for item in data["candidates"]:
-            data["previous"].append(dict(deepcopy(item), presented={
-                "gate": "clarify", "revision": REVISION, "status": "ready", "presentation_id": "p1",
-            }))
+        present(data)
         data["replies"] = [dict(reply({"Q1": "A"}), presentation_id="p1")]
         data["revision"] = "new-unrelated-revision"
         view = decisions.reconcile(data)
@@ -98,6 +164,7 @@ class GroupedReplyTest(unittest.TestCase):
         new["options"] = {"A": "UTF-16", "B": "UTF-8"}
         new["presented"]["presentation_id"] = "p2"
         data["previous"] = [old, new]
+        data["presentation"] = publication(data, ["Q1"], "p2")
         data["candidates"][0]["options"] = new["options"]
         data["replies"] = [dict(reply({"Q1": "A"}), presentation_id="p1")]
         view = decisions.reconcile(data)
@@ -277,6 +344,7 @@ class GroupedReplyTest(unittest.TestCase):
         published = dict(choice("Q2"), presented={"gate": "clarify", "revision": REVISION, "status": "ready",
                                                   "presentation_id": "p1"})
         data["previous"] = [retired, published]
+        data["presentation"] = publication(data, ["Q2"])
         data["replies"] = [reply({"Q2": "A"})]
         view = decisions.reconcile(data)
         self.assertEqual([q["id"] for q in view["settled"]], ["Q2"])
@@ -779,6 +847,7 @@ class TransitionTest(unittest.TestCase):
 
     def test_conflicting_reply_cannot_release_a_dependent_in_the_same_batch(self):
         data = self.chain()
+        data["presentation"] = publication(data, [q["id"] for q in data["previous"]])
         for item in data["previous"]:
             item["presented"] = {"gate": "clarify", "revision": REVISION, "status": "ready",
                                  "presentation_id": "p1"}
@@ -789,6 +858,7 @@ class TransitionTest(unittest.TestCase):
 
     def test_explicit_replacement_cannot_hide_a_conflicting_current_reply(self):
         data = self.chain()
+        data["presentation"] = publication(data, ["Q1"])
         data["previous"][0]["presented"] = {"gate": "clarify", "revision": REVISION, "status": "ready",
                                            "presentation_id": "p1"}
         replacement = data["candidates"][-1]["evidence"][0]
@@ -872,9 +942,11 @@ class RestartReplayTest(unittest.TestCase):
         self.presentation_number = getattr(self, "presentation_number", 0) + 1
         state = "open" if view["ready"] or view["blocked"] else "answered"
         lines = ["---", f"feature: {FEATURE}", f"gate: {gate}", f"round: {len(self.messages) + 1}",
-                 f"status: {state}", "---"]
+                 f"status: {state}", f"presentation_id: {self.presentation_id}", "---"]
         if "scan" in data:
             lines += ["### Analysis scan", "```json", json.dumps(data["scan"]), "```"]
+        data["presentation"] = publication(data, [q["id"] for q in view["ready"]], self.presentation_id)
+        lines += ["### Presentation", "```json", json.dumps(data["presentation"]), "```"]
         records = []
         for status in ("ready", "blocked", "settled", "superseded"):
             lines.append("## " + status.capitalize())
@@ -905,6 +977,7 @@ class RestartReplayTest(unittest.TestCase):
         if self.restart:
             saved = self.questions.read_text(encoding="utf-8").split("```json\n")
             records = json.loads(saved[-1].split("```")[0])
+            data["presentation"] = json.loads(saved[-2].split("```")[0])
             if gate == "analyze":
                 data["scan"] = json.loads(saved[1].split("```")[0])
             self.messages = json.loads((self.directory / "replies.json").read_text(encoding="utf-8"))
@@ -1027,6 +1100,7 @@ class RestartReplayTest(unittest.TestCase):
         (self.directory / "tasks.md").write_text("- [ ] T001 Test export\n", encoding="utf-8")
         scan = analysis()
         scan["previous"] = data["previous"]
+        scan["presentation"] = data["presentation"]
         repeated = scan["candidates"][0]
         repeated["evidence"] = deepcopy(encoding["evidence"])
         self.reverify(scan)
@@ -1183,7 +1257,7 @@ class LoopContractTest(unittest.TestCase):
 
     def test_presentation_identity_is_required_in_shared_live_and_resumed_policy(self):
         text = (self.extension / "templates/questions-template.md").read_text(encoding="utf-8")
-        for term in ("presentation_id", "@copilot P42", "reply_issues", "unrelated revision",
+        for term in ("presentation_id", "ready_ids", "prior_ids", "@copilot P42", "reply_issues", "unrelated revision",
                      "same revision", "superseded"):
             self.assertIn(term, text)
 

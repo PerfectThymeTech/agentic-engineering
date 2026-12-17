@@ -177,7 +177,7 @@ and human cases (US2), and continuous and restarted runs (US3).
 
 ## Phase 9: Convergence
 
-- [ ] T013 Validate immutable presentation IDs against the complete frozen ready set per FR-007, FR-008 and the presentation contract (partial).
+- [X] T013 Validate immutable presentation IDs against the complete frozen ready set per FR-007, FR-008 and the presentation contract (partial).
   Add restart regressions in `tooling/tests/test_sdd_decisions.py` for an ID
   reused after ready-set membership changes, including an A→B→A list, and
   ensure ambiguous replies do not settle choices. Preserve valid independent
