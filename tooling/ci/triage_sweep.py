@@ -704,7 +704,7 @@ def with_group_history(repo: str, number: int, threads: list[dict], timeline: li
     def verified(source_id: int) -> triage_decisions.Response | None:
         source = triage_decisions.parse(sources.get(source_id, {}))
         if source and decides(source.login) and original_response(timeline, source, graphql=graphql):
-            return source
+            return source._replace(created=_ordered_time(source.created, ""))
         return None
 
     checked = []

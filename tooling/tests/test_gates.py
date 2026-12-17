@@ -2473,7 +2473,7 @@ esac
 
     def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None, decision_id="", group=None,
                  *, labels=None, events=None, comment_pages=None, permission="admin", change_head=False,
-                 revision="b" * 40):
+                 revision="b" * 40, source=None):
         """Runs the thread snapshot step against fake `gh` responses and returns threads.json. The step's
         outputs (GITHUB_OUTPUT) are in self.outputs."""
         labels, events = self.workflow_history(locks, labels, events)
@@ -2491,6 +2491,11 @@ esac
                 self.assertEqual(args[2:4], ["--paginate", "--slurp"])
                 self.snapshot_reads.append("rest")
                 data = [events[i:i + 100] for i in range(0, len(events), 100)] or [[]]
+            elif args[:3] == ["gh", "api", "repos/octo/repo/issues/comments/401"]:
+                data = next(e for e in events if e["id"] == 401)
+            elif "IssueComment" in query:
+                self.assertEqual(fields["id"], "IC_401")
+                data = {"data": {"node": source}}
             elif "id" in fields:
                 data = {"data": {"node": {"comments": comment_pages[fields["id"]][fields["after"]]}}}
             elif "LABELED_EVENT" in query:
@@ -3166,7 +3171,7 @@ esac
         self.assertFalse(any(c["pending_decision"] for c in thread["comments"]))
 
     def precheck(self, event, payload, threads=(), locks=(), *, labels=None, comment_pages=None, events=None,
-                 permission="admin", change_head=False, revision="b" * 40):
+                 permission="admin", change_head=False, revision="b" * 40, source=None):
         if not shutil.which("node"):
             self.skipTest("node isn't installed")
         script = self.block("        script: |\n", "\n    - name: Check required secrets", 10)
@@ -3182,10 +3187,14 @@ const github = {
   paginate: async (fn, args) => fn(args),
   rest: {
     repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission: fixtures.permission } }) },
-    issues: { listEventsForTimeline: async () => { out.reads.push("rest"); return fixtures.events; } },
+    issues: {
+      listEventsForTimeline: async () => { out.reads.push("rest"); return fixtures.events; },
+      getComment: async ({comment_id}) => ({data: fixtures.events.find(e => e.id === Number(comment_id))}),
+    },
     pulls: { get: async () => ({data: {head: {sha: (fixtures.changeHead ? "c" : "a").repeat(40)}}}) },
   },
   graphql: async (query, { id, after }) => {
+    if (id === "IC_401" && query.includes("IssueComment")) return {node: fixtures.source};
     if (id) return { node: { comments: fixtures.commentPages[id][after] } };
     const start = Number(after || 0);
     if (query.includes("LABELED_EVENT")) out.reads.push(start);
@@ -3207,7 +3216,7 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
 })().then(() => console.log(JSON.stringify(out)));
 """ % script
         labels, events = self.workflow_history(locks, labels, events)
-        fixtures = {"event": event, "payload": payload, "threads": list(threads), "labels": labels,
+        fixtures = {"event": event, "payload": payload, "threads": list(threads), "labels": labels, "source": source,
                     "commentPages": comment_pages, "events": events, "permission": permission, "changeHead": change_head}
         res = subprocess.run(["node", "-e", harness], input=json.dumps(fixtures), capture_output=True, text=True,
                              encoding="utf-8", check=True, env=dict(os.environ, GITHUB_WORKFLOW_SHA=revision))
@@ -3243,7 +3252,7 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                 for e in events if e["event"] == "labeled"]
 
     def history_api(self, events, threads, more, labels, *, reads=None, change_head=False, partial=False,
-                    permission="admin"):
+                    permission="admin", source=None):
         head_reads = 0
 
         def gh_text(args, **kwargs):
@@ -3260,6 +3269,9 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                 return sha if "--jq" in args else json.dumps({"head": {"sha": sha}})
             self.assertEqual(args[:2], ["api", "graphql"])
             fields = dict(arg.split("=", 1) for arg in args if "=" in arg)
+            if "IssueComment" in fields["query"]:
+                self.assertEqual(fields["id"], "IC_401")
+                return json.dumps({"data": {"node": source}})
             if "id" in fields:
                 page = more[fields["id"]][fields["after"]]
                 return json.dumps({"data": {"node": {"comments": page}}})
@@ -3537,6 +3549,33 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
             self.assertIn(f"escalated={escalated}", self.count_history(*args, permission=permission)[1])
         for report in self.history_reports(*args, permission=None, failure=True):
             self.assertEqual(report["reason"], "permission unavailable")
+
+    def test_grouped_completion_retires_only_an_authenticated_escalation_boundary(self):
+        url = "https://github.com/octo/repo/pull/14#issuecomment-401"
+        event = dict(decisions.comment("triage: apply E11 E22 @0123456789ab", 401, 4, "owner", "User"), html_url=url)
+        source = dict(databaseId="401", createdAt=event["created_at"], lastEditedAt=None, isMinimized=False,
+                      body=event["body"], author=self.OWNER)
+        receipt = self.comment(201, self.TRIAGE, decisions.at(8),
+                               f"Applied in `fix`.\nDecision E11: apply by `owner` ([source]({url}))\n"
+                               "Evidence: passed at `aaaaaaaaaaaa`: regression." + self.FOOTER)
+        thread = self.thread("T11", self.comment(11, self.COPILOT, decisions.at(0), "Bug."),
+                             self.comment(77, self.OWNER, decisions.at(1), "triage: reject"),
+                             self.comment(111, self.TRIAGE, decisions.at(2), "🙋 **Escalated:** choose." + self.FOOTER),
+                             receipt)
+        thread["isResolved"] = True
+        args = [event], [thread], {}, []
+        for when in (decisions.at(4), "2026-12-14T20:00:04-05:00"):
+            with patch.dict(event, created_at=when, updated_at=when), patch.dict(source, createdAt=when):
+                gates, pre, snap = self.history_reports(*args, source=source)
+                self.assertEqual((gates["labels"], pre["timeline"], snap["timeline"]), ("not required",) * 3)
+                self.assertEqual(self.outputs["run_agent"], "false")
+        for record, change in ((source, {"lastEditedAt": decisions.at(4)}), (source, {"isMinimized": True}),
+                               (event, {"performed_via_github_app": {"id": 1}}),
+                               (receipt, {"author": self.OWNER}), (receipt, {"lastEditedAt": decisions.at(9)}),
+                               (receipt, {"body": receipt["body"].replace("passed", "unverified")})):
+            with self.subTest(change=change), patch.dict(record, change):
+                for report in self.history_reports(*args, source=source, failure=True):
+                    self.assertEqual(report["reason"], "missing round start")
 
     def test_sweep_verifies_history_before_dispatch_or_no_work(self):
         events, threads, more = self.long_review_history()

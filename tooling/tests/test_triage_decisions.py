@@ -692,6 +692,17 @@ class DecisionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             choices.check_outputs(view, selected, items)
 
+    def test_only_verified_group_completion_retires_the_escalation_boundary(self):
+        events = self.claimed()
+        thread = self.threads[0]
+        thread["isResolved"] = True
+        thread["comments"].insert(1, reply(77, "triage: reject", 1, {"__typename": "User", "login": "owner"}))
+        thread["comments"].append(reply(201, self.reviewed_outputs()[0]["body"] + FOOTER, 8))
+        for verified, expected in ((True, set()), (False, {at(2)})):
+            with patch.object(sweep, "original_response", return_value=verified):
+                checked = sweep.with_group_history(REPO, 14, [thread], events, self.writer)
+                self.assertEqual(sweep.decisive_boundaries(checked, self.writer, []), expected)
+
     def test_only_authenticated_completed_associations_clear_resolved_escalations(self):
         events = self.claimed()
         self.threads[0]["isResolved"] = True

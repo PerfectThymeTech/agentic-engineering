@@ -173,6 +173,44 @@ on:
             return locks;
           }
           const start = (locks, time) => locks.findLast(l => l <= time);
+          // Match with_group_history: an audit line alone cannot retire an escalation.
+          // Look up only the referenced comment, not a second timeline.
+          const sources = new Map();
+          async function groupSource(id) {
+            if (sources.has(id)) return sources.get(id);
+            const { data: c } = await github.rest.issues.getComment({ ...context.repo, comment_id: id });
+            const url = `${process.env.GITHUB_SERVER_URL || "https://github.com"}/${context.repo.owner}/${context.repo.repo}/pull/${pr}#issuecomment-${id}`;
+            const cmd = /^triage: (apply|resolve|reject)((?: E[1-9][0-9]*){1,30}) @[0-9a-f]{12}(?: -- ([^\r\n]+))?$/.exec(c.body);
+            const ids = cmd?.[2].trim().split(" ");
+            if (!cmd || new Set(ids).size !== ids.length || (cmd[1] === "reject") !== !!cmd[3] ||
+                (cmd[3] && !cmd[3].trim()) || String(c.id) !== id || c.html_url !== url || c.performed_via_github_app ||
+                c.updated_at !== c.created_at || c.minimized || c.user?.type !== "User" || !c.user.login ||
+                blocked.has(c.user.login.toLowerCase()) || !await hasWrite(c.user.login)) return null;
+            const { node } = await github.graphql(`query($id: ID!) { node(id: $id) { ... on IssueComment {
+              databaseId: fullDatabaseId createdAt lastEditedAt isMinimized body author { __typename login } } } }`, { id: c.node_id });
+            if (!node || String(node.databaseId) !== id || node.body !== c.body || node.createdAt !== c.created_at ||
+                node.lastEditedAt !== null || node.isMinimized !== false || node.author?.__typename !== "User" ||
+                node.author.login !== c.user.login) return null;
+            const source = { ids, action: cmd[1], login: c.user.login, url, created: stamp(c.created_at) };
+            sources.set(id, source);
+            return source;
+          }
+          async function groupCompleted(cs, prior) {
+            const key = `E${cs[0].databaseId}`;
+            for (const c of cs.slice(cs.indexOf(prior) + 1)) {
+              if (!isTriageReply(c) || c.lastEditedAt || c.isMinimized) continue;
+              const audit = c.body.match(new RegExp(`^Decision ${key}: [^\\n]+#issuecomment-([0-9]+)\\)\\)$`, "m"));
+              if (!audit) continue;
+              const source = await groupSource(audit[1]);
+              if (!source?.ids.includes(key) || !(prior.createdAt < source.created && source.created < c.createdAt)) continue;
+              const { action, login, url } = source;
+              if (audit[0] !== `Decision ${key}: ${action} by \`${login}\` ([source](${url}))`) continue;
+              if (action === "reject" ? /^Not applied: \S/.test(c.body) : c.body.startsWith("Applied in ") &&
+                  (/^Evidence: passed at `[0-9a-f]{12}`: \S/m.test(c.body) ||
+                   (action === "apply" && /^Evidence: passed on matching patch: \S/m.test(c.body)))) return true;
+            }
+            return false;
+          }
           async function check() {
             const args = { owner: context.repo.owner, name: context.repo.repo, pr };
             const load = async (query, after) => (await github.graphql(query, { ...args, after })).repository.pullRequest;
@@ -246,7 +284,8 @@ on:
               const candidate = newest && !handedOff && !rechecked && !(isExplain(newest) && answered(cs, newest));
               const awaited = candidate && !(t.isResolved && kindOf(newest) === "reject");
               if (t.isResolved && reply && awaited && newest.createdAt <= reply.createdAt) boundaries.add(reply.createdAt);
-              if (t.isResolved && prior && candidate && !linked && !isExplain(newest) && newest.createdAt <= prior.createdAt)
+              if (t.isResolved && prior && candidate && !linked && !isExplain(newest) && newest.createdAt <= prior.createdAt &&
+                  !await groupCompleted(cs, prior))
                 boundaries.add(prior.createdAt);
               if ((!t.isResolved && last === -1 && !decisionsOnly) || (awaited && newest.createdAt > since)) pending++;
             }
@@ -1128,6 +1167,58 @@ jobs:
           def round_start(times, t):
               return max((lock for lock in times if lock <= t), default=None)
 
+          # Authenticate historical grouped completions just as in the pre-check.
+          sources = {}
+
+          def group_source(cid):
+              if cid in sources:
+                  return sources[cid]
+              c = read(["gh", "api", f"repos/{owner}/{name}/issues/comments/{cid}"])
+              url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{owner}/{name}/pull/{pr}#issuecomment-{cid}"
+              cmd = re.fullmatch(r"triage: (apply|resolve|reject)((?: E[1-9][0-9]*){1,30}) @[0-9a-f]{12}(?: -- ([^\r\n]+))?", c.get("body") or "")
+              user = c.get("user") or {}
+              if (not cmd or str(c.get("id")) != cid or c.get("html_url") != url or c.get("performed_via_github_app")
+                      or c.get("updated_at") != c.get("created_at") or c.get("minimized")
+                      or user.get("type") != "User" or not user.get("login")):
+                  return None
+              action, targets, reason = cmd.groups()
+              ids = targets.split()
+              if len(set(ids)) != len(ids) or (action == "reject") != bool(reason) or (reason and not reason.strip()):
+                  return None
+              author = {"__typename": "User", "login": user["login"]}
+              if not writer({"author": author}, deciding=True):
+                  return None
+              node = gql("""query($id: ID!) { node(id: $id) { ... on IssueComment {
+                databaseId: fullDatabaseId createdAt lastEditedAt isMinimized body author { __typename login } } } }""",
+                         id=c.get("node_id")).get("node")
+              if (not node or str(node.get("databaseId")) != cid or node.get("body") != c["body"]
+                      or node.get("createdAt") != c.get("created_at") or node.get("lastEditedAt", True) is not None
+                      or node.get("isMinimized") is not False or node.get("author") != author):
+                  return None
+              sources[cid] = (ids, action, user["login"], url, stamp(c.get("created_at")))
+              return sources[cid]
+
+          def group_completed(comments, prior):
+              key = f"E{comments[0]['databaseId']}"
+              for c in comments[comments.index(prior) + 1:]:
+                  if not by_triage(c) or c.get("lastEditedAt") or c.get("isMinimized"):
+                      continue
+                  body = c["body"]
+                  audit = re.search(rf"^Decision {key}: [^\n]+#issuecomment-([0-9]+)\)\)$", body, re.M)
+                  if not audit or not (source := group_source(audit[1])):
+                      continue
+                  ids, action, user, url, created = source
+                  if (key not in ids or not prior["createdAt"] < created < c["createdAt"]
+                          or audit[0] != f"Decision {key}: {action} by `{user}` ([source]({url}))"):
+                      continue
+                  if action == "reject":
+                      if re.match(r"Not applied: \S", body):
+                          return True
+                  elif body.startswith("Applied in ") and (re.search(r"^Evidence: passed at `[0-9a-f]{12}`: \S", body, re.M)
+                          or (action == "apply" and re.search(r"^Evidence: passed on matching patch: \S", body, re.M))):
+                      return True
+              return False
+
           threads, resolved, seen_threads, seen_comments = [], [], set(), set()
           for page in pages(lambda after: connection(threads_q, "reviewThreads", after)):
               for t in page:
@@ -1204,7 +1295,8 @@ jobs:
                       decision = comments[newest]
                       if decision["createdAt"] <= replied and kind(decision) != "reject":
                           boundaries.add(replied)
-                      if decision["createdAt"] <= escalated and not linked and not is_explain(decision):
+                      if (decision["createdAt"] <= escalated and not linked and not is_explain(decision)
+                              and not group_completed(comments, prior)):
                           boundaries.add(escalated)
                       if decision["createdAt"] <= since:
                           newest = -1
