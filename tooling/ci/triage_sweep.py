@@ -1049,6 +1049,8 @@ def _pr_nodes(repo: str, number: int, query: str, field: str, head: str | None,
 
 def _ordered_time(value: str, previous: str) -> str:
     # Compare the same UTC second in REST, GraphQL and the existing decision policy.
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)", value):
+        raise HistoryIncomplete("invalid review history time")
     stamp = datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z").astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if stamp < previous:
         raise HistoryIncomplete("review history out of order")

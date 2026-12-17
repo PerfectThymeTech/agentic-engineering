@@ -3501,6 +3501,18 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
             for report in self.history_reports([], [thread], {}, [], failure=True):
                 self.assertEqual(report["reason"], "missing triage reply author")
 
+    def test_history_rejects_normalized_invalid_dates_but_accepts_equivalent_offsets(self):
+        _, threads, _ = self.long_review_history()
+        labels, events = self.workflow_history(["2026-03-02T00:00:24Z"], None, None)
+        for c in threads[0]["comments"]["nodes"]:
+            c["createdAt"] = c["createdAt"].replace("12-08", "03-02")
+        labels[0]["createdAt"] = "2026-03-01T19:00:24-05:00"
+        self.history_reports(events, threads[:1], {}, labels)
+        self.assertEqual(self.outputs["run_agent"], "false")
+        for invalid in ("2026-02-30T00:00:24Z", "2026-03-01T24:00:24Z", "2026-03-02T00:00:24.000Z"):
+            labels[0]["createdAt"] = invalid
+            self.history_reports(events, threads[:1], {}, labels, failure=True)
+
     def test_history_diagnostics_check_open_decisions_before_reporting_complete(self):
         events, threads, _ = self.long_review_history()
         thread = dict(threads[0], isResolved=False)

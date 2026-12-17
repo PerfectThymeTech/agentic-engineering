@@ -80,3 +80,4 @@ on the human's behalf.
 - 2026-12-17 — implement session: T007–T011 (Phase 6: Convergence); rechecked #185 at 619a3aa
 - 2026-12-17 — T007: reproduced all 15 incomplete competitor cases across selection, preparation and publication before the guard. All 50 grouped tests now pass, including valid claim and non-writer controls.
 - 2026-12-17 — T008: before the fix a missing escalation author yielded zero blockers. All three readers now block unknown attribution, count a trusted escalation as human work and ignore known impersonators. 169 focused tests passed; five workflows compiled and validated.
+- 2026-12-17 — T009: reproduced the pre-check accepting February 30 as March 2. All readers reject invalid calendar, rollover and fractional timestamps and agree for an equivalent -05:00 offset. 170 focused tests and five workflow compilations passed.

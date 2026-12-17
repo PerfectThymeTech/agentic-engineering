@@ -150,7 +150,11 @@ on:
             if (!stats.pages) throw new HistoryError("missing timeline page");
           }
           const stamp = value => {
-            if (typeof value !== "string" || !/(Z|[+-]\d\d:\d\d)$/.test(value)) throw Error("invalid time");
+            // Date silently rolls February 30 and 24:00 into the next day. Check
+            // the wall clock before applying the offset, at GitHub's second precision.
+            if (typeof value !== "string" || !/^(?!0000)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)$/.test(value) ||
+                new Date(value.slice(0, 19) + "Z").toISOString().slice(0, 19) !== value.slice(0, 19))
+              throw Error("invalid time");
             return new Date(value).toISOString();
           };
           async function starts(events, field) {
@@ -1087,6 +1091,8 @@ jobs:
 
           def stamp(value):
               try:
+                  if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)", value):
+                      incomplete()
                   return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z").astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
               except (ValueError, TypeError, OverflowError):
                   incomplete()
