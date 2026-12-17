@@ -1,0 +1,21 @@
+# Execution policy decisions
+
+Design evidence for [#176](https://github.com/PerfectThymeTech/agentic-engineering/issues/176)
+at base `b6155ec`. The two [clarification rounds](spec.md#clarifications)
+govern the choices below. Replay numbers in the quickstart are expectations,
+not measurements.
+
+| Decision | Repository evidence and rationale | Alternative rejected |
+| --- | --- | --- |
+| Separate a task commit, a confirmed push and a session boundary. | `task_progress` in `tooling/speckit/extensions/agentic/scripts/python/gates.py` truncates the next phase to ten. The implement and converge wrappers also pause independently. Both must ask the same policy after each action. | Raising the slice size still interrupts short phases. Squashing the batch loses the test and checkbox history. |
+| Check before actions, with the post-tool hook as a second check. | `speckit.agentic.budget.md` describes a post-tool notification, not a timer or a publication service. No hook can interrupt a long-running tool safely. | A post-call check alone can miss the deadline. No background publisher or new credentials. |
+| Use one pure policy in `tooling/ci`, with local and GitHub evidence adapters. | The sweep's default-branch sparse checkout includes `tooling/ci`, not the feature checkout. `status_block.py:continuation_note` already uses `auto_continue.py`. | Importing PR code into the sweep is unsafe. Independent copies of eligibility rules would let status disagree with dispatch. |
+| Compare published changes within the approval, not final counts. | `sdd_gates.py:approved_commit` locates the actual approval transition. `auto_continue.py:after_session` currently compares task/pass counters and treats the first relay specially. A pause or another pass proves nothing. | A ledger count or a task/test name can change without a new outcome. Root-cause analysis is not required to distinguish reproducible failures. |
+| Keep the existing relay, waiter and triage priority. | The sweep serializes per PR. `check_pr` checks the live head, trusted comments and runs again before posting. `continuation_wait.py` binds a wait to a session and revision. | A new dispatcher or a second automatic retry path would compete with #164 and #170. |
+| Require positive evidence of capacity. | `session_budget` measures elapsed time from session start. Neither this timer nor the restart count measures cost or remaining context. | Treating a missing reading as unlimited, or substituting a bound for an exhausted live reading, contradicts round 1. |
+| Use conditional base integration and a deterministic paired replay. | The current agent rules merge at session boundaries. `docs/process.md` stage 7 describes immediate pushes and restarts. The same inputs can expose unnecessary merges, pushes and pauses separately. | Commit counts are not push counts. Live queue latency and concurrent changes cannot establish causal savings. |
+
+Change the extension and preset sources, not generated snapshots. The sync
+workflow upgrades the integration before installing the preset and discards
+metadata-only diffs. Follow the [preset verification instructions](../../tooling/speckit/presets/agentic-sdd/README.md)
+after sync; a successful run alone does not establish matching skill hashes.

@@ -1,0 +1,62 @@
+# Execution state and evidence
+
+Use one decision model with different readers for local Git and the existing
+read-only GitHub APIs. No database or additional service.
+
+| Record | Identity and fields | Invariant |
+| --- | --- | --- |
+| Approval | Repository, PR, feature, approval transition commit, approving human, approved spec/plan/task baseline | Verify the actual transition and unchanged scope using the `sdd_gates.py` drift rules. Repeated log lines cannot create a new allowance. |
+| Session | Approval, branch, run ID (local session ID off Actions), starting revision, actor, remaining capacity | Match the current writer. Do not share a timer or a reservation between concurrent sessions. |
+| Published checkpoint | Verified remote branch SHA, ordered completed task IDs, latest task by commit order, open IDs | Derive from the confirmed revision, never the dirty checkout or highest numbered checkbox. No published task and unavailable history are different states. |
+| Pending batch | Previous checkpoint, local tip, ordered task commits, monotonic start of oldest pending task, publication outcome | Zero to three completed tasks. Unfinished changes stay separate. Only confirmation advances the checkpoint. |
+| Gap | Approved scope, canonical expected behavior and reproducible failure pair, supporting check and new follow-up ID | The pair identifies the gap. Keep stable behavior and outcome descriptors across reruns. Neither test/task name, volatile output, pass number nor suspected cause identifies it. |
+| Handoff | Existing PR/head/session key, approval, consumed restarts, last compared revision, reason and actor | One trusted automatic request per handoff. Count issued requests conservatively, including an unconfirmed pickup; never refund on retry. |
+
+## Evidence and comparison
+
+- Read the approval revision and the latest session's start and end revisions
+  on the confirmed branch. Use the approval as the initial baseline, then
+  the most recent verified start or prior consumed checkpoint, whichever is
+  later in that history. Never reuse progress from before a manual takeover.
+  Require complete ancestry; ignore unrelated base commits. Paginate only
+  within existing time limits. Missing, truncated or inconsistent evidence
+  cannot establish progress.
+- Require a new, still-checked ID with a single corresponding task commit,
+  unchanged task wording, issue reference, substantive work and passing
+  verification. Bind check evidence to that task's change. A ledger edit
+  or uncorroborated checkbox does not qualify. Use feature `research.md`
+  for structured evidence where the check is local: one bounded record
+  per result with task, check, expected outcome, observed outcome and
+  result, tied by the containing commit to the change. For convergence,
+  compare the recorded behavior/outcome pair and in-scope source reference
+  to a new appended task and reproducible check. Read evidence as data,
+  never commands. Reject unverified or contradictory results.
+- Derive seen task IDs, credited failure pairs and verified closures from
+  remote history for the entire approval. Credit a new gap once, or a net
+  reduction with a changed failing-to-passing check. Reject renamed repeats,
+  reopen/reclose cycles and returns to a prior state of completed tasks and
+  unresolved gaps. Compare identities, not just counts. No credit for an
+  unsupported task, evidence-only bookkeeping or a pass counter.
+- Extend trusted relay markers with the approval and compared head SHAs.
+  Preserve existing handoff and trust checks. Account for earlier trusted
+  requests under the same approval even if older markers lack the new fields;
+  when attribution or progress cannot be reconstructed, stop for a person
+  rather than resetting the count or using legacy eligibility.
+
+## Capacity
+
+For each of time, context and cost, track units, source, scope, observation
+time, remaining allowance and upper bound needed for the proposed work.
+Use fresh trusted runtime readings first. For a missing reading, require
+explicit human-approved per-session maxima and total allowances in the
+approved plan or verified approval comment. Do not take limits from a PR
+edit after approval. Use consistent units within each dimension.
+
+Reserve a whole session against fallback totals at admission, including
+initial and manual sessions. Match a relay to its run only once; deduct
+outstanding requests too. Reconstruct spending from verified sessions and
+requests rather than trusting a local balance. Within a reserved session
+enforce its limits, including shutdown reserve. Never infer a fresh session's
+capacity from the previous session's time left. Missing bounds, unverifiable
+usage, stale measurements, invalid quantities or insufficient allowance
+block execution. A live exhausted reading cannot be replaced with a bound.
