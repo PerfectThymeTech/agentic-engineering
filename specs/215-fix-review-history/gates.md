@@ -76,3 +76,6 @@ on the human's behalf.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — Convergence pass 1: checked 5 FRs, 4 SCs, 8 acceptance scenarios, 4 plan decisions, 6 tasks and 7 principles. Five HIGH partial gaps reproduced offline. Independent code review found missing grouped and escalation authors, open-thread permission drift and redundant grouped-completion verification. The pre-check also accepted an invalid calendar date rejected by both Python readers. Appended T007–T011 under existing approval; no change to design or merge policy.
 - 2026-12-17 — paused in converge after pass 1: Phase 5 done; T007–T011 await a fresh implementation session
+- 2026-12-17 — resumed: T007
+- 2026-12-17 — implement session: T007–T011 (Phase 6: Convergence); rechecked #185 at 619a3aa
+- 2026-12-17 — T007: reproduced all 15 incomplete competitor cases across selection, preparation and publication before the guard. All 50 grouped tests now pass, including valid claim and non-writer controls.

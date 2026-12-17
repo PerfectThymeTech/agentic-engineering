@@ -405,6 +405,23 @@ class DecisionTest(unittest.TestCase):
                     sweep.validate_group(self.view(events), events, writer, 401, snapshot)
                 self.assertFalse(snapshot)
 
+    def test_incomplete_competitor_cannot_revive_a_grouped_claim(self):
+        events = self.claimed()
+        newer = comment(events[1]["body"].replace("apply", "resolve"), 402, 7, "writer", "User")
+        for change in ({"user": None}, {"user": {"type": "User"}}, {"user": {"login": "writer"}},
+                       {"created_at": None}, {"created_at": "invalid"}):
+            timeline = [*events, dict(newer, **change)]
+            for stage in ("select", "prepare", "publish"):
+                with self.subTest(change=change, stage=stage), patch.object(sweep, "original_response", return_value=True):
+                    view = self.view(timeline)
+                    with self.assertRaises(sweep.HistoryIncomplete) as caught:
+                        if stage == "select":
+                            sweep.grouped_decision(view, timeline, self.writer, False)
+                        else:
+                            sweep.validate_group(view, timeline, self.writer, 401, {} if stage == "prepare" else None)
+                    self.assertIn("stable PR head", sweep.history_error(caught.exception))
+                    self.assertIsNone(view.response)
+
     def test_confirmed_ineligibility_does_not_supersede_an_authorized_response(self):
         index, older = self.published()
         newer = comment(older["body"].replace("apply", "resolve"), 402, 5, "writer", "User")

@@ -788,10 +788,31 @@ def has_response_attempt(view: triage_decisions.View, timeline: list[dict], deci
                and decides(c["user"]["login"]) for c in timeline)
 
 
+def _choose_group(view: triage_decisions.View, timeline: list[dict],
+                  decides: Callable[[str], bool]) -> triage_decisions.Response | None:
+    # Never let an unorderable or unattributed response revive an older claim.
+    if view.index and view.selectable and not view.index.get("minimized"):
+        for event in timeline:
+            if event.get("event") != "commented" or not (event.get("body") or "").startswith("triage:"):
+                continue
+            user = event.get("user") or {}
+            if user.get("type") == "Bot":
+                continue
+            try:
+                created = _ordered_time(event.get("created_at"), "")
+            except (TypeError, ValueError, OverflowError) as err:
+                raise HistoryIncomplete("invalid grouped response time") from err
+            if created != event["created_at"]:
+                raise HistoryIncomplete("invalid grouped response time")
+            if created > view.issued and (not user.get("type") or not _login(user)):
+                raise HistoryIncomplete("missing grouped response author")
+    return view.choose(timeline, decides)
+
+
 def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
                      dry_run: bool) -> triage_decisions.Response | None:
     """Prepare a new claim in memory; only the dispatch path may persist it."""
-    selected = view.choose(timeline, decides)
+    selected = _choose_group(view, timeline, decides)
     if selected and not original_response(timeline, selected):
         selected = None
     if view.claim:
@@ -843,7 +864,7 @@ def original_response(timeline: list[dict], selected: triage_decisions.Response,
 def validate_group(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
                    locator: int, snapshot: dict | None = None) -> None:
     """Recompute the claim both before the agent and before publishing. Never manufacture a human reply."""
-    selected = view.choose(timeline, decides)
+    selected = _choose_group(view, timeline, decides)
     if (not selected or view.claim != locator or selected.id != locator
             or len([t for t in lock_times(timeline) if t >= view.index["updated_at"]]) != 1
             or not original_response(timeline, selected)):
@@ -1415,7 +1436,14 @@ def _main() -> int:
                     print(f"PR #{number}: skip: {blocker}.")
                     rows.append(f"| #{number} | skip | {blocker} |")
                     continue
-                grouped = grouped_decision(view, timeline, has_write, dry_run)
+                try:
+                    grouped = grouped_decision(view, timeline, has_write, dry_run)
+                except (HistoryIncomplete, PermissionUnavailable) as err:
+                    failed = True
+                    reason = history_error(err)
+                    print(f"::error::PR #{number}: {reason}")
+                    rows.append(f"| #{number} | blocked | {reason} |")
+                    continue
                 if grouped:
                     action, reason, actor = "dispatch", f"grouped response {grouped.id}", grouped.login
             if start_waiter:
