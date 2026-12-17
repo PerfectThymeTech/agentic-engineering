@@ -430,3 +430,57 @@ recovery remains in scope.
   the legacy cases remain blocked with recovery diagnostics and the T025
   recovery regression passes. Record results in ledger history.
   (FR-010, SC-004, US3/AC3)
+
+## Phase 11: Convergence
+
+For each task, reproduce the failure offline first, run the affected suites
+from quickstart step 2 and record results in ledger history. Keep enforcement
+off and follow the workflow and lock checks above.
+
+- [ ] T027 [US2] Require verified persistence before gate success in
+  `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py`. Replay PR
+  and queue evaluations in `tooling/tests/test_spec_findings.py` and
+  `tooling/tests/test_sweep_replay.py` before and after coordinator read-back.
+  Missing, prior-only, over-capacity or failed writes must block, even for a
+  clean review. Refresh both checks after independently verifying the saved
+  current coverage, findings and closures, without redispatching the review.
+  (FR-005–007, plan step 3, T020; contradicts)
+- [ ] T028 [US1] Verify candidate run origin before classifying missing
+  artifacts in `tooling/ci/spec_findings.py`. In
+  `tooling/tests/test_spec_findings.py`, show that a copied footer pointing
+  to a demonstrably unrelated CI run cannot block or satisfy a valid review;
+  genuine missing history and uncertain provenance must still block.
+  (FR-005, US1/AC1; partial)
+- [ ] T029 [US3] Authenticate retained fix audits against their recorded
+  revision separately from current applicability in `tooling/ci/triage_sweep.py`
+  and `tooling/ci/spec_findings.py`. Replay a push after a persisted fix in
+  `tooling/tests/test_spec_findings.py`: preserve verified history, reopen
+  for verification without current proof, and never credit withdrawn evidence
+  or an unrelated green check. (FR-007–008, T023; partial)
+- [ ] T030 [US3] Reconstruct verified mirror completions consistently in
+  `tooling/ci/triage_sweep.py` during dispatch, preparation and output checks.
+  In `tooling/tests/test_sweep_replay.py`, dismiss an escalated mirrored
+  finding then process a second finding: unchanged evidence must preserve
+  the selection; changed or missing decision or reply evidence must not
+  receive credit. (FR-008–009, T010; partial)
+- [ ] T031 [US3] Match the pinned publisher's mention boundaries, team
+  slugs and code spans in `tooling/ci/spec_findings.py`. Exercise `foo_@suffix`,
+  `@org/team.name` and adjacent code spans through review, mirror and dismissal
+  round trips in `tooling/tests/test_spec_findings.py` and
+  `tooling/tests/test_triage_decisions.py`. Require exact rendered content,
+  original decision links and raw reason digests; reject altered text.
+  (FR-002, FR-009, T023; partial)
+- [ ] T032 [US1] Keep reserved review advice body-only in
+  `.github/workflows/sdd-spec-review.md` and `tooling/ci/spec_findings.py`.
+  Regenerate `.github/workflows/sdd-spec-review.lock.yml` with the pinned
+  compiler. In `tooling/tests/test_spec_findings.py` reject advisory mirrors
+  before publication, show visible advice with zero blockers and retain
+  independent unresolved-thread checks. (FR-004, US1/AC3; partial)
+- [ ] T033 [US3] Preserve restoration guidance across a head change in
+  `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py`. Replay a
+  push with irreconcilable prior history through the sweep and required PR
+  and queue checks in `tooling/tests/test_sweep_replay.py` and
+  `tooling/tests/test_spec_findings.py`. Show the current revision and
+  original-evidence restoration steps instead of only suggesting re-review;
+  retain known findings without accepting stale evidence or dispatching
+  a replacement. Preserve receipt-backed recovery. (FR-010, SC-004, T026; partial)
