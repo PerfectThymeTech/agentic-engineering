@@ -632,7 +632,8 @@ def validate_retained_record_sources(snapshot: dict, pr_url: str) -> None:
         current_new = {key for key, finding in findings.items()
                        if finding["review_id"] == snapshot["review"]["id"]
                        and key not in historical_findings}
-        if set(findings) - retained_ids - closed_ids - current_new:
+        changes = {key for key, row in findings.items() if row["item"]["intent"] == "change"}
+        if changes - retained_ids - closed_ids - current_new:
             raise InvalidReview("Retained record omits a verified outstanding finding")
         for row in retained["findings"]:
             entry = by_review.get(row["source_review_id"])
@@ -735,6 +736,13 @@ def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, p
         blockers.append(f"- `E{root}` [review thread]({pr_url}#discussion_r{root}) — {next_action([root])}")
     if partial:
         blockers.append("- Incomplete publication. Request a fresh review with `sdd:re-review`.")
+    if not blockers:
+        saved = snapshot.get("outstanding_record")
+        if (not saved or saved["findings"] or saved["coverage"] != publication_coverage(snapshot)
+                or {digest(row) for row in saved["closures"]} !=
+                {digest(row) for row in snapshot.get("dispositions", [])}):
+            blockers.append("- Maintainer: wait for the sweep to persist and verify the current review "
+                            "record. Check the reservation and its size if persistence fails.")
     count = len(blockers)
     lines = [f"{count} blocker{'s' if count != 1 else ''} at `{head}`", ""]
     if blockers:
@@ -1044,6 +1052,8 @@ def scheduling_record(number: int, *, validate_history: bool = True) -> tuple[in
         return None, None
     if len(records) != 1:
         raise InvalidReview("Expected one active review reservation")
+    if len(records[0]["body"].encode()) > 65000:
+        raise InvalidReview("Review reservation too large")
     request = json.loads(records[0]["body"][len(REQUEST_MARKER):], object_pairs_hook=_unique_object)
     if (not _positive(records[0]["id"]) or not isinstance(request, dict)
             or not re.fullmatch("[0-9a-f]{32}", request.get("request_id", ""))

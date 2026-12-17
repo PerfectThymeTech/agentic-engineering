@@ -519,9 +519,10 @@ class CoordinatorTest(unittest.TestCase):
             return [run for run in [*self.runs.values(), *self.competing] if run["head_sha"] == sha]
         self.fail(path)
 
-    def tick(self, timeline=(), authorized=True):
+    def tick(self, timeline=(), authorized=True, lose_write=False):
         def save(number, comment, request):
-            self.request = deepcopy(request)
+            if not lose_write:
+                self.request = deepcopy(request)
             return 123
 
         def advance(seconds):
@@ -703,6 +704,22 @@ class CoordinatorTest(unittest.TestCase):
         source["review"]["html_url"] = "https://github.com/octo/repo/pull/14#pullrequestreview-81"
         source["request_id"] = source["attempt"]["request_id"] = source["receipt"]["request_id"] = "c" * 32
         return source
+
+    def test_persist_current_record_before_refreshing_pr_and_queue(self):
+        self.add_queue()
+        self.snapshot = self.finding_snapshot()
+        target = self.snapshot["target"]
+        self.request = dict(target=target, request_id=self.snapshot["request_id"], state="dispatched",
+                            run_id=91, run_attempt=1, retry=0, heads=[target["head"]], open={}, refresh={})
+        with patch.dict(os.environ, GITHUB_SERVER_URL="https://github.com"):
+            self.assertIn("Unconfirmed reservation", self.tick(lose_write=True))
+            self.assertNotIn("outstanding_record", self.request)
+            self.assertFalse(self.reruns)
+            self.tick()
+        self.assertEqual(self.request["outstanding_record"]["coverage"], reviews.publication_coverage(self.snapshot))
+        self.assertIn("R81F1", self.request["open"])
+        self.assertCountEqual(self.reruns, ["70", "71"])
+        self.assertFalse(self.calls)
 
     def test_invalid_record_restores_verified_history_before_replacement(self):
         from tooling.tests.test_spec_findings import CHANGE

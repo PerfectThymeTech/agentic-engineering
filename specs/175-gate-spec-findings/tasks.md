@@ -437,7 +437,7 @@ For each task, reproduce the failure offline first, run the affected suites
 from quickstart step 2 and record results in ledger history. Keep enforcement
 off and follow the workflow and lock checks above.
 
-- [ ] T027 [US2] Require verified persistence before gate success in
+- [X] T027 [US2] Require verified persistence before gate success in
   `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py`. Replay PR
   and queue evaluations in `tooling/tests/test_spec_findings.py` and
   `tooling/tests/test_sweep_replay.py` before and after coordinator read-back.

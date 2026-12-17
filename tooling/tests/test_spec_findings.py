@@ -58,6 +58,11 @@ def review_snapshot(review_id, findings, **overrides):
     }
 
 
+def persisted(snapshot):
+    return dict(snapshot, outstanding_record=spec_findings.restore_outstanding_record(
+        snapshot, snapshot["request_id"], PR_URL))
+
+
 def with_mirror(snapshot, key="F1", root=501):
     comment = {"id": root, "pull_request_review_id": snapshot["review"]["id"],
                "user": {"login": "github-actions[bot]"}, "body": f"{key}: Show the missing message.",
@@ -360,7 +365,7 @@ class HistoryTest(unittest.TestCase):
         for pushed in ("", "d"*40, landed):
             with self.subTest(pushed=pushed):
                 read_outcomes(current, {120: (events, (manifest, dict(result, pushed=pushed)))})
-                self.assertEqual(self.evaluate(current, landed)[0], pushed != landed)
+                self.assertEqual(self.evaluate(persisted(current), landed)[0], pushed != landed)
         events[-1]["body"] = events[-1]["body"].replace("tests.test_login", "unrelated")
         read_outcomes(current, {120: (events, (manifest, result))})
         self.assertTrue(self.evaluate(current, landed)[0])
@@ -371,7 +376,7 @@ class HistoryTest(unittest.TestCase):
         carried["history"] = [first]
         rounds = {120: triage_round(carried, "R81F1", "dismissed")}
         read_outcomes(carried, rounds)
-        self.assertFalse(self.evaluate(carried)[0])
+        self.assertFalse(self.evaluate(persisted(carried))[0])
         for item in (CHANGE, dict(CHANGE, prior_id="R81F1")):
             later = review_snapshot(83, [item])
             later["history"] = [carried, first]
@@ -410,7 +415,7 @@ class HistoryTest(unittest.TestCase):
         events, audit = triage_round(snapshot, "R81F1", "dismissed")
         for writer, original in ((True, True), (True, False), (False, True)):
             read_outcomes(snapshot, {120: (events, audit)}, writer, original)
-            self.assertEqual(self.evaluate(snapshot)[0], not (writer and original))
+            self.assertEqual(self.evaluate(persisted(snapshot))[0], not (writer and original))
         for change in (dict(body=events[0]["body"].split(" --")[0]), dict(body=events[0]["body"].replace("F1", "F2")),
                        dict(updated_at="2026-12-16T11:01:00Z")):
             read_outcomes(snapshot, {120: ([dict(events[0], **change), events[-1]], audit)})
@@ -429,7 +434,7 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(result["reason_digest"],
                          hashlib.sha256(b"duplicates @another-reviewer report").hexdigest())
         read_outcomes(snapshot, {120: (events, audit)})
-        self.assertFalse(self.evaluate(snapshot)[0])
+        self.assertFalse(self.evaluate(persisted(snapshot))[0])
         self.assertEqual(snapshot["dispositions"][0]["source"], 400)
         self.assertEqual(snapshot["dispositions"][0]["reason_digest"], result["reason_digest"])
 
@@ -465,7 +470,7 @@ class HistoryTest(unittest.TestCase):
                      "comments": [{"databaseId": 501}, reply]}]
 
         read_outcomes(snapshot, {120: (events, audit)}, threads=thread(line + footer))
-        self.assertFalse(self.evaluate(snapshot)[0])
+        self.assertFalse(self.evaluate(persisted(snapshot))[0])
 
         for body, fields in (
             (line + footer.replace("/120 -->", "/121 -->"), {}),
@@ -1325,8 +1330,17 @@ class SpecFindingsTest(unittest.TestCase):
         self.assertIn("a"*32, summary)
         self.assertIn(HEAD, summary)
 
+    def test_clean_review_requires_current_persisted_coverage(self):
+        clean = review_snapshot(81, [])
+        previous = spec_findings.make_outstanding_record(clean["target"], clean["request_id"], None, {})
+        for snapshot in (clean, dict(clean, outstanding_record=previous)):
+            code, summary = self.gate(snapshot)
+            self.assertEqual(code, 1)
+            self.assertIn("persist", summary)
+        self.assertEqual(self.gate(persisted(clean))[0], 0)
+
     def test_same_head_body_only_changes_replace_prior_green_with_two_blockers(self):
-        code, summary = self.gate(review_snapshot(80, []))
+        code, summary = self.gate(persisted(review_snapshot(80, [])))
         self.assertEqual(code, 0, summary)
         self.assertIn("Passed", summary)
         self.assertIn("007-login", summary)
@@ -1373,6 +1387,8 @@ class SpecFindingsTest(unittest.TestCase):
         self.assertIn("R81F2", check(1))
         second = triage_round(snapshot, "R81F2", "dismissed", run=121)
         read_outcomes(snapshot, {121: second, 120: first}, threads=[thread])
+        self.assertEqual(self.gate(snapshot)[0], 1)
+        snapshot = persisted(snapshot)
         text = check(0)
         self.assertIn("#issuecomment-400", text)
         self.assertIn("obsolete requirement", text)
@@ -1432,14 +1448,14 @@ class SpecFindingsTest(unittest.TestCase):
                            cwd=self.root, check=True, capture_output=True)
         (self.root / feature / "decision.md").write_text("- **Verdict**: go\n", encoding="utf-8")
         (self.root / "paths").write_text(f"{feature}/decision.md\n", encoding="utf-8")
-        code, summary = self.gate(review_snapshot(80, []), PR_BODY="Refs #7")
+        code, summary = self.gate(persisted(review_snapshot(80, [])), PR_BODY="Refs #7")
         self.assertEqual(code, 0, summary)
         code, summary = self.gate(review_snapshot(81, [CHANGE]), PR_BODY="Refs #7")
         self.assertEqual(code, 1, summary)
         self.assertIn("R81F1", summary)
 
     def test_minor_advice_is_visible_but_every_change_blocks(self):
-        code, summary = self.gate(review_snapshot(80, [ADVICE]))
+        code, summary = self.gate(persisted(review_snapshot(80, [ADVICE])))
         self.assertEqual(code, 0, summary)
         self.assertIn("0 blockers", summary)
         self.assertIn("Consider shorter copy", summary)

@@ -1438,7 +1438,7 @@ def outstanding_record_from_snapshot(reviews, snapshot: dict, target: dict, requ
             raise reviews.InvalidReview("Verified history does not cover every previously open finding")
     if previous and previous.get("target") == target and previous.get("request_id") == request_id:
         reviews.validate_outstanding_record(previous, target, request_id)
-        if previous["findings"] == record["findings"] and previous.get("coverage", []) == record["coverage"]:
+        if all(previous[field] == record[field] for field in ("findings", "coverage", "closures")):
             return previous
     return record
 
@@ -1548,8 +1548,24 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                     return "Review still active; the next sweep will reconcile."
                 time.sleep(DISPATCH_POLL_SECONDS)
         snapshot = live_review_snapshot(repo, pr, timeline, decides)
+        persisted = False
         if snapshot.get("history_incomplete"):
             recovery = reviews.HISTORY_RECOVERY
+        if not pending and snapshot.get("complete") and snapshot.get("request_id") == request["request_id"]:
+            url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
+            try:
+                record = outstanding_record_from_snapshot(
+                    reviews, snapshot, target, request["request_id"], request.get("outstanding_record"),
+                    request.get("open", {}), url)
+            except reviews.InvalidReview as exc:
+                recovery = f"{exc}. {recovery}"
+            else:
+                if request.get("outstanding_record") != record:
+                    updated = dict(request, outstanding_record=record, open=reviews.outstanding_open(record))
+                    save(updated)
+                    request = updated
+                snapshot = dict(snapshot, outstanding_record=record)
+                persisted = True
         expected = reviews.digest(snapshot)
         while True:
             checks = review_checks(pr, request)
@@ -1574,19 +1590,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         if snapshot.get("history_incomplete"):
             return reviews.HISTORY_RECOVERY
         if not pending:
-            if not snapshot.get("complete") or snapshot.get("request_id") != request["request_id"]:
-                return recovery
-            url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
-            try:
-                record = outstanding_record_from_snapshot(
-                    reviews, snapshot, target, request["request_id"], request.get("outstanding_record"),
-                    request.get("open", {}), url)
-                request["outstanding_record"] = record
-                request["open"] = reviews.outstanding_open(record)
-                save(request)
-            except reviews.InvalidReview:
-                return recovery
-            return "Review checks current."
+            return "Review checks current." if persisted else recovery
 
         # A new queue entry, competing attempt, or changed permission invalidates admission.
         if not trusted_gate_definitions(checks, revision):
