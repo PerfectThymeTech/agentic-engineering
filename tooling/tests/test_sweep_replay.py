@@ -550,6 +550,7 @@ class Delivery:
     second: int
     result: Completion
     pr_hints: tuple[int, ...] | None = None
+    cancelled_before_lookup: bool = False
 
 
 @dataclass(frozen=True)
@@ -583,7 +584,7 @@ class CompletionTrace:
     def observations(self):
         """Evidence at admission, before queueing or any later writer reads."""
         return tuple((d, self.visible_at(d.second)) for d in self.created
-                     if self.workload.enabled and d.result.admitted())
+                     if self.workload.enabled and d.result.admitted() and not d.cancelled_before_lookup)
 
 
 def paired_replay(workload, suppress=lambda delivery: False):
@@ -763,6 +764,10 @@ def account(trace, jobs):
     for delivery in trace.created:
         if not trace.workload.enabled or not delivery.result.admitted():
             counts["skipped"] += 1  # Resolve skipped; the workflow still exists.
+            continue
+        if delivery.cancelled_before_lookup:
+            counts["cancelled_before"] += 1
+            counts["cancelled"] += 1
             continue
         seen = set()
         started = uncertain = False
@@ -1038,3 +1043,118 @@ class ActionTimingTest(unittest.TestCase):
         result = match_actions((action,), [stale], cutoff=20)
         self.assertEqual(result.missed, {action})
         self.assertEqual(result.invalid, {stale.obligation})
+
+
+SOURCES = ("external", *CONTROL_WORKFLOWS)
+REPO = "example/repo"
+
+
+def pull(number, *, head=HEAD, repo=REPO, state="open"):
+    return {"number": number, "state": state, "draft": False,
+            "head": {"sha": head, "ref": "feature", "repo": {"full_name": repo}},
+            "base": {"repo": {"full_name": REPO}}, "user": {"login": "owner", "type": "User"}}
+
+
+def completion_pair(source, substitute="absent", *, at=2, cutoff=20, conclusion="success"):
+    """The substitute result exists even if its notification never arrives."""
+    def result(name, second):
+        event = "check_run" if name == "external" else "workflow_run"
+        return Completion(second, event, name, HEAD, conclusion=conclusion)
+
+    first = result(source, at)
+    other = result("CI" if source == "external" else "external", at + 5)
+    deliveries = (Delivery(1, at, first),)
+    if substitute != "absent":
+        deliveries += (Delivery(2, at + 5, other, cancelled_before_lookup=substitute == "cancelled"),)
+    case = Workload(f"{source}/{substitute}", cutoff, (first, other), deliveries, ())
+    return paired_replay(case, lambda d: d.result.producer == source)
+
+
+def discover_actions(trace, pages, live, expected, busy_until=0):
+    """During one active writer's lock, only the last pending check per PR gets to publish."""
+    pending = {}
+    for delivery, _ in trace.observations:
+        head = delivery.result.head
+        with patch.object(triage_sweep, "gh_text", side_effect=SweepRequests([pages])) as read:
+            try:
+                numbers = triage_sweep.resolve_numbers(REPO, "", head)
+            except subprocess.CalledProcessError:
+                continue
+            read.assert_called_once_with(
+                ["api", "--paginate", "--slurp", f"repos/{REPO}/commits/{head}/pulls?per_page=100"], timeout=None)
+        for number in sorted(set(numbers)):
+            pending[number, max(busy_until, delivery.second)] = delivery
+
+    outcomes = []
+    published = set()
+    for (number, at), delivery in pending.items():
+        pr = next(p for page in pages for p in page if p["number"] == number)
+        with patch.object(triage_sweep, "gh_text", side_effect=SweepRequests([live[number]])):
+            if triage_sweep.target_blocker(REPO, pr):
+                continue
+        action, _ = publication((number, "held"), number in published)
+        if action == "dispatch":
+            published.add(number)
+            review = Obligation(number, pr["head"]["sha"], "review", "held", 1)
+            outcomes.append(Outcome(review, at, f"{delivery.occurrence}:{number}", delivery=delivery.occurrence))
+    return match_actions(expected, outcomes, trace.workload.cutoff)
+
+
+class DiscoveryReplayTest(unittest.TestCase):
+    def setUp(self):
+        self.pages = [[pull(14), pull(15, repo="fork/repo"), pull(16, state="closed")],
+                      [pull(14), pull(17), pull(18, head="b" * 40), pull(19)]]
+        self.live = {14: pull(14), 17: pull(17), 19: pull(19, head="c" * 40)}
+        self.expected = tuple(Obligation(n, HEAD, "review", "held", 1) for n in (14, 17))
+
+    def test_all_pages_not_hints_and_no_stale_writes(self):
+        for conclusion in ("success", "failure"):
+            for hints in (None, (), (0, -1), (15, 18)):
+                check = Completion(1, "check_run", "external", HEAD, conclusion=conclusion)
+                case = Workload("external", 20, (check,), (Delivery(1, 2, check, hints),), ())
+                control, variant = paired_replay(case, lambda d: d.result.event == "check_run")
+                actions = discover_actions(control, self.pages, self.live, self.expected)
+                self.assertTrue(actions.safe)
+                self.assertEqual(actions.delays, {o: 1 for o in self.expected})
+                lost = discover_actions(variant, self.pages, self.live, self.expected)
+                self.assertEqual(lost.missed, set(self.expected))
+
+    def test_each_source_sole_cancelled_or_overlapping(self):
+        for source in SOURCES:
+            for substitute in ("absent", "cancelled", "delivered"):
+                control, candidate = completion_pair(source, substitute)
+                before, after = [discover_actions(t, self.pages, self.live, self.expected)
+                                 for t in (control, candidate)]
+                self.assertTrue(before.safe)
+                self.assertEqual(after.safe, substitute == "delivered")
+                self.assertEqual(after.missed, set() if after.safe else set(self.expected))
+                if after.safe:
+                    self.assertEqual(after.extra(before), {o: 5 for o in self.expected})
+                elif substitute == "cancelled":
+                    counts = account(candidate, lambda d: self.fail("Cancelled lookup started"))
+                    self.assertEqual((counts.total("created"), counts.total("cancelled"), counts.total("starts")),
+                                     (1, 1, 0))
+
+    def test_reordered_duplicate_coalesces_behind_writer_without_queue_displacement(self):
+        early = Completion(1, "check_run", "external", HEAD)
+        later = Completion(2, "workflow_run", "CI", HEAD)
+        excluded = (replace(early, branch=QUEUE_BRANCH), replace(later, trigger="merge_group"),
+                    replace(later, branch=QUEUE_BRANCH), replace(early, producer="github-actions"))
+        deliveries = (Delivery(1, 4, early), Delivery(2, 3, later), Delivery(3, 5, early),
+                      *(Delivery(i, i + 2, result) for i, result in enumerate(excluded, 4)))
+        case = Workload("burst", 20, (early, later, *excluded), deliveries, ())
+        control, candidate = paired_replay(case, lambda d: d.result == early)
+        for trace, last in ((control, 3), (candidate, 2)):
+            with patch.object(triage_sweep, "target_blocker", wraps=triage_sweep.target_blocker) as checked:
+                actions = discover_actions(trace, self.pages, self.live, self.expected, busy_until=12)
+            self.assertEqual(checked.call_count, 3)
+            self.assertEqual(actions.delays, {o: 11 for o in self.expected})
+            self.assertEqual(actions.dispatches, {f"{last}:14", f"{last}:17"})
+            self.assertTrue(actions.safe)
+
+    def test_empty_or_failed_lookup_cannot_broaden_scope(self):
+        trace, _ = completion_pair("external", "absent")
+        for pages in ([], [[]], subprocess.CalledProcessError(1, "gh")):
+            actions = discover_actions(trace, pages, {}, self.expected)
+            self.assertFalse(actions.dispatches)
+            self.assertEqual(actions.missed, set(self.expected))

@@ -65,7 +65,7 @@ even when totals look better. Run each candidate against the same histories.
   Check: `python3 -m unittest tooling.tests.test_sweep_replay -v` (quickstart)
   accepts +60 but rejects +61 seconds on one unbounded action despite a better
   median, excludes external queue time only and grants no extra deadline grace.
-- [ ] T006 [US2] Test notification loss and discovery in `tooling/tests/test_sweep_replay.py` (FR-002–003, FR-007).
+- [X] T006 [US2] Test notification loss and discovery in `tooling/tests/test_sweep_replay.py` (FR-002–003, FR-007).
   Exercise successful and failed external checks with absent, malformed or
   misleading hints, multiple pages of same-head PRs, forks, changed heads,
   queue branches and merge groups. Include duplicate, reordered, cancelled
