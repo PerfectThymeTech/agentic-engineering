@@ -1,13 +1,13 @@
 ---
 feature: 176-batch-sdd-pushes
 issue: 176
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -82,3 +82,6 @@ on the human's behalf.
 - 2026-12-17 — Clarification rescan after two rounds and human direction 7809947769: evidence and missing-input behavior specified; visual structure unchanged. No remaining questions or deferrals; checklist 16/16.
 - 2026-12-17 — Plan updated: one revision-bound observation, separate publication and admission decisions, offline hook and installed CLI regression matrix. No provider, bounds or execution approval added.
 - 2026-12-17 — Tasks updated: retained T001–T013, added T014–T019 for evidence verification, installed commands, recovery and validation. No implementation resumed.
+- 2026-12-17 — Rechecked after integrating main 0c46270 in 19c5aed: both harness imports retained, installed/source gates.py identical, nine manifest hashes verified, 487 targeted tests passed. No execution changes for the replan.
+- 2026-12-17 — Analyze pass 2: 12/12 FR and 6/6 SC mapped to 19 tasks. T014–T019 cover FR-011/012 and SC-006. Field citations and per-commit checks complete, checklist 16/16, no findings or accepted risks. Missing context/cost evidence remains a runtime stop.
+- 2026-12-17 — analyze passed after 2 passes; waiting for renewed human approval of T014–T019. No implementation or convergence authorized.
