@@ -97,7 +97,7 @@ rollback without a PR event.
 
 ## Phase 10: Cross-cutting verification
 
-- [ ] T012 Run `python3 -m unittest tooling.tests.test_pr_state.ConflictNoticeTest tooling.tests.test_pr_state.HarnessNoticeTest`, `python3 -m unittest -v tooling.tests.test_conflict_replay`, `python3 tooling/ci/check_action_pins.py`, pinned actionlint from `quickstart.md`, and `python3 -m unittest discover -s tooling/tests -v` with the CI dependency-review fixture. Check: all checks pass and review triage, required checks, merge policy and active-writer behavior remain unchanged.
+- [X] T012 Run `python3 -m unittest tooling.tests.test_pr_state.ConflictNoticeTest tooling.tests.test_pr_state.HarnessNoticeTest`, `python3 -m unittest -v tooling.tests.test_conflict_replay`, `python3 tooling/ci/check_action_pins.py`, pinned actionlint from `quickstart.md`, and `python3 -m unittest discover -s tooling/tests -v` with the CI dependency-review fixture. Check: all checks pass and review triage, required checks, merge policy and active-writer behavior remain unchanged.
 
 Historical implementation tasks T001–T009 are complete. The open tasks
 implement targeted discovery with one non-replacing route and report its
