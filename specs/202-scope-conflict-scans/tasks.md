@@ -16,7 +16,7 @@ Reuse the existing Python harness; no project scaffolding or dependencies.
 
 Protect existing full and single-PR callers before adding branch mode.
 
-- [ ] T002 In `tooling/tests/test_pr_state.py` first simulate malformed/absent pages, partial pagination, failed or slow reads, missing eligibility fields, contradictory results and 24 unknown PRs followed by a confirmed conflict using a simulated clock.
+- [X] T002 In `tooling/tests/test_pr_state.py` first simulate malformed/absent pages, partial pagination, failed or slow reads, missing eligibility fields, contradictory results and 24 unknown PRs followed by a confirmed conflict using a simulated clock.
   In `tooling/ci/notify.py` validate conflict-only reads and implement the [shared rounds and deadline](contracts/conflict-scan.md#polling-and-deadline) for FR-004. Check every candidate before waiting; retry only unresolved PRs. Bound API timeouts and aggregate failures with manual recovery.
   Use `data-model.md`: `Scan.repository`, `Scan.scope`, `Scan.deadline`, `Candidate.number`, `Candidate.polls`, `CurrentPR.state`, `CurrentPR.draft`, `CurrentPR.head_repository`, `CurrentPR.mergeability`.
   Check: `python3 -m unittest tooling.tests.test_pr_state.ConflictNoticeTest tooling.tests.test_pr_state.HarnessNoticeTest` (quickstart) distinguishes complete empty from incomplete, sends the known notice before any polling sleep, verifies the shared wait and per-PR limits, reports exhaustion and preserves harness behavior.
