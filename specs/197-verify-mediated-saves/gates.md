@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 1
 converge_gap_passes: 1
@@ -70,3 +70,4 @@ on the human's behalf.
 - 2026-12-17 — implement session: T007–T008 (Phase 7: Convergence)
 - 2026-12-17 — T007: missing recordRef reproduced before the fix. All 37 focused tests passed, including distinct same-cycle references and stable retries with no raw identities.
 - 2026-12-17 — T008: reproduced missing interruption details. All 40 focused tests pass, including damaged progress, read failure and final inventory conflict; only completed reads count.
+- 2026-12-17 — implementation complete including T007 and T008
