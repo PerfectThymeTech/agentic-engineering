@@ -1148,6 +1148,12 @@ def required_run(target: dict, runs: list[dict], workflow_id: int) -> dict | Non
     return current
 
 
+def current_gate(target: dict, workflow_id: int) -> dict | None:
+    sha = target.get("queue_sha", target["head"])
+    runs = entries(f"actions/workflows/sdd-gates.yml/runs?head_sha={sha}", "workflow_runs")
+    return required_run(target, runs, workflow_id)
+
+
 def evaluation(target: dict, request: dict, run_id: int, attempt: int, snapshot: dict) -> dict:
     return dict(target=target, request_id=request["request_id"], run_id=run_id, run_attempt=attempt,
                 pending=request["state"] == "pending", digest=digest(snapshot))

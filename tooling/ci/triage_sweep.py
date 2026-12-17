@@ -1419,13 +1419,36 @@ def review_checks(pr: dict, request: dict) -> list:
     workflow = reviews.api("actions/workflows/sdd-gates.yml")["id"]
     checks = []
     for checked in targets:
-        sha = checked.get("queue_sha", checked["head"])
-        runs = reviews.entries(f"actions/workflows/sdd-gates.yml/runs?head_sha={sha}", "workflow_runs")
-        run = reviews.required_run(checked, runs, workflow)
+        run = reviews.current_gate(checked, workflow)
         if not run:
             return []
         checks.append((checked, run, reviews.check_evaluation(run)))
     return checks
+
+
+def refresh_unreserved_successes(repo: str, pr: dict, target: dict, revision: str) -> None:
+    """No reservation can support a green gate. Invalidate it without authorizing a review."""
+    import spec_findings as reviews
+
+    workflow = reviews.api("actions/workflows/sdd-gates.yml")["id"]
+    targets = reviews.check_targets(pr, target)
+    incomplete = False
+    for checked in targets:
+        try:
+            run = reviews.current_gate(checked, workflow)
+            if not run or run["conclusion"] != "success":
+                continue
+            live = reviews.api(f"pulls/{target['pr']}")
+            if (reviews.check_targets(live, target) != targets
+                    or reviews.scheduling_record(target["pr"])[1] is not None):
+                raise reviews.InvalidReview("Review targets or reservation changed")
+            reviews.require_current(revision)
+            if reviews.current_gate(checked, workflow) == run:
+                run_gh(["run", "rerun", str(run["id"]), "--repo", repo], False)
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+            incomplete = True  # A missing PR run must not leave a known queue success untouched.
+    if incomplete:
+        raise reviews.InvalidReview("Cannot refresh all required checks")
 
 
 def trusted_gate_definitions(checks: list, revision: str) -> bool:
@@ -1526,8 +1549,17 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         comment, previous = reviews.scheduling_record(number, validate_history=False)
         ref = os.environ["DEFAULT_BRANCH"]
         revision = trusted_checkout()
+
+        def blocked(reason):
+            if previous is None:
+                try:
+                    refresh_unreserved_successes(repo, pr, target, revision)
+                except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+                    return f"{reason} Request a fresh PR event or a maintainer queue rebuild."
+            return reason
+
         if not actor and (not previous or previous["target"] != target):
-            return "No unblocked writer. A maintainer with write access must add sdd:re-review."
+            return blocked("No unblocked writer. A maintainer with write access must add sdd:re-review.")
         def save(record):
             nonlocal comment
             live = reviews.api(f"pulls/{number}")
@@ -1582,14 +1614,14 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                         if not retry or published is None or not any(
                                 event.get("event") == "labeled" and event.get("id") == retry
                                 for event in timeline[published + 1:]):
-                            return "Already reviewed. Remove and reapply sdd:re-review for deliberate recovery."
+                            return blocked("Already reviewed. Remove and reapply sdd:re-review for deliberate recovery.")
                     request["heads"] = list(dict.fromkeys([*heads, target["head"]]))
                     request["outstanding_record"] = reviews.carry_outstanding_record(
                         restored, target, request["request_id"])
                     request["open"] = reviews.outstanding_open(restored)
             except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, PermissionUnavailable,
                     RecursionError, subprocess.SubprocessError, zipfile.BadZipFile):
-                return history_recovery
+                return blocked(history_recovery)
             if reviews.scheduling_record(number) != (comment, previous):
                 return recovery
         if request and previous:

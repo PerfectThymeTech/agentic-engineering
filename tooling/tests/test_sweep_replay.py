@@ -735,14 +735,16 @@ class CoordinatorTest(unittest.TestCase):
 
     def test_missing_checks_and_authority_report_recovery(self):
         self.assertIn("write", self.tick(authorized=False))
+        self.assertEqual(self.reruns, ["70"])
         self.runs.clear()
         self.assertIn("fresh PR event", self.tick())
-        self.assertFalse(self.calls or self.reruns)
+        self.assertEqual(self.reruns, ["70"])
+        self.assertFalse(self.calls)
 
-    def finding_snapshot(self):
+    def finding_snapshot(self, *, clean=False):
         from tooling.tests.test_spec_findings import CHANGE, review_snapshot
 
-        source = review_snapshot(81, [CHANGE])
+        source = review_snapshot(81, [] if clean else [CHANGE])
         target = reviews.live_target(self.pr, 42)
         source["target"] = source["receipt"]["target"] = target
         source["attempt"]["checkout"] = source["review"]["commit_id"] = target["head"]
@@ -849,6 +851,51 @@ class CoordinatorTest(unittest.TestCase):
                 self.tick(events)
                 self.assertEqual(len(self.calls), 1)
 
+    def test_missing_reservation_refreshes_stale_successes_without_dispatch(self):
+        source = self.finding_snapshot(clean=True)
+        source["attempt"]["revision"] = self.revision
+        self.publish(source)
+        self.add_queue()
+        prior = dict(state="dispatched", request_id=source["request_id"])
+        for expired in (False, True):
+            with self.subTest(expired=expired):
+                self.receipts[0]["expired"] = expired
+                self.reruns.clear()
+                for run in self.runs.values():
+                    run.update(conclusion="success")
+                    target = self.queue if run["event"] == "merge_group" else source["target"]
+                    self.stamps[run["id"]] = reviews.evaluation(target, prior, run["id"], run["run_attempt"], source)
+                result = self.tick()
+                self.assertIn("restore original authenticated" if expired else "sdd:re-review", result)
+                self.assertCountEqual(self.reruns, ["70", "71"])
+                for run in self.runs.values():
+                    run.update(conclusion="failure", run_attempt=run["run_attempt"] + 1)
+                self.tick()
+                self.assertCountEqual(self.reruns, ["70", "71"])
+                self.assertIsNone(self.request)
+                self.assertFalse(self.calls)
+
+    def test_missing_reservation_rechecks_live_attempt_before_rerun(self):
+        self.publish(self.finding_snapshot(clean=True))
+        self.receipts.clear()
+        self.add_queue()
+        original = self.entries
+
+        def change_attempt(path, key=""):
+            rows = original(path, key)
+            if path.endswith("a"*40):
+                self.runs["a"*40] = dict(rows[0], run_attempt=2)
+            return rows
+
+        with patch.object(self, "entries", change_attempt):
+            self.tick()
+        self.assertEqual(self.reruns, ["71"])
+        self.reruns.clear()
+        del self.runs["a"*40]
+        self.assertIn("fresh PR event", self.tick())
+        self.assertEqual(self.reruns, ["71"])
+        self.assertFalse(self.calls)
+
     def test_missing_reservation_restores_verified_history_before_replacement(self):
         from tooling.tests.test_spec_findings import with_mirror
 
@@ -862,6 +909,10 @@ class CoordinatorTest(unittest.TestCase):
         self.publication = None
         self.assertIn("restore original authenticated", self.tick([reviewed]))
         self.assertIsNone(self.request)
+        self.assertCountEqual(self.reruns, ["72", "71"])
+        self.reruns.clear()
+        for run in self.runs.values():
+            run["conclusion"] = "failure"
         self.publish(source)
         self.receipts.clear()
         self.assertIn("restore original authenticated", self.tick())
@@ -904,8 +955,11 @@ class CoordinatorTest(unittest.TestCase):
         retry = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"])
         with patch.object(reviews, "audit_artifacts", return_value=(audit, landing)):
             self.tick([reviewed, *events])
+            self.assertEqual(self.reruns, ["70"])
+            self.runs["a"*40]["conclusion"] = "failure"
             self.tick([retry, reviewed, *events])
-            self.assertFalse(self.calls or self.reruns)
+            self.assertEqual(self.reruns, ["70"])
+            self.assertFalse(self.calls)
             self.after_sleep = self.observe_failure
             timeline = [reviewed, *events, retry]
             self.assertIn("Dispatched", self.tick(timeline))

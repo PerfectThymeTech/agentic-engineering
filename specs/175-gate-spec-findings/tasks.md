@@ -553,7 +553,7 @@ off and follow the workflow and lock checks above.
 
 ## Phase 16: Convergence
 
-- [ ] T039 [US2] CRITICAL: First replay loss of the reservation after a
+- [X] T039 [US2] CRITICAL: First replay loss of the reservation after a
   clean review and successful PR and active queue checks, with both intact
   and expired receipts, in `tooling/tests/test_sweep_replay.py`. In
   `tooling/ci/triage_sweep.py` and `tooling/ci/spec_findings.py`, refresh
