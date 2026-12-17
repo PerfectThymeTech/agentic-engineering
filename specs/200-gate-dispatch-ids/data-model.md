@@ -4,10 +4,10 @@ All state belongs to one invocation of the triage lock step.
 
 | Record | Fields and invariants |
 | --- | --- |
-| Target | Current repository, positive PR number, captured branch and full head SHA, SDD gates path and dispatch event. Require an open, ready, same-repository PR matching that target. |
-| Receipt | One submitted target paired with one positive integer run ID and matching GitHub API and browser URLs. Reject booleans, duplicate keys and conflicting identities. |
-| Observation | Exact run ID, repository, workflow path, event, branch, SHA, attempt when available, status and conclusion. A second read cannot replace a known attempt or contradict the original identity. |
-| Decision | Only a verified completion on the current target enables the snapshot. This is not a gate verdict. |
+| Target | `repository`, `pr` (positive number), `branch`, `sha` (full head revision), `path` (SDD gates) and `event` (dispatch). Require an open, ready, same-repository PR matching that target. |
+| Receipt | One submitted `target` paired with one positive integer `workflow_run_id` and matching `run_url` and `html_url`. Reject booleans, duplicate keys and conflicting identities. |
+| Observation | Exact `id`, `repository`, `head_repository`, `path`, `event`, `head_branch`, `head_sha`, `run_attempt` (1 when available), `status` and `conclusion`. A second read cannot replace a known attempt or contradict the original identity. |
+| Decision | Only a verified completion on the current target sets `verified` to true and enables the snapshot. This is not a gate verdict. |
 
 1. **Captured → requested:** Recheck live target before sending at most
    one opening request. A stale or unreadable target stops before submission.
