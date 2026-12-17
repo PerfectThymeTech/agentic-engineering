@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 1
 accepted_risks: 0
@@ -81,3 +81,4 @@ on the human's behalf.
 - 2026-12-17 — Reopened clarify through convergence: PR #221 comment 7809947769 changes the evidence boundary at 6f67a02f. Prior approval covers T001–T013 only. Merged main dfa41f5 in 5970d31; 423 targeted harness tests passed.
 - 2026-12-17 — Clarification rescan after two rounds and human direction 7809947769: evidence and missing-input behavior specified; visual structure unchanged. No remaining questions or deferrals; checklist 16/16.
 - 2026-12-17 — Plan updated: one revision-bound observation, separate publication and admission decisions, offline hook and installed CLI regression matrix. No provider, bounds or execution approval added.
+- 2026-12-17 — Tasks updated: retained T001–T013, added T014–T019 for evidence verification, installed commands, recovery and validation. No implementation resumed.
