@@ -79,3 +79,4 @@ on the human's behalf.
 - 2026-12-17 — implement session: T008–T009 (Phase 6: US4 — Verify the handoff)
 - 2026-12-17 — T008: 69 readiness, 108 status/notification/sweep and 126 recovery tests passed offline. Replayed no-push starts, skipped work, failed executions, 299/300 seconds, late evidence, suppression and a push during timeline pagination. The shared notice renderer preserves independent job links only for the current ready event. No live writes.
 - 2026-12-17 — T009: 85 readiness and 234 status/notice/sweep/recovery tests passed offline, plus the action-pin check. Synthetic no-push dispatch verified the receipt, unique PR, ready event, latest attempt and three distinct executing CI jobs. Competing runs, lost receipts, failed saves and restarts produced no duplicate or guessed starts. No workflow wiring or live dispatch.
+- 2026-12-17 — paused after T009: Phase 6: US4 — Verify the handoff (P1) done
