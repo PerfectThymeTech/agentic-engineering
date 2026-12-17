@@ -291,6 +291,27 @@ class EvidenceTest(unittest.TestCase):
         evidence = self.load(dict(REPLAY, runs=[final], jobs=[running]))
         self.assertEqual(evidence.jobs[0]["started_at"], EXECUTED["started_at"])
 
+    def test_future_latest_attempt_reconciles_only_observable_attempts(self):
+        later = "2024-02-29T11:45:00Z"
+        final = dict(RUN, id=42, run_attempt=2, status="completed", conclusion="success")
+        earlier_running = dict(EXECUTED, id=89, run_id=42, run_attempt=1,
+                               completed_at=later)
+        future_job = dict(EXECUTED, id=90, run_id=42, run_attempt=2,
+                          created_at=later, started_at=later, completed_at=later)
+        evidence = self.load(dict(REPLAY, runs=[final],
+                                  jobs=[earlier_running, future_job]))
+        counts = actions_latency.count_runs(evidence.runs)
+        self.assertEqual(counts["running"], 1)
+        self.assertEqual(counts["outstanding"], 1)
+        self.assertEqual(counts["completed"], 0)
+        self.assertIsNone(evidence.runs[0].get("conclusion"))
+
+        evidence = self.load(dict(REPLAY, runs=[final], jobs=[future_job]))
+        counts = actions_latency.count_runs(evidence.runs)
+        self.assertEqual(counts["unknown"], 1)
+        self.assertEqual(counts["completed"], 0)
+        self.assertIsNone(evidence.runs[0].get("conclusion"))
+
     def test_supplement_preserves_live_facts_and_can_link_to_live_triggers(self):
         live = {"events": [REVIEW], "coverage": [dict(COVERAGE, complete=False)]}
         data = {"repo": REPO, "events": [dict(REVIEW, eligible=False)],
@@ -839,6 +860,12 @@ class ReportTest(unittest.TestCase):
         self.assertIn("cancelled after start 1", report)
         self.assertIn("Started jobs | 1", report)
 
+    def test_unknown_run_status_is_rendered_overall_and_per_workflow(self):
+        later = "2024-02-29T11:45:00Z"
+        job = dict(EXECUTED, started_at=later, completed_at=later)
+        report = self.replay(runs=[SWEEP], jobs=[job])
+        self.assertIn("unknown 1", report)
+
     def test_unattributed_history_is_not_a_verified_empty_window(self):
         report = self.replay(runs=[{"id": 42}], jobs=[])
         self.assertIn("runs: unattributed", report)
@@ -1175,6 +1202,15 @@ class HandoffReportTest(unittest.TestCase):
         self.assertEqual(result.counts["unknown"], 1)
         self.assertEqual(result.samples["outcome"][0][1], "ambiguous")
         self.assertEqual(result.samples["dispatch"][0][1], 180)
+
+    def test_posted_continuation_can_coexist_with_confirmed_missed_start(self):
+        miss = dict(NEXT, kind="miss", id="79", final=True)
+        result = self.measure([PAUSE], [REQUEST, NEXT, miss])
+        self.assertEqual(result.counts["started"], 1)
+        self.assertEqual(result.counts["missed"], 1)
+        self.assertEqual(result.counts["unknown"], 0)
+        self.assertEqual(result.samples["continue"][0][1], 60)
+        self.assertEqual(result.samples["start"][0][1], 300)
 
     def test_disputed_publication_invalidates_only_its_own_final_miss(self):
         miss = dict(OUTCOME, kind="miss", id="30", final=True)

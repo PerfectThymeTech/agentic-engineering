@@ -431,8 +431,17 @@ def load_evidence(args, *, live=None, defer_links=False) -> Evidence:
     history = data if args.replay else live
     runs = _distinct("runs", (_history(r, "runs", args.repo, observed_at) for r in _rows(history, "runs")),
                      ("id",), gaps)
-    jobs = _distinct("jobs", (_history(j, "jobs", args.repo, observed_at) for j in _rows(history, "jobs")),
-                     ("run_id", "run_attempt", "id"), gaps)
+    job_rows = []
+    for row in _rows(history, "jobs"):
+        try:
+            job = _history(row, "jobs", args.repo, observed_at)
+        except ValueError:
+            raise
+        if job is None:
+            gaps.append(("jobs", (row.get("run_id"), row.get("run_attempt"), row.get("id")), "future"))
+        else:
+            job_rows.append(job)
+    jobs = _distinct("jobs", job_rows, ("run_id", "run_attempt", "id"), gaps)
     attempts = {r["id"]: r.get("run_attempt") for r in runs}
     linked = []
     for job in jobs:
@@ -548,7 +557,10 @@ def collect_history(args, *, job_cache=None, defer_links=False):
                 except ValueError:
                     gaps.append(("jobs", (run_id, attempt), "invalid metadata"))
                     continue
-                jobs.append(job)
+                if job is None:
+                    gaps.append(("jobs", (run_id, attempt, row.get("id")), "future"))
+                else:
+                    jobs.append(job)
             if page.gap == "rate limited":
                 rate_limited = True
                 break
@@ -934,14 +946,21 @@ def _runs_as_of(evidence):
         if _state(run) not in ("completed", "cancelled", "skipped"):
             continue
         key = (run["id"], run.get("run_attempt"))
-        states = attempts.get(key, set())
+        run_attempts = {attempt: states for (run_id, attempt), states in attempts.items()
+                        if run_id == run["id"]}
+        observable = sorted(run_attempts)
+        states = run_attempts.get(key[1], set())
+        if key in partial or (key[0], None) in partial:
+            states = set()
+        if not states and observable:
+            states = run_attempts[observable[-1]]
         # The final run state can postdate the cutoff; retained jobs show what was still outstanding.
         if "running" in states:
             status = "in_progress"
         elif "queued" in states:
             status = "queued"
-        elif everything or key in partial or (run["id"], None) in partial or "unknown" in states:
-            status = None
+        elif everything or key in partial or (run["id"], None) in partial or "unknown" in states or not observable:
+            status = "unknown"
         else:
             continue
         run.pop("conclusion", None)
@@ -1248,8 +1267,8 @@ def measure_handoffs(evidence, window):
         for action in actions:
             obligations.setdefault(action["obligation"], set()).add(action["kind"])
         conflicts = {name for name, kinds in obligations.items()
-                     if ("miss" in kinds and len(kinds) > 1)
-                     or ("noop" in kinds and stages[1] in kinds)}
+                     if (("miss" in kinds and ({"outcome", "noop"} & kinds))
+                         or ("noop" in kinds and stages[1] in kinds))}
         first = {}
         seen = set()
         references = []
@@ -1287,7 +1306,7 @@ def measure_handoffs(evidence, window):
 
 METRICS = {"creation": "Job creation delay", "pickup": "Pickup", "execution": "Execution",
            "wait": "Evidenced wait (including polling)"}
-STATES = ("cancelled", "skipped", "held", "outstanding", "queued", "running")
+STATES = ("cancelled", "skipped", "held", "outstanding", "queued", "running", "unknown")
 
 
 def _number(value):
