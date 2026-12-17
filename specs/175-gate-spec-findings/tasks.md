@@ -484,3 +484,23 @@ off and follow the workflow and lock checks above.
   original-evidence restoration steps instead of only suggesting re-review;
   retain known findings without accepting stale evidence or dispatching
   a replacement. Preserve receipt-backed recovery. (FR-010, SC-004, T026; partial)
+
+## Phase 12: Convergence
+
+- [ ] T034 [US3] Replay loss or expiry of a previously verified, covered
+  receipt while its manifest remains readable in `tooling/tests/test_spec_findings.py`
+  and `tooling/tests/test_sweep_replay.py`. In `tooling/ci/spec_findings.py`
+  and `tooling/ci/triage_sweep.py`, distinguish this loss from a new partial
+  publication. Without independently authenticated coverage, preserve the
+  reservation and findings, prevent replacement dispatch on retry or push,
+  and show original-evidence restoration steps at the current head in the
+  sweep and required PR and queue checks. Keep verified receipt-backed
+  recovery and ordinary failed-start recovery. (FR-005, FR-007, FR-010; partial)
+- [ ] T035 [US3] In `tooling/tests/test_spec_findings.py`, persist a verified
+  fix, push and persist its reopening, then link that open finding by
+  `prior_id` in another review. In `tooling/ci/triage_sweep.py` and
+  `tooling/ci/spec_findings.py`, authenticate the historical audit against
+  its original publication lineage and mirrors, not the later linked row.
+  Preserve the audit and one actionable finding until current verification;
+  reject withdrawn proof and links to closed items without transferring
+  credit to a recurrence. (FR-007–008, T029; partial)

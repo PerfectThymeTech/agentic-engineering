@@ -11,10 +11,10 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 7
-converge_gap_passes: 3
+converge_passes: 8
+converge_gap_passes: 4
 review_rounds: 3
 updated: 2026-12-17
 ---
@@ -174,3 +174,5 @@ on the human's behalf.
 - 2026-12-17 — T032: reproduced acceptance of advisory mirrors before publication. All 76 finding tests passed, including mixed proposals, visible body-only advice and unrelated unresolved threads. Pinned gh-aw v1.4.8 compiled the review lock twice identically (engine cooldown metadata unavailable).
 - 2026-12-17 — T033: reproduced generic re-review guidance after a push on PR and queue checks and missing current revision in the sweep. 180 finding, sweep and decision tests passed; prior evidence is diagnostic only, missing history preserves known findings without replacement, and receipt-backed recovery remains covered.
 - 2026-12-17 — implementation complete
+- 2026-12-17 — Phase 11 verification: aed4c2cf394646f1e82a2e77ed039dc2240fccd3, CI 50143315332 attempt 1 passed harness, project and dependency review, including full discovery and lock validation. Locally 961/963 passed (pinned dependency-review checkout and PSScriptAnalyzer 1.24.0 unavailable); 180 targeted tests, actionlint, action pins and 5-workflow compilation passed without drift. CodeQL: no Python or Actions alerts. SDD gates 50143315288 reported pending convergence and 13 threads awaiting triage. Live enforcement not verified.
+- 2026-12-17 — Converge pass 8: checked 11 requirements, 5 success criteria, 18 scenarios, 5 plan steps, 33 tasks and 7 constitutional principles. Two HIGH partial gaps: covered receipt loss with a readable manifest can fall through to replacement (T034); a later link to a reopened item changes the row used for earlier fix verification (T035). No design change.
