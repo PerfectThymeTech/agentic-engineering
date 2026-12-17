@@ -13,6 +13,7 @@ from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
+from textwrap import dedent
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -2167,6 +2168,272 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertEqual((row["result"], row["attempt"]), ("failure", 2))
         self.assertTrue(row["url"].endswith("/runs/70/job/11"))
 
+    TARGET = {"number": 14, "state": "open", "draft": False,
+              "head": {"ref": "branch", "sha": "a" * 40, "repo": {"full_name": "octo/repo"}}}
+    RECEIPT = {"workflow_run_id": 41, "run_url": "https://api.github.com/repos/octo/repo/actions/runs/41",
+               "html_url": "https://github.com/octo/repo/actions/runs/41"}
+    GATES_RUN = {"id": 41, "repository": {"full_name": "octo/repo"}, "head_repository": {"full_name": "octo/repo"},
+                 "path": ".github/workflows/sdd-gates.yml", "event": "workflow_dispatch", "head_branch": "branch",
+                 "head_sha": "a" * 40, "run_attempt": 1, "pull_requests": [{"number": 14}], "status": "queued",
+                 "conclusion": None}
+
+    def opening(self, runs=(), *, receipt=None, initial=None, final=None, pr=None, final_pr=None, fail=""):
+        """Trace the opening lock step with a fixed dispatch time and no real waits."""
+        bash, jq = shutil.which("bash"), shutil.which("jq")
+        if not bash or not jq:
+            self.skipTest("bash or jq isn't installed")
+        step = self.block("      - name: Add the triage lock label and fail SDD gates for the round\n",
+                          "\n      - name: Write the review threads for the agent", 0)
+        script = dedent(step.split("        run: |\n", 1)[1])
+        self.assertNotIn("${{", script)
+        completed = dict(self.GATES_RUN, status="completed", conclusion="failure")
+
+        def response(value, default):
+            return value if isinstance(value, str) else json.dumps(default if value is None else value)
+
+        clock = r'''
+date() { echo 2026-12-17T00:00:00Z; }
+sleep() { echo "sleep $1" >> trace; }
+'''
+        fake = r'''#!/usr/bin/env bash
+echo "$*" >> trace
+reply() {
+  if [ "$FAIL" = "$1" ]; then
+    echo "lost response: https://bad.example" >&2
+    exit 1
+  fi
+  printf '%s' "$2"
+}
+case "$*" in
+  "pr edit "*|"workflow run "*) ;;
+  "pr view "*) echo branch ;;
+  "run list "*) jq -r "${!#}" <<< "$RUNS" ;;
+  "api repos/octo/repo/pulls/14")
+    if [ -f watched ]; then reply final_pr "$FINAL_PR"; else reply pr "$TARGET"; fi ;;
+  "api repos/octo/repo/actions/workflows/sdd-gates.yml/dispatches "*)
+    cat > request
+    reply dispatch "$RECEIPT" ;;
+  "api repos/octo/repo/actions/runs/"*)
+    if [ -f watched ]; then reply final "$FINAL"; else reply initial "$INITIAL"; fi ;;
+  "run watch "*) touch watched; reply watch "" ;;
+  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "gh").write_bytes(fake.encode("utf-8"))
+            summary, output, request = (Path(tmp, name) for name in ("summary", "output", "request"))
+            summary.touch()
+            output.touch()
+            env = dict(PATH=os.pathsep.join([tmp, os.path.dirname(jq), os.environ["PATH"]]),
+                       GITHUB_REPOSITORY="octo/repo", PR="14", RUNS=json.dumps(runs),
+                       GITHUB_SERVER_URL="https://github.com", GITHUB_API_URL="https://api.github.com",
+                       GITHUB_STEP_SUMMARY=str(summary), GITHUB_OUTPUT=str(output),
+                       EVIDENCE=json.dumps({"head": "a" * 40, "branch": "branch", "checks": [{"result": "success"}]}),
+                       TARGET=response(pr, self.TARGET), FINAL_PR=response(final_pr, self.TARGET), FAIL=fail,
+                       RECEIPT=response(receipt, self.RECEIPT),
+                       INITIAL=response(initial, self.GATES_RUN), FINAL=response(final, completed))
+            result = subprocess.run([bash, "-c", "chmod +x gh || exit 1\n" + clock + script], cwd=tmp, env=env,
+                                    capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.summary = summary.read_text(encoding="utf-8")
+            self.outputs = output.read_text(encoding="utf-8").splitlines()
+            self.request = json.loads(request.read_text(encoding="utf-8")) if request.exists() else None
+            return Path(tmp, "trace").read_text(encoding="utf-8").splitlines()
+
+    def test_opening_watches_the_single_dispatched_run(self):
+        run_id = 50_000_000_042
+        receipt = {"workflow_run_id": run_id, "run_url": f"https://api.github.com/repos/octo/repo/actions/runs/{run_id}",
+                   "html_url": f"https://github.com/octo/repo/actions/runs/{run_id}"}
+        run = dict(self.GATES_RUN, id=run_id, url=receipt["run_url"], html_url=receipt["html_url"])
+        calls = self.opening([{"databaseId": run_id, "createdAt": "2026-12-17T00:00:00Z"}],
+                             receipt=receipt, initial=run, final=dict(run, status="completed", conclusion="success"))
+        self.assertIn("pr edit 14 --repo octo/repo --add-label sdd:review-triage", calls)
+        self.assertEqual(calls.count(f"api repos/octo/repo/actions/runs/{run_id}"), 2)
+        self.assertEqual([c for c in calls if c.startswith("run watch ")], [f"run watch {run_id} --repo octo/repo"])
+        self.assertIn(receipt["html_url"] + "/attempts/1", self.summary)
+
+    def test_opening_uses_the_receipt_in_both_same_second_orders(self):
+        runs = [{"databaseId": n, "createdAt": "2026-12-17T00:00:00Z"} for n in (41, 42)]
+        for order, conclusion in ((runs[::-1], "failure"), (runs, "success")):
+            with self.subTest(first=order[0]["databaseId"]):
+                calls = self.opening(order, final=dict(self.GATES_RUN, status="completed", conclusion=conclusion))
+                self.assertEqual([c for c in calls if c.startswith("run watch ")], ["run watch 41 --repo octo/repo"])
+                self.assertEqual([c for c in calls if not c.startswith("pr edit ")], [
+                    "api repos/octo/repo/pulls/14",
+                    "api repos/octo/repo/actions/workflows/sdd-gates.yml/dispatches "
+                    "--method POST -H X-GitHub-Api-Version: 2026-03-10 --input -",
+                    "api repos/octo/repo/actions/runs/41", "run watch 41 --repo octo/repo",
+                    "api repos/octo/repo/actions/runs/41", "api repos/octo/repo/pulls/14",
+                ])
+                self.assertEqual(self.request, {"ref": "branch", "inputs": {"pr": "14"}})
+                self.assertEqual(self.outputs, ["verified=true"])
+                self.assertTrue(self.summary.startswith(
+                    "[SDD gates run 41 · attempt 1](https://github.com/octo/repo/actions/runs/41/attempts/1)\n\n"
+                    f"PR #14 · `aaaaaaa` · Completed: {conclusion}."), self.summary)
+                self.assertNotRegex(self.summary.lower(), "withdraw|replac|passing|reports the round|/runs/42")
+                if conclusion == "failure":
+                    self.assertIn("Cause not established", self.summary)
+
+    def test_opening_requires_proof_before_the_snapshot(self):
+        self.assertIn("id: snapshot\n        if: steps.opening.outputs.verified == 'true'", self.WORKFLOW)
+        calls = self.opening(final=self.GATES_RUN)
+        self.assertIn("run watch 41 --repo octo/repo", calls)
+        self.assertNotIn("verified=true", self.outputs)
+        self.assertTrue(self.summary.startswith("[SDD gates run 41 · attempt 1]"))
+        self.assertIn("Unresolved", self.summary)
+        self.assertIn("queued", self.summary)
+        self.assertNotIn("Completed", self.summary)
+
+    def test_opening_rejects_ambiguous_ids_and_untrusted_receipt_urls(self):
+        invalid = [{}, '{"workflow_run_id":42,' + json.dumps(self.RECEIPT)[1:],
+                   dict(self.RECEIPT, id=42), dict(self.RECEIPT, inputs={"pr": "15"}),
+                   dict(self.RECEIPT, head_sha="b" * 40), dict(self.RECEIPT, repository={"full_name": "other/repo"})]
+        for value in (True, 0, -1, 41.0, "41", None, [41]):
+            invalid.append(dict(self.RECEIPT, workflow_run_id=value))
+        for key in ("run_url", "html_url"):
+            url = self.RECEIPT[key]
+            for value in (None, url + "?next=bad", url + "\n[bad](https://bad.example)",
+                          url.replace("github.com", "github.com@bad.example"),
+                          url.replace("octo/", "other/"), url.replace("/41", "/42")):
+                invalid.append(dict(self.RECEIPT, **{key: value}))
+        for receipt in invalid:
+            with self.subTest(receipt=receipt):
+                calls = self.opening(receipt=receipt)
+                self.assertEqual(sum("/dispatches " in c for c in calls), 1)
+                self.assertFalse(any(c.startswith(("run ", "workflow ")) or "/runs/" in c for c in calls))
+                self.assert_unverified_opening()
+
+    def assert_unverified_opening(self, *, linked=False):
+        self.assertNotIn("verified=true", self.outputs)
+        if linked:
+            self.assertTrue(self.summary.startswith(
+                "[SDD gates run 41 · attempt 1](https://github.com/octo/repo/actions/runs/41/attempts/1)\n\n"
+                "PR #14 · `aaaaaaa` · Unresolved."), self.summary)
+        else:
+            self.assertTrue(self.summary.startswith("**Unresolved**\n\nPR #14 · `aaaaaaa`"), self.summary)
+            self.assertNotIn("http", self.summary)
+        self.assertNotRegex(self.summary, "bad.example|Completed:|withdrawn|verified=true")
+        self.assertIn("Agent skipped. Check active runs and current PR checks before requesting a new round "
+                      "with `sdd:re-triage`.", self.summary)
+
+    def test_opening_does_not_retry_or_guess_after_a_lost_or_legacy_receipt(self):
+        other = [{"databaseId": 42, "createdAt": "2026-12-17T00:00:00Z"}]
+        for kwargs in ({"fail": "dispatch"}, {"receipt": ""}, {"receipt": "null"},
+                       {"receipt": "HTTP 204 No Content"}, {"receipt": {"html_url": self.RECEIPT["html_url"]}}):
+            with self.subTest(**kwargs):
+                calls = self.opening(other, **kwargs)
+                self.assertEqual(self.request, {"ref": "branch", "inputs": {"pr": "14"}})
+                self.assertEqual(sum("/dispatches " in c for c in calls), 1)
+                self.assertFalse(any(c.startswith(("run ", "workflow ", "sleep ")) or "/runs" in c for c in calls))
+                self.assert_unverified_opening()
+
+    def test_opening_allows_identical_observations_without_optional_associations(self):
+        completed = dict(self.GATES_RUN, status="completed", conclusion="success")
+        del completed["pull_requests"]
+        for run in (completed, dict(completed, pull_requests=[]), dict(completed, pull_requests=None)):
+            with self.subTest(run=run):
+                calls = self.opening(initial=run, final=run)
+                self.assertEqual(sum("/dispatches " in c for c in calls), 1)
+                self.assertEqual(calls.count("api repos/octo/repo/actions/runs/41"), 2)
+                self.assertEqual(self.outputs, ["verified=true"])
+
+    def test_opening_never_substitutes_or_loses_a_known_attempt(self):
+        completed = dict(self.GATES_RUN, status="completed", conclusion="success")
+        unknown = completed.copy()
+        del unknown["run_attempt"]
+        for kwargs in ({"final": dict(completed, run_attempt=2)}, {"final": unknown},
+                       {"receipt": dict(self.RECEIPT, run_attempt=1), "initial": unknown, "final": completed}):
+            with self.subTest(**kwargs):
+                calls = self.opening(**kwargs)
+                self.assertEqual(sum("/dispatches " in c for c in calls), 1)
+                if "initial" in kwargs:
+                    self.assertFalse(any(c.startswith("run watch ") for c in calls))
+                self.assert_unverified_opening()
+        self.opening(initial=unknown, final=unknown)
+        self.assertEqual(self.outputs, ["verified=true"])
+        self.assertTrue(self.summary.startswith("[SDD gates run 41](https://github.com/octo/repo/actions/runs/41)"))
+
+    def test_opening_withholds_results_on_head_changes_or_transport_errors(self):
+        moved = dict(self.TARGET, head=dict(self.TARGET["head"], sha="b" * 40))
+        for kwargs, posts, linked in (({"pr": moved}, 0, False), ({"final_pr": moved}, 1, True),
+                                      ({"fail": "pr"}, 0, False), ({"fail": "initial"}, 1, False),
+                                      ({"fail": "watch"}, 1, True), ({"fail": "final"}, 1, True),
+                                      ({"fail": "final_pr"}, 1, True)):
+            with self.subTest(**kwargs):
+                calls = self.opening(**kwargs)
+                self.assertEqual(sum("/dispatches " in c for c in calls), posts)
+                self.assertEqual(calls.count("run watch 41 --repo octo/repo"), int(linked))
+                self.assertFalse(any(c.startswith(("workflow run ", "run list ")) for c in calls))
+                self.assert_unverified_opening(linked=linked)
+
+    def test_opening_keeps_the_verified_link_on_cancellation_or_watch_timeout(self):
+        self.opening(final=dict(self.GATES_RUN, status="completed", conclusion="cancelled"))
+        self.assert_unverified_opening(linked=True)
+        self.assertIn("Run cancelled", self.summary)
+
+        script = self.block("      - name: Add the triage lock label and fail SDD gates for the round\n",
+                            "\n          PY\n", 10).split("python3 -I - <<'PY'\n", 1)[1]
+        replies = [subprocess.CompletedProcess([], 0, stdout=json.dumps(data))
+                   for data in (self.TARGET, self.RECEIPT, self.GATES_RUN)]
+        replies.append(subprocess.TimeoutExpired("gh run watch", 240))
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, output = Path(tmp, "summary"), Path(tmp, "output")
+            output.touch()
+            env = dict(GITHUB_REPOSITORY="octo/repo", PR="14", GITHUB_SERVER_URL="https://github.com",
+                       GITHUB_API_URL="https://api.github.com", GITHUB_STEP_SUMMARY=str(summary),
+                       GITHUB_OUTPUT=str(output), EVIDENCE=json.dumps({"head": "a" * 40, "branch": "branch"}))
+            with patch.dict(os.environ, env), patch("subprocess.run", side_effect=replies) as gh:
+                exec(compile(script, "opening", "exec"), {"__name__": "__main__"})
+            self.assertEqual(gh.call_args.args[0], ["gh", "run", "watch", "41", "--repo", "octo/repo"])
+            self.assertLess(gh.call_args.kwargs["timeout"], 600)
+            self.summary = summary.read_text(encoding="utf-8")
+            self.outputs = output.read_text(encoding="utf-8").splitlines()
+            self.assert_unverified_opening(linked=True)
+            self.assertIn("Completion wait interrupted", self.summary)
+
+    def test_opening_without_proof_skips_the_agent_but_still_releases_the_lock(self):
+        lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text(encoding="utf-8")
+        for workflow in (self.WORKFLOW, lock):
+            self.assertIn("id: snapshot\n        if: steps.opening.outputs.verified == 'true'", workflow)
+            self.assertIn("if: steps.snapshot.outputs.run_agent == 'true'", workflow)
+            self.assertRegex(workflow, r'run_agent: "?\$\{\{ steps\.snapshot\.outputs\.run_agent \}\}"?\n')
+            for job in ("activation", "agent", "finish"):
+                body = re.split(r"\n  [\w-]+:\n", workflow.split(f"\n  {job}:\n", 1)[1], 1)[0]
+                if job == "finish":
+                    self.assertIn("if: always() && needs.lock.result != 'skipped'\n", body)
+                    self.assertIn("--remove-label sdd:review-triage", body)
+                else:
+                    self.assertIn("needs.lock.outputs.run_agent == 'true'", body)
+        calls = self.finish(current_head=None, safe_outputs="skipped")
+        self.assertEqual(calls[0], "pr edit 14 --repo octo/repo --remove-label sdd:review-triage")
+        self.assertIn("run rerun 111 --repo octo/repo", calls)
+
+    def test_opening_rejects_conflicting_observations(self):
+        for key, value in (("id", 42), ("id", 41.0), ("repository", {"full_name": "other/repo"}),
+                           ("head_repository", None), ("path", ".github/workflows/ci.yml"), ("event", "push"),
+                           ("head_sha", "b" * 40), ("head_branch", "other"), ("run_attempt", True),
+                           ("run_attempt", 2), ("pull_requests", [{"number": 15}]), ("pull_requests", {}),
+                           ("pull_requests", False), ("inputs", {"pr": "15"}),
+                           ("html_url", "https://bad.example"), ("url", self.RECEIPT["run_url"] + "0")):
+            with self.subTest(key=key, value=value):
+                calls = self.opening(initial=dict(self.GATES_RUN, **{key: value}))
+                self.assertFalse(any(c.startswith("run watch ") for c in calls))
+                self.assert_unverified_opening()
+        self.opening(initial='{"id":42,' + json.dumps(self.GATES_RUN)[1:])
+        self.assert_unverified_opening()
+        self.opening(final=dict(self.GATES_RUN, head_sha="b" * 40, status="completed", conclusion="success"))
+        self.assert_unverified_opening()
+        self.opening(initial=dict(self.GATES_RUN, status="completed", conclusion="success"))
+        self.assert_unverified_opening()
+
+    def test_opening_rechecks_the_intended_pr_before_dispatch(self):
+        for changes in ({"number": 15}, {"draft": True}, {"state": "closed"},
+                        {"head": {"ref": "branch", "sha": "a" * 40, "repo": {"full_name": "fork/repo"}}}):
+            with self.subTest(changes=changes):
+                calls = self.opening(pr=dict(self.TARGET, **changes))
+                self.assertFalse(any("dispatches" in c or "workflow run" in c for c in calls))
+                self.assert_unverified_opening()
+
     def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None, decision_id="", group=None):
         """Runs the thread snapshot step against fake `gh` responses and returns threads.json. The step's
         outputs (GITHUB_OUTPUT) are in self.outputs."""
@@ -2689,7 +2956,7 @@ class TriageWorkflowTest(unittest.TestCase):
         lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text(encoding="utf-8")
         self.assertIn(f"COPILOT_MODEL: ${{{{ needs.lock.outputs.model || '{tiers['strong']}' }}}}\n", lock)
         self.assertIn(f"COPILOT_MODEL: {tiers['strong']}\n", lock)
-    def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0"):
+    def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", safe_outputs="success"):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
@@ -2729,7 +2996,7 @@ esac
             env = dict(os.environ, PATH=os.pathsep.join([str(bin_dir), os.path.dirname(jq), os.environ.get("PATH", "")]),
                        GH_LOG=str(log), OLD_HEAD=old, CURRENT_HEAD=current_head or old, PR="14",
                        FAILED_RUN="1" if failed_run else "0",
-                       GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT="success",
+                       GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT=safe_outputs,
                        RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
                        DEFAULT_BRANCH="main", EVENT_ACTOR="owner", AW_CONTEXT="")
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
