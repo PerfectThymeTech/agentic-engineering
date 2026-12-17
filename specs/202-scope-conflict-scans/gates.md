@@ -5,8 +5,8 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
-analyze: pending
+tasks: done
+analyze: in-progress
 analyze_passes: 3
 accepted_risks: 0
 approval: pending
@@ -99,3 +99,4 @@ on the human's behalf.
 - 2026-12-17 — clarify round 2: 1 answered, 0 deferred
 - 2026-12-17 — clarify passed after 2 rounds; fresh scan found no remaining requirement questions
 - 2026-12-17 — plan revised for bounded replacement eligibility; default-role ambiguity and branch-filter evidence remain explicit trade-offs
+- 2026-12-17 — bounded replacement design and tasks updated; analyze reset
