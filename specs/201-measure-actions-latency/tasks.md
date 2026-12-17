@@ -14,7 +14,7 @@ with the task ticked. Use synthetic evidence and mocked reads, not live CI.
 
 ## Phase 2: Foundational reads and coverage
 
-- [ ] T002 Test paged responses, repeated pages, caps, timeout, denial and rate limits in `tooling/tests/test_actions_latency.py`, then implement bounded GET-only reads, partial coverage and sanitized errors in `tooling/repo/actions_latency.py` (FR-008/010).
+- [X] T002 Test paged responses, repeated pages, caps, timeout, denial and rate limits in `tooling/tests/test_actions_latency.py`, then implement bounded GET-only reads, partial coverage and sanitized errors in `tooling/repo/actions_latency.py` (FR-008/010).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) verifies fixed endpoints, no shell, writes or logs, preserved good pages and no raw errors.
 - [ ] T003 Test offline and supplemental input in `tooling/tests/test_actions_latency.py`, then implement contract validation, scoped source references, deduplication and conflict handling in `tooling/repo/actions_latency.py` per `data-model.md` (`Event.kind`, `Event.id`, `Event.at`, `Action.kind`, `Action.id`, `Action.at`, `Action.trigger_id`, `Action.obligation`, `Action.final`, `Coverage.complete`).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) verifies replay makes no calls, invalid files fail safely and supplied facts never silently replace live ones.

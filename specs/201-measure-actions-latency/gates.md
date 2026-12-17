@@ -53,3 +53,6 @@ on the human's behalf.
 - 2026-12-17 — implement session: T001–T001 (Phase 1: Setup)
 - 2026-12-17 — T001: tests first failed on missing parser, then on repeated flags; 7 CLI and 51 adjacent tests passed. Manual paired input exited 0, reversed bounds, traversal and duplicate options exited 2 without echoing values.
 - 2026-12-17 — paused after T001: Phase 1: Setup done
+- 2026-12-17 — resumed: T002
+- 2026-12-17 — implement session: T002–T003 (Phase 2: Foundational reads and coverage)
+- 2026-12-17 — T002: 7 new mocked pagination tests failed before the adapter existed; all 14 CLI tests then passed. A manual mocked attempt-jobs timeout on page 2 preserved 100 records with a timeout gap. No live reads.
