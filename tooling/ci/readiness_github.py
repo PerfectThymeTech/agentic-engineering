@@ -9,7 +9,7 @@ import auto_continue
 import ci_recovery as recovery
 import notify
 from ci_recovery import Ineligible, Pending, Stop, Unavailable
-from ci_recovery_github import GitHub, _id, _rows
+from ci_recovery_github import GitHub, _check_run, _id, _rows
 
 AUTHORITY_QUERY = """query($owner:String!, $name:String!, $pr:Int!) {
   viewer { databaseId }
@@ -107,3 +107,129 @@ def candidate(api: GitHub, number: int) -> Candidate:
                          issue, feature, _session(api, pr), approver, pr["node_id"], author_id, _writer(api, pr))
     except (KeyError, TypeError, AttributeError, IndexError):
         raise Unavailable("Missing or malformed draft evidence") from None
+
+
+GATES = "SDD gates"
+CI_JOBS = {"Project checks", "Harness checks", "Dependency review"}
+ACTIONS_APP_ID = 15368
+TREE_QUERY = """query($owner:String!, $name:String!, $trusted:String!, $head:String!, $source:String!) {
+  repository(owner:$owner, name:$name) {
+    trusted:object(expression:$trusted) { ... on Tree { oid } }
+    head:object(expression:$head) { ... on Tree { oid } }
+    source:object(expression:$source) { ... on Tree { oid } }
+  }
+}"""
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    number: int
+    head: str
+    base: str
+    workflow_id: int
+    path: str
+    source: str
+    run_id: int
+    attempt: int
+    job_id: int
+
+
+def _gate_sources(api: GitHub, draft: Candidate, merge: str) -> None:
+    # The workflow can load the harness from the merge and the ledger checker from the head.
+    owner, name = api.repo.split("/")
+    for path in ("tooling/ci", ".specify/extensions/agentic/scripts/python"):
+        trees = api.graphql(TREE_QUERY, owner=owner, name=name, trusted=f"{draft.base}:{path}",
+                            head=f"{draft.head}:{path}", source=f"{merge}:{path}")["repository"]
+        trusted = trees["trusted"]["oid"]
+        if (not re.fullmatch(r"[0-9a-f]{40}", trusted)
+                or any(trees[key]["oid"] != trusted for key in ("head", "source"))):
+            raise Ineligible("Gate scripts differ from the trusted default branch")
+
+
+def _latest_run(api: GitHub, draft: Candidate, path: str, workflow_id: int) -> dict:
+    runs = api.pages(f"actions/workflows/{workflow_id}/runs?head_sha={draft.head}", "workflow_runs")
+    if not runs:
+        raise Pending("Missing current draft workflow run")
+    if len({_id(run["run_number"]) for run in runs}) != len(runs):
+        raise Unavailable("Ambiguous workflow run order")
+    run = max(runs, key=lambda item: item["run_number"])
+    try:
+        _check_run(run, draft, path, workflow_id, _id(run["id"]), _id(run["run_attempt"]), draft.head)
+    except Pending as exc:
+        # The identity checks passed. CI may still be running optional jobs.
+        if path != ".github/workflows/ci.yml" or not exc.running or run["conclusion"] is not None:
+            raise
+    link = run["pull_requests"][0]
+    if (link["head"]["sha"] != draft.head or link["head"]["ref"] != draft.branch
+            or link["base"]["sha"] != draft.base or link["base"]["ref"] != draft.base_ref):
+        raise Ineligible("Draft workflow tested a different head or base")
+    return run
+
+
+def _evaluated_ledger(job: dict) -> bool:
+    steps = _rows(job["steps"])
+    evaluation = [s for s in steps if s["name"] == "Evaluate gates"]
+    # An exempt run also passes evaluation, but only a ledger_dir output enables this step.
+    refresh = [s for s in steps if s["name"] == "Refresh the status block"]
+    return (len(evaluation) == len(refresh) == 1 and evaluation[0]["status"] == "completed"
+            and evaluation[0]["conclusion"] == "success" and refresh[0]["status"] == "completed"
+            and refresh[0]["conclusion"] in ("success", "failure"))
+
+
+def _workflow_checks(api: GitHub, draft: Candidate, filename: str, required: set[str]) -> list[Check]:
+    path = f".github/workflows/{filename}"
+    registered = api.request([f"repos/{api.repo}/actions/workflows/{filename}"])
+    if registered["path"] != path or registered["state"] != "active":
+        raise Ineligible("Draft workflow is missing or disabled")
+    workflow_id = _id(registered["id"])
+    # Verify both parents and the workflow blob at the head, test merge and default tip.
+    _, merge, source, _ = api._revision(draft, path, recovery.Workflow("head", {}), draft.base)
+    if GATES in required:
+        _gate_sources(api, draft, merge)
+    run = _latest_run(api, draft, path, workflow_id)
+    run_id, attempt = run["id"], run["run_attempt"]
+    jobs = api.pages(f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
+    checks = []
+    for name in sorted(required):
+        matches = [job for job in jobs if job["name"] == name]
+        if not matches:
+            raise Pending(f"{name} has not reported on this attempt")
+        if len(matches) != 1:
+            raise Ineligible(f"Ambiguous {name} job")
+        job = matches[0]
+        if job["run_id"] != run_id or job["run_attempt"] != attempt or job["head_sha"] != draft.head:
+            raise Ineligible(f"{name} does not belong to the current draft attempt")
+        if job["status"] != "completed" or job["conclusion"] != "success":
+            raise Pending(f"{name} has not passed")
+        if name == GATES and (run["conclusion"] != "success" or not _evaluated_ledger(job)):
+            raise Ineligible("No successful draft gate evaluation")
+        checks.append(Check(name, draft.number, draft.head, draft.base, workflow_id, path, source,
+                            run_id, attempt, _id(job["id"])))
+    if len({check.job_id for check in checks}) != len(checks):
+        raise Ineligible("Conflicting mandatory job identities")
+    latest = _latest_run(api, draft, path, workflow_id)
+    if any(latest[key] != run[key] for key in ("id", "run_attempt", "check_suite_id", "conclusion")):
+        raise Pending("Draft workflow changed during verification")
+    return checks
+
+
+def mandatory_checks(api: GitHub, draft: Candidate) -> tuple[Check, ...]:
+    """Require trusted Actions jobs, never a PR summary, advisory result or merge-only check."""
+    try:
+        branch = quote(draft.base_ref, safe="")
+        base = api.request([f"repos/{api.repo}/branches/{branch}"])
+        if base["commit"]["sha"] != draft.base:
+            raise Ineligible("Required checks target a different base")
+        rules = api.pages(f"rules/branches/{branch}")
+        expected = recovery.expected_checks(rules, base["protection"]["required_status_checks"])
+        if (expected.keys() - CI_JOBS - {GATES} or any(app not in (None, ACTIONS_APP_ID) for app in expected.values())
+                or any(rule["type"] in ("workflows", "code_scanning") for rule in rules)):
+            raise Ineligible("Unsupported mandatory check or provider")
+        checks = _workflow_checks(api, draft, "sdd-gates.yml", {GATES})
+        required = CI_JOBS.intersection(expected)
+        if required:
+            checks.extend(_workflow_checks(api, draft, "ci.yml", required))
+        return tuple(checks)
+    except (KeyError, TypeError, AttributeError, IndexError):
+        raise Unavailable("Missing or malformed draft check evidence") from None

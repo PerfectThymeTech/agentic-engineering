@@ -257,3 +257,163 @@ class CandidateTest(unittest.TestCase):
                 if "event=dynamic" in args[-1] else self.request(args, timeout=timeout))):
             with self.assertRaises(recovery.Unavailable):
                 self.read()
+
+
+class ChecksTest(unittest.TestCase):
+    def setUp(self):
+        self.api = github.GitHub(REPO, self.request, triage_sweep)
+        self.draft = readiness_github.Candidate(18, 7, BRANCH, HEAD, BASE, "main", 42, "042-example",
+                                               55, "owner", "PR_7", 33, 81)
+        self.merge = "c" * 40
+        self.pr = {"number": 7, "head": {"sha": HEAD}, "base": {"sha": BASE}, "merge_commit_sha": self.merge}
+        self.commit = {"sha": self.merge, "parents": [{"sha": BASE}, {"sha": HEAD}]}
+        self.required = [{"context": "SDD gates"}, {"context": "Project checks", "integration_id": 15368},
+                         {"context": "Dependency review"}, {"context": "Harness checks"}]
+        self.rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": self.required}}]
+        self.classic = {"contexts": []}
+        self.branch = {"commit": {"sha": BASE}, "protection": {"required_status_checks": self.classic}}
+        self.sources = {}
+        for path in (".github/workflows/sdd-gates.yml", ".github/workflows/ci.yml",
+                     "tooling/ci", ".specify/extensions/agentic/scripts/python"):
+            self.sources[path] = {"defaultBranchRef": {"target": {"oid": BASE}},
+                                  "trusted": {"oid": "f" * 40, "text": "name: Verified", "isTruncated": False},
+                                  "head": {"oid": "f" * 40}, "source": {"oid": "f" * 40}}
+        self.registered = {}
+        self.runs = {}
+        self.jobs = {}
+        for workflow, filename, names in (
+            (10, "sdd-gates.yml", {"SDD gates": "Evaluate gates"}),
+            (20, "ci.yml", {"Project checks": "Build and test", "Harness checks": "Unit tests",
+                            "Dependency review": "Review dependency changes"}),
+        ):
+            path = ".github/workflows/" + filename
+            self.registered[filename] = {"id": workflow, "state": "active", "path": path}
+            link = {"number": 7, "head": {"sha": HEAD, "ref": BRANCH}, "base": {"sha": BASE, "ref": "main"}}
+            run_id = workflow + 1
+            self.runs[workflow] = [{
+                "id": run_id, "run_number": 4, "run_attempt": 2, "workflow_id": workflow, "path": path,
+                "event": "pull_request", "head_sha": HEAD, "head_branch": BRANCH, "pull_requests": [link],
+                "repository": {"id": 18}, "head_repository": {"id": 18}, "check_suite_id": workflow + 2,
+                "status": "completed", "conclusion": "success",
+            }]
+            self.jobs[run_id] = [
+                {"id": workflow * 10 + i, "name": job, "status": "completed", "conclusion": "success",
+                 "run_id": run_id, "run_attempt": 2, "head_sha": HEAD, "runner_id": 100,
+                 "steps": [{"name": step, "status": "completed", "conclusion": "success"}]}
+                for i, (job, step) in enumerate(names.items())]
+        self.jobs[11][0]["steps"].append({"name": "Refresh the status block", "status": "completed",
+                                          "conclusion": "failure"})
+
+    def request(self, args, *, timeout):
+        self.assertNotIn("--method", args)
+        if args[1] == "graphql":
+            path = next(arg.split(":", 1)[1] for arg in args if arg.startswith(f"trusted={BASE}:"))
+            self.assertIn(f"head={HEAD}:{path}", args)
+            self.assertIn(f"source={self.merge}:{path}", args)
+            return json.dumps({"data": {"repository": self.sources[path]}})
+        path = args[-1].removeprefix(f"repos/{REPO}/")
+        if path.startswith("rules/branches/main?"):
+            return json.dumps([self.rules])
+        if path.startswith("actions/workflows/"):
+            if "/runs?" not in path:
+                return json.dumps(self.registered[path.split("/")[-1]])
+            self.assertIn("head_sha=" + HEAD, path)
+            rows = self.runs[int(path.split("/")[2])]
+            key = "workflow_runs"
+        elif path.startswith("actions/runs/"):
+            run_id = int(path.split("/")[2])
+            self.assertIn(f"actions/runs/{run_id}/attempts/2/jobs?", path)
+            rows = self.jobs[run_id]
+            key = "jobs"
+        else:
+            return json.dumps({"branches/main": self.branch, "pulls/7": self.pr,
+                               f"git/commits/{self.merge}": self.commit}[path])
+        self.assertEqual(args[:3], ["api", "--paginate", "--slurp"])
+        return json.dumps([{"total_count": len(rows), key: page} for page in (rows[:1], rows[1:])])
+
+    def read(self):
+        return readiness_github.mandatory_checks(self.api, self.draft)
+
+    def test_exact_head_and_latest_attempt_for_all_mandatory_jobs(self):
+        self.runs[20].insert(0, dict(self.runs[20][0], id=9, run_number=3, conclusion="failure"))
+        checks = {check.name: check for check in self.read()}
+        self.assertEqual(set(checks), {rule["context"] for rule in self.required})
+        gate = checks["SDD gates"]
+        self.assertEqual((gate.workflow_id, gate.run_id, gate.attempt, gate.job_id), (10, 11, 2, 100))
+        self.assertEqual((gate.head, gate.base, gate.number), (HEAD, BASE, 7))
+
+    def test_live_inventory_excludes_advisory_and_post_ready_work_but_always_requires_gates(self):
+        self.required[:] = [{"context": "Project checks"}]
+        self.jobs[21][1]["conclusion"] = "failure"
+        self.jobs[21].append({"name": "Post-ready validation", "status": "queued"})
+        self.runs[20][0]["conclusion"] = "failure"
+        self.assertEqual({c.name for c in self.read()}, {"SDD gates", "Project checks"})
+        self.runs[20][0].update(status="in_progress", conclusion=None)
+        self.assertEqual({c.name for c in self.read()}, {"SDD gates", "Project checks"})
+        self.runs[10].clear()
+        with self.assertRaises(recovery.Pending):
+            self.read()
+
+    def test_rejects_unknown_required_checks_and_untrusted_sources(self):
+        for obj, changes in (
+            (self.required[1], {"integration_id": 123}), (self.required[1], {"context": "Other"}),
+            (self.classic, {"contexts": ["Unmapped"], "checks": [{"context": "Unmapped"}]}),
+            (self.branch["commit"], {"sha": HEAD}), (self.commit["parents"][0], {"sha": HEAD}),
+            (self.registered["ci.yml"], {"state": "disabled_manually"}),
+            (self.registered["sdd-gates.yml"], {"path": ".github/workflows/other.yml"}),
+            (self.sources["tooling/ci"]["source"], {"oid": HEAD}),
+            (self.sources[".specify/extensions/agentic/scripts/python"]["head"], {"oid": HEAD}),
+            (self.sources[".github/workflows/sdd-gates.yml"]["head"], {"oid": HEAD}),
+            (self.sources[".github/workflows/ci.yml"]["source"], {"oid": HEAD}),
+        ):
+            with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaises(recovery.Ineligible):
+                self.read()
+
+    def test_wrong_pr_revision_workflow_or_attempt_never_proves_success(self):
+        run = self.runs[20][0]
+        link = run["pull_requests"][0]
+        job = self.jobs[21][0]
+        for obj, changes in (
+            (run, {"workflow_id": 33}), (run, {"event": "workflow_dispatch"}), (run, {"head_sha": self.merge}),
+            (run, {"path": "other"}), (run, {"head_branch": "copilot/other"}), (run, {"status": "queued"}),
+            (link, {"number": 8}), (link["head"], {"sha": BASE}), (link["base"], {"sha": HEAD}),
+            (job, {"head_sha": self.merge}), (job, {"run_attempt": 1}), (job, {"run_id": 13}),
+            (job, {"status": "in_progress"}), (job, {"conclusion": "skipped"}), (job, {"conclusion": "failure"}),
+            (self.jobs[11][0]["steps"][0], {"conclusion": "skipped"}),
+            (self.jobs[11][0]["steps"][1], {"conclusion": "skipped"}),
+        ):
+            with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaises(recovery.Ineligible):
+                self.read()
+
+    def test_missing_duplicate_or_superseded_job_is_not_proof(self):
+        self.jobs[21].append(self.jobs[21][0])
+        with self.assertRaises(recovery.Ineligible):
+            self.read()
+        self.jobs[21].pop()
+        self.jobs[21].pop()
+        with self.assertRaises(recovery.Pending):
+            self.read()
+        self.jobs[21].append(dict(self.jobs[21][0], name="Dependency review", id=222))
+        self.runs[20].append(dict(self.runs[20][0], id=22, run_number=5, status="in_progress"))
+        with self.assertRaises(recovery.Pending):
+            self.read()
+
+    def test_attempt_changes_while_reading_jobs(self):
+        def rerun(args, *, timeout):
+            if "attempts/2/jobs?" in args[-1]:
+                self.runs[10][0]["run_attempt"] = 3
+            return self.request(args, timeout=timeout)
+
+        self.api.gh = rerun
+        with self.assertRaises(recovery.Pending):
+            self.read()
+
+    def test_incomplete_job_pages_are_not_success(self):
+        def truncated(args, *, timeout):
+            if "attempts/2/jobs?" in args[-1]:
+                return json.dumps([{"total_count": 2, "jobs": self.jobs[11]}])
+            return self.request(args, timeout=timeout)
+
+        self.api.gh = truncated
+        with self.assertRaises(recovery.Unavailable):
+            self.read()
