@@ -95,7 +95,9 @@ stage:
 - **Eligible pause → continuation request / next session start.** The
   example shows 60 s and 300 s. The live collector checks the unedited
   relay, its author's write access and the named session job's finish.
-  A later run on the same branch does not prove the next session started.
+  It considers all attempts completed by the relay; multiple matches or
+  incomplete attempt evidence leave a gap. A later run on the same branch
+  does not prove the next session started.
 
 Repeated delivery of the same record is not a duplicate action. Separate
 threads can each need a reply. An extra distinct action for the same
@@ -133,6 +135,8 @@ the cited links to verify your claims.
   `runs` and `jobs` to support the corresponding rates. Live event discovery
   alone can't prove completeness. Zero or incomplete denominators and
   partial numerators suppress affected rates, not independent measurements.
+  A capped events feed withholds push rates; review rates also require
+  complete PR, review and relevant comment discovery and review coverage.
   For example, remove `coverage` from a local copy of the snapshot: the
   pushes remain visible but jobs per push becomes unavailable.
 

@@ -956,6 +956,32 @@ class LiveHandoffTest(unittest.TestCase):
         self.assertFalse(result.events[0]["eligible"])
         self.assertIn("denied", [gap[-1] for gap in result.gaps])
 
+    def test_rate_limit_during_handoffs_records_each_skipped_pr_stream(self):
+        self.pages["pulls"].append({"number": 8, "updated_at": END})
+        self.pages.update({"pulls/7/comments": [], "pulls/8/comments": actions_latency.Pages([], "rate limited")})
+        result = self.collect(events=[PUSH], coverage=FULL)
+        paths = [call.args[1] for call in self.read.call_args_list]
+        self.assertIn("pulls/8/comments", paths)
+        self.assertNotIn("pulls/8/reviews", paths)
+        self.assertNotIn("issues/8/comments", paths)
+        for stream in ("review comments", "reviews", "issue comments"):
+            self.assertIn((stream, (8,), "rate limited"), result.gaps)
+        measurements = actions_latency.measure_jobs([])
+        workload = actions_latency.measure_workload(result, self.args.window, {}, measurements, replay=False)
+        self.assertEqual(workload.rate("runs", "push"), 0)
+        self.assertIsNone(workload.rate("runs", "review"))
+
+    def test_rate_limit_skips_uncached_run_and_permission_but_reuses_cached_permission(self):
+        reader = actions_latency.HandoffReader(self.args)
+        reader.limited = True
+        reader.permissions["known"] = True
+        self.assertTrue(reader._writer({"login": "known", "type": "User"}))
+        self.assertFalse(reader._writer({"login": "unknown", "type": "User"}))
+        self.assertFalse(reader._run(34))
+        self.assertIn(("permission", ("unknown",), "rate limited"), reader.gaps)
+        self.assertIn(("actions", (34,), "rate limited"), reader.gaps)
+        self.get.assert_not_called()
+
     def test_discover_pr_sources_once_and_skip_old_unrelated_or_invalid_prs(self):
         self.pages["events"] = [{"payload": {"pull_request": {"number": 8}}},
                                 {"payload": {"issue": {"number": 9, "pull_request": {}}}},
@@ -971,6 +997,26 @@ class LiveHandoffTest(unittest.TestCase):
                          sorted(f"pulls/{pr}/reviews" for pr in (7, 8, 9, 10)))
         self.assertEqual(paths.count("events"), 1)
         self.assertEqual(paths.count("pulls"), 1)
+
+    def test_capped_live_feed_keeps_review_rates_only_with_complete_independent_sources(self):
+        self.pages["events"] = actions_latency.Pages([], "capped")
+        for missing in (None, "pulls", "pulls/7/reviews", "pulls/7/comments", "issues/7/comments"):
+            with self.subTest(missing=missing):
+                original = self.pages.get(missing)
+                if missing:
+                    self.pages[missing] = actions_latency.Pages([], "denied")
+                result = self.collect(events=[PUSH], coverage=FULL)
+                workload = actions_latency.measure_workload(
+                    result, self.args.window, {}, actions_latency.measure_jobs([]), replay=False)
+                self.assertIsNone(workload.rate("runs", "push"))
+                if missing:
+                    self.assertIsNone(workload.rate("runs", "review"))
+                    self.pages[missing] = original
+                else:
+                    self.assertEqual(workload.rate("runs", "review"), 0)
+        self.pages["pulls"] = [{"number": None, "updated_at": END}]
+        result = self.collect(events=[PUSH], coverage=FULL)
+        self.assertIn(("pulls", (None,), "incomplete"), result.gaps)
 
     def test_write_verified_relay_links_only_the_named_session_and_keeps_spillover(self):
         self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY]})
@@ -1014,6 +1060,63 @@ class LiveHandoffTest(unittest.TestCase):
         self.assertEqual([(a["kind"], a["origin"]) for a in result.actions],
                          [("continue", "live"), ("start", "supplied")])
         self.assertFalse(result.runs or result.jobs)
+
+    def test_relay_matches_unique_earlier_attempt_and_caches_all_attempts(self):
+        self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY]})
+        self.get.return_value = ({"permission": "write"}, None)
+        earlier = dict(EXECUTED, name="copilot")
+        later = dict(earlier, id=89, run_attempt=2, started_at="2024-02-29T11:30:00Z",
+                     completed_at="2024-02-29T11:35:00Z")
+        self.pages["actions/runs/42/attempts/1/jobs"] = [earlier]
+        reader = actions_latency.HandoffReader(self.args)
+        for _ in range(2):
+            evidence = actions_latency.load_evidence(self.args, live={"runs": [dict(SESSION, run_attempt=2)],
+                                                                       "jobs": [later]})
+            reader.add_to(evidence)
+            self.assertEqual([(e["kind"], e["at"]) for e in evidence.events], [("pause", earlier["completed_at"])])
+            self.assertEqual([a["kind"] for a in evidence.actions], ["continue"])
+            self.assertFalse(evidence.gaps)
+        paths = [call.args[1] for call in self.read.call_args_list]
+        self.assertEqual(paths.count("actions/runs/42/attempts/1/jobs"), 1)
+        self.assertEqual(paths.count("actions/runs/42/attempts/2/jobs"), 0)
+
+    def test_relay_rejects_multiple_matches_or_incomplete_attempts(self):
+        self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY]})
+        self.get.return_value = ({"permission": "write"}, None)
+        earlier = dict(EXECUTED, name="copilot")
+        later = dict(earlier, id=89, run_attempt=2)
+        for page, reason in ((actions_latency.Pages([earlier]), "ambiguous"),
+                             (actions_latency.Pages([], "denied"), "incomplete"),
+                             (actions_latency.Pages([earlier], "capped"), "ambiguous"),
+                             (actions_latency.Pages([], "capped"), "incomplete")):
+            with self.subTest(page=page):
+                self.pages["actions/runs/42/attempts/1/jobs"] = page
+                result = self.collect(runs=[dict(SESSION, run_attempt=2)], jobs=[later])
+                self.assertFalse(result.events or result.actions)
+                self.assertIn(("pause", (7,), reason), result.gaps)
+
+    def test_relay_does_not_infer_uniqueness_from_incomplete_job_metadata(self):
+        self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY]})
+        self.get.return_value = ({"permission": "write"}, None)
+        valid = dict(EXECUTED, name="copilot")
+        for malformed in (dict(valid, id=90, name=None), dict(valid, id=None)):
+            with self.subTest(job=malformed):
+                result = self.collect(runs=[SESSION], jobs=[valid, malformed])
+                self.assertFalse(result.events or result.actions)
+                self.assertIn(("pause", (7,), "incomplete"), result.gaps)
+
+    def test_relay_cannot_use_partial_cached_job_history_as_complete(self):
+        self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY]})
+        self.get.return_value = ({"permission": "write"}, None)
+        reader = actions_latency.HandoffReader(self.args)
+        evidence = actions_latency.load_evidence(
+            self.args, live={"runs": [SESSION], "jobs": [dict(EXECUTED, name="copilot")]})
+        evidence.gaps.append(("jobs", (42, 1), "denied"))
+        reader.add_to(evidence)
+        self.assertFalse(evidence.events or evidence.actions)
+        self.assertIn(("pause", (7,), "incomplete"), evidence.gaps)
+        self.assertNotIn("actions/runs/42/attempts/1/jobs",
+                         [call.args[1] for call in self.read.call_args_list])
 
     def test_cli_collects_optional_pr_evidence_even_without_window_runs(self):
         self.pages["issues/7/comments"] = actions_latency.Pages([], "denied")
@@ -1385,6 +1488,20 @@ class WorkloadTest(unittest.TestCase):
         result = self.measure([PUSH, REVIEW, dict(PUSH, at=at(1))])
         self.assertIsNone(result.rate("jobs", "push"))
         self.assertEqual(result.rate("jobs", "review"), 1)
+
+    def test_capped_events_feed_does_not_hide_independently_complete_reviews(self):
+        events = [PUSH, REVIEW]
+        capped = [("events", (None,), "capped")]
+        result = self.measure(events, gaps=capped)
+        self.assertIsNone(result.rate("jobs", "push"))
+        self.assertEqual(result.rate("jobs", "review"), 1)
+        for gap in (("pulls", (None,), "denied"), ("reviews", (7,), "denied"),
+                    ("review comments", (7,), "denied"), ("issue comments", (7,), "denied"),
+                    ("handoffs", (), "rate limited")):
+            with self.subTest(gap=gap):
+                self.assertIsNone(self.measure(events, gaps=capped + [gap]).rate("jobs", "review"))
+        self.assertIsNone(self.measure(events, coverage=[c for c in FULL if c["kind"] != "review"],
+                                       gaps=capped).rate("jobs", "review"))
 
     def test_suppress_only_unsupported_numerators(self):
         for gaps in ([("jobs", (42, 1), "denied")], [("jobs", (), "capped")]):

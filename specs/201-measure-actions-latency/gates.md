@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 4
+converge_passes: 5
 converge_gap_passes: 1
 review_rounds: 5
 updated: 2026-12-17
@@ -101,3 +101,4 @@ on the human's behalf.
 - 2026-12-17 — converged after 3 passes; tests green
 - 2026-12-17 — converged after 4 pass(es); focused future-cutoff, continuation-miss and unknown-status regressions green
 - 2026-12-17 — review round 5: 0 applied, 0 rejected, 3 escalated (triage round limit reached; @marvinbuss decisions on run-state cutoff option 1 and overflow-batch option 2 verified as landed in db1726d)
+- 2026-12-17 — converged after 5 pass(es); focused 108 tests green; local suite 781 tests green with 2 CI-prerequisite skips; deterministic replay matched; independent GitHub review and CI pending

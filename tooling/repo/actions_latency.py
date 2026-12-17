@@ -614,7 +614,7 @@ def _spec_review(review):
 class HandoffReader:
     """Cache reduced references, not GitHub comment bodies, across windows."""
 
-    def __init__(self, args):
+    def __init__(self, args, job_cache=None):
         self.repo = args.repo
         self.base = f"https://github.com/{args.repo}"
         self.since = min(args.window[0], args.compare[0]) if args.compare else args.window[0]
@@ -625,6 +625,8 @@ class HandoffReader:
         self.permissions = {}
         self.runs = {}
         self.session_jobs = {}
+        self.session_job_gaps = set()
+        self.job_cache = job_cache if job_cache is not None else {}
         self.gaps = []
         self.limited = False
 
@@ -635,6 +637,7 @@ class HandoffReader:
 
     def _pages(self, path, stream, pr=None, **kwargs):
         if self.limited:
+            self._gap(stream, pr, "rate limited")
             return []
         page = read_pages(self.repo, path, **kwargs)
         if page.gap:
@@ -682,9 +685,14 @@ class HandoffReader:
                         numbers.add(number)
                 except ValueError:
                     self._gap("pulls", number, "incomplete")
+            else:
+                self._gap("pulls", None, "incomplete")
         return numbers
 
     def _run(self, run_id):
+        if run_id not in self.runs and self.limited:
+            self._gap("actions", run_id, "rate limited")
+            return {}
         if run_id not in self.runs and not self.limited:
             data, gap = _get_page(f"repos/{self.repo}/actions/runs/{run_id}")
             run = None
@@ -783,7 +791,10 @@ class HandoffReader:
     def _writer(self, user):
         login = user.get("login")
         if (user.get("type") != "User" or not isinstance(login, str)
-                or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}", login) or self.limited):
+                or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}", login)):
+            return False
+        if login not in self.permissions and self.limited:
+            self._gap("permission", login, "rate limited")
             return False
         if login not in self.permissions:
             data, gap = _get_page(f"repos/{self.repo}/collaborators/{login}/permission")
@@ -815,42 +826,87 @@ class HandoffReader:
     def _pause(self, relay):
         pr, run_id = relay["pr"], int(relay["trigger_id"])
         run = self._run(run_id)
-        attempt = run.get("run_attempt")
-        if (run.get("path") != SESSION_PATH or not attempt
+        attempts = run.get("run_attempt")
+        if (run.get("path") != SESSION_PATH or not positive_int(attempts)
                 or {"number": pr} not in run.get("pull_requests", [])):
+            self._gap("pause", pr, "incomplete")
             return None
-        key = (run_id, attempt)
-        if key not in self.session_jobs:
-            # A session can begin before the run window and pause within it.
-            path = f"actions/runs/{run_id}/attempts/{attempt}/jobs"
-            self.session_jobs[key] = []
-            for job in self._pages(path, "pause", pr):
-                if job.get("run_id") != run_id or job.get("run_attempt") != attempt:
+        matches = []
+        incomplete = attempts > 100
+        relay_at = utc_instant(relay["at"])
+        for attempt in range(1, min(attempts, 100) + 1):
+            key = (run_id, attempt)
+            if key not in self.session_jobs:
+                # A session can begin before the run window and pause within it.
+                path = f"actions/runs/{run_id}/attempts/{attempt}/jobs"
+                cached = self.job_cache.get((self.repo, run_id, attempt))
+                before = len(self.gaps)
+                if cached is None:
+                    records = self._pages(path, "pause", pr)
+                else:
+                    records = cached.records
+                    if cached.gap:
+                        self._gap("pause", pr, cached.gap)
+                self.session_jobs[key] = []
+                if len(self.gaps) != before:
+                    self.session_job_gaps.add(key)
+                for job in records:
+                    if job.get("run_id") != run_id or job.get("run_attempt") != attempt:
+                        self.session_job_gaps.add(key)
+                        continue
+                    try:
+                        record = _history(job, "jobs", self.repo, self.observed)
+                    except ValueError:
+                        self.session_job_gaps.add(key)
+                        continue
+                    if record:
+                        self.session_jobs[key].append(record)
+            incomplete |= key in self.session_job_gaps
+            if any(not isinstance(j.get("name"), str) or not j["name"]
+                   or not positive_int(j.get("id")) for j in self.session_jobs[key]):
+                incomplete = True
+            jobs = [j for j in self.session_jobs[key] if j.get("name") == "copilot"]
+            if not jobs:
+                incomplete = True
+            for job in jobs:
+                if job.get("started_at") and utc_instant(job["started_at"]) > relay_at:
                     continue
-                try:
-                    record = _history(job, "jobs", self.repo, self.observed)
-                except ValueError:
-                    self._gap("pause", pr, "invalid metadata")
+                if job.get("completed_at") and utc_instant(job["completed_at"]) > relay_at:
                     continue
-                if record:
-                    self.session_jobs[key].append(record)
-        jobs = [j for j in self.session_jobs[key] if j.get("name") == "copilot"
-                and _state(j) in ("completed", "cancelled") and _allocated(j)
-                and isinstance(_interval(j.get("started_at"), j.get("completed_at")), float)]
-        if len(jobs) != 1 or utc_instant(jobs[0]["completed_at"]) > utc_instant(relay["at"]):
+                if (_state(job) in ("completed", "cancelled") and _allocated(job)
+                        and isinstance(_interval(job.get("started_at"), job.get("completed_at")), float)):
+                    matches.append(job)
+                else:
+                    incomplete = True
+        if len(matches) > 1:
+            self._gap("pause", pr, "ambiguous")
             return None
-        return dict(kind="pause", pr=pr, id=str(run_id), at=jobs[0]["completed_at"], eligible=True, origin="live",
-                    source=f'{self.base}/actions/runs/{run_id}/job/{jobs[0]["id"]}')
+        if incomplete or not matches:
+            self._gap("pause", pr, "incomplete")
+            return None
+        job = matches[0]
+        return dict(kind="pause", pr=pr, id=str(run_id), at=job["completed_at"], eligible=True, origin="live",
+                    source=f'{self.base}/actions/runs/{run_id}/job/{job["id"]}')
 
     def register(self, evidence):
         if self.prs is None:
             self.prs = self._discover()
+        jobs = {}
+        for job in evidence.jobs:
+            jobs.setdefault(job["run_id"], {}).setdefault(job["run_attempt"], []).append(job)
         for run in evidence.runs:
             self.runs[run["id"]] = run
             self.prs.update(pr["number"] for pr in run.get("pull_requests", []))
             if run.get("path") == SESSION_PATH:
-                key = (run["id"], run.get("run_attempt"))
-                self.session_jobs[key] = [j for j in evidence.jobs if (j["run_id"], j["run_attempt"]) == key]
+                for attempt, records in jobs.get(run["id"], {}).items():
+                    key = (run["id"], attempt)
+                    if key not in self.session_jobs:
+                        self.session_jobs[key] = records
+                        if any(stream == "jobs" and reason != "future"
+                               and (not identity or identity[0] == run["id"]
+                                    and (len(identity) == 1 or identity[1] == key[1]))
+                               for stream, identity, reason in evidence.gaps):
+                            self.session_job_gaps.add(key)
         self.prs.update(e["pr"] for e in evidence.events if "pr" in e)
 
     def add_to(self, evidence):
@@ -1192,9 +1248,11 @@ def measure_workload(evidence, window, runs, measurements, *, replay):
             stream = identity[0]
         if stream == "events" and len(identity) >= 2:
             stream = identity[1] if positive_int(identity[0]) else identity[0]
-        if stream in ("events", "handoffs"):
+        if stream == "events" and identity in ((), (None,)):
+            gaps["push"] = "partial discovery"
+        elif stream in ("events", "handoffs"):
             gaps["push"] = gaps["review"] = "partial discovery"
-        elif stream in ("pulls", "reviews"):
+        elif stream in ("pulls", "reviews", "review comments", "issue comments"):
             gaps["review"] = "partial discovery"
         elif stream in ("runs", "jobs", *DENOMINATORS):
             gaps[stream] = "partial evidence"
@@ -1540,7 +1598,7 @@ def render_baseline(args, evidence, comparison=None):
 def main(argv=None):
     args = parse_args(argv)
     cache = {}
-    handoffs = None if args.replay else HandoffReader(args)
+    handoffs = None if args.replay else HandoffReader(args, job_cache=cache)
     histories = []
     for window in (args.window, args.compare):
         if window is None:
