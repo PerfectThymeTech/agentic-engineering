@@ -15,8 +15,8 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 1
-updated: 2026-12-16
+review_rounds: 2
+updated: 2026-12-17
 ---
 
 # Gate ledger: 191-grouped-escalation-guidance
@@ -71,3 +71,4 @@ on the human's behalf.
 - 2026-12-16 — implementation complete
 - 2026-12-16 — converged after 1 pass(es); tests green. All 7 requirements, 4 success criteria, 6 scenarios and 5 tasks covered; no follow-ups. All 489 tests, action pins and actionlint for 8 ordinary workflows passed.
 - 2026-12-16 — review round 1: 2 applied, 0 rejected, 1 escalated
+- 2026-12-17 — review round 2: 1 applied, 0 rejected, 0 escalated
