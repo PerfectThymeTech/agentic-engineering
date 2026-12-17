@@ -395,3 +395,30 @@ revision. Execute T023 before T024, only after renewed approval.
   never direct a maintainer to activate enforcement or infer completeness.
   Check its recovery procedure against `contracts/review.md` and
   `quickstart.md`: unavailable or unverifiable evidence stays blocked.
+
+## Phase 10: Convergence
+
+- [ ] T025 [US3] First test a listed-but-expired historical manifest with a
+  still-valid authenticated receipt and complete retained coverage in
+  `tooling/tests/test_spec_findings.py` and
+  `tooling/tests/test_sweep_replay.py`, then update
+  `tooling/ci/spec_findings.py` to recover from the receipt after verifying
+  its source review, publishing run and attempt, target, complete coverage,
+  live mirrors and closures. Do not fail solely because the corresponding
+  manifest expired when the receipt and retained evidence suffice; expired
+  or missing receipts, mismatched bindings, incomplete coverage or conflicting
+  history must remain blocked. Run the targeted finding and sweep suites and
+  record results in ledger history. (FR-005, FR-007; partial)
+
+- [ ] T026 [US3] First test a demonstrably legacy review with authenticated
+  evidence of its original pre-structured workflow revision and publication
+  in `tooling/tests/test_spec_findings.py` and
+  `tooling/tests/test_sweep_replay.py`, then implement the bounded recovery in
+  `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py`. Use existing
+  authenticated GitHub evidence to verify the legacy publication and a
+  complete history boundary that proves no later structured publication or
+  known open finding is discarded; carry every known finding forward before
+  a fresh review. Missing records, age, an empty listing, a clean review or
+  an incomplete inventory cannot prove legacy status and must remain blocked.
+  Run the targeted finding and sweep suites and record results in ledger
+  history. (FR-010, SC-004, US3/AC3; missing)

@@ -11,10 +11,10 @@ analyze_passes: 9
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: pending
-converge_passes: 5
-converge_gap_passes: 1
+implement: in-progress
+converge: in-progress
+converge_passes: 6
+converge_gap_passes: 2
 review_rounds: 3
 updated: 2026-12-17
 ---
@@ -146,3 +146,5 @@ on the human's behalf.
 - 2026-12-17 — T023 complete: 168 targeted finding, sweep and triage tests passed; full local-mode discovery passed 840 tests with 2 CI-fixture skips. Action pins passed for 18 workflow files. Pinned gh-aw v1.4.8 compiled 5 workflows and validation found no drift (2 nonfatal warnings); workflow sources and locks contain no conflict markers, and #223 HARNESS_SHA is preserved.
 - 2026-12-17 — T024 complete: updated docs/setup.md to require complete independently verified evidence, latest-edit, mirror and closure checks, bounded coordinator read-back, strict receipt/reservation loss and demonstrably legacy boundaries, and fail-closed maintainer recovery. Cross-checked the procedure against contracts/review.md and quickstart.md; no activation, settings, queue exercise or merge is authorized.
 - 2026-12-17 — implementation complete: T023–T024
+- 2026-12-17 — converge pass 6: appended T025–T026 for receipt-backed recovery after manifest expiry and verified legacy recovery
+- 2026-12-17 — paused in converge after pass 6: T023–T024 were implemented this session; follow-up tasks require a fresh implementation session
