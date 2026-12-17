@@ -565,6 +565,17 @@ class PublicationTest(unittest.TestCase):
         return spec_findings.read_back(manifest, self.target, self.attempt, self.run_url, PR_URL,
                                        [self.source["review"]], self.source["threads"], prior or {})
 
+    def test_only_change_requests_can_have_inline_mirrors(self):
+        self.items[1]["body"] = review_snapshot(81, [CHANGE, ADVICE])["review"]["body"]
+        self.assertEqual(list(self.manifest()["mirrors"]), ["F1"])
+        self.items[0]["body"] = "F2: Advice"
+        for findings in ([CHANGE, ADVICE], [ADVICE]):
+            self.items[1]["body"] = review_snapshot(81, findings)["review"]["body"]
+            with self.assertRaises(spec_findings.InvalidReview):
+                self.manifest()
+        self.items.pop(0)
+        self.assertEqual(self.manifest()["mirrors"], {})
+
     def test_overflow_is_body_only_and_artifacts_contain_no_review_text(self):
         manifest = self.manifest()
         receipt = self.finish(manifest)
@@ -1511,6 +1522,11 @@ class SpecFindingsTest(unittest.TestCase):
         self.assertEqual(code, 0, summary)
         self.assertIn("0 blockers", summary)
         self.assertIn("Consider shorter copy", summary)
+        advice = persisted(review_snapshot(80, [ADVICE]))
+        advice["blocking_roots"] = [501]
+        code, summary = self.gate(advice, UNRESOLVED_THREADS="1")
+        self.assertEqual(code, 1)
+        self.assertIn("E501", summary)
         for severity in ("MINOR", "BLOCKING"):
             with self.subTest(severity=severity):
                 code, summary = self.gate(review_snapshot(81, [ADVICE, dict(CHANGE, severity=severity)]))

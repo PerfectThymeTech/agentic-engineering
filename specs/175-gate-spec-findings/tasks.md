@@ -470,7 +470,7 @@ off and follow the workflow and lock checks above.
   `tooling/tests/test_triage_decisions.py`. Require exact rendered content,
   original decision links and raw reason digests; reject altered text.
   (FR-002, FR-009, T023; partial)
-- [ ] T032 [US1] Keep reserved review advice body-only in
+- [X] T032 [US1] Keep reserved review advice body-only in
   `.github/workflows/sdd-spec-review.md` and `tooling/ci/spec_findings.py`.
   Regenerate `.github/workflows/sdd-spec-review.lock.yml` with the pinned
   compiler. In `tooling/tests/test_spec_findings.py` reject advisory mirrors

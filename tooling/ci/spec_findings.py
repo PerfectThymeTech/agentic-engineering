@@ -813,9 +813,11 @@ def proposal(items: list, target: dict, attempt: dict, repo: str, prior: dict) -
             if not sep or not text.strip() or key in mirrors or len(mirrors) >= 30:
                 raise InvalidReview("Invalid proposed mirror")
             mirrors[key] = mirror_digest(item)
-    if len(reviews) != 1 or mirrors.keys() - {i["id"] for i in reviews[0]["findings"]}:
-        raise InvalidReview("Expected one review listing every proposed mirror")
+    if len(reviews) != 1:
+        raise InvalidReview("Expected one review")
     record = reviews[0]
+    if mirrors.keys() - {item["id"] for item in record["findings"] if item["intent"] == "change"}:
+        raise InvalidReview("Only listed change requests may have inline mirrors")
     _validate_links(record, prior)
     return {"target": target, "attempt": attempt, "sha256": digest(record), "count": record["count"],
             "mirrors": mirrors}

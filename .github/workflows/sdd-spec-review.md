@@ -427,8 +427,9 @@ its reviews, comments, and labels.
    triage can act. Then call `submit_pull_request_review`.
 
    Only for `reserved`, this publication format replaces the imported format.
-   Use `create_pull_request_review_comment` for at most 30 certain diff
-   anchors, prefixing each body with its local key and colon (e.g. `F1: `).
+   Keep advice body-only. Use `create_pull_request_review_comment` only for
+   changes with certain diff anchors (at most 30), prefixing each body with
+   its local key and colon (e.g. `F1: `).
    Omit uncertain anchors and overflow, never omit the finding. Then
    `submit_pull_request_review` exactly once with event `COMMENT`. The body
    must be only `**Changes requested**` or `**Conformant**`, a blank line
