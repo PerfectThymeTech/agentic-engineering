@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 0
+review_rounds: 2
 updated: 2026-12-17
 ---
 
@@ -73,3 +73,4 @@ on the human's behalf.
 - 2026-12-17 — implementation complete including T007 and T008
 - 2026-12-17 — Candidate 20aeb6e4bd9e2cea02b0947fbee327f1c08d5aa7c3b2f86d09e85433975a4ca5: all 254 Workbench tests passed (40 mediated); repository tooling 471 tests, 4 skipped, no failures. Skill lint, schemas, diff check and all 13 extracted packages passed. Local rehearsals only; no trusted live publication or installation.
 - 2026-12-17 — converged after 2 pass(es); tests green
+- 2026-12-17 — review round 2: 0 applied, 0 rejected, 2 escalated (awaiting PR author patch per maintainer decision)
