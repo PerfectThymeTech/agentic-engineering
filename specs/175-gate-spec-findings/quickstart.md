@@ -71,9 +71,15 @@ Before implementing the revised history design, add the cases to
 `tooling.tests.test_spec_findings` and `tooling.tests.test_sweep_replay`.
 Use `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay`
 to verify that artifact loss between reservations preserves every known open
-finding; expired manifests and failed or partial earlier publications can be
-superseded only with complete authenticated reservation coverage; and missing,
-incomplete, untrusted or over-capacity records block with recovery
-instructions. The new verified review must not drop an unresolved item.
+finding. When the reservation record is unavailable, first restore the
+complete set from verifiable publication history. If that cannot establish
+completeness, reject a clean replacement until an authorized human explicitly
+reconciles the complete known set through attributed #154 triage and the
+trusted coordinator persists it. Unauthorized, unattributed or partial
+reconciliation remains blocked, as do missing, incomplete, untrusted or
+over-capacity records that cannot be recovered. Expired manifests and failed
+or partial earlier publications may be superseded only after complete
+authenticated coverage is restored. The new verified review must not drop an
+unresolved item.
 This is offline evidence only; live GitHub enforcement remains **not
 verified**.

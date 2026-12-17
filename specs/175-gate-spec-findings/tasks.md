@@ -275,13 +275,15 @@ outstanding finding is carried forward or verified disposed.
   restoration cannot establish completeness, require an authorized human's
   explicit, attributed reconciliation of the complete known set through #154
   triage and verify that the trusted coordinator persists the complete
-  record before a fresh review; absent, malformed, unauthenticated,
-  incomplete or over-capacity state remains blocked with recovery. Run
+  record before a fresh review. Reject unauthorized, unattributed or
+  incomplete reconciliations; absent, malformed, unauthenticated, incomplete
+  or over-capacity state remains blocked with recovery. Run
   `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay`
   (quickstart history-retention regression): artifact loss preserves all
   previously verified open findings, complete publication evidence restores
-  history, authorized reconciliation is persisted before re-review, and
-  corrupted or incomplete records never become an empty set.
+  history, only an authorized complete reconciliation is persisted before
+  re-review, and unauthorized, unattributed, partial or corrupted records
+  never become an empty set.
 - [ ] T021 [US3] Test then separate historical retention from current
   publication readiness in `tooling/ci/spec_findings.py` and
   `tooling/ci/triage_sweep.py`, covering expired manifests and failed or

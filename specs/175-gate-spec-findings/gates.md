@@ -118,3 +118,4 @@ on the human's behalf.
 - 2026-12-17 — analyze pass 5: 1 finding posted as question; define trusted recovery and seeding for a missing or incomplete outstanding-finding record
 - 2026-12-17 — integrated @marvinbuss Q1:C from PR comment 7802558265: restore complete history from verifiable publication evidence first; if that fails, require attributed complete #154 reconciliation persisted by the trusted coordinator before fresh review; otherwise remain blocked; revised plan, contract, tasks and research; renewed approval required
 - 2026-12-17 — analyze pass 6 started after Q1:C
+- 2026-12-17 — aligned Phase 8 regression coverage with Q1:C: recover publication history first, require complete attributed #154 reconciliation only as fallback, and reject unauthorized, unattributed or partial reconciliation
