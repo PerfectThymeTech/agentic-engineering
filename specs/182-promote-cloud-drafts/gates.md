@@ -1,7 +1,7 @@
 ---
 feature: 182-promote-cloud-drafts
 issue: 182
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 3
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 2
@@ -105,3 +105,4 @@ on the human's behalf.
 - 2026-12-17 — revised plan and T016-T019 reviewed against final clarified spec
 - 2026-12-17 — analyze passed after 3 passes; no unresolved findings, waiting for renewed approval
 - 2026-12-17 — analyze passed after 3 passes; renewed implementation approval requested for the revised design
+- 2026-12-17 — approved for implementation by @marvinbuss (renewed for T016–T019 at 6482f07, PR #225 comment 7818084565; no live action, rollout, permission change or merge).
