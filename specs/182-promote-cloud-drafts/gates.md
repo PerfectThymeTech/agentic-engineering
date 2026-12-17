@@ -64,3 +64,5 @@ on the human's behalf.
 - 2026-12-17 — paused after T003: Phase 2: Foundations done
 - 2026-12-17 — resumed: T004 after Phase 2 foundations
 - 2026-12-17 — implement session: T004 (Phase 3: US1 — Start review without a click)
+- 2026-12-17 — T004 at 50608a1: test-first cases reproduced missing guards, late role/target changes and a transient head conflict. All 33 readiness tests and 254 related tests passed. Offline replay: one fake write for either completion order, none on stale eligibility, and a disputed result with live state and maintainer alert on a racing hold. No workflow activation or live mutation.
+- 2026-12-17 — paused after T004: Phase 3: US1 — Start review without a click (P1) done
