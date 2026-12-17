@@ -108,3 +108,13 @@ validation (US2), or statistics and rendering cases (US3).
   Check: run the offline quickstart tests. Expect both probes to survive,
   exact timing for one through nine fractional digits and rejection of invalid
   calendar dates and malformed timestamps. Do not dispatch jobs.
+
+## Phase 9: Convergence
+
+- [ ] T009 Reject UTC hours outside 00–23 consistently across Python versions per T008, FR-004 and FR-005 (partial).
+  Reproduce `test_invalid_utc_timestamps_are_rejected` on Python 3.14 or
+  3.15 in `tooling/tests/test_discovery_benchmark.py`. Check the hour in
+  `tooling/ci/discovery_benchmark.py` before the parser can normalize 24:00
+  to the next day. Run the offline benchmark suite on the default Python and
+  Python 3.14 or newer. Expect rejection of `24:00:00Z` and `24:00:00.1Z`,
+  exact `23:59:59.999999999Z` timing and both seven-digit probes intact.

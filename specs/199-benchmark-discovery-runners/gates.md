@@ -11,10 +11,10 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 2
-converge_gap_passes: 2
+converge_passes: 3
+converge_gap_passes: 3
 review_rounds: 0
 updated: 2026-12-17
 ---
@@ -79,3 +79,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T008 (Phase 8: Convergence)
 - 2026-12-17 — T008: reproduced a missing seven-digit probe under simulated Python 3.10 parsing on Python 3.12. After separating calendar validation from the decimal fraction, both probes survived, 1–9 fractional digits stayed exact and malformed UTC times were rejected. Manual synthetic pickup across a second boundary was 0.000000002 s. All 33 benchmark tests, repeated offline replay, action pins and pinned actionlint passed. No live sampling.
 - 2026-12-17 — implementation complete
+- 2026-12-17 — Convergence pass 3: checked 10 FRs, 4 SCs, 9 scenarios, 8 tasks, 4 plan decisions and 7 principles. F1 (HIGH, partial T008/FR-004/FR-005): Python 3.14 failed test_invalid_utc_timestamps_are_rejected. Confirmed 3.14 and 3.15 normalize 24:00:00 after the fraction is removed, so 24:00:00.1Z incorrectly advances to the next day. Appended T009. All 33 benchmark tests passed on 3.11–3.13, plus 27 related tests, pins and pinned actionlint on 9 non-lock workflows.
+- 2026-12-17 — CI on 7ae5153 (run 50014868983, Harness job 154173366203): the only failure in 550 tests was the same 24:00:00.1Z case tracked by T009. Project checks and dependency review passed.
