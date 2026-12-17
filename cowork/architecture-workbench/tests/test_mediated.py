@@ -208,9 +208,13 @@ def listed_items(root):
 class RehearsalStore:
     """Act as Cowork with an isolated, create/replace-conditional file store."""
 
-    def __init__(self, request, candidate, store):
+    def __init__(self, request, candidate, store, base=None):
         self.candidate, self.store = candidate, store
         self.items = {item["path"]: dict(item) for item in request["target"]["items"]}
+        if base is not None:
+            shutil.copytree(base, store)
+        elif self.items:
+            raise AssertionError("an update needs the original base contents")
         self.owner = request["operator"]
         self.base = request["target"]["revision"]
         self.receipt = None
@@ -252,10 +256,10 @@ class RehearsalStore:
         return response
 
 
-def exercise(request, candidate, edit=None, steps=None):
+def exercise(request, candidate, edit=None, steps=None, *, base=None):
     flow = wb.rehearse_mediated_save(request, candidate)
     with tempfile.TemporaryDirectory() as tmp:
-        store = RehearsalStore(request, candidate, Path(tmp))
+        store = RehearsalStore(request, candidate, Path(tmp) / "store", base)
         command = next(flow)
         while True:
             if steps is not None:
@@ -291,9 +295,12 @@ class MediatedInitialReadback(OnboardingCase):
         result = exercise(request, self.project, steps=steps)
         self.assertEqual(result["status"], "rehearsed")
         self.assertFalse(result["cloudVerified"])
+        files = {e["path"] for e in request["entries"] if e["group"] != "folders"}
         self.assertEqual([s["action"] for s in steps], ["inventory"] + ["write", "read"] * (len(request["entries"]) - 1)
-                         + ["inventory", "write", "read", "inventory"])
-        self.assertEqual(steps[-3]["path"], wb.MANIFEST)
+                         + ["inventory", "write", "read", "inventory"] + ["read"] * len(files))
+        self.assertEqual(steps[-len(files) - 3]["path"], wb.MANIFEST)
+        self.assertEqual({s["path"] for s in steps[-len(files):]}, files)
+        self.assertEqual(result["checked"], len(request["entries"]))
         self.assertEqual(len({s["nonce"] for s in steps}), len(steps))
 
     def test_duplicate_item_or_early_manifest_is_not_an_onboarding_save(self):
@@ -415,7 +422,7 @@ class MediatedReadback(UpdateCase):
     def test_update_verifies_manifest_after_every_change_and_checks_final_inventory(self):
         steps = []
         with self.prepare() as (request, candidate):
-            result = exercise(request, candidate, steps=steps)
+            result = exercise(request, candidate, steps=steps, base=self.root)
             self.assertEqual(result["status"], "rehearsed")
             self.assertFalse(result["cloudVerified"])
             self.assertEqual(result["cycle"], "C001")
@@ -423,9 +430,13 @@ class MediatedReadback(UpdateCase):
             self.assertNotIn(request["recordId"], str(result))
             self.assertEqual([s["path"] for s in steps if s["action"] == "write"],
                              [entry["path"] for entry in request["entries"]])
-            self.assertEqual([s["action"] for s in steps[-3:]], ["write", "read", "inventory"])
-            self.assertEqual(steps[-2]["path"], wb.MANIFEST)
-            self.assertTrue(any(s.get("path", "").endswith(".ppm") and s["action"] == "read" for s in steps))
+            final = next(i for i, s in enumerate(steps) if s.get("phase") == "final")
+            self.assertEqual([s["action"] for s in steps[final - 2:final]], ["write", "read"])
+            self.assertEqual(steps[final - 1]["path"], wb.MANIFEST)
+            files = {p.relative_to(candidate.root).as_posix() for p in candidate.root.rglob("*") if p.is_file()}
+            self.assertCountEqual([s["path"] for s in steps[final + 1:] if s["action"] == "read"], files)
+            self.assertEqual(result["checked"], len(files | {e["path"] for e in request["entries"]}))
+            self.assertEqual(len({s["nonce"] for s in steps}), len(steps))
 
     def test_concurrent_change_after_readback_blocks_manifest_request(self):
         def advance_version(step, response):
@@ -435,7 +446,7 @@ class MediatedReadback(UpdateCase):
         steps = []
         with self.prepare() as (request, candidate):
             with self.assertRaises(wb.WorkbenchError):
-                exercise(request, candidate, advance_version, steps)
+                exercise(request, candidate, advance_version, steps, base=self.root)
         self.assertNotIn(wb.MANIFEST, [s.get("path") for s in steps])
 
     def test_invalid_readback_stops_before_manifest(self):
@@ -452,7 +463,7 @@ class MediatedReadback(UpdateCase):
                         response[key] = value
 
                 with self.subTest(key=key, value=value), self.assertRaises(wb.WorkbenchError):
-                    exercise(request, candidate, change, steps)
+                    exercise(request, candidate, change, steps, base=self.root)
                 self.assertNotIn(wb.MANIFEST, [s.get("path") for s in steps])
 
     def test_original_bytes_not_a_claim_digest_or_copied_source_are_needed(self):
@@ -469,7 +480,7 @@ class MediatedReadback(UpdateCase):
                         response.pop("download")
 
                 with self.subTest(fault=fault), self.assertRaises(wb.WorkbenchError):
-                    exercise(request, candidate, substitute)
+                    exercise(request, candidate, substitute, base=self.root)
 
     def test_replacement_must_preserve_item_and_advance_expected_version(self):
         with self.prepare() as (request, candidate):
@@ -479,7 +490,7 @@ class MediatedReadback(UpdateCase):
                         response[key] = value
 
                 with self.subTest(key=key), self.assertRaises(wb.WorkbenchError):
-                    exercise(request, candidate, conflict)
+                    exercise(request, candidate, conflict, base=self.root)
 
     def test_whole_record_is_checked_even_after_matching_manifest(self):
         with self.prepare() as (request, candidate):
@@ -500,7 +511,7 @@ class MediatedReadback(UpdateCase):
                         next(i for i in items if i["path"] == wb.MANIFEST)["version"] = "v3"
 
                 with self.subTest(fault=fault), self.assertRaises(wb.WorkbenchError):
-                    exercise(request, candidate, change_inventory)
+                    exercise(request, candidate, change_inventory, base=self.root)
 
     def test_plan_substitution_or_changed_candidate_never_starts_a_write(self):
         with self.prepare() as (request, candidate):
@@ -508,12 +519,12 @@ class MediatedReadback(UpdateCase):
             modified["entries"].reverse()
             steps = []
             with self.assertRaises(wb.WorkbenchError):
-                exercise(modified, candidate, steps=steps)
+                exercise(modified, candidate, steps=steps, base=self.root)
             manifest = candidate.require_manifest()
             manifest["state"]["lock"]["heldBy"] = "Other Operator"
             candidate.save_manifest(manifest)
             with self.assertRaises(wb.WorkbenchError):
-                exercise(request, candidate, steps=steps)
+                exercise(request, candidate, steps=steps, base=self.root)
             self.assertEqual(steps, [])
 
 
@@ -526,7 +537,7 @@ class MediatedRecovery(UpdateCase):
         self.candidate = wb.Project(self.tmp / "candidate")
         self.request = wb.read_json(self.tmp / "request.json")
         self.journal = self.tmp / "progress.json"
-        self.store = RehearsalStore(self.request, self.candidate, self.tmp / "store")
+        self.store = RehearsalStore(self.request, self.candidate, self.tmp / "store", self.root)
 
     def flow(self, *, resume=False, operator="Test Operator", progress=None):
         options = {}
@@ -593,6 +604,42 @@ class MediatedRecovery(UpdateCase):
         self.assertEqual(self.journal.read_bytes(), saved)
         self.assertEqual(self.store.writes.count(wb.MANIFEST), 1)
 
+    def test_final_read_rejects_missing_or_corrupt_unchanged_files_behind_matching_metadata(self):
+        for index, (rel, fault) in enumerate((("11-Cycle-History/C000/cycle.json", "missing"),
+                                              (wb.RACI, "corrupt"), (wb.RACI, "unbound"),
+                                              (wb.RACI, "cached"), (wb.RACI, "wrong-version"))):
+            with self.subTest(rel=rel, fault=fault):
+                self.store = RehearsalStore(self.request, self.candidate, self.tmp / f"store-{index}", self.root)
+                flow = self.flow()
+                final = self.advance(flow, lambda c: c.get("phase") == "final")
+                listing = self.store.respond(final)
+                self.assertNotIn(rel, self.store.writes)
+                saved = self.store.store / rel
+                self.assertEqual(saved.read_bytes(), self.project.path(rel).read_bytes())
+                if fault == "missing":
+                    saved.unlink()
+                elif fault == "corrupt":
+                    data = saved.read_bytes()
+                    saved.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+                checked = set(self.store.writes)
+                with self.assertRaises(wb.WorkbenchError) as caught:
+                    response = listing
+                    while True:
+                        read = flow.send(response)
+                        self.assertEqual(read["action"], "read")
+                        response = self.store.respond(read)
+                        if read["path"] == rel:
+                            if fault == "unbound":
+                                response["versionBound"] = False
+                            elif fault == "cached":
+                                response["fresh"] = False
+                            elif fault == "wrong-version":
+                                response["version"] = "stale"
+                        else:
+                            checked.add(read["path"])
+                self.assert_interrupted(caught.exception, "read-back", len(checked))
+                self.assertEqual(self.store.writes.count(wb.MANIFEST), 1)
+
     def test_lost_reply_at_every_write_reloads_original_work_and_never_duplicates(self):
         flow = self.flow()
         paths = [entry["path"] for entry in self.request["entries"]]
@@ -611,6 +658,9 @@ class MediatedRecovery(UpdateCase):
         repeated = self.advance(self.flow(resume=True))
         self.assertTrue(repeated["alreadyCompleted"])
         self.assertEqual(result["recordRef"], repeated["recordRef"])
+        expected = set(paths) | {p for p, item in self.store.items.items() if item["kind"] == "file"}
+        self.assertEqual(result["checked"], len(expected))
+        self.assertEqual(repeated["checked"], len(expected))
         self.assertFalse(repeated["cloudVerified"])
         self.assertEqual(self.store.writes, paths)
 
@@ -635,7 +685,7 @@ class MediatedRecovery(UpdateCase):
             self.assertEqual(read["action"], "read")
             try:
                 action = flow.send(self.store.respond(read))
-                while action["action"] == "inventory":
+                while action["action"] in ("inventory", "read"):
                     action = flow.send(self.store.respond(action))
             except StopIteration as done:
                 result = done.value

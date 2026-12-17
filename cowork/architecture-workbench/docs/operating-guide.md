@@ -86,9 +86,16 @@ If saving fails, stop. Never rebuild the candidate from a later summary.
    Otherwise verify the saved identity and revision, or stop for recovery.
    Never infer non-delivery from a timeout or missing file alone.
 3. Recheck the original bytes of the verified entries and any recovered
-   write. Continue only with the remaining changes. A complete match,
-   including the final manifest, released lock and exact published work,
-   returns `alreadyCompleted` without another write or CP8 decision.
+   write. Continue only with the remaining changes. Keep the check before
+   publishing the manifest. After the final listing, read every file at
+   its saved version, including unchanged files and earlier cycles. A
+   complete match, including the final manifest, released lock and exact
+   published work, returns `alreadyCompleted` on resume without another
+   write or CP8 decision.
+
+`checked` counts distinct items verified during this run, not read attempts.
+An acknowledgment or checkpoint alone never counts. Reading an item again
+does not increase the count, even when resuming.
 
 Keep the original evidence on any failure. A checkpoint checksum detects
 accidental changes, not the identity of its author. The result remains

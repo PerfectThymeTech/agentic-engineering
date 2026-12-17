@@ -7401,10 +7401,13 @@ def _rehearse_mediated_save(request, candidate, checkpoint, progress, operator, 
             checkpoint(_mediated_progress(request, prefix, outstanding))
             boundary["stage"] = previous
 
+    verified = set()
+
     def verify(item):
         boundary["stage"] = "read-back"
         yield from _read_mediated_item(context, candidate, item)
-        boundary["checked"] += 1
+        verified.add(item["itemId"])
+        boundary["checked"] = len(verified)
 
     for item in prefix:
         yield from verify(item)
@@ -7428,16 +7431,20 @@ def _rehearse_mediated_save(request, candidate, checkpoint, progress, operator, 
         prefix.append(item)
         save()
 
-    # Re-read the whole record: a matching last file alone cannot prove the earlier writes survived.
+    # Even unchanged history needs a fresh byte read; listing metadata alone can be stale.
     boundary["stage"] = "final-inventory"
     listing = yield from _mediated_exchange(context, "inventory", phase="final")
     _check_mediated_listing(items, listing)
+    for item in items.values():
+        if item["kind"] == "file":
+            yield from verify(item)
+    boundary["stage"] = "final-inventory"
     _check_mediated_candidate(request, candidate)
     if already_completed:
         save()
     return {"status": "rehearsed", "cloudVerified": False, "cycle": request["cycle"],
             "recordRef": _fingerprint(["mediated-record", request["recordId"]])[:16],
-            "alreadyCompleted": already_completed, "checked": len(request["entries"]),
+            "alreadyCompleted": already_completed, "checked": boundary["checked"],
             "next": "Stop. Controlled evidence cannot verify a cloud save."}
 
 
