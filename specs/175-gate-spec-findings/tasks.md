@@ -534,3 +534,19 @@ off and follow the workflow and lock checks above.
   all required PR and queue failures, without crediting a stale review.
   Run the finding and sweep suites and record results in ledger history.
   (FR-005, FR-007, T023, T034, T036; partial)
+
+## Phase 15: Convergence
+
+- [ ] T038 [US3] First replay loss of the entire reservation comment before
+  a replacement with surviving verified publication history in
+  `tooling/tests/test_spec_findings.py` and `tooling/tests/test_sweep_replay.py`.
+  In `tooling/ci/triage_sweep.py` and `tooling/ci/spec_findings.py`, reconstruct
+  complete coverage, open findings, mirrors and closures from authenticated
+  publications and dispositions before saving a replacement. Persist and
+  read back the recovered record, then reverify it at admission. Allow one
+  eligible replacement only after the required PR and queue failures. Never
+  credit the old head, duplicate a review or infer empty history from a
+  missing reservation. Block with restoration guidance if evidence is
+  incomplete or conflicting. Preserve first-review scheduling. Run the
+  finding and sweep suites and record results in ledger history.
+  (FR-005, FR-007, T020, T023, T037; partial)

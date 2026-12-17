@@ -11,10 +11,10 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 10
-converge_gap_passes: 1
+converge_passes: 11
+converge_gap_passes: 2
 review_rounds: 3
 updated: 2026-12-17
 ---
@@ -195,3 +195,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T037 (Phase 14: Convergence)
 - 2026-12-17 — T037: reproduced a dispatch after a covered receipt expired during polling. Admission now rereads carried publications, verifies live mirrors and closures and compares the complete reconstructed record after the required failures. All 424 quickstart tests passed, including missing receipts across sweeps, conflicting bindings, omitted findings, withdrawn closure proof and one mock dispatch after restoration for PR and queue. ShellCheck, action pins and actionlint passed. No live trial or activation.
 - 2026-12-17 — implementation complete
+- 2026-12-17 — Converge pass 11: checked 11 requirements, 5 success criteria, 18 scenarios, 5 plan steps, 37 tasks and 7 constitutional principles. One HIGH partial gap (T038): with the whole reservation missing on a push, new_request saved no coverage or open findings. CollectionTest replay of review 81, run 1081 attempt 1, with intact manifest, receipt and mirror 501 blocked twice at admission. Carrying the verified record containing R81F1 admitted the same history. Restore verified history before persisting a replacement; never accept incomplete evidence.
+- 2026-12-17 — T037 verification: CI 50184654585 attempt 1 passed on b86e43936b47259ed72796722c0e931db1f08c18, including full discovery with the pinned dependency review action and PSScriptAnalyzer missing locally, ShellCheck, PowerShell, action pins, actionlint, gh-aw lock validation, project checks and dependency review. CodeQL reported no Python alerts. SDD gates 50184654461 reported 13 unresolved threads during convergence. Enforcement remains off; live enforcement not verified.
