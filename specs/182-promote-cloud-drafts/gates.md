@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-17
 ---
 
@@ -95,3 +95,4 @@ on the human's behalf.
 - 2026-12-17 — T015: Reproduced missing handoff rows during author and triage activity. All 209 readiness, PR state and sweep tests passed offline. Verified current observations and existing receipts without new dispatches, one notice, and no attribution from an active run alone.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — converged after 2 passes; tests green. Pass 2 checked FR-001–009, SC-001–004, 14 scenarios, T001–T015, five plan decisions and principles I–VII with no remaining findings. All 959 offline harness tests, action pins, ShellCheck and actionlint passed. PSScriptAnalyzer 1.24.0 had one existing warning and no errors; five gh-aw workflows compiled without drift. No live promotion, dispatch or rollout.
+- 2026-12-17 — review round 1: 2 applied, 0 rejected, 3 escalated
