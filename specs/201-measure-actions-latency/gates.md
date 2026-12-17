@@ -83,3 +83,4 @@ on the human's behalf.
 - 2026-12-17 — T011: verified the guide command against the quickstart. Two offline reports matched byte for byte: 12/4 and 6/2 both yielded 3 started jobs and 29 runner-seconds per push. Removing coverage retained counts but withheld rates and flagged an inconclusive comparison. All 79 focused tests and 596 full harness tests passed with the pinned dependency-review bundle and PSScriptAnalyzer 1.24.0.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — Convergence pass 1: appended T012–T014. Replay variants showed missed 1 despite conflicting publication times for the same obligation, running 0 despite a verified start and later-than-observation finish, and suppression of both push rates for a conflict wholly in the baseline. Approval and the original 11 tasks are unchanged.
+- 2026-12-17 — paused in converge after pass 1: Phase 6 done; T012–T014 await a fresh implementation session
