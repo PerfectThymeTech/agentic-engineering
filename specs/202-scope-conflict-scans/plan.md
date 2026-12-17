@@ -2,30 +2,29 @@
 
 **Branch**: `copilot/feature-sdd-conflict-scans` | **Date**: 2026-12-17 | **Spec**: [#202](spec.md)
 
-**Input**: Issue #202, the bounded-ref clarification and
-[analysis pass 4, A/A](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7803725313).
+**Input**: Issue #202, the bounded-ref clarification,
+[pass 4, A/A](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7803725313)
+and [pass 5, A/B](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7804114347).
 
 ## Summary
 
-The human's Q1 answer keeps GitHub-native operation and allows replacement
-only for a bounded set whose exact ref identity and branch role are provable.
-The proposed boundary is an ASCII lowercase admission route: existing
-simple-name refs plus single-segment lowercase `copilot/<slug>` refs. GitHub's
-workflow syntax documents branch patterns but not their case sensitivity, so
-these refs are not eligible unless a live check proves that case variants do
-not enter the replaceable route. Candidate events equal or case-fold-equal to
-the configured default, or failing the role guard, remain non-replacing.
-Other feature refs still get exact head/base scans; eligibility affects queue
-replacement, not branch creation or scan scope.
+**Blocked on FR-008/SC-005.** The [recorded traces](research.md#pass-5-scheduling-comparison)
+predict a tie even granting the proposed caller safe admission. The original
+queue already replaces a pending conflict job. No live savings are established.
+Keep the proposed replacement disabled. This planning revision does not
+disable the older simple-name caller already on this branch.
 
-If the filter's case behavior is verified, this boundary could coalesce
-eligible repeated `copilot/*` pushes while avoiding case-fold collisions. A
-default `main` push is deliberately ineligible, so the proposed policy does
-not demonstrate fewer starts for the actual `main` workload. If the route
-cannot be proven, none of its refs can be eligible. The required replay must
-report these outcomes separately rather than claim SC-005 is met for them.
-No workflow change, activation, or implementation is authorized by this
-planning revision.
+**Proposed split, subject to human approval:** keep targeted discovery in
+#202. Route all supported pushes and manual runs through one workflow without
+the replaceable caller or opt-in. Keep the distinct non-replacing conflict
+and freshness queues: unlike the original full scan, a scoped scan cannot
+cover another branch's discarded signal. Preserve exact head/base checks,
+full recovery, independent freshness, serialized publication, current-head
+deduplication and active writers. Report read savings and any extra starts.
+Move only the allocation goal and replacement experiment to a separate SDD
+issue. This requires a spec revision, clarification, replanning and fresh
+analysis and approval, **not** a waiver or completion of SC-005. Until then
+the existing requirements stand and T010–T014 remain blocked.
 
 ## Technical Context
 
@@ -40,10 +39,10 @@ planning revision.
   `.github/actionlint.yaml`, `tooling/tests/test_pr_state.py`,
   `tooling/tests/test_conflict_replay.py`, and the two recovery guides.
 - **Acceptance invariant**: Preserve FR-001–009 and SC-001–005. The replay
-  must compare `d071f5d` and the proposed boundary under identical event
-  times and runner availability, separately for actual redundant `main` and
+  must compare `d071f5d`, replacement off and the proposed boundary under
+  identical modeled conditions, separately for recorded `main` and
   `copilot/*` pushes, including case collisions and default-role changes. It
-  must count actual job starts, not just workflow creations, pending
+  must count modeled starts, not just workflow creations, pending
   replacements or API reads, and disclose any workload that is ineligible or
   regresses.
 - **Retained trade-off**: Native groups are case-insensitive, and expression
@@ -52,11 +51,11 @@ planning revision.
   through non-replacing execution; it may therefore fail the main-workload
   start-savings goal. See
   [research](research.md#option-b-bounded-replacement-eligibility).
-- **Live validation**: A deterministic replay is necessary but not sufficient
-  to claim GitHub scheduler behavior. Once a safe candidate is approved, run
-  controlled baseline and candidate pushes through GitHub Actions and compare
-  workflow/job run records under the same runner availability. Do not activate
-  an unapproved design or infer live results from a simulator.
+- **Live observations**: Report actual job starts, runner seconds, queue
+  delays, API reads and notification latency per revision and workload.
+  GitHub job records do not establish identical available capacity. Compare
+  like workloads descriptively; neither a model nor an unmatched live delta
+  proves savings attributable to the policy.
 
 ## Constitution Check
 
@@ -92,14 +91,13 @@ scanning any push. The lower-case `copilot/<slug>` subset is the candidate
 for coalescing; uppercase, nested, punctuation-bearing or otherwise
 unrecognized `copilot/*` refs remain on the existing non-replacing path.
 Default `main` is excluded because case-only default-role changes cannot be
-proven safe before workflow-level scheduling. It must still be replayed and
-reported as a start-savings regression. If a live filter check cannot prove
+proven safe before workflow-level scheduling. Report its recorded tie and
+staggered-burst regression separately. If a live filter check cannot prove
 case-sensitive admission, all candidate refs remain ineligible. Keep the
 existing independent writer and freshness queues and never cancel an active
 writer.
 
-Q1 retains this boundary for evaluation, not as proof of savings. Q2 requires
-a reversible pre-merge trial. A push uses the workflow at the pushed commit:
+This boundary is for evaluation only. A push uses the workflow at the pushed commit:
 this PR can supply live evidence for its own ref but cannot reproduce a
 default `main` push. Neither implementation approval nor a PR push authorizes
 replacement.
@@ -132,6 +130,8 @@ specs/202-scope-conflict-scans/
 | Alternative | Decision |
 | --- | --- |
 | Keep job-level `queue: max` | Safe for pending work, but does not coalesce redundant jobs and has not met SC-005. |
+| Move the single pending slot to the caller | Ties the original queue on the recorded traces. Do not advance this candidate to workflow changes. |
+| Sleep or check supersession on a runner | Already allocated; holding a writer longer also delays unrelated notices. |
 | Replace pending work for every raw ref | Rejected: case-insensitive groups can discard another exact ref's only signal. The bounded lowercase route is the only candidate retained for evaluation. |
 | One shared replaceable group | Can lose distinct branch coverage unless each surviving run performs full reconciliation, which conflicts with FR-002 and may increase reads. |
 | Numeric coercion or case-insensitive equality for ref roles | Not safe for arbitrary names, case-only refs or dynamic default names. Retain the conservative isolation guard and test its boundaries. |
@@ -140,11 +140,10 @@ specs/202-scope-conflict-scans/
 
 ## Validation Gates
 
-1. **T010, after implementation approval:** replay the [recorded sequences](research.md#pass-4-replay-inputs)
-   against `d071f5d` and the candidate with identical runner windows. Model
-   the baseline's own single pending conflict slot, not just the current
-   branch's `queue: max`. If no eligible trace saves a start while preserving
-   coverage, stop for redesign before changing workflows.
+1. **T010, after implementation approval:** follow the [deterministic replay](quickstart.md#deterministic-replay).
+   Identify the specific baseline start avoided and the scheduling rule
+   that avoids it, with coverage intact. A tie or regression on all eligible
+   traces stops work before T011; return the split decision to the maintainer.
 2. **T011–T013, replacement off:** test the [admission guard](contracts/conflict-scan.md#admission)
    before the first workflow push. Check that the opt-in is absent, including
    inherited variables; stop if uncertain. Ship complementary filters and
@@ -152,13 +151,14 @@ specs/202-scope-conflict-scans/
    per-run groups while off. The two independent job queues still run.
 3. **T014, pre-merge only:** require separate written maintainer authorization
    naming the tested SHA, isolated GitHub test repository, refs, time window,
-   runner evidence and rollback owner. The maintainer performs the
-   [paired trial and recovery](quickstart.md#pre-merge-trial); no production
+   evidence to collect and rollback owner. The maintainer performs the
+   [observations and recovery](quickstart.md#pre-merge-trial); no production
    pushes, settings changes or merge for the experiment. First verify
    admission with replacement off, then test replacement only in isolation.
-4. **Stop conditions:** no suitable environment, unverifiable admission or
-   runner availability, fewer than one saved eligible start, lost coverage or
-   failed recovery leaves T014 incomplete. Return to human analysis; never
-   substitute simulation, read savings or post-merge evidence. Even success
-   leaves production off pending convergence, independent reviews, human
+4. **Stop conditions:** no suitable existing environment, unverifiable
+   admission, missing start evidence, no observed eligible reduction, lost
+   coverage or failed recovery leaves T014 incomplete. Report uncertainty
+   and regressions for human analysis; never substitute simulation, read
+   savings or post-merge evidence. Even favorable observations
+   leave production off pending convergence, independent reviews, human
    merge and a separate rollout decision.

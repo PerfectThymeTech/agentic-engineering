@@ -31,28 +31,56 @@ live comments or credentials. No separate build. Check these outcomes:
    unknown PR, five shared waits total and a nonzero result with recovery
    steps. Simulate a slow read and repeated head changes near the deadline:
    no work starts past the cutoff and no stale notice is sent.
-4. Compare baseline `d071f5d` and any proposed queue design under identical
-   runner availability for actual repeated `main` pushes and repeated
-   `copilot/*` pushes separately. Include mixed and distinct refs,
-   case-colliding refs, exact `main`/`Main` role transitions, and numeric
-   default names. Verify from GitHub Actions run records that case variants
-   do not enter the replaceable route; if uncertain, treat every candidate ref
-   as ineligible. Require zero missed, duplicate, stale or ineligible notices,
-   with full reconciliation and freshness reminders intact. Report workflows,
-   actual starts, skips, pre-start cancellations, reads including retries and
-   pages, notices and event-to-notice delay separately. Report default-main
-   and excluded `copilot/*` regressions; do not count a deterministic model's
-   projected starts as live evidence or infer savings from cancellations.
-   If the eligible subset cannot demonstrate the SC-005 goal, stop for a
-   maintainer decision rather than relaxing FR-008 or claiming read savings.
+
+## Deterministic replay
+
+Replay the [recorded offsets](research.md#pass-4-replay-inputs) for `main`
+and `copilot/*` separately. Keep event order, PR state changes, runner
+windows, job durations and tie-breaking identical across `d071f5d`,
+replacement off and the hypothetical candidate. Use the [idle-runner
+profile](research.md#pass-5-scheduling-comparison) first, then test contention
+separately. Release completed jobs before same-time arrivals. Drain the
+queues; count every start, including unmatched lookups and recovery jobs
+(break out recovery costs). Report the metrics below as **modeled**.
+
+Add mixed and distinct branches, case collisions, exact `main`/`Main` role
+transitions and numeric defaults. Update all PRs sharing a head ref when
+it moves; compare against independently expected current PR/SHA pairs.
+Require exact coverage, zero missed, duplicate, stale or ineligible notices,
+both full recovery paths, intact freshness and no active cancellations.
+Disclose excluded-ref regressions. If no recorded eligible workload avoids
+at least one baseline start, stop before workflow changes and ask about
+the split. A synthetic burst or fewer reads cannot pass SC-005.
+
+## Live observations
+
+Use existing Actions records, not modeled totals. Group by exact ref,
+role, workflow/helper revision and observation window. Link run, attempt
+and job IDs. Report event counts and actual spacing, workflow creations,
+skips, proven pre-start cancellations, unknowns and confirmed starts
+(runner assignment and executed steps). Include started cancellations and
+empty lookups. Report separately:
+
+- Runner seconds: sum job completion minus start for confirmed starts,
+  including overlapping jobs. Queue delay: job start minus creation per
+  confirmed job. Neither measures unused capacity.
+- API reads: count recorded requests including retries and pages, not
+  inferred PR counts. Count trusted notices by PR/head and freshness change.
+  Measure event-to-notice latency from the qualifying event to publication;
+  label any workflow-creation proxy separately.
+- Mark missing timestamps, request counts, ambiguous cancellations and
+  uncorrelated outcomes unknown, never zero. Disclose load, timing and
+  revision differences. Observed deltas are descriptive, not proof of
+  identical runner availability or causal savings.
 
 ## Pre-merge trial
 
-This is a proposed maintainer procedure, **not authorization**. Use only an
+**Blocked on scheduling benefit and separate authorization.** Use only an
 existing, isolated GitHub test repository with the same Actions permissions,
 no production recipients or unrelated automation, and existing credentials.
 Obtain the [T014 authorization](plan.md#validation-gates) before any test
-push. If isolation or matched runner windows cannot be established, stop.
+push. Do not provision infrastructure or credentials. If isolation is
+unavailable, stop.
 
 1. Save the original refs, default, variables and workflow revisions. With
    replacement off, prepare fresh local PRs for each arm with consenting
@@ -75,14 +103,13 @@ push. If isolation or matched runner windows cannot be established, stop.
    the candidate with `SDD_CONFLICT_REPLACEMENT=202-v1:<test repository ID>`
    only for the approved window. Use actual pushes (not dispatches or
    reruns), identical fixture changes and the [recorded offsets](research.md#pass-4-replay-inputs)
-   for each ref separately. Confirm observed offsets and independent runner
-   availability records match across arms. Repeat collision and role probes
+   as targets for each ref separately. Record actual spacing and deviations;
+   do not infer matched runner supply. Repeat collision and role probes
    with pending work and an active writer. Exercise default and manual
    recovery independently, then repeat to detect duplicate notices.
-4. Capture run/attempt/job IDs, revisions, refs, routes and the metrics in
-   step 4 above for both arms. Count all allocations including empty lookups;
-   verify starts by runner assignment and executed steps. Keep ambiguous
-   cancellations unknown. Require at least one fewer eligible start, zero
+4. Capture routes and [live observations](#live-observations) for both
+   arms. Require at least one fewer observed eligible start on comparable
+   traces without relying on unknown cancellations, zero
    notification errors and intact full/freshness coverage. Report `main`,
    distinct refs and excluded refs separately, including regressions.
 5. **Always roll back**, including on timeout, mismatch or missing evidence:
@@ -95,7 +122,7 @@ push. If isolation or matched runner windows cannot be established, stop.
 
 ## Subsequent production rollout
 
-Only after review, human merge and explicit rollout authorization, update
+Only after demonstrated benefit, review, human merge and explicit rollout authorization, update
 both workflows, notifier and lint configuration together. Verify admission
 with replacement off before setting the repository-specific opt-in. Clear
 it first on rollback.

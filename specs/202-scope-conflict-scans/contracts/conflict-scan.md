@@ -10,6 +10,11 @@
 | Deleted branch or Dependabot actor | No job | No job |
 | Queue ref or tag push | No workflow | No workflow |
 
+The following replacement design is **blocked**, not an instruction to
+enable it. Require a demonstrated allocation benefit and explicit approval
+before rollout. The [proposed discovery-only split](../plan.md#summary)
+would retain the table and both non-replacing queues without a caller.
+
 - The proposed `sdd-conflicts-push.yml` replacement boundary is the existing
   `[a-z0-9]+` set plus a single-segment lowercase `copilot/[a-z0-9-]+` set.
   GitHub's filter documentation does not specify case sensitivity, so neither
@@ -23,7 +28,8 @@
   select a unique `sdd-conflicts-isolated-<run_id>` group, not a skipped
   scan. Use the same isolation for every failed eligibility check. A job
   step is too late. Keep caller filters and direct-route exclusions paired.
-- **Only after live admission proof and explicit opt-in:** replace pending
+- **Only in a separately authorized isolated trial after a successful replay,
+  live admission proof and explicit test opt-in:** replace pending
   work in a dedicated group keyed by the complete prefixed ref, never a
   running workflow (`cancel-in-progress: false`). Require consistent event
   metadata and a full ref case-insensitively unequal to the configured

@@ -113,10 +113,53 @@ The PR runs used the current design, **not** `d071f5d`. Neither series
 records unused runner capacity. Equal labels or similar pickup times do
 not establish matched availability.
 
+## Pass 5 scheduling comparison
+
+[A/B](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7804114347)
+separates a reproducible scheduling comparison from live observations.
+The existing replay's `baseline` and `schedule` functions reproduce the
+first two columns of starts: neither trace uses replacement on this branch.
+The bounded caller column is a **prediction**, not a candidate run.
+Use the offsets above, initially idle independent conflict and freshness
+runners, FIFO admission, and the [replay durations](../../tooling/tests/test_conflict_replay.py)
+of 20 s and 90 s respectively. Drain each trace. Compare `d071f5d`'s single
+pending job per group with non-replacing jobs, then the hypothetical
+single-pending caller assuming the lowercase feature ref qualifies.
+
+| Recorded offsets (s) | Baseline starts | Replacement off | Bounded caller | Why |
+| --- | ---: | ---: | ---: | --- |
+| `main` 0, 105 | 4 | 4 | 4 | Both jobs finish before the second push. Full scans are never eligible. |
+| `copilot/feature-sdd-conflict-scans` 0, 98, 160 | 3 | 3 | 3 | Conflict jobs finish at 20, 118, 180; no freshness job holds the caller. |
+
+The `main` tie here does not erase the [staggered regression](gates.md)
+(5 → 6 starts). With only one eligible branch, a burst during an active
+scan also leaves just the latest pending scan under **both** single-slot
+policies. Moving the slot does not create a reason to skip a baseline
+start. Holding a runner asleep to widen the window spends runner time and
+delays notices; checking for supersession in a job already costs a start.
+Neither is proposed. No beneficial native schedule has been demonstrated.
+
+### Live observations, not an experiment
+
+Attempt 1 job records linked above, in trace order (conflict first within
+each run). Queue delay here is job `created_at` to `started_at`, not a
+measurement of spare capacity. Runner time sums `started_at` to `completed_at`
+for confirmed assignments with executed steps, not billable minutes.
+
+| Trace | Workflows | Confirmed starts | Skips | Unknown cancellations | Known runner seconds | Known queue delays (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `main` | 2 | 3 | 0 | 1 | 27 + 40 + 31 = 98 | 235, 254, 242 |
+| `copilot/feature-sdd-conflict-scans` | 3 | 2 | 3 | 1 | 20 + 21 = 41 | 135, 112 |
+
+These are different refs and revisions, **not** before/after arms. The
+job records lack API request counts and correlated notice timestamps;
+reads and notification latency are unknown, not zero. Do not subtract
+these rows, infer what caused cancellations or claim a live saving.
+
 ## Historical design and replay evidence
 
-The currently implemented routing and shared writer queue remain the
-baseline while this redesign is blocked. The earlier deterministic replay
+The currently implemented routing and shared writer queue are a regression
+reference, not the `d071f5d` baseline. The earlier deterministic replay
 shows the existing behavior and its regressions; it does not establish a safe
 Option 1 design or live GitHub scheduler savings.
 
@@ -143,16 +186,6 @@ case-only default changes for the restricted simple-name caller, but it does
 not solve case-folded collisions in arbitrary `copilot/*` refs. Its results
 remain useful regression evidence, not proof that the new SC-005 workload
 passes.
-
-**Required next replay.** Use actual GitHub run/job records to define separate
-repeated `main` and `copilot/*` workloads, then compare `d071f5d` and the
-candidate with identical event times and runner availability. Add
-distinct-ref and case-collision cases; include expected notifications, full
-scans, freshness reminders, active writers and exact branch scopes. A
-deterministic replay can reject unsafe candidates but cannot establish
-candidate scheduler savings. Compare candidate workflow/job records from a
-maintainer-authorized activation before claiming live savings; record
-unavailability instead of fabricating candidate totals.
 
 **Observed sample, not a matched baseline.** On 2026-12-17, `main` runs
 50032420651 and 50032734471 were both triggered by `github-merge-queue[bot]`;

@@ -1,7 +1,7 @@
 ---
 feature: 202-scope-conflict-scans
 issue: 202
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -104,3 +104,5 @@ on the human's behalf.
 - 2026-12-17 — PR #211 comment 7803725313: @marvinbuss answered analyze pass 4 Q1 A (retain the provisional lowercase subset, exclude defaults and disclose the main regression) and Q2 A (plan reversible, separately authorized pre-merge validation). Reopen tasks and downstream gates for the plan revision; no implementation or activation approval.
 - 2026-12-17 — Pass 4 remediation: revised plan, contract and T010–T014 for default-off admission, isolated paired traces and mandatory recovery. Historical T001–T009 unchanged. Actual runner availability and savings remain unverified.
 - 2026-12-17 — analyze pass 5: 2 HIGH findings posted as questions. F1 (T010–T011): both single-pending policies start three jobs at 0/98/160 s with available runners and 20 s jobs. E1 (T010/T014): no independent runner availability evidence confirmed for the isolated trial. 9 FRs, 5 SCs and 28 model fields mapped to 14 tasks; no accepted risks. No implementation or activation approval.
+- 2026-12-17 — PR #211 comment 7804114347: @marvinbuss answered pass 5 Q1 A (revisit scheduling) and Q2 B (no independent runner capacity source). Reopened plan, tasks and downstream gates. Compare recorded traces with identical modeled runners; live observations are separate. Keep replacement off and propose a scope split if savings remain unproven. No approval to split, implement or activate.
+- 2026-12-17 — Pass 5 remediation: separated identical-condition replay from live observations in the plan, model, contract, quickstart and T010–T014. Calculated starts tie on both recorded traces; no observed comparison establishes allocation savings. Proposed a discovery-only split for human decision. FR-008, SC-005 and completed tasks remain unchanged.

@@ -2,10 +2,10 @@
 feature: 202-scope-conflict-scans
 gate: analyze
 round: 5
-status: open
+status: answered
 ---
 
-# Open questions: analyze round 5
+# Answered questions: analyze round 5
 
 [@marvinbuss chose A/A](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7803725313):
 retain the provisional boundary and plan a reversible pre-merge trial.
@@ -54,5 +54,7 @@ B. Do not authorize a trial or provide credentials in the answer.
 | B | No such source is available. Return the measurement design to planning; keep replacement off and SC-005 unmet. |
 | Short | Provide another resolution (10 words or fewer). |
 
-Answer both on PR #211, e.g. `@copilot Q1: A, Q2: B` if no capacity records
-are available. These are analysis decisions, not implementation approval.
+[@marvinbuss answered Q1 A, Q2 B](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7804114347):
+revisit scheduling, use identical modeled conditions for recorded traces
+and report live measurements separately. Propose a split if savings cannot
+be demonstrated. No split, implementation or activation was approved.

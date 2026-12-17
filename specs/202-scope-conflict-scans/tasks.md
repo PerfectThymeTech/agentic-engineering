@@ -76,12 +76,17 @@ replay, evidence or recovery dependencies.
 ## Phase 8: Bounded queue feasibility (US3)
 
 **Purpose**: Test the conservative eligibility boundary and establish the
-actual baseline workloads before proposing any workflow change.
+recorded workloads before any workflow change. The [current comparison](research.md#pass-5-scheduling-comparison)
+predicts no reduction. T010–T014 are blocked pending the [scope decision](plan.md#summary)
+and renewed approval; they are not permission to run an experiment.
 
-- [ ] T010 [US3] Extend `tooling/tests/test_conflict_replay.py` to compare `d071f5d` job replacement with the proposed single-pending caller using the [two recorded traces](research.md#pass-4-replay-inputs) separately and identical runner availability per pair. Include case collisions, `main`↔`Main` role changes, numeric defaults, active writers, exact notification oracles, full reconciliation and freshness reminders. Use `data-model.md`: `Replay.events`, `Replay.expected_notices`, `Replay.observations`.
-  Check: `python3 -m unittest -v tooling.tests.test_conflict_replay` verifies coverage and no ineligible replacements. Report modeled starts, regressions, actual records and gaps separately in `research.md` and ledger history. If no eligible trace saves at least one start, stop before T011 for human analysis; a model cannot prove live savings.
+- [ ] T010 [US3] Extend `tooling/tests/test_conflict_replay.py` per the [deterministic replay](quickstart.md#deterministic-replay). Compare `d071f5d` job replacement, replacement off and the candidate separately on both recorded traces under identical modeled runner conditions. Include case collisions, `main`↔`Main` role changes, numeric defaults, active writers, current-head oracles for all PRs sharing a branch, full reconciliation and freshness reminders. Use `data-model.md`: `Replay.events`, `Replay.expected_notices`, `Replay.observations`.
+  Check: `python3 -m unittest -v tooling.tests.test_conflict_replay` verifies coverage and no ineligible replacements. Report modeled metrics and regressions separately from live observations in `research.md` and ledger history. Identify a baseline start avoided by the scheduling rule on a recorded eligible trace or stop before T011 for a human split or redesign decision. A model cannot prove live savings.
 
 ## Phase 9: US3 — Apply an approved bounded route
+
+**Prerequisite**: T010 identifies an avoided start with coverage intact.
+The current single-pending caller does not meet this prerequisite.
 
 **Independent test**: For every push, observe exactly one applicable scan
 route, with ambiguous refs non-replacing and still fully scannable.
@@ -94,13 +99,13 @@ route, with ambiguous refs non-replacing and still fully scannable.
 
 - [ ] T013 Run `python3 -m unittest tooling.tests.test_pr_state.ConflictNoticeTest tooling.tests.test_pr_state.HarnessNoticeTest`, `python3 -m unittest -v tooling.tests.test_conflict_replay`, `python3 tooling/ci/check_action_pins.py`, pinned actionlint from `quickstart.md`, and `python3 -m unittest discover -s tooling/tests -v` with the CI dependency-review fixture. Check: all checks pass and the diff leaves review triage, required checks and merge policy unchanged.
 
-## Phase 11: Live scheduler evidence (human-authorized activation required)
+## Phase 11: Live observations (separate trial authorization required)
 
 **Purpose**: Verify actual GitHub job starts and admission behavior; a
 deterministic replay alone cannot complete SC-005.
 
-- [ ] T014 [US3] Obtain separate written authorization per `plan.md` and verify the maintainer's [isolated pre-merge trial](quickstart.md#pre-merge-trial). Require off-state admission evidence before any opt-in, paired `d071f5d` and candidate runs with matched availability, and rollback even on failure.
-  Check: actual GitHub run/job records show at least one fewer eligible start, no lost or duplicate coverage, no stale or ineligible notices, intact active writers, full reconciliation, freshness and successful repeat recovery. Record all metrics, `main` and excluded-ref regressions, authorization, rollback and evidence gaps in `research.md` and ledger history. On missing proof or failed checks leave T014 open, keep production off and return to human analysis.
+- [ ] T014 [US3] Obtain separate written authorization per `plan.md` and verify the maintainer's [isolated pre-merge trial](quickstart.md#pre-merge-trial). Require off-state admission evidence before any test opt-in and rollback even on failure. Compare `d071f5d` and candidate [live observations](quickstart.md#live-observations) separately from replay: starts, runner seconds, queue delays, API reads, notices and latency with actual event spacing and unknowns.
+  Check: comparable GitHub records show at least one fewer observed eligible start, no lost or duplicate coverage, no stale or ineligible notices, intact active writers, full reconciliation, freshness and successful repeat recovery. Record metrics, `main` and excluded-ref regressions, authorization, rollback and gaps in `research.md` and ledger history. Do not infer equal capacity or causal savings. On insufficient evidence or failed checks leave T014 open, keep production off and return the split or redesign decision to human analysis.
 
 Historical implementation tasks T001–T009 are complete. T010–T014 are
 reopened design and validation work. Do not implement or activate the proposed
