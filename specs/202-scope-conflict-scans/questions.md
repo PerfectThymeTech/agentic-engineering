@@ -1,40 +1,57 @@
 ---
 feature: 202-scope-conflict-scans
 gate: analyze
-round: 3
-status: answered
+round: 4
+status: open
 ---
 
-# Resolved analysis question
+# Open questions: analyze round 4
 
-The Option 1 redesign keeps SC-005 and FR-008 unchanged. GitHub documents
-workflow-level pending replacement, but also documents that concurrency
-group names are case-insensitive. A raw-ref group may therefore replace a
-different case-sensitive branch's only pending signal; job-level `queue:
-max` preserves those signals but does not coalesce them. The current plan
-has no proven GitHub-native design that both reduces starts for repeated
-`main` and `copilot/*` pushes and preserves exact-ref, full-reconciliation
-and freshness coverage. No candidate totals are claimed.
+## Q1: Proposed replacement boundary
 
-## Q1: Resolve the queue-design constraint
+**Question:** Should the proposed subset—lowercase simple refs and
+single-segment lowercase `copilot/<slug>` refs, excluding exact and
+case-fold-equal defaults—remain the candidate even though repeated `main`
+pushes stay ineligible and case-sensitive branch-filter admission is
+unproven? (FR-008, FR-009, SC-005)
 
-**Question:** Which constraint may change if no GitHub-native design can
-coalesce both workloads without losing case-distinct branch coverage?
+Why it matters: The candidate may leave `main` without savings and may have
+no eligible refs if GitHub's filter admits case variants; implementation
+must not claim the goal is met without evidence.
 
-Why it matters: Implementation approval cannot safely proceed with a
-case-folded group that can discard a distinct ref, and a synthetic replay
-cannot establish that it is safe.
-
-**Recommended:** Provide another concrete design that retains all current
-requirements, or identify which project constraint should be reopened. Do
-not implement until the resulting plan passes fresh analysis.
+**Recommended:** Option A: retain this conservative candidate, report the
+`main` regression, and treat all candidate refs as ineligible until live
+records prove exact admission.
 
 | Option | Description |
 | --- | --- |
-| A | Allow a durable, case-sensitive event queue/coordinator; reopen the GitHub Actions-only and no-new-service/credential constraints for explicit approval. |
-| B | Keep GitHub-native-only coordination but revise the affected requirements or constrain the eligible ref namespace; reopen spec/clarify and analyze before implementation. |
-| C | Provide a different GitHub-native design that proves both start savings and exact notification/full/freshness coverage. |
-| Short | Your own resolution (10 words or fewer). |
+| A | Keep this boundary as the candidate; preserve all-ref scanning and report `main` separately as ineligible. |
+| B | Require a different GitHub-native boundary that can safely include exact-default `main` pushes; provide a concrete design. |
+| C | Provide another bounded set with provably safe exact identity and role, including how its case-sensitive admission is established. |
+| Short | Provide another resolution (five words or fewer). |
 
-**Answer from @marvinbuss** (PR #211 comment 7802943391): B, with the
-bounded-ref eligibility rule and safeguards recorded in `spec.md`.
+## Q2: Pre-merge live evidence path
+
+**Question:** What safe pre-merge path can validate the candidate's actual
+GitHub admission and started-job behavior for T014 without bypassing the
+implementation, convergence, review, or human-merge gates? (FR-008, SC-005)
+
+Why it matters: The PR branch cannot supply candidate scheduler records
+unless GitHub executes the candidate workflow; T014 currently requires
+maintainer-authorized activation but does not establish a gate-compatible
+way to obtain those records.
+
+**Recommended:** Option A: identify a reversible, maintainer-authorized
+pre-merge validation method and its exact workload and rollback procedure.
+If no such method exists, stop for a new design rather than treating
+post-merge results as completed pre-merge evidence.
+
+| Option | Description |
+| --- | --- |
+| A | Provide a safe pre-merge activation/validation path and the actual `main` and `copilot/*` workloads to compare. |
+| B | Provide another GitHub-native method that proves the live scheduler behavior without activating the unapproved production route. |
+| C | Confirm no gate-compatible live evidence path exists and propose a design or scope change for review; do not implement or merge this candidate. |
+| Short | Provide another resolution (five words or fewer). |
+
+Answer both in one PR comment, for example `@copilot Q1: A, Q2: C`.
+This is an analysis gate, not implementation approval.

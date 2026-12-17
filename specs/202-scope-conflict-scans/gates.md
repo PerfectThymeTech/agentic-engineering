@@ -1,13 +1,13 @@
 ---
 feature: 202-scope-conflict-scans
 issue: 202
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 3
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -100,3 +100,4 @@ on the human's behalf.
 - 2026-12-17 — clarify passed after 2 rounds; fresh scan found no remaining requirement questions
 - 2026-12-17 — plan revised for bounded replacement eligibility; default-role ambiguity and branch-filter evidence remain explicit trade-offs
 - 2026-12-17 — bounded replacement design and tasks updated; analyze reset
+- 2026-12-17 — analyze pass 4: 2 findings posted as questions
