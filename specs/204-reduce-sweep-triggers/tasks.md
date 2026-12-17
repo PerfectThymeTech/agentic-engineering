@@ -18,7 +18,8 @@ then make it pass within the same task. Keep the existing protections green.
 
 - [ ] T002 Test and add paired traces in `tooling/tests/test_sweep_replay.py` (FR-002).
   Use `Workload.policy revision`, `Workload.cutoff`, `Workload.expected actions`,
-  `Delivery.Unique occurrence`, `Delivery.head SHA` and `Delivery.PR hints`
+  `Delivery.Unique occurrence`, `Delivery.run/check ID`, `Delivery.attempt`,
+  `Delivery.head SHA` and `Delivery.PR hints`
   from [data-model.md](data-model.md). Freeze the current control separately
   from #172's historical baseline. Verify parity with actual subscriptions
   and admission. Vary notification delivery without deleting external facts.
@@ -38,7 +39,7 @@ from an unknown producer or outcome without claiming a saving.
   both rates are three starts per push. Manually trace both issue windows
   to their sources and exclusions; neither implies an allocation or a saving.
 - [ ] T004 [US1] Test and implement comparison accounting in `tooling/tests/test_sweep_replay.py` per [contracts/comparison.md](contracts/comparison.md) (FR-004).
-  Use `Execution.Workflow/run ID`, `Execution.attempt`, `Execution.allocation`,
+  Use `Execution.Workflow/run ID`, `Execution.attempt`, `Execution.PR`, `Execution.allocation`,
   `Execution.cancellation` and `Execution.request counts` from [data-model.md](data-model.md).
   Count mocked sweep requests including pages and retries, not report reads.
   Check: `python3 -m unittest tooling.tests.test_sweep_replay -v` (quickstart)
@@ -53,10 +54,14 @@ even when totals look better. Run each candidate against the same histories.
 
 - [ ] T005 [US2] Test and add per-action matching and timing in `tooling/tests/test_sweep_replay.py` (FR-005, SC-002–003).
   Follow [data-model.md](data-model.md) for `Obligation.PR number`,
-  `Obligation.current revision`, `Obligation.action kind`, `Obligation.eligible time`,
+  `Obligation.current revision`, `Obligation.action kind`,
+  `Obligation.originating decision/review/session/incident ID`, `Obligation.eligible time`,
   `Obligation.applicable deadline`, `Outcome.Obligation`, `Outcome.action time`
   and `Outcome.dispatch identity`. Distinguish retries, batches, duplicates,
   missing actions and incomplete evidence before aggregating.
+  Add a regression: two distinct replies on the same PR revision plus a
+  duplicate delivery of one reply must yield exactly two actions, one per
+  reply. Missing metadata must remain unknown, not zero or inferred.
   Check: `python3 -m unittest tooling.tests.test_sweep_replay -v` (quickstart)
   accepts +60 but rejects +61 seconds on one unbounded action despite a better
   median, excludes external queue time only and grants no extra deadline grace.

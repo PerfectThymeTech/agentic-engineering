@@ -2,14 +2,13 @@
 feature: 204-reduce-sweep-triggers
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: analyze pass 1
+# Answered questions: analyze pass 1
 
-Reply on [PR #227](https://github.com/PerfectThymeTech/agentic-engineering/pull/227)
-with `@copilot Q1: A`, `@copilot Q1: B` or a short alternative. This resolves
-the finding only; implementation requires a separate approval after a clean pass.
+[@marvinbuss chose Q1: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/227#issuecomment-7816912551)
+at `6cfeeaf5`. This resolves C1 only; implementation requires separate approval.
 
 ## Q1: Distinguishing separate actions when event details are missing
 

@@ -1,12 +1,12 @@
 ---
 feature: 204-reduce-sweep-triggers
 issue: 204
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -49,3 +49,4 @@ on the human's behalf.
 - 2026-12-17 — plan created or updated: compare notifications on matched workloads; retain if timely coverage is unproven. No workflow edits or approvals.
 - 2026-12-17 — tasks created or updated: 11 independently verifiable tasks. No implementation started.
 - 2026-12-17 — analyze pass 1: 1 finding posted as a question (C1 HIGH, T002/T004/T005: incomplete field references for optional evidence and distinct actions). All 8 FR and 5 SC mapped to 11 tasks; no accepted risks or approval.
+- 2026-12-17 — Analysis pass 1, C1 (HIGH): [@marvinbuss chose Q1: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/227#issuecomment-7816912551) at 6cfeeaf5. Updated T002/T004/T005 to cite optional metadata and action identity and require exactly two actions for two distinct replies plus a duplicate. Task wording changed; rerun analysis and request separate implementation approval.
