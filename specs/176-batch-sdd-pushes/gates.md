@@ -4,7 +4,7 @@ issue: 176
 awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 4
@@ -101,3 +101,4 @@ on the human's behalf.
 - 2026-12-18 — Analyze passed after 4 passes; awaiting renewed human approval for isolated checkpoint T014–T019. Q1 B was a request for changes, not authorization. Implementation and convergence remain pending.
 - 2026-12-18 — Pass 4 Q1 B: @marvinbuss requested changes in PR #221 comment 7824123140 against c0751294a571698ed8b729009e500f5a9278fbb9. Reopened clarify through convergence. Select ordinary SDD before building T014–T019 after fresh approval. Checkpoints remain offline/test-only pending #228 and separate enablement. No implementation, retry, activation or merge.
 - 2026-12-18 — Pass 4 Q1 B integrated in FR-005, Story 3 and SC-004/006. Ordinary delivery and isolated checkpoint simulations are distinct. Fresh scan: no new questions or deferrals; two clarification rounds and visual structure retained, checklist 16/16 unchanged. Approval pending.
+- 2026-12-18 — Plan updated: select trusted ordinary 4f9239d tools before T014 and on resume; no runtime selector, human-only workaround or fallback. Separate CLI fixture read confirmed the pending ledger and Phase 7 scope, not host binding. Keep candidate test-only. Constitution rechecked.

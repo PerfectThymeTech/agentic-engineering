@@ -58,13 +58,12 @@ break it. Blocking an otherwise safe save instead risks losing tested work.
 Historical positive relay tests below describe the original policy model,
 not permission to dispatch or acceptance criteria for this revision.
 
-## Isolation revision (pass 3 Q1 B)
+## Isolation revision (pass 3 Q1 B, selector superseded)
 
 **Decision.** [The maintainer's request](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7823904862)
 against `edcc7555480f06172e33f24d9d19f1aaad3b94c2` narrows the preceding
-stop to bounded work. Tie scope to the approved plan using the existing
-`sdd_gates.py` approval transition and drift boundary. Ordinary plans need
-no edit. The declaration in this plan proposes bounded work; it is not approval.
+stop to bounded work. Pass 4 proposed a declaration in the approved plan.
+The subsequent decision below rejects that selector.
 
 **Evidence.** At `0978b4f`, `auto_continue.py` uses `CAP = 8`, first-request
 eligibility and subsequent task/pass growth. `check_pr` rechecks a live
@@ -77,6 +76,34 @@ checkpoint defaults already present on this unmerged branch.
 back on missing evidence, using a local flag or reading only the current
 plan makes a failed checkpoint check avoidable. Branch names and hard-coded
 PR numbers cannot represent an approved feature scope.
+
+## Ordinary delivery (pass 4 Q1 B)
+
+**Decision.** [The maintainer's response](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824123140)
+at `c0751294a571698ed8b729009e500f5a9278fbb9` replaces plan-based routing.
+Select ordinary SDD before work starts. Keep only offline checkpoint tests
+until #228 and a separate enablement review. This supersedes earlier
+production integration proposals, not the historical test results.
+
+**Evidence.** At `4f9239d`, the ordinary `speckit-implement` skill limits
+scope to one phase/ten tasks and pushes each task. Ordinary `gates.py`
+reads the recorded session start, uses a 12-minute reserve and has no
+checkpoint event preflight. `auto_continue.py` retains eight restarts.
+The PR already changed those entry points in T001–T013. Running the PR's
+tools to decide whether to build their replacement is circular.
+
+**Read-only feasibility check.** Exported that revision's ordinary tools
+to a temporary directory separate from a copy of the `c0751294` feature.
+The pinned gate script accepted the absolute feature path, reported
+`approval: pending` and scoped progress to T014–T016. Its budget help had
+no checkpoint event option. This verifies CLI separation only, not host
+skill selection, hook binding, capacity, approval or permission to start.
+
+**Alternatives rejected.** An approval marker still routes #176 through
+the experimental policy; a production toggle leaves a path to activate it.
+Trying ordinary tooling only after rejection would bypass a failed check.
+A pinned, independently selected ordinary toolchain plus test-only modules
+needs none of these. If that toolchain cannot be selected, stop.
 
 ## Local verification
 

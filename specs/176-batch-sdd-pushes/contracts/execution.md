@@ -5,28 +5,21 @@ Preserve gate commands, task syntax, CI checks, review ownership and settings.
 
 ## Scope selection
 
-For implementation and convergence, resolve [Approval.route](../data-model.md)
-before asking for checkpoint evidence. Bind the unique feature ledger to
-the live PR, pinned head and current human approval transition. Compare
-the approved plan with the current one under the existing drift rules.
-Read only the feature's own plan, not other files merged from the base.
-Do not infer scope from a title, branch slug, task count, CLI flag,
-environment variable, missing telemetry or the presence of shared tooling.
+**All live work is ordinary.** Before T014 and every later implementation
+or convergence session for #176, verify the [pinned ordinary tools](../plan.md#selecting-the-delivery-tools-before-work)
+were selected at session start. Require the actual PR and branch, unchanged
+approved design, separate approval transition on the reviewed revision,
+no human hold or competing writer, and no unreconciled work from the old
+session. Confirm the original session start, limit and reserve for a timed
+run; never treat a missing cloud timer as an unlimited local session.
+Run the ordinary ledger check, progress and budget against the real feature.
+Log tool revision and scope in the ledger before the first task. The first
+ordinary scope is Phase 7, T014–T016, subject to all ordinary stops.
 
-| Verified scope | Decision |
-| --- | --- |
-| One exact standalone `Checkpoint policy: bounded-v1` line in the approved plan header before the first `##` section | Bounded for the entire approval, including convergence, follow-ups, manual resumes and returning waits. |
-| Existing valid approval with a readable unchanged plan, no checkpoint declaration and no conflicting checkpoint history | Ordinary. Use existing controls without collecting checkpoint capacity or requiring a new approval. |
-| Missing or ambiguous identity, approval or plan; malformed, duplicate or unsupported declaration; conflicting history or changed scope | Stop with the specific reason. Read-only status remains available. No work, save, wait or relay. |
-
-Use the existing verified approval baseline, not a mutable working copy.
-Treat edits, removal or relocation of the declaration as scope changes.
-Neither a failed preflight nor a new invocation changes route. A prior
-bounded approval or outstanding checkpoint cannot silently become ordinary
-through reapproval. Require reconciliation and explicit human scope review;
-no automatic downgrade in this increment. Recheck the binding at resume,
-before work, wait, callback, save and final post. Discard decisions when
-it changes. A callback cannot acquire authority from an earlier wait.
+An unresolved tool identity, stale approval, changed scope, failed check or
+already-running candidate session stops work. No second attempt under other
+rules. Neither an approval nor a plan marker, omitted argument or environment
+variable can select the candidate. A checkpoint failure stays a failure.
 
 **Ordinary path.** Preserve the existing enablement switch, eligible branch,
 approved agent work, open-question and triage guards, trusted sender,
@@ -37,15 +30,18 @@ that approval round. Cap at eight; deduplicate by session and retain the
 20-minute no-start stop, existing status guidance and notices. Do not
 apply the bounded 16-request accounting or #228 to ordinary work.
 
-**Bounded path only.** The following sections apply to checkpoint work.
-No new agent task, convergence pass, automatic wait or restart without
-verified admission under #228. This increment does not enable that path.
-Non-execution commands, assessments and review triage keep their own rules.
+**Offline candidate only.** Every section below is a test contract, not
+an instruction for the live CLI, agent, hook, sweep or PR. Only the test
+harness runs the candidate in a disposable checkout with controlled inputs
+and a local bare remote. No real credentials, external network, dispatch,
+PR edit or workspace publication. Reject a missing fixture or external
+remote before processing. Even a successful model decision has no live
+authority. #228 and separate reviewed enablement are both required.
 
 ## Observation and authority
 
-Use the [observation](../data-model.md) at each explicit decision boundary.
-Read GitHub records and Git objects by immutable ID, then check the live PR,
+Use the [observation](../data-model.md) at each simulated decision boundary.
+Read recorded GitHub data and fixture Git objects by immutable ID, then check the simulated PR,
 tips, writer/run/attempt, approval, trusted relays and applicable checks again.
 An edited or untrusted approval, missing page, timeout, ambiguous writer or
 revision change cannot establish authority. Do not trust branch-supplied
@@ -83,22 +79,22 @@ work, not the first publication needed to obtain that CI. Missing or failed
 applicable **pre-save** checks still block. A shutdown or convergence stop
 allows only preservation of already tested work under these guards.
 
-## Local and cloud action loop
+## Simulated local and cloud action loop
 
-1. `gates.py progress --feature-dir DIR --format json` retains `done`, `total`,
+1. `checkpoint_cli.py progress --feature-dir DIR --format json` retains `done`, `total`,
    `phase`, `phase_open` and `next`. `scope` lists ordered open candidates
    without the ten-task or phase cut. Re-read after each action, including
    appended follow-ups. Check dependencies before selecting work.
-2. Extend `gates.py budget` with an execution preflight using the active
+2. Exercise `checkpoint_cli.py budget` with a simulated preflight using the fixture
    feature, event, current [evidence](../data-model.md) and conservative
    duration of the next action. Return separate `publish` (none, due,
    reconcile) and `next` (work, handoff, human, complete) decisions, one
    primary `reason`, next `actor` and checkpoint/budget details in JSON.
    Text mirrors JSON. Only exit 0 with `next=work` and `publish=none` from
-   an explicit work preflight can admit an action. Status, timer and save
+   an explicit work preflight can model an eligible action. Status, timer and save
    results never do. Nonzero blocks new work, not a separately verified save.
-   The existing post-tool hook reports due or stop decisions; it does not
-   push or replace the preflight. Preserve non-execution behavior.
+   The simulated hook reports due or stop decisions; it does not push or
+   replace the preflight. Leave the installed ordinary hook unchanged.
 3. Start the pending clock at the first unpublished tested commit, not
    first edit. Publish by task three or 600 seconds, whichever is first.
    Check between actions; flush before an action could reach the remaining
@@ -112,8 +108,8 @@ allows only preservation of already tested work under these guards.
    routine tests may batch. Rerun affected checks after either kind of change.
    Never push an empty batch. Commit ledger-only handoffs separately as
    needed; they are not task completions.
-5. For a safe pending batch, publish committed changes by normal fast-forward
-   push locally or `report_progress` on a clean cloud branch. Verify remote
+5. For a safe pending batch, the test harness simulates local or cloud
+   publication via fast-forward to the disposable bare remote. Verify remote
    inclusion of the intended tip. A rejection, missing acknowledgement or
    mismatch freezes batching. Re-read the remote: if included, never replay;
    if unchanged and owned, retry the same commits or resume lost work from
@@ -145,7 +141,7 @@ stays blocked pending separate review. #228 must retain branch eligibility,
 verified approval, no competing session, remaining work, verified progress,
 the 16-request ceiling and [capacity rules](../data-model.md#capacity).
 
-`gates.py status` and the managed PR block use confirmed facts. Retain
+`checkpoint_cli.py status` and the simulated PR block use confirmed facts. Retain
 the compact Field / Status summary with **Next** naming one stop reason
 and next actor, then expanded Gate / State / Notes with icons, loop
 counts, last published task, open work, at most three completed tasks at

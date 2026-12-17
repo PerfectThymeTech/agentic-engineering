@@ -14,30 +14,43 @@ python3 -m unittest -v tooling.tests.test_checkpoint_replay
 
 The full harness and its prerequisites are defined in `.github/workflows/ci.yml`.
 
-## Scope regression (SC-004, SC-006)
+## Ordinary delivery regression (SC-004, SC-006)
 
 Run the suites above plus `python3 -m unittest tooling.tests.test_sweep_replay`.
-Pair otherwise identical implementation and convergence fixtures. Use pinned
-approvals and the [scope selection](contracts/execution.md#scope-selection)
-rules. Exercise the real decision, wait/callback, final post, status and
-installed command boundaries with recorded effects only. No live dispatch.
+Use ordinary implementation and convergence fixtures, including a copy of
+#176 at the first approved task. Verify [startup](contracts/execution.md#scope-selection)
+before running an action. Compare the pinned ordinary tools and the restored
+production entry points. Observe calls and outcomes without live dispatch.
 
 | Fixture | Expected result |
 | --- | --- |
-| Ordinary approved plan without a declaration, no checkpoint telemetry | Match `0978b4f`: first eligible relay, task or pass growth allows the eighth, ninth refused, no checkpoint capacity lookup. Preserve per-task push, phase/ten-task scope, existing guidance and counts. |
+| Approved #176 and an unrelated approved feature, no checkpoint telemetry | Match `4f9239d`: first eligible relay, task or pass growth allows the eighth, ninth refused. Preserve immediate pushes, phase/ten-task scope, base checks, guidance and counts. No candidate import or evidence read. |
 | Ordinary active, then completed session | One eligible wait and one eligible relay after recheck. Suppress duplicate, stalled, held, triage-busy, manually superseded, disabled, stale or untrusted requests; keep the no-start timeout and deduplicated notice. |
-| Same fixtures with bounded approval | No automatic wait, relay, reservation or restart, no ordinary eligibility call. Failed checkpoint preflight remains blocking across manual retries and convergence. |
-| Missing plan read, conflicting evidence, duplicate or unknown declaration, removed marker, changed approval/head during a wait or just before posting | No fallback, save or dispatch. Preserve readable status with the actual blocker. Repeat with omitted event flags and local plan edits; timer-only success never authorizes work. |
+| Missing or mismatched ordinary bundle, conflicting loaded skills, missing timed-session start, stale head or changed approval | Stop before work. No toolchain switch, rerun under other rules, approval carryover or clock reset. |
+| Plan declaration, environment override or attempted checkpoint event on the ordinary CLI | No activation. Unsupported events fail; plan text never redirects a live session. Installed hook, status and sweep never enter the candidate. |
 
-## Installed command regression (SC-006)
-
-In the isolated bounded fixture, run each command as a subprocess from its checkout
-with `DIR` pointing to the fixture feature. Exercise the normal entry point,
-not an import or `main(execution=...)`. Use a bare Git remote and replay
-responses at the existing GitHub CLI boundary, not a ready-made decision.
+For a manual startup check use the [pinned bundle](plan.md#selecting-the-delivery-tools-before-work)
+as `TOOLS` and the absolute path to the approved **fixture** feature as `DIR`.
+From its disposable Git checkout run the following with the genuine ordinary
+budget context. Expect the fixture ledger, Phase 7 T014–T016 only and the
+ordinary time result. A successful budget alone is not approval.
 
 ```bash
-g=.specify/extensions/agentic/scripts/python/gates.py
+ordinary="$TOOLS/.specify/extensions/agentic/scripts/python/gates.py"
+python3 "$ordinary" check --feature-dir "$DIR"
+python3 "$ordinary" progress --feature-dir "$DIR" --format json
+python3 "$ordinary" budget --feature-dir "$DIR"
+```
+
+## Offline command regression (SC-006)
+
+The replay harness starts a separate subprocess for each command below
+inside its disposable checkout. Set `DIR` to the fixture feature and `g`
+to the absolute test-only `tooling/tests/checkpoint_cli.py`. Use recorded
+responses and a local bare Git remote, never injected decisions, installed
+production commands or a live repository. Reject non-fixture inputs.
+
+```bash
 python3 "$g" budget --feature-dir "$DIR" --event resume --format json
 python3 "$g" budget --feature-dir "$DIR" --event before --duration-seconds 60 --format json
 python3 "$g" status --feature-dir "$DIR" --format json
@@ -46,8 +59,9 @@ python3 "$g" budget --format hook
 ```
 
 - Check exit codes, `publish`, `next`, reason, actor and confirmed tasks
-  against the [contract](contracts/execution.md). Repeat with the source
-  command. Verify the hook makes no GitHub or remote Git calls.
+  against the [contract](contracts/execution.md). Verify the simulated hook
+  makes no GitHub or remote Git calls. Require zero external requests,
+  live effects or retries through ordinary execution on every outcome.
 - Start with matching PR, revisions, approval, writer/attempt, history,
   dependencies and passing checks but no native capacity. Expect `resume`
   and `before` to exit nonzero with `next=human`, a specific missing input
@@ -109,5 +123,7 @@ python3 "$g" budget --feature-dir "$DIR" --event confirmed --format json
    for Actions runs, runner minutes and restarts per completed task; label
    unavailable data and identify concurrent #205/#206 effects.
 
-Finally inspect the synced skills in a disposable checkout against the
-source rules and their manifest hashes. Do not hand-edit generated copies.
+Finally verify ordinary skills and source rules after disposable Spec Kit
+sync. Check committed skill hashes against the integration manifest. No
+candidate is packaged, imported or mentioned as a live command. Do not
+hand-edit generated copies.

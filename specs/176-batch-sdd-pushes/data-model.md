@@ -1,17 +1,14 @@
 # Execution state and evidence
 
-Use one decision model with different readers for local Git and the existing
-read-only GitHub APIs. No database or additional service.
+Production has no route field, plan marker or runtime selector. #176 uses
+the [ordinary startup contract](contracts/execution.md#scope-selection)
+and existing ledger, task/pass progress and eight-restart accounting. The
+approved delivery tool revision is evidence of the selected process, never
+a new source of approval. No test data enters live accounting.
 
-`Approval.route` is derived, never a writable setting. Bind it to repository,
-PR, feature, approval revision and approved plan blob. The
-[scope contract](contracts/execution.md#scope-selection) distinguishes
-ordinary, bounded and unresolved scope. A new head requires rechecking this
-binding. A resolution failure invalidates the decision, not its history.
-Ordinary work retains the existing approval-round counters and task/pass
-comparison; it does not need any of the bounded capacity fields below.
-
-For bounded work one observation supports three independent answers: confirmed facts for
+All records below belong to temporary test repositories and recorded GitHub
+responses. No database, service or production reader. A fixture observation
+supports three independent answers: confirmed facts for
 display, whether an existing batch can be saved, and whether new work is
 allowed. Missing capacity affects only the last answer. An unknown writer
 also prevents a save, but cannot erase a confirmed remote revision. Never
@@ -66,7 +63,7 @@ persist a positive decision to authorize a later action.
 
 ## Capacity
 
-These are retained requirements for new checkpoint agent work. #176 reports unavailable
+These are simulated requirements, not inputs to ordinary work. #176 reports unavailable
 inputs and preserves existing accounting; it does not manufacture readings,
 mint reservations or add a provider. Proving a positive native observation
 and its consumption belongs to #228, not checkpoint acceptance.
