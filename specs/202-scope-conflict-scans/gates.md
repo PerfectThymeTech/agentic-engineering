@@ -1,13 +1,13 @@
 ---
 feature: 202-scope-conflict-scans
 issue: 202
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,4 @@ on the human's behalf.
 - 2026-12-17 — clarify passed after 1 round; fresh scan found no remaining questions (16/16 checklist items)
 - 2026-12-17 — plan created or updated
 - 2026-12-17 — tasks created or updated
+- 2026-12-17 — analyze pass 1: 2 findings posted as questions (I1: total polling time; C1: field references). All 8 FRs and 5 SCs mapped across 8 tasks; no accepted risks.
