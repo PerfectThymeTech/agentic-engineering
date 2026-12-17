@@ -1,25 +1,22 @@
 ---
 feature: 200-gate-dispatch-ids
 gate: analyze
-round: 1
-status: answered
+round: 2
+status: open
 ---
 
-# Answered questions: analyze pass 1
+# Implementation approval: analyze pass 2
 
-[Q1: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/210#issuecomment-7799474340)
-resolves C1. Implementation approval is separate.
+Analysis found no remaining issues after [the decision on C1](https://github.com/PerfectThymeTech/agentic-engineering/pull/210#issuecomment-7799474340).
+All 16 checklist items are complete.
 
-## Q1: Test coverage in the first workflow change
+## Q1: Approval to implement
 
-**Question:** How should we ensure invalid and hostile dispatch responses are tested in the same change that first reads them? (C1, CRITICAL)
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: [T002](tasks.md#phase-3-user-story-1--follow-the-right-attempt-p1-mvp) introduces receipt validation, but [T003](tasks.md#phase-4-user-story-2--recover-safely-p1) first specifies hostile-link and conflicting-field tests, leaving the first push short of [constitution principles III and VI](../../.specify/memory/constitution.md#iii-test-first-verifiable-acceptance-non-negotiable).
-
-**Recommended:** Option A - Test the parser before it ships while keeping recovery scenarios independently verifiable.
+Why it matters: Implementation starts automatically once you approve the [spec](spec.md), [plan](plan.md) and [four tasks](tasks.md).
 
 | Option | Description |
 | --- | --- |
-| A | Move invalid IDs, hostile URLs, duplicate keys and conflicting identity tests into T002 before implementation. Keep transport, cancellation, head changes and cleanup in T003. |
-| B | Combine the implementation and all negative fixtures in T002. Use T003 to verify recovery and cleanup end to end with the offline harness. |
-| Short | Provide another test-first approach in ten words or fewer. |
+| A | Approve: comment `@copilot approve` on [PR #210](https://github.com/PerfectThymeTech/agentic-engineering/pull/210). |
+| B | Request changes: mention `@copilot` on the PR and describe the revisions. |
