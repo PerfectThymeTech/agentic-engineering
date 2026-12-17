@@ -69,3 +69,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T005 after Phase 3 guarded readiness
 - 2026-12-17 — implement session: T005 (Phase 4: US2 — Keep control of a draft)
 - 2026-12-17 — T005: offline tests reproduced ambiguous event order, mismatched removal identity and late label or return races. Replay confirmed verified label removal preserves a return hold across pushes; only human readiness releases that hold. 48 readiness, 156 recovery/gate and 98 status/notification/sweep tests passed, as did the action-pin check. No live promotion or activation.
+- 2026-12-17 — paused after T005: Phase 4: US2 — Keep control of a draft (P1) done
