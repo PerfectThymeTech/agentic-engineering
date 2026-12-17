@@ -11,10 +11,10 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: pending
-converge_passes: 0
-converge_gap_passes: 0
+implement: in-progress
+converge: in-progress
+converge_passes: 1
+converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-17
 ---
@@ -74,3 +74,4 @@ on the human's behalf.
 - 2026-12-17 — T006: verified the troubleshooting links and Actions step names. Offline gates, pre-check and snapshot at the same synthetic revision and head (13:36:22–23 UTC) agreed on 5/2/0 pending at 600/700/741 events (6/7/8 pages, 24/26/28 locks). First change: lock 615 reduces five to three. The short reads against 28 label locks blocked with round starts disagree; the restored read skipped the agent. A later instruction blocked once. Hosted reads were at different times; their actual event and lock counts remain unknown, not proof of truncation.
 - 2026-12-17 — T006 checks: 118/118 quickstart and 699/699 full tests passed using the official PSScriptAnalyzer 1.24.0 release isolated in temporary storage and CI dependency-review fixture. Pinned actionlint, ShellCheck and action pins passed; PowerShell lint had one warning, no errors. gh-aw v1.4.8 validated 5/5 workflows without drift (release metadata and scheduling warnings).
 - 2026-12-17 — implementation complete
+- 2026-12-17 — Convergence pass 1: checked 5 FRs, 4 SCs, 8 acceptance scenarios, 4 plan decisions, 6 tasks and 7 principles. Five HIGH partial gaps reproduced offline. Independent code review found missing grouped and escalation authors, open-thread permission drift and redundant grouped-completion verification. The pre-check also accepted an invalid calendar date rejected by both Python readers. Appended T007–T011 under existing approval; no change to design or merge policy.
