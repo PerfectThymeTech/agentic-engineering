@@ -15,7 +15,7 @@ implement: in-progress
 converge: in-progress
 converge_passes: 3
 converge_gap_passes: 2
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-17
 ---
 
@@ -87,3 +87,4 @@ on the human's behalf.
 - 2026-12-17 — Convergence pass 3 after merging main: two HIGH partial restart gaps. A superseded equivalent alias renumbers published Q2 to Q3 and loses its named reply; an explicit verified correction of one conflicting source fails to retain agreeing evidence and settle. Added T010-T011. Local quickstart and harness checks passed; full local discovery passed 791 tests with two CI-only fixtures skipped. Review triage and fresh independent reviews remain pending.
 - 2026-12-17 — Convergence pass 3 independent spec review: reproduced a third HIGH partial gap. After an unrelated revision change, named replies to an unchanged presentation are silently ignored; added T012 for restart preservation and stale-reply diagnostics. Independent code review of merge 41455ba reported no significant merge-specific issues.
 - 2026-12-17 — paused in converge after pass 3: review triage is active; T010-T012 require a coordinated follow-up session
+- 2026-12-17 — review round 1: 7 applied, 0 rejected, 1 escalated. Applied T010 (published ID over superseded alias), T011 (correction retires only the superseded conflicting source), recovered-prerequisite dependent IDs, recommendation excluded from identity but kept in presentation checks, complete human re-verification fields, analyze stage uses the pass, live-loop docs. Escalated presentation identity for late option-letter replies (overlaps T012, changes the reply protocol). Installed .specify decisions.py awaits Spec Kit sync.
