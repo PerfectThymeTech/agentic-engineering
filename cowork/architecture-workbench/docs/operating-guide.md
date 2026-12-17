@@ -97,6 +97,12 @@ If saving fails, stop. Never rebuild the candidate from a later summary.
 An acknowledgment or checkpoint alone never counts. Reading an item again
 does not increase the count, even when resuming.
 
+On interruption, `details.stage` and `details.checked` preserve the verified
+boundary. `details.reason` distinguishes missing or unbound connector
+evidence (`missing-evidence`) from an absent separate original download
+(`missing-download`). Other failures use `verification-failed`. These codes
+never include the original error text or private file details.
+
 Keep the original evidence on any failure. A checkpoint checksum detects
 accidental changes, not the identity of its author. The result remains
 `rehearsed` with `cloudVerified: false`; no live recovery path is enabled.

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 from unittest.mock import patch
 
@@ -580,6 +581,38 @@ class MediatedRecovery(UpdateCase):
         self.assertEqual(self.journal.read_bytes(), before)
         self.assertEqual(self.store.writes, written)
 
+    def test_read_interruptions_distinguish_missing_evidence_and_download_without_private_details(self):
+        private = "private-payload-123"
+        for fault, reason in (("version", "missing-evidence"), ("unbound", "missing-evidence"),
+                              ("absent", "missing-download"), ("missing-file", "missing-download"),
+                              ("other", "verification-failed")):
+            with self.subTest(fault=fault):
+                self.store = RehearsalStore(self.request, self.candidate, self.tmp / fault, self.root)
+                flow = self.flow()
+                read = self.advance(flow, lambda c: c["action"] == "read" and c["kind"] == "file")
+                response = self.store.respond(read)
+                if fault == "version":
+                    response.pop("version")
+                elif fault == "unbound":
+                    response["versionBound"] = False
+                elif fault == "absent":
+                    response.pop("download")
+                elif fault == "missing-file":
+                    response["download"] = self.tmp / private
+                before = self.journal.read_bytes()
+                with self.assertRaises(wb.WorkbenchError) as caught:
+                    if fault == "other":
+                        flow.throw(OSError(f"missing-download {self.tmp} {private} https://private.example/"))
+                    else:
+                        flow.send(response)
+                error = caught.exception
+                self.assert_interrupted(error, "read-back", len(self.store.writes) - 1)
+                self.assertEqual(error.details["reason"], reason)
+                visible = json.dumps(error.details) + "".join(traceback.format_exception(error))
+                for secret in (private, read["path"], read["itemId"], read["nonce"], str(self.tmp), "https://"):
+                    self.assertNotIn(secret, visible)
+                self.assertEqual(self.journal.read_bytes(), before)
+
     def test_lost_recovery_evidence_never_reports_unchecked_prefix_as_verified(self):
         self.advance(self.flow(), lambda c: c["action"] == "read" and c["kind"] == "file")
         saved = self.journal.read_bytes()
@@ -601,6 +634,7 @@ class MediatedRecovery(UpdateCase):
         with self.assertRaises(wb.WorkbenchError) as caught:
             flow.send({**self.store.respond(final), "items": []})
         self.assert_interrupted(caught.exception, "final-inventory", len(self.request["entries"]))
+        self.assertEqual(caught.exception.details["reason"], "verification-failed")
         self.assertEqual(self.journal.read_bytes(), saved)
         self.assertEqual(self.store.writes.count(wb.MANIFEST), 1)
 

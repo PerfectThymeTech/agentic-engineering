@@ -7268,6 +7268,14 @@ def _check_mediated_candidate(request: dict, candidate: Project) -> dict:
     return prior
 
 
+class _MissingEvidence(WorkbenchError):
+    """The connector supplied no usable evidence for the requested operation."""
+
+
+class _MissingDownload(WorkbenchError):
+    """The original bytes are unavailable as a separate download."""
+
+
 def _mediated_exchange(context: dict, action: str, *, before_send=None, **fields):
     """Yield one challenge to the rehearsal driver. Never execute a connector operation here."""
     challenge = {**context, "action": action, "nonce": uuid.uuid4().hex, **fields}
@@ -7276,7 +7284,7 @@ def _mediated_exchange(context: dict, action: str, *, before_send=None, **fields
     response = yield copy.deepcopy(challenge)
     if (not isinstance(response, dict) or response.get("ok") is not True or "notApplied" in response
             or any(response.get(k) != v for k, v in challenge.items())):
-        raise WorkbenchError(f"missing, failed or mismatched {action} evidence; stop and reconcile")
+        raise _MissingEvidence(f"missing, failed or mismatched {action} evidence; stop and reconcile")
     return response
 
 
@@ -7297,7 +7305,7 @@ def _check_mediated_listing(items: dict, listing: dict) -> None:
 def _mediated_item(entry: dict, result: dict, identities: set[str]) -> dict:
     item_id, version = result.get("itemId"), result.get("version")
     if not all(isinstance(v, str) and v.strip() for v in (item_id, version)):
-        raise WorkbenchError("write did not identify the saved item and revision")
+        raise _MissingEvidence("write did not identify the saved item and revision")
     condition = entry["condition"]
     if condition == "absent":
         if item_id in identities:
@@ -7316,11 +7324,12 @@ def _read_mediated_item(context: dict, candidate: Project, item: dict):
     identity = {key: item[key] for key in ("path", "kind", "itemId", "version")}
     observed = yield from _mediated_exchange(context, "read", **identity)
     if observed.get("fresh") is not True or observed.get("versionBound") is not True:
-        raise WorkbenchError("fresh version-bound read-back required")
+        raise _MissingEvidence("fresh version-bound read-back required")
     if item["kind"] == "file":
         download = observed.get("download")
-        if not isinstance(download, Path) or download.resolve().is_relative_to(candidate.root.resolve()):
-            raise WorkbenchError("separate original download required")
+        if (not isinstance(download, Path) or not download.is_file() or download.is_symlink()
+                or download.resolve().is_relative_to(candidate.root.resolve())):
+            raise _MissingDownload("separate original download required")
         comparison = compare_download(candidate.path(item["path"]), download)
         for key in ("bytes", "sha256"):
             if comparison[key] != item[key] or observed.get(key) != item[key]:
@@ -7370,10 +7379,12 @@ def rehearse_mediated_save(request: dict, candidate: Project, *, checkpoint=None
         return (yield from _rehearse_mediated_save(request, candidate, checkpoint, progress, operator, boundary))
     except (WorkbenchError, OSError) as exc:
         # Report only this run's completed reads. Neither a checkpoint nor an acknowledgment proves a read.
-        details = {"status": "interrupted", "cloudVerified": False, **boundary,
+        reason = {_MissingEvidence: "missing-evidence", _MissingDownload: "missing-download"}.get(
+            type(exc), "verification-failed")
+        details = {"status": "interrupted", "cloudVerified": False, **boundary, "reason": reason,
                    "next": "Preserve the original checkpoint and reconcile the destination before retrying."}
         raise WorkbenchError(f"rehearsal interrupted at {boundary['stage']}; preserve the checkpoint",
-                             EXIT_FAIL, details) from exc
+                             EXIT_FAIL, details) from None
 
 
 def _rehearse_mediated_save(request, candidate, checkpoint, progress, operator, boundary):
