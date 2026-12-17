@@ -53,3 +53,6 @@ on the human's behalf.
 - 2026-12-17 — implement session: T001 (Phase 1: Setup — reproduce the discrepancy)
 - 2026-12-17 — T001: compared #185 at fbd3756 (separate finding context untouched). Offline, both readers matched pending IDs on 35 resolved threads: 600/700/741 events, 24/26/28 locks, 5/2/0 pending, no escalations. Lock 615 first changes the count. One later instruction blocks once. Targeted tests: 93/93 before; 94/95 after. Only the new conflicting-history assertion fails: with 600 REST events and 28 independent label starts available, gates exits 0 and publishes five while the full pre-check sees none. Hosted coverage remains unknown.
 - 2026-12-17 — paused after T001: Phase 1 done
+- 2026-12-17 — resumed: T002
+- 2026-12-17 — implement session: T002 (Phase 2: Foundation — validate before counting)
+- 2026-12-17 — T002: rechecked #185 at 9d55560; verified inputs precede counting, leaving separate finding checks and permissions alone. CI 50056748095 and local T001 reproduced five false blockers. After the fix 103/103 targeted tests passed. Manual CLI replay: confirmed 600 events gave 5, 600 versus full evidence stopped before counts, restored 741 gave 0. One label traversal shared across 35 sensitive threads; none for invariant outcomes. Independent code review addressed full-width IDs, superseded writers and terminal cursor repeats.

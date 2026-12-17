@@ -1663,7 +1663,7 @@ class TriageSweepTest(unittest.TestCase):
     def test_gates_count_mode_writes_its_outputs(self):
         threads = [dict(self.thread("copilot-pull-request-reviewer", False, self.escalation()), id="T9"),
                    dict(self.thread(), id="T8")]
-        calls, out = self.run_reopen(["--count-review-threads"], threads)
+        calls, out = self.run_reopen(["--count-review-threads"], threads, live_head="a" * 40)
         self.assertEqual(calls, [])
         self.assertIn("unresolved=2\nescalated=1\nescalated_ids=T9\n", out)
     def test_selects_the_pull_requests_an_event_concerns(self):
@@ -3151,26 +3151,47 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
 
     @staticmethod
     def label_events(events):
-        return [{"createdAt": e["created_at"], "label": e["label"]} for e in events if e["event"] == "labeled"]
+        return [{"id": f"L{e['id']}", "createdAt": e["created_at"], "label": e["label"]}
+                for e in events if e["event"] == "labeled"]
 
-    def history_api(self, events, threads, more, labels):
+    def history_api(self, events, threads, more, labels, *, reads=None, change_head=False, partial=False):
+        head_reads = 0
+
         def gh_text(args, **kwargs):
+            nonlocal head_reads
             if args == ["api", "--paginate", "--slurp", "repos/octo/repo/issues/14/timeline?per_page=100"]:
-                return json.dumps([events[i:i + 100] for i in range(0, len(events), 100)])
+                return json.dumps([events[i:i + 100] for i in range(0, len(events), 100)] or [[]])
             if args == ["api", "repos/octo/repo/collaborators/owner/permission"]:
                 return '{"permission":"admin"}'
+            if args == ["api", "repos/octo/repo/collaborators/former/permission"]:
+                raise subprocess.CalledProcessError(1, args)
             if args[:2] == ["api", "repos/octo/repo/pulls/14"]:
-                return "a" * 40 if "--jq" in args else json.dumps({"head": {"sha": "a" * 40}})
+                head_reads += 1
+                sha = ("b" if change_head and head_reads > 1 else "a") * 40
+                return sha if "--jq" in args else json.dumps({"head": {"sha": sha}})
             self.assertEqual(args[:2], ["api", "graphql"])
             fields = dict(arg.split("=", 1) for arg in args if "=" in arg)
             if "id" in fields:
                 page = more[fields["id"]][fields["after"]]
                 return json.dumps({"data": {"node": {"comments": page}}})
             pr = {"headRefOid": "a" * 40}
-            for name, nodes in (("reviewThreads", threads), ("timelineItems", labels)):
-                if name in fields["query"]:
-                    pr[name] = {"nodes": nodes, "pageInfo": {"hasNextPage": False, "endCursor": None}}
-            return json.dumps({"data": {"repository": {"pullRequest": pr}}})
+            if "reviewThreads" in fields["query"]:
+                pr["reviewThreads"] = {"nodes": threads, "pageInfo": {"hasNextPage": False, "endCursor": None}}
+            if "timelineItems" in fields["query"]:
+                self.assertIn("LABELED_EVENT", fields["query"])
+                after = fields.get("after")
+                if reads is not None:
+                    reads.append(after)
+                if isinstance(labels, Exception):
+                    raise labels
+                start = int(after or 0)
+                end = start + 100
+                pr["timelineItems"] = {"nodes": labels[start:end],
+                                       "pageInfo": {"hasNextPage": end < len(labels), "endCursor": str(end)}}
+            response = {"data": {"repository": {"pullRequest": pr}}}
+            if partial:
+                response["errors"] = [{"message": "private detail"}]
+            return json.dumps(response)
         return patch.object(triage_sweep, "gh_text", side_effect=gh_text)
 
     def test_late_round_starts_agree_on_the_same_history(self):
@@ -3208,9 +3229,9 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         self.assertEqual(pre["pending"], pending)
         self.assertEqual(pre["needs_triage"], str(bool(expected)).lower())
 
-    def count_history(self, events, threads, more, labels):
+    def count_history(self, events, threads, more, labels, **options):
         env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14"}
-        with self.history_api(events, threads, more, labels), patch.dict(os.environ, env, clear=True), \
+        with self.history_api(events, threads, more, labels, **options), patch.dict(os.environ, env, clear=True), \
                 patch.object(sys, "argv", ["sweep", "--count-review-threads"]), \
                 redirect_stdout(StringIO()) as out:
             status = triage_sweep.main()
@@ -3229,6 +3250,122 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         self.assertNotEqual(status, 0, output)
         self.assertIn("Review history incomplete", output)
         self.assertNotRegex(output, r"(?m)^(unresolved|escalated|escalated_ids)=")
+
+    def test_count_shares_one_label_traversal_across_decisive_threads(self):
+        events, threads, more = self.long_review_history()
+        for event in events[:110]:
+            if event["event"] != "labeled":
+                event.update(event="labeled", label={"name": "other"})
+        labels = self.label_events(events)
+        reads = []
+        status, output = self.count_history(events, threads, more, labels, reads=reads)
+        self.assertEqual(status, 0, output)
+        self.assertIn("unresolved=0\n", output)
+        self.assertEqual(reads, [None, "100"])
+
+    def test_count_compares_applicable_starts_not_totals(self):
+        events, threads, more = self.long_review_history()
+        labels = self.label_events(events)
+        later = dict(labels[-1], id="later", createdAt=events[-1]["created_at"])
+        status, output = self.count_history(events, threads, more, [*labels, later])
+        self.assertEqual(status, 0, output)
+        status, output = self.count_history(events, threads, more, [*labels[:-1], later])
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("round starts disagree", output)
+        self.assertNotIn("unresolved=", output)
+
+    def test_count_skips_independent_history_for_invariant_results(self):
+        events, threads, _ = self.long_review_history()
+        open_thread, later, reject, answered, no_reply, human = threads[:6]
+        open_thread["isResolved"] = False
+        later["comments"]["nodes"].append(self.comment(23, self.OWNER, "2026-12-08T00:01:00Z", "triage: apply"))
+        reject["comments"]["nodes"][1]["body"] = "triage: reject"
+        answered["comments"]["nodes"][1]["body"] = "triage: explain why?"
+        answered["comments"]["nodes"][2]["body"] = "Explained: discussion_r41" + self.FOOTER
+        no_reply["comments"]["nodes"].pop()
+        human["comments"]["nodes"].pop(1)
+        human["comments"]["nodes"][-1]["body"] = "🙋 **Escalated:** choose." + self.FOOTER
+        reads = []
+        status, output = self.count_history(events, threads[:6], {}, [], reads=reads)
+        self.assertEqual(status, 0, output)
+        self.assertIn("unresolved=4\nescalated=1\nescalated_ids=T6\n", output)
+        self.assertEqual(reads, [])
+
+    def test_count_checks_escalation_start_even_when_the_latest_reply_is_later(self):
+        events, threads, _ = self.long_review_history()
+        comments = threads[0]["comments"]["nodes"]
+        comments[2]["body"] = "🙋 **Escalated:** choose." + self.FOOTER
+        comments.append(self.comment(13, self.TRIAGE, "2026-12-08T00:00:49Z", "Update." + self.FOOTER))
+        labels = self.label_events(events)
+        status, output = self.count_history(events, threads[:1], {}, labels)
+        self.assertEqual(status, 0, output)
+        self.assertIn("escalated_ids=T1\n", output)
+        status, output = self.count_history(events, threads[:1], {}, labels[1:])
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("Review history incomplete", output)
+
+    def test_count_rejects_missing_or_unstable_decisive_evidence(self):
+        events, threads, more = self.long_review_history()
+        labels = self.label_events(events)
+        failure = subprocess.CalledProcessError(1, ["gh"], stderr="private detail")
+        for case, timeline, independent, options in [
+                ("no start", [], [], {}), ("no primary start", [], labels, {}),
+                ("unavailable", events, failure, {}), ("head changed", events, labels, {"change_head": True}),
+                ("partial response", events, labels, {"partial": True}),
+                ("overlapping labels", events, [labels[0], *labels], {}),
+                ("out of order", events, labels[::-1], {}), ("repeated page", events + events, labels, {})]:
+            with self.subTest(case=case):
+                status, output = self.count_history(timeline, threads, more, independent, **options)
+                self.assertNotEqual(status, 0, output)
+                self.assertIn("Review history incomplete", output)
+                self.assertIn("stable", output)
+                self.assertNotRegex(output, r"private detail|re-triage|unresolved=|escalated=")
+
+    def test_count_rejects_broken_comment_pages(self):
+        events, threads, more = self.long_review_history()
+        page = more["T35"]["next"]
+        for case in ("reversed", "duplicate", "missing cursor", "repeated cursor", "terminal repeat"):
+            with self.subTest(case=case):
+                broken = dict(page)
+                if case == "reversed":
+                    broken["nodes"] = page["nodes"][::-1]
+                elif case == "duplicate":
+                    broken["nodes"] = page["nodes"] * 2
+                else:
+                    broken["pageInfo"] = {"hasNextPage": case != "terminal repeat",
+                                          "endCursor": None if case == "missing cursor" else "next"}
+                status, output = self.count_history(events, threads, {"T35": {"next": broken}}, self.label_events(events))
+                self.assertNotEqual(status, 0, output)
+                self.assertIn("Review history incomplete", output)
+                self.assertNotIn("unresolved=", output)
+
+    def test_count_rejects_invalid_thread_and_decision_identities(self):
+        events, threads, more = self.long_review_history()
+        decision = more["T35"]["next"]["nodes"][0]
+        for node, change in [(decision, {"author": None}), (decision, {"databaseId": None}),
+                             (threads[0], {"id": "T2"}), (threads[0], {"id": "T1\ninvalid"})]:
+            with self.subTest(change=change), patch.dict(node, change):
+                status, output = self.count_history(events, threads, more, self.label_events(events))
+                self.assertNotEqual(status, 0, output)
+                self.assertIn("Review history incomplete", output)
+                self.assertNotIn("unresolved=", output)
+
+    def test_count_uses_full_comment_ids_and_only_the_winning_writer(self):
+        events, threads, _ = self.long_review_history()
+        comments = threads[0]["comments"]["nodes"]
+        comments[1]["author"] = dict(self.OWNER, login="former")
+        comments.append(self.comment(4936937201, self.OWNER, "2026-12-08T00:01:00Z", "triage: apply"))
+        comments[-1]["databaseId"] = "4936937201"
+        reads = []
+        status, output = self.count_history(events, threads[:1], {}, [], reads=reads)
+        self.assertEqual(status, 0, output)
+        self.assertIn("unresolved=1\n", output)
+        self.assertEqual(reads, [])
+        for query in (triage_sweep.THREADS_QUERY, triage_sweep.COMMENTS_QUERY):
+            self.assertIn("fullDatabaseId", query)
+        with self.history_api(events, threads[:1], {}, []):
+            fetched = triage_sweep.fetch_threads("octo/repo", 14)
+            self.assertEqual(fetched[0]["comments"][-1]["databaseId"], 4936937201)
 
     def test_precheck_routes_a_triage_reply_by_its_review_event(self):
         # A reply in a thread submits a review made of only that reply; that review event is the one run.

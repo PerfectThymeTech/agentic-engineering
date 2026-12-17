@@ -12,7 +12,7 @@ Record observed results in ledger history or the PR.
 
 ## Phase 2: Foundation — validate before counting
 
-- [ ] T002 Recheck #185 for overlapping changes, preserving separate finding checks. Extend `tooling/tests/test_gates.py` then implement conditional verification for `--count-review-threads` in `tooling/ci/triage_sweep.py` per `data-model.md` (Observation.coverage, Thread.comments, Boundary.L). Keep the REST timeline and grouped history; validate stable PR head, page progression and ordering. Determine sensitivity before filtering by visible locks. For decisive resolved cases corroborate the applicable starts via one paginated GraphQL label traversal, shared across threads. Fail with recovery before counts on missing or conflicting proof (FR-004).
+- [X] T002 Recheck #185 for overlapping changes, preserving separate finding checks. Extend `tooling/tests/test_gates.py` then implement conditional verification for `--count-review-threads` in `tooling/ci/triage_sweep.py` per `data-model.md` (Observation.coverage, Thread.comments, Boundary.L). Keep the REST timeline and grouped history; validate stable PR head, page progression and ordering. Determine sensitivity before filtering by visible locks. For decisive resolved cases corroborate the applicable starts via one paginated GraphQL label traversal, shared across threads. Fail with recovery before counts on missing or conflicting proof (FR-004).
   Check: `PYTHONPATH=tooling/tests python3 -m unittest -v test_gates.TriageSweepTest test_gates.TriageWorkflowTest` (quickstart) passes T001 unchanged, including full and silently short histories. Verify zero extra reads for open threads and invariant resolved cases.
 
 ## Phase 3: User Story 1 — agree on pending work (P1)

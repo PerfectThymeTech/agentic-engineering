@@ -137,12 +137,18 @@ WAITER_GRACE = timedelta(minutes=1)
 
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+    headRefOid
     reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
       nodes { id path isResolved isOutdated resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
-        nodes { databaseId url createdAt lastEditedAt isMinimized body author { login __typename } } } } } } } }"""
+        nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body author { login __typename } } } } } } } }"""
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
-    nodes { databaseId url createdAt lastEditedAt isMinimized body author { login __typename } } } } } }"""
+    nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body author { login __typename } } } } } }"""
+LABELS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+    headRefOid
+    timelineItems(itemTypes: [LABELED_EVENT], first: 100, after: $after) { pageInfo { hasNextPage endCursor }
+      nodes { ... on LabeledEvent { id createdAt label { name } } } } } } }"""
 
 
 def _login(user: dict | None) -> str:
@@ -371,6 +377,19 @@ def verified_recheck(comments: list[dict], decision: dict) -> dict | None:
     return None
 
 
+def _newest_decision(comments: list[dict], since: str, decides: Callable[[str], bool]) -> dict | None:
+    # Pages are chronological. Reverse order also prefers the later comment on ties.
+    for comment in reversed(comments):
+        if (comment.get("createdAt") or "") <= since or not DECISION.search(comment.get("body") or ""):
+            continue
+        author = comment.get("author") or {}
+        if not author.get("__typename") or not _login(author):
+            raise HistoryIncomplete("missing decision author")
+        if author["__typename"] == "User" and decides(_login(author)):
+            return comment
+    return None
+
+
 def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
     """The person's `triage:` reply in a thread that triage still has to carry out, or None. One rule for
     the triage workflow's pre-check and thread snapshot, this sweep, and SDD gates:
@@ -387,13 +406,9 @@ def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[s
     if last != -1:
         replied = comments[last].get("createdAt") or ""
         since = max((lock for lock in locks if lock <= replied), default=replied)
-    replies = [c for c in comments
-               if (c.get("createdAt") or "") > since and DECISION.search(c.get("body") or "")
-               and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c.get("author")))]
-    if not replies:
+    newest = _newest_decision(comments, since, decides)
+    if not newest:
         return None
-    # max keeps the first match on ties; prefer the later comment, like the workflow does.
-    newest = max(reversed(replies), key=lambda c: c.get("createdAt") or "")
     if last != -1 and (receipt := blocked_fix(thread, comments[last], decides)) and receipt.source == newest.get("url"):
         return None
     if verified_recheck(comments, newest):
@@ -609,8 +624,27 @@ def target_blocker(repo: str, pr: dict) -> str:
     return ""
 
 
-def fetch_timeline(repo: str, number: int, *, timeout: float | None = None) -> list[dict]:
+class HistoryIncomplete(ValueError):
+    """Only fixed categories, never API payloads, belong in the gate diagnostic."""
+
+
+def fetch_timeline(repo: str, number: int, *, timeout: float | None = None, verify: bool = False) -> list[dict]:
     pages = gh_pages(f"repos/{repo}/issues/{number}/timeline?per_page=100", timeout=timeout)
+    if verify:
+        if not isinstance(pages, list) or not pages or any(
+                not isinstance(page, list) or (not page and len(pages) > 1) for page in pages):
+            raise HistoryIncomplete("missing timeline page")
+        seen = set()
+        for page in pages:
+            for event in page:
+                if not event.get("event"):
+                    raise HistoryIncomplete("invalid timeline event")
+                # Timeline entries come from several ID namespaces (and some have no ID).
+                if event.get("id") is not None:
+                    key = (event["event"], event["id"])
+                    if key in seen:
+                        raise HistoryIncomplete("repeated timeline event")
+                    seen.add(key)
     return [event for page in pages for event in page]
 
 
@@ -637,10 +671,7 @@ def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list
     escalation = escalations[-1]
     escalated_at = escalation.get("createdAt") or ""
     since = max((lock for lock in locks if lock <= escalated_at), default=escalated_at)
-    newest = next((c for c in reversed(comments)
-                   if (c.get("createdAt") or "") > since and DECISION.search(c.get("body") or "")
-                   and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c.get("author")))),
-                  None)
+    newest = _newest_decision(comments, since, decides)
     if (thread.get("grouped_completed", "") > escalated_at
             and (not newest or newest["createdAt"] < thread["grouped_completed"])):
         return None
@@ -791,13 +822,13 @@ def original_response(timeline: list[dict], selected: triage_decisions.Response,
     """REST timestamps can hide same-second edits. Confirm the original IssueComment, not a quote."""
     source = next(c for c in timeline if c.get("event") == "commented" and c.get("id") == selected.id)
     query = """query($id: ID!) { node(id: $id) { ... on IssueComment {
-      databaseId createdAt lastEditedAt isMinimized body author { __typename login } } } }"""
+      databaseId: fullDatabaseId createdAt lastEditedAt isMinimized body author { __typename login } } } }"""
     if graphql is None:
-        data = json.loads(gh_text(["api", "graphql", "-f", f"query={query}", "-f", f"id={source['node_id']}"]))["data"]
+        data = _review_query(query, ["-f", f"id={source['node_id']}"], None)
     else:
         data = graphql(query, id=source["node_id"])
     node = data["node"]
-    return bool(node and node["databaseId"] == selected.id and node["body"] == source["body"]
+    return bool(node and str(node["databaseId"]) == str(selected.id) and node["body"] == source["body"]
                 and node["createdAt"] == selected.created and not node["lastEditedAt"] and not node["isMinimized"]
                 and node["author"] == {"__typename": "User", "login": selected.login})
 
@@ -939,26 +970,157 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool) -> None:
                 "-f", f"pr={number}"], dry_run)
 
 
-def fetch_threads(repo: str, number: int) -> list[dict]:
-    owner, name = repo.split("/", 1)
-    threads, after = [], None
+def _review_query(query: str, args: list[str], after: str | None) -> dict:
+    command = ["api", "graphql", "-f", f"query={query}", *args]
+    if after:
+        command += ["-f", f"after={after}"]
+    response = json.loads(gh_text(command))
+    if response.get("errors"):
+        raise HistoryIncomplete("partial review history response")
+    return response["data"]
+
+
+def _review_nodes(first: dict, next_page: Callable[[str], dict], *, verify: bool) -> Iterator[dict]:
+    page = first
+    cursors = set()
     while True:
-        args = ["api", "graphql", "-f", f"query={THREADS_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}",
-                "-F", f"pr={number}"]
-        if after:
-            args += ["-f", f"after={after}"]
-        conn = json.loads(gh_text(args))["data"]["repository"]["pullRequest"]["reviewThreads"]
-        for node in conn["nodes"]:
-            comments, page = list(node["comments"]["nodes"]), node["comments"]["pageInfo"]
-            while page["hasNextPage"]:
-                more = json.loads(gh_text(["api", "graphql", "-f", f"query={COMMENTS_QUERY}", "-f", f"id={node['id']}",
-                                           "-f", f"after={page['endCursor']}"]))["data"]["node"]["comments"]
-                comments += more["nodes"]
-                page = more["pageInfo"]
-            threads.append(dict(node, comments=comments))
-        if not conn["pageInfo"]["hasNextPage"]:
-            return threads
-        after = conn["pageInfo"]["endCursor"]
+        nodes, info = page["nodes"], page["pageInfo"]
+        if not isinstance(nodes, list) or not isinstance(info["hasNextPage"], bool):
+            raise HistoryIncomplete("invalid review history page")
+        if not nodes and (cursors or info["hasNextPage"]):
+            raise HistoryIncomplete("missing review history page")
+        cursor = info.get("endCursor")
+        if verify and cursor in cursors:
+            raise HistoryIncomplete("repeated review history cursor")
+        yield from nodes
+        if not info["hasNextPage"]:
+            return
+        if not isinstance(cursor, str) or not cursor or cursor in cursors:
+            raise HistoryIncomplete("review history cursor did not advance")
+        cursors.add(cursor)
+        page = next_page(cursor)
+
+
+def _pr_nodes(repo: str, number: int, query: str, field: str, head: str | None) -> Iterator[dict]:
+    owner, name = repo.split("/", 1)
+    args = ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"pr={number}"]
+
+    def load(after):
+        pr = _review_query(query, args, after)["repository"]["pullRequest"]
+        if head and pr["headRefOid"] != head:
+            raise HistoryIncomplete("PR head changed")
+        return pr[field]
+
+    return _review_nodes(load(None), load, verify=bool(head))
+
+
+def _ordered_time(value: str, previous: str) -> str:
+    # Compare the same UTC second in REST, GraphQL and the existing decision policy.
+    stamp = datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z").astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if stamp < previous:
+        raise HistoryIncomplete("review history out of order")
+    return stamp
+
+
+def fetch_threads(repo: str, number: int, *, head: str | None = None) -> list[dict]:
+    threads = []
+    thread_ids, comment_ids = set(), set()
+    for node in _pr_nodes(repo, number, THREADS_QUERY, "reviewThreads", head):
+        tid = node["id"]
+        if head:
+            if (not re.fullmatch(r"[A-Za-z0-9_+/=-]+", tid) or tid in thread_ids
+                    or not isinstance(node["isResolved"], bool)):
+                raise HistoryIncomplete("invalid review thread")
+            thread_ids.add(tid)
+
+        def load(after):
+            return _review_query(COMMENTS_QUERY, ["-f", f"id={tid}"], after)["node"]["comments"]
+
+        comments = []
+        previous = ""
+        for comment in _review_nodes(node["comments"], load, verify=bool(head)):
+            # GitHub serializes fullDatabaseId (BigInt) as a decimal string.
+            if isinstance(comment.get("databaseId"), str):
+                comment["databaseId"] = int(comment["databaseId"])
+            if head:
+                cid = comment["databaseId"]
+                if type(cid) is not int or cid <= 0 or cid in comment_ids or not isinstance(comment["body"], str):
+                    raise HistoryIncomplete("invalid review comment")
+                comment_ids.add(cid)
+                previous = comment["createdAt"] = _ordered_time(comment["createdAt"], previous)
+            comments.append(comment)
+        if head and not comments:
+            raise HistoryIncomplete("missing review comments")
+        threads.append(dict(node, comments=comments))
+    return threads
+
+
+def decisive_boundaries(threads: list[dict], decides: Callable[[str], bool]) -> set[str]:
+    """Find sensitive replies before a missing lock can hide an eligible instruction."""
+    boundaries = set()
+    for thread in threads:
+        if not thread["isResolved"]:
+            continue
+        replies = [c for c in thread["comments"][1:] if is_triage_reply(c)]
+        if not replies:
+            continue
+        # An earliest possible start includes every candidate. Moving it to the
+        # reply excludes the newest one iff it arrived no later than the reply.
+        latest = replies[-1]["createdAt"]
+        decision = awaited_decision(thread, decides, [""])
+        if decision and decision["createdAt"] <= latest:
+            boundaries.add(latest)
+        escalation = next((c for c in reversed(replies) if ESCALATION.match(c["body"])), None)
+        if escalation:
+            at = escalation["createdAt"]
+            if pending_escalation(thread, decides, [""]) != pending_escalation(thread, decides, [at]):
+                boundaries.add(at)
+    return boundaries
+
+
+def _label_locks(events: Iterator[dict], time_field: str) -> list[str]:
+    locks = []
+    seen = set()
+    previous = ""
+    for event in events:
+        if time_field == "createdAt":
+            if not event["id"] or event["id"] in seen:
+                raise HistoryIncomplete("invalid label event identity")
+            seen.add(event["id"])
+        name = event["label"]["name"]
+        if not isinstance(name, str) or not name:
+            raise HistoryIncomplete("missing label identity")
+        previous = event[time_field] = _ordered_time(event[time_field], previous)
+        if name == LOCK_LABEL:
+            locks.append(previous)
+    return locks
+
+
+def verified_review_history(repo: str, number: int, decides: Callable[[str], bool]) -> tuple[list[dict], list[dict]]:
+    """Read one stable observation. Confirm only starts that could affect resolved work."""
+    def live_head():
+        return gh_text(["api", f"repos/{repo}/pulls/{number}", "--jq", ".head.sha"]).strip()
+
+    head = live_head()
+    if not re.fullmatch(r"[0-9a-f]{40}", head):
+        raise HistoryIncomplete("missing PR head")
+    timeline = fetch_timeline(repo, number, verify=True)
+    locks = _label_locks((e for e in timeline if e["event"] == "labeled"), "created_at")
+    threads = with_group_history(repo, number, fetch_threads(repo, number, head=head), timeline, decides)
+    boundaries = decisive_boundaries(threads, decides)
+    if boundaries:
+        labels = _pr_nodes(repo, number, LABELS_QUERY, "timelineItems", head)
+        independent = _label_locks(labels, "createdAt")
+        for reply in sorted(boundaries):
+            primary = max((t for t in locks if t <= reply), default=None)
+            other = max((t for t in independent if t <= reply), default=None)
+            if not primary or not other:
+                raise HistoryIncomplete("missing round start")
+            if primary != other:
+                raise HistoryIncomplete("round starts disagree")
+    if live_head() != head:
+        raise HistoryIncomplete("PR head changed")
+    return timeline, threads
 
 
 def fetch_triage_runs(repo: str) -> list[dict]:
@@ -1122,9 +1284,15 @@ def main() -> int:
         if not only:
             print("::error::--count-review-threads needs PR.")
             return 1
-        timeline = fetch_timeline(repo, int(only))
-        checked = with_group_history(repo, int(only), fetch_threads(repo, int(only)), timeline, has_write)
-        unresolved, escalated = review_thread_counts(checked, has_write, lock_times(timeline))
+        try:
+            timeline, checked = verified_review_history(repo, int(only), has_write)
+            unresolved, escalated = review_thread_counts(checked, has_write, lock_times(timeline))
+        except (PermissionUnavailable, subprocess.SubprocessError, OSError,
+                ValueError, KeyError, TypeError, AttributeError, OverflowError) as err:
+            reason = str(err) if isinstance(err, HistoryIncomplete) else "review data unavailable or invalid"
+            print(f"::error::Review history incomplete: {reason}. "
+                  "Check timeline, review and permission access and refresh the check on a stable PR head.")
+            return 1
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
