@@ -238,23 +238,32 @@ def _coalesce(candidates):
     # Each merge can make dependents equivalent, even when listed before their prerequisites.
     while True:
         groups = {}
+        findings = defaultdict(dict)
         aliases = {}
         for item in items:
-            group = groups.setdefault(_terms(item), item)
+            terms = _terms(item)
+            group = groups.setdefault(terms, item)
+            # Only identical references from different phrasings may overlap.
+            seen = set()
+            for finding in item["findings"]:
+                fid = finding["id"]
+                if fid in seen or findings[terms].setdefault(fid, finding) != finding:
+                    raise ValueError(f"multiple dispositions for {fid}")
+                seen.add(fid)
             if group is item:
                 continue
             aliases[item["id"]] = group["id"]
             if "escalation" in item:
                 group["escalation"] = item["escalation"]
             group["requirements"] = list(dict.fromkeys(group["requirements"] + item["requirements"]))
-            group["findings"].extend(item["findings"])
             for evidence in item["evidence"]:
                 _add_evidence(group, evidence)
         if not aliases:
             return items
-        items = list(groups.values())
-        for item in items:
+        for terms, item in groups.items():
+            item["findings"] = list(findings[terms].values())
             item["prerequisites"] = list(dict.fromkeys(aliases.get(q, q) for q in item["prerequisites"]))
+        items = list(groups.values())
 
 
 def _dependency_order(choices):

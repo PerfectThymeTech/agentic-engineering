@@ -324,6 +324,36 @@ class EvidenceTest(unittest.TestCase):
         data["candidates"] = [settled]
         self.assert_open(data)
 
+    def test_equivalent_phrasings_share_identical_finding_records_on_restart(self):
+        data = prior_answer()
+        first, = data["candidates"]
+        alias = dict(deepcopy(first), id="Q2", decision=first["question"], question="Encoding for CSV?",
+                     requirements=["spec.md#fr-002"])
+        alias["findings"].reverse()
+        data["candidates"].append(alias)
+        result = run_cli(json.dumps(data))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        view = json.loads(result.stdout)
+        self.assertEqual(view["ready"], [])
+        settled, = view["settled"]
+        self.assertEqual(settled["requirements"], ["spec.md#fr-001", "spec.md#fr-002"])
+        self.assertEqual(settled["findings"], first["findings"])
+        self.assertEqual({fid: (d["choice"], d["source"]) for fid, d in view["dispositions"].items()},
+                         {"F1": ("Q1", "plan.md#format"), "F2": ("Q1", "tasks.md#tests")})
+
+    def test_aliases_do_not_hide_malformed_or_conflicting_coverage(self):
+        data = analysis()
+        first, = data["candidates"]
+        for change in ({"source": "tasks.md#other"}, {"severity": "LOW"}, {"summary": "Different gap"},
+                       {"pass": 1}, {"revision": "old"}, None):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "F1"):
+                alias = dict(deepcopy(first), id="Q2")
+                if change:
+                    alias["findings"][0].update(change)
+                else:
+                    alias["findings"].append(deepcopy(first["findings"][0]))
+                decisions.reconcile(dict(data, candidates=[first, alias]))
+
     def test_human_evidence_must_match_original_choice_and_attribution(self):
         data = prior_answer()
         data["candidates"][0]["evidence"][0]["verification"]["answer"] = "UTF-16"

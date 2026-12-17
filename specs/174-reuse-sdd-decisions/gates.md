@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 1
 converge_gap_passes: 1
@@ -81,3 +81,5 @@ on the human's behalf.
 - 2026-12-17 — resumed: T008
 - 2026-12-17 — implement session: T008–T009 (Phase 7: Convergence)
 - 2026-12-17 — T008: reproduced Q9 instead of Q1 in both scan orders and a contested historical ID. Reserved exact matches and required unique coverage for variant recovery. Verified Q1/Q3/Q4 retirement, Q2 preservation and ambiguity handling. All 85 decision and status tests passed.
+- 2026-12-17 — T008 sync de82d37 matched 9f46517. Independent review reproduced exact-match displacement by a renumbered prerequisite; fixed in 1442333 with 56 decision tests green and verified sync 373b02b. T009: initially rejected identical F2 on restart. Quickstart passed (88 + 73); CLI grouped F1/F2 and F2/F3 into one choice with three dispositions, while conflicting F2 failed with empty stdout.
+- 2026-12-17 — implementation complete

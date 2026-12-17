@@ -138,7 +138,7 @@ and human cases (US2), and continuous and restarted runs (US3).
   ready under its original ID, Q2 still settled, Q3/Q4 blocked on their
   original chain and Q1/Q3/Q4 history superseded. Preserve exact matches
   first and never guess between ambiguous or legacy records.
-- [ ] T009 Consolidate identical finding references across equivalent choices per FR-001 and FR-009 (partial).
+- [X] T009 Consolidate identical finding references across equivalent choices per FR-001 and FR-009 (partial).
   Add a regression in `tooling/tests/test_sdd_decisions.py` before fixing
   grouping in `tooling/speckit/extensions/agentic/scripts/python/decisions.py`.
   Check: `python3 -m unittest tooling.tests.test_sdd_decisions` shows one
