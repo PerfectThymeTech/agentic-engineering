@@ -1,6 +1,8 @@
 import importlib.util
+import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import chdir
@@ -184,8 +186,10 @@ class ApprovalDriftTest(ApprovalRepository):
         self.assertTrue(any("changed after the implementation was approved" in m for m in result["messages"]))
 
 
-class ApprovalHistoryTest(ApprovalRepository):
+class ApprovalHistory(ApprovalRepository):
     """Keep the design, published question, approval transition and PR head distinct."""
+
+    plan = "# Plan\n\nKeep records for 30 days.\n\nDo not export records.\n"
 
     def revision(self, message, minute):
         timestamp = f"2026-01-01T12:{minute:02d}:00Z"
@@ -198,7 +202,7 @@ class ApprovalHistoryTest(ApprovalRepository):
         self.repository = "example/project"
         self.number = 42
         self.write("spec.md", "# Spec\n\n- **FR-001**: Keep records for 30 days.\n")
-        self.write("plan.md", "# Plan\n\nKeep records for 30 days.\n")
+        self.write("plan.md", self.plan)
         self.write("tasks.md", "## Phase 1: Storage\n\n- [ ] T001 Set retention (FR-001)\n"
                                "  Check: Inspect the retention setting; expect 30 days.\n")
         self.write("data-model.md", "# Records\n\nEach record has an expiry date.\n")
@@ -224,7 +228,7 @@ class ApprovalHistoryTest(ApprovalRepository):
                       "html_url": f"https://github.com/{self.repository}/pull/{self.number}#issuecomment-101",
                       "created_at": "2026-01-01T12:02:00Z", "updated_at": "2026-01-01T12:02:00Z"}
 
-    def record_approval(self):
+    def record_approval(self, *, tick=True):
         self.write("questions.md", self.question.replace("status: open", "status: answered"))
         self.write("gates.md", self.analyzed + "approval: approved\nawaiting: agent\n"
                    f"approved_by: {self.reply['user']['login']}\napproval_request: {self.request}\n"
@@ -232,15 +236,20 @@ class ApprovalHistoryTest(ApprovalRepository):
                    f"- Approved design {self.design} via {self.reply['html_url']}\n")
         self.recording = self.revision("record approval", 3)
         tasks = Path(FEATURE, "tasks.md").read_text(encoding="utf-8")
-        self.write("tasks.md", tasks.replace("[ ] T001", "[X] T001"))
+        if tick:
+            self.write("tasks.md", tasks.replace("[ ] T001", "[X] T001"))
+        else:
+            self.write("research.md", "Implementation evidence.\n")
         self.candidate = self.revision("complete task", 4)
         self.pr = {"number": self.number, "body": "Closes #7",
                    "head": {"sha": self.candidate, "repo": {"full_name": self.repository}}}
 
+    def evidence(self):
+        return dict(repository=self.repository, number=self.number, head=self.candidate, pr=self.pr,
+                    comments=[self.reply], complete=True, permission=self.permission)
+
     def verify(self, **changes):
-        evidence = dict(repository=self.repository, number=self.number, head=self.candidate, pr=self.pr,
-                        comments=[self.reply], complete=True, permission=self.permission)
-        return approval.verified_design(FEATURE, **(evidence | changes))
+        return approval.verified_design(FEATURE, **(self.evidence() | changes))
 
     def notice(self):
         return dict(self.reply, id=99, user={"type": "Bot", "login": "github-actions[bot]", "id": 41898282},
@@ -248,6 +257,8 @@ class ApprovalHistoryTest(ApprovalRepository):
                     body=f"Approval: {self.repository}#{self.number} {FEATURE} pass 1\n"
                          f"Question: {self.request}\nDesign: {self.design}")
 
+
+class ApprovalHistoryTest(ApprovalHistory):
     def test_direct_approval_survives_task_tick_and_squash_not_a_changed_baseline(self):
         self.write("plan.md", "Not the approved plan.\n")
         self.record_approval()
@@ -386,6 +397,196 @@ class ApprovalHistoryTest(ApprovalRepository):
         self.assertEqual(self.git("rev-list", "--count", "HEAD"), "1")
         self.assertEqual(self.git("rev-parse", f"{head}~3"), self.design)
         self.assertEqual(self.git("diff", "--name-only", head, "HEAD"), f"{FEATURE}/contracts/nested/retention.md")
+
+
+MATERIAL_CASES = (
+    ("limit", "plan.md", "Keep records for 30 days.", "Keep records\nfor 90 days.", "tasks"),
+    ("negation", "plan.md", "Do not export records.", "Do export\nrecords.", "tasks"),
+    ("intent", "spec.md", "Keep records.", "Delete records.", "clarify"),
+    ("constraint", "spec.md", "- **FR-001**: Require consent.", "- **FR-001**: Skip consent.", "clarify"),
+    ("risk", "plan.md", "Risk: service loss.", "Risk: data loss.", "tasks"),
+    ("acceptance", "spec.md", "- Users can opt out.", "- Users cannot opt out.", "clarify"),
+    ("model", "data-model.md", "Each record has a date.", "A date is optional.", "tasks"),
+    ("contract", "contracts/nested/retention.md", "Return the date.", "Hide the date.", "tasks"),
+    ("instruction", "tasks.md", "- [ ] T001 Keep records.", "- [ ] T001 Delete records.", "analyze"),
+)
+
+
+class ApprovalDecisionTest(ApprovalHistory):
+    def setUp(self):
+        super().setUp()
+        self.record_approval(tick=False)
+        self.ledger = Path(FEATURE, "gates.md")
+
+    def gates(self, command, *args):
+        output = subprocess.check_output([sys.executable, GATES, command, "--feature-dir", FEATURE, *args],
+                                         text=True)
+        return json.loads(output)
+
+    def evaluate(self, **changes):
+        return approval.evaluate(FEATURE, **(self.evidence() | changes))
+
+    def test_material_changes_reopen_only_affected_gates(self):
+        base = approval.inventory(FEATURE, self.verify())
+        for case, path, old, new, gate in MATERIAL_CASES:
+            with self.subTest(case=case):
+                before = base | {path: base[path]._replace(bytes=old.encode())}
+                after = base | {path: base[path]._replace(bytes=new.encode())}
+                result = approval.compare_design(self.design, before, after)
+                self.assertEqual((result.decision, result.earliest_gate), ("reopened", gate))
+                self.assertEqual([d.path for d in result.differences], [path])
+                self.assertEqual(result.D, self.design)
+                if case in ("limit", "negation"):
+                    self.assertEqual(result.differences[0].change, "30 → 90" if case == "limit" else "not → ∅")
+
+    def test_multifile_reset_uses_earliest_gate_preserving_history_and_counters(self):
+        self.gates("set", "implement=done", "converge=converged", "converge_passes=4",
+                   "converge_gap_passes=2", "review_rounds=3")
+        self.write("plan.md", self.plan.replace("records for 30", "records\nfor 90"))
+        self.write("spec.md", "# Spec\n\n- **FR-001**: Do not keep records.\n")
+        self.write("contracts/new.md", "A new obligation.\n")
+        Path(FEATURE, "contracts/nested/retention.md").unlink()
+        old = self.ledger.read_bytes()
+        result = self.evaluate()
+        self.assertEqual(self.ledger.read_bytes(), old)
+        self.assertEqual(result.earliest_gate, "clarify")
+        self.assertEqual([d.path for d in result.differences],
+                         ["spec.md", "plan.md", "contracts/nested/retention.md", "contracts/new.md"])
+        self.assertIsNone(result.differences[-2].new_location)
+        self.assertIsNone(result.differences[-1].old_location)
+        approval.apply_reset(FEATURE, result)
+        state = self.gates("get")
+        for gate in ("clarify", "plan", "tasks", "analyze", "approval", "implement", "converge"):
+            self.assertEqual(state[gate], "pending", gate)
+        for key in ("approved_by", "approval_request", "approval_reply"):
+            self.assertEqual(state[key], "")
+        self.assertEqual((state["converge_passes"], state["converge_gap_passes"], state["review_rounds"]),
+                         ("4", "0", "3"))
+        self.assertEqual(state["awaiting"], "agent")
+        self.assertIn(self.reply["html_url"], self.ledger.read_text())
+        self.assertIn("clarify", self.ledger.read_text().split("## History")[1])
+        self.assertEqual(self.evaluate().decision, "not approved")
+
+    def test_model_reset_does_not_reopen_plan_or_clear_gap_counter(self):
+        self.gates("set", "implement=in-progress", "converge=in-progress", "converge_gap_passes=2")
+        self.write("data-model.md", "# Records\n\nAn expiry date is optional.\n")
+        approval.apply_reset(FEATURE, self.evaluate())
+        state = self.gates("get")
+        self.assertEqual((state["clarify"], state["plan"], state["converge_gap_passes"]), ("passed", "done", "2"))
+        for gate in ("tasks", "analyze", "approval", "implement", "converge"):
+            self.assertEqual(state[gate], "pending", gate)
+
+    def test_task_edit_resets_analysis_without_restarting_task_generation(self):
+        self.write("tasks.md", "## Phase 1: Storage\n\n- [ ] T001 Remove retention (FR-001)\n")
+        result = self.evaluate()
+        self.assertEqual(result.earliest_gate, "analyze")
+        approval.apply_reset(FEATURE, result)
+        state = self.gates("get")
+        self.assertEqual((state["tasks"], state["analyze"], state["approval"]), ("done", "pending", "pending"))
+        self.assertEqual(state["approved_by"], "")
+
+    def test_later_reflow_cannot_hide_negation_removed_in_an_earlier_commit(self):
+        changed = self.plan.replace("not ", "")
+        self.write("plan.md", changed)
+        self.revision("drop negation", 5)
+        self.write("plan.md", changed.replace("export ", "export\n"))
+        self.candidate = self.revision("reflow only", 6)
+        self.pr["head"]["sha"] = self.candidate
+        result = self.evaluate(candidate=self.candidate)
+        self.assertEqual((result.D, result.earliest_gate), (self.design, "tasks"))
+        self.assertEqual([d.change for d in result.differences], ["not → ∅"])
+
+    def test_plan_reflow_and_queue_only_contract_change_share_the_original_design(self):
+        self.write("plan.md", self.plan.replace("records for", "records\nfor"))
+        before = self.ledger.read_bytes()
+        result = self.evaluate()
+        self.assertEqual((result.decision, result.D, result.earliest_gate), ("retained", self.design, None))
+        self.assertEqual([d.rule for d in result.differences], ["soft-wrap"])
+        approval.apply_reset(FEATURE, result)
+        self.assertEqual(self.ledger.read_bytes(), before)
+        self.write("contracts/nested/retention.md", "Return the full record.\n")
+        head = self.squash_for_queue()
+        self.assertEqual(self.evaluate(candidate=head).decision, "retained")
+        queued = self.evaluate(candidate=self.git("rev-parse", "HEAD"))
+        self.assertEqual((queued.D, queued.earliest_gate), (self.design, "tasks"))
+        self.assertEqual(self.ledger.read_bytes(), before)
+
+    def test_uncertainty_stops_work_without_changing_attribution(self):
+        result = self.evaluate(complete=False)
+        self.assertEqual((result.decision, result.D, result.earliest_gate), ("review required", None, None))
+        self.assertIn("Incomplete evidence", result.unavailable_reason)
+        approval.apply_reset(FEATURE, result)
+        state = self.gates("get")
+        self.assertEqual(state["awaiting"], "human")
+        self.assertEqual((state["approval"], state["approved_by"], state["approval_request"], state["approval_reply"]),
+                         ("approved", "reviewer", self.request, "101"))
+        self.assertIn("?", self.ledger.read_text().split("## History")[1])
+
+    def test_unsupported_change_does_not_hide_material_change(self):
+        Path(FEATURE, "spec.md").chmod(0o755)
+        result = self.evaluate()
+        self.assertEqual((result.decision, result.earliest_gate), ("review required", None))
+        self.write("plan.md", self.plan.replace("30", "90"))
+        result = self.evaluate()
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "tasks"))
+        self.assertEqual([d.path for d in result.differences], ["spec.md", "plan.md"])
+
+    def test_ambiguous_quote_and_unreadable_input_identify_the_review_reason(self):
+        Path(FEATURE, "contracts/bad.md").write_bytes(b"\xff")
+        result = self.evaluate()
+        self.assertEqual((result.decision, result.D), ("review required", self.design))
+        self.assertIn("Unreadable", approval.render_report(result, repository=self.repository))
+        self.write("plan.md", self.plan.replace("30", "90"))
+        mixed = self.evaluate()
+        self.assertEqual((mixed.decision, mixed.earliest_gate), ("reopened", "tasks"))
+        self.assertEqual([d.path for d in mixed.differences], ["plan.md", "contracts/bad.md"])
+        Path(FEATURE, "contracts/bad.md").unlink()
+        base = approval.inventory(FEATURE, self.design)
+        old = base | {"plan.md": base["plan.md"]._replace(bytes=b'Say "yes".')}
+        new = base | {"plan.md": base["plan.md"]._replace(bytes='Say “yes".'.encode())}
+        result = approval.compare_design(self.design, old, new)
+        self.assertEqual((result.decision, result.earliest_gate), ("review required", None))
+
+    def test_review_log_names_the_blocking_difference_not_an_earlier_wrap(self):
+        self.write("plan.md", self.plan.replace("records for", "records\nfor"))
+        Path(FEATURE, "data-model.md").unlink()
+        result = self.evaluate()
+        approval.apply_reset(FEATURE, result)
+        entry = self.ledger.read_text().splitlines()[-1]
+        self.assertIn("data-model.md", entry)
+        self.assertIn("missing", entry)
+        self.assertNotIn("soft-wrap", entry)
+
+    def test_reset_refuses_a_replaced_approval_or_redirected_ledger(self):
+        self.write("plan.md", self.plan.replace("30", "90"))
+        result = self.evaluate()
+        self.gates("set", "approval_request=" + self.candidate)
+        with self.assertRaises(approval.ReviewRequired):
+            approval.apply_reset(FEATURE, result)
+        target = self.ledger.rename(Path("other-ledger.md").resolve())
+        before = target.read_bytes()
+        self.ledger.symlink_to(target)
+        with self.assertRaises(approval.ReviewRequired):
+            approval.apply_reset(FEATURE, result)
+        self.assertEqual(target.read_bytes(), before)
+
+    def test_missing_file_and_changed_ledger_never_retain(self):
+        Path(FEATURE, "data-model.md").unlink()
+        result = self.evaluate()
+        self.assertEqual((result.decision, result.D), ("review required", self.design))
+        self.assertIn("data-model.md", approval.render_report(result, repository=self.repository))
+        self.write("plan.md", self.plan.replace("30", "90"))
+        self.assertEqual(self.evaluate().earliest_gate, "tasks")
+        self.write("plan.md", self.plan)
+        self.write("data-model.md", "# Records\n\nEach record has an expiry date.\n")
+        self.gates("set", "approval_reply=102")
+        self.assertEqual(self.evaluate().decision, "review required")
+        self.gates("set", "approval=pending")
+        pending = self.evaluate()
+        before = self.ledger.read_bytes()
+        self.assertEqual(pending.decision, "not approved")
+        approval.apply_reset(FEATURE, pending)
+        self.assertEqual(self.ledger.read_bytes(), before)
 
 
 class ArtifactInventoryTest(ApprovalRepository):

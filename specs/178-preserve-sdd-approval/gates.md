@@ -68,3 +68,6 @@ on the human's behalf.
 - 2026-12-17 — T004: 39 reapproval tests passed. Two reflows against one original and paired typography qualified; protected spans, list boundaries and mixed changes blocked. A changed limit within a wrap and apostrophe edit reported 30 → 90.
 - 2026-12-17 — T005: 45 reapproval tests and 69 related regression checks passed. Manually inspected synthetic retained and reopened reports: the original revision and next action precede line ranges and rules, with validation separate. Tested hostile markup, invalid ranges and the 16 KiB report bound.
 - 2026-12-17 — paused after T005: Phase 3: US1 — Retain the original decision (P1) done
+- 2026-12-17 — resumed: T006
+- 2026-12-17 — implement session: T006 (Phase 4: US2 — Catch material changes)
+- 2026-12-17 — T006: 57 approval tests and 69 related regression checks passed. Temporary ledgers exercised clarification, task-generation and analysis resets, preserved history, and stopped on uncertainty. Mixed in-memory spec and plan changes selected clarify; the original approval references remain unchanged. Task exceptions and gate integration remain T007 and T009.

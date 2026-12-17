@@ -37,7 +37,7 @@ same text without a verified answer never authorizes work.
 **Independent test:** A changed limit during reflow, a removed negation in
 an earlier commit or a contract-only edit blocks under the old approval.
 
-- [ ] T006 [US2] Test and compose all file decisions and earliest reset in `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py` per [data-model.md transitions](data-model.md#state-transitions) (FR-003, FR-005, FR-006). Default to review for unsupported differences. Exercise resets against the existing ledger CLI in temporary repositories.
+- [X] T006 [US2] Test and compose all file decisions and earliest reset in `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py` per [data-model.md transitions](data-model.md#state-transitions) (FR-003, FR-005, FR-006). Default to review for unsupported differences. Exercise resets against the existing ledger CLI in temporary repositories.
   Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) reports separate number and negation failures, changed intent, constraints, risk and acceptance criteria, mixed files and model-only changes. Reset clears active attribution, preserves history and reopens started downstream work without creating approval.
 
 ## Phase 5: US3 — Finish approved work without expanding it (P2)
