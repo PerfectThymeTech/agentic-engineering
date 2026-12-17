@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 1
+converge: converged
+converge_passes: 2
 converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-17
@@ -90,3 +90,5 @@ on the human's behalf.
 - 2026-12-17 — T013: both runner- and step-backed cutoff cases initially missed running work. All 82 focused tests passed: pickup 30 s, running and outstanding 1, no future execution or cancellation, no start for future or unallocated timestamps.
 - 2026-12-17 — T014: reproduced lost comparison rates for baseline-only conflicts. All 85 focused tests passed: comparison keeps 6/2 = 3 started jobs and 29 runner-seconds per push, boundary-spanning and undated conflicts suppress both rates, and run/job and action gaps follow their origins.
 - 2026-12-17 — implementation complete
+- 2026-12-17 — Convergence pass 2: all 14 tasks and 11 acceptance scenarios checked. All 602 harness tests passed, including 85 latency tests. Identical quickstart replays; combined conflict/cutoff replay retained the dispatch, one running job and 3 comparison jobs per push without a false miss. ShellCheck and diff checks passed; PowerShell lint had one unrelated warning, CodeQL no alerts.
+- 2026-12-17 — converged after 2 passes; tests green
