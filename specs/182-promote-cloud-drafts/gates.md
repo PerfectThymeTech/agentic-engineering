@@ -86,3 +86,4 @@ on the human's behalf.
 - 2026-12-17 — T011: Walked the quickstart matrix against setup, process and cloud PR command source: capability and receipt checks, both holds, manual recovery, disputed writes, independent starts and human merge; workstation command unchanged. All 946 offline harness tests passed with both pinned CI fixtures. ShellCheck passed; PSScriptAnalyzer 1.24.0 reported only the existing empty catch warning. All five gh-aw workflows compiled without drift. No rollout or live tests.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — Convergence pass 1: checked FR-001–009, SC-001–004, 14 scenarios, T001–T011, five plan decisions and principles I–VII. Appended T012–T015 for pre-call aborts, nonzero CLI refusals, skipped work and already-ready observation during activity. No design change.
+- 2026-12-17 — paused in converge after pass 1: Phase 7 complete; T012–T015 require a fresh implementation session
