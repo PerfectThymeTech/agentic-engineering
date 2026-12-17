@@ -12,7 +12,7 @@ root. Record observed results only in ledger history, research or the PR.
 
 ## Phase 1: Setup
 
-- [ ] T001 Start only after [PR #224's first approval](plan.md#first-approval-on-pr-224): verify the direct human `@copilot approve <full R>` reply against [the contract](contracts/approval.md#request-and-answer) and confirm `gates.md` already records full R, reply ID, verified approver and D in history. Stop on missing or uncertain evidence. Extend the temporary repository fixture in `tooling/tests/test_reapproval.py` with distinct design, request, recording and candidate commits, a squash queue, all design files and synthetic PR records. Test the fixture's distinct trees and identities without changing production behavior.
+- [X] T001 Start only after [PR #224's first approval](plan.md#first-approval-on-pr-224): verify the direct human `@copilot approve <full R>` reply against [the contract](contracts/approval.md#request-and-answer) and confirm `gates.md` already records full R, reply ID, verified approver and D in history. Stop on missing or uncertain evidence. Extend the temporary repository fixture in `tooling/tests/test_reapproval.py` with distinct design, request, recording and candidate commits, a squash queue, all design files and synthetic PR records. Test the fixture's distinct trees and identities without changing production behavior.
   Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) passes, including a recording commit whose text differs from the requested revision.
 
 ## Phase 2: Foundations

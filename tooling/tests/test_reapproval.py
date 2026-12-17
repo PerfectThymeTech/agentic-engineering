@@ -16,9 +16,7 @@ TASKS = ("# Tasks\n\n- T000 Record the event\n- [ ] T001 Build the form\n  Requi
          "- [ ] T002 Validate input\n  No authentication required.\n\n## Docs\n\n- [ ] T003 Update the guide\n")
 
 
-class ApprovalDriftTest(unittest.TestCase):
-    """SDD gates reopens analyze and approval when approved artifacts change afterwards."""
-
+class ApprovalRepository(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(chdir(directory))
@@ -27,13 +25,6 @@ class ApprovalDriftTest(unittest.TestCase):
         self.git("config", "user.name", "T")
         self.git("config", "commit.gpgsign", "false")
         Path(FEATURE).mkdir(parents=True)
-        self.write("spec.md", "# Spec\n\nFR-001 Log in.\n")
-        self.write("plan.md", "# Plan\n\nUse a form.\n")
-        self.write("tasks.md", TASKS)
-        self.ledger("pending")
-        self.commit("plan and tasks")
-        self.ledger("approved")
-        self.commit("approve")
 
     def git(self, *args):
         return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
@@ -47,12 +38,26 @@ class ApprovalDriftTest(unittest.TestCase):
     def write(self, name, text):
         Path(FEATURE, name).write_text(text, encoding="utf-8", newline="\n")
 
-    def ledger(self, approval):
-        self.write("gates.md", f"---\nfeature: 007-login\nissue: 7\napproval: {approval}\n---\n")
-
     def commit(self, message):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", message)
+
+
+class ApprovalDriftTest(ApprovalRepository):
+    """SDD gates reopens analyze and approval when approved artifacts change afterwards."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("spec.md", "# Spec\n\nFR-001 Log in.\n")
+        self.write("plan.md", "# Plan\n\nUse a form.\n")
+        self.write("tasks.md", TASKS)
+        self.ledger("pending")
+        self.commit("plan and tasks")
+        self.ledger("approved")
+        self.commit("approve")
+
+    def ledger(self, approval):
+        self.write("gates.md", f"---\nfeature: 007-login\nissue: 7\napproval: {approval}\n---\n")
 
     def test_unchanged_artifacts_ticked_and_added_tasks_pass(self):
         self.assertEqual(sdd_gates.approval_drift(FEATURE), [])
@@ -174,6 +179,93 @@ class ApprovalDriftTest(unittest.TestCase):
         head = self.squash_for_queue()
         result = sdd_gates.evaluate([f"{FEATURE}/plan.md"], draft=False, exempt=False, approval_history=head)
         self.assertTrue(any("changed after the implementation was approved" in m for m in result["messages"]))
+
+
+class ApprovalHistoryTest(ApprovalRepository):
+    """Keep the design, published question, approval transition and PR head distinct."""
+
+    def revision(self, message, minute):
+        timestamp = f"2026-01-01T12:{minute:02d}:00Z"
+        with patch.dict("os.environ", GIT_AUTHOR_DATE=timestamp, GIT_COMMITTER_DATE=timestamp):
+            self.commit(message)
+        return self.git("rev-parse", "HEAD")
+
+    def setUp(self):
+        super().setUp()
+        self.repository = "example/project"
+        self.number = 42
+        self.write("spec.md", "# Spec\n\n- **FR-001**: Keep records for 30 days.\n")
+        self.write("plan.md", "# Plan\n\nKeep records for 30 days.\n")
+        self.write("tasks.md", "## Phase 1: Storage\n\n- [ ] T001 Set retention (FR-001)\n"
+                               "  Check: Inspect the retention setting; expect 30 days.\n")
+        self.write("data-model.md", "# Records\n\nEach record has an expiry date.\n")
+        Path(FEATURE, "contracts/nested").mkdir(parents=True)
+        self.write("contracts/nested/retention.md", "Return the expiry date.\n")
+        ledger = "---\nfeature: 007-login\nissue: 7\nclarify: passed\nplan: done\ntasks: done\n"
+        self.write("gates.md", ledger + "analyze: in-progress\napproval: pending\nawaiting: agent\n---\n")
+        self.design = self.revision("design", 0)
+
+        self.analyzed = ledger + "analyze: passed\nanalyze_passes: 1\n"
+        self.write("gates.md", self.analyzed + "approval: pending\nawaiting: human\n---\n")
+        self.question = ("---\nfeature: 007-login\ngate: analyze\nround: 1\nstatus: open\n---\n"
+                         f"PR {self.repository}#{self.number}, issue #7, {FEATURE}, pass 1\n\n"
+                         "## Q1: Approve implementation\n\n"
+                         f"**Question:** Approve the spec, plan, tasks, data model and contracts at {self.design}?\n")
+        self.write("questions.md", self.question)
+        self.request = self.revision("publish question", 1)
+
+        author = {"login": "reviewer", "id": 17, "type": "User"}
+        self.permission = {"user": author.copy(), "permission": "write", "role_name": "write"}
+        self.reply = {"id": 101, "user": author, "body": f"@copilot approve {self.request}",
+                      "issue_url": f"https://api.github.com/repos/{self.repository}/issues/{self.number}",
+                      "html_url": f"https://github.com/{self.repository}/pull/{self.number}#issuecomment-101",
+                      "created_at": "2026-01-01T12:02:00Z", "updated_at": "2026-01-01T12:02:00Z"}
+
+    def record_approval(self):
+        self.write("questions.md", self.question.replace("status: open", "status: answered"))
+        self.write("gates.md", self.analyzed + "approval: approved\nawaiting: agent\n"
+                   f"approved_by: {self.reply['user']['login']}\napproval_request: {self.request}\n"
+                   f"approval_reply: {self.reply['id']}\n---\n\n## History\n\n"
+                   f"- Approved design {self.design} via {self.reply['html_url']}\n")
+        self.recording = self.revision("record approval", 3)
+        tasks = Path(FEATURE, "tasks.md").read_text(encoding="utf-8")
+        self.write("tasks.md", tasks.replace("[ ] T001", "[X] T001"))
+        self.candidate = self.revision("complete task", 4)
+        self.pr = {"number": self.number, "body": "Closes #7",
+                   "head": {"sha": self.candidate, "repo": {"full_name": self.repository}}}
+
+    def test_direct_reply_identifies_the_requested_design_not_the_recording_tree(self):
+        self.write("plan.md", "# Plan\n\nKeep records for 90 days.\n")
+        self.record_approval()
+        self.assertEqual(self.git("rev-parse", f"{self.request}^"), self.design)
+        self.assertEqual(self.git("rev-parse", f"{self.recording}^"), self.request)
+        self.assertEqual(self.git("rev-parse", f"{self.candidate}^"), self.recording)
+        self.assertEqual(self.git("diff", "--name-only", self.design, self.request).splitlines(),
+                         [f"{FEATURE}/gates.md", f"{FEATURE}/questions.md"])
+        self.assertIn(self.design, self.git("show", f"{self.request}:{FEATURE}/questions.md"))
+        self.assertIn("30 days", self.git("show", f"{self.design}:{FEATURE}/plan.md"))
+        self.assertIn("90 days", self.git("show", f"{self.recording}:{FEATURE}/plan.md"))
+        self.assertEqual(self.git("diff", "--name-only", self.recording, self.candidate), f"{FEATURE}/tasks.md")
+
+        self.assertIn("approval: pending", self.git("show", f"{self.request}:{FEATURE}/gates.md").splitlines())
+        ledger = self.git("show", f"{self.recording}:{FEATURE}/gates.md").splitlines()
+        self.assertIn("approval: approved", ledger)
+        self.assertIn(f"approval_request: {self.request}", ledger)
+        self.assertIn(f"approval_reply: {self.reply['id']}", ledger)
+        self.assertIn(f"approved_by: {self.reply['user']['login']}", ledger)
+        self.assertEqual(self.reply["body"], f"@copilot approve {self.request}")
+        repo = self.pr["head"]["repo"]["full_name"]
+        self.assertEqual(self.reply["issue_url"], f"https://api.github.com/repos/{repo}/issues/{self.pr['number']}")
+        self.assertEqual(self.reply["user"], self.permission["user"])
+
+    def test_queue_keeps_the_originating_pr_head_separate(self):
+        self.record_approval()
+        self.write("contracts/nested/retention.md", "Queue-only change.\n")
+        head = self.squash_for_queue()
+        self.assertEqual(head, self.pr["head"]["sha"])
+        self.assertEqual(self.git("rev-list", "--count", "HEAD"), "1")
+        self.assertEqual(self.git("rev-parse", f"{head}~3"), self.design)
+        self.assertEqual(self.git("diff", "--name-only", head, "HEAD"), f"{FEATURE}/contracts/nested/retention.md")
 
 
 if __name__ == "__main__":
