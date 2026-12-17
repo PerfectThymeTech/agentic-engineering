@@ -48,8 +48,14 @@ parallel, because the GitHub issue number becomes the feature number.
    don't create a second one. Update the existing `spec.md` only if the human
    explicitly asked to rewrite the specification. Otherwise, stop and tell them
    to resume with `__SPECKIT_COMMAND_AGENTIC_START__ <ISSUE_NUMBER>`.
-   Before rewriting an existing spec, initialize its ledger if necessary, then
-   set `clarify=pending plan=pending tasks=pending analyze=pending
+   Initialize the ledger if necessary. For `approval=approved`, leave its
+   gates intact until the requested edit. Before and after editing, run
+   `python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`.
+   Keep gates on `retained`; otherwise stop and follow the reported reset
+   or human review. Do not apply the pre-approval reset below.
+
+   Before rewriting an unapproved spec, set
+   `clarify=pending plan=pending tasks=pending analyze=pending
    approval=pending approved_by= implement=pending converge=pending
    awaiting=agent` with `gates.py set`, and log that the rewrite invalidated
    the gates. Preserve the history and round counts. If `questions.md` has

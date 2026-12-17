@@ -172,7 +172,13 @@ Command ends after Phase 1 design. Report branch, IMPL_PLAN path, and generated 
 
 ## Agentic SDD: ledger update
 
-After `plan.md` is written successfully:
+After writing the plan or its outputs (including `data-model.md` and
+contracts), if `approval=approved` run
+`python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`.
+Return with gates unchanged on `retained`; otherwise stop and follow the
+reported reset or human review. Do not reset by filename.
+
+Only for a previously unapproved design, after `plan.md` is written successfully:
 
 1. Run
    `python3 .specify/extensions/agentic/scripts/python/gates.py set --feature-dir <FEATURE_DIR> plan=done`

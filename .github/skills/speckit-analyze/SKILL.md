@@ -48,15 +48,19 @@ take precedence:
    (PowerShell: `.specify/extensions/agentic/scripts/powershell/resolve-feature.ps1 -Json`).
    In this section, `gates.py <subcommand>` means
    `python3 .specify/extensions/agentic/scripts/python/gates.py <subcommand> --feature-dir <FEATURE_DIR>`
-   (use `python` if `python3` is unavailable). Check the preconditions. If the
-   ledger shows `analyze=passed` and `approval=pending`, the loop is only
-   waiting for approval: ingest the answer (step 1) and continue at step 6.
+   (use `python` if `python3` is unavailable). Check the preconditions.
+   For `approval=approved`, on re-entry and after design edits run
+   `python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`.
+   On `retained` return without resetting the gates. Otherwise stop for
+   the reported reset or human review. If `analyze=passed` and
+   `approval=pending`, go directly to step 6 to verify the existing request;
+   never mark its question answered in step 1.
    Otherwise, run `gates.py set analyze=in-progress awaiting=agent`.
 
 1. **Ingest pending answers.** If `<FEATURE_DIR>/questions.md` has
    `gate: analyze` and `status: open`, collect answers from the user input or
    the triggering pull request comment (`Q1: A`, `Q2: yes`,
-   `accept Q3: <reason>`, `approve`, or a short custom resolution). Apply them
+   `accept Q3: <reason>`, or a short custom resolution). Apply them
    (step 4). Unanswered questions are asked again after the next pass. When
    every question is answered, set `status: answered`.
 
@@ -120,7 +124,8 @@ take precedence:
    Use the existing severity, finding limit and human loop; never rewrite
    tasks during the pass or add another gate.
 
-   Increment `analyze_passes` with `gates.py set analyze_passes=<n>`. Ignore
+   Increment `analyze_passes` with `gates.py set analyze_passes=<n>` for a
+   pass with findings. For a clean pass defer this update to step 6. Ignore
    findings already listed under `## Accepted risks` in `gates.md`; match them
    by category, location, and summary, because IDs can shift between passes.
 
@@ -175,33 +180,44 @@ take precedence:
    say so in the question (`reappeared after remediation`) and recommend a
    different fix.
 
-6. **Approval.** When a pass reports no unresolved findings, count the
-   unchecked items in every file under `<FEATURE_DIR>/checklists/`. Then ask:
+6. **Approval.** After a clean pass, commit and push the complete design
+   with approval pending and the previous pass count. Call its full SHA D.
+   Report all unchecked items under `<FEATURE_DIR>/checklists/` and explain
+   that approval permits proceeding with them unchecked, in the PR comment.
+   In both modes publish exactly one question in `questions.md`, substituting
+   the real values (`<feature>` is the directory basename, `<FEATURE_DIR>`
+   its repository-relative path without a trailing slash):
 
    ```markdown
-   **Question:** Do you approve the spec, plan, and tasks for implementation?
+   ---
+   feature: <feature>
+   gate: analyze
+   round: <n>
+   status: open
+   ---
+   PR <owner/repo>#<PR>, issue #<issue>, <FEATURE_DIR>, pass <n>
 
-   Why it matters: implementation starts automatically once you approve.
-   <If any checklist has unchecked items: "Checklists with unchecked items:
-   <file>: <n> unchecked (<item summaries>). Approving also confirms that
-   implementation may proceed with these items unchecked.">
+   ## Q1: Approve implementation
 
-   | Option | Description |
-   | --- | --- |
-   | A | Approve: start implementation |
-   | B | Request changes (describe them) |
+   **Question:** Approve the spec, plan, tasks, data model and contracts at <D>?
    ```
 
-   In async mode, this is the only question in `questions.md`.
+   Run `gates.py set analyze=passed analyze_passes=<n> approval=pending approved_by= approval_request= approval_reply= awaiting=human`
+   and log the clean pass and D. Commit and push **only** the question and
+   ledger directly on D. Call this commit's full SHA R. Ask on the PR for
+   one standalone unedited `@copilot approve <R>` or requested changes.
+   Short `@copilot approve` or `@copilot Q1: A` needs one verified preceding
+   Actions notice matching this request. Stop until a human replies.
 
-   Before asking, record the clean pass:
-   `gates.py set analyze=passed` and
-   `gates.py log "analyze passed after <n> pass(es); waiting for approval"`.
-   The phase is now `approval`. On approval, run
-   `gates.py set approval=approved approved_by=<login> awaiting=agent` (the
-   login without `@`) and `gates.py log "approved for implementation by @<login>"`.
-   Use the login of the person who answered. Treat requested changes as
-   remediation answers: set `analyze=in-progress` and go back to step 4.
+   On resume do not republish. For requested changes mark the question
+   answered, set `analyze=in-progress` and go back to step 4. For approval
+   use the actual PR comment ID and fresh authenticated reads:
+   `python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --verify-reply <id>`.
+   If unavailable or uncertain, stop for human review. Only on success use
+   the verified login without `@` and verified references:
+   `gates.py set approval=approved approved_by=<login> approval_request=<R> approval_reply=<id> awaiting=agent`.
+   Mark the question answered, log D, R, the reply permalink and approver,
+   then commit and push the decision separately before implementation.
 
 7. **Report.** Show the final pass's report, the number of passes, the risks
    that were accepted, and the next step: `/speckit-implement`, or

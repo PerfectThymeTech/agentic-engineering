@@ -61,15 +61,20 @@ in the new plan, not by batching commits or extending the session.
 
 ## Agentic SDD: ledger update
 
-After `tasks.md` is written successfully:
+After editing approved tasks, run
+`python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`.
+On `retained` preserve approval and all passed gates. Otherwise stop for the
+reported reset or human review. A new ID or reference alone proves nothing.
+
+Only for a previously unapproved design, after `tasks.md` is written successfully:
 
 1. Run
    `python3 .specify/extensions/agentic/scripts/python/gates.py set --feature-dir <FEATURE_DIR> tasks=done`
    (use `python` if `python3` is unavailable).
 2. Check whether `<FEATURE_DIR>/questions.md` has both `gate: analyze` and
    `status: open` in its front matter. If there are open analyze questions,
-   the ledger shows `analyze=in-progress` or `analyze=passed`, or the ledger
-   shows `approval=approved`, set `analyze=pending approval=pending approved_by=`
+   or the ledger shows `analyze=in-progress` or `analyze=passed`,
+   set `analyze=pending approval=pending approved_by=`
    so analysis and approval run again on the new task list. Open analyze
    questions trigger this reset even if `analyze=pending` after a previous
    task rewrite. Mark those open analyze questions `status: superseded` and

@@ -31,6 +31,23 @@ ledger history (`gates.py log`), the feature's `research.md` or the pull request
 Never direct evidence anywhere in `tasks.md`, including beside or under a task.
 Adding a note to an approved task reopens approval.
 
+**Approval guard overrides the core append format.** On entry, before each pass,
+after every design edit or append and before handoff, run
+`python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`
+with fresh authenticated evidence. Only `retained` permits work. Otherwise
+stop for the reported reset or human review; never assume additions are safe.
+
+For every gap, including a failed check or human direction, use
+`tooling.ci.approval.TaskPlan(inventory(feature, D)).followup(number, verb, source)`
+from the verified design D, not candidate text. Append only the next
+`## Phase N: Convergence` at EOF, surrounded by blank lines, and the returned
+lines in increasing ID order starting after the current maximum. Use
+`Complete`, `Correct` or `Test` and one unique `FR-###` or `SC-###`. Copy the
+entire approved obligation and the unique linked task's inline `Check:` and
+expected outcome verbatim. No altered or extra text, labels, gap suffixes,
+notes or continuations. Without a unique match stop for human review before
+writing. Keep earlier sections intact except for completion ticks.
+
 0. **Ingest pending answers.** If `<FEATURE_DIR>/questions.md` has
    `gate: converge` and `status: open`, read the human's direction from the
    user input or the triggering pull request comment. For example: `Q1: A`
@@ -39,8 +56,8 @@ Adding a note to an approved task reopens approval.
    answering this question, stop. A routine `@copilot continue` is not an
    answer. When integrating the decision, set `status: answered` and log it.
    - **A scope change reopens the design.** Record it in `spec.md`, then run
-     `gates.py set clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending converge_gap_passes=0 awaiting=agent`
-     and `gates.py log "converge answer changed scope; design gates reopened"`.
+     the guard. Require reopening from clarification and fresh approval;
+     stop for human review if the guard cannot confirm that reset.
      Commit and push, then continue with `/speckit-agentic-start`.
      Never keep converging under the previous approval, even if clarify
      later finds nothing more to change.
