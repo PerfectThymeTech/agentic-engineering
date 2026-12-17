@@ -1,14 +1,3 @@
-<!--
-Sync Impact Report
-- Version: 1.0.0 → 1.1.0 (MINOR: adds the optional idea-assessment track)
-- Modified principles: II. Humans Own Intent and Decisions (assessment verdicts
-  need human acceptance); IV. One Issue, One Feature, One Branch, One Pull
-  Request (assessment directories are owned per issue inside `.specify/`)
-- Added sections: none (Development Workflow gains an optional step 0)
-- Templates: no changes required; `/speckit-plan` and `/speckit-analyze` read
-  this file at runtime
-- Follow-up TODOs: none
--->
 # Agentic Engineering Constitution
 
 This constitution governs every feature built in this repository, whether a
@@ -100,6 +89,10 @@ alternative in `plan.md` together with the reason it was rejected. Commits use
 Conventional Commit messages that end with `Refs #<issue>`, so the history
 maps code to intent.
 
+The final line of a managed SDD pull request body must be `Refs #<issue>`.
+On an SDD squash commit that lands on the default branch, only GitHub-generated
+co-author attribution and its separator may follow that line.
+
 ## Technology Constraints
 
 This repository is a process template and doesn't prescribe a technology
@@ -146,4 +139,4 @@ To amend it:
 Reviewers check every pull request for compliance. Any complexity that goes
 against Principle VII must be justified in `plan.md`.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-03
+**Version**: 1.1.1 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-16
