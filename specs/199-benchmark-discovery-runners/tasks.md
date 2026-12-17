@@ -34,7 +34,7 @@ both runs must produce the same digest and three known answers.
 **Independent test:** Exercise dispatch conditions, tools, denied access and
 paired job records using synthetic inputs, without GitHub calls.
 
-- [ ] T002 [US2] Test the workflow contract first in `tooling/tests/test_discovery_benchmark.py`, then add `.github/workflows/discovery-benchmark.yml` and probe output support in `tooling/ci/discovery_benchmark.py` (FR-001–004, FR-010, SC-002).
+- [X] T002 [US2] Test the workflow contract first in `tooling/tests/test_discovery_benchmark.py`, then add `.github/workflows/discovery-benchmark.yml` and probe output support in `tooling/ci/discovery_benchmark.py` (FR-001–004, FR-010, SC-002).
   Cover the actor, confirmation, attempt and default-branch guards, pinned
   checkout and HEAD verification, exactly two independent jobs, equal limits,
   tools, one separate bounded and timed read per job, replay and failure

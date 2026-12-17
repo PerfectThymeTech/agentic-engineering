@@ -5,8 +5,10 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
+import time
 from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import call, patch
@@ -15,6 +17,8 @@ import triage_sweep
 
 REPOSITORY = "example/discovery"
 HEAD_SHA = "a" * 40
+TOOLS = ("git", "gh", "jq", "bash", "timeout")
+MARKER = "DISCOVERY_RESULT="
 
 
 def fixtures() -> list[dict]:
@@ -52,11 +56,56 @@ def replay() -> dict:
     return {"digest": hashlib.sha256(inputs).hexdigest(), "outputs": outputs}
 
 
+def permission() -> None:
+    endpoint = f"repos/{os.environ['GITHUB_REPOSITORY']}/pulls?per_page=1"
+    start = time.monotonic()
+    try:
+        result = subprocess.run(["gh", "api", "--method", "GET", endpoint], timeout=10,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ok = result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    print(f"ok={str(ok).lower()}")
+    print(f"elapsed_ms={round((time.monotonic() - start) * 1000)}")
+
+
+def tool_version(tool: str) -> str | None:
+    try:
+        result = subprocess.run([tool, "--version"], timeout=10, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True, errors="replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    version = re.search(r"\d+(?:\.\d+)+", result.stdout.partition("\n")[0])
+    return version.group() if result.returncode == 0 and version else None
+
+
+def probe() -> int:
+    versions = {"python": sys.version.split()[0], **{tool: tool_version(tool) for tool in TOOLS}}
+    read_ok = os.environ["READ_OK"] == "true"
+    try:
+        result = replay()
+    except RuntimeError:
+        result = {"digest": None, "outputs": None}
+    evidence = {
+        "run_id": int(os.environ["GITHUB_RUN_ID"]), "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+        "sha": os.environ["GITHUB_SHA"], "label": os.environ["LABEL"],
+        "versions": versions, "read_ok": read_ok, "read_ms": int(os.environ["READ_MS"]), **result,
+    }
+    print(MARKER + json.dumps(evidence, separators=(",", ":")))
+    return 0 if read_ok and all(versions.values()) and result["outputs"] is not None else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["replay"])
-    parser.parse_args()
+    parser.add_argument("command", choices=["replay", "permission", "probe"])
+    args = parser.parse_args()
     try:
+        if args.command == "permission":
+            # Pass failures to the token-free step so both jobs still replay.
+            permission()
+            return 0
+        if args.command == "probe":
+            return probe()
         print(json.dumps(replay()))
     except RuntimeError as exc:
         print(f"replay failed: {exc}", file=sys.stderr)

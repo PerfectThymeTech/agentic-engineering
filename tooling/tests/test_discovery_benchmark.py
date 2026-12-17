@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -77,3 +78,81 @@ class ReplayTest(unittest.TestCase):
                 self.assertNotEqual(benchmark.main(), 0)
                 self.assertEqual(out.getvalue(), "")
                 self.assertIn(f"replay failed: {reason}", err.getvalue())
+
+
+class WorkflowTest(unittest.TestCase):
+    def test_one_guarded_pair_only(self):
+        workflows = CI.parents[1] / ".github/workflows"
+        text = (workflows / "discovery-benchmark.yml").read_text()
+        self.assertEqual(re.findall(r"^  ([\w-]+):", text, re.M),
+                         ["workflow_dispatch", "contents", "pull-requests", "discover"])
+        self.assertIn("name: Discovery runner benchmark\n", text)
+        self.assertNotIn("Discovery runner benchmark", (workflows / "sdd-triage-sweep.yml").read_text())
+        self.assertIn("confirm:", text)
+        self.assertIn("type: boolean\n        default: false", text)
+        guard = text.split("    if: ", 1)[1].split("    strategy:", 1)[0]
+        self.assertEqual(" ".join(guard.split()).removeprefix(">- "), (
+            "inputs.confirm && github.run_attempt == '1' && "
+            "github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && "
+            "vars.SDD_BENCHMARK_ACTOR_ID != '' && github.actor_id == vars.SDD_BENCHMARK_ACTOR_ID"))
+        self.assertIn("fail-fast: false\n      matrix:\n        runner: [ubuntu-latest, ubuntu-slim]\n"
+                      "    runs-on: ${{ matrix.runner }}\n    timeout-minutes: 5\n", text)
+        self.assertNotRegex(text, r"needs:|concurrency:|environment:|max-parallel:|write|--sweep|dispatches")
+        self.assertIn("permissions:\n  contents: read\n  pull-requests: read", text)
+        self.assertEqual(text.count("permissions:"), 1)
+        self.assertEqual(text.count("uses:"), 1)
+        self.assertRegex(text, r"uses: actions/checkout@[0-9a-f]{40} # v\d+\.\d+\.\d+")
+        for setting in ("ref: ${{ github.sha }}", "persist-credentials: false",
+                        "sparse-checkout: tooling/ci", "shell: bash", 'git rev-parse HEAD'):
+            self.assertIn(setting, text)
+        self.assertEqual(text.count("github.token"), 1)
+        self.assertEqual(text.count("discovery_benchmark.py permission"), 1)
+        self.assertIn('permission >> "$GITHUB_OUTPUT"', text)
+        self.assertIn("discovery_benchmark.py probe", text.split("GH_TOKEN:")[1].split("\n      - ")[1])
+
+    def test_permission_discards_response_and_diagnostics_even_on_timeout(self):
+        for result in (0, 1, FileNotFoundError(), subprocess.TimeoutExpired("gh", 10)):
+            with self.subTest(result=result), patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}, clear=True), \
+                    patch.object(sys, "argv", ["benchmark", "permission"]), \
+                    patch.object(subprocess, "run") as run, redirect_stdout(StringIO()) as out, \
+                    redirect_stderr(StringIO()) as err:
+                if isinstance(result, Exception):
+                    run.side_effect = result
+                else:
+                    run.return_value = subprocess.CompletedProcess([], result, "private", "diagnostic")
+                self.assertEqual(benchmark.main(), 0)
+                run.assert_called_once_with(["gh", "api", "--method", "GET", "repos/o/r/pulls?per_page=1"],
+                                            timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.assertRegex(out.getvalue(), rf"^ok={str(result == 0).lower()}\nelapsed_ms=\d+\n$")
+                self.assertEqual(err.getvalue(), "")
+
+    def test_probe_records_failures_without_skipping_replay(self):
+        for denied, missing, mismatch in ((False, False, False), (True, False, False),
+                                          (False, True, False), (False, False, True)):
+            env = {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SHA": "b" * 40,
+                   "LABEL": "ubuntu-slim", "READ_OK": str(not denied).lower(), "READ_MS": "125"}
+
+            def version(cmd, **kwargs):
+                if missing and cmd[0] == "jq":
+                    raise FileNotFoundError()
+                return subprocess.CompletedProcess(cmd, 0, f"{cmd[0]} 2.3.4\nprivate")
+
+            with self.subTest(env=env, missing=missing, mismatch=mismatch), patch.dict(os.environ, env, clear=True), \
+                    patch.object(subprocess, "run", side_effect=version), patch.object(sys, "argv", ["test", "probe"]), \
+                    patch.object(triage_sweep, "main", wraps=triage_sweep.main) as resolve, \
+                    redirect_stdout(StringIO()) as out:
+                if mismatch:
+                    resolve.return_value = 1
+                self.assertEqual(benchmark.main(), int(denied or missing or mismatch))
+                self.assertEqual(len(out.getvalue().splitlines()), 1)
+                self.assertTrue(out.getvalue().startswith("DISCOVERY_RESULT="))
+                self.assertNotIn("private", out.getvalue())
+                evidence = json.loads(out.getvalue().split("=", 1)[1])
+                self.assertEqual((evidence["label"], evidence["run_id"], evidence["attempt"], evidence["sha"]),
+                                 ("ubuntu-slim", 42, 1, env["GITHUB_SHA"]))
+                self.assertEqual(evidence["read_ok"], not denied)
+                self.assertEqual(evidence["read_ms"], 125)
+                self.assertEqual(set(evidence["versions"]), {"python", "git", "gh", "jq", "bash", "timeout"})
+                self.assertEqual(evidence["versions"]["jq"] is None, missing)
+                self.assertEqual(evidence["outputs"], None if mismatch else [[], [7], [7, 9]])
+                self.assertEqual(resolve.call_count, 1 if mismatch else 3)

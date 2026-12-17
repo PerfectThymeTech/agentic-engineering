@@ -53,3 +53,6 @@ on the human's behalf.
 - 2026-12-17 — implement session: T001 (Phase 3: US1 — Verify discovery offline)
 - 2026-12-17 — T001: test-first import failed before implementation; 5 replay tests and 80 related regressions passed. Repeated CLI output: [], [7], [7, 9], SHA-256 808a20b673b56a75b273bbd386c32d9fa0cee7d692acb79bbf293f36d462e64b. No live sampling.
 - 2026-12-17 — paused after T001: Phase 3 done
+- 2026-12-17 — resumed: T002
+- 2026-12-17 — implement session: T002–T003 (Phase 4: US2 — Authorize a limited comparison)
+- 2026-12-17 — T002: tests failed before the workflow and probe existed; all 8 tests, action pins and pinned actionlint passed. Simulated success and denied reads produced the same three lists; denial failed the probe. No dispatch or live PR read.
