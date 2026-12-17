@@ -798,7 +798,11 @@ class GateScriptsSourceTest(unittest.TestCase):
                    "RUNNER_TEMP": "runner", "GITHUB_OUTPUT": "out.txt"}
             result = subprocess.run([bash, "step.sh"], cwd=tmp, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            picked = Path(tmp, "out.txt").read_text().strip().removeprefix("dir=")
+            outputs = dict(line.split("=", 1) for line in Path(tmp, "out.txt").read_text().splitlines())
+            picked = outputs["dir"]
+            expected = head if picked == "tooling/ci" else merge if change_ci else git_("rev-parse", "main")
+            self.assertEqual(outputs["sha"], expected)
+            self.assertIn("HARNESS_SHA: ${{ steps.harness.outputs.sha }}", self.WORKFLOW)
             directory = Path(picked) if Path(picked).is_absolute() else Path(tmp, picked)
             contents = tuple(Path(directory, name).read_text().strip() for name in ("gate.py", "other.py"))
             return picked, contents, result.stdout
@@ -1140,6 +1144,7 @@ class AuthorGateTest(unittest.TestCase):
 
 
 class TriageSweepTest(unittest.TestCase):
+    HEAD = "a" * 40
     REVIEW_AT = "2026-12-05T21:29:06Z"
     COPILOT = {"login": "Copilot", "type": "Bot"}
 
@@ -1147,7 +1152,7 @@ class TriageSweepTest(unittest.TestCase):
         repo = {"full_name": "octo/repo"}
         pr = {"number": 14, "state": "open", "draft": False, "labels": [], "assignees": [],
               "user": {"login": "maintainer", "type": "User"},
-              "head": {"repo": repo, "sha": "abc123", "ref": "feature/x"}, "base": {"repo": repo}}
+              "head": {"repo": repo, "sha": self.HEAD, "ref": "feature/x"}, "base": {"repo": repo}}
         pr.update(extra)
         return pr
 
@@ -1391,6 +1396,7 @@ class TriageSweepTest(unittest.TestCase):
         threads = [self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply"))]
         responses = {
             ("api", "repos/octo/repo/pulls/14"): json.dumps(self.pr()),
+            ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): self.HEAD,
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
             ("api", "repos/octo/repo/collaborators/maintainer/permission"): '{"permission":"admin"}',
         }
@@ -1410,7 +1416,7 @@ class TriageSweepTest(unittest.TestCase):
                 self.assertEqual(dispatch.called, dispatched)
                 if dispatched:
                     dispatch.assert_called_once_with(
-                        triage_sweep.dispatch_command("octo/repo", "main", 14, "abc123", "maintainer"), False)
+                        triage_sweep.dispatch_command("octo/repo", "main", 14, self.HEAD, "maintainer"), False)
                     recent.assert_any_call("octo/repo", "2026-12-05T22:00:00Z")
 
     def escalation(self, at="2026-12-05T21:50:00Z"):
@@ -1473,17 +1479,15 @@ class TriageSweepTest(unittest.TestCase):
                 self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if reopen else [])
 
     def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None,
-                   gates_pages=None, live_head="abc123", failed_read=None, sweep_runs=(), dispatched=None,
+                   gates_pages=None, live_head=HEAD, failed_read=None, sweep_runs=(), dispatched=None,
                    triage_runs=(), live_changes=None, recent=()):
         calls = []
-        runs_api = "repos/octo/repo/actions/workflows/sdd-gates.yml/runs?head_sha=abc123&per_page=100"
+        runs_api = f"repos/octo/repo/actions/workflows/sdd-gates.yml/runs?head_sha={self.HEAD}&per_page=100"
         pr_api = "repos/octo/repo/pulls/14"
         if gates_pages is None:
             gates_pages = [{"workflow_runs": []}]
         responses = {
-            ("api", pr_api): json.dumps(self.pr(
-                body="Closes #3", labels=[{"name": name} for name in labels],
-                head={"repo": {"full_name": "octo/repo"}, "sha": "abc123", "ref": "feature/x"})),
+            ("api", pr_api): json.dumps(self.pr(body="Closes #3", labels=[{"name": name} for name in labels])),
             ("api", pr_api, "--jq", ".head.sha"): live_head + "\n",
             ("api", "--paginate", "--slurp", runs_api): json.dumps(gates_pages),
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
@@ -1518,6 +1522,7 @@ class TriageSweepTest(unittest.TestCase):
         with patch.object(triage_sweep.os, "environ", environ), patch.object(triage_sweep.sys, "argv", ["x", *argv]), \
                 redirect_stdout(StringIO()) as out, \
                 patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
+                patch.object(triage_sweep, "_review_head", return_value=self.HEAD), \
                 patch.object(triage_sweep, "fetch_threads", return_value=threads), \
                 patch.object(triage_sweep, "refresh_index") as refresh_index, \
                 patch.object(triage_sweep, "fetch_timeline",
@@ -1908,7 +1913,7 @@ class TriageSweepTest(unittest.TestCase):
     def test_gates_count_mode_writes_its_outputs(self):
         threads = [dict(self.thread("copilot-pull-request-reviewer", False, self.escalation()), id="T9"),
                    dict(self.thread(), id="T8")]
-        calls, out = self.run_reopen(["--count-review-threads"], threads)
+        calls, out = self.run_reopen(["--count-review-threads"], threads, live_head="a" * 40)
         self.assertEqual(calls, [])
         self.assertIn("unresolved=2\nescalated=1\nescalated_ids=T9\n", out)
     def test_selects_the_pull_requests_an_event_concerns(self):
@@ -1916,14 +1921,14 @@ class TriageSweepTest(unittest.TestCase):
         closed = self.pr(number=16, state="closed")
         responses = {
             ("api", "repos/octo/repo/pulls/14"): self.pr(),
-            ("api", "--paginate", "--slurp", "repos/octo/repo/commits/abc123/pulls?per_page=100"):
+            ("api", "--paginate", "--slurp", f"repos/octo/repo/commits/{self.HEAD}/pulls?per_page=100"):
                 [[self.pr(), other], [closed]],
             ("api", "--paginate", "--slurp", "repos/octo/repo/pulls?state=open&per_page=100"):
                 [[self.pr(), other]],
         }
         with patch.object(triage_sweep, "gh_text", side_effect=lambda args, **kw: json.dumps(responses[tuple(args)])):
             self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "14", "")], [14])
-            self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "", "abc123")], [14])
+            self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "", self.HEAD)], [14])
             self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "", "")], [14, 15])
             self.assertEqual([p["number"] for p in triage_sweep.select_prs("octo/repo", "14", "abc123")], [14])
 
@@ -1987,7 +1992,7 @@ class TriageSweepTest(unittest.TestCase):
             self.assertEqual(out.getvalue().strip(), "prs=[14, 17]")
 
     def test_head_completion_routes_only_eligible_prs_and_skips_visible_dispatch(self):
-        sha = "a" * 40
+        sha = "b" * 40
         head = {"repo": {"full_name": "octo/repo"}, "sha": sha, "ref": "feature/x"}
         prs = [self.pr(head=head), self.pr(number=15, draft=True, head=head),
                self.pr(number=16, head=dict(head, repo={"full_name": "stranger/repo"})),
@@ -1996,6 +2001,7 @@ class TriageSweepTest(unittest.TestCase):
             ("api", "--paginate", "--slurp", f"repos/octo/repo/commits/{sha}/pulls?per_page=100"):
                 json.dumps([prs]),
             ("api", "repos/octo/repo/pulls/14"): json.dumps(prs[0]),
+            ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): sha,
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
             ("api", "repos/octo/repo/collaborators/requester/permission"): '{"permission":"write"}',
         }
@@ -2023,12 +2029,30 @@ class TriageSweepTest(unittest.TestCase):
         self.assertIn("PR #16: skip: the branch isn't in this repository", out.getvalue())
         self.assertIn("PR #14: skip: triage was already started", out.getvalue())
 
+    def test_sweep_isolates_incomplete_history_to_the_affected_pr(self):
+        prs = [self.pr(), self.pr(number=15)]
+        histories = [triage_sweep.HistoryIncomplete("PR head changed"), (self.timeline(), [self.thread()])]
+        env = {"GITHUB_REPOSITORY": "octo/repo", "DRY_RUN": "true"}
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
+                patch.object(triage_sweep, "select_prs", side_effect=[prs, [prs[1]]]), \
+                patch.object(triage_sweep, "verified_review_history", side_effect=histories), \
+                patch.object(triage_sweep, "permission_checker", return_value=lambda login: True), \
+                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "gh_text", return_value="main"), \
+                patch.object(triage_sweep, "run_gh") as run, redirect_stdout(StringIO()) as out:
+            self.assertEqual(triage_sweep.main(), 1)
+            run.assert_called_once_with(triage_sweep.dispatch_command(
+                "octo/repo", "main", 15, self.HEAD, "requester"), True)
+            self.assertIn("PR #14: Review history incomplete", out.getvalue())
+
     def test_event_without_untriaged_threads_never_loads_triage_runs_or_dispatches(self):
         env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14"}
         responses = {
             ("api", "repos/octo/repo/pulls/14"): json.dumps(self.pr()),
             ("api", "--paginate", "--slurp", "repos/octo/repo/issues/14/timeline?per_page=100"):
                 json.dumps([self.timeline()]),
+            ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): self.HEAD,
         }
         with patch.object(triage_sweep.os, "environ", env), redirect_stdout(StringIO()) as out, \
                 patch.object(triage_sweep, "fetch_triage_runs", side_effect=AssertionError("unexpected run lookup")), \
@@ -2037,7 +2061,7 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_threads", return_value=[self.thread("a-person")]) as threads:
             self.assertEqual(triage_sweep.main(), 0)
         self.assertEqual([tuple(call.args[0]) for call in gh.call_args_list], list(responses))
-        threads.assert_called_once_with("octo/repo", 14)
+        threads.assert_called_once_with("octo/repo", 14, head=self.HEAD)
         self.assertIn("PR #14: skip: no Copilot thread waits for triage", out.getvalue())
 
     def test_waits_for_the_requested_copilot_review(self):
@@ -2305,6 +2329,9 @@ class TriageWorkflowTest(unittest.TestCase):
                 "authorAssociation": "OWNER" if author is self.OWNER else "NONE", "author": author}
 
     def thread(self, tid, *comments):
+        # The A/B/C routing fixtures number comments locally within each thread.
+        if len(tid) == 1 and tid.isalpha() and tid != "A":
+            comments = [dict(c, databaseId=ord(tid) * 100 + c["databaseId"]) for c in comments]
         return {"id": tid, "isResolved": False, "isOutdated": False, "path": "a.py", "line": 1, "originalLine": 1,
                 "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": list(comments)}}
 
@@ -2679,24 +2706,56 @@ esac
                 self.assertFalse(any("dispatches" in c or "workflow run" in c for c in calls))
                 self.assert_unverified_opening()
 
-    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None, decision_id="", group=None):
+    @staticmethod
+    def workflow_history(locks, labels, events):
+        if labels is None:
+            labels = [{"id": f"L{i}", "createdAt": t, "label": {"name": "sdd:review-triage"}}
+                      for i, t in enumerate(locks)]
+        if events is None:
+            events = [{"id": i, "event": "labeled", "created_at": e["createdAt"], "label": e["label"]}
+                      for i, e in enumerate(labels, 1)]
+        return labels, events
+
+    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None, decision_id="", group=None,
+                 *, labels=None, events=None, comment_pages=None, permission="admin", change_head=False,
+                 revision="b" * 40, source=None):
         """Runs the thread snapshot step against fake `gh` responses and returns threads.json. The step's
         outputs (GITHUB_OUTPUT) are in self.outputs."""
+        labels, events = self.workflow_history(locks, labels, events)
+        head = (evidence or {}).get("head", "a" * 40)
+        self.snapshot_reads = []
+
         def gh(args, **kwargs):
             query = next((a[6:] for a in args if a.startswith("query=")), "")
+            fields = dict(a.split("=", 1) for a in args if "=" in a)
             if args[:3] == ["gh", "api", "repos/octo/repo/collaborators/owner/permission"]:
-                data = {"permission": "admin"}
+                data = {"permission": permission}
             elif args[:2] == ["gh", "api"] and "/collaborators/" in args[2]:
                 data = {"permission": "read"}
+            elif args[-1] == "repos/octo/repo/issues/14/timeline?per_page=100":
+                self.assertEqual(args[2:4], ["--paginate", "--slurp"])
+                self.snapshot_reads.append("rest")
+                data = [events[i:i + 100] for i in range(0, len(events), 100)] or [[]]
+            elif args[:3] == ["gh", "api", "repos/octo/repo/issues/comments/401"]:
+                data = next(e for e in events if e["id"] == 401)
+            elif "IssueComment" in query:
+                self.assertEqual(fields["id"], "IC_401")
+                data = {"data": {"node": source}}
+            elif "id" in fields:
+                data = {"data": {"node": {"comments": comment_pages[fields["id"]][fields["after"]]}}}
             elif "LABELED_EVENT" in query:
-                data = {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": [
-                    {"createdAt": t, "label": {"name": "sdd:review-triage"}} for t in locks]}}}}}
+                start = int(fields.get("after", 0))
+                self.snapshot_reads.append(start)
+                page = {"nodes": labels[-100:] if "last: 100" in query else labels[start:start + 100],
+                        "pageInfo": {"hasNextPage": start + 100 < len(labels), "endCursor": str(start + 100)}}
+                data = {"data": {"repository": {"pullRequest": {"headRefOid": head, "timelineItems": page}}}}
             elif "reviewThreads" in query:
-                data = {"data": {"repository": {"pullRequest": {"reviewThreads": {
+                data = {"data": {"repository": {"pullRequest": {"headRefOid": head, "reviewThreads": {
                     "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": threads}}}}}
             else:
                 summary = {"body": "### Review triage: round 1" + self.FOOTER, "author": self.TRIAGE}
-                data = {"data": {"repository": {"pullRequest": {"comments": {
+                live = "c" * 40 if change_head else head
+                data = {"data": {"repository": {"pullRequest": {"headRefOid": live, "comments": {
                     "pageInfo": {"hasNextPage": False, "endCursor": None},
                     "nodes": [summary] * rounds + ([group] if group else [])}}}}}
             return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data), stderr="")
@@ -2709,9 +2768,14 @@ esac
             env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "THREADS_JSON": str(out), "GITHUB_OUTPUT": str(outputs),
                    "GITHUB_STEP_SUMMARY": str(Path(tmp, "summary")),
                    "TRUSTED_USERS": "Copilot copilot-pull-request-reviewer github-actions", "BLOCKED_USERS": "",
-                   "EVIDENCE": json.dumps(evidence), "DECISION_ID": decision_id}
-            with patch.dict(os.environ, env), patch("subprocess.run", side_effect=gh), redirect_stdout(StringIO()):
-                exec(compile(script, "snapshot", "exec"), {"__name__": "__main__"})
+                   "EVIDENCE": json.dumps(evidence), "DECISION_ID": decision_id, "GITHUB_WORKFLOW_SHA": revision}
+            self.snapshot_log = StringIO()
+            with patch.dict(os.environ, env), patch("subprocess.run", side_effect=gh), redirect_stdout(self.snapshot_log):
+                try:
+                    exec(compile(script, "snapshot", "exec"), {"__name__": "__main__"})
+                except SystemExit:
+                    self.assertFalse(outputs.exists() or out.exists())
+                    raise
             self.outputs = dict(line.split("=", 1) for line in outputs.read_text(encoding="utf-8").splitlines())
             return json.loads(out.read_text(encoding="utf-8"))
 
@@ -2723,6 +2787,7 @@ esac
             cmd = self.comment(100 + i, self.OWNER, f"2026-12-08T01:10:{i:02d}Z", "triage: apply")
             t = self.escalated(f"T{i}", cmd)
             t["comments"]["nodes"][0]["databaseId"] = i
+            t["comments"]["nodes"][1]["databaseId"] = 200 + i
             t["isResolved"] = i == 1
             threads.append(t)
         data = self.snapshot(threads, evidence=evidence)
@@ -2751,6 +2816,7 @@ esac
         for i in range(41, 71):
             t = self.escalated(f"T{i}")
             t["comments"]["nodes"][0]["databaseId"] = i
+            t["comments"]["nodes"][1]["databaseId"] = 200 + i
             t["isResolved"] = i == 41
             selected.append(t)
         for verb, count, inline in (("apply", 2, 28), ("apply", 30, 0), ("resolve", 2, 0)):
@@ -2795,6 +2861,12 @@ esac
             self.assertEqual(data["unresolved_threads"][0]["handoff"]["url"], url + "4")
             self.assertFalse(any(c["pending_decision"] for c in data["unresolved_threads"][0]["comments"]))
         t["isResolved"] = True
+        update = self.comment(6, self.TRIAGE, "2026-12-08T01:25:00Z", "Update." + self.FOOTER)
+        updated = dict(self.escalated("A", command, handoff, update), isResolved=True)
+        locks = ["2026-12-08T01:20:00Z"]
+        self.assertEqual(self.precheck("pull_request_review", review, [updated], locks)["needs_triage"], "false")
+        self.snapshot([updated], locks)
+        self.assertEqual(self.outputs["run_agent"], "false")
         t["comments"]["nodes"].append(dict(command, databaseId=5, url=url + "5", createdAt="2026-12-08T01:20:00Z"))
         data = self.snapshot([t], evidence=dict(evidence, head="b" * 40))
         guard = json.loads(self.outputs["inline_guards"])[0]
@@ -2855,8 +2927,12 @@ esac
         body = f"🙋 **Escalated:** blocked\n\nHandoff E1: [decision]({url}) on `branch` at `{'a' * 40}`"
         receipt = self.comment(4, self.TRIAGE, "2026-12-08T01:15:00Z", body + self.FOOTER)
         for bad in [dict(receipt, author=self.STRANGER), dict(receipt, lastEditedAt="2026-12-08T01:16:00Z"),
-                    dict(receipt, isMinimized=True), dict(receipt, body=body.replace("E1:", "E2:") + self.FOOTER)]:
+                    dict(receipt, isMinimized=True), dict(receipt, body=body.replace("E1:", "E2:") + self.FOOTER),
+                    dict(receipt, body=body + "\n" + body + self.FOOTER)]:
             t = self.escalated("PRRT_A", command, bad)
+            pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, [t],
+                                ["2026-12-08T01:00:00Z"])
+            self.assertEqual(pre["needs_triage"], "true")
             row = self.snapshot([t], evidence={"head": "a" * 40, "branch": "branch"})["unresolved_threads"][0]
             self.assertEqual(row["decision"], "apply")
             self.assertIsNone(row["handoff"])
@@ -2875,6 +2951,12 @@ esac
         flags = {t["thread_id"]: (t["needs_action"], t["explain_only"]) for t in data["unresolved_threads"]}
         self.assertEqual(flags, {"A": (True, True), "B": (True, False), "C": (False, False)})
         self.assertFalse(data["explain_only"], "a run with a decision is a round")
+
+    def test_snapshot_ignores_unrelated_issue_comment_quoting_triage_footer(self):
+        quote = {"author": None, "body": "Quoted marker:" + self.FOOTER}
+        data = self.snapshot([self.escalated("A")], rounds=1, group=quote)
+        self.assertEqual(data["completed_rounds"], 1)
+        self.assertEqual(self.outputs["run_agent"], "false")
 
     def test_snapshot_names_each_decision_and_the_round_limit(self):
         replies = {"A": "triage: apply", "B": "triage: reject Not reachable.", "C": "triage: use a constant instead",
@@ -3248,6 +3330,12 @@ esac
                            capture_output=True, text=True, encoding="utf-8")
             return log.read_text(encoding="utf-8").splitlines()
 
+    def test_history_failure_preserves_cleanup_without_retriage_advice(self):
+        calls = "\n".join(self.finish(current_head=None, safe_outputs="failure"))
+        self.assertIn("--remove-label sdd:review-triage", calls)
+        self.assertNotIn("sdd:re-triage", calls)
+        self.assertIn("if: always() && needs.lock.result != 'skipped'", self.WORKFLOW)
+
     def test_finish_reruns_failed_gates_but_stops_when_the_head_moves(self):
         calls = self.finish(current_head=None)
         self.assertIn("run rerun 111 --repo octo/repo", calls)
@@ -3333,54 +3421,591 @@ esac
         self.assertFalse(thread["needs_action"])
         self.assertFalse(any(c["pending_decision"] for c in thread["comments"]))
 
-    def precheck(self, event, payload, threads=(), locks=()):
+    def precheck(self, event, payload, threads=(), locks=(), *, labels=None, comment_pages=None, events=None,
+                 permission="admin", change_head=False, revision="b" * 40, source=None):
         if not shutil.which("node"):
             self.skipTest("node isn't installed")
         script = self.block("        script: |\n", "\n    - name: Check required secrets", 10)
+        if labels is not None:
+            # Observe which decisions the real pre-check counts, without duplicating its predicate.
+            self.assertEqual(script.count("pending++;"), 1)
+            script = script.replace("pending++;", "{ pending++; out.pending.push([t.id, newest.databaseId]); }")
         harness = """
-const out = { info: [] };
-const fixtures = JSON.parse(process.argv[1]);
-const core = { info: m => out.info.push(m), setOutput: (k, v) => { out[k] = v; } };
+const out = { info: [], pending: [], reads: [] };
+const fixtures = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const core = { info: m => out.info.push(m), setOutput: (k, v) => { out[k] = v; }, setFailed: m => out.error = m };
 const github = {
   paginate: async (fn, args) => fn(args),
   rest: {
-    repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission: "admin" } }) },
+    repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission: fixtures.permission } }) },
+    issues: {
+      listEventsForTimeline: async () => { out.reads.push("rest"); return fixtures.events; },
+      getComment: async ({comment_id}) => ({data: fixtures.events.find(e => e.id === Number(comment_id))}),
+    },
+    pulls: { get: async () => ({data: {head: {sha: (fixtures.changeHead ? "c" : "a").repeat(40)}}}) },
   },
-  graphql: async () => ({ repository: { pullRequest: {
-    state: "OPEN", isDraft: false, isCrossRepository: false,
-    timelineItems: { nodes: fixtures.locks.map(t => ({ createdAt: t, label: { name: "sdd:review-triage" } })) },
-    reviewThreads: { pageInfo: { hasNextPage: false }, nodes: fixtures.threads } } } }),
+  graphql: async (query, { id, after }) => {
+    if (id === "IC_401" && query.includes("IssueComment")) return {node: fixtures.source};
+    if (id) return { node: { comments: fixtures.commentPages[id][after] } };
+    const start = Number(after || 0);
+    if (query.includes("LABELED_EVENT")) out.reads.push(start);
+    return { repository: { pullRequest: {
+      state: "OPEN", isDraft: false, isCrossRepository: false, headRefOid: "a".repeat(40),
+      timelineItems: { nodes: query.includes("last: 100") ? fixtures.labels.slice(-100) : fixtures.labels.slice(start, start+100),
+        pageInfo: { hasNextPage: start+100 < fixtures.labels.length, endCursor: String(start+100) } },
+      reviewThreads: { pageInfo: { hasNextPage: false }, nodes: fixtures.threads } } } };
+  },
+};
+github.paginate.iterator = async function* (fn, args) {
+  const events = await fn(args);
+  for (let i = 0; i < events.length || i === 0; i += args.per_page)
+    yield {data: events.slice(i, i + args.per_page)};
 };
 const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { owner: "octo", repo: "repo" } };
 (async () => {
 %s
 })().then(() => console.log(JSON.stringify(out)));
 """ % script
-        fixtures = {"event": event, "payload": payload, "threads": list(threads), "locks": list(locks)}
-        res = subprocess.run(["node", "-e", harness, json.dumps(fixtures)], capture_output=True, text=True,
-                             encoding="utf-8", check=True)
+        labels, events = self.workflow_history(locks, labels, events)
+        fixtures = {"event": event, "payload": payload, "threads": list(threads), "labels": labels, "source": source,
+                    "commentPages": comment_pages, "events": events, "permission": permission, "changeHead": change_head}
+        res = subprocess.run(["node", "-e", harness], input=json.dumps(fixtures), capture_output=True, text=True,
+                             encoding="utf-8", check=True, env=dict(os.environ, GITHUB_WORKFLOW_SHA=revision))
         return json.loads(res.stdout)
+
+    def long_review_history(self):
+        start = datetime(2026, 12, 8, tzinfo=timezone.utc)
+
+        def at(second):
+            return (start + timedelta(seconds=second)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        starts = {*range(24, 577, 24), 615, 655, 702, 721}
+        events = [{"id": i, "created_at": at(i), "event": "labeled", "label": {"name": "sdd:review-triage"}}
+                  if i in starts else {"id": i, "created_at": at(i), "event": "subscribed"}
+                  for i in range(1, 742)]
+        threads = []
+        for i, lock in enumerate([24] * 30 + [615, 615, 655, 702, 721], 1):
+            thread = self.thread(f"T{i}", self.comment(10 * i, self.COPILOT, at(1), "Bug."),
+                                 self.comment(10 * i + 1, self.OWNER, at(lock - 1), "triage: apply"),
+                                 self.comment(10 * i + 2, self.TRIAGE, at(lock + 1), "Applied in fix." + self.FOOTER))
+            threads.append(dict(thread, isResolved=True))
+
+        # The last decision and its acknowledgment require another comment page in both readers.
+        comments = threads[-1]["comments"]
+        more = {"T35": {"next": dict(comments, nodes=comments["nodes"][1:])}}
+        threads[-1]["comments"] = {"nodes": comments["nodes"][:1],
+                                   "pageInfo": {"hasNextPage": True, "endCursor": "next"}}
+        return events, threads, more
+
+    @staticmethod
+    def label_events(events):
+        return [{"id": f"L{e['id']}", "createdAt": e["created_at"], "label": e["label"]}
+                for e in events if e["event"] == "labeled"]
+
+    def history_api(self, events, threads, more, labels, *, reads=None, change_head=False, partial=False,
+                    permission="admin", source=None):
+        head_reads = 0
+
+        def gh_text(args, **kwargs):
+            nonlocal head_reads
+            if args == ["api", "--paginate", "--slurp", "repos/octo/repo/issues/14/timeline?per_page=100"]:
+                return json.dumps([events[i:i + 100] for i in range(0, len(events), 100)] or [[]])
+            if args == ["api", "repos/octo/repo/collaborators/owner/permission"]:
+                return json.dumps({"permission": permission})
+            if args == ["api", "repos/octo/repo/collaborators/former/permission"]:
+                raise subprocess.CalledProcessError(1, args)
+            if args[:2] == ["api", "repos/octo/repo/pulls/14"]:
+                head_reads += 1
+                sha = ("b" if change_head and head_reads > 1 else "a") * 40
+                return sha if "--jq" in args else json.dumps({"head": {"sha": sha}})
+            self.assertEqual(args[:2], ["api", "graphql"])
+            fields = dict(arg.split("=", 1) for arg in args if "=" in arg)
+            if "IssueComment" in fields["query"]:
+                self.assertEqual(fields["id"], "IC_401")
+                return json.dumps({"data": {"node": source}})
+            if "id" in fields:
+                page = more[fields["id"]][fields["after"]]
+                return json.dumps({"data": {"node": {"comments": page}}})
+            pr = {"headRefOid": "a" * 40}
+            if "reviewThreads" in fields["query"]:
+                pr["reviewThreads"] = {"nodes": threads, "pageInfo": {"hasNextPage": False, "endCursor": None}}
+            if "timelineItems" in fields["query"]:
+                self.assertIn("LABELED_EVENT", fields["query"])
+                after = fields.get("after")
+                if reads is not None:
+                    reads.append(after)
+                if isinstance(labels, Exception):
+                    raise labels
+                start = int(after or 0)
+                end = start + 100
+                pr["timelineItems"] = {"nodes": labels[start:end],
+                                       "pageInfo": {"hasNextPage": end < len(labels), "endCursor": str(end)}}
+            response = {"data": {"repository": {"pullRequest": pr}}}
+            if partial:
+                response["errors"] = [{"message": "private detail"}]
+            return json.dumps(response)
+        return patch.object(triage_sweep, "gh_text", side_effect=gh_text)
+
+    def test_late_round_starts_agree_on_the_same_history(self):
+        events, threads, more = self.long_review_history()
+        for end, lock_count, pending in [(600, 24, 5), (614, 24, 5), (615, 25, 3), (655, 26, 2),
+                                         (700, 26, 2), (702, 27, 1), (721, 28, 0), (741, 28, 0)]:
+            with self.subTest(events=end):
+                expected = [[f"T{i}", 10 * i + 1] for i in range(36 - pending, 36)]
+                self.check_review_readers(events[:end], threads, more, lock_count, expected)
+
+        later = self.comment(353, self.OWNER, "2026-12-08T00:12:22Z", "triage: apply")
+        more["T35"]["next"]["nodes"].append(later)
+        self.check_review_readers(events, threads, more, 28, [["T35", 353]])
+        status, output = self.count_history(events, threads, more, self.label_events(events))
+        self.assertEqual(status, 0, output)
+        self.assertIn("unresolved=1\nescalated=0\nescalated_ids=\n", output)
+
+    def check_review_readers(self, events, threads, more, lock_count, expected):
+        labels = self.label_events(events)
+        with self.history_api(events, threads, more, labels):
+            timeline = triage_sweep.fetch_timeline("octo/repo", 14)
+            self.assertEqual(timeline, events)
+            locks = triage_sweep.lock_times(timeline)
+            self.assertEqual(len(locks), lock_count)
+            fetched = triage_sweep.fetch_threads("octo/repo", 14)
+            self.assertEqual(len(fetched), 35)
+            decides = triage_sweep.permission_checker("octo/repo")
+            checked = triage_sweep.with_group_history("octo/repo", 14, fetched, timeline, decides)
+            self.assertEqual(triage_sweep.review_thread_counts(checked, decides, locks), (len(expected), []))
+            pending = [[t["id"], c["databaseId"]] for t in checked
+                       if (c := triage_sweep.awaited_decision(t, decides, locks))]
+            self.assertEqual(pending, expected)
+        pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, threads,
+                            labels=labels, comment_pages=more, events=events)
+        self.assertEqual(pre["pending"], pending)
+        self.assertEqual(pre["needs_triage"], str(bool(expected)).lower())
+        data = self.snapshot(threads, labels=labels, comment_pages=more, events=events)
+        self.assertEqual(self.outputs["run_agent"], pre["needs_triage"])
+        self.assertCountEqual([[t["thread_id"], c["comment_id"]] for t in data["resolved_threads"]
+                               for c in t["comments"] if c["pending_decision"]], expected)
+        self.assertEqual(pre["reads"], self.snapshot_reads)
+        self.assertEqual(pre["reads"].count("rest"), 1)
+
+    def test_workflow_history_keeps_in_round_decision_at_100_and_101_labels(self):
+        events, threads, more = self.long_review_history()
+        nodes = threads[0]["comments"]["nodes"]
+        nodes[1]["createdAt"], nodes[2]["createdAt"] = events[24]["created_at"], events[25]["created_at"]
+        for event in events[24:]:
+            if event["event"] != "labeled":
+                event.update(event="labeled", label={"name": "other"})
+                count = len(self.label_events(events))
+                if count in (100, 101):
+                    with self.subTest(labels=count):
+                        self.check_review_readers(events, threads, more, 28, [["T1", 11]])
+                        self.assertEqual(self.snapshot_reads, [0, "rest"] if count == 100 else [0, 100, "rest"])
+                if count == 101:
+                    break
+
+    def test_workflow_history_blocks_conflict_before_reporting_no_work(self):
+        events, threads, more = self.long_review_history()
+        for labels, timeline in [(self.label_events(events[:600]), events), (self.label_events(events), events[:600])]:
+            kwargs = dict(labels=labels, events=timeline, comment_pages=more)
+            pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, threads, **kwargs)
+            self.assertNotIn("needs_triage", pre)
+            self.assertIn("Review history incomplete", pre["error"])
+            with self.assertRaisesRegex(SystemExit, "Review history incomplete"):
+                self.snapshot(threads, **kwargs)
+
+    def test_workflow_history_rejects_repeated_thread(self):
+        _, threads, _ = self.long_review_history()
+        repeated = [threads[0], threads[0]]
+        pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, repeated)
+        self.assertIn("Review history incomplete", pre["error"])
+        with self.assertRaisesRegex(SystemExit, "Review history incomplete"):
+            self.snapshot(repeated)
+
+    def test_workflow_history_rejects_overlapping_comment_pages(self):
+        events, threads, more = self.long_review_history()
+        threads[-1]["comments"]["nodes"].append(more["T35"]["next"]["nodes"][0])
+        kwargs = dict(labels=self.label_events(events), events=events, comment_pages=more)
+        pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, threads, **kwargs)
+        self.assertIn("Review history incomplete", pre["error"])
+        with self.assertRaisesRegex(SystemExit, "Review history incomplete"):
+            self.snapshot(threads, **kwargs)
+
+    def test_workflow_history_skips_confirmation_for_invariant_and_human_only_work(self):
+        events, threads, _ = self.long_review_history()
+        human, reject, explained, later = threads[:4]
+        human["comments"]["nodes"].pop(1)
+        human["comments"]["nodes"][-1]["body"] = "🙋 **Escalated:** choose." + self.FOOTER
+        reject["comments"]["nodes"][1]["body"] = "triage: reject"
+        explained["comments"]["nodes"][1]["body"] = "triage: explain why?"
+        explained["comments"]["nodes"][2]["body"] = "Explained: discussion_r31" + self.FOOTER
+        later["comments"]["nodes"].append(self.comment(43, self.OWNER, events[25]["created_at"], "triage: apply"))
+        for count, expected in [(3, "false"), (4, "true")]:
+            pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, threads[:count])
+            self.snapshot(threads[:count])
+            self.assertEqual((pre["needs_triage"], self.outputs["run_agent"]), (expected, expected))
+            self.assertNotIn("rest", pre["reads"])
+            self.assertNotIn("rest", self.snapshot_reads)
+
+    def test_workflow_history_decision_tied_with_start_is_not_newer(self):
+        events, threads, more = self.long_review_history()
+        threads[0]["comments"]["nodes"][1]["createdAt"] = events[23]["created_at"]
+        self.check_review_readers(events, threads, more, 28, [])
+
+    def count_history(self, events, threads, more, labels, *, revision="b" * 40, **options):
+        env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "HARNESS_SHA": revision, "GITHUB_SHA": "d" * 40}
+        with self.history_api(events, threads, more, labels, **options), patch.dict(os.environ, env, clear=True), \
+                patch.object(sys, "argv", ["sweep", "--count-review-threads"]), \
+                redirect_stdout(StringIO()) as out:
+            status = triage_sweep.main()
+        return status, out.getvalue()
+
+    def history_reports(self, events, threads, more, labels, *, failure=False, **options):
+        status, output = self.count_history(events, threads, more, labels, **options)
+        args = dict(events=events, labels=labels, comment_pages=more, **options)
+        pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, threads, **args)
+        self.assertEqual(status, int(failure), output)
+        if failure:
+            self.assertNotIn("unresolved=", output)
+            self.assertNotIn("needs_triage", pre)
+            with self.assertRaisesRegex(SystemExit, "Review history incomplete") as caught:
+                self.snapshot(threads, **args)
+            for message in (output, pre["error"], str(caught.exception)):
+                self.assertIn("stable PR head", message)
+                self.assertNotRegex(message, "re-triage|private detail|::notice")
+        else:
+            self.snapshot(threads, **args)
+            self.assertEqual(pre["needs_triage"], self.outputs["run_agent"])
+        reports = []
+        for reader, log in [("gates", output), ("precheck", "\n".join(pre["info"])),
+                            ("snapshot", self.snapshot_log.getvalue())]:
+            self.assertNotRegex(log, r"private detail|::notice|triage: apply|discussion_r|owner")
+            lines = [line for line in log.splitlines() if line.startswith("Review history: ")]
+            self.assertEqual(len(lines), 1, log)
+            report = json.loads(lines[0].removeprefix("Review history: "))
+            self.assertEqual(report["reader"], reader)
+            self.assertEqual(report["head"], "a" * 40)
+            self.assertEqual(report["coverage"], "incomplete" if failure else "complete")
+            for key in ("started", "finished"):
+                self.assertTrue(report[key].endswith("Z"))
+            self.assertLessEqual(datetime.fromisoformat(report["started"]), datetime.fromisoformat(report["finished"]))
+            reports.append(report)
+        return reports
+
+    def test_history_diagnostics_distinguish_conflict_from_real_end_and_restoration(self):
+        events, threads, more = self.long_review_history()
+        labels = self.label_events(events)
+        shifted = [*labels[:-1], dict(labels[-1], createdAt=events[-1]["created_at"])]
+        for end, independent, problem in [(600, labels[:24], ""), (600, labels, "round starts disagree"),
+                                          (700, labels, "round starts disagree"), (741, shifted, "round starts disagree"),
+                                          (741, [], "missing round start"), (741, labels, "")]:
+            with self.subTest(end=end, labels=len(independent), problem=problem):
+                reports = self.history_reports(events[:end], threads, more, independent, failure=bool(problem))
+                for report in reports:
+                    self.assertEqual(report["revision"], "b" * 40)
+                    self.assertEqual(report["reason"], problem)
+                    self.assertEqual(report["timeline"], {"pages": (end + 99) // 100, "events": end,
+                                                           "locks": len(self.label_events(events[:end]))})
+                    self.assertEqual(report["labels"], {"pages": 1, "events": len(independent),
+                                                        "locks": len(independent)})
+
+    def test_history_diagnostics_distinguish_denial_unknown_and_skipped_reads(self):
+        events, threads, _ = self.long_review_history()
+        labels = self.label_events(events)
+        for role in ("read", "none", "triage", None, "private detail\n::notice::x"):
+            denied = role in ("read", "none", "triage")
+            with self.subTest(role=role):
+                reports = self.history_reports(events, threads[:1], {}, labels, failure=not denied,
+                                               permission=role, revision="private detail\n::notice::x")
+                for report in reports:
+                    self.assertEqual(report["revision"], "unknown")
+                    self.assertEqual(report["reason"], "" if denied else "permission unavailable")
+                    other = "labels" if report["reader"] == "gates" else "timeline"
+                    self.assertEqual(report[other], "not required" if denied else "unknown")
+
+    def test_history_diagnostics_reject_changed_head_and_broken_pages(self):
+        events, threads, more = self.long_review_history()
+        labels = self.label_events(events)
+        for report in self.history_reports(events, threads, more, labels, change_head=True, failure=True):
+            self.assertEqual(report["reason"], "PR head changed")
+        more["T35"]["next"]["pageInfo"]["endCursor"] = "next"
+        for report in self.history_reports(events, threads, more, labels, failure=True):
+            self.assertTrue(report["reason"])
+        for report in self.history_reports(events, threads[:1], {}, [None], failure=True):
+            self.assertEqual(report["labels"], "unknown")
+
+    def test_history_diagnostics_reject_repeated_timeline_entries(self):
+        events, threads, _ = self.long_review_history()
+        labels = self.label_events(events)
+        events.insert(100, events[99])
+        for report in self.history_reports(events, threads[:1], {}, labels, failure=True):
+            self.assertEqual(report["reason"], "repeated timeline event")
+
+    def test_history_diagnostics_reject_missing_lock_and_comment_fields(self):
+        events, threads, _ = self.long_review_history()
+        labels = self.label_events(events)
+        with patch.dict(events[23], id=None):
+            self.history_reports(events, threads[:1], {}, labels, failure=True)
+        thread = dict(threads[0], isResolved=False)
+        thread["comments"]["nodes"][1].pop("url")
+        self.history_reports(events, [thread], {}, labels, failure=True)
+
+    def test_history_requires_attribution_for_a_possible_escalation(self):
+        _, threads, _ = self.long_review_history()
+        thread = threads[0]
+        thread["comments"]["nodes"].pop(1)
+        reply = thread["comments"]["nodes"][-1]
+        reply["body"] = "🙋 **Escalated:** choose." + self.FOOTER
+        for author, count in ((self.TRIAGE, 1), (self.OWNER, 0), (self.COPILOT, 0)):
+            reply["author"] = author
+            self.history_reports([], [thread], {}, [])
+            self.assertEqual(self.outputs["run_agent"], "false")
+            self.assertIn(f"escalated={count}", self.count_history([], [thread], {}, [])[1])
+        for author in (None, {"__typename": "Bot"}, {"login": "github-actions"}):
+            reply["author"] = author
+            for report in self.history_reports([], [thread], {}, [], failure=True):
+                self.assertEqual(report["reason"], "missing triage reply author")
+
+    def test_history_rejects_normalized_invalid_dates_but_accepts_equivalent_offsets(self):
+        _, threads, _ = self.long_review_history()
+        labels, events = self.workflow_history(["2026-03-02T00:00:24Z"], None, None)
+        for c in threads[0]["comments"]["nodes"]:
+            c["createdAt"] = c["createdAt"].replace("12-08", "03-02")
+        labels[0]["createdAt"] = "2026-03-01T19:00:24-05:00"
+        self.history_reports(events, threads[:1], {}, labels)
+        self.assertEqual(self.outputs["run_agent"], "false")
+        for invalid in ("2026-02-30T00:00:24Z", "2026-03-01T24:00:24Z", "2026-03-02T00:00:24.000Z"):
+            labels[0]["createdAt"] = invalid
+            self.history_reports(events, threads[:1], {}, labels, failure=True)
+
+    def test_history_diagnostics_check_open_decisions_before_reporting_complete(self):
+        events, threads, _ = self.long_review_history()
+        thread = dict(threads[0], isResolved=False)
+        thread["comments"]["nodes"].pop()
+        for report in self.history_reports(events, [thread], {}, self.label_events(events),
+                                           permission=None, failure=True):
+            self.assertEqual(report["reason"], "permission unavailable")
+
+    def test_open_escalation_checks_eligibility_even_after_a_later_update(self):
+        events, threads, _ = self.long_review_history()
+        thread = dict(threads[0], isResolved=False)
+        comments = thread["comments"]["nodes"]
+        comments.pop(1)
+        comments[-1]["body"] = "🙋 **Escalated:** choose." + self.FOOTER
+        comments.extend([self.comment(13, self.OWNER, events[29]["created_at"], "triage: apply"),
+                         self.comment(14, self.TRIAGE, events[48]["created_at"], "Updated." + self.FOOTER)])
+        args = events[:49], [thread], {}, self.label_events(events[:49])
+        for permission, escalated in (("write", 0), ("read", 1)):
+            gates, pre, snap = self.history_reports(*args, permission=permission)
+            self.assertEqual((gates["labels"], pre["timeline"], snap["timeline"]), ("not required",) * 3)
+            self.assertEqual(self.outputs["run_agent"], "false")
+            self.assertIn(f"escalated={escalated}", self.count_history(*args, permission=permission)[1])
+        for report in self.history_reports(*args, permission=None, failure=True):
+            self.assertEqual(report["reason"], "permission unavailable")
+
+    def test_grouped_completion_retires_only_an_authenticated_escalation_boundary(self):
+        url = "https://github.com/octo/repo/pull/14#issuecomment-401"
+        event = dict(decisions.comment("triage: apply E11 E22 @0123456789ab", 401, 4, "owner", "User"), html_url=url)
+        source = dict(databaseId="401", createdAt=event["created_at"], lastEditedAt=None, isMinimized=False,
+                      body=event["body"], author=self.OWNER)
+        receipt = self.comment(201, self.TRIAGE, decisions.at(8),
+                               f"Applied in `fix`.\nDecision E11: apply by `owner` ([source]({url}))\n"
+                               "Evidence: passed at `aaaaaaaaaaaa`: regression." + self.FOOTER)
+        thread = self.thread("T11", self.comment(11, self.COPILOT, decisions.at(0), "Bug."),
+                             self.comment(77, self.OWNER, decisions.at(1), "triage: reject"),
+                             self.comment(111, self.TRIAGE, decisions.at(2), "🙋 **Escalated:** choose." + self.FOOTER),
+                             receipt)
+        thread["isResolved"] = True
+        args = [event], [thread], {}, []
+        for when in (decisions.at(4), "2026-12-14T20:00:04-05:00"):
+            with patch.dict(event, created_at=when, updated_at=when), patch.dict(source, createdAt=when):
+                gates, pre, snap = self.history_reports(*args, source=source)
+                self.assertEqual((gates["labels"], pre["timeline"], snap["timeline"]), ("not required",) * 3)
+                self.assertEqual(self.outputs["run_agent"], "false")
+        for record, change in ((source, {"lastEditedAt": decisions.at(4)}), (source, {"isMinimized": True}),
+                               (event, {"performed_via_github_app": {"id": 1}}),
+                               (receipt, {"author": self.OWNER}), (receipt, {"lastEditedAt": decisions.at(9)}),
+                               (receipt, {"body": receipt["body"].replace("passed", "unverified")})):
+            with self.subTest(change=change), patch.dict(record, change):
+                for report in self.history_reports(*args, source=source, failure=True):
+                    self.assertEqual(report["reason"], "missing round start")
+
+    def test_sweep_verifies_history_before_dispatch_or_no_work(self):
+        events, threads, more = self.long_review_history()
+        repo = {"full_name": "octo/repo"}
+        pr = {"number": 14, "state": "open", "labels": [], "base": {"repo": repo},
+              "head": {"repo": repo, "ref": "feature", "sha": "a" * 40}}
+        env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "DRY_RUN": "true"}
+        for end, live, expected in [(741, "a", 0), (600, "a", 1), (741, "b", 1)]:
+            reads = []
+            api = self.history_api(events[:end], threads, more, self.label_events(events), reads=reads)
+            with self.subTest(end=end, live=live), api, patch.dict(os.environ, env, clear=True), \
+                    patch.object(sys, "argv", ["sweep", "--sweep-one"]), \
+                    patch.object(triage_sweep, "select_prs", return_value=[pr]), \
+                    patch.object(triage_sweep, "_review_head", return_value=live * 40), \
+                    patch.object(triage_sweep, "run_gh") as run, redirect_stdout(StringIO()) as out, \
+                    patch.object(triage_sweep, "plan", wraps=triage_sweep.plan) as plan:
+                self.assertEqual(triage_sweep.main(), expected, out.getvalue())
+                self.assertEqual(reads, [None])
+                run.assert_not_called()
+                if expected:
+                    plan.assert_not_called()
+                    self.assertIn("Review history incomplete", out.getvalue())
+                    self.assertNotIn("re-triage", out.getvalue())
+                else:
+                    self.assertIn("PR #14: skip:", out.getvalue())
+
+    def test_gates_block_when_clean_timeline_end_contradicts_label_history(self):
+        events, threads, more = self.long_review_history()
+        labels = self.label_events(events)
+        for end, count in [(741, 0), (600, 5)]:
+            status, output = self.count_history(events[:end], threads, more, self.label_events(events[:end]))
+            self.assertEqual(status, 0, output)
+            self.assertIn(f"unresolved={count}\nescalated=0\nescalated_ids=\n", output)
+
+        # The same six pages are not authoritative when the independent view includes the late starts.
+        status, output = self.count_history(events[:600], threads, more, labels)
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("Review history incomplete", output)
+        self.assertNotRegex(output, r"(?m)^(unresolved|escalated|escalated_ids)=")
+
+    def test_count_shares_one_label_traversal_across_decisive_threads(self):
+        events, threads, more = self.long_review_history()
+        for event in events[:110]:
+            if event["event"] != "labeled":
+                event.update(event="labeled", label={"name": "other"})
+        labels = self.label_events(events)
+        reads = []
+        status, output = self.count_history(events, threads, more, labels, reads=reads)
+        self.assertEqual(status, 0, output)
+        self.assertIn("unresolved=0\n", output)
+        self.assertEqual(reads, [None, "100"])
+
+    def test_count_compares_applicable_starts_not_totals(self):
+        events, threads, more = self.long_review_history()
+        labels = self.label_events(events)
+        later = dict(labels[-1], id="later", createdAt=events[-1]["created_at"])
+        status, output = self.count_history(events, threads, more, [*labels, later])
+        self.assertEqual(status, 0, output)
+        status, output = self.count_history(events, threads, more, [*labels[:-1], later])
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("round starts disagree", output)
+        self.assertNotIn("unresolved=", output)
+
+    def test_count_skips_independent_history_for_invariant_results(self):
+        events, threads, _ = self.long_review_history()
+        open_thread, later, reject, answered, no_reply, human = threads[:6]
+        open_thread["isResolved"] = False
+        later["comments"]["nodes"].append(self.comment(23, self.OWNER, "2026-12-08T00:01:00Z", "triage: apply"))
+        reject["comments"]["nodes"][1]["body"] = "triage: reject"
+        answered["comments"]["nodes"][1]["body"] = "triage: explain why?"
+        answered["comments"]["nodes"][2]["body"] = "Explained: discussion_r41" + self.FOOTER
+        no_reply["comments"]["nodes"].pop()
+        human["comments"]["nodes"].pop(1)
+        human["comments"]["nodes"][-1]["body"] = "🙋 **Escalated:** choose." + self.FOOTER
+        reads = []
+        status, output = self.count_history(events, threads[:6], {}, [], reads=reads)
+        self.assertEqual(status, 0, output)
+        self.assertIn("unresolved=4\nescalated=1\nescalated_ids=T6\n", output)
+        self.assertEqual(reads, [])
+
+    def test_count_checks_escalation_start_even_when_the_latest_reply_is_later(self):
+        events, threads, _ = self.long_review_history()
+        comments = threads[0]["comments"]["nodes"]
+        comments[2]["body"] = "🙋 **Escalated:** choose." + self.FOOTER
+        comments.append(self.comment(13, self.TRIAGE, "2026-12-08T00:00:49Z", "Update." + self.FOOTER))
+        labels = self.label_events(events)
+        status, output = self.count_history(events, threads[:1], {}, labels)
+        self.assertEqual(status, 0, output)
+        self.assertIn("escalated_ids=T1\n", output)
+        status, output = self.count_history(events, threads[:1], {}, labels[1:])
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("Review history incomplete", output)
+        pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, threads[:1],
+                            labels=labels[1:], events=events)
+        self.assertIn("Review history incomplete", pre["error"])
+        with self.assertRaisesRegex(SystemExit, "Review history incomplete"):
+            self.snapshot(threads[:1], labels=labels[1:], events=events)
+
+    def test_count_rejects_missing_or_unstable_decisive_evidence(self):
+        events, threads, more = self.long_review_history()
+        labels = self.label_events(events)
+        failure = subprocess.CalledProcessError(1, ["gh"], stderr="private detail")
+        for case, timeline, independent, options in [
+                ("no start", [], [], {}), ("no primary start", [], labels, {}),
+                ("unavailable", events, failure, {}), ("head changed", events, labels, {"change_head": True}),
+                ("partial response", events, labels, {"partial": True}),
+                ("overlapping labels", events, [labels[0], *labels], {}),
+                ("out of order", events, labels[::-1], {}), ("repeated page", events + events, labels, {})]:
+            with self.subTest(case=case):
+                status, output = self.count_history(timeline, threads, more, independent, **options)
+                self.assertNotEqual(status, 0, output)
+                self.assertIn("Review history incomplete", output)
+                self.assertIn("stable", output)
+                self.assertNotRegex(output, r"private detail|re-triage|unresolved=|escalated=")
+
+    def test_count_rejects_broken_comment_pages(self):
+        events, threads, more = self.long_review_history()
+        page = more["T35"]["next"]
+        for case in ("reversed", "duplicate", "missing cursor", "repeated cursor", "terminal repeat"):
+            with self.subTest(case=case):
+                broken = dict(page)
+                if case == "reversed":
+                    broken["nodes"] = page["nodes"][::-1]
+                elif case == "duplicate":
+                    broken["nodes"] = page["nodes"] * 2
+                else:
+                    broken["pageInfo"] = {"hasNextPage": case != "terminal repeat",
+                                          "endCursor": None if case == "missing cursor" else "next"}
+                status, output = self.count_history(events, threads, {"T35": {"next": broken}}, self.label_events(events))
+                self.assertNotEqual(status, 0, output)
+                self.assertIn("Review history incomplete", output)
+                self.assertNotIn("unresolved=", output)
+
+    def test_count_rejects_invalid_thread_and_decision_identities(self):
+        events, threads, more = self.long_review_history()
+        decision = more["T35"]["next"]["nodes"][0]
+        for node, change in [(decision, {"author": None}), (decision, {"databaseId": None}),
+                             (threads[0], {"id": "T2"}), (threads[0], {"id": "T1\ninvalid"})]:
+            with self.subTest(change=change), patch.dict(node, change):
+                status, output = self.count_history(events, threads, more, self.label_events(events))
+                self.assertNotEqual(status, 0, output)
+                self.assertIn("Review history incomplete", output)
+                self.assertNotIn("unresolved=", output)
+
+    def test_count_uses_full_comment_ids_and_only_the_winning_writer(self):
+        events, threads, _ = self.long_review_history()
+        comments = threads[0]["comments"]["nodes"]
+        comments[1]["author"] = dict(self.OWNER, login="former")
+        comments.append(self.comment(4936937201, self.OWNER, "2026-12-08T00:01:00Z", "triage: apply"))
+        comments[-1]["databaseId"] = "4936937201"
+        reads = []
+        status, output = self.count_history(events, threads[:1], {}, [], reads=reads)
+        self.assertEqual(status, 0, output)
+        self.assertIn("unresolved=1\n", output)
+        self.assertEqual(reads, [])
+        for query in (triage_sweep.THREADS_QUERY, triage_sweep.COMMENTS_QUERY):
+            self.assertIn("fullDatabaseId", query)
+        with self.history_api(events, threads[:1], {}, []):
+            fetched = triage_sweep.fetch_threads("octo/repo", 14)
+            self.assertEqual(fetched[0]["comments"][-1]["databaseId"], 4936937201)
 
     def test_precheck_routes_a_triage_reply_by_its_review_event(self):
         # A reply in a thread submits a review made of only that reply; that review event is the one run.
-        explain = {"body": "triage: explain option B", "createdAt": "2026-12-08T01:10:00Z", "author": {"__typename": "User", "login": "owner"}}
-        thread = {"id": "A", "isResolved": False, "comments": {"pageInfo": {"hasNextPage": False}, "nodes": [
-            {"body": "Bug.", "createdAt": "2026-12-08T00:50:00Z", "author": {"__typename": "Bot", "login": "copilot"}},
-            {"body": "Escalated." + self.FOOTER, "createdAt": "2026-12-08T01:05:00Z", "author": {"__typename": "Bot", "login": "github-actions"}},
-            explain]}}
+        explain = self.comment(9, self.OWNER, "2026-12-08T01:10:00Z", "triage: explain option B")
+        thread = self.thread("A", self.comment(1, self.COPILOT, "2026-12-08T00:50:00Z", "Bug."),
+                             self.comment(2, self.TRIAGE, "2026-12-08T01:05:00Z", "Escalated." + self.FOOTER),
+                             explain)
         review = {"pull_request": {"number": 14}, "review": {"id": 7, "state": "commented", "user": {"type": "User"}}}
         out = self.precheck("pull_request_review", review, threads=[thread])
         self.assertEqual(out["needs_triage"], "true")
         # An approval can carry `triage:` replies too; it starts triage only for a pending decision.
         approved = {"pull_request": {"number": 14}, "review": {"id": 8, "state": "approved", "user": {"type": "User"}}}
         self.assertEqual(self.precheck("pull_request_review", approved, threads=[thread])["needs_triage"], "true")
-        untriaged = {"id": "B", "isResolved": False, "comments": {"pageInfo": {"hasNextPage": False}, "nodes": [
-            {"body": "Bug.", "createdAt": "2026-12-08T00:50:00Z", "author": {"__typename": "Bot", "login": "copilot"}}]}}
+        untriaged = self.thread("B", self.comment(3, self.COPILOT, "2026-12-08T00:50:00Z", "Bug."))
         self.assertEqual(self.precheck("pull_request_review", approved, threads=[untriaged])["needs_triage"], "false")
         self.assertEqual(self.precheck("pull_request_review", review, threads=[untriaged])["needs_triage"], "true")
         # Answered (linked) by the run that took the lock at 01:05, though asked after it: no second run.
-        answer = {"body": "💬 **Explained** ([question](u#discussion_r9)): ..." + self.FOOTER, "createdAt": "2026-12-08T01:20:00Z",
-                  "author": {"__typename": "Bot", "login": "github-actions"}}
+        answer = self.comment(10, self.TRIAGE, "2026-12-08T01:20:00Z",
+                              "💬 **Explained** ([question](u#discussion_r9)): ..." + self.FOOTER)
         thread["comments"]["nodes"] = [*thread["comments"]["nodes"][:2], dict(explain, databaseId=9), answer]
         out = self.precheck("pull_request_review", review, threads=[thread], locks=["2026-12-08T01:05:00Z"])
         self.assertEqual(out["needs_triage"], "false")
@@ -3388,7 +4013,7 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         out = self.precheck("pull_request_review", review, threads=[thread], locks=["2026-12-08T01:05:00Z"])
         self.assertEqual(out["needs_triage"], "true", "without the link the question may be unseen")
         # An older `triage: apply` superseded by the answered question stays superseded.
-        apply = {"body": "triage: apply", "createdAt": "2026-12-08T01:08:00Z", "author": {"__typename": "User", "login": "owner"}}
+        apply = self.comment(8, self.OWNER, "2026-12-08T01:08:00Z", "triage: apply")
         answer["body"] = "💬 **Explained** ([question](u#discussion_r9)): ..." + self.FOOTER
         thread["comments"]["nodes"] = [*thread["comments"]["nodes"][:2], apply, dict(explain, databaseId=9), answer]
         out = self.precheck("pull_request_review", review, threads=[thread], locks=["2026-12-08T01:05:00Z"])
@@ -3449,9 +4074,9 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                       "author": {"__typename": "Bot", "login": "github-actions"}}
         applied = dict(escalation, body="Applied in fix: x." + self.FOOTER, createdAt="2026-12-08T01:20:00Z")
 
-        def thread(resolved, *replies):
-            return {"id": "A", "isResolved": resolved, "comments": {"pageInfo": {"hasNextPage": False},
-                                                                    "nodes": [copilot, *replies]}}
+        def thread(resolved, *replies, tid="A"):
+            comments = [dict(c, databaseId=i, url=f"u{i}") for i, c in enumerate([copilot, *replies], 1)]
+            return dict(self.thread(tid, *comments), isResolved=resolved)
 
         def reply(body, at="2026-12-08T01:10:00Z"):
             return {"body": body, "createdAt": at, "author": {"__typename": "User", "login": "owner"}}
@@ -3466,7 +4091,7 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         self.assertEqual(needs(review, thread(True, escalation, reply("triage: reject No."))), "false")
         self.assertEqual(needs(review, thread(True, escalation, reply("triage: apply"), applied),
                                locks=("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")), "false")
-        self.assertEqual(needs(review, thread(True), thread(True, escalation)), "false")
+        self.assertEqual(needs(review, thread(True), thread(True, escalation, tid="B")), "false")
 
 class NotifyTest(unittest.TestCase):
     BOT = {"login": "github-actions[bot]"}

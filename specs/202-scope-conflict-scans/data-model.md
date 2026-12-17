@@ -1,0 +1,37 @@
+# Conflict scan state
+
+| Field | Identity and checks |
+| --- | --- |
+| `Scan.repository`, `Scan.event` | Target owner/repository and triggering push or manual dispatch. A push SHA is not proof of PR membership. |
+| `Scan.scope` | Full, exact case-sensitive branch, or one PR for the existing numbered CLI mode. A missing branch is not a request for full scope. |
+| `Scan.deadline` | One monotonic cutoff for all work per the [polling contract](contracts/conflict-scan.md#polling-and-deadline). |
+| `Candidate.number` | Positive PR number, unique within the scan. Union both filtered results even if one is incomplete. |
+| `Candidate.polls`, `Candidate.preparations` | Per-PR counts across rounds, never reset by a head change. Limits are in the polling contract. |
+| `CurrentPR.state`, `CurrentPR.draft`, `CurrentPR.head_repository` | Require open, explicitly non-draft and a local head repository. Missing evidence is not an explicit exclusion. |
+| `CurrentPR.head_ref`, `CurrentPR.base_ref` | Current nonempty names. Either must match the exact pushed branch in branch scope. |
+| `CurrentPR.head_sha`, `CurrentPR.base_sha` | Both revisions must be present and unchanged through the final check. |
+| `CurrentPR.mergeability` | Confirmed conflict, confirmed clean or unresolved. Missing or contradictory evidence cannot establish clean. |
+| `CurrentPR.closing_issue`, `CurrentPR.author` | Resolve the closing issue's author when available, otherwise the PR author. Re-evaluate changed inputs. |
+| `Notice.repository`, `Notice.number`, `Notice.head_sha` | Together identify one notice for the current head of this PR, not other PRs at the same commit. |
+| `Notice.marker` | Only a matching conflict marker from `github-actions[bot]` counts, never a freshness marker or user copy. |
+| `Run.push_ref`, `Run.default_branch` | Preserve exact case-sensitive event values for scan scope and freshness decisions. |
+| `Run.route` | One direct workflow route per supported push: full reconciliation for the exact default, otherwise exact head/base discovery; manual dispatch is full. |
+| `Run.queue_policy` | Non-replacing for pending work; accepted distinct branch and full-scan signals are not evicted, and active writers finish. Queue overflow remains recoverable by a later full/manual scan. |
+| `Replay.events`, `Replay.expected_notices` | Recorded offsets and exact refs, modeled job windows and durations, expected scopes and independent current PR/head pairs and recipients, not inferred from posts. |
+| `Replay.observations` | Label modeled vs observed by trace and revision. Separate workflow creations, attempts, starts, skips, cancellations, job duration, queue delay, per-page reads, notices and event-to-notice latency. Record missing evidence as unknown. Do not infer runner-allocation savings or available capacity. |
+
+## Transitions
+
+1. Discover → complete empty, candidates, or incomplete with any usable
+   candidates. Track failures across the entire scan.
+2. Refresh each candidate under the writer lock. Closed, draft, fork or
+   out-of-scope → skip. Confirmed mergeable → clean. Confirmed conflict →
+   read prior notices and resolve recipients. Unknown → next shared round.
+3. Revalidate before posting. Changed head, base or requester inputs invalidate
+   the prepared comment; repeat against current data within the attempt
+   limit. Do not follow an old branch name to an unrelated PR. A cleared
+   conflict needs no notice. Reopened PRs reuse the same notice identity.
+4. Trusted prior notice → already notified. Otherwise post once. Failure,
+   missing proof, exhausted churn or deadline expiry with work left →
+   incomplete, even if other PRs succeed.
+   Recovery repeats discovery and history checks; no new durable state.
