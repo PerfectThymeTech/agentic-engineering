@@ -1496,6 +1496,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             target = reviews.live_target(pr, repo_id)
         except reviews.InvalidReview:
             return "Outside automated review scope."
+        history_recovery = f"At {target['head']}: {reviews.HISTORY_RECOVERY}"
         files = reviews.entries(f"pulls/{number}/files")
         if len(files) != pr["changed_files"] or target["pr"] != number:
             return recovery
@@ -1529,7 +1530,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
                 snapshot = live_review_snapshot(repo, old_pr, timeline, decides, recovery_request=previous)
                 if not snapshot.get("complete"):
-                    return reviews.HISTORY_RECOVERY if snapshot.get("history_incomplete") else recovery
+                    return history_recovery if snapshot.get("history_incomplete") else recovery
                 url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
                 restored = outstanding_record_from_snapshot(
                     reviews, snapshot, prior, previous["request_id"], None, previous["open"], url, prior)
@@ -1547,7 +1548,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             if snapshot.get("history_incomplete"):
                 # Keep the existing reservation and refresh its stale checks, not the review.
                 if prior != target or previous["state"] != "dispatched":
-                    return reviews.HISTORY_RECOVERY
+                    return history_recovery
                 request = None
             elif snapshot.get("complete"):
                 url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
@@ -1587,7 +1588,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         snapshot = live_review_snapshot(repo, pr, timeline, decides)
         persisted = False
         if snapshot.get("history_incomplete"):
-            recovery = reviews.HISTORY_RECOVERY
+            recovery = history_recovery
         if not pending and snapshot.get("complete") and snapshot.get("request_id") == request["request_id"]:
             url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
             try:
@@ -1625,7 +1626,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             time.sleep(DISPATCH_POLL_SECONDS)
             pr = reviews.api(f"pulls/{number}")
         if snapshot.get("history_incomplete"):
-            return reviews.HISTORY_RECOVERY
+            return history_recovery
         if not pending:
             return "Review checks current." if persisted else recovery
 

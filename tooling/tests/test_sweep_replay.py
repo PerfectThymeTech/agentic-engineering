@@ -776,6 +776,15 @@ class CoordinatorTest(unittest.TestCase):
         self.assertFalse(self.calls)
         self.assertIn("restore original authenticated", result)
 
+        retained = deepcopy(self.request)
+        self.pr["head"]["sha"] = "e"*40
+        result = self.tick([event])
+        self.assertIn(self.pr["head"]["sha"], result)
+        self.assertIn("restore original authenticated", result)
+        self.assertNotIn("sdd:re-review", result)
+        self.assertEqual(self.request, retained)
+        self.assertFalse(self.calls)
+
     def test_explicit_recovery_waits_for_a_current_failure_and_deduplicates_the_label(self):
         self.tick()
         self.observe_failure()

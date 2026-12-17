@@ -788,12 +788,18 @@ class CollectionTest(unittest.TestCase):
 
         with patch.object(spec_findings, "api", side_effect=origin), \
                 patch.object(spec_findings, "entries", side_effect=pages), \
-                patch.object(spec_findings, "reservation", return_value=self.request), \
+                patch.object(spec_findings, "scheduling_record", return_value=(123, self.request)), \
                 patch.object(spec_findings, "verify_run") as verify, \
                 patch.object(spec_findings, "artifact", side_effect=read_artifact):
             result = spec_findings.collect(self.pr, recovery_request=recovery_request)
             self.assertTrue(verify.called)
             return result
+
+    def test_intact_prior_review_never_satisfies_a_new_head(self):
+        self.add_review(81, [])
+        self.pr["head"]["sha"] = "e"*40
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "Stale review reservation"):
+            self.collect()
 
     def test_recovery_replays_publications_without_trusting_corrupt_record(self):
         self.add_review(81, [CHANGE])
@@ -1383,6 +1389,28 @@ class SpecFindingsTest(unittest.TestCase):
                                                 env=dict(env, UNRESOLVED_THREADS=str(unresolved), ESCALATED_THREADS=str(escalated)))
                         self.assertEqual(result.returncode, int(bool(unresolved or lock or incomplete)), result.stdout + result.stderr)
                         self.assertIn("needs_input=" + str(bool(escalated)).lower(), output.read_text())
+
+    def test_lost_prior_history_requires_restoration_after_push_on_pr_and_queue(self):
+        prior = persisted(review_snapshot(81, [CHANGE]))
+        request = dict(target=prior["target"], state="dispatched", request_id=prior["request_id"],
+                       outstanding_record=prior["outstanding_record"], open={"R81F1": spec_findings.change_digest(CHANGE)})
+        head = "e"*40
+        pr = dict(number=17, state="open", draft=False, labels=[], base={"repo": {"id": 42}},
+                  head={"repo": {"id": 42}, "ref": "feature/login", "sha": head})
+        with patch.dict(os.environ, GITHUB_REPOSITORY_ID="42", DEFAULT_BRANCH="main",
+                        GITHUB_REPOSITORY="octo/example", GITHUB_SERVER_URL="https://github.com"), \
+                patch.object(spec_findings, "scheduling_record", return_value=(123, request)), \
+                patch.object(spec_findings, "entries", return_value=[]):
+            snapshot = sweep.review_snapshot(pr, [], [], lambda _: False)
+        self.assertFalse(snapshot["complete"])
+        self.assertNotIn("request_id", snapshot)
+        for env in (dict(HEAD_SHA=head), dict(HEAD_SHA="d"*40, APPROVAL_HISTORY=head)):
+            with self.subTest(env=env):
+                code, summary = self.gate(snapshot, **env)
+                self.assertEqual(code, 1, summary)
+                self.assertIn(head, summary)
+                self.assertIn("restore original authenticated", summary)
+                self.assertNotIn("sdd:re-review", summary)
 
     def test_pending_reservation_overrides_clean_review_and_names_cause_on_queue(self):
         snapshot = review_snapshot(80, [])

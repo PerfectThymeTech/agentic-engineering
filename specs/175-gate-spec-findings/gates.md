@@ -11,7 +11,7 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 7
 converge_gap_passes: 3
@@ -172,3 +172,5 @@ on the human's behalf.
 - 2026-12-17 — T030: reproduced the changed-selection error after dismissal of an escalated mirror. 125 sweep, history and triage decision tests passed; unchanged evidence preserves the next selection while altered source, summary, reply or authorization blocks.
 - 2026-12-17 — T031: reproduced three rendering failures. Checked mention matching and code-region rules against pinned gh-aw sanitize_content and sanitize_content_core. All 92 targeted tests passed, including adjacent spans, team slugs, underscores, original decision links, raw digests and altered publication rejection.
 - 2026-12-17 — T032: reproduced acceptance of advisory mirrors before publication. All 76 finding tests passed, including mixed proposals, visible body-only advice and unrelated unresolved threads. Pinned gh-aw v1.4.8 compiled the review lock twice identically (engine cooldown metadata unavailable).
+- 2026-12-17 — T033: reproduced generic re-review guidance after a push on PR and queue checks and missing current revision in the sweep. 180 finding, sweep and decision tests passed; prior evidence is diagnostic only, missing history preserves known findings without replacement, and receipt-backed recovery remains covered.
+- 2026-12-17 — implementation complete

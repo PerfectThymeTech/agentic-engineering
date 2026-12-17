@@ -1235,11 +1235,25 @@ def check_evaluation(run: dict) -> dict:
 def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
     """Discover candidates from the PR; authorize only by matching run artifacts and live read-back."""
     target = live_target(pr, int(os.environ["GITHUB_REPOSITORY_ID"]))
+    if recovery_request is not None:
+        if recovery_request.get("target") != target or {"outstanding_record", "link_record"} & recovery_request.keys():
+            raise InvalidReview("Invalid recovery reservation")
+        return _collect_reserved(target, recovery_request)
+    _, request = scheduling_record(target["pr"])
+    if not request:
+        raise InvalidReview("Missing review reservation")
+    prior = request["target"]
+    if prior != target:
+        # Replay only for IncompleteHistory diagnostics. Never return stale evidence.
+        if (prior == dict(target, head=prior.get("head")) and re.fullmatch("[0-9a-f]{40}", prior["head"])
+                and request["state"] == "dispatched"):
+            _collect_reserved(prior, request)
+        raise InvalidReview("Stale review reservation")
+    return _collect_reserved(target, request)
+
+
+def _collect_reserved(target: dict, request: dict) -> dict:
     number = target["pr"]
-    request = reservation(target) if recovery_request is None else recovery_request
-    if (request.get("target") != target or
-            (recovery_request is not None and {"outstanding_record", "link_record"} & request.keys())):
-        raise InvalidReview("Invalid recovery reservation")
     if request["state"] == "pending":
         return dict(same_repo=True, complete=False, pending=True, target=target, request_id=request["request_id"])
     ref = "refs/heads/" + os.environ["DEFAULT_BRANCH"]

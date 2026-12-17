@@ -476,7 +476,7 @@ off and follow the workflow and lock checks above.
   compiler. In `tooling/tests/test_spec_findings.py` reject advisory mirrors
   before publication, show visible advice with zero blockers and retain
   independent unresolved-thread checks. (FR-004, US1/AC3; partial)
-- [ ] T033 [US3] Preserve restoration guidance across a head change in
+- [X] T033 [US3] Preserve restoration guidance across a head change in
   `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py`. Replay a
   push with irreconcilable prior history through the sweep and required PR
   and queue checks in `tooling/tests/test_sweep_replay.py` and
