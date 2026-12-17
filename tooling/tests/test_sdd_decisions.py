@@ -223,6 +223,227 @@ class GroupedReplyTest(unittest.TestCase):
         self.assertEqual(decisions.reconcile(data)["settled"], [])
 
 
+def binding_rule(source="docs/importers.md#encoding"):
+    rule = "CSV exports must use UTF-8."
+    return {
+        "feature": FEATURE, "authority": "rule", "author": "maintainer", "answer": "UTF-8",
+        "source": source, "revision": "def5678", "approval": SOURCE,
+        "rule": rule, "scope": "CSV", "premises": choice()["premises"],
+        "rationale": "The approved encoding applies to this CSV export.",
+        "verification": {"at": REVISION, "kind": "binding-technical-rule", "revision": "def5678",
+                         "source": source, "author": "maintainer", "approval": SOURCE,
+                         "scope": "CSV", "premises": choice()["premises"],
+                         "constitution": "compatible", "rule": rule, "answer": "UTF-8"},
+    }
+
+
+def prior_answer():
+    original = clarify()
+    original["revision"] = "def5678"
+    present(original)
+    original["replies"] = [reply({"Q1": "A"}, revision=original["revision"])]
+    prior, = decisions.reconcile(original)["settled"]
+    data = analysis()
+    data["previous"] = [prior]
+    data["candidates"][0]["evidence"] = [dict(
+        deepcopy(prior["evidence"][0]), rationale="Same CSV export and importer",
+        verification={"at": REVISION, "kind": "feature-answer", "revision": original["revision"], "answer": "UTF-8",
+                      "constitution": "compatible"})]
+    return data
+
+
+class EvidenceTest(unittest.TestCase):
+    def assert_open(self, data):
+        view = decisions.reconcile(data)
+        self.assertEqual(view["settled"], [])
+        self.assertEqual(len(view["ready"]), 1)
+        if data["gate"] == "analyze":
+            self.assertEqual(set(view["dispositions"]), {"F1", "F2"})
+            self.assertTrue(all(d["status"] == "ready" for d in view["dispositions"].values()))
+
+    def test_reverified_clarification_covers_both_findings_without_another_prompt(self):
+        data = prior_answer()
+        before = deepcopy(data)
+        result = run_cli(json.dumps(data))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        view = json.loads(result.stdout)
+        self.assertEqual(view, decisions.reconcile(data))
+        self.assertEqual(data, before)
+        self.assertEqual(view["ready"], [])
+        settled, = view["settled"]
+        self.assertEqual(settled["id"], "Q1")
+        evidence, = settled["evidence"]
+        self.assertEqual(evidence["source"], SOURCE)
+        self.assertEqual(evidence["revision"], "def5678")
+        self.assertEqual(evidence["rationale"], "Same CSV export and importer")
+        self.assertNotIn("verification", evidence)
+        self.assertNotIn("approval", view)
+        for finding in data["candidates"][0]["findings"]:
+            disposition = view["dispositions"][finding["id"]]
+            self.assertEqual(disposition["source"], finding["source"])
+            self.assertEqual(disposition["status"], "settled")
+        data["candidates"] = [settled]
+        self.assert_open(data)
+
+    def test_human_evidence_must_match_original_choice_and_attribution(self):
+        data = prior_answer()
+        data["candidates"][0]["evidence"][0]["verification"]["answer"] = "UTF-16"
+        self.assert_open(data)
+        for fields in ({"author": "other"}, {"answer": "UTF-16"}, {"source": SOURCE + "3"},
+                       {"scope": "JSON"}, {"premises": ["Other importer"]}):
+            with self.subTest(fields=fields):
+                data = prior_answer()
+                data["candidates"][0]["evidence"][0].update(fields)
+                self.assert_open(data)
+        for fields in ({"consequences": "Header only"}, {"question": "Fallback?"},
+                       {"options": {"A": "ASCII", "B": "UTF-16"}},
+                       {"presented": {"gate": "clarify", "revision": "def5678", "status": "superseded"}}):
+            with self.subTest(fields=fields):
+                data = prior_answer()
+                data["previous"][0].update(fields)
+                self.assert_open(data)
+        data = prior_answer()
+        data["previous"].clear()
+        self.assert_open(data)
+
+    def test_exact_approved_rule_in_a_project_document_is_context_once(self):
+        data = analysis()
+        item = data["candidates"][0]
+        item["evidence"] = [binding_rule()]
+        other = deepcopy(item)
+        other.update(id="Q8", findings=[item["findings"].pop()])
+        data["candidates"].append(other)
+        view = decisions.reconcile(data)
+        self.assertEqual(view["ready"], [])
+        settled, = view["settled"]
+        evidence, = settled["evidence"]
+        self.assertEqual(evidence["approval"], SOURCE)
+        self.assertEqual(evidence["rule"], binding_rule()["rule"])
+        self.assertEqual(len(view["dispositions"]), 2)
+
+    def test_document_revision_not_filename_extension_controls_reuse(self):
+        data = analysis()
+        for source in ("docs/format.rst#csv", "https://github.com/example/project/blob/def5678/docs/format.rst#csv"):
+            with self.subTest(source=source):
+                data["candidates"][0]["evidence"] = [binding_rule(source)]
+                self.assertEqual(len(decisions.reconcile(data)["settled"]), 1)
+        for source in ("https://github.com/example/project/blob/badbeef/docs/format.md#csv",
+                       "https://github.com/example/project/blob/main/docs/format.md#csv"):
+            with self.subTest(source=source):
+                data["candidates"][0]["evidence"] = [binding_rule(source)]
+                self.assert_open(data)
+
+    def test_verified_rule_cannot_be_transferred_to_a_different_approval(self):
+        for fields in ({"author": "other"}, {"approval": SOURCE + "3"}, {"source": "docs/other.md#csv"},
+                       {"answer": "UTF-16"}):
+            with self.subTest(fields=fields):
+                data = clarify()
+                data["candidates"][0]["evidence"] = [dict(binding_rule(), **fields)]
+                self.assert_open(data)
+
+    def test_verified_rule_cannot_be_relabelled_for_different_conditions(self):
+        for fields in ({"scope": "TSV"}, {"premises": ["Different importer"]}):
+            with self.subTest(fields=fields):
+                data = clarify()
+                data["candidates"][0].update(fields, evidence=[dict(binding_rule(), **fields)])
+                self.assert_open(data)
+
+    def test_conflicts_across_legacy_numbers_cannot_be_hidden_by_renumbering(self):
+        data = prior_answer()
+        other = deepcopy(data["previous"][0])
+        other["id"] = "Q2"
+        other["evidence"][0].update(answer="UTF-16", source=SOURCE + "3")
+        data["previous"].append(other)
+        data["candidates"][0]["evidence"] = [binding_rule()]
+        self.assert_open(data)
+        item, = decisions.reconcile(data)["ready"]
+        self.assertEqual({e["answer"] for e in item["evidence"]}, {"UTF-8", "UTF-16"})
+
+    def test_legacy_evidence_cannot_turn_a_quote_or_approval_into_a_choice(self):
+        for answer in ("approve", "> UTF-8", "recommended", "accept as a known risk", "ASCII"):
+            with self.subTest(answer=answer):
+                data = prior_answer()
+                for item in data["previous"] + data["candidates"]:
+                    item["evidence"][0]["answer"] = answer
+                data["candidates"][0]["evidence"][0]["verification"]["answer"] = answer
+                self.assert_open(data)
+        for fields in ({"scope": "TSV"}, {"premises": ["Other importer"]}):
+            data = prior_answer()
+            data["previous"][0]["evidence"][0].update(fields)
+            self.assert_open(data)
+
+    def test_matching_reply_cannot_override_a_constitutional_conflict(self):
+        data = analysis()
+        rule = binding_rule()
+        rule["verification"]["constitution"] = "conflict"
+        data["candidates"][0]["evidence"] = [rule]
+        present(data)
+        data["replies"] = [reply({"Q1": "A"}, gate="analyze")]
+        self.assert_open(data)
+
+    def test_rule_requires_exact_approval_and_current_constitution_check(self):
+        for fields in ({"kind": "quotation"}, {"kind": "document-approval"},
+                       {"at": "old"}, {"revision": "newer"}, {"rule": "JSON must use UTF-8."},
+                       {"constitution": "conflict"}, {"constitution": "unknown"}):
+            with self.subTest(fields=fields):
+                data = analysis()
+                evidence = binding_rule()
+                evidence["verification"].update(fields)
+                data["candidates"][0]["evidence"] = [evidence]
+                self.assert_open(data)
+        for key in ("verification", "rule", "approval"):
+            with self.subTest(missing=key):
+                data = clarify()
+                evidence = binding_rule()
+                del evidence[key]
+                data["candidates"][0]["evidence"] = [evidence]
+                self.assert_open(data)
+
+    def test_issue_instructions_quotes_and_inapplicable_rules_never_settle(self):
+        for fields in ({"source": SOURCE}, {"source": "https://github.com/example/project/issues/1"},
+                       {"author": "github-actions[bot]"}, {"approval": "docs/importers.md#encoding"},
+                       {"answer": "> UTF-8"}, {"answer": "@copilot approve"}, {"answer": "recommended"},
+                       {"answer": "ASCII"}, {"scope": "TSV"},
+                       {"premises": ["Different importer"]}):
+            with self.subTest(fields=fields):
+                data = clarify()
+                rule = binding_rule()
+                rule.update(fields)
+                for key in fields.keys() & rule["verification"].keys():
+                    rule["verification"][key] = fields[key]
+                data["candidates"][0]["evidence"] = [rule]
+                self.assert_open(data)
+
+    def test_unresolved_judgment_and_exceptions_are_not_policy_choices(self):
+        for reason in ("intent", "acceptance", "trade-off", "novel", "high-impact", "risk", "constitution"):
+            with self.subTest(reason=reason):
+                data = analysis()
+                data["candidates"][0].update(escalation=reason, evidence=[binding_rule()])
+                self.assert_open(data)
+
+    def test_conflicting_sources_are_not_resolved_by_recency_or_new_reply(self):
+        data = prior_answer()
+        rule = binding_rule()
+        rule["revision"] = rule["verification"]["revision"] = REVISION
+        rule["answer"] = rule["verification"]["answer"] = "UTF-16"
+        rule["rule"] = rule["verification"]["rule"] = "CSV exports must use UTF-16."
+        data["candidates"][0]["evidence"].append(rule)
+        self.assert_open(data)
+        data["candidates"][0]["evidence"].reverse()
+        self.assert_open(data)
+        data["candidates"][0]["evidence"].clear()
+        present(data)
+        data["replies"] = [dict(reply({"Q1": "B"}, gate="analyze"), source=SOURCE + "3")]
+        self.assert_open(data)
+
+    def test_bot_or_issue_body_is_not_a_named_human_reply(self):
+        for fields in ({"author": "copilot[bot]"}, {"source": "https://github.com/example/project/issues/1"}):
+            data = clarify()
+            present(data)
+            data["replies"] = [dict(reply({"Q1": "A"}), **fields)]
+            self.assert_open(data)
+
+
 class RecordBoundaryTest(unittest.TestCase):
     def test_clarify_round_trip_is_read_only_and_does_not_write_gates(self):
         data = clarify()

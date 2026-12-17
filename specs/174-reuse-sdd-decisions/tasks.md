@@ -57,7 +57,7 @@ restart after a partial reply and inspect the remaining list.
 **Independent test:** Compare matching human and rule evidence to stale,
 inapplicable, ambiguous, quoted and conflicting sources.
 
-- [ ] T004 [US2] Test and enforce evidence checks in `tooling/tests/test_sdd_decisions.py` and `tooling/speckit/extensions/agentic/scripts/python/decisions.py` (FR-004–006, FR-010).
+- [X] T004 [US2] Test and enforce evidence checks in `tooling/tests/test_sdd_decisions.py` and `tooling/speckit/extensions/agentic/scripts/python/decisions.py` (FR-004–006, FR-010).
   Require attributable feature answers or human approval of the exact
   binding technical rule, including in other project documents. Check
   scope, premises, rationale, original link and approved revision. Respect

@@ -27,7 +27,7 @@ def _text(value, name):
         raise ValueError(f"invalid {name}")
 
 
-def _link(value):
+def _link(value, *, document=False):
     _text(value, "link")
     url = urlsplit(value)
     if re.search(r"[\s\\]", value) or value.startswith("/"):
@@ -35,6 +35,8 @@ def _link(value):
     if url.scheme:
         if url.scheme != "https" or not url.hostname or url.username is not None or url.port == 0:
             raise ValueError("invalid HTTPS link")
+    elif document and url.path and url.fragment and ".." not in url.path.split("/"):
+        return
     elif not url.path.endswith(".md") and not (value.startswith("#") and url.fragment):
         raise ValueError("expected an HTTPS or document link")
 
@@ -80,15 +82,30 @@ def _scope(record, feature):
 
 def _evidence(record, feature):
     _record(record, "evidence", ("feature", "authority", "author", "answer", "source",
-                                 "revision", "scope", "premises", "rationale"), ("supersedes",))
+                                 "revision", "scope", "premises", "rationale"),
+            ("supersedes", "rule", "approval", "verification"))
     _scope(record, feature)
     if record["authority"] not in ("human", "rule"):
         raise ValueError("invalid evidence authority")
     for key in ("author", "answer", "revision"):
         _text(record[key], key)
-    _link(record["source"])
+    _link(record["source"], document=record["authority"] == "rule")
     if "supersedes" in record:
         _link(record["supersedes"])
+    if "rule" in record:
+        _text(record["rule"], "rule")
+    if "approval" in record:
+        _link(record["approval"])
+    if "verification" in record:
+        check = record["verification"]
+        _record(check, "verification", (), ("at", "kind", "revision", "constitution", "rule", "answer",
+                                             "source", "author", "approval", "scope", "premises"))
+        for key, value in check.items():
+            if key == "premises":
+                for premise in _array(value, key):
+                    _text(premise, "premise")
+            else:
+                _text(value, key)
 
 
 def _reply(record, feature):
@@ -119,10 +136,12 @@ def _finding(record):
 def _choice(record, feature):
     _record(record, "choice", ("feature", "id", "question", "scope", "premises", "consequences",
                                "prerequisites", "options", "recommendation", "rationale",
-                               "requirements", "findings", "evidence"), ("decision", "presented"))
+                               "requirements", "findings", "evidence"), ("decision", "presented", "escalation"))
     _qid(record["id"])
     if "decision" in record:
         _text(record["decision"], "decision")
+    if "escalation" in record:
+        _text(record["escalation"], "escalation")
     if "presented" in record:
         shown = record["presented"]
         _record(shown, "presentation", ("gate", "revision", "status"))
@@ -220,6 +239,8 @@ def _coalesce(candidates):
             if group is item:
                 continue
             aliases[item["id"]] = group["id"]
+            if "escalation" in item:
+                group["escalation"] = item["escalation"]
             group["requirements"] = list(dict.fromkeys(group["requirements"] + item["requirements"]))
             group["findings"].extend(item["findings"])
             for evidence in item["evidence"]:
@@ -289,8 +310,95 @@ def _answer(item, raw, gate):
 
 
 def _unchanged(old, item):
-    return (_terms(old) == _terms(item) and set(old["requirements"]) == set(item["requirements"])
+    return (_terms(old) == _terms(item) and old.get("escalation") == item.get("escalation")
+            and set(old["requirements"]) == set(item["requirements"])
             and {f["id"]: f for f in old["findings"]} == {f["id"]: f for f in item["findings"]})
+
+
+def _attributed(author, link):
+    """Reject obvious non-human or unanchored issue/PR sources, not authenticate identities."""
+    login = author.strip().lstrip("@").casefold()
+    if not login or login.endswith("[bot]") or login in ("copilot", "github-actions"):
+        return False
+    url = urlsplit(link)
+    if re.search(r"/(?:issues|pull)/[0-9]+(?:/|$)", url.path):
+        return bool(re.fullmatch(r"(?:issuecomment-|discussion_r|pullrequestreview-)[0-9]+", url.fragment))
+    return bool(url.path and url.fragment)
+
+
+def _applicable(item, evidence):
+    return (evidence["scope"] == item["scope"]
+            and sorted(evidence["premises"]) == sorted(item["premises"]))
+
+
+def _document(link, revision):
+    source = urlsplit(link)
+    if not source.path or not source.fragment or ".." in source.path.split("/"):
+        return False
+    if not source.scheme:
+        return True
+    # A repository document URL must name the approved version, not a branch or PR body.
+    blob = re.fullmatch(r"/[^/]+/[^/]+/blob/([0-9a-fA-F]{7,64})/.+", source.path)
+    return bool(blob and blob[1] == revision)
+
+
+def _verified(item, evidence, check, history, data):
+    """Check the caller's fresh comparison to the original, never a stored approval flag."""
+    if (check.get("at") != data["revision"] or check.get("revision") != evidence["revision"]
+            or check.get("answer") != evidence["answer"] or check.get("constitution") != "compatible"
+            or not _applicable(item, evidence)):
+        return False
+    for key in ("source", "author", "approval", "rule", "scope"):
+        if key in check and check[key] != evidence.get(key):
+            return False
+    if "premises" in check and sorted(check["premises"]) != sorted(evidence["premises"]):
+        return False
+    answer = evidence["answer"]
+    if re.match(r'''[>@`"']|approve\b|accept\b.*\brisk\b|(?:recommended|suggested)$''', answer.strip(), re.I):
+        return False
+    if answer not in item["options"].values() and _answer(item, answer, data["gate"]) != answer:
+        return False
+    if evidence["authority"] == "rule":
+        return (check.get("kind") == "binding-technical-rule"
+                and {"source", "author", "approval", "rule", "scope", "premises"} <= check.keys()
+                and evidence["approval"] != evidence["source"]
+                and _attributed(evidence["author"], evidence["approval"])
+                and _document(evidence["source"], evidence["revision"]))
+    if check.get("kind") != "feature-answer" or not _attributed(evidence["author"], evidence["source"]):
+        return False
+    return any(_applicable(item, old)
+               and all(old[k] == evidence[k] for k in ("authority", "author", "answer", "source", "revision"))
+               for old in history)
+
+
+def _settled(data, choices):
+    history = defaultdict(list)
+    for old in data["previous"]:
+        if old.get("presented", {}).get("status") != "superseded":
+            history[_terms(old)].extend(old["evidence"])
+
+    replies = _apply_replies(data, choices)
+    settled = set()
+    for item in choices:
+        prior = history[_terms(item)]
+        evidence = item["evidence"]
+        item["evidence"] = []
+        eligible = bool(evidence) and not item["prerequisites"] and "escalation" not in item
+        conflict = False
+        for source in evidence:
+            # Verification is input for this scan only. Replaying the view must not carry it forward.
+            check = source.pop("verification", {})
+            if not _verified(item, source, check, prior, data):
+                eligible = False
+            if check and check.get("constitution") != "compatible":
+                conflict = True
+            _add_evidence(item, source)
+        if len({e["answer"] for e in prior + evidence}) > 1:
+            for old in prior:
+                _add_evidence(item, {k: v for k, v in old.items() if k != "verification"})
+        elif not conflict and (eligible or item["id"] in replies):
+            settled.add(item["id"])
+    return settled
 
 
 def _apply_replies(data, choices):
@@ -309,7 +417,8 @@ def _apply_replies(data, choices):
 
     settled = set()
     for reply in data["replies"]:
-        if reply["revision"] != data["revision"] or reply["gate"] != data["gate"]:
+        if (reply["revision"] != data["revision"] or reply["gate"] != data["gate"]
+                or not _attributed(reply["author"], reply["source"])):
             continue
         for qid, raw in reply["answers"].items():
             item = available.get(qid)
@@ -326,7 +435,7 @@ def _apply_replies(data, choices):
             }
             _add_evidence(item, evidence)
             settled.add(qid)
-    return {qid for qid in settled if len({e["answer"] for e in available[qid]["evidence"]}) == 1}
+    return settled
 
 
 def reconcile(data):
@@ -348,7 +457,7 @@ def reconcile(data):
     for choice in _array(data["candidates"], "candidates"):
         _choice(choice, feature)
     choices = _group(data["previous"], data["candidates"])
-    settled = _apply_replies(data, choices)
+    settled = _settled(data, choices)
     for choice in choices:
         status = "blocked" if choice["prerequisites"] else "ready"
         if choice["id"] in settled:
