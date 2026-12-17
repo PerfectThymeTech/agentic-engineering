@@ -1,13 +1,13 @@
 ---
 feature: 176-batch-sdd-pushes
 issue: 176
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -91,3 +91,5 @@ on the human's behalf.
 - 2026-12-17 — Clarification rescan: maintainer separated checkpoint delivery from automatic continuation. Two earlier answer rounds retained, no new questions or deferrals; visual layout unchanged, checklist 16/16 before and after. No execution approval.
 - 2026-12-17 — Plan updated: checkpoint acceptance is independent of live agent admission. Keep approval, ownership, validation, stop and recovery safeguards; #228 owns native capacity proof and positive admission. Constitution rechecked.
 - 2026-12-17 — Tasks updated: T001–T013 retained. T014–T019 now cover checkpoint evidence, production stop, independent saves, read-only status and validation. No task started or ticked.
+- 2026-12-17 — Analyze pass 3: FR-001–012 and SC-001–006 mapped to 19 tasks, 18/18 constrained fields cited. Checked ordered commits, companion tests, evidence destinations and constitution; no unmapped tasks, ambiguity, duplication, findings or accepted risks. Checklist 16/16. Live admission proof is outside this increment.
+- 2026-12-17 — Analyze passed after 3 passes; waiting for renewed human approval of checkpoint-only T014–T019. Execution remains paused. No agent admission, reservation, automatic continuation or activation authorized.
