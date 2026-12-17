@@ -136,10 +136,13 @@ def subscribed(event):
     if event.source not in ("ci", "gates", "queue", "triage"):
         return True
     source = {"ci": "CI", "gates": "SDD gates", "queue": "CI", "triage": "SDD review triage"}[event.source]
+    return workflow_subscribed(source, QUEUE_BRANCH if event.source == "queue" else "feature/topic")
+
+
+def workflow_subscribed(source, branch):
     triggers = WORKFLOW.read_text(encoding="utf-8").split("\n  workflow_run:\n")[1].split("\n  check_run:")[0]
     workflows = re.search(r"workflows: \[(.+)\]", triggers)[1].split(", ")
     ignored = re.findall(r'^      - "(.+)"$', triggers.partition("    branches-ignore:")[2], re.M)
-    branch = QUEUE_BRANCH if event.source == "queue" else "feature/topic"
     return source in workflows and not any(fnmatchcase(branch, glob) for glob in ignored)
 
 
@@ -621,6 +624,33 @@ def paired_replay(workload, suppress=lambda delivery: False):
             CompletionTrace(workload, results, tuple(d for d in created if not suppress(d))))
 
 
+def workflow_trace(workload):
+    """Read deployed subscriptions and grouping guards, independently of the control constants."""
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    created, skipped = [], set()
+    for d in sorted(workload.deliveries, key=lambda item: (item.second, item.occurrence)):
+        r = d.result
+        if d.second > workload.cutoff or f"\n  {r.event}:\n" not in workflow:
+            continue
+        if r.event == "workflow_run" and not workflow_subscribed(r.producer, r.branch or ""):
+            continue
+        created.append(d)
+        key = activity_key({
+            "vars.AGENTIC_WORKFLOWS": "on" if workload.enabled else "off",
+            "github.event_name": r.event, "github.run_id": d.occurrence,
+            f"github.event.{r.event}.head_sha": r.head,
+            "github.event.workflow_run.event": r.trigger,
+            "github.event.check_run.app.slug": r.producer,
+            "github.event.check_run.check_suite.head_branch": r.branch or "",
+        })
+        if key == ("run", d.occurrence):
+            skipped.add(d.occurrence)
+        elif key != ("head", r.head):
+            raise AssertionError(f"Unexpected completion group: {key}")
+    results = tuple(sorted((r for r in workload.results if r.second <= workload.cutoff), key=lambda r: r.second))
+    return CompletionTrace(workload, results, tuple(created), frozenset(skipped))
+
+
 class PairedReplayTest(unittest.TestCase):
     def test_suppress_only_the_notification_not_the_upstream_result(self):
         ci = Completion(2, "workflow_run", "CI", HEAD, run_id=41, attempt=2, conclusion="failure")
@@ -697,16 +727,9 @@ class PairedReplayTest(unittest.TestCase):
                     control, _ = paired_replay(case)
                     self.assertEqual(bool(control.created), created)
                     self.assertEqual(bool(control.observations), enabled and admitted)
-                    if created:
-                        key = activity_key({
-                            "vars.AGENTIC_WORKFLOWS": "on" if enabled else "off",
-                            "github.event_name": result.event, "github.run_id": 1,
-                            f"github.event.{result.event}.head_sha": result.head,
-                            "github.event.workflow_run.event": result.trigger,
-                            "github.event.check_run.app.slug": result.producer,
-                            "github.event.check_run.check_suite.head_branch": result.branch or "",
-                        })
-                        self.assertEqual(key, ("head", HEAD) if control.observations else ("run", 1))
+                    integrated = workflow_trace(case)
+                    self.assertEqual(integrated.created, control.created)
+                    self.assertEqual(integrated.skipped, {1} if created and not control.observations else set())
 
 
 class SweepRequests:
@@ -1619,9 +1642,13 @@ def measure(trace, recovery):
             requests = reads.count
             wait = 0
             if action == "dispatch":
-                command = triage_sweep.dispatch_command(REPO, "main", number, HEAD, actor)
+                command = triage_sweep.dispatch_command(REPO, "main", number, pr["head"]["sha"], actor)
                 with patch.object(subprocess, "run") as send:
                     triage_sweep.run_gh(command, False)
+                context = json.loads(next(arg.removeprefix("aw_context=") for arg in send.call_args.args[0]
+                                          if arg.startswith("aw_context=")))
+                if (context["repo"], context["item_number"], context["pr_head_sha"]) != (REPO, str(number), HEAD):
+                    raise AssertionError("Dispatch targeted the wrong PR or revision")
                 run = {"id": number, "created_at": since, "display_title": f"SDD review triage: PR #{number}",
                        "status": "queued"}
                 polls = SweepRequests([listing, [{"workflow_runs": [run]}]])
@@ -1702,3 +1729,28 @@ class CandidateMatrixTest(unittest.TestCase):
     def test_percentile_uses_nearest_rank_not_maximum(self):
         self.assertEqual(percentiles(range(1, 21)), (10.5, 19))
         self.assertEqual(percentiles([]), (None, None))
+
+    def test_retained_workflow_matches_control_even_without_a_substitute(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'^\s*- cron: "([^"]+)"', workflow, re.M), ["8,23,38,53 * * * *"])
+        self.assertIn("HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}",
+                      workflow)
+        recover, writer = workflow.split("\n  recover:\n")[1].split("\n  sweep:\n")
+        self.assertIn("vars.SDD_AUTO_FIX_CI == 'on'", recover)
+        self.assertIn("needs.sweep.result == 'success'", recover)
+        self.assertIn("SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}", writer)
+        for block in (recover.split("    runs-on:")[0], writer.split("START_WAITER:")[1]):
+            events = re.search(r"contains\(fromJSON\('(\[.*?\])'\), github.event_name\)", block)
+            self.assertIsNotNone(events)
+            self.assertTrue({"workflow_run", "check_run"} <= set(json.loads(events[1])))
+        for source in (*SOURCES, None):
+            for substitute in ("delivered", "absent", "cancelled"):
+                control, _ = matrix_pair(source, substitute, "native", lambda d: False)
+                integrated = workflow_trace(control.workload)
+                self.assertEqual(integrated.created, control.created)
+                self.assertEqual(integrated.observations, control.observations)
+                for recovery in (False, True):
+                    before, after = [measure(t, recovery) for t in (control, integrated)]
+                    self.assertTrue(after.actions.safe)
+                    self.assertEqual(after, before)
+                    self.assertEqual(after.worst(before), 0)

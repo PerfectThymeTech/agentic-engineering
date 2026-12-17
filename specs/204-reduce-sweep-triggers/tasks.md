@@ -102,7 +102,7 @@ filter and reject a cheaper but unsafe policy. Verify the integrated result.
   reproduces all [contract](contracts/comparison.md) metrics including sample
   sizes, median/p95, worst delay, uncovered obligations and both avoided counts.
   Reject zero saving and unknown coverage; a job skip prevents no creation.
-- [ ] T010 [US3] Bind the final decision to `.github/workflows/sdd-triage-sweep.yml` with regression tests in `tooling/tests/test_sweep_replay.py` and record the integrated comparison in `specs/204-reduce-sweep-triggers/research.md` (FR-005–008, SC-001–004).
+- [X] T010 [US3] Bind the final decision to `.github/workflows/sdd-triage-sweep.yml` with regression tests in `tooling/tests/test_sweep_replay.py` and record the integrated comparison in `specs/204-reduce-sweep-triggers/research.md` (FR-005–008, SC-001–004).
   Recheck the base and #185. Only if proven, test first and apply the smallest
   reduction, preferring checks and native filtering; align grouping with
   admission. Otherwise leave the workflow untouched, test the required

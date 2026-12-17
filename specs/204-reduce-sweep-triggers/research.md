@@ -1,5 +1,12 @@
 # Completion audit: design evidence
 
+**Decision: retain the current subscriptions and guards.** Each tested
+reduction can lose timely work. No event was removed or replaced, so #204
+avoids **zero workflow creations and zero runner starts**. That is the
+change from shipping no filter, not an estimate of how many live runs are
+redundant. See [matched projections](#matched-projections-not-observed-savings)
+and [missing handoffs](#missing-handoffs-for-205).
+
 ## Observed sweep creations, not savings
 
 [Issue #204](https://github.com/PerfectThymeTech/agentic-engineering/issues/204)
@@ -48,8 +55,7 @@ This records configured behavior, not live variable values or deliveries.
 | Pending work | Eligible completions share a head key across producers. Open PR comments from users group by PR; schedules have their own group. Other runs have unique keys. Pending replacement does not cancel a running job or undo creation. |
 | [PR work](https://github.com/PerfectThymeTech/agentic-engineering/blob/9ec4833ce9b12bfc29df7a6343f999a784c06e1e/.github/workflows/sdd-triage-sweep.yml#L226-L359) | Empty or failed discovery cannot authorize a writer. Successful review waits, human PR comments and numbered dispatches have direct routes. Serialize writers per PR without replacement. Optional `SDD_AUTO_FIX_CI=on` recovery requires a successful sweep on the default branch and excludes review requests, waits and handoffs. |
 
-**Attribution decision:** Retain the existing policy for each source pending
-matched replays. No downstream action in either window can be attributed
+**Attribution limits:** No downstream action in either window can be attributed
 to a particular producer from the supplied counts. The examples below name
 work that can become eligible, not observed frequencies. An earlier check
 cannot cover a review or decision that only becomes visible afterwards.
@@ -228,3 +234,73 @@ For fixed limits, losing the first applicable CI observation at or after
 notification arrives just five seconds later. No grace or new clock applies.
 These counterexamples rule out the tested predicates, not every conceivable
 future reduction. Do not extrapolate them to either observed window.
+
+## Integrated result
+
+Rechecked `main` at `9ec4833` (#208). The [workflow](../../.github/workflows/sdd-triage-sweep.yml)
+and [helper](../../tooling/ci/triage_sweep.py) are unchanged. The
+[offline suite](../../tooling/tests/test_sweep_replay.py) compares the
+workflow's subscriptions and concurrency keys with the frozen control.
+For external and unknown apps and the three named workflows, across three
+substitute states and recovery off/on, all **30** comparisons match the
+control rows above: **60/60** valid actions, median 2.5 s, p95 3 s, worst
+extra 0 s. Every cost delta is zero, with no missed, duplicate, late or
+wrong-target dispatch. This is a synthetic equality check, not a live trial.
+The historical fixture still produces six triages, one notice and two relays.
+
+Additional safety cases are separate from the cost rows:
+
+- After a missed conflict-era request, the recovered waiter checks within
+  20 s and makes the final check at 600 s. A review one second later needs
+  another observation. A held review event is not a dispatched triage.
+- Suppressing the post-lock observation strands a trusted inline reply
+  or both items of a grouped reply. Untrusted replies do not authorize
+  writes. A resolved escalation without a decision still needs the index
+  and gate check; a changed head prevents the stale gate rerun.
+- Suppressing both early signals leaves no shutdown waiter in either race.
+  With coverage each relays once within 60 s of shutdown, never before it.
+  A duplicate does not renew the five-minute limit. Manual takeover,
+  changed revision, human stop or opt-out prevents the relay.
+- With CI enabled, an otherwise eligible failure needs a retry and a clean
+  result can close a tracked incident. With CI disabled or opted out there
+  is no recovery write. Neither setting replaces the review writer.
+
+Compared the writer again with [#185 at 9a09dde](https://github.com/PerfectThymeTech/agentic-engineering/blob/9a09ddee16bae50fe2e3ea776a36aad6f6fe0157/.github/workflows/sdd-triage-sweep.yml#L341-L355)
+and [#225 at 6482f07](https://github.com/PerfectThymeTech/agentic-engineering/blob/6482f0722bf6baf78af34ab26eeec7e1f3233560/.github/workflows/sdd-triage-sweep.yml#L343-L364).
+Both still use the same subscriptions. The #185 projection checks access
+to the writer with coordination off/on crossed with CI off/on. It does
+not execute either open proposal. With findings inactive, ordinary recovery
+still matters; with findings active, losing the only completion can also
+lose coordination. A wait or continuation handoff cannot replace #225's
+ordinary default-branch readiness check. Revalidate after integration.
+
+## Missing handoffs for #205
+
+The following are coverage gaps for [#205](https://github.com/PerfectThymeTech/agentic-engineering/issues/205),
+not new dispatches. For every row, bind repository, **each** open
+same-repository PR and live head SHA. Revalidate before writing under the
+existing PR lock. Neither a shared SHA, a PR hint nor a green conclusion
+identifies a unique action. Preserve discovery for ambiguous or missing
+associations and recovery after lost, cancelled or uncertain delivery.
+
+| Producer and decision | What a replacement would have to deliver and verify |
+| --- | --- |
+| External or unidentified `check_run`: retain completed checks | Check ID and head must reach every matching PR. Reconcile outstanding review request/submission IDs, trusted decisions and eligible pauses even without PR hints. No app-specific equivalent is established. |
+| Known `github-actions` check: retain existing job exclusion | No incremental start to save. No native app filter; do not widen the exclusion to unknown apps. Platform-suppressed events provide no coverage. |
+| CI `workflow_run`: retain | Bind workflow/run, attempt and tested revision to the current PR head. Reach the incident consumer for both retry and verified closure at the original observation deadlines, plus the writer for unrelated pending work. |
+| SDD gates `workflow_run`: retain | Ready, push, reopen or label changes need a current-head observation for the review waiter, stale-gate refresh, human notice and opt-in independent review/required-check coordination. A prior comment or reviewer finish does not establish this. |
+| SDD review triage `workflow_run`: retain | After the active round releases the writer, re-read outstanding inline comment IDs and grouped response/item IDs, update the index and revisit unresolved gates. An earlier reply event or suppressed bot completion cannot prove the work ran. |
+
+Across all four admitted sources, a pause also needs a verified observation
+of the exact agent session and revision, followed by one eligible recheck
+after shutdown. A held review needs an independently observed submission;
+do not confuse a gate rerun with an independent review. Require evidence
+of the consumer's effect, not just a dispatch receipt, before retiring a
+signal. No new queue, polling, permissions or settings are needed here.
+
+**Fallback and rollback:** Later activity and the existing 15-minute sweep
+remain best effort, not deadline guarantees. If a due action is missing,
+check the [sweep result and active writer](../../docs/setup.md#reading-sweep-results).
+For a targeted recheck, run **SDD triage sweep** on the default branch
+with the PR number, `wait` off and internal inputs blank. Do not cancel
+the writer or bypass a human stop. No workflow rollback is needed for #204.
