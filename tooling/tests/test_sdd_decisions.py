@@ -164,6 +164,28 @@ class GroupedReplyTest(unittest.TestCase):
         self.assertEqual([q["id"] for q in view["settled"]], ["Q2"])
         self.assertEqual(len(view["ready"]), 3)
 
+    def test_recommendation_changes_neither_identity_nor_a_stale_acceptance(self):
+        data = clarify()
+        data["candidates"].append(dict(choice("Q2"), recommendation="B"))
+        self.assertEqual([q["id"] for q in present(data)["ready"]], ["Q1"])
+        data["candidates"][0]["recommendation"] = "B"
+        data["replies"] = [reply({"Q1": "yes"})]
+        view = decisions.reconcile(data)
+        self.assertEqual([q["id"] for q in view["ready"]], ["Q1"])
+        self.assertEqual(view["settled"], [])
+
+    def test_published_id_survives_a_superseded_equivalent_alias(self):
+        data = clarify()
+        retired = dict(choice("Q1"), presented={"gate": "clarify", "revision": "old", "status": "superseded"})
+        published = dict(choice("Q2"), presented={"gate": "clarify", "revision": REVISION, "status": "ready"})
+        data["previous"] = [retired, published]
+        data["replies"] = [reply({"Q2": "A"})]
+        view = decisions.reconcile(data)
+        self.assertEqual([q["id"] for q in view["settled"]], ["Q2"])
+        self.assertEqual([q["id"] for q in view["superseded"]], ["Q1"])
+        data["replies"] = []
+        self.assertEqual([q["id"] for q in decisions.reconcile(data)["ready"]], ["Q2"])
+
     def test_exact_history_wins_over_new_variant_regardless_of_order(self):
         data = clarify()
         present(data)
@@ -209,6 +231,21 @@ class GroupedReplyTest(unittest.TestCase):
             self.assertEqual({q["id"]: q["requirements"] for q in view["blocked"]},
                              {"Q7": ["spec.md#fr-001"], "Q1": ["spec.md#fr-002"]})
             self.assertFalse(view["superseded"])
+            data["candidates"].reverse()
+
+    def test_recovered_prerequisite_keeps_its_dependent_id_and_history(self):
+        roots = [dict(choice("Q1"), premises=["P1"]),
+                 dict(choice("Q2"), premises=["P2"], requirements=["spec.md#fr-002"])]
+        dependents = [dict(choice(f"Q{n}"), question="Include BOM?", prerequisites=[f"Q{n - 2}"],
+                           requirements=["spec.md#fr-003"]) for n in (3, 4)]
+        data = clarify()
+        data["previous"] = roots + dependents
+        data["candidates"] = [dict(roots[0], id="Q9", premises=["P1 changed"]), roots[1],
+                              dict(dependents[0], id="Q7", prerequisites=["Q9"]), dependents[1]]
+        for _ in range(2):
+            view = decisions.reconcile(data)
+            self.assertEqual({q["id"]: q["prerequisites"] for q in view["blocked"]}, {"Q3": ["Q1"], "Q4": ["Q2"]})
+            self.assertEqual({q["id"] for q in view["superseded"]}, {"Q1", "Q3"})
             data["candidates"].reverse()
 
     def test_legacy_collision_gets_one_stable_replacement(self):
@@ -287,7 +324,9 @@ def prior_answer():
     data["candidates"][0]["evidence"] = [dict(
         deepcopy(prior["evidence"][0]), rationale="Same CSV export and importer",
         verification={"at": REVISION, "kind": "feature-answer", "revision": original["revision"], "answer": "UTF-8",
-                      "constitution": "compatible"})]
+                      "constitution": "compatible", "source": prior["evidence"][0]["source"],
+                      "author": prior["evidence"][0]["author"], "scope": prior["scope"],
+                      "premises": prior["premises"]})]
     return data
 
 
@@ -323,6 +362,18 @@ class EvidenceTest(unittest.TestCase):
             self.assertEqual(disposition["status"], "settled")
         data["candidates"] = [settled]
         self.assert_open(data)
+
+    def test_reverification_requires_every_checked_field_and_ignores_recommendation(self):
+        for field in ("source", "author", "scope", "premises"):
+            with self.subTest(missing=field):
+                data = prior_answer()
+                del data["candidates"][0]["evidence"][0]["verification"][field]
+                self.assert_open(data)
+        data = prior_answer()
+        data["candidates"][0]["recommendation"] = "B"
+        view = decisions.reconcile(data)
+        self.assertEqual([q["id"] for q in view["settled"]], ["Q1"])
+        self.assertEqual(view["superseded"], [])
 
     def test_equivalent_phrasings_share_identical_finding_records_on_restart(self):
         data = prior_answer()
@@ -523,7 +574,7 @@ class TransitionTest(unittest.TestCase):
         for number, dependencies in ((2, []), (3, ["Q1"]), (4, ["Q3"])):
             item = deepcopy(root)
             item.update(id=f"Q{number}", question=f"Encoding {number}?", prerequisites=dependencies)
-            item["evidence"][0]["source"] = SOURCE + str(number)
+            item["evidence"][0]["source"] = item["evidence"][0]["verification"]["source"] = SOURCE + str(number)
             old = deepcopy(item)
             del old["evidence"][0]["verification"]
             data["previous"].append(old)
@@ -564,6 +615,8 @@ class TransitionTest(unittest.TestCase):
             sibling.update(question=choice()["question"], requirements=["spec.md#fr-002"],
                            premises=["Second importer"])
             sibling["evidence"][0]["premises"] = sibling["premises"]
+            if "verification" in sibling["evidence"][0]:
+                sibling["evidence"][0]["verification"]["premises"] = sibling["premises"]
         self.assertEqual(len(decisions.reconcile(data)["settled"]), 4)
         data["candidates"][-1].update(id="Q9", premises=["Updated importer"])
         data["candidates"][1]["prerequisites"] = ["Q9"]
@@ -600,6 +653,25 @@ class TransitionTest(unittest.TestCase):
         data["candidates"] = view["ready"] + view["blocked"] + data["candidates"][2:]
         self.assertEqual(decisions.reconcile(data), view)
 
+    def test_correction_of_one_conflicting_source_keeps_the_agreeing_one(self):
+        data = self.chain()
+        root = data["previous"][0]
+        conflicting = dict(deepcopy(root["evidence"][0]), answer="UTF-16", source=SOURCE + "8")
+        root["evidence"].append(conflicting)
+        self.assertNotIn("Q1", [q["id"] for q in decisions.reconcile(data)["settled"]])
+        correction = data["candidates"][-1]["evidence"][0]
+        correction.update(source=SOURCE + "9", supersedes=SOURCE + "8")
+        correction["verification"].update(source=SOURCE + "9", supersedes=SOURCE + "8")
+        view = decisions.reconcile(data)
+        self.assertEqual({q["id"] for q in view["settled"]}, {"Q1", "Q2"})
+        settled = next(q for q in view["settled"] if q["id"] == "Q1")
+        self.assertEqual({e["source"] for e in settled["evidence"]}, {SOURCE, SOURCE + "9"})
+        self.assertEqual([q["id"] for q in view["ready"]], ["Q3"])
+        self.assertEqual([q["id"] for q in view["blocked"]], ["Q4"])
+        self.assertIn(SOURCE + "8", {e["source"] for q in view["superseded"] for e in q["evidence"]})
+        # A third, still-conflicting source keeps the choice open.
+        root["evidence"].append(dict(deepcopy(root["evidence"][0]), answer="UTF-16", source=SOURCE + "7"))
+        self.assertNotIn("Q1", [q["id"] for q in decisions.reconcile(data)["settled"]])
     def test_dependency_errors_name_the_problem_instead_of_returning_no_questions(self):
         data = self.chain()
         for dependency, reason in (("Q4", "cycle"), ("Q99", "missing")):
@@ -757,7 +829,8 @@ class RestartReplayTest(unittest.TestCase):
                 answer = item["options"][original["answers"][item["id"]]]
                 source["verification"] = dict(kind="feature-answer", at=data["revision"], constitution="compatible",
                                               author=original["author"], source=original["source"],
-                                              revision=original["revision"], answer=answer)
+                                              revision=original["revision"], answer=answer,
+                                              scope=item["scope"], premises=item["premises"])
                 if "supersedes" in source:
                     source["verification"]["supersedes"] = original["supersedes"]
 

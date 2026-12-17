@@ -149,11 +149,11 @@ and human cases (US2), and continuous and restarted runs (US3).
 
 ## Phase 8: Convergence
 
-- [ ] T010 Preserve a published choice ID when an equivalent historical alias is superseded per FR-001 and FR-007 (partial).
+- [X] T010 Preserve a published choice ID when an equivalent historical alias is superseded per FR-001 and FR-007 (partial).
   Add a restart regression in `tooling/tests/test_sdd_decisions.py`: with a
   superseded Q1 and an equivalent published Q2, retain Q2 and apply its
   named reply. Preserve conservative handling of genuinely ambiguous IDs.
-- [ ] T011 Apply an explicitly verified correction to one conflicting historical source per FR-006 and FR-008 (partial).
+- [X] T011 Apply an explicitly verified correction to one conflicting historical source per FR-006 and FR-008 (partial).
   Add a restart regression in `tooling/tests/test_sdd_decisions.py`: when a
   correction supersedes one of two conflicting sources and agrees with the
   other, retain the agreeing evidence and settle the choice. Continue to

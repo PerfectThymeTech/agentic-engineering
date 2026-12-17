@@ -212,8 +212,9 @@ def _identity(item):
 
 
 def _terms(item):
+    # The agent's recommendation is presentation, not part of the decision a human answered.
     return (_identity(item), tuple(sorted(item["premises"])), tuple(sorted(item["options"].items())),
-            item["recommendation"], tuple(sorted(item["prerequisites"])))
+            tuple(sorted(item["prerequisites"])))
 
 
 def _coverage_key(item):
@@ -276,17 +277,20 @@ def _dependency_order(choices):
 
 def _group(previous, candidates):
     """Map scan-local numbers to stable IDs without assigning a legacy collision."""
-    historical = defaultdict(set)
-    exact = defaultdict(set)
-    covered = defaultdict(set)
     owners = defaultdict(set)
     for item in previous:
         owners[item["id"]].add(_identity(item))
-    for item in previous:
-        if len(owners[item["id"]]) == 1:
-            historical[_identity(item)].add(item["id"])
-            exact[_terms(item)].add(item["id"])
-            covered[_coverage_key(item)].add(item["id"])
+    # Superseded aliases stay reserved, but a currently published ID wins over them.
+    indexes = {}
+    for retired in (True, False):
+        found = (defaultdict(set), defaultdict(set), defaultdict(set))
+        for item in previous:
+            if len(owners[item["id"]]) == 1 and (item.get("presented", {}).get("status") == "superseded") == retired:
+                for index, key in zip(found, (_identity(item), _terms(item), _coverage_key(item))):
+                    index[key].add(item["id"])
+        indexes[retired] = found
+    historical, exact, covered = (defaultdict(set, {**old, **new})
+                                  for old, new in zip(indexes[True], indexes[False]))
     highest = max((int(qid[1:]) for qid in owners), default=0)
     groups = _coalesce(candidates)
     aliases = {item["id"]: item for item in groups}
@@ -295,32 +299,47 @@ def _group(previous, candidates):
         if missing:
             raise ValueError(f"{item['id']} missing prerequisites: {sorted(missing)}")
     variants = Counter(_identity(item) for item in groups)
-    # Compare prerequisites by their historical IDs, not by scan-local numbers.
-    matches = {}
     ordered = [aliases[local] for local in _dependency_order(groups)]
-    for item in ordered:
-        parents = item["prerequisites"]
-        ids = set()
-        if all(len(matches[parent]) == 1 for parent in parents):
-            stable = [next(iter(matches[parent])) for parent in parents]
-            ids = exact[_terms(dict(item, prerequisites=stable))]
-        identity = _identity(item)
-        if not ids and variants[identity] == 1 and len(historical[identity]) == 1:
-            ids = historical[identity]
-        matches[item["id"]] = ids
-    reserved = {qid for ids in matches.values() for qid in ids}
-    claims = Counter(qid for item in groups for qid in covered[_coverage_key(item)])
+
+    def match(recovered):
+        # Compare prerequisites by their historical IDs, not by scan-local numbers.
+        matches = {}
+        for item in ordered:
+            parents = [matches[p] or ({recovered[p]} if p in recovered else set()) for p in item["prerequisites"]]
+            ids = set()
+            if all(len(parent) == 1 for parent in parents):
+                stable = [next(iter(parent)) for parent in parents]
+                ids = exact[_terms(dict(item, prerequisites=stable))]
+            identity = _identity(item)
+            if not ids and variants[identity] == 1 and len(historical[identity]) == 1:
+                ids = historical[identity]
+            matches[item["id"]] = ids
+        reserved = {qid for ids in matches.values() for qid in ids}
+        claims = Counter(qid for item in groups for qid in covered[_coverage_key(item)])
+        found = {}
+        for item in groups:
+            # Only a one-to-one link match can recover a reopened variant.
+            linked = covered[_coverage_key(item)]
+            if not matches[item["id"]] and len(linked) == 1:
+                qid, = linked
+                if qid not in reserved and claims[qid] == 1:
+                    found[item["id"]] = qid
+        return matches, found
+
+    # Recovered prerequisites can enable exact matches for their dependents; never guess if this does not settle.
+    recovered = {}
+    for _ in range(len(groups) + 1):
+        matches, found = match(recovered)
+        if found == recovered:
+            break
+        recovered = found
+    else:
+        recovered = {}
+        matches, _ = match(recovered)
     used = set()
     next_number = highest + 1
     for item in groups:
-        ids = matches[item["id"]]
-        if not ids:
-            # Only a one-to-one link match can recover a reopened variant.
-            linked = covered[_coverage_key(item)]
-            if len(linked) == 1:
-                match, = linked
-                if match not in reserved and claims[match] == 1:
-                    ids = linked
+        ids = matches[item["id"]] or ({recovered[item["id"]]} if item["id"] in recovered else set())
         qid = next(iter(ids)) if len(ids) == 1 else None
         if not qid or qid in used:
             qid = item["id"]
@@ -358,7 +377,9 @@ def _answer(item, raw, gate):
 
 
 def _unchanged(old, item):
-    return (_terms(old) == _terms(item) and old.get("escalation") == item.get("escalation")
+    # A stale "yes" or "recommended" must not select a changed recommendation.
+    return (_terms(old) == _terms(item) and old["recommendation"] == item["recommendation"]
+            and old.get("escalation") == item.get("escalation")
             and set(old["requirements"]) == set(item["requirements"])
             and {f["id"]: f for f in old["findings"]} == {f["id"]: f for f in item["findings"]})
 
@@ -412,13 +433,16 @@ def _verified(item, evidence, check, history, data):
                 and evidence["approval"] != evidence["source"]
                 and _attributed(evidence["author"], evidence["approval"])
                 and _document(evidence["source"], evidence["revision"]))
-    if check.get("kind") != "feature-answer" or not _attributed(evidence["author"], evidence["source"]):
+    if (check.get("kind") != "feature-answer" or not {"source", "author", "scope", "premises"} <= check.keys()
+            or not _attributed(evidence["author"], evidence["source"])):
         return False
     if "supersedes" in evidence:
         if not {"author", "source", "supersedes"} <= check.keys():
             return False
-        if (len(history) == 1 and history[0]["authority"] == "human"
-                and evidence["source"] != evidence["supersedes"] == history[0]["source"]):
+        # Only the one human source named as superseded is retired; other sources remain in conflict checks.
+        targets = [old for old in history if old["source"] == evidence["supersedes"]]
+        if (len(targets) == 1 and targets[0]["authority"] == "human"
+                and evidence["source"] != evidence["supersedes"]):
             return True
     return any(_applicable(item, old)
                and all(old.get(k) == evidence.get(k)
@@ -498,10 +522,12 @@ def _transitions(data, choices, ordered, view):
             if check and check.get("constitution") != "compatible":
                 conflict = True
             _add_evidence(item, source)
-        replacement = (eligible and len(item["evidence"]) == len(prior) == 1
-                       and evidence[0]["authority"] == "human"
-                       and evidence[0].get("supersedes") == prior[0]["source"]
-                       and evidence[0]["answer"] not in failed[qid])
+        replacing = [e for e in evidence if e["authority"] == "human" and "supersedes" in e]
+        retired = {e["supersedes"] for e in replacing}
+        remaining = [old for old in prior if old["source"] not in retired]
+        replacement = (eligible and len(replacing) == 1 and len(prior) - len(remaining) == 1
+                       and all(e["source"] not in retired for e in item["evidence"])
+                       and replacing[0]["answer"] not in failed[qid])
         if "escalation" in item and not replacement:
             eligible = False
         if changed or inherited or replacement:
@@ -510,11 +536,15 @@ def _transitions(data, choices, ordered, view):
             if not replacement or inherited:
                 item["evidence"] = []
                 continue
-            prior = []
+            # Keep the sources the correction did not supersede, so their conflicts still count.
+            prior = remaining
+            for old in remaining:
+                if not any(_source_key(e) == _source_key(old) for e in item["evidence"]):
+                    _add_evidence(item, {k: v for k, v in old.items() if k != "verification"})
         if ready:
             for answer in replies[qid]:
-                if replacement and (answer["source"] == evidence[0]["supersedes"] or
-                                    all(answer[k] == evidence[0][k] for k in ("author", "source", "answer"))):
+                if replacement and (answer["source"] == replacing[0]["supersedes"] or
+                                    all(answer[k] == replacing[0][k] for k in ("author", "source", "answer"))):
                     continue
                 _add_evidence(item, answer)
         if any(source["answer"] in failed[qid] for source in item["evidence"]):
