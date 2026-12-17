@@ -2,15 +2,13 @@
 feature: 176-batch-sdd-pushes
 gate: clarify
 round: 2
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 2
+# Answered questions: clarify round 2
 
-The [round 1 decisions](spec.md#session-2026-12-17) stand. Reply in one
-comment on [PR #221](https://github.com/PerfectThymeTech/agentic-engineering/pull/221),
-for example `@copilot Q1: A, Q2: A`, or answer in a live session.
-`yes` accepts the recommendation for that question.
+[Answers at 04fe79ba](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7806155442):
+Q1: B, Q2: A. These preserve round 1 and do not approve implementation.
 
 ## Q1: Early publication before a risky step
 

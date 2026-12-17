@@ -23,6 +23,12 @@ apply to `478d827f` and do not approve implementation.
 - Q: What counts as convergence progress without completing a task? → A: Verified gap reduction, or the first reproducible failure with a new follow-up task, once per distinct in-scope gap per approval.
 - Q: Where should recovery information appear? → A: Put the stop reason and next actor in Next, and checkpoint and budget details in the expanded gate table. Keep icons and loop counts.
 
+[Round 2 answers on PR #221](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7806155442)
+apply to `04fe79ba` and preserve the earlier decisions without approving implementation.
+
+- Q: Which changes require an early push? → A: Push before changing shared state. Reversible local dependency changes may batch unless another trigger applies. Rerun affected checks.
+- Q: What distinguishes two gaps? → A: Compare expected behavior and reproducible observed failure, not test names or diagnosed causes. Each distinct gap needs a new in-scope follow-up task and counts once per approval.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Finish more approved work in one session (Priority: P1)
@@ -51,6 +57,10 @@ passing checks, enough capacity and no other mandatory publication events.
 4. **Given** no pending commits, **When** the first task takes twelve minutes
    to finish, **Then** report it as unfinished until committed. Its commit
    starts the ten-minute window; a second commit does not reset the deadline.
+5. **Given** one pending task commit and no other trigger, **When** a
+   dependency change is reversible and local, **Then** it may stay in the
+   batch. A shared-state change instead requires publication before the
+   change. In either case, rerun affected checks before relying on them.
 
 ### User Story 2 - Resume without overstating completion (Priority: P1)
 
@@ -100,8 +110,10 @@ approval with a repeated state, an exhausted budget and a human hold.
    passes. A smaller allowance, missing bound or exhausted live reading fails.
 5. **Given** no task completion, **When** a check first reproduces a distinct
    in-scope failure and a new follow-up task is published, **Then** it counts
-   once for this approval. Renaming or renumbering the same finding does
-   not count. A later check proving a reduction in gaps does count.
+   once for this approval. Two different reproducible failures of the same
+   expected behavior can each qualify without diagnosing their causes.
+   Renaming a test, renumbering a task or repeating the failure earns no
+   further credit. A later check proving a reduction in gaps does count.
 6. **Given** a stopped session, **When** a maintainer opens the PR, **Then**
    Next identifies the blocker and next actor. The expanded gate table shows
    recovery and budget details alongside the existing icons and loop counts.
@@ -133,6 +145,9 @@ approval with a repeated state, an exhausted budget and a human hold.
   from completed tasks at risk of replay.
 - **FR-003**: Publish earlier at phase completion, required evidence, human
   decisions, risk transitions, handoff, shutdown reserve and completion.
+  Publish before changing shared state. A reversible local dependency
+  change alone does not trigger a push. Revalidate affected checks after
+  either change; all other checkpoint triggers still apply.
   Reassess eligibility after publication; a push alone MUST NOT cause a pause.
 - **FR-004**: Continue across phases, ten-task boundaries and in-scope
   convergence follow-ups while approval, dependencies, context, time and
@@ -150,8 +165,10 @@ approval with a repeated state, an exhausted budget and a human hold.
   Count a newly completed tested task or a reduction in unresolved gaps
   verified by a changed check result. Also count the first reproducible
   failure for a distinct in-scope gap with a new follow-up task, once per
-  gap per approval. Repeated gaps, bookkeeping, ledger-only edits and task
-  additions without that evidence never count as progress.
+  gap per approval. Identify a gap by the pair of expected behavior and
+  reproducible observed failure, without requiring root-cause diagnosis.
+  Test renames, repeated failures, bookkeeping, ledger-only edits and
+  task additions without that evidence never count as progress.
 - **FR-007**: On resume and before handoff, check base freshness. Integrate
   only for conflicts, affected dependencies, required freshness or final
   policy. Revalidate affected work before proceeding. Session end alone
