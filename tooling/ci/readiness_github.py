@@ -560,6 +560,11 @@ START_STEPS = {
     "code": {"copilot-pull-request-reviewer": ("Processing Request (Linux)", "Processing Request (Windows)")},
     "spec": {"agent": ("Execute GitHub Copilot CLI",)},
     "gates": {GATES: ("Evaluate gates",)},
+    "ci": {
+        "Harness checks": ("Unit tests (gate ledger, SDD gates, action pins, agent rules)",),
+        "Dependency review": ("Review dependency changes",),
+        "Project checks": ("Build and test",),
+    },
 }
 
 
@@ -586,12 +591,107 @@ def _execution(api: GitHub, handoff: readiness.ReadyHandoff, run: dict, kind: st
             return None
         ids.append(_id(job["id"]))
         times.append(stamp)
+    if len(set(ids)) != len(ids):
+        return None
     latest = api.request([f"repos/{api.repo}/actions/runs/{run_id}"])
     if (any(latest[key] != run[key] for key in ("id", "run_attempt", "workflow_id", "path", "event", "head_sha",
                                                 "head_branch", "created_at", "pull_requests"))
             or any(latest[key]["id"] != handoff.repo_id for key in ("repository", "head_repository"))):
         return None
     return readiness.Execution(handoff, kind, max(times), run_id, attempt, tuple(ids))
+
+
+CI_PATH = ".github/workflows/ci.yml"
+
+
+def _ci_target(api: GitHub, handoff: readiness.ReadyHandoff) -> int:
+    workflow = api.request([f"repos/{api.repo}/actions/workflows/ci.yml"])
+    if workflow["path"] != CI_PATH or workflow["state"] != "active":
+        raise Ineligible("Full CI workflow unavailable", Stop.MANUAL)
+    api._revision(handoff, CI_PATH, recovery.Workflow("head", {}), handoff.base)
+    # workflow_dispatch has no PR context. Match the dependency-review job's resolution.
+    prs = [pr for pr in api.pages(f"commits/{handoff.head}/pulls")
+           if pr["state"] == "open" and pr["head"]["sha"] == handoff.head]
+    if (len(prs) != 1 or prs[0]["number"] != handoff.number or prs[0]["head"]["ref"] != handoff.branch
+            or prs[0]["head"]["repo"]["id"] != handoff.repo_id or prs[0]["base"]["sha"] != handoff.base):
+        raise Ineligible("Cannot resolve a unique open PR for full CI", Stop.MANUAL)
+    return _id(workflow["id"])
+
+
+def _existing_ci(api: GitHub, handoff: readiness.ReadyHandoff, workflow_id: int) -> bool:
+    """Unbound work can prevent a duplicate, never prove a start."""
+    runs = api.pages(f"actions/workflows/{workflow_id}/runs?head_sha={handoff.head}", "workflow_runs")
+    return any(run["event"] in ("pull_request", "workflow_dispatch")
+               and run["head_sha"] == handoff.head and run["head_branch"] == handoff.branch
+               and recovery._timestamp(run["created_at"]) >= recovery._timestamp(handoff.event.created_at)
+               for run in runs)
+
+
+def _dispatch_ci(store: ReadinessStore, handoff: readiness.ReadyHandoff, workflow_id: int,
+                 state: readiness.Tracking, op: readiness.Reservation) -> readiness.Tracking:
+    api = store.api
+    reserved = store.update(state, state.reserve(op))
+    if (_ci_target(api, handoff) != workflow_id or _existing_ci(api, handoff, workflow_id)
+            or ready_handoff(store) != handoff):
+        raise Ineligible("CI target or work changed after reservation; reconcile manually", Stop.MANUAL)
+    store.verify(reserved)
+    try:
+        receipt = api.request(["--method", "POST", f"repos/{api.repo}/actions/workflows/ci.yml/dispatches",
+                               "-H", "X-GitHub-Api-Version: 2026-03-10", "-f", f"ref={handoff.branch}"])
+        run_id = _id(receipt["workflow_run_id"])
+    except (Ineligible, KeyError, TypeError):
+        store.update(reserved, reserved.finish(op, "uncertain"))
+        raise Ineligible("CI dispatch receipt unavailable; reconcile manually, do not resend", Stop.UNCERTAIN) from None
+    return store.update(reserved, reserved.finish(op, "confirmed", workflow_run_id=run_id))
+
+
+def _ci_execution(api: GitHub, handoff: readiness.ReadyHandoff, workflow_id: int,
+                  run_id: int) -> readiness.Execution | None:
+    run = api.request([f"repos/{api.repo}/actions/runs/{run_id}"])
+    links = _rows(run["pull_requests"])
+    if (_id(run["id"]) != run_id or run["workflow_id"] != workflow_id or run["path"] != CI_PATH
+            or run["event"] != "workflow_dispatch" or run["head_sha"] != handoff.head
+            or run["head_branch"] != handoff.branch
+            or any(run[key]["id"] != handoff.repo_id for key in ("repository", "head_repository"))
+            or recovery._timestamp(run["created_at"]) < recovery._timestamp(handoff.event.created_at)
+            or links and (len(links) != 1 or links[0]["number"] != handoff.number
+                          or links[0]["head"]["sha"] != handoff.head or links[0]["head"]["ref"] != handoff.branch)):
+        raise Ineligible("CI dispatch receipt does not match the handoff", Stop.MANUAL)
+    if run["conclusion"] in ("action_required", "startup_failure", "skipped"):
+        raise Ineligible("Full CI execution suppressed", Stop.MANUAL)
+    if run["status"] not in ("in_progress", "completed"):
+        return None
+    return _execution(api, handoff, run, "ci")
+
+
+def full_validation(store: ReadinessStore, handoff: readiness.ReadyHandoff, *, run_id: int, run_attempt: int,
+                    receipt_supported: bool) -> readiness.Execution | None:
+    """Under the per-PR queue, dispatch once or observe only the recorded run on later sweeps."""
+    try:
+        if not notify.valid_branch_ref(handoff.branch) or ready_handoff(store) != handoff:
+            raise Ineligible("Full CI handoff changed")
+        workflow_id = _ci_target(store.api, handoff)
+        op = readiness.Reservation(handoff.round_id, handoff.head, "dispatch", _id(run_id), _id(run_attempt),
+                                   ready_event=handoff.event.id)
+        state = store.existing()
+        prior = next((a for a in state.attempts if a.key == op.key), None) if state else None
+        if not prior:
+            if receipt_supported is not True:
+                raise Ineligible("CI dispatch receipts unsupported", Stop.MANUAL)
+            if _existing_ci(store.api, handoff, workflow_id):
+                return None
+            state = _dispatch_ci(store, handoff, workflow_id, state or store.open(), op)
+            prior = state.attempts[-1]
+        if prior.workflow_run_id is None:
+            raise Ineligible("Unresolved CI dispatch; reconcile manually, do not resend", Stop.UNCERTAIN)
+        proof = _ci_execution(store.api, handoff, workflow_id, prior.workflow_run_id)
+        if proof:
+            store.verify(state)
+            if _ci_target(store.api, handoff) != workflow_id or ready_handoff(store) != handoff:
+                raise Ineligible("Full CI handoff changed during verification")
+        return proof
+    except (KeyError, TypeError, AttributeError):
+        raise Unavailable("Incomplete full CI evidence", Stop.MANUAL) from None
 
 
 def _workflow_start(api: GitHub, handoff: readiness.ReadyHandoff, kind: str,

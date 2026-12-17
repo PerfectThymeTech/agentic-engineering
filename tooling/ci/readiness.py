@@ -227,6 +227,7 @@ class Reservation:
     ready_event: int | None = None
     result: str = "reserved"
     observed_head: str | None = None
+    workflow_run_id: int | None = None
 
     @property
     def key(self) -> tuple:
@@ -245,7 +246,8 @@ class Tracking:
     notices: dict[str, str] = field(default_factory=dict)
 
     def require_undisputed(self, head: str) -> None:
-        if any(head in (a.head, a.observed_head) and a.result in ("reserved", "disputed") for a in self.attempts):
+        if any(a.operation == "ready" and head in (a.head, a.observed_head)
+               and a.result in ("reserved", "disputed") for a in self.attempts):
             raise Ineligible("Unresolved or disputed readiness attempt; inspect the PR timeline", Stop.MANUAL)
 
     def reserve(self, attempt: Reservation, *, retry: bool = False) -> "Tracking":
@@ -257,10 +259,11 @@ class Tracking:
             raise Ineligible("Readiness operation already consumed; reconcile manually", Stop.MANUAL)
         return replace(self, attempts=(*self.attempts, attempt))
 
-    def finish(self, attempt: Reservation, result: str, observed_head: str | None = None) -> "Tracking":
+    def finish(self, attempt: Reservation, result: str, observed_head: str | None = None, *,
+               workflow_run_id: int | None = None) -> "Tracking":
         if not self.attempts or self.attempts[-1] != attempt or attempt.result != "reserved" or result == "reserved":
             raise Ineligible("Readiness reservation changed", Stop.MANUAL)
-        finished = replace(attempt, result=result, observed_head=observed_head)
+        finished = replace(attempt, result=result, observed_head=observed_head, workflow_run_id=workflow_run_id)
         return replace(self, attempts=(*self.attempts[:-1], finished))
 
     def render(self) -> str:
@@ -268,7 +271,14 @@ class Tracking:
             if not re.fullmatch(r"(?:created:[\w=-]+:[\dT:.+Z-]+|returned:[1-9]\d*)", key):
                 raise Ineligible("Invalid readiness round")
         seen = {}
+        receipts = set()
         for a in self.attempts:
+            if a.operation == "dispatch" and a.result == "confirmed":
+                if not _positive(a.workflow_run_id) or a.workflow_run_id in receipts:
+                    raise Ineligible("Missing or conflicting CI dispatch receipt", Stop.MANUAL)
+                receipts.add(a.workflow_run_id)
+            elif a.workflow_run_id is not None:
+                raise Ineligible("Unexpected CI dispatch receipt", Stop.MANUAL)
             if (not re.fullmatch(r"[a-f0-9]{40}", a.head)
                     or a.observed_head is not None and not re.fullmatch(r"[a-f0-9]{40}", a.observed_head)
                     or not all(map(_positive, (a.run_id, a.run_attempt, a.ordinal)))

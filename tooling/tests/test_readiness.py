@@ -975,6 +975,227 @@ class StartTest(HandoffFixture):
                                                                 replace(event.event, id=700)))
 
 
+class DispatchTest(HandoffFixture):
+    def setUp(self):
+        super().setUp()
+        self.add_run(40, ".github/workflows/ci.yml", {
+            "Harness checks": "Unit tests (gate ledger, SDD gates, action pins, agent rules)",
+            "Dependency review": "Review dependency changes",
+            "Project checks": "Build and test",
+        })
+        self.dispatched = dict(self.runs.pop(41), event="workflow_dispatch", pull_requests=[])
+        self.dispatches = []
+        self.receipt = {"workflow_run_id": 41}
+        self.prs = [self.pr]
+        self.handoff = self.read_event()
+
+    def request(self, args, *, timeout):
+        if args[-1].startswith(f"repos/{REPO}/commits/{HEAD}/pulls?"):
+            return json.dumps([self.prs])
+        if any(arg.endswith("/dispatches") for arg in args):
+            self.assertIn(f"repos/{REPO}/actions/workflows/ci.yml/dispatches", args)
+            self.assertIn("X-GitHub-Api-Version: 2026-03-10", args)
+            self.assertIn(f"ref={BRANCH}", args)
+            op = self.store.existing().attempts[-1]
+            self.assertEqual((op.head, op.round_id, op.operation, op.ready_event, op.result),
+                             (HEAD, self.handoff.round_id, "dispatch", self.ready["id"], "reserved"))
+            self.dispatches.append(args)
+            self.runs[41] = self.dispatched
+            if isinstance(self.receipt, Exception):
+                raise self.receipt
+            return json.dumps(self.receipt)
+        return super().request(args, timeout=timeout)
+
+    def verify(self, supported=True):
+        return readiness_github.full_validation(self.store, self.handoff, run_id=51, run_attempt=1,
+                                                receipt_supported=supported)
+
+    def test_no_push_receipt_is_persisted_and_rechecked_without_redispatch(self):
+        ci = self.verify()
+        self.assertEqual((ci.run_id, ci.attempt, ci.jobs), (41, 2, (410, 411, 412)))
+        self.assertEqual(self.store.existing().attempts[-1].workflow_run_id, 41)
+        self.runs[99] = dict(self.dispatched, id=99, run_attempt=4)
+        self.assertEqual(self.verify(), ci)
+        self.assertEqual(len(self.dispatches), 1)
+        rows = self.observe(ci=ci)
+        self.assertEqual([row.state for row in rows], ["started"] * 3)
+        text = status_block.notify.handoff_body(status_block.start_notice(self.handoff, rows))
+        for link in ("41/job/410", "41/job/411", "41/job/412", "31/job/310"):
+            self.assertIn(link, text)
+        self.assertFalse(self.writes)
+
+    def test_queued_or_completed_equivalent_run_prevents_dispatch_not_proof(self):
+        for status in ("queued", "in_progress", "completed"):
+            with self.subTest(status=status):
+                self.runs[99] = dict(self.dispatched, id=99, status=status)
+                self.assertIsNone(self.verify())
+        self.assertFalse(self.dispatches)
+
+    def test_draft_run_does_not_block_dispatch_but_post_ready_pr_run_does(self):
+        prior = dict(self.dispatched, id=99, event="pull_request",
+                     pull_requests=[{"number": 7, "head": self.pr["head"]}])
+        self.runs[99] = prior
+        self.assertIsNone(self.verify())
+        self.assertFalse(self.dispatches)
+        prior["created_at"] = "2026-12-10T10:59:59Z"
+        self.assertEqual(self.verify().run_id, 41)
+
+    def test_equivalent_run_appearing_during_reservation_stops_dispatch(self):
+        def race(*args):
+            if len(self.edits) >= 2:
+                self.runs[99] = dict(self.dispatched, id=99, status="queued")
+            return HEAD, BASE, "e" * 40, False
+
+        self.source.side_effect = race
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.assertFalse(self.dispatches)
+
+    def test_no_dispatch_when_capability_target_or_workflow_is_unverified(self):
+        with self.assertRaises(recovery.Ineligible):
+            self.verify(supported=False)
+        self.prs.append(dict(self.pr, number=8))
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.prs.pop()
+        for obj, changes in ((self.pr, {"draft": True}), (self.pr["head"], {"sha": BASE}),
+                             (self.registered["ci.yml"], {"state": "disabled_manually"}),
+                             (self.registered["ci.yml"], {"path": ".github/workflows/other.yml"})):
+            with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaises(recovery.Ineligible):
+                self.verify()
+        self.source.side_effect = recovery.Ineligible("Changed source")
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.assertFalse(self.dispatches)
+
+    def test_ready_round_change_after_reservation_stops_dispatch(self):
+        def race(*args):
+            if len(self.edits) >= 2:
+                self.event("converted_to_draft")
+                self.event("ready_for_review")
+            return HEAD, BASE, "e" * 40, False
+
+        self.source.side_effect = race
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.assertFalse(self.dispatches)
+
+    def test_dispute_cannot_dispatch(self):
+        state = self.store.open()
+        ready = readiness.Reservation(self.handoff.round_id, HEAD, "ready", 50, 1)
+        self.store.update(state, state.reserve(ready).finish(ready, "disputed"))
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.assertFalse(self.dispatches)
+
+    def test_receipt_cannot_bind_to_two_rounds_or_be_an_invalid_id(self):
+        self.verify()
+        state = self.store.existing()
+        prior = state.attempts[-1]
+        for invalid in (True, "41", 0, -1, None):
+            with self.subTest(invalid=invalid), self.assertRaises(recovery.Ineligible):
+                replace(state, attempts=(replace(prior, workflow_run_id=invalid),)).render()
+        other = replace(prior, round_id="returned:200", ready_event=201)
+        with self.assertRaises(recovery.Ineligible):
+            replace(state, attempts=(prior, other)).render()
+
+    def test_lost_receipt_is_never_filled_from_competing_run(self):
+        self.receipt = {}
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.assertEqual(self.store.existing().attempts[-1].result, "uncertain")
+        self.runs[99] = dict(self.dispatched, id=99)
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.assertEqual(len(self.dispatches), 1)
+
+    def test_timeout_consumes_reservation_even_when_no_run_is_visible(self):
+        self.receipt = TimeoutError()
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.runs.pop(41)
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.assertEqual(len(self.dispatches), 1)
+
+    def test_crash_before_receipt_persistence_does_not_repeat(self):
+        self.receipt = RuntimeError("crash")
+        with self.assertRaises(RuntimeError):
+            self.verify()
+        self.runs.pop(41)
+        self.assertEqual(self.store.existing().attempts[-1].result, "reserved")
+        self.assertEqual([row.state for row in self.observe()], ["started", "started", "pending"])
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.assertEqual(len(self.dispatches), 1)
+
+    def test_failed_receipt_save_leaves_only_a_consumed_reservation(self):
+        update = self.store.update
+
+        def fail_save(previous, state):
+            if state.attempts[-1].workflow_run_id:
+                raise recovery.Unavailable("Write failed")
+            return update(previous, state)
+
+        with patch.object(self.store, "update", fail_save), self.assertRaises(recovery.Unavailable):
+            self.verify()
+        self.assertIsNone(self.store.existing().attempts[-1].workflow_run_id)
+        with self.assertRaises(recovery.Ineligible) as error:
+            self.verify()
+        self.assertEqual(error.exception.stop, recovery.Stop.UNCERTAIN)
+        self.assertEqual(len(self.dispatches), 1)
+
+    def test_new_ready_event_during_job_read_cannot_publish_old_proof(self):
+        def changed(args, *, timeout):
+            result = self.request(args, timeout=timeout)
+            if "runs/41/attempts/2/jobs" in args[-1]:
+                self.event("converted_to_draft")
+                self.event("ready_for_review")
+            return result
+
+        self.api.gh = changed
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.assertEqual(len(self.dispatches), 1)
+
+    def test_wrong_receipt_run_or_pr_cannot_supply_a_start(self):
+        self.verify()
+        for changes in ({"id": 99}, {"workflow_id": 31}, {"event": "pull_request"}, {"head_sha": BASE},
+                        {"head_branch": "other"}, {"repository": {"id": 19}}, {"pull_requests": [{"number": 8}]},
+                        {"created_at": "2026-12-10T10:59:59Z"}, {"path": ".github/workflows/other.yml"}):
+            with self.subTest(changes=changes), patch.dict(self.dispatched, changes), self.assertRaises(recovery.Ineligible):
+                self.verify()
+        self.prs.append(dict(self.pr, number=8))
+        with self.assertRaises(recovery.Ineligible):
+            self.verify()
+        self.assertEqual(len(self.dispatches), 1)
+
+    def test_receipt_alone_queued_skipped_mixed_or_superseded_jobs_do_not_count(self):
+        with patch.dict(self.dispatched, status="queued", conclusion=None):
+            self.assertIsNone(self.verify())
+        with patch.dict(self.jobs[41][1], id=self.jobs[41][0]["id"]):
+            self.assertIsNone(self.verify())
+        for job in self.jobs[41]:
+            for changes in ({"status": "queued"}, {"conclusion": "skipped"}, {"run_attempt": 1},
+                            {"run_id": 99}, {"head_sha": BASE}, {"steps": []}):
+                with self.subTest(changes=changes), patch.dict(job, changes):
+                    self.assertIsNone(self.verify())
+        self.jobs[41].clear()
+        self.assertIsNone(self.verify())
+        self.assertEqual(len(self.dispatches), 1)
+
+    def test_changed_attempt_while_fetching_jobs_is_not_published(self):
+        def changed(args, *, timeout):
+            result = self.request(args, timeout=timeout)
+            if "runs/41/attempts/2/jobs" in args[-1]:
+                self.dispatched["run_attempt"] = 3
+            return result
+
+        self.api.gh = changed
+        self.assertIsNone(self.verify())
+        self.assertEqual(len(self.dispatches), 1)
+
+
 class PromotionTest(PromotionFixture):
     def test_verified_release_can_promote_and_only_expected_ready_event_is_accepted(self):
         self.event("labeled")
