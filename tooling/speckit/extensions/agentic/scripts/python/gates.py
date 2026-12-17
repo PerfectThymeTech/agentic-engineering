@@ -27,7 +27,9 @@ For execution, supply the ordered unpublished task SHAs (repeat ``--pending``)
 with ``--event commit`` immediately after a tested commit. Use ``--event before``
 before work, repeat ``--event`` for coincident triggers, and use ``--event
 confirmed`` only after verifying remote inclusion. Use ``--event resume`` to
-reconcile a new session against the live branch. The timer is advisory.
+reconcile a new session against the live branch. Resume and handoff check
+the live base; integrate only the reported revision when required and
+rerun affected checks before continuing. The timer is advisory.
 Omitted duration before an action means unknown. Only the trusted adapter can
 supply an Execution snapshot; CLI flags and disposable timers cannot grant work.
 
@@ -426,7 +428,7 @@ def session_budget(environ: dict, now: float, reserve: int = DEFAULT_RESERVE_MIN
     return {"limited": True, "minutes_total": limit, "minutes_left": left, "reserve": reserve, "stop": left < reserve}
 
 
-def hook_message(budget: dict, tool_name: str, last_stop: int | None) -> str:
+def hook_message(budget: dict, tool_name: str, last_stop: int | None, *, executing: bool = False) -> str:
     """What the post_tool_use hook adds to a tool's result: under the reserve, the stop notice, once per minute
     left (``last_stop`` is the minutes left it was last given at); otherwise the minutes left after each push."""
     if not budget["limited"]:
@@ -435,10 +437,11 @@ def hook_message(budget: dict, tool_name: str, last_stop: int | None) -> str:
     if budget["stop"]:
         if last_stop == left:
             return ""
+        base = "check base freshness and integrate only if required" if executing else "merge the default branch"
         return (f"⏱️ Session time budget: {left} of {total} minutes left, under the {reserve}-minute reserve "
                 "(checked automatically after each tool call). Don't start another task, round, or pass. Pause "
                 "cleanly now as the active Spec Kit command describes: commit and push the finished work "
-                "(`report_progress` in a cloud agent session), merge the default branch, log the pause with "
+                f"(`report_progress` in a cloud agent session), {base}, log the pause with "
                 "`gates.py log \"paused ...: session time budget\"`, push, refresh the status block with "
                 "`/speckit-agentic-pr`, and end the session with **How to continue**. Outside SDD work, commit and "
                 "push what you have now.")
@@ -830,6 +833,45 @@ def inspect_checkpoint(feature: Path, state, batch):
         return policy.Recovery("stop", "checkpoint history unavailable or ambiguous")
 
 
+def inspect_base(feature: Path, state, head: str):
+    """Compare pinned revisions without merging into the worktree or trusting a cached tracking ref."""
+    policy = _execution_policy()
+    base = state.base
+    if (base is None or not state.may_publish() or not isinstance(base.branch, str)
+            or not base.branch or base.branch == state.writer.branch
+            or not isinstance(base.validated_revision, str) or not re.fullmatch("[0-9a-f]{40}", base.validated_revision)):
+        return policy.BaseDecision("stop", "base evidence unavailable")
+    try:
+        root = Path(_git(feature, "rev-parse", "--show-toplevel"))
+        sha = _remote_tip(root, base.branch)
+        checked = base.validated_revision
+        _git(root, "merge-base", "--is-ancestor", checked, head)
+        fork, = _git(root, "merge-base", "--all", head, sha).splitlines()
+        previous, = _git(root, "merge-base", "--all", checked, sha).splitlines()
+
+        def changed(start, end):
+            if start == end:
+                return ()
+            names = _git(root, "diff", "--name-only", "--no-renames", "-z", start, end, "--")
+            return tuple(names.rstrip("\0").split("\0")) if names else ()
+
+        conflict = False
+        if sha != fork:
+            try:
+                _git(root, "merge-tree", "--write-tree", head, sha)
+            except subprocess.CalledProcessError as error:
+                if error.returncode != 1:
+                    raise
+                conflict = True
+        upstream, unchecked = changed(fork, sha), changed(checked, head)
+        if head != _git(root, "rev-parse", "HEAD") or state.writer.branch != _git(root, "symbolic-ref", "--short", "HEAD"):
+            return policy.BaseDecision("stop", "checkout changed during base comparison")
+        return policy.compare_base(base, sha, head, current=sha == fork, conflict=conflict,
+                                   integrated=previous != fork, upstream=upstream, unchecked=unchecked)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return policy.BaseDecision("stop", "base impact unknown")
+
+
 def _timer_path(session: str) -> Path | None:
     if not session:
         return None
@@ -880,9 +922,8 @@ def _write_timer(path: Path | None, timer: dict) -> bool:
         return False
 
 
-def _checkpoint_notice(session: str, reserve: bool) -> str:
+def _checkpoint_notice(timer: dict, reserve: bool) -> str:
     """A reminder only. In particular, seeing report_progress is not confirmation."""
-    timer = _read_timer(_timer_path(session))
     if not timer:
         return ""
     if timer.get("invalid"):
@@ -894,6 +935,9 @@ def _checkpoint_notice(session: str, reserve: bool) -> str:
     if publish != "none" or timer["next"] != "work":
         return (f"Execution checkpoint: publish={publish} next={timer['next']} actor={timer['actor']}; "
                 "stop and rerun the execution preflight before more work.")
+    if timer.get("base_action") in ("integrate", "recheck", "dependency"):
+        return (f"Execution checkpoint: base={timer['base_action']} actor=agent; "
+                "rerun affected checks and the execution preflight before more work.")
     return ""
 
 
@@ -976,10 +1020,12 @@ def _preflight(args, session: str, budget: dict, execution) -> dict:
         # A stop is an early checkpoint, but only the policy can authorize publication.
         decision = policy.decide(replace(state, publish="due"))
     details = {}
-    if "resume" in events and state.session is None:
+    outstanding = timer.get("base_action")
+    boundary = ("resume" in events or "handoff" in events or (reserve and state.session is not None)
+                or outstanding in ("integrate", "recheck", "stop"))
+    if boundary and state.session is None:
         return dict(stop=True, publish="none", next="human", actor="human", reason="session evidence unavailable")
-    if state.session and state.may_publish() and (decision.publish != "none" or "confirmed" in events
-                                                  or "resume" in events):
+    if state.session and state.may_publish() and (decision.publish != "none" or "confirmed" in events or boundary):
         recovery = inspect_checkpoint(feature, state, batch)
         details["recovery"] = asdict(recovery)
         if recovery.action == "yield":
@@ -994,22 +1040,42 @@ def _preflight(args, session: str, budget: dict, execution) -> dict:
         elif recovery.action == "resume" and "resume" in events:
             batch = policy.Batch()
             decision = policy.decide(replace(state, publish="none"))
-        elif recovery.action == "resume":
+        elif recovery.action == "resume" and decision.publish != "none":
             decision = policy.Decision("reconcile", "human", "no matching local batch", "human")
         if "confirmed" in events and decision.publish == "reconcile":
             batch = policy.Batch(tuple(timer.get("commits", [])), timer.get("start"), "unknown")
 
+    base = None
+    if state.may_publish() and decision.can_work:
+        if boundary:
+            base = inspect_base(feature, state, recovery.checkpoint.sha)
+            outstanding = base.action
+        elif state.base and state.base.dependency_change is not None:
+            base = policy.BaseDecision("recheck", "rerun affected checks", recheck=True)
+            outstanding = "dependency"
+        elif outstanding == "dependency":
+            if state.base is None:
+                base = policy.BaseDecision("stop", "dependency evidence unavailable")
+            else:
+                outstanding = None
+    if base:
+        details["base"] = asdict(base)
+        if base.action == "stop":
+            decision = policy.Decision("none", "human", base.reason, "human")
+        elif base.recheck:
+            decision = replace(decision, reason=base.reason)
     if reserve and decision.next == "work" and decision.publish != "reconcile":
         decision = replace(decision, next="handoff", reason="shutdown reserve")
     if state.may_publish():
         saved = _write_timer(path, {"feature": identity, "commits": batch.commits, "start": batch.start,
+                                    "base_action": outstanding,
                                     "publish": decision.publish, "next": decision.next, "actor": decision.actor})
         if not saved and batch.commits and decision.can_work:
             decision = replace(decision, publish="due", reason="checkpoint timer unavailable")
     start = batch.start
     left = max(0, policy.CHECKPOINT_SECONDS - (now - start)) if start is not None and 0 <= start <= now else None
     return {**asdict(decision), **details, "pending": len(batch.commits), "seconds_left": left,
-            "stop": not decision.can_work}
+            "stop": not decision.can_work or bool(base and base.recheck)}
 
 
 def cmd_budget(args: argparse.Namespace) -> int:
@@ -1023,6 +1089,7 @@ def cmd_budget(args: argparse.Namespace) -> int:
         payload = _hook_payload()
         tool_name = payload.get("toolName") or payload.get("tool_name")
         tool_name = tool_name if isinstance(tool_name, str) else ""
+        timer = _read_timer(_timer_path(session))
         message = ""
         if budget["limited"]:
             agent_id = payload.get("agentId") or payload.get("agent_id")
@@ -1031,13 +1098,13 @@ def cmd_budget(args: argparse.Namespace) -> int:
                 last = int(state.read_text(encoding="utf-8")) if state and state.exists() else None
             except (OSError, ValueError):
                 last = None
-            message = hook_message(budget, tool_name, last)
+            message = hook_message(budget, tool_name, last, executing=bool(timer))
             if message and budget["stop"] and state:
                 try:
                     state.write_text(str(budget["minutes_left"]), encoding="utf-8")
                 except OSError:
                     pass
-        notice = _checkpoint_notice(session, budget["stop"])
+        notice = _checkpoint_notice(timer, budget["stop"])
         if notice:
             message = "\n".join(filter(None, (message, notice)))
         _hook_breadcrumb(now, tool_name, source, budget,

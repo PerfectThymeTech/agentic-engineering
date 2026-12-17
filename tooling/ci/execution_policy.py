@@ -59,6 +59,49 @@ class Recovery:
     unfinished: bool | None = None
 
 
+@dataclass(frozen=True)
+class BasePolicy:
+    branch: str
+    dependencies: tuple[str, ...] | None  # Repository-relative files or directory prefixes.
+    require_fresh: bool
+    final: bool
+    validated_revision: str
+    dependency_change: Literal["local", "shared"] | None = None  # Outstanding affected checks.
+
+
+@dataclass(frozen=True)
+class BaseDecision:
+    action: Literal["skip", "integrate", "recheck", "stop"]
+    reason: str
+    sha: str | None = None
+    head: str | None = None
+    recheck: bool = False
+
+
+def compare_base(policy: BasePolicy, sha: str, head: str, *, current: bool, conflict: bool,
+                 integrated: bool, upstream: tuple[str, ...], unchecked: tuple[str, ...]) -> BaseDecision:
+    """A boundary requests a comparison, never an unconditional merge."""
+    paths = policy.dependencies
+    if (not isinstance(paths, tuple) or any(not _identifier(path) or "\\" in path
+                                           or set(path.split("/")) & {"", ".", ".."} for path in paths)
+            or not all(type(value) is bool for value in (current, conflict, integrated,
+                                                        policy.require_fresh, policy.final))
+            or policy.dependency_change not in (None, "local", "shared")):
+        return BaseDecision("stop", "base impact unknown", sha, head)
+
+    def affected(changed):
+        return any(name == path or name.startswith(path + "/") for name in changed for path in paths)
+
+    if not current:
+        for required, reason in ((conflict, "merge conflict"), (affected(upstream), "affected dependency"),
+                                 (policy.require_fresh, "required freshness"), (policy.final, "final policy")):
+            if required:
+                return BaseDecision("integrate", reason, sha, head, recheck=True)
+    if integrated or affected(unchecked) or policy.dependency_change:
+        return BaseDecision("recheck", "rerun affected checks", sha, head, recheck=True)
+    return BaseDecision("skip", "base already included" if current else "unrelated base drift", sha, head)
+
+
 class Consumed(NamedTuple):
     restarts: int
     sessions: int
@@ -240,6 +283,7 @@ class Execution:
     capacity: Capacity | None
     publish: Publication = "none"
     session: Session | None = None
+    base: BasePolicy | None = None
 
     def approved(self) -> bool:
         approval = self.approval

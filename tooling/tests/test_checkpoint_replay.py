@@ -221,6 +221,19 @@ class RecoveryTest(unittest.TestCase):
         self.state = replace(READY, writer=writer, owner=writer, scope=scope, approval=scope)
         self.session = policy.Session(self.published, self.published, duplicate=False, manual_takeover=False)
 
+    def advance_base(self, path, content="upstream\n"):
+        run = self.run_git
+        base = run.work.parent / "base"
+        if not base.exists():
+            run.git("worktree", "add", "-q", "-b", "main", str(base), run.approval)
+        target = base / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        run.git("-C", str(base), "add", "-A")
+        run.git("-C", str(base), "commit", "-qm", "feat(replay): update base Refs #176")
+        run.git("-C", str(base), "push", "origin", "HEAD")
+        return run.git("-C", str(base), "rev-parse", "HEAD")
+
     def pending(self, count=2):
         run = self.run_git
         batch = policy.Batch()
@@ -356,7 +369,7 @@ class RecoveryTest(unittest.TestCase):
         (run.work / "spec.md").touch()
         run.commit("docs(replay): record test approval Refs #176")
 
-    def test_resume_cannot_bypass_reserve_or_open_a_new_batch_over_pending_work(self):
+    def prepare_boundary(self):
         self.add_ledger()
         run = self.run_git
         run.publish()
@@ -368,8 +381,13 @@ class RecoveryTest(unittest.TestCase):
             resource = getattr(capacity, name)
             resources[name] = replace(resource, bound=replace(resource.bound, scope=scope),
                                       spent=replace(resource.spent, scope=scope))
-        self.state = replace(self.state, capacity=replace(capacity, usage=replace(capacity.usage, scope=scope),
-                                                          **resources))
+        capacity = replace(capacity, usage=replace(capacity.usage, scope=scope), **resources)
+        base = policy.BasePolicy("main", ("lib", "lockfile"), False, False, self.session.expected_head)
+        self.state = replace(self.state, capacity=capacity, base=base)
+
+    def test_resume_cannot_bypass_reserve_or_open_a_new_batch_over_pending_work(self):
+        self.prepare_boundary()
+        self.advance_base("notes")
         self.assertFalse(self.preflight("resume")["stop"])
         self.assertEqual(self.preflight("resume", SDD_SESSION_START="1000000")["next"], "handoff")
         self.pending(1)
@@ -398,3 +416,114 @@ class RecoveryTest(unittest.TestCase):
         result = self.inspect(policy.Batch())
         self.assertEqual((result.action, result.checkpoint.completed[-2:]), ("resume", ("T010", "T005")))
         self.assertEqual(result.checkpoint.open[0], "T004")
+
+    def test_resume_and_handoff_ignore_unrelated_drift_but_refetch_for_dependencies(self):
+        self.prepare_boundary()
+        run = self.run_git
+        first = self.advance_base("library/unrelated")
+        for event in ("resume", "handoff"):
+            data = self.preflight(event)
+            self.assertEqual((data["stop"], data["base"]["action"], data["base"]["sha"]),
+                             (False, "skip", first))
+        second = self.advance_base("lib/source")
+        for event in ("resume", "handoff"):
+            data = self.preflight(event)
+            self.assertTrue(data["stop"])
+            self.assertEqual((data["base"]["action"], data["base"]["sha"], data["reason"]),
+                             ("integrate", second, "affected dependency"))
+            self.assertTrue(data["base"]["recheck"])
+        self.assertEqual(run.git("rev-parse", "HEAD"), self.session.expected_head)
+        self.assertEqual(run.git("status", "--porcelain"), "")
+
+    def test_conflicts_freshness_and_final_policy_are_separate_reasons(self):
+        self.prepare_boundary()
+        self.advance_base("notes")
+        original = self.state.base
+        for flag, reason in (("require_fresh", "required freshness"), ("final", "final policy")):
+            self.state = replace(self.state, base=replace(original, **{flag: True}))
+            for event in ("resume", "handoff"):
+                data = self.preflight(event)
+                self.assertEqual((data["base"]["action"], data["reason"]), ("integrate", reason))
+        self.state = replace(self.state, base=original)
+        self.advance_base("result.txt", "conflicts with the task results\n")
+        for event in ("resume", "handoff"):
+            data = self.preflight(event)
+            self.assertEqual((data["base"]["action"], data["reason"]), ("integrate", "merge conflict"))
+        self.assertEqual(self.run_git.git("status", "--porcelain"), "")
+
+    def test_unknown_impact_or_unavailable_base_stops_without_integrating(self):
+        self.prepare_boundary()
+        self.advance_base("notes")
+        original = self.state.base
+        for change in (dict(dependencies=None), dict(dependencies=("../lib",)), dict(require_fresh=None),
+                       dict(branch="missing"), dict(branch="main:other"), dict(validated_revision="HEAD")):
+            with self.subTest(change=change):
+                self.state = replace(self.state, base=replace(original, **change))
+                data = self.preflight("handoff")
+                self.assertEqual((data["stop"], data["next"], data["base"]["action"]), (True, "human", "stop"))
+        self.assertEqual(self.run_git.git("rev-parse", "HEAD"), self.session.expected_head)
+
+    def test_integration_and_both_dependency_changes_need_fresh_checks(self):
+        self.prepare_boundary()
+        run = self.run_git
+        sha = self.advance_base("lockfile")
+        self.assertEqual(self.preflight("resume")["base"]["action"], "integrate")
+        self.assertTrue(self.preflight("before")["stop"])
+        run.git("merge", "--no-edit", sha)
+        run.publish()
+        self.session = replace(self.session, expected_head=run.git("rev-parse", "HEAD"))
+        data = self.preflight("handoff")
+        self.assertEqual((data["stop"], data["base"]["action"]), (True, "recheck"))
+        self.assertTrue(self.preflight("before")["stop"])
+        checked = replace(self.state.base, validated_revision=self.session.expected_head)
+        self.state = replace(self.state, base=checked)
+        self.assertFalse(self.preflight("handoff")["stop"])
+        for change in ("local", "shared"):
+            self.state = replace(self.state, base=replace(checked, dependency_change=change))
+            data = self.preflight("before", "--duration-seconds", "1")
+            self.assertEqual((data["stop"], data["base"]["action"], data["publish"]), (True, "recheck", "none"))
+        self.state = replace(self.state, base=checked)
+        self.assertFalse(self.preflight("before")["stop"])
+
+    def test_reserve_hook_does_not_order_an_unconditional_merge(self):
+        self.prepare_boundary()
+        self.advance_base("unrelated")
+        self.preflight("handoff")
+        env = {"SDD_SESSION_ID": "run-1", "SDD_SESSION_START": "1000000"}
+        with patch.object(gates, "RUNTIME_DIR", self.run_git.work.parent / ".runtime"), \
+                patch.object(gates.tempfile, "gettempdir", return_value=str(self.run_git.work.parent)), \
+                patch.dict(os.environ, env, clear=True), patch.object(gates.sys, "stdin", None):
+            code, output = gate("budget", "--format", "hook")
+        self.assertEqual(code, 0)
+        notice = json.loads(output)["additionalContext"]
+        self.assertIn("check base freshness", notice)
+        self.assertNotIn("merge the default branch", notice)
+
+    def test_current_base_does_not_hide_unchecked_local_dependency_commit(self):
+        self.prepare_boundary()
+        run = self.run_git
+        run.git("push", "origin", f"{run.approval}:refs/heads/main")
+        (run.work / "lockfile").touch()
+        run.commit("build(replay): update local dependency Refs #176")
+        run.publish()
+        self.session = replace(self.session, expected_head=run.git("rev-parse", "HEAD"))
+        data = self.preflight("resume")
+        self.assertEqual((data["stop"], data["base"]["action"]), (True, "recheck"))
+
+    def test_rechecked_local_dependency_preserves_batch_until_shared_change(self):
+        self.prepare_boundary()
+        self.advance_base("unrelated")
+        self.assertFalse(self.preflight("resume")["stop"])
+        batch = self.pending(1)
+        self.assertFalse(self.preflight("commit", "--pending", batch.commits[0])["stop"])
+        before = ("before", "--duration-seconds", "1")
+        self.assertFalse(self.preflight(*before, "--event", "local-dependency")["stop"])
+        original = self.state
+        self.state = replace(original, base=replace(original.base, dependency_change="local"))
+        data = self.preflight(*before)
+        self.assertEqual((data["stop"], data["publish"], data["pending"]), (True, "none", 1))
+        self.state = original
+        data = self.preflight(*before)
+        self.assertEqual((data["stop"], data["publish"], data["pending"]), (False, "none", 1))
+        data = self.preflight(*before, "--event", "shared-state")
+        self.assertEqual((data["stop"], data["publish"], data["pending"]), (True, "due", 1))
