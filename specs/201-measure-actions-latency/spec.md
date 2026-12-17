@@ -13,6 +13,17 @@ pickup delay of 684 seconds and a median execution time of 7 seconds.
 Maintainers need to distinguish these intervals from intentional waits and
 compare similar workloads. The sample establishes neither cause nor savings.
 
+## Clarifications
+
+### Session 2026-12-17
+
+[Round 1 decisions](https://github.com/PerfectThymeTech/agentic-engineering/pull/208#issuecomment-7791475944):
+
+- Q: What should readers see first? → A: A side-by-side Markdown summary with sample sizes and gaps, then grouped details and outlier links.
+- Q: Which handoffs should be timed? → A: Review submission to dispatch and to published triage outcome; paused session end to posted continuation request and to next session start.
+- Q: Which window owns work crossing a cutoff? → A: Use original run creation for jobs and retries and the triggering event for handoffs. Include later evidence through observation time and flag spillover.
+- Q: What proves a missed handoff? → A: Only an explicit final record that the eligible request went unfulfilled. Otherwise report outstanding or unknown.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Locate a delay (Priority: P1)
@@ -37,6 +48,11 @@ titled review waiters against a fixed history of job events.
 3. **Given** a held run without jobs, a skipped job, a queued job and a job
    cancelled before pickup, **When** I inspect counts, **Then** each is
    accounted for separately and none contributes an execution sample.
+4. **Given** adjacent windows divided at 11:00 and observation at 11:10,
+   **When** a 10:59 run retries at 11:02 and a 10:59 review leads to
+   dispatch at 11:03, **Then** both follow-ups appear only in the earlier
+   window, marked as spillover. A run created at 11:00 belongs to the
+   later window. A finish at 11:11 is not yet observable.
 
 ---
 
@@ -52,15 +68,23 @@ deliveries, unrelated actions on the same revision and incomplete history.
 
 **Acceptance Scenarios**:
 
-1. **Given** an eligible event at 10:00 and a linked action at 10:03,
-   **When** the action appears first and the event arrives twice, **Then**
-   I see one handoff taking 180 seconds, not two actions.
+1. **Given** an eligible review submitted at 10:00, linked dispatch at
+   10:03 and published outcome at 10:08, **When** the dispatch appears
+   first and the review arrives twice, **Then** I see one request with
+   separate delays of 180 and 480 seconds, not a duplicate action.
 2. **Given** two distinct actions satisfying the same single request,
    **When** both links are proven, **Then** I see the extra action as a
    duplicate. A new request on the same revision is not a duplicate.
 3. **Given** an explicit no-op, a successful run with no outcome evidence
    and a request with incomplete follow-up, **When** I inspect outcomes,
    **Then** only the first is a known no-op and none proves a miss.
+4. **Given** an eligible pause at 12:00, a continuation request posted at
+   12:01 and the linked session starting at 12:05, **When** I compare the
+   delays, **Then** I see 60 and 300 seconds. With the start inaccessible,
+   the 60 seconds remain and only the start measurement has a gap.
+5. **Given** two eligible requests without observed actions, **When** only
+   one has an explicit final record of nonfulfillment, **Then** only that
+   one counts as missed, even after the window ends.
 
 ---
 
@@ -77,7 +101,8 @@ evidence, then repeat without access to one source.
 **Acceptance Scenarios**:
 
 1. **Given** 12 jobs for 4 pushes before and 6 for 2 after, **When** I
-   compare equivalent jobs, **Then** both show 3 jobs per push. Missing
+   compare equivalent jobs, **Then** the opening table shows 3 jobs per
+   push on both sides, with grouped details and outliers below. Missing
    review counts do not affect that result or imply zero jobs per review.
 2. **Given** one inaccessible page of jobs, **When** I compare windows,
    **Then** the affected results are marked partial, not a verified decrease.
@@ -99,8 +124,10 @@ evidence, then repeat without access to one source.
 ### Functional Requirements
 
 - **FR-001**: On demand, report one repository over one time window or
-  compare two. State UTC bounds, observation time, inclusion rule and coverage.
-  [NEEDS CLARIFICATION: How should work crossing a window boundary, including retries, be assigned?]
+  compare two. State UTC bounds (start inclusive, end exclusive), observation
+  time, inclusion rule and coverage. Assign jobs and retries by original run
+  creation and handoffs by triggering event. Include linked evidence through
+  observation time, flagging observations at or beyond the window end.
 - **FR-002**: Group by stable workflow identity, trigger event, job and
   attempt, not changing run titles. Include ordinary and waiting variants.
   Count distinct created runs once across jobs, retries and pages. Preserve
@@ -117,22 +144,26 @@ evidence, then repeat without access to one source.
   infer waiting from job names, configured timeouts or unexplained gaps.
   Keep runner-seconds separate from elapsed time; never sum concurrent
   intervals as wall time or present execution as implementation effort.
-- **FR-006**: Measure eligible event to linked SDD action separately from
-  job timings. Identify both endpoints and the evidence connecting them.
-  [NEEDS CLARIFICATION: Which event and action pairs define the initial handoff measurements?]
+- **FR-006**: Measure four separate intervals. From eligible review submission,
+  time both linked triage dispatch and publication of the triage outcome.
+  From eligible paused session end, time both the posted continuation request
+  and the next linked session start. Identify each pair of endpoints and
+  the evidence connecting them. Report missing links or times independently;
+  never substitute initiation for the subsequent result.
 - **FR-007**: Count actionable results, explicit no-ops, duplicate actions
   and missed handoffs only with checkable evidence. Distinguish repeated
-  delivery from a second action. A miss requires a proven obligation and
-  evidence that its opportunity to act ended without fulfillment; otherwise
-  show outstanding or unknown.
-  [NEEDS CLARIFICATION: What evidence justifies declaring a miss?]
+  delivery from a second action. Count a miss only with an explicit final
+  record that the eligible request went unfulfilled. Without it, unresolved
+  work remains outstanding or unknown, even after a deadline or window end.
 - **FR-008**: For each group and interval show eligible count, valid sample
   size, median, 95th percentile and gaps by reason. Distinguish incomplete,
   unavailable and ambiguous evidence from observed zero. With no samples
   show unavailable, not a numeric percentile. Retain independent measurements
   when a source is missing, truncated or denied.
-- **FR-009**: Present a compact Markdown comparison with links to the
-  slowest observed examples where accessible. Match like groups, flag
+- **FR-009**: Lead with a compact side-by-side Markdown table of workload,
+  pickup, execution and handoffs with sample sizes and gaps. Follow with
+  grouped details and links to the slowest observed examples where accessible.
+  Match like groups, flag
   differences in workload or coverage and show raw totals alongside runs,
   executed jobs and runner-seconds per distinct push, review and completed
   task where supported. Show denominators and explain missing rates. Do
@@ -167,9 +198,9 @@ evidence, then repeat without access to one source.
   missing start, the report shows 4 of 5 measured, median 15 seconds,
   p95 90 seconds and one gap. Reordering or repeating pages changes none
   of these results.
-- **SC-003**: The handoff examples yield one 180-second measurement for
-  the repeated event, one extra action for the duplicate and no false
-  misses. Every reported outcome has supporting evidence.
+- **SC-003**: Story 2 yields 180 and 480 seconds for the repeated review,
+  60 and 300 for the pause, one extra action in the duplicate case and
+  exactly one confirmed miss. Every reported outcome has supporting evidence.
 - **SC-004**: A maintainer following the example can reproduce both rates
   of 3 jobs per push and identify why a comparison is inconclusive. All
   success and failure cases produce zero writes and no sensitive output.

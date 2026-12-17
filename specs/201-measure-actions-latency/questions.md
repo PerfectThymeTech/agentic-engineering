@@ -2,15 +2,13 @@
 feature: 201-measure-actions-latency
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Reply in one [PR #208 comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/208)
-starting with `@copilot`, or answer in a live session. To accept all four
-recommendations, comment `@copilot Q1: yes, Q2: yes, Q3: yes, Q4: yes`.
-Replace any `yes` with an option letter or a short answer (up to five words).
+[Decision on PR #208](https://github.com/PerfectThymeTech/agentic-engineering/pull/208#issuecomment-7791475944):
+Q1: A, Q2: C, Q3: A, Q4: A. See the [updated requirements](spec.md#clarifications).
 
 ## Q1: Comparison layout
 
