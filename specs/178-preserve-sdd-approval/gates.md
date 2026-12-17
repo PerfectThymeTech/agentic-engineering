@@ -62,3 +62,4 @@ on the human's behalf.
 - 2026-12-17 — implement session: T002–T003 (Phase 2: Foundations)
 - 2026-12-17 — T002: all 21 reapproval tests passed. The PR history check resolved question dd0225f to design e414061, not recording f06b8d5. Authenticated GitHub collection and gate integration remain T009.
 - 2026-12-17 — T003: 31 approval and inventory tests and 69 related regression tests passed. Working and approved inventories had the same five paths; only tasks.md differed (completion ticks).
+- 2026-12-17 — paused after T003: Phase 2: Foundations done
