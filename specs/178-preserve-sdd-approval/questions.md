@@ -1,82 +1,77 @@
 ---
 feature: 178-preserve-sdd-approval
-gate: clarify
+gate: analyze
 round: 1
-status: answered
+status: open
 ---
 
-# Answered questions: clarify round 1
+# Open questions: analyze pass 1
 
-[Human answers at `8bcfdd8d`](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7809947494):
-Q1 A, Q2 A, Q3 B, Q4 A, Q5 B. These clarify the design only.
+[Clarification round 1](spec.md#clarifications) is complete. Reply on
+[PR #224](https://github.com/PerfectThymeTech/agentic-engineering/pull/224)
+with `@copilot` and one choice per finding. These decisions revise the
+design for another analysis pass; they do not approve implementation.
 
-## Q1: Evidence of approval
+## Q1: Verify this PR's first approval
 
-**Question:** How should we verify which revision the person approved? (FR-001)
+**Question:** How should this PR obtain a verifiable approval before the new approval process is available? (I1, HIGH)
 
-Why it matters: The design can change between the request for approval and the commit recording the answer.
+Why it matters: T001 would stop immediately if the current process records only a login.
 
-**Recommended:** Option A - Verify the reply against a single request naming the revision. This keeps “approve” usable without trusting a name in an editable ledger.
+**Recommended:** Option A - Use a direct reply naming the question commit for this PR. This meets the same evidence standard without depending on a future notification or making an exception.
 
-| Option | Description |
-| --- | --- |
-| A | Verify the person's explicit answer to a single approval request that identifies the exact revision. Require review if the link is uncertain. |
-| B | Require the person's authenticated answer itself to name the exact revision, even when the request already identifies it. |
-
-## Q2: Added work
-
-**Question:** What should let a new task close a gap without asking for approval again? (FR-004)
-
-Why it matters: A task can cite the right requirement but add an unrelated obligation.
-
-**Recommended:** Option A - Allow only a fixed instruction to complete, correct or test an exact approved obligation. This rules out extra instructions under a familiar reference.
+[T001, T008 and T010](tasks.md) require the [request and answer](contracts/approval.md#request-and-answer)
+before the new notice and recording rules exist. The current
+[analyze step](../../tooling/speckit/presets/agentic-sdd/commands/speckit.analyze.wrap.md#L165-L190)
+records only the login and a history note. An ordinary “approve” reply
+to today's notice would not identify the question commit.
 
 | Option | Description |
 | --- | --- |
-| A | Only append a fixed instruction to complete, correct or test an exact approved obligation, with its source and no extra scope. Send other wording for review. |
-| B | Also accept free-form follow-ups when a verified human decision confirms the exact added text is within the original scope. |
+| A | Add the sequence to the plan and T001 preconditions. After a clean pass, publish the question naming the full design revision, then ask for `@copilot approve <full question commit>`. Verify the reply and record both references in the approval step before any work. |
+| B | Require a separate prerequisite change to publish and verify revision-bound notices before this PR can ask for approval. Keep T001 blocked until that is available. |
+| Short | Another resolution in ten words or fewer. |
 
-## Q3: Separate contracts
+## Q2: Verifiable follow-up tasks
 
-**Question:** Which separate design documents should approval protect in addition to the specification, plan and tasks? (FR-001, FR-003)
+**Question:** How should a fixed follow-up instruction include the check that proves the work is complete? (I2, HIGH)
 
-Why it matters: A contract can change without a single word changing in the plan that refers to it.
+Why it matters: Copying a requirement gives an expected outcome but may not say how to verify it.
 
-**Recommended:** Option A - Include the feature's contracts directory. This covers contract changes without treating routine research notes as changes to the design.
+**Recommended:** Option A - Include an exact, already approved check and outcome in a fixed clause, never a free-form addition.
 
-| Option | Description |
-| --- | --- |
-| A | Include all files in the feature's contracts directory. |
-| B | Include those contracts and the feature's data model. |
-| C | Include only separate documents explicitly designated as binding by the approved design. |
-
-## Q4: Reading the result
-
-**Question:** What should a maintainer see first in the approval comparison report? (FR-007)
-
-Why it matters: A retained approval must not look like a fresh validation result.
-
-**Recommended:** Option A - Put the decision and next action first so readers can tell at a glance whether they need to intervene.
+[The append rule](contracts/approval.md#appended-work) prohibits
+continuations, while [convergence](../../tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md#L13-L18)
+requires the check and expected outcome in every task. T007 and T010
+must agree on what can be generated, validated and handed to implementation.
 
 | Option | Description |
 | --- | --- |
-| A | Lead with decision, approved revision and next action. Below, show each affected document, location, change and rule. Show validation separately. |
-| B | Lead with one row per document showing change, location, rule and decision. Follow with the approved revision, overall next action and separate validation status. |
+| A | Update the contract and T007/T010 to append a fixed inline verification clause copied from a uniquely linked approved check and outcome. Reject altered or additional text; require review if no unique match exists. |
+| B | Keep the single obligation verbatim. Limit automatic additions to obligations that already contain a complete check and outcome in a defined format. Review the rest. |
+| Short | Another resolution in ten words or fewer. |
 
-## Q5: Safe typography
+## Q3: Trace the fields each task must enforce
 
-**Question:** Which punctuation changes should count as presentation alone in unambiguous ordinary prose? (FR-002)
+**Question:** How should the tasks identify the exact fields they must validate? (C1, HIGH)
 
-Why it matters: A character that styles a word can have a different meaning in a command, identifier or measurement.
+Why it matters: A reference to an entire record does not show which task checks each constraint.
 
-**Recommended:** Option A - Allow only straight and curly apostrophes between letters in a word. This avoids having to match quotation boundaries.
+**Recommended:** Option A - Name the fields once in the data model and cite them from the existing tasks. This makes coverage checkable without changing behavior.
+
+The [data model](data-model.md#inputs) describes some fields only in prose.
+The [tasks](tasks.md) cite some individually and others by record, leaving
+the exact field-to-task mapping incomplete under the analysis coverage rule:
+
+| Task | Coverage to make explicit |
+| --- | --- |
+| T002 | Request identity and pass; answer author, authorization, times, command and notice linkage alongside the existing revision and approval references |
+| T003 | Artifact mode and bytes alongside the path |
+| T005 | Decision, revision, action, earliest gate and differences with locations and rules |
+| T007 | Phase, unique task ID, completion state, instruction, continuations and source |
 
 | Option | Description |
 | --- | --- |
-| A | Only straight and curly apostrophes between letters within a word, such as `don't` and `don’t`. |
-| B | Also allow straight and matching curly double quotes around unchanged prose. |
-| C | Allow only the paired double-quote change, not apostrophes. |
-
-Neither prose wrapping nor typography rules apply to protected content or
-uncertain cases. No option allows dropping a word, changing a number or
-adding a new obligation without approval.
+| A | Add canonical `Record.field` names to the data model and cite them inline in each implementing task. |
+| B | Define the same fields in the model and put the explicit field citations in indented verification lines under each implementing task. |
+| Short | Another resolution in ten words or fewer. |

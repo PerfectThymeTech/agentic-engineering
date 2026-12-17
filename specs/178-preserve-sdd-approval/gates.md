@@ -1,13 +1,13 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,4 @@ on the human's behalf.
 - 2026-12-17 — clarify passed after 1 round; fresh scan found no remaining questions; requirements checklist 16/16
 - 2026-12-17 — plan created or updated
 - 2026-12-17 — tasks created or updated
+- 2026-12-17 — analyze pass 1: 3 finding(s) posted as questions (I1, I2, C1; HIGH). 9/9 requirements and 4/4 success criteria mapped to 11 tasks. No accepted risks. 80 existing focused tests passed with main at 0c46270; no implementation.
