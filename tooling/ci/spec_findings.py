@@ -29,6 +29,38 @@ class PendingReview(InvalidReview):
     """The coordinator is waiting for an explicit failing gate."""
 
 
+def require_installation(root: Path) -> None:
+    """Check the v1 entry points in one trusted checkout. CI verifies exact lock generation."""
+    required = {
+        "tooling/ci/spec_findings.py": ('os.environ.get("SDD_SPEC_FINDINGS")', "sdd-spec-findings-v1"),
+        "tooling/ci/sdd_gates.py": ('os.environ.get("SDD_SPEC_FINDINGS")', "snapshot_review("),
+        "tooling/ci/triage_sweep.py": ('os.environ.get("SDD_SPEC_FINDINGS")', "trusted_checkout("),
+        "tooling/ci/triage_decisions.py": ("def check_findings(", "def finding_prefix("),
+        ".github/workflows/sdd-gates.yml": ("sdd-spec-findings-v1", "TRUSTED_REVISION"),
+        ".github/workflows/sdd-triage-sweep.yml": ("--coordinate-review", "--sweep-one"),
+    }
+    for lock, guard in ((WORKFLOW, "Validate spec proposal"), (TRIAGE, "--verify-decisions")):
+        required[lock] = required[lock.removesuffix(".lock.yml") + ".md"] = (
+            "sdd-spec-request-v1", "process.env.SDD_SPEC_FINDINGS", guard)
+    for path, markers in required.items():
+        file = root / path
+        if file.is_file() and not file.is_symlink():
+            text = file.read_text(encoding="utf-8")
+            if path.startswith(".github/"):
+                text = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+                markers += ("SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}", "AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}")
+            if all(marker in text for marker in markers):
+                continue
+        raise InvalidReview(f"Restore compatible {path} on the default branch and refresh the PR")
+
+
+def require_current(revision: str) -> None:
+    if (os.environ.get("AGENTIC_WORKFLOWS") != "on" or os.environ.get("SDD_SPEC_FINDINGS") != "on"
+            or not re.fullmatch("[0-9a-f]{40}", revision)
+            or api("git/ref/heads/" + quote(os.environ["DEFAULT_BRANCH"]))["object"]["sha"] != revision):
+        raise InvalidReview("Refresh the trusted checkout from the current default branch")
+
+
 def in_scope(*, enabled: bool, draft: bool, exempt: bool, owned: bool) -> bool:
     return enabled and owned and not draft and not exempt
 
@@ -708,7 +740,8 @@ def gate_stamp(*, final: bool) -> None:
                 or any(label["name"] == "sdd:review-triage" for label in live["labels"])):
             raise InvalidReview("Pull request changed")
         require_fresh(json.loads(output.read_bytes()), stamp, run)
-    else:
+    require_current(env["TRUSTED_REVISION"])
+    if not final:
         output.write_text(json.dumps(stamp), encoding="utf-8")
 
 
@@ -856,12 +889,15 @@ def publish(stage: str) -> None:
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1] in ("stamp", "verify"):
+        if sys.argv[1] == "installation":
+            require_installation(Path(__file__).resolve().parents[2])
+            print("sdd-spec-findings-v1")
+        elif sys.argv[1] in ("stamp", "verify"):
             gate_stamp(final=sys.argv[1] == "verify")
         else:
             publish(sys.argv[1])
     except (InvalidReview, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError,
             zipfile.BadZipFile, RecursionError):
-        if sys.argv[1] in ("stamp", "verify"):
-            sys.exit("::error::Stale or ambiguous SDD evaluation. Request a fresh PR event or rebuild the merge queue.")
+        if sys.argv[1] in ("installation", "stamp", "verify"):
+            sys.exit("::error::Verify the default branch installation and revision. Request a fresh PR event or rebuild the merge queue.")
         sys.exit("Cannot verify spec publication. Request a fresh review with sdd:re-review.")

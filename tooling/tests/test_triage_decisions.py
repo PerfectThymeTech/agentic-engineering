@@ -169,13 +169,16 @@ class DecisionTest(unittest.TestCase):
                 patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), patch.object(sweep, "gh_text", return_value="main"), \
                 patch.object(sweep, "permission_checker", return_value=self.writer), patch.object(sweep, "run_gh") as send, \
                 patch.object(sweep, "finding_batch", return_value=(publication, {"R81F1": row})), \
+                patch.object(sweep, "trusted_checkout") as trusted, \
                 patch.object(reviews, "reservation", return_value=dict(state="dispatched", request_id="c"*32)), \
                 patch.object(reviews, "entries", return_value=[review]):
             with patch.object(sys, "argv", ["sweep", "--sweep-one"]):
                 with patch.dict(os.environ, SDD_SPEC_FINDINGS="off"):
                     sweep.main()
                     send.assert_not_called()
+                    trusted.assert_not_called()
                 sweep.main()
+                trusted.assert_called_once()
             args = send.call_args.args[0]
             index = next(arg[5:] for arg in send.call_args_list[0].args[0] if arg.startswith("body="))
             send.reset_mock()

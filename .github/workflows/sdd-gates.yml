@@ -216,12 +216,27 @@ jobs:
               # Never verify review provenance with a validator supplied by the PR.
               trusted="$RUNNER_TEMP/review-gate"
               mkdir "$trusted"
-              git archive "refs/remotes/origin/${DEFAULT_BRANCH}" tooling/ci | tar -x -C "$trusted"
+              incompatible() {
+                echo "::error::Restore compatible structured review components on the default branch. Update the PR, request sdd:re-review and rebuild any queue entry."
+                exit 1
+              }
+              revision="$(git rev-parse --verify "refs/remotes/origin/${DEFAULT_BRANCH}")" || incompatible
+              git archive "$revision" tooling/ci .github/workflows | tar -x -C "$trusted" || incompatible
               HARNESS="$trusted/tooling/ci"
               if [[ ! -f "$HARNESS/spec_findings.py" ]]; then
                 echo "::error::Install the trusted review reader on the default branch before requesting sdd:re-review."
                 exit 1
               fi
+              protocol="$(python3 -I "${HARNESS}/spec_findings.py" installation)" || incompatible
+              [[ "$protocol" == sdd-spec-findings-v1 ]] || incompatible
+              gate=.github/workflows/sdd-gates.yml
+              expected="$(git rev-parse --verify "$revision:$gate")" || incompatible
+              for checked in "$HEAD_SHA" "$(jq -r .head.sha "$pr")"; do
+                [[ "$checked" =~ ^[0-9a-f]{40}$ ]] || incompatible
+                [[ "$(git rev-parse --verify "$checked:$gate")" == "$expected" ]] || incompatible
+              done
+              export TRUSTED_REVISION="$revision"
+              echo "trusted_revision=$revision" >> "$GITHUB_OUTPUT"
               export SPEC_REVIEW_SNAPSHOT="$RUNNER_TEMP/spec-review.json"
               echo "review_harness=$HARNESS" >> "$GITHUB_OUTPUT"
             fi
@@ -260,6 +275,7 @@ jobs:
           TRIAGE_RUNNING="$(jq -r '[.labels[].name] | index("sdd:review-triage") != null' "${pr}")"
           PR_BODY="$(jq -r '.body // ""' "${pr}")"
           if [[ -n "$REVIEW_HARNESS" ]]; then
+            [[ "$AGENTIC_WORKFLOWS" == on && "${SDD_SPEC_FINDINGS:-}" == on ]] || exit 1
             export SPEC_REVIEW_SNAPSHOT="$RUNNER_TEMP/spec-review.json"
             HARNESS="$REVIEW_HARNESS"
             REVIEW_BRANCH="$(jq -er .head.ref "$pr")"
@@ -372,6 +388,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HARNESS: ${{ steps.threads.outputs.review_harness }}
+          TRUSTED_REVISION: ${{ steps.threads.outputs.trusted_revision }}
           AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
           SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
           PR: ${{ steps.pr.outputs.number }}

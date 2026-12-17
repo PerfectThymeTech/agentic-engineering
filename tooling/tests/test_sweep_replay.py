@@ -457,6 +457,8 @@ class CoordinatorTest(unittest.TestCase):
         self.snapshot = {"complete": False, "same_repo": True}
         self.clock = 0
         self.after_sleep = None
+        self.revision = "b"*40
+        self.checkout = self.revision
         self.env = patch.dict(os.environ, GITHUB_REPOSITORY="octo/repo", GITHUB_REPOSITORY_ID="42",
                               AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on", DEFAULT_BRANCH="main")
         self.env.start()
@@ -485,7 +487,7 @@ class CoordinatorTest(unittest.TestCase):
         if path.startswith("contents/.github/workflows/sdd-gates.yml?ref="):
             return {"type": "file", "sha": "e"*40}
         if path == "git/ref/heads/main":
-            return {"object": {"sha": "b"*40}}
+            return {"object": {"sha": self.revision}}
         if path == "actions/runs/91":
             return {"status": "completed", "conclusion": "success", "id": 91, "run_attempt": 1}
         self.fail(path)
@@ -514,6 +516,7 @@ class CoordinatorTest(unittest.TestCase):
             return '{"workflow_run_id":91}'
 
         with patch.object(reviews, "api", self.api), patch.object(reviews, "entries", self.entries), \
+                patch.object(subprocess, "check_output", return_value=self.checkout), \
                 patch.object(reviews, "active_queue", side_effect=lambda *args: self.queue), \
                 patch.object(reviews, "scheduling_record", side_effect=lambda n: (123, deepcopy(self.request))), \
                 patch.object(reviews, "check_evaluation", side_effect=lambda run: self.stamps.get(run["id"], {})), \
@@ -553,6 +556,23 @@ class CoordinatorTest(unittest.TestCase):
         self.add_queue()
         self.after_sleep = self.lose_queue_and_fail_pr
         self.assertIn("queue rebuild", self.tick())
+        self.assertFalse(self.calls)
+
+    def test_stale_checkout_or_default_revision_change_stops_dispatch(self):
+        self.add_queue()
+        self.checkout = "d"*40
+        self.assertIn("default branch", self.tick())
+        self.assertIsNone(self.request)
+        self.checkout = self.revision
+        self.tick()
+        self.observe_failure()
+
+        def advance(checks, revision):
+            self.revision = "c"*40
+            return True
+
+        with patch.object(triage_sweep, "trusted_gate_definitions", advance):
+            self.assertIn("default branch", self.tick())
         self.assertFalse(self.calls)
 
     def test_queue_rebuilt_at_final_admission_stops_dispatch(self):

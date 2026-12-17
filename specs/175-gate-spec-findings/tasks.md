@@ -228,7 +228,7 @@ to active mode. Keep the branch draft; no deployment between tasks.
   both independent reviews, same-head suppression, triage, notices, lock
   and thread blockers with zero structured work when inactive. Reject
   stale structured inputs without consuming decisions or deleting history.
-- [ ] T018 [US2] First demonstrate stale or incompatible trusted support
+- [X] T018 [US2] First demonstrate stale or incompatible trusted support
   on an opted-in PR and queue in `tooling/tests/test_gates.py`,
   `tooling/tests/test_spec_findings.py` and `tooling/tests/test_sweep_replay.py`.
   Check the trusted revision and component compatibility per the

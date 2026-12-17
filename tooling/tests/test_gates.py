@@ -558,12 +558,87 @@ class GateScriptsSourceTest(unittest.TestCase):
                             self.assertEqual(out.read_text(), "escalated_ids=\n")
 
     def test_every_gate_script_runs_from_the_picked_directory(self):
-        calls = re.findall(r"python3 (\S+)", self.WORKFLOW)
+        calls = re.findall(r"python3 (?:-I )?(\S+)", self.WORKFLOW)
         self.assertTrue(calls)
         for call in calls:
             with self.subTest(call=call):
                 self.assertTrue(call.startswith('"${HARNESS}/'), call)
         self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 4)
+
+    def test_active_gate_rejects_pre_opt_in_reader_even_if_it_exits_zero(self):
+        step = self.WORKFLOW.split("- name: Count review threads", 1)[1].split("- name: Evaluate gates", 1)[0]
+        script = step.split("        run: |\n", 1)[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            harness = root / "tooling/ci"
+            harness.mkdir(parents=True)
+            (harness / "spec_findings.py").write_text("# old reader ignores new commands\n")
+            (harness / "triage_sweep.py").write_text(
+                "import os\nwith open(os.environ['GITHUB_OUTPUT'], 'a') as f: print('escalated_ids=', file=f)\n")
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/sdd-gates.yml").write_text(self.WORKFLOW)
+            for command in (["init", "-q"], ["add", "."], ["-c", "user.name=fixture", "-c",
+                            "user.email=test@example.com", "commit", "-qm", "old reader"],
+                            ["update-ref", "refs/remotes/origin/main", "HEAD"]):
+                subprocess.run(["git", *command], cwd=root, check=True)
+            head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            (harness / "spec_findings.py").write_bytes((ROOT / "tooling/ci/spec_findings.py").read_bytes())
+            (root / "paths").write_text("specs/014-feature/spec.md\n")
+            (root / "pr.json").write_text(json.dumps(dict(draft=False, labels=[], base={"repo": {"id": 42}},
+                                                        head={"repo": {"id": 42}, "sha": head})))
+            for queue in ("", "refs/heads/gh-readonly-queue/main/pr-14-" + "a" * 40):
+                with self.subTest(queue=queue):
+                    shutil.rmtree(root / "review-gate", ignore_errors=True)
+                    env = dict(os.environ, DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on",
+                               HEAD_SHA=head, CHANGED_FILES="paths", RUNNER_TEMP=".", QUEUE_REF=queue,
+                               HARNESS="tooling/ci", GITHUB_OUTPUT="out.txt")
+                    result = subprocess.run(["bash", "-c", script], cwd=root, env=env, text=True, capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("default branch", result.stdout + result.stderr)
+                    self.assertFalse((root / "out.txt").exists())
+
+    def test_active_installation_matches_both_pr_and_checked_gate_definitions(self):
+        step = self.WORKFLOW.split("- name: Count review threads", 1)[1].split("- name: Evaluate gates", 1)[0]
+        script = step.split("        run: |\n", 1)[1].split('python3 "${HARNESS}/triage_sweep.py"', 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+            git("init", "-q")
+            git("config", "user.name", "fixture")
+            git("config", "user.email", "test@example.com")
+            for directory in ("tooling/ci", ".github/workflows"):
+                shutil.copytree(ROOT / directory, root / directory, ignore=shutil.ignore_patterns("__pycache__"))
+            git("add", ".")
+            git("commit", "-qm", "trusted")
+            trusted = git("rev-parse", "HEAD")
+            git("update-ref", "refs/remotes/origin/main", trusted)
+            (root / ".github/workflows/sdd-gates.yml").write_text("# incompatible gate\n")
+            git("commit", "-qam", "incompatible")
+            other = git("rev-parse", "HEAD")
+            (root / "tooling/ci/spec_findings.py").write_text("raise SystemExit('PR reader')\n")
+            (root / "paths").write_text("specs/014-feature/spec.md\n")
+            for head, checked, queued in ((trusted, trusted, False), (trusted, trusted, True),
+                                          (other, other, False), (trusted, other, True), (other, trusted, True)):
+                with self.subTest(head=head, checked=checked, queued=queued):
+                    shutil.rmtree(root / "review-gate", ignore_errors=True)
+                    (root / "out").write_text("")
+                    (root / "pr.json").write_text(json.dumps(dict(draft=False, labels=[], base={"repo": {"id": 42}},
+                                                                head={"repo": {"id": 42}, "sha": head})))
+                    env = dict(os.environ, DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on",
+                               HEAD_SHA=checked, CHANGED_FILES="paths", RUNNER_TEMP=".", HARNESS="tooling/ci",
+                               QUEUE_REF="refs/heads/gh-readonly-queue/main/pr-14-"+head if queued else "",
+                               GITHUB_OUTPUT="out")
+                    result = subprocess.run(["bash", "-c", script], cwd=root, env=env, text=True, capture_output=True)
+                    if head == checked == trusted:
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        self.assertIn(f"trusted_revision={trusted}", (root / "out").read_text())
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("Update the PR", result.stdout)
+                        self.assertFalse((root / "out").read_text())
 
     def pick(self, event="pull_request", change_ci=False, has_base=True, from_merge=True):
         """Runs the step in a temporary repository: main changed gate.py after the feature branched; the

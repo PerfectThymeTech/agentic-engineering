@@ -1229,6 +1229,16 @@ def trusted_gate_definitions(checks: list, revision: str) -> bool:
     return len(blobs) == 1
 
 
+def trusted_checkout() -> str:
+    import spec_findings as reviews
+
+    root = Path(__file__).resolve().parents[2]
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    reviews.require_installation(root)
+    reviews.require_current(revision)
+    return revision
+
+
 def review_authority(pr: dict, timeline: list[dict], decides: Callable) -> tuple[str, int]:
     retry = 0
     people = []
@@ -1269,7 +1279,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         actor, retry = review_authority(pr, timeline, decides)
         comment, previous = reviews.scheduling_record(number)
         ref = os.environ["DEFAULT_BRANCH"]
-        revision = reviews.api("git/ref/heads/" + quote(ref))["object"]["sha"]
+        revision = trusted_checkout()
         if not actor and (not previous or previous["target"] != target):
             return "No unblocked writer. A maintainer with write access must add sdd:re-review."
         request = reviews.new_request(target, previous, revision, actor, retry, {})
@@ -1345,6 +1355,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 or live_review_snapshot(repo, live, fetch_timeline(repo, number), decides) != snapshot
                 or review_checks(live, request) != checks):
             return recovery
+        reviews.require_current(revision)
         dispatch_reserved(repo, ref, request, save, lambda args: gh_text(args, timeout=30))
         return "Dispatched the reserved independent review."
     except reviews.InvalidReview as exc:
@@ -1721,6 +1732,8 @@ def main() -> int:
         if action == "dispatch":
             # A blocked dispatch leaves the original response selectable. Once
             # we attempt dispatch, the claim must survive even a lost receipt.
+            if context:
+                trusted_checkout()
             if grouped:
                 refresh_index(view, dry_run)
             run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor,

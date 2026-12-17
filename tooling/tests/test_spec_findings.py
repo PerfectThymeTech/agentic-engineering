@@ -597,6 +597,29 @@ class GateFreshnessTest(unittest.TestCase):
                       "pullRequest": {"number": 17, "headRefOid": HEAD}}
         self.refs = [{"ref": f"refs/heads/{self.ref}", "object": {"sha": self.queued}}]
 
+    def test_trusted_installation_requires_opt_in_support_in_each_component(self):
+        paths = ["tooling/ci/" + name + ".py" for name in ("spec_findings", "sdd_gates", "triage_sweep", "triage_decisions")]
+        paths += [".github/workflows/" + name for name in (
+            "sdd-gates.yml", "sdd-triage-sweep.yml", "sdd-spec-review.md", "sdd-spec-review.lock.yml",
+            "sdd-review-triage.md", "sdd-review-triage.lock.yml")]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path in paths:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / path, root / path)
+            spec_findings.require_installation(root)
+            for path in paths:
+                file = root / path
+                text = file.read_text()
+                with self.subTest(path=path):
+                    file.unlink()
+                    with self.assertRaisesRegex(spec_findings.InvalidReview, "default branch"):
+                        spec_findings.require_installation(root)
+                    file.write_text(text.replace("SDD_SPEC_FINDINGS", "OLD_SWITCH").replace("check_findings", "old_check"))
+                    with self.assertRaisesRegex(spec_findings.InvalidReview, "default branch"):
+                        spec_findings.require_installation(root)
+                file.write_text(text)
+
     def test_queue_run_49839383725_has_distinct_pr_head_ref_suffix_and_queue_commit(self):
         head = "2b43e02b46ec6ec837470bd5b58012181fd2ff56"
         branch = "gh-readonly-queue/main/pr-187-5bd9a4ff2000ecc21c43d5ffb35f31d4c5676bba"
@@ -646,13 +669,16 @@ class GateFreshnessTest(unittest.TestCase):
         self.request.update(state="dispatched", request_id=snapshot["request_id"])
         queue = spec_findings.queue_target(self.target, "main", self.entry, self.refs)
         run = dict(id=92, run_attempt=2, head_sha=self.queued, status="in_progress")
+        branch = {"object": {"sha": "b"*40}}
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
                 os.environ, RUNNER_TEMP=tmp, PR="17", HEAD_SHA=self.queued, QUEUE_REF="refs/heads/"+self.ref,
+                DEFAULT_BRANCH="main", TRUSTED_REVISION="b"*40, AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on",
                 GITHUB_RUN_ID="92", GITHUB_RUN_ATTEMPT="2", GITHUB_REPOSITORY_ID="42",
                 SPEC_REVIEW_SNAPSHOT=str(Path(tmp, "snapshot.json"))), \
                 patch.object(spec_findings, "active_queue", return_value=queue), \
                 patch.object(spec_findings, "reservation", return_value=self.request), \
-                patch.object(spec_findings, "api", side_effect={"actions/runs/92": run, "pulls/17": pr}.__getitem__):
+                patch.object(spec_findings, "api", side_effect={"actions/runs/92": run, "pulls/17": pr,
+                             "git/ref/heads/main": branch}.__getitem__):
             Path(tmp, "pr.json").write_text(json.dumps(pr))
             path = Path(tmp, "snapshot.json")
             path.write_text(json.dumps(snapshot))
@@ -661,6 +687,8 @@ class GateFreshnessTest(unittest.TestCase):
             self.assertEqual(stamp["target"], queue)
             self.assertNotIn("review", stamp)
             spec_findings.gate_stamp(final=True)
+            with patch.dict(branch["object"], sha="c"*40), self.assertRaises(spec_findings.InvalidReview):
+                spec_findings.gate_stamp(final=True)
             with patch.dict(pr, labels=[{"name": "sdd:review-triage"}]), self.assertRaises(spec_findings.InvalidReview):
                 spec_findings.gate_stamp(final=True)
             path.write_text(json.dumps(dict(snapshot, blocking_roots=[99])))
