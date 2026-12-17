@@ -1,4 +1,5 @@
 import importlib.util
+import os
 import subprocess
 import tempfile
 import unittest
@@ -385,6 +386,109 @@ class ApprovalHistoryTest(ApprovalRepository):
         self.assertEqual(self.git("rev-list", "--count", "HEAD"), "1")
         self.assertEqual(self.git("rev-parse", f"{head}~3"), self.design)
         self.assertEqual(self.git("diff", "--name-only", head, "HEAD"), f"{FEATURE}/contracts/nested/retention.md")
+
+
+class ArtifactInventoryTest(ApprovalRepository):
+    def setUp(self):
+        super().setUp()
+        self.required = {"spec.md", "plan.md", "tasks.md", "data-model.md"}
+        for name in self.required:
+            self.write(name, f"# {name}\n")
+        self.write("research.md", "Not part of the design.\n")
+        self.commit("design without contracts")
+        self.design = self.git("rev-parse", "HEAD")
+
+    def test_working_tree_sees_untracked_contracts_and_preserves_mode_and_bytes(self):
+        original = approval.inventory(FEATURE, self.design)
+        self.assertEqual(set(original), self.required)
+        self.assertEqual(approval.inventory(FEATURE), original)
+        name = "contracts/sub dir/[v1]*.md"
+        path = Path(FEATURE, name)
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"literal  \r\n")
+        path.chmod(0o755)
+        self.write("data-model.md", "A new constraint.\n")
+        candidate = approval.inventory(FEATURE)
+        self.assertEqual(set(candidate), self.required | {name})
+        self.assertEqual(candidate[name].path, name)
+        self.assertEqual(candidate[name].bytes, b"literal  \r\n")
+        self.assertEqual(candidate[name].mode, "100755")
+        self.assertNotEqual(candidate["data-model.md"], original["data-model.md"])
+        self.commit("add contract and change model")
+        self.assertEqual(approval.inventory(FEATURE, self.git("rev-parse", "HEAD")), candidate)
+        path.chmod(0o644)
+        self.assertEqual(approval.inventory(FEATURE)[name].mode, "100644")
+
+    def test_queue_inventory_sees_renames_and_deletions_absent_from_pr_head(self):
+        contracts = Path(FEATURE, "contracts")
+        contracts.mkdir()
+        self.write("contracts/old.md", "Original.\n")
+        self.write("contracts/removed.md", "Removed.\n")
+        self.commit("add contracts")
+        (contracts / "old.md").rename(contracts / "new.md")
+        (contracts / "removed.md").unlink()
+        head = self.squash_for_queue()
+        queue = self.git("rev-parse", "HEAD")
+        self.assertEqual(set(approval.inventory(FEATURE, head)),
+                         self.required | {"contracts/old.md", "contracts/removed.md"})
+        self.assertEqual(set(approval.inventory(FEATURE, queue)), self.required | {"contracts/new.md"})
+
+    def assert_blocked_in_both_trees(self):
+        with self.assertRaises(approval.ReviewRequired):
+            approval.inventory(FEATURE)
+        self.commit("invalid design")
+        with self.assertRaises(approval.ReviewRequired):
+            approval.inventory(FEATURE, self.git("rev-parse", "HEAD"))
+
+    def test_missing_required_model(self):
+        Path(FEATURE, "data-model.md").unlink()
+        self.assert_blocked_in_both_trees()
+
+    def test_links_never_supply_design_bytes(self):
+        path = Path(FEATURE, "spec.md")
+        path.unlink()
+        path.symlink_to("research.md")
+        self.assert_blocked_in_both_trees()
+
+    def test_contract_directory_link_is_not_an_empty_inventory(self):
+        Path(FEATURE, "contracts").symlink_to(".", target_is_directory=True)
+        self.assert_blocked_in_both_trees()
+
+    def test_feature_root_cannot_redirect_reads(self):
+        Path(FEATURE).rename("other")
+        Path(FEATURE).symlink_to("../other", target_is_directory=True)
+        self.assert_blocked_in_both_trees()
+
+    def test_shallow_history_cannot_supply_a_baseline(self):
+        self.write("plan.md", "A later plan.\n")
+        self.commit("later plan")
+        head = self.git("rev-parse", "HEAD")
+        Path(".git/shallow").write_text(head + "\n", encoding="ascii")
+        with self.assertRaises(approval.ReviewRequired):
+            approval.inventory(FEATURE, head)
+
+    def test_unsafe_contract_name_is_not_ignored(self):
+        Path(FEATURE, "contracts").mkdir()
+        self.write("contracts/name\nwith newline.md", "Unsupported.\n")
+        self.assert_blocked_in_both_trees()
+
+    def test_invalid_text_and_special_files_require_review(self):
+        Path(FEATURE, "contracts").mkdir()
+        os.mkfifo(Path(FEATURE, "contracts/pipe"))
+        with self.assertRaises(approval.ReviewRequired):
+            approval.inventory(FEATURE)
+        Path(FEATURE, "contracts/pipe").unlink()
+        for data in (b"\xff", b"text\0binary"):
+            Path(FEATURE, "plan.md").write_bytes(data)
+            self.assert_blocked_in_both_trees()
+
+    def test_only_literal_feature_paths_and_complete_commit_ids(self):
+        for path in ("../" + FEATURE, "specs/*", "specs/007-login/../other", "/" + FEATURE):
+            with self.subTest(path=path), self.assertRaises(approval.ReviewRequired):
+                approval.inventory(path, self.design)
+        for revision in ("", "HEAD", "--help", self.design[:7], "0" * 40, self.git("rev-parse", "HEAD^{tree}")):
+            with self.subTest(revision=revision), self.assertRaises(approval.ReviewRequired):
+                approval.inventory(FEATURE, revision)
 
 
 if __name__ == "__main__":

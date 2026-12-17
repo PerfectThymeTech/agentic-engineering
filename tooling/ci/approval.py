@@ -1,7 +1,10 @@
 """Resolve a human-approved design from PR history and authenticated GitHub reads."""
 
+import os
 import re
+import stat
 import subprocess
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import NamedTuple
 
@@ -38,6 +41,97 @@ def _feature_issue(feature):
     match = re.fullmatch(r"specs/([0-9]{3,})-[a-z0-9]+(?:-[a-z0-9]+)*", feature)
     _require(match and int(match[1]) > 0, "Invalid feature path")
     return int(match[1])
+
+
+REQUIRED = ("spec.md", "plan.md", "tasks.md", "data-model.md")
+
+
+class Artifact(NamedTuple):
+    path: str
+    mode: str
+    bytes: bytes
+
+
+def _check_name(name):
+    _require(name not in ("", ".", "..", ".git") and name.isprintable() and "\\" not in name,
+             "Unsafe design path")
+
+
+def _artifact(path, mode, data):
+    _require(b"\0" not in data, "Binary design content")
+    data.decode("utf-8")  # Validate without normalizing line endings or replacing bytes.
+    return Artifact(path, mode, data)
+
+
+def _committed(feature, revision):
+    paths = [f"{feature}/{name}" for name in (*REQUIRED, "contracts")]
+    tree = _git("ls-tree", "-rz", "--full-tree", _commit(revision), "--", *paths)
+    for entry in tree.split(b"\0"):
+        if not entry:
+            continue
+        meta, name = entry.decode("utf-8").split("\t", 1)
+        mode, kind, oid = meta.split()
+        _require(kind == "blob" and mode in ("100644", "100755"), "Unsupported design object")
+        _require(name.startswith(feature + "/"), "Design path outside feature")
+        path = name[len(feature) + 1:]
+        _require(path in REQUIRED or path.startswith("contracts/"), "Invalid design path")
+        for part in path.split("/"):
+            _check_name(part)
+        yield _artifact(path, mode, _git("cat-file", "blob", _revision(oid)))
+
+
+@contextmanager
+def _directory(name, parent=None):
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _working_files(parent, prefix=""):
+    names = sorted(os.listdir(parent)) if prefix else REQUIRED
+    for name in names:
+        _check_name(name)
+        path = prefix + name
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if prefix and stat.S_ISDIR(info.st_mode):
+            with _directory(name, parent) as child:
+                yield from _working_files(child, path + "/")
+            continue
+        _require(stat.S_ISREG(info.st_mode), "Expected a regular design file")
+        # Check the opened object too: a replacement must not redirect or block a read.
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd, "rb") as source:
+            _require(os.path.samestat(info, os.fstat(fd)), "Design file changed while opening")
+            mode = "100755" if info.st_mode & stat.S_IXUSR else "100644"
+            yield _artifact(path, mode, source.read())
+
+
+def _working(feature):
+    with _directory("specs") as specs, _directory(feature.split("/")[1], specs) as root:
+        yield from _working_files(root)
+        if "contracts" in os.listdir(root):
+            with _directory("contracts", root) as contracts:
+                yield from _working_files(contracts, "contracts/")
+
+
+def inventory(feature, revision=None):
+    """Snapshot one design. None includes untracked files; PR and queue callers pass their exact commit."""
+    try:
+        _feature_issue(feature)
+        files = _working(feature) if revision is None else _committed(feature, revision)
+        result = {}
+        for artifact in files:
+            _require(artifact.path not in result, "Duplicate design path")
+            result[artifact.path] = artifact
+        for name in REQUIRED:
+            _require(name in result, f"Missing required design file: {name}")
+        return result
+    except ReviewRequired:
+        raise
+    except (OSError, TypeError, ValueError, RecursionError) as exc:
+        raise ReviewRequired("Unreadable or malformed design input") from exc
 
 
 def _record(commit, path):
