@@ -398,7 +398,7 @@ revision. Execute T023 before T024, only after renewed approval.
 
 ## Phase 10: Convergence
 
-- [ ] T025 [US3] First test a listed-but-expired historical manifest with a
+- [X] T025 [US3] First test a listed-but-expired historical manifest with a
   still-valid authenticated receipt and complete retained coverage in
   `tooling/tests/test_spec_findings.py` and
   `tooling/tests/test_sweep_replay.py`, then update

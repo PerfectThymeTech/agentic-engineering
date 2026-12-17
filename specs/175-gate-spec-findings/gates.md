@@ -148,3 +148,4 @@ on the human's behalf.
 - 2026-12-17 — implementation complete: T023–T024
 - 2026-12-17 — converge pass 6: appended T025–T026 for receipt-backed recovery after manifest expiry and verified legacy recovery
 - 2026-12-17 — paused in converge after pass 6: T023–T024 were implemented this session; follow-up tasks require a fresh implementation session
+- 2026-12-17 — T025: regression first reproduced expired historical manifest rejection; receipt-backed recovery validates source run/attempt, target, request, review body digest, complete retained coverage and mirror/closure evidence. 108 tests passed in tooling.tests.test_spec_findings and tooling.tests.test_sweep_replay; bad receipt digest remains blocked.

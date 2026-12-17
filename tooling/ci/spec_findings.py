@@ -1202,12 +1202,37 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
             raise InvalidReview("Cannot establish complete review history")
 
     active, history = [], []
+
+    def restore_covered(run_id: int, row: dict, artifacts: list) -> dict:
+        if f"sdd-receipt-{run_id}-{row['attempt']}" not in {meta["name"] for meta in artifacts}:
+            raise InvalidReview("Cannot establish complete review history")
+        receipt = artifact(run_id, row["attempt"], "receipt", artifacts)
+        attempt = receipt.get("attempt")
+        receipt_target = receipt.get("target")
+        if (not isinstance(attempt, dict) or attempt.get("run_id") != run_id
+                or attempt.get("run_attempt") != row["attempt"]
+                or receipt.get("review_id") != row["review"] or receipt.get("sha256") != row["sha256"]
+                or not isinstance(receipt_target, dict)
+                or receipt_target.get("repository_id") != target["repository_id"]
+                or receipt_target.get("pr") != number
+                or receipt.get("request_id") != attempt.get("request_id")):
+            raise InvalidReview("Cannot establish complete review history")
+        verify_run(attempt, target["repository_id"], finished=True)
+        review = next((candidate for candidate in runs[run_id] if candidate["id"] == row["review"]), None)
+        run_url = f"{repo_url}/actions/runs/{run_id}"
+        body = published_body(review, run_url, row["attempt"]) if review else None
+        if not body or digest(parse_record(body)) != row["sha256"]:
+            raise InvalidReview("Cannot establish complete review history")
+        return {"target": receipt_target, "attempt": attempt, "receipt": receipt,
+                "review": dict(review, body=body)}
+
     for run_id in sorted(runs):
         artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
         names = {meta["name"] for meta in artifacts}
         manifests = [meta for meta in artifacts
                      if re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])]
-        if not manifests:
+        expired_manifests = [meta for meta in manifests if meta.get("expired") is True]
+        if not manifests or len(expired_manifests) == len(manifests):
             retained = [record for record in (request.get("link_record"), request.get("outstanding_record"))
                         if isinstance(record, dict)]
             covered = { (row["run"], row["attempt"]): row
@@ -1215,25 +1240,26 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
             if not covered or {row["review"] for row in covered.values()} != {review["id"] for review in runs[run_id]}:
                 raise InvalidReview("Cannot establish complete review history")
             for row in covered.values():
-                if f"sdd-receipt-{run_id}-{row['attempt']}" not in names:
-                    raise InvalidReview("Cannot establish complete review history")
-                receipt = artifact(run_id, row["attempt"], "receipt", artifacts)
-                attempt = receipt.get("attempt")
-                if (not isinstance(attempt, dict) or attempt.get("run_id") != run_id
-                        or attempt.get("run_attempt") != row["attempt"]
-                        or receipt.get("review_id") != row["review"] or receipt.get("sha256") != row["sha256"]):
-                    raise InvalidReview("Cannot establish complete review history")
-                verify_run(attempt, target["repository_id"], finished=True)
-                review = next((candidate for candidate in runs[run_id] if candidate["id"] == row["review"]), None)
-                body = published_body(review, f"{repo_url}/actions/runs/{run_id}", row["attempt"]) if review else None
-                if not body:
-                    raise InvalidReview("Cannot establish complete review history")
-                history.append({"target": receipt.get("target"), "attempt": attempt, "receipt": receipt,
-                                "review": dict(review, body=body)})
+                history.append(restore_covered(run_id, row, artifacts))
             continue
+        covered = {
+            (row["run"], row["attempt"]): row
+            for record in (request.get("link_record"), request.get("outstanding_record"))
+            if isinstance(record, dict)
+            for row in record.get("coverage", [])
+            if row["run"] == run_id
+        }
+        represented = set()
         for meta in manifests:
             match = re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])
             ordinal = int(match[1])
+            if meta.get("expired") is True:
+                row = covered.get((run_id, ordinal))
+                if row is None:
+                    raise InvalidReview("Cannot establish complete review history")
+                history.append(restore_covered(run_id, row, artifacts))
+                represented.add(row["review"])
+                continue
             manifest = artifact(run_id, ordinal, "manifest", artifacts)
             bound, attempt = manifest["target"], manifest["attempt"]
             if bound["pr"] != number or bound["repository_id"] != target["repository_id"]:
@@ -1261,6 +1287,8 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
             if len(matches) != 1:
                 raise InvalidReview("Missing or ambiguous publication")
             entry["review"] = matches[0]
+            if expired_manifests:
+                represented.add(matches[0]["id"])
             if attempt["request_id"] == request["request_id"]:
                 if (bound != target or attempt["revision"] != request["revision"]
                         or not reserved_attempt(request, run_id, ordinal)):
@@ -1268,6 +1296,8 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
                 active.append(entry)
             else:
                 history.append(entry)
+        if expired_manifests and represented != {review["id"] for review in runs[run_id]}:
+            raise InvalidReview("Cannot establish complete review history")
     if len(active) != 1:
         raise InvalidReview("Expected a complete current review")
     sources = {p["review"]["id"] for p in [*history, *active]}

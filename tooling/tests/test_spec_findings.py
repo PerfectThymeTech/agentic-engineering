@@ -669,6 +669,7 @@ class CollectionTest(unittest.TestCase):
         self.request = {"request_id": "request-81", "target": spec_findings.live_target(self.pr, 42),
                         "open": {}, "revision": "a" * 40, "state": "dispatched", "run_id": 1081, "run_attempt": 1}
         self.reviews, self.comments, self.artifacts = [], [], {}
+        self.expired_artifacts = set()
 
     def test_audit_artifacts_require_a_trusted_dispatch_and_both_ordered_jobs(self):
         run = dict(id=120, run_attempt=1, head_sha="a"*40, head_branch="main", event="workflow_dispatch",
@@ -723,13 +724,20 @@ class CollectionTest(unittest.TestCase):
             if path == "pulls/17/comments":
                 return self.comments
             if path.startswith("actions/runs/") and key == "artifacts":
-                return [{"name": f"sdd-{kind}-{run}-1"} for run, kind in self.artifacts]
+                return [{"name": f"sdd-{kind}-{run}-1", "expired": (run, kind) in self.expired_artifacts,
+                         "workflow_run": {"id": run}} for run, kind in self.artifacts]
             self.fail(path)
+
+        def read_artifact(run, number, kind, artifacts):
+            meta = next(item for item in artifacts if item["name"] == f"sdd-{kind}-{run}-{number}")
+            if meta["expired"] is not False:
+                raise spec_findings.InvalidReview("Unusable publication artifact")
+            return self.artifacts[run, kind]
 
         with patch.object(spec_findings, "entries", side_effect=pages), \
                 patch.object(spec_findings, "reservation", return_value=self.request), \
                 patch.object(spec_findings, "verify_run") as verify, \
-                patch.object(spec_findings, "artifact", side_effect=lambda r, n, k, a: self.artifacts[r, k]):
+                patch.object(spec_findings, "artifact", side_effect=read_artifact):
             result = spec_findings.collect(self.pr, recovery_request=recovery_request)
             self.assertTrue(verify.called)
             return result
@@ -795,6 +803,26 @@ class CollectionTest(unittest.TestCase):
         self.assertIn("R80F1", spec_findings.reconcile(snapshot, PR_URL)[0])
         self.reviews[0]["body"] = self.reviews[0]["body"].replace("Show the missing message.", "Altered.")
         with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
+            self.collect()
+
+    def test_collection_recovers_expired_historical_manifest_from_verified_receipt(self):
+        source = with_mirror(review_snapshot(80, [CHANGE]), root=500)
+        record = spec_findings.restore_outstanding_record(source, "request-80", PR_URL)
+        self.request["outstanding_record"] = spec_findings.carry_outstanding_record(
+            record, self.request["target"], self.request["request_id"])
+        self.request["open"] = spec_findings.outstanding_open(self.request["outstanding_record"])
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [dict(CHANGE, id="F2", prior_id="R80F1")])
+        self.expired_artifacts.add((1080, "manifest"))
+
+        snapshot = self.collect()
+
+        self.assertEqual([entry["review"]["id"] for entry in snapshot["history"]], [80])
+        self.assertEqual(snapshot["outstanding_record"], self.request["outstanding_record"])
+        self.assertIn("R80F1", spec_findings.reconcile(snapshot, PR_URL)[0])
+
+        self.artifacts[1080, "receipt"]["sha256"] = "0" * 64
+        with self.assertRaises(spec_findings.InvalidReview):
             self.collect()
 
     def test_collection_rejects_retained_record_edits_not_supported_by_receipts(self):
