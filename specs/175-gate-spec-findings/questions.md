@@ -1,8 +1,8 @@
 ---
 feature: 175-gate-spec-findings
 gate: analyze
-round: 10
-status: answered
+round: 11
+status: open
 ---
 
 # Review-history analysis
@@ -276,3 +276,27 @@ or a complete-looking listing cannot replace missing history. Preserve known
 findings, receipt-backed recovery when sufficient proof survives, and explicit
 recovery diagnostics. Do not invent a verifier or assume evidence existed.
 This answer does not approve implementation.
+
+## Q1: Citation for the carried review-attempt record
+
+**Question:** How should the task plan cite the complete finding record carried by each review attempt? (C1, HIGH)
+
+Why it matters: The model requires each attempt to carry the last complete
+record across reservations, but the implementing task cites the record entity
+without identifying the constrained attempt field. The plan-to-model link
+cannot be checked unambiguously.
+
+**Recommended:** A, because T020 is the existing implementing task for
+persistence and carry-forward.
+
+| Option | Description |
+| --- | --- |
+| A | Add an explicit `data-model.md` citation to `Review attempt.complete outstanding-finding record` in T020; retain its completed state and rerun analysis and approval. |
+| B | Name another implementing task and add the same exact field citation there; rerun analysis and approval. |
+| Short | Specify another unambiguous implementing-task citation. |
+
+`data-model.md` defines `Review attempt.complete outstanding-finding record`
+and requires carrying the last complete finding record across reservations.
+T020 cites `Outstanding-finding record` and implements persistence and
+carry-forward, but does not cite the `Review attempt` field itself. Entity
+citations do not substitute for the exact constrained-field citation.
