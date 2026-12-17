@@ -1237,7 +1237,7 @@ def check_evaluation(run: dict) -> dict:
     return stamp
 
 
-def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
+def collect(pr: dict, *, recovery_request: dict | None = None, for_replacement: bool = False) -> dict:
     """Discover candidates from the PR; authorize only by matching run artifacts and live read-back."""
     target = live_target(pr, int(os.environ["GITHUB_REPOSITORY_ID"]))
     if recovery_request is not None:
@@ -1254,10 +1254,10 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
                 and request["state"] == "dispatched"):
             _collect_reserved(prior, request)
         raise InvalidReview("Stale review reservation")
-    return _collect_reserved(target, request)
+    return _collect_reserved(target, request, for_replacement=for_replacement)
 
 
-def _collect_reserved(target: dict, request: dict) -> dict:
+def _collect_reserved(target: dict, request: dict, *, for_replacement: bool = False) -> dict:
     number = target["pr"]
     if request["state"] == "pending":
         return dict(same_repo=True, complete=False, pending=True, target=target, request_id=request["request_id"])
@@ -1277,7 +1277,8 @@ def _collect_reserved(target: dict, request: dict) -> dict:
         if match:
             runs.setdefault(int(match[1]), []).append(review)
 
-    for covered in request.get("outstanding_record", {}).get("coverage", []):
+    coverage = request.get("outstanding_record", {}).get("coverage", [])
+    for covered in coverage:
         copies = [review for review in runs.get(covered["run"], []) if review["id"] == covered["review"]]
         run_url = f"{repo_url}/actions/runs/{covered['run']}"
         body = published_body(copies[0], run_url, covered["attempt"]) if len(copies) == 1 else None
@@ -1285,6 +1286,26 @@ def _collect_reserved(target: dict, request: dict) -> dict:
             raise IncompleteHistory()
 
     active, history = [], []
+
+    def add_publication(entry: dict, *, restored: dict | None = None) -> None:
+        attempt = entry["attempt"]
+        # Receipt-only evidence may reconstruct the prior reservation for
+        # replacement, but cannot serve as a current gate result.
+        if restored is not None and not for_replacement:
+            history.append(entry)
+            return
+        if attempt["request_id"] != request["request_id"]:
+            if restored is not None and attempt["run_id"] == request.get("run_id"):
+                raise IncompleteHistory()
+            history.append(entry)
+            return
+        if ((restored is not None and restored not in coverage)
+                or entry["target"] != target or attempt["revision"] != request.get("revision")
+                or not reserved_attempt(request, attempt["run_id"], attempt["run_attempt"])):
+            if restored is not None:
+                raise IncompleteHistory()
+            raise InvalidReview("Reserved review no longer matches the target")
+        active.append(entry)
 
     def covered_receipt(run_id: int, ordinal: int, artifacts: list) -> dict:
         try:
@@ -1348,7 +1369,7 @@ def _collect_reserved(target: dict, request: dict) -> dict:
             if not covered or {row["review"] for row in covered.values()} != {review["id"] for review in runs[run_id]}:
                 raise IncompleteHistory()
             for row in covered.values():
-                history.append(restore_covered(run_id, row, artifacts))
+                add_publication(restore_covered(run_id, row, artifacts), restored=row)
             continue
         represented = set()
         for meta in manifests:
@@ -1358,7 +1379,7 @@ def _collect_reserved(target: dict, request: dict) -> dict:
                 row = covered.get((run_id, ordinal))
                 if row is None:
                     raise IncompleteHistory()
-                history.append(restore_covered(run_id, row, artifacts))
+                add_publication(restore_covered(run_id, row, artifacts), restored=row)
                 represented.add(row["review"])
                 continue
             manifest = artifact(run_id, ordinal, "manifest", artifacts)
@@ -1391,13 +1412,7 @@ def _collect_reserved(target: dict, request: dict) -> dict:
             entry["review"] = matches[0]
             if expired_manifests:
                 represented.add(matches[0]["id"])
-            if attempt["request_id"] == request["request_id"]:
-                if (bound != target or attempt["revision"] != request["revision"]
-                        or not reserved_attempt(request, run_id, ordinal)):
-                    raise InvalidReview("Reserved review no longer matches the target")
-                active.append(entry)
-            else:
-                history.append(entry)
+            add_publication(entry)
         if expired_manifests and represented != {review["id"] for review in runs[run_id]}:
             raise IncompleteHistory()
     if len(active) != 1:

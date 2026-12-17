@@ -547,7 +547,7 @@ class CoordinatorTest(unittest.TestCase):
             return [run for run in [*self.runs.values(), *self.competing] if run["head_sha"] == sha]
         self.fail(path)
 
-    def tick(self, timeline=(), authorized=True, lose_write=False):
+    def tick(self, timeline=(), authorized=True, lose_write=False, read_snapshot=None):
         def save(number, comment, request):
             if not lose_write:
                 self.request = deepcopy(request)
@@ -570,7 +570,7 @@ class CoordinatorTest(unittest.TestCase):
                 patch.object(reviews, "check_evaluation", side_effect=lambda run: self.stamps.get(run["id"], {})), \
                 patch.object(triage_sweep, "save_reservation", save), patch.object(triage_sweep, "gh_text", send), \
                 patch.object(triage_sweep, "fetch_timeline", return_value=list(timeline)), \
-                patch.object(triage_sweep, "live_review_snapshot", return_value=self.snapshot), \
+                patch.object(triage_sweep, "live_review_snapshot", return_value=self.snapshot, side_effect=read_snapshot), \
                 patch.object(triage_sweep, "run_gh", side_effect=lambda args, dry: self.reruns.append(args[2])), \
                 patch.object(triage_sweep.time, "monotonic", side_effect=lambda: self.clock), \
                 patch.object(triage_sweep.time, "sleep", side_effect=advance):
@@ -778,6 +778,56 @@ class CoordinatorTest(unittest.TestCase):
         self.assertIn("recovery", self.tick([event]))
         self.assertEqual(self.request, original)
         self.assertFalse(self.calls)
+
+    def test_covered_receipt_recovers_before_retry_or_push_without_a_manifest(self):
+        source = self.finding_snapshot()
+        source["attempt"].update(run_id=91, revision=self.revision)
+        source["receipt"]["attempt"] = source["attempt"]
+        record = reviews.restore_outstanding_record(source, source["request_id"], "https://github.com/octo/repo/pull/14")
+        previous = dict(target=source["target"], request_id=source["request_id"], state="dispatched",
+                        revision=self.revision, run_id=91, run_attempt=1, retry=0, heads=[source["target"]["head"]],
+                        refresh={}, outstanding_record=record, open=reviews.outstanding_open(record))
+        source["review"]["body"] += ("\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, "
+                                     "run: https://github.com/octo/repo/actions/runs/91 -->")
+        origin = dict(id=91, workflow_id=91, repository={"id": 42}, path=reviews.WORKFLOW)
+
+        def read(repo, pr, timeline, decides, **options):
+            if self.request != previous:
+                return self.snapshot
+            with patch.object(reviews, "api", return_value=origin), \
+                    patch.object(reviews, "entries", side_effect=[[source["review"]], [], artifacts]), \
+                    patch.object(reviews, "artifact", return_value=source["receipt"]), \
+                    patch.object(reviews, "verify_run") as verify:
+                result = triage_sweep.review_snapshot(pr, [], timeline, decides, **options)
+                verify.assert_called_once_with(source["attempt"], 42, finished=True)
+                return result
+
+        for push in (False, True):
+            with self.subTest(push=push), patch.dict(os.environ, GITHUB_SERVER_URL="https://github.com"):
+                self.request = deepcopy(previous)
+                self.calls.clear()
+                artifacts = [{"name": "sdd-receipt-91-1", "expired": False}]
+                events = []
+                if push:
+                    self.pr["labels"] = []
+                    self.pr["head"]["sha"] = "e"*40
+                    self.new_run("e"*40, 72)
+                else:
+                    artifacts.append({"name": "sdd-manifest-91-1", "expired": True})
+                    self.pr["labels"] = [{"name": "sdd:re-review"}]
+                    events.append(dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"]))
+                self.assertIn("Unconfirmed reservation", self.tick(events, lose_write=True, read_snapshot=read))
+                self.assertEqual(self.request, previous)
+                self.assertFalse(self.calls)
+                self.after_sleep = self.observe_failure
+                self.assertIn("Dispatched", self.tick(events, read_snapshot=read))
+                self.assertEqual(self.request["open"], previous["open"])
+                self.assertEqual(self.request["outstanding_record"]["coverage"], record["coverage"])
+                self.assertEqual(self.request["outstanding_record"]["findings"], record["findings"])
+                self.assertNotEqual(self.request["request_id"], previous["request_id"])
+                self.assertIn(f"inputs[review_head]={self.pr['head']['sha']}", self.calls[0])
+                self.tick(events)
+                self.assertEqual(len(self.calls), 1)
 
     def test_lost_covered_receipt_blocks_retry_and_push(self):
         source = self.finding_snapshot()

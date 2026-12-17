@@ -507,7 +507,7 @@ off and follow the workflow and lock checks above.
 
 ## Phase 13: Convergence
 
-- [ ] T036 [US3] First replay a retry and a push after the last covered
+- [X] T036 [US3] First replay a retry and a push after the last covered
   reservation's manifest expires or disappears **before** a replacement
   exists in `tooling/tests/test_spec_findings.py` and
   `tooling/tests/test_sweep_replay.py`. In `tooling/ci/spec_findings.py`

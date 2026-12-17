@@ -11,7 +11,7 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 9
 converge_gap_passes: 0
@@ -185,3 +185,6 @@ on the human's behalf.
 - 2026-12-17 — Converge pass 9: checked 11 requirements, 5 success criteria, 18 scenarios, 5 plan steps, 35 tasks and 7 constitutional principles. One HIGH partial gap (T036): before replacement, CollectionTest accepted covered review 81 intact but reported no current review with its manifest expired or missing despite the verified receipt and R81F1 coverage. Both restoration paths classify it as historical; the sweep refuses replacement. Fifth gap pass; awaiting human Q1 before more work.
 - 2026-12-17 — Phase 12 verification: 50a5cc967fb3a05950e32adafe9a534ba409c198, CI 50145885378 attempt 1 passed harness (full discovery, ShellCheck, PowerShell, action pins, actionlint and gh-aw lock check), project checks and dependency review. CodeQL: no Python alerts. SDD gates 50145885304 reported pending convergence and 13 threads awaiting triage. Enforcement remains off; live enforcement not verified.
 - 2026-12-17 — Converge round 9 Q1=A: @marvinbuss authorized T036 and another bounded set of passes under the approved scope at 412e7cd (PR #185, comment 7824262156). Preserve open findings, require surviving authenticated receipts and complete evidence for replacement, never credit stale reviews. No activation or live trial.
+- 2026-12-17 — implement session: T036 (Phase 13: Convergence)
+- 2026-12-17 — T036: retry and push both stopped before reservation read-back with a lost manifest and surviving receipt. After replacement-only replay, 219 finding, sweep and triage tests passed, including preserved findings and mirrors, failed read-back, one eligible dispatch, stale-head rejection, binding conflicts and receipt loss. Action pins, actionlint and ShellCheck passed; local PowerShell analysis reported one warning and no errors. No activation or live enforcement trial.
+- 2026-12-17 — implementation complete

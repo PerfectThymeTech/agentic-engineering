@@ -1307,14 +1307,18 @@ def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict],
 
 
 def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides: Callable,
-                    recovery_request: dict | None = None) -> dict:
+                    recovery_request: dict | None = None, *, for_replacement: bool = False) -> dict:
     # Only the trusted gate harness includes this module, not the isolated triage bundles.
     import spec_findings
     import zipfile
 
     try:
-        snapshot = (spec_findings.collect(pr, recovery_request=recovery_request) if recovery_request is not None
-                    else spec_findings.collect(pr))
+        if for_replacement:
+            snapshot = spec_findings.collect(pr, for_replacement=True)
+        elif recovery_request is not None:
+            snapshot = spec_findings.collect(pr, recovery_request=recovery_request)
+        else:
+            snapshot = spec_findings.collect(pr)
         if snapshot.get("complete"):
             read_dispositions(snapshot, timeline, threads, decides)
             spec_findings.validate_outstanding_closures(snapshot)
@@ -1336,10 +1340,10 @@ def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides
 
 
 def live_review_snapshot(repo: str, pr: dict, timeline: list[dict], decides: Callable,
-                         recovery_request: dict | None = None) -> dict:
+                         recovery_request: dict | None = None, *, for_replacement: bool = False) -> dict:
     number = pr["number"]
     threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
-    return review_snapshot(pr, threads, timeline, decides, recovery_request)
+    return review_snapshot(pr, threads, timeline, decides, recovery_request, for_replacement=for_replacement)
 
 
 def finding_batch(repo: str, pr: dict, timeline: list[dict], threads: list[dict], decides: Callable):
@@ -1558,7 +1562,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         if request and previous:
             prior = previous["target"]
             old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
-            snapshot = live_review_snapshot(repo, old_pr, timeline, decides)
+            snapshot = live_review_snapshot(repo, old_pr, timeline, decides, for_replacement=True)
             covered = any(row["run"] == previous.get("run_id") and row["attempt"] == previous.get("run_attempt")
                           for row in previous.get("outstanding_record", {}).get("coverage", []))
             if covered and not snapshot.get("complete") and not snapshot.get("history_incomplete"):

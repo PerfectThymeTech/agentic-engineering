@@ -826,7 +826,7 @@ class CollectionTest(unittest.TestCase):
         self.reviews.append(source["review"])
         self.comments.extend(source["threads"])
 
-    def collect(self, recovery_request=None):
+    def collect(self, recovery_request=None, **options):
         def origin(path):
             if path == "actions/workflows/sdd-spec-review.lock.yml":
                 return {"id": 42}
@@ -854,7 +854,7 @@ class CollectionTest(unittest.TestCase):
                 patch.object(spec_findings, "scheduling_record", return_value=(123, self.request)), \
                 patch.object(spec_findings, "verify_run") as verify, \
                 patch.object(spec_findings, "artifact", side_effect=read_artifact):
-            result = spec_findings.collect(self.pr, recovery_request=recovery_request)
+            result = spec_findings.collect(self.pr, recovery_request=recovery_request, **options)
             self.assertTrue(verify.called)
             return result
 
@@ -979,6 +979,41 @@ class CollectionTest(unittest.TestCase):
 
         with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
             self.collect()
+
+    def test_last_covered_receipt_restores_only_for_replacement(self):
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [dict(CHANGE, prior_id="R80F1")])
+        self.request["link_open"] = {"R80F1": spec_findings.change_digest(CHANGE)}
+        record = persisted(self.collect())["outstanding_record"]
+        self.request.update(outstanding_record=record, open=spec_findings.outstanding_open(record))
+        self.expired_artifacts.add((1081, "manifest"))
+        for missing in (False, True):
+            with self.subTest(missing=missing), patch.dict(self.artifacts):
+                if missing:
+                    del self.artifacts[1081, "manifest"]
+                with self.assertRaisesRegex(spec_findings.InvalidReview, "complete current review"):
+                    self.collect()
+                restored = self.collect(for_replacement=True)
+                self.assertEqual(persisted(restored)["outstanding_record"], record)
+                self.assertEqual(spec_findings.reconcile(restored, PR_URL)[0]["R80F1"]["roots"], [500, 501])
+                with patch.dict(self.pr["head"], sha="e"*40), self.assertRaises(spec_findings.InvalidReview):
+                    self.collect(for_replacement=True)
+
+        for change in (dict(revision="e"*40), dict(run_id=1082), dict(run_attempt=2), dict(state="sending")):
+            with self.subTest(change=change), patch.dict(self.request, change), \
+                    self.assertRaises(spec_findings.IncompleteHistory):
+                self.collect(for_replacement=True)
+        with patch.dict(self.artifacts[1081, "receipt"], request_id="other"), \
+                self.assertRaises(spec_findings.InvalidReview):
+            self.collect(for_replacement=True)
+        with patch.dict(self.comments[-1], body="Altered"), self.assertRaises(spec_findings.InvalidReview):
+            self.collect(for_replacement=True)
+        self.expired_artifacts.add((1081, "receipt"))
+        with self.assertRaises(spec_findings.IncompleteHistory):
+            self.collect(for_replacement=True)
+        del self.artifacts[1081, "receipt"]
+        with self.assertRaises(spec_findings.IncompleteHistory):
+            self.collect(for_replacement=True)
 
     def test_covered_receipt_loss_is_not_a_new_partial_publication(self):
         self.add_review(80, [CHANGE])
