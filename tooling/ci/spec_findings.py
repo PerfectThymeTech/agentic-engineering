@@ -982,7 +982,8 @@ def collect(pr: dict, *, recovery_request: dict | None = None) -> dict:
     target = live_target(pr, int(os.environ["GITHUB_REPOSITORY_ID"]))
     number = target["pr"]
     request = reservation(target) if recovery_request is None else recovery_request
-    if request.get("target") != target or (recovery_request is not None and "outstanding_record" in request):
+    if (request.get("target") != target or
+            (recovery_request is not None and {"outstanding_record", "link_record"} & request.keys())):
         raise InvalidReview("Invalid recovery reservation")
     if request["state"] == "pending":
         return dict(same_repo=True, complete=False, pending=True, target=target, request_id=request["request_id"])

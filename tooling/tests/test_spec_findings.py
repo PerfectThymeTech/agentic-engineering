@@ -672,6 +672,12 @@ class CollectionTest(unittest.TestCase):
         self.assertIn("R81F1", spec_findings.outstanding_open(record))
         with self.assertRaises(spec_findings.InvalidReview):
             self.collect(self.request)
+        source = review_snapshot(80, [CHANGE])
+        retained = spec_findings.restore_outstanding_record(source, source["request_id"], PR_URL)
+        recovery_request["link_record"] = spec_findings.carry_outstanding_record(
+            retained, self.request["target"], self.request["request_id"])
+        with self.assertRaises(spec_findings.InvalidReview):
+            self.collect(recovery_request)
 
     def test_collect_pinned_publisher_reference_on_current_and_prior_reviews(self):
         self.add_review(80, [CHANGE])

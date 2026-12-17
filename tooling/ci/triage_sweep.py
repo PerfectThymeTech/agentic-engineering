@@ -1406,7 +1406,8 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 reviews.validate_reservation_history(previous)
             except (reviews.InvalidReview, TypeError, KeyError, AttributeError):
                 original = previous
-                previous = {key: value for key, value in previous.items() if key != "outstanding_record"}
+                previous = {key: value for key, value in previous.items()
+                            if key not in ("outstanding_record", "link_record")}
                 prior = previous["target"]
                 old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
                 snapshot = live_review_snapshot(repo, old_pr, timeline, decides, recovery_request=previous)
