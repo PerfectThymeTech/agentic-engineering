@@ -82,3 +82,4 @@ on the human's behalf.
 - 2026-12-17 — T008: push run 50015615776 at 5479c18 started one conflict job and skipped freshness. Reproduced all T006 workload totals and recovery cases; live before/after savings, notification latency and post-rollout default/manual recovery remain unmeasured. No live comments or dispatches used for testing.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — Convergence pass 1: F1 (HIGH, FR-005 partial), appended T009. For refs/heads/main the caller at sdd-conflicts-push.yml:22–23 folds both main and Main defaults into the same true group. Traced the actual shell steps: full conflict and freshness for main, branch-only for Main. The latter can evict a required pending full scan. The replay fixes the default at main and keys by branch only.
+- 2026-12-17 — paused in converge after pass 1: T009 awaits a fresh implementation session after Phase 6
