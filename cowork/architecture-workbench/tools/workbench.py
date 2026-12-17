@@ -7365,6 +7365,18 @@ def _restore_mediated_progress(request: dict, progress: dict, operator: str, con
 def rehearse_mediated_save(request: dict, candidate: Project, *, checkpoint=None,
                            progress: dict | None = None, operator: str | None = None):
     """Drive a controlled exchange. The harness persists checkpoints before dispatch, never cloud credentials."""
+    boundary = {"stage": "candidate", "checked": 0}
+    try:
+        return (yield from _rehearse_mediated_save(request, candidate, checkpoint, progress, operator, boundary))
+    except (WorkbenchError, OSError) as exc:
+        # Report only this run's completed reads. Neither a checkpoint nor an acknowledgment proves a read.
+        details = {"status": "interrupted", "cloudVerified": False, **boundary,
+                   "next": "Preserve the original checkpoint and reconcile the destination before retrying."}
+        raise WorkbenchError(f"rehearsal interrupted at {boundary['stage']}; preserve the checkpoint",
+                             EXIT_FAIL, details) from exc
+
+
+def _rehearse_mediated_save(request, candidate, checkpoint, progress, operator, boundary):
     request = copy.deepcopy(request)
     items = _check_mediated_candidate(request, candidate)
     identities = {item["itemId"] for item in items.values()}
@@ -7373,8 +7385,10 @@ def rehearse_mediated_save(request: dict, candidate: Project, *, checkpoint=None
                "driveId": target["driveId"], "folderId": target["folderId"],
                "owner": request["operator"], "baseRevision": target["revision"]}
     if progress is not None or operator is not None:
+        boundary["stage"] = "recovery"
         prefix, listing = yield from _restore_mediated_progress(request, progress, operator, context, identities)
     else:
+        boundary["stage"] = "initial-inventory"
         prefix = []
         listing = yield from _mediated_exchange(context, "inventory", phase="start")
     items.update({item["path"]: item for item in prefix})
@@ -7382,32 +7396,40 @@ def rehearse_mediated_save(request: dict, candidate: Project, *, checkpoint=None
 
     def save(outstanding=None):
         if checkpoint is not None:
-            try:
-                checkpoint(_mediated_progress(request, prefix, outstanding))
-            except OSError as exc:
-                raise WorkbenchError("cannot save checkpoint; preserve the last journal and reconcile") from exc
+            previous = boundary["stage"]
+            boundary["stage"] = "checkpoint"
+            checkpoint(_mediated_progress(request, prefix, outstanding))
+            boundary["stage"] = previous
+
+    def verify(item):
+        boundary["stage"] = "read-back"
+        yield from _read_mediated_item(context, candidate, item)
+        boundary["checked"] += 1
 
     for item in prefix:
-        yield from _read_mediated_item(context, candidate, item)
+        yield from verify(item)
     already_completed = len(prefix) == len(request["entries"])
     for entry in request["entries"][len(prefix):]:
         rel, condition = entry["path"], entry["condition"]
         if rel == MANIFEST:
+            boundary["stage"] = "before-manifest"
             listing = yield from _mediated_exchange(context, "inventory", phase="before-manifest")
             _check_mediated_listing(items, listing)
             _check_mediated_candidate(request, candidate)
         kind = "folder" if entry["group"] == "folders" else "file"
+        boundary["stage"] = "write"
         result = yield from _mediated_exchange(context, "write", before_send=save,
                                                path=rel, kind=kind, condition=condition)
         item = _mediated_item(entry, result, identities)
         save({**context, "action": "write", "nonce": result["nonce"], "condition": condition,
               "path": rel, "kind": kind, "itemId": item["itemId"], "version": item["version"]})
-        yield from _read_mediated_item(context, candidate, item)
+        yield from verify(item)
         items[rel] = item
         prefix.append(item)
         save()
 
     # Re-read the whole record: a matching last file alone cannot prove the earlier writes survived.
+    boundary["stage"] = "final-inventory"
     listing = yield from _mediated_exchange(context, "inventory", phase="final")
     _check_mediated_listing(items, listing)
     _check_mediated_candidate(request, candidate)
