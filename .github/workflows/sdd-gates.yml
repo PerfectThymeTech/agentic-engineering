@@ -91,10 +91,12 @@ jobs:
         run: |
           set -euo pipefail
           dir="tooling/ci"
+          revision="$(git rev-parse HEAD)"
           base="refs/remotes/origin/${DEFAULT_BRANCH}"
           extract() { # extract REF: tooling/ci at REF into the runner's temp directory
+            revision="$(git rev-parse "${1}^{commit}")"
             rm -rf "${RUNNER_TEMP}/harness" && mkdir -p "${RUNNER_TEMP}/harness"
-            git archive "$1" tooling/ci | tar -x -C "${RUNNER_TEMP}/harness"
+            git archive "${revision}" tooling/ci | tar -x -C "${RUNNER_TEMP}/harness"
             dir="${RUNNER_TEMP}/harness/tooling/ci"
           }
           if [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then
@@ -129,6 +131,7 @@ jobs:
             echo "Gate scripts from ${DEFAULT_BRANCH} at $(git rev-parse --short "${base}")."
           fi
           echo "dir=${dir}" >> "${GITHUB_OUTPUT}"
+          echo "sha=${revision}" >> "${GITHUB_OUTPUT}"
 
       - name: Load the pull request
         id: pr
@@ -194,6 +197,7 @@ jobs:
           PR: ${{ steps.pr.outputs.number }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
           HARNESS: ${{ steps.harness.outputs.dir }}
+          HARNESS_SHA: ${{ steps.harness.outputs.sha }}
         run: |
           set -euo pipefail
           python3 "${HARNESS}/triage_sweep.py" --count-review-threads
