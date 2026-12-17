@@ -1,0 +1,110 @@
+# Feature Specification: Scope SDD conflict scans to affected pull requests
+
+**Feature Branch**: `copilot/feature-sdd-conflict-scans`
+
+**Issue**: #202
+
+**Created**: 2026-12-17
+
+**Status**: Draft
+
+**Input**: Reduce repeated reads and unnecessary runner allocations without losing
+conflict notices when GitHub suppresses normal pull request checks.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Check only affected pull requests (Priority: P1)
+
+As a maintainer, I want a feature push to check all affected pull requests
+(PRs) without spending time inspecting unrelated work.
+
+**Why this priority**: Today even a branch without a PR causes a full scan.
+
+**Independent Test**: Push a branch shared by two PRs to different bases, then
+push an unrelated branch. Compare the PRs inspected and the notices received.
+
+**Acceptance Scenarios**:
+
+1. **Given** two open, non-draft PRs from the pushed branch and a fork with the same branch name, **When** only one local PR conflicts, **Then** both local PRs are checked and only the conflicting one receives a notice.
+2. **Given** no matching PR, **When** the lookup completes, **Then** no unrelated PR is inspected and no comment is posted.
+3. **Given** an incomplete lookup or unsettled mergeability, **When** the check ends without a definitive answer, **Then** maintainers can identify the incomplete check and how to retry it; it is not reported as clean.
+
+---
+
+### User Story 2 - Get one current, actionable notice (Priority: P1)
+
+As a requester, I need to know why checks stopped and how to resolve the
+conflict, even when multiple pushes arrive together.
+
+**Why this priority**: A missing notice can leave a blocked PR silent.
+
+**Independent Test**: Interleave pushes to two branches and the default branch
+with a manual run. Change a head and clear a conflict before publication.
+
+**Acceptance Scenarios**:
+
+1. **Given** pending checks for different branches and a full scan, **When** more pushes arrive, **Then** every still-eligible conflict is covered and competing checks publish only one notice per PR and head commit.
+2. **Given** a candidate conflict, **When** the PR closes, becomes a draft, changes head or merges cleanly before the final check, **Then** no stale notice is sent. A new conflicting head qualifies independently.
+3. **Given** a previously notified PR, **When** it reopens or conflicts again at the same head, **Then** it gets no duplicate. A reopened, unnotified conflicting PR receives a notice at the next applicable check.
+
+---
+
+### User Story 3 - Recover and measure the change (Priority: P2)
+
+As a maintainer, I want a full check even if no feature push ran, and evidence
+that the narrower checks actually save work.
+
+**Why this priority**: Full checks recover missed events and let maintainers
+verify the change before keeping it.
+
+**Independent Test**: Omit a branch signal, run a full check, and repeat it
+with a mergeable PR still using older review automation.
+
+**Acceptance Scenarios**:
+
+1. **Given** a missed conflict, **When** the default branch changes or a maintainer requests a manual run, **Then** either run independently finds it without needing a PR event.
+2. **Given** outdated review automation, **When** full checks overlap branch pushes, **Then** the separate freshness check still requests an update once per change and feature pushes never request one.
+3. **Given** the same sequence of events before and after the change, **When** comparing results, **Then** a maintainer can distinguish fewer reads from fewer jobs, see notification gaps and follow documented rollback steps.
+
+### Edge Cases
+
+- A renamed branch can leave an old push pending. Follow current PR identity,
+  not a stale name, a shared commit or a similarly named branch. A deletion
+  must not be mistaken for a default-branch push.
+- More matches or earlier notices may exist beyond the first page. Missing
+  branch or repository information is not proof of no match.
+- A push that cannot start a workflow, or a PR reopened without a push, must
+  remain recoverable even when normal PR checks never run.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: Every eligible default-branch push and manual run MUST reconcile all open, non-draft, same-repository PRs across all bases, regardless of the manual run's selected branch.
+- **FR-002**: A non-default branch push MUST check every eligible PR whose current head is that exact branch in this repository, without enumerating unrelated PRs. [NEEDS CLARIFICATION: Should it also check PRs targeting the pushed branch as their base?]
+- **FR-003**: A confirmed empty match MUST end without broader scanning. Preserve exclusions for forks, drafts, closed PRs, branch deletion, merge queue refs and Dependabot pushes. Treat branch names as data, including slashes, case differences and punctuation.
+- **FR-004**: Incomplete discovery, unresolved mergeability, unreadable notice history or failed publication MUST be visible as incomplete, never clean or successfully notified. Continue checking independent matches and provide a recovery action. [NEEDS CLARIFICATION: What recovery is required if uncertainty persists after the initial check?]
+- **FR-005**: Replacing pending work MUST retain coverage for every affected branch and every required full scan. Never cancel an active writer. Competing publications for the same PR MUST run one at a time and recheck current scope, eligibility, head, base, conflict and notice history before posting.
+- **FR-006**: Publish once per PR and conflicting head commit, honoring previous automation notices but not lookalike user comments. Mention the closing issue's author (PR author if absent or unreadable) and configured maintainers without duplicates. Explain the missing checks and name the actual base in the Copilot merge request or manual resolution steps.
+- **FR-007**: Full runs MUST preserve independent harness freshness checks for mergeable, non-draft, same-repository PRs targeting the default branch, including existing update guidance and once-per-change suppression.
+- **FR-008**: Provide a reproducible before/after replay and document full recovery, rollback, and which events still create workflows even if no job starts. [NEEDS CLARIFICATION: What reduction in runner allocations is required for acceptance?]
+
+### Key Entities
+
+- **Scan**: A branch-specific or full check, its triggering event and whether its coverage is complete.
+- **Conflict notice**: A trusted comment on one PR for one head commit, distinct from a harness freshness reminder.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: Across interleaved branch, default and manual runs, retries, conflict appearance and clearance, superseded heads and reopened PRs, compare against independently expected PR/head pairs: zero missed, duplicate, stale or ineligible notices after recovery. Every notice has the expected recipients and recovery instructions.
+- **SC-002**: On the same mixed workload with unrelated PRs, total reads decrease. Adding unrelated PRs does not increase branch-only reads; a confirmed no-match push incurs zero individual PR or comment reads.
+- **SC-003**: Each full recovery path covers 100% of eligible PRs and preserves all expected freshness reminders. No unresolved check is counted as clean and no active writer is cancelled.
+- **SC-004**: Report created workflows, jobs that actually started, API reads, notices and event-to-notice latency separately for both runs. Separate skips and pre-start cancellations from allocations; identify missing timing evidence rather than counting it as zero.
+
+## Assumptions
+
+- GitHub Actions only, with existing credentials and permissions. Scope is SDD conflicts, directly related helpers, tests and documentation. Review triage frequency, required checks and merge policy do not change.
+- A conflict that disappears before publication is not an eligible notice. A later full run can recover a still-conflicted PR even if its branch never started a check.
+- The 26 cancellations in 34 runs reported in #202 motivate comparison, not a runner savings estimate. Compare against #201 when available; it is not a prerequisite.
