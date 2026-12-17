@@ -161,6 +161,17 @@ class GitHubPagesTest(unittest.TestCase):
             self.assertEqual(result.gap, gap)
             self.assertEqual(len(result.records), 100 if gap else 101)
 
+    def test_updated_listing_stops_after_the_cutoff(self, run):
+        cutoff = actions_latency.utc_instant(START)
+        for updated, calls in ((END, 2), ("2024-02-29T09:59:59Z", 1)):
+            with self.subTest(updated=updated):
+                run.reset_mock()
+                run.side_effect = [response([dict(row, updated_at=updated) for row in PAGE]),
+                                   response([{"id": 101, "updated_at": START}])]
+                result = actions_latency.read_pages(REPO, "pulls", updated_since=cutoff)
+                self.assertIsNone(result.gap)
+                self.assertEqual(run.call_count, calls)
+
     def test_failure_preserves_good_pages_without_raw_diagnostics(self, run):
         for failure, gap in (
             (subprocess.TimeoutExpired("PRIVATE", 1), "timeout"),
@@ -692,6 +703,11 @@ class TimingTest(unittest.TestCase):
         self.assertEqual([v for _, v in result.samples["pickup"]], ["ambiguous", 30])
         self.assertEqual([v for _, v in result.samples["execution"]], [8, "ambiguous"])
 
+    def test_cancelled_before_start_requires_explicit_zero_runner(self):
+        for runner, state in ((0, "cancelled before start"), (None, "cancelled unknown")):
+            result = self.measure(dict(WAIT, conclusion="cancelled", runner_id=runner, steps=[]))
+            self.assertEqual(result.counts[state], 1, runner)
+
     def test_parallel_jobs_accumulate_runner_seconds_only(self):
         result = self.measure(dict(EXECUTED, created_at=START, started_at=START, completed_at=at(10)),
                               dict(EXECUTED, id=89, created_at=START, started_at=at(5), completed_at=at(15)))
@@ -847,7 +863,7 @@ class LiveHandoffTest(unittest.TestCase):
         self.read = self.enterContext(patch.object(actions_latency, "read_pages", side_effect=self.page))
         self.get = self.enterContext(patch.object(actions_latency, "_get_page", return_value=(DISPATCH, None)))
 
-    def page(self, repo, path):
+    def page(self, repo, path, **kwargs):
         self.assertEqual(repo, REPO)
         value = self.pages.get(path, [])
         return value if isinstance(value, actions_latency.Pages) else actions_latency.Pages(value)
@@ -979,6 +995,39 @@ class LiveHandoffTest(unittest.TestCase):
         result = self.collect(runs=[SESSION], jobs=[job])
         self.assertFalse(result.events or result.actions)
         self.assertTrue(result.gaps)
+
+    def test_follow_up_after_human_input_is_a_gap_but_repeats_stay_duplicates(self):
+        runs = {34: DISPATCH, 35: dict(DISPATCH, id=35, created_at="2024-02-29T10:20:00Z")}
+        self.get.side_effect = lambda endpoint: (runs[int(endpoint.rsplit("/", 1)[1])], None)
+        later = dict(REPLY, id=24, created_at="2024-02-29T10:25:00Z", body=FOOTER.replace("/34", "/35"))
+        person = {"id": 23, "user": {"login": "writer", "type": "User"}, "in_reply_to_id": 21,
+                  "created_at": "2024-02-29T10:15:00Z", "body": "PRIVATE"}
+        for body in ("triage: apply", "triage: explain why"):
+            with self.subTest(body=body):
+                self.pages["pulls/7/comments"] = [later, dict(person, body=body), REPLY, ROOT]
+                result = self.collect()
+                self.assertEqual(sorted((a["kind"], a["id"]) for a in result.actions),
+                                 [("dispatch", "34"), ("outcome", "22")])
+                self.assertIn(("actions", (7, "review", "12", "follow-up"), "ambiguous follow-up"), result.gaps)
+                counts = actions_latency.measure_handoffs(result, self.args.window).counts
+                self.assertEqual((counts["duplicates"], counts["actionable"]), (0, 1))
+        self.pages["pulls/7/comments"] = [later, REPLY, ROOT]
+        result = self.collect()
+        self.assertEqual(len(result.actions), 4)
+        self.assertEqual(actions_latency.measure_handoffs(result, self.args.window).counts["duplicates"], 2)
+
+    def test_dispatch_link_ignores_repository_capitalization(self):
+        footer = FOOTER.replace(REPO, REPO.upper())
+        self.pages["pulls/7/comments"] = [ROOT, dict(REPLY, body=footer)]
+        result = self.collect()
+        self.assertEqual(sorted(a["kind"] for a in result.actions), ["dispatch", "outcome"])
+        self.assertFalse(result.gaps)
+
+    def test_pull_discovery_stops_at_the_earliest_bound(self):
+        self.collect()
+        calls = [call for call in self.read.call_args_list if call.args[1] == "pulls"]
+        self.assertEqual([call.kwargs for call in calls],
+                         [{"updated_since": actions_latency.utc_instant(START)}])
 
 
 PAUSE = dict(REVIEW, kind="pause", id="42", at="2024-02-29T10:59:00Z", source=SOURCE + "/actions/runs/42")

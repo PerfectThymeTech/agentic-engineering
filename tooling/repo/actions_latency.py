@@ -107,7 +107,14 @@ def _get_page(endpoint):
         return None, "invalid response"
 
 
-def read_pages(repo: str, path: str, *, created: str | None = None) -> Pages:
+def _updated_before(row, cutoff):
+    try:
+        return utc_instant(row.get("updated_at")) < cutoff
+    except ValueError:
+        return False
+
+
+def read_pages(repo: str, path: str, *, created: str | None = None, updated_since: datetime | None = None) -> Pages:
     """Keep verified pages even when a later request fails or pagination shifts."""
     if not valid_repo(repo):
         raise ValueError("invalid repository")
@@ -158,7 +165,8 @@ def read_pages(repo: str, path: str, *, created: str | None = None) -> Pages:
         records.extend(page)
         if total == len(records):
             return Pages(records, "capped" if key == "workflow_runs" and total == 1000 else None)
-        if len(page) < 100:
+        if len(page) < 100 or (path == "pulls" and updated_since and page and _updated_before(page[-1], updated_since)):
+            # The updated-descending listing holds no later pull request updated since the cutoff.
             return Pages(records, "inconsistent pages" if total is not None else None)
     return Pages(records, "capped")
 
@@ -597,10 +605,10 @@ class HandoffReader:
         if reason == "rate limited":
             self.limited = True
 
-    def _pages(self, path, stream, pr=None):
+    def _pages(self, path, stream, pr=None, **kwargs):
         if self.limited:
             return []
-        page = read_pages(self.repo, path)
+        page = read_pages(self.repo, path, **kwargs)
         if page.gap:
             self._gap(stream, pr, page.gap)
         return page.records
@@ -638,7 +646,7 @@ class HandoffReader:
                 if isinstance(pr, dict) and (key == "pull_request" or "pull_request" in pr):
                     if positive_int(pr.get("number")):
                         numbers.add(pr["number"])
-        for pr in self._pages("pulls", "pulls"):
+        for pr in self._pages("pulls", "pulls", updated_since=self.since):
             number = pr.get("number")
             if positive_int(number):
                 try:
@@ -679,6 +687,19 @@ class HandoffReader:
                 events.append(dict(kind="review", id=str(rid), pr=pr, at=at, origin="live",
                                    eligible=rid in eligible and _copilot(review),
                                    source=f"{self.base}/pull/{pr}#pullrequestreview-{rid}"))
+        first_reply, human = {}, {}
+        for reply in comments:
+            thread = reply.get("in_reply_to_id")
+            if positive_int(thread):
+                try:
+                    order = (utc_instant(reply.get("created_at")), reply["id"])
+                except (ValueError, KeyError):
+                    order = None
+                if _triage_footer(reply):
+                    if order and (thread not in first_reply or order < first_reply[thread]):
+                        first_reply[thread] = order
+                elif _user(reply).get("type") == "User":
+                    human.setdefault(thread, []).append(order)
         for reply in comments:
             thread = reply.get("in_reply_to_id")
             if not positive_int(thread):
@@ -693,11 +714,17 @@ class HandoffReader:
                 self._gap("outcome", pr, "unlinked")
                 continue
             trigger = str(roots[thread])
+            # Intervening input may be a new request, so a later round is neither a duplicate nor proven actionable.
+            order = (utc_instant(at), reply["id"])
+            if order > first_reply[thread] and any(not other or first_reply[thread] < other < order
+                                                   for other in human.get(thread, ())):
+                self.gaps.append(("actions", (pr, "review", trigger, "follow-up"), "ambiguous follow-up"))
+                continue
             common = dict(pr=pr, trigger_kind="review", trigger_id=trigger, origin="live")
             actions.append(dict(common, kind="outcome", id=str(reply["id"]), at=at, obligation=f"thread:{thread}",
                                 source=f'{self.base}/pull/{pr}#discussion_r{reply["id"]}'))
             match = re.search(r"(?:^|[\s,])run:\s*" + re.escape(self.base)
-                              + r"/actions/runs/([1-9][0-9]{0,19})(?=[\s,]|$)", footer)
+                              + r"/actions/runs/([1-9][0-9]{0,19})(?=[\s,]|$)", footer, re.IGNORECASE)
             if not match:
                 self._gap("dispatch", pr, "unlinked")
                 continue
@@ -955,7 +982,7 @@ def measure_jobs(rows):
         if state == "cancelled":
             if start:
                 counts["cancelled after start"] += 1
-            elif not allocated and "runner_id" in job and not job.get("steps"):
+            elif not allocated and job.get("runner_id") == 0 and not job.get("steps"):
                 counts["cancelled before start"] += 1
                 continue
             else:

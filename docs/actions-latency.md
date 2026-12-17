@@ -75,6 +75,8 @@ Runner-seconds sum measured execution, not wall time or engineering effort.
 Two overlapping ten-second jobs consume 20 runner-seconds. Don't add wait
 to execution. Queued, skipped, held and cancelled-before-start jobs supply
 no runner time. A started cancellation counts as both started and cancelled.
+A cancellation counts as before start only with an explicit zero runner ID
+and no steps; missing runner metadata leaves it `cancelled unknown`.
 A running job can have pickup evidence without a finish. A held review
 trigger with no jobs is distinct from a later [sweep dispatch](setup.md#copilot-code-reviews-and-the-triage-sweep).
 
@@ -92,7 +94,10 @@ stage:
 
 Repeated delivery of the same record is not a duplicate action. Separate
 threads can each need a reply. An extra distinct action for the same
-obligation counts as a duplicate. Success alone proves neither an actionable
+obligation counts as a duplicate. A later triage reply in a thread after a
+person's reply may answer a new request, so the live collector reports it
+as an `ambiguous follow-up` gap, neither duplicate nor actionable.
+Success alone proves neither an actionable
 result nor a no-op. A miss requires an explicit final record of nonfulfillment;
 otherwise unresolved work is outstanding or unknown.
 
