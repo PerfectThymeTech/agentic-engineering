@@ -527,7 +527,10 @@ Known suppression is actionable immediately. Otherwise the first recheck
 at or after five minutes flags missing starts; scheduled checks are best
 effort. Check for active work first. Request Copilot review if idle, check
 workflow policy and apply `sdd:re-review` for missing spec review, or inspect
-the reserved CI jobs and refresh missing SDD gates. Reconcile a lost or
+the reserved CI jobs and refresh missing SDD gates. A review-triggered
+gates run or a rerun that starts after readiness can count. For a recovery
+dispatch, check the run ID and PR number in **Load the pull request** and
+confirm **Evaluate gates** ran on that attempt. Reconcile a lost or
 uncertain CI receipt manually; **never resend it or substitute another run**.
 See [review and merge](process.md#8-review-by-separate-agents-then-automated-triage):
 starts aren't successes, and only a human decides to merge.

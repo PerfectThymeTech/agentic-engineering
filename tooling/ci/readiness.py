@@ -179,6 +179,17 @@ class ReadyHandoff:
     round_id: str
     event: HoldEvent
 
+    def accepts_gates_attempt(self, event: str, created: str, attempt: int, started: str | None) -> bool:
+        if event not in ("pull_request", "pull_request_review", "workflow_dispatch"):
+            return False
+        ready = _timestamp(self.event.created_at)
+        # A dispatch receipt from another round cannot be reused by rerunning it.
+        if event == "workflow_dispatch" and _timestamp(created) <= ready:
+            return False
+        if attempt == 1:
+            return _timestamp(created) >= ready
+        return started is not None and _timestamp(started) > ready and _timestamp(started) >= _timestamp(created)
+
 
 @dataclass(frozen=True)
 class Execution:

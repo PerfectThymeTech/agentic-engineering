@@ -636,6 +636,11 @@ def _execution(api: GitHub, handoff: readiness.ReadyHandoff, run: dict, kind: st
         job = matches[0]
         if job["run_id"] != run_id or job["run_attempt"] != attempt or job["head_sha"] != handoff.head:
             return None
+        if kind == "gates" and run["event"] == "workflow_dispatch":
+            loads = [s for s in _rows(job["steps"]) if s["name"].startswith("Load the pull request")]
+            if (len(loads) != 1 or loads[0]["name"] != f"Load the pull request (run {run_id}, PR {handoff.number})"
+                    or loads[0]["status"] != "completed" or loads[0]["conclusion"] != "success"):
+                return None
         ids.append(_id(job["id"]))
         if job["status"] not in ("in_progress", "completed"):
             continue
@@ -650,7 +655,8 @@ def _execution(api: GitHub, handoff: readiness.ReadyHandoff, run: dict, kind: st
         if len(work) != 1:
             continue
         stamp = work[0]["started_at"]
-        if not (recovery._timestamp(run["created_at"]) <= recovery._timestamp(job["started_at"])
+        earliest = run["run_started_at"] if kind == "gates" and attempt > 1 else run["created_at"]
+        if not (recovery._timestamp(earliest) <= recovery._timestamp(job["started_at"])
                 <= recovery._timestamp(stamp)):
             return None
         times.append(stamp)
@@ -659,6 +665,7 @@ def _execution(api: GitHub, handoff: readiness.ReadyHandoff, run: dict, kind: st
     latest = api.request([f"repos/{api.repo}/actions/runs/{run_id}"])
     if (any(latest[key] != run[key] for key in ("id", "run_attempt", "workflow_id", "path", "event", "head_sha",
                                                 "head_branch", "created_at", "pull_requests"))
+            or kind == "gates" and latest.get("run_started_at") != run.get("run_started_at")
             or any(latest[key]["id"] != handoff.repo_id for key in ("repository", "head_repository"))):
         return None
     if skipped:
@@ -786,18 +793,26 @@ def _workflow_start(api: GitHub, handoff: readiness.ReadyHandoff, kind: str,
         endpoint = f"actions/workflows/{workflow_id}/runs?head_sha={handoff.head}"
     runs = api.pages(endpoint, "workflow_runs")
     for run in runs:
-        if (run["path"] != path or run["event"] != ("dynamic" if kind == "code" else "pull_request")
+        if (run["path"] != path
                 or workflow_id is not None and run["workflow_id"] != workflow_id
                 or run["head_branch"] != handoff.branch or run["head_sha"] != handoff.head
-                or run["repository"]["id"] != handoff.repo_id or run["head_repository"]["id"] != handoff.repo_id
+                or run["repository"]["id"] != handoff.repo_id or run["head_repository"]["id"] != handoff.repo_id):
+            continue
+        if kind == "gates":
+            if not handoff.accepts_gates_attempt(run["event"], run["created_at"], _id(run["run_attempt"]),
+                                                run.get("run_started_at")):
+                continue
+        elif (run["event"] != ("dynamic" if kind == "code" else "pull_request")
                 or recovery._timestamp(run["created_at"]) < recovery._timestamp(handoff.event.created_at)):
             continue
         links = _rows(run["pull_requests"])
-        if (len(links) != 1 or links[0]["number"] != handoff.number
+        dispatch = run["event"] == "workflow_dispatch"
+        if (links or not dispatch) and (len(links) != 1 or links[0]["number"] != handoff.number
                 or links[0]["head"]["sha"] != handoff.head or links[0]["head"]["ref"] != handoff.branch):
             continue
         if run["conclusion"] in ("action_required", "startup_failure", "skipped"):
-            suppressed.add(kind)
+            if not dispatch:  # Without the executed load step there is no verified dispatch input.
+                suppressed.add(kind)
         elif run["status"] in ("in_progress", "completed"):
             proof = _execution(api, handoff, run, kind, suppressed)
             if proof:

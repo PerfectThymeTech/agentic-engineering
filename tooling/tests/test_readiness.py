@@ -867,6 +867,7 @@ class HandoffFixture(TrackingFixture):
             "id": run, "workflow_id": workflow, "run_attempt": 2, "path": path, "head_sha": HEAD,
             "head_branch": BRANCH, "event": "dynamic" if workflow == 10 else "pull_request",
             "head_repository": {"id": 18}, "repository": {"id": 18}, "created_at": "2026-12-10T11:00:05Z",
+            "run_started_at": "2026-12-10T11:00:06Z",
             "pull_requests": [{"number": 7, "head": {"sha": HEAD, "ref": BRANCH}}],
             "status": "completed", "conclusion": "failure",
         }
@@ -906,6 +907,73 @@ class HandoffFixture(TrackingFixture):
 
 
 class StartTest(HandoffFixture):
+    def validation(self):
+        self.now = "2026-12-10T11:06:00Z"
+        ci = readiness.Execution(self.read_event(), "ci", self.stamp, 41, 2, (410, 411, 412))
+        return self.observe(ci=ci)[2]
+
+    def test_review_gates_require_current_pr_workflow_attempt_and_job(self):
+        gates = self.runs[31]
+        gates["event"] = "pull_request_review"
+        self.assertEqual(self.validation().state, "started")
+        with patch.dict(gates, run_attempt=1), patch.dict(self.jobs[31][0], run_attempt=1):
+            self.assertEqual(self.validation().state, "started")
+        for changes in ({"workflow_id": 20}, {"path": ".github/workflows/other.yml"},
+                        {"head_sha": BASE}, {"head_branch": "copilot/other"},
+                        {"pull_requests": []}, {"pull_requests": [{"number": 8}]},
+                        {"run_attempt": 3}, {"event": "push"}):
+            with self.subTest(changes=changes), patch.dict(gates, changes):
+                self.assertEqual(self.validation().state, "missing")
+        self.jobs[31].clear()
+        self.assertEqual(self.validation().state, "missing")
+
+    def test_rerun_requires_current_attempt_to_start_after_ready_before_job(self):
+        gates = self.runs[31]
+        gates["created_at"] = "2026-12-10T10:30:00Z"
+        for event in ("pull_request", "pull_request_review"):
+            gates["event"] = event
+            self.assertEqual(self.validation().state, "started")
+            for started in (None, "2026-12-10T10:59:59Z", self.ready["created_at"], self.stamp):
+                with self.subTest(event=event, started=started), patch.dict(gates, run_started_at=started):
+                    self.assertEqual(self.validation().state, "missing")
+            with patch.dict(gates, run_attempt=1), patch.dict(self.jobs[31][0], run_attempt=1):
+                self.assertEqual(self.validation().state, "missing")
+
+    def test_recovery_dispatch_requires_matching_load_step_and_current_ready_round(self):
+        gates = self.runs[31]
+        gates.update(event="workflow_dispatch", pull_requests=[])
+        job = self.jobs[31][0]
+        self.assertEqual(self.validation().state, "missing")
+        receipt = {"name": "Load the pull request (run 31, PR 7)", "status": "completed", "conclusion": "success"}
+        job["steps"].insert(0, receipt)
+        row = self.validation()
+        self.assertEqual(row.state, "started")
+        self.assertEqual((row.proofs[1].run_id, row.proofs[1].attempt, row.proofs[1].jobs), (31, 2, (310,)))
+        with patch.dict(gates, run_attempt=1), patch.dict(job, run_attempt=1):
+            self.assertEqual(self.validation().state, "started")
+        self.assertEqual(self.observe()[2].state, "missing", "gates cannot substitute for CI")
+        for changes in ({"name": "Load the pull request (run 31, PR 8)"},
+                        {"name": "Load the pull request (run 32, PR 7)"}, {"conclusion": "skipped"}):
+            with self.subTest(changes=changes), patch.dict(receipt, changes):
+                self.assertEqual(self.validation().state, "missing")
+        with patch.dict(job, steps=[receipt, *job["steps"]]):
+            self.assertEqual(self.validation().state, "missing")
+        with patch.dict(job, run_id=32):
+            self.assertEqual(self.validation().state, "missing")
+        for changes in ({"pull_requests": [{"number": 8}]}, {"head_sha": BASE},
+                        {"created_at": self.ready["created_at"]}, {"run_attempt": 3}):
+            with self.subTest(changes=changes), patch.dict(gates, changes):
+                self.assertEqual(self.validation().state, "missing")
+        self.event("converted_to_draft")["created_at"] = "2026-12-10T11:00:04Z"
+        self.event("ready_for_review")["created_at"] = "2026-12-10T11:00:05Z"
+        self.assertEqual(self.validation().state, "missing")
+
+    def test_gates_workflow_exposes_dispatch_input_on_the_loading_step(self):
+        workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+        name = next(line for line in workflow.splitlines() if "- name: Load the pull request" in line)
+        self.assertIn("github.event_name == 'workflow_dispatch'", name)
+        self.assertIn("format(' (run {0}, PR {1})', github.run_id, inputs.pr)", name)
+
     def test_completed_skip_is_immediate_and_only_affects_its_row(self):
         ci = readiness.Execution(self.read_event(), "ci", self.stamp, 41, 2, (410, 411, 412))
         for index, run in enumerate((11, 21, 31)):
