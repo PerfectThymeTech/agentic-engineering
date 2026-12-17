@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 3
 accepted_risks: 0
@@ -96,3 +96,4 @@ on the human's behalf.
 - 2026-12-18 — Pass 3 Q1 B: @marvinbuss requested changes in PR #221 comment 7823904862 against edcc7555480f06172e33f24d9d19f1aaad3b94c2. Reopened clarification through convergence to preserve unaffected restarts and isolate checkpoint work without fallback. No approval, implementation, retry, activation or merge.
 - 2026-12-18 — Q1 B integrated in FR-005, Story 3 and SC-004/006. Fresh clarification scan after two rounds: no new questions or deferrals, existing visual structure retained, checklist 16/16 unchanged. Replan and renewed approval required.
 - 2026-12-18 — Plan updated for Q1 B: classify the approved feature before collecting checkpoint evidence. Preserve ordinary controls at 0978b4f; block unresolved scope and prohibit downgrade on failure. Constitution rechecked.
+- 2026-12-18 — Tasks updated: T014 resolves approved scope, T015 inspects bounded validation only, T016 preserves ordinary restarts and stops bounded dispatch without fallback. T017–T019 pair CLI, status and guidance regressions. T001–T013 unchanged.
