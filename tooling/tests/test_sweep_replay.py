@@ -1622,9 +1622,10 @@ class Projection:
                     len(row.actions.missed), len(row.actions.duplicates), row.visibility)
 
         left, right = totals(control), totals(self)
-        delta = tuple(a - b for a, b in zip(left, right))
+        delta = tuple(None if a is None or b is None else a - b for a, b in zip(left, right))
         denominator = self.cost.denominator
-        rates = tuple(tuple(n / denominator for n in row) for row in (left, right, delta))
+        rates = tuple(tuple(None if n is None or not denominator else n / denominator for n in row)
+                      for row in (left, right, delta))
         return (left, right, delta, denominator, rates, control.timing(), self.timing(), self.worst(control))
 
 
@@ -1753,6 +1754,20 @@ class CandidateMatrixTest(unittest.TestCase):
             self.assertEqual(after.qualifies(before), gap == 60)
             after.actions.unknown.update(after.actions.delays)
             self.assertFalse(after.qualifies(before))
+
+    def test_comparison_keeps_unknown_accounting_and_empty_workload_rates_undefined(self):
+        before, after = [measure(t, False) for t in matrix_pair("external", "delivered", "native",
+                                                                lambda d: d.result.event == "check_run")]
+        after.cost.gaps.add("seconds")
+        left, right, delta, denominator, rates, *_ = after.comparison(before)
+        self.assertIsNotNone(left[3])
+        self.assertIsNone(right[3])
+        self.assertIsNone(delta[3])
+        self.assertEqual(delta[2], before.cost.saving(after.cost, "starts"))
+        self.assertEqual([row[3] for row in rates], [left[3] / denominator, None, None])
+        empty = replace(after, cost=replace(after.cost, workload=replace(after.cost.workload, deliveries=())))
+        self.assertEqual(empty.cost.denominator, 0)
+        self.assertTrue(all(rate is None for row in empty.comparison(before)[4] for rate in row))
 
     def test_percentile_uses_nearest_rank_not_maximum(self):
         self.assertEqual(percentiles(range(1, 21)), (10.5, 19))
