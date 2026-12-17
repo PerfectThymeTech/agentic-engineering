@@ -10,46 +10,20 @@
 | Deleted branch or Dependabot actor | No job | No job |
 | Queue ref or tag push | No workflow | No workflow |
 
-The following replacement design is **blocked**, not an instruction to
-enable it. Require a demonstrated allocation benefit and explicit approval
-before rollout. The [proposed discovery-only split](../plan.md#summary)
-would retain the table and both non-replacing queues without a caller.
+Every supported push enters this one workflow directly; there is no
+forwarding caller or branch-name subset. Route selection uses the exact event
+ref and configured default: exact default and manual dispatch are full;
+other branch pushes are scoped to matching current heads or bases. Branch
+creation is unrestricted. Incomplete or inconsistent push metadata fails
+visibly rather than defaulting to full scope.
 
-- The proposed `sdd-conflicts-push.yml` replacement boundary is the existing
-  `[a-z0-9]+` set plus a single-segment lowercase `copilot/[a-z0-9-]+` set.
-  GitHub's filter documentation does not specify case sensitivity, so neither
-  set is eligible until live workflow records prove case variants do not
-  enter the replaceable path. All other pushes must remain scannable through
-  the non-replacing route; branch creation and scan scope are unrestricted.
-- **Default off from the first workflow push.** At workflow concurrency,
-  require the repository variable `SDD_CONFLICT_REPLACEMENT` to equal
-  `202-v1:<github.repository_id>` (format the expected string, not a
-  numeric comparison). Missing, empty, stale or wrong-repository values
-  select a unique `sdd-conflicts-isolated-<run_id>` group, not a skipped
-  scan. Use the same isolation for every failed eligibility check. A job
-  step is too late. Keep caller filters and direct-route exclusions paired.
-- **Only in a separately authorized isolated trial after a successful replay,
-  live admission proof and explicit test opt-in:** replace pending
-  work in a dedicated group keyed by the complete prefixed ref, never a
-  running workflow (`cancel-in-progress: false`). Require consistent event
-  metadata and a full ref case-insensitively unequal to the configured
-  default. Isolate exact defaults and case-fold-equivalent refs, including
-  default-role transitions. This leaves default `main` without replacement
-  savings. If route admission or role safety cannot be proven, do not enable
-  replacement for any ref.
-- Both paths enter `sdd-conflicts` with `queue: max` for the entire conflict
-  job. Keep `sdd-harness-freshness` separate, also non-replacing so a case
-  variant cannot evict a real default push. The existing job condition is
-  only a coarse filter: before calling either helper compare the full push
-  ref and payload default case-sensitively. `Main` may allocate a freshness
-  runner on `main` but must not execute the freshness check. Missing push
-  metadata fails visibly, never selects full by omission.
-- A proposed replacement policy must use actual event refs for conflict scope
-  and freshness eligibility. Native concurrency group comparison folds case;
-  never use the group match itself as proof that two refs or run roles are
-  equivalent. Compare live workflow/job records for actual `main` and
-  `copilot/*` pushes, case collisions and role changes before claiming
-  started-job savings. Synthetic-only replay is insufficient.
+Conflict jobs and the independent freshness job use non-replacing queues.
+Pending signals are not discarded, and active writers are never cancelled.
+Keep the exact ref checks in the job steps: Actions concurrency grouping is
+not evidence that two refs or roles are equal. A case variant may cause an
+unnecessary job, but it must not suppress a required scan or freshness check.
+Runner-allocation optimization and pending-run replacement are deferred to
+#220 and are not acceptance gates for #202.
 
 ## Command
 

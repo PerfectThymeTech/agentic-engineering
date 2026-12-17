@@ -59,13 +59,15 @@ branch signal and recover separately by default push and manual dispatch.
 ## Dependencies and implementation strategy
 
 T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008 → T009 → T010 →
-T011 → T012 → T013 → T014.
-Historical implementation phases are complete. T010 establishes actual
-replay inputs and screens the boundary after renewed implementation approval.
-T011 depends on that screen. T012 follows the guarded change, T013 verifies
-the complete candidate, and T014 requires explicit maintainer authorization
-for live activation. No tasks are parallel because they share workflow,
-replay, evidence or recovery dependencies.
+T011 → T012. Historical implementation phases are complete. T010 implements
+the approved single-route behavior with test-first coverage and records
+modeled costs. T011 documents the resulting behavior and costs. T012 runs the
+complete checks. No tasks are parallel because the workflow change, measured
+costs and recovery guidance depend on each other.
+
+Tasks T001–T009 retain completion history from the earlier scope. Their
+results are not evidence that the deferred SC-005 runner-allocation target
+has been met.
 
 ## Phase 7: Convergence
 
@@ -73,41 +75,32 @@ replay, evidence or recovery dependencies.
   First extend `tooling/tests/test_conflict_replay.py` to vary the payload default per event and exercise the caller's case-insensitive group and both exact job guards. With an active run and a pending default `main` push, another `main` push after the default becomes `Main` must not evict full conflict or freshness coverage. Check the reverse and an ordinary default change too.
   Correct admission in `.github/workflows/sdd-conflicts-push.yml` within the approved contract: isolate uncertain roles, keep exact feature scope, no active cancellation or extra runner, and retain savings for equivalent work. Check `python3 -m unittest -v tooling.tests.test_conflict_replay` and the quickstart pin and actionlint checks pass, with no missed or duplicate notices and fewer redundant starts. Record results in ledger history.
 
-## Phase 8: Bounded queue feasibility (US3)
+## Phase 8: One direct, non-replacing route (US1, US2)
 
-**Purpose**: Test the conservative eligibility boundary and establish the
-recorded workloads before any workflow change. The [current comparison](research.md#pass-5-scheduling-comparison)
-predicts no reduction. T010–T014 are blocked pending the [scope decision](plan.md#summary)
-and renewed approval; they are not permission to run an experiment.
+**Goal**: Preserve exact targeted discovery and full recovery without an
+additional caller or pending-run replacement.
 
-- [ ] T010 [US3] Extend `tooling/tests/test_conflict_replay.py` per the [deterministic replay](quickstart.md#deterministic-replay). Compare `d071f5d` job replacement, replacement off and the candidate separately on both recorded traces under identical modeled runner conditions. Include case collisions, `main`↔`Main` role changes, numeric defaults, active writers, current-head oracles for all PRs sharing a branch, full reconciliation and freshness reminders. Use `data-model.md`: `Replay.events`, `Replay.expected_notices`, `Replay.observations`.
-  Check: `python3 -m unittest -v tooling.tests.test_conflict_replay` verifies coverage and no ineligible replacements. Report modeled metrics and regressions separately from live observations in `research.md` and ledger history. Identify a baseline start avoided by the scheduling rule on a recorded eligible trace or stop before T011 for a human split or redesign decision. A model cannot prove live savings.
+**Independent Test**: Exercise every push/ref role and manual dispatch;
+confirm one direct scan route, exact scope, all expected notices and
+freshness reminders, with no pending or active work discarded.
 
-## Phase 9: US3 — Apply an approved bounded route
+- [ ] T010 [US1] First extend `tooling/tests/test_conflict_replay.py` to cover direct routing for all supported branches, full/default and manual scans, exact non-default scope, case-collisions and default-role changes, non-replacing queues, overflow recovery and independent notice/freshness oracles. Then update `.github/workflows/sdd-conflicts.yml`, remove the forwarding `.github/workflows/sdd-conflicts-push.yml`, and update `.github/actionlint.yaml` only as needed. Use `data-model.md`: `Run.push_ref`, `Run.default_branch`, `Run.route`, `Run.queue_policy`, `Replay.events`, `Replay.expected_notices`, `Replay.observations`.
+  Check: `python3 -m unittest -v tooling.tests.test_conflict_replay`, `python3 tooling/ci/check_action_pins.py` and the pinned actionlint command in `quickstart.md` pass. Record modeled workflow starts, job starts, API reads, notices and burst costs for `main` and `copilot/*` separately in `research.md` and ledger history; do not claim SC-005 or runner-allocation savings.
 
-**Prerequisite**: T010 identifies an avoided start with coverage intact.
-The current single-pending caller does not meet this prerequisite.
+## Phase 9: Cost and recovery guidance (US3)
 
-**Independent test**: For every push, observe exactly one applicable scan
-route, with ambiguous refs non-replacing and still fully scannable.
+**Independent Test**: A maintainer can distinguish targeted-read savings from
+workflow/job counts, understand burst costs and perform full recovery and
+rollback without a PR event.
 
-- [ ] T011 [US3] First test the [default-off guard](contracts/conflict-scan.md#admission), complementary filters and role transitions in `tooling/tests/test_conflict_replay.py`, then update `.github/workflows/sdd-conflicts-push.yml` and `.github/workflows/sdd-conflicts.yml` together. Implement `data-model.md`: `Run.push_ref`, `Run.default_branch`, `Run.replacement_eligibility`, `Run.concurrency_group`. Test absent, empty, stale and wrong-repository opt-ins, and simulate enabled isolation for ambiguous metadata, exact/case-fold defaults and distinct refs. Replace the historical numeric-default savings expectation with non-replacement and full/freshness coverage.
-  Check: `python3 -m unittest -v tooling.tests.test_conflict_replay`, `python3 tooling/ci/check_action_pins.py` and pinned actionlint from `quickstart.md` pass. Verify the opt-in is absent before pushing or stop. Every eligible scan still runs while off, no pending work is replaced and no active writer is cancelled.
-- [ ] T012 [US3] Update `docs/setup.md` and `docs/process.md` for the bounded replacement subset, all-ref scan fallback, known `main`/excluded-ref regressions, live evidence limits, recovery, upgrade and paired rollback. Check: manually trace every admission and recovery case in `quickstart.md` against both documents; maintainers can distinguish ineligible, skipped, failed and replaced work without canceling writers.
+- [ ] T011 [US3] Update `docs/setup.md` and `docs/process.md` for the single direct route, non-replacing queues, job costs and burst regressions reported in `research.md`, plus manual full recovery, rollout and rollback. Check: manually trace every admission, exclusion and recovery case in `quickstart.md` against both guides; each describes the same scan scope and makes no runner-savings claim.
 
 ## Phase 10: Cross-cutting verification
 
-- [ ] T013 Run `python3 -m unittest tooling.tests.test_pr_state.ConflictNoticeTest tooling.tests.test_pr_state.HarnessNoticeTest`, `python3 -m unittest -v tooling.tests.test_conflict_replay`, `python3 tooling/ci/check_action_pins.py`, pinned actionlint from `quickstart.md`, and `python3 -m unittest discover -s tooling/tests -v` with the CI dependency-review fixture. Check: all checks pass and the diff leaves review triage, required checks and merge policy unchanged.
+- [ ] T012 Run `python3 -m unittest tooling.tests.test_pr_state.ConflictNoticeTest tooling.tests.test_pr_state.HarnessNoticeTest`, `python3 -m unittest -v tooling.tests.test_conflict_replay`, `python3 tooling/ci/check_action_pins.py`, pinned actionlint from `quickstart.md`, and `python3 -m unittest discover -s tooling/tests -v` with the CI dependency-review fixture. Check: all checks pass and review triage, required checks, merge policy and active-writer behavior remain unchanged.
 
-## Phase 11: Live observations (separate trial authorization required)
-
-**Purpose**: Verify actual GitHub job starts and admission behavior; a
-deterministic replay alone cannot complete SC-005.
-
-- [ ] T014 [US3] Obtain separate written authorization per `plan.md` and verify the maintainer's [isolated pre-merge trial](quickstart.md#pre-merge-trial). Require off-state admission evidence before any test opt-in and rollback even on failure. Compare `d071f5d` and candidate [live observations](quickstart.md#live-observations) separately from replay: starts, runner seconds, queue delays, API reads, notices and latency with actual event spacing and unknowns.
-  Check: comparable GitHub records show at least one fewer observed eligible start, no lost or duplicate coverage, no stale or ineligible notices, intact active writers, full reconciliation, freshness and successful repeat recovery. Record metrics, `main` and excluded-ref regressions, authorization, rollback and gaps in `research.md` and ledger history. Do not infer equal capacity or causal savings. On insufficient evidence or failed checks leave T014 open, keep production off and return the split or redesign decision to human analysis.
-
-Historical implementation tasks T001–T009 are complete. T010–T014 are
-reopened design and validation work. Do not implement or activate the proposed
-route until fresh analysis and separate human implementation approval; T014
-also requires explicit maintainer authorization for live activation.
+Historical implementation tasks T001–T009 are complete. The open tasks
+implement targeted discovery with one non-replacing route and report its
+costs. Runner-allocation optimization and pending-run replacement are deferred
+to #220; they are not tasks or gates for #202. No live trial, activation or
+setting change is authorized by this plan.

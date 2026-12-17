@@ -14,11 +14,11 @@
 | `CurrentPR.closing_issue`, `CurrentPR.author` | Resolve the closing issue's author when available, otherwise the PR author. Re-evaluate changed inputs. |
 | `Notice.repository`, `Notice.number`, `Notice.head_sha` | Together identify one notice for the current head of this PR, not other PRs at the same commit. |
 | `Notice.marker` | Only a matching conflict marker from `github-actions[bot]` counts, never a freshness marker or user copy. |
-| `Run.push_ref`, `Run.default_branch` | Preserve exact case-sensitive event values for scope, freshness and replacement-role decisions; a folded concurrency key is not proof of ref equality. |
-| `Run.replacement_eligibility` | `eligible` only when the event is admitted by the bounded lowercase route and exact ref identity plus non-default role are provable. Otherwise `ineligible` and use non-replacing execution; this never excludes the ref from scanning. |
-| `Run.concurrency_group` | Native GitHub group identity, which compares case-insensitively. A collision between distinct exact refs or roles must not silently discard either signal. |
-| `Replay.events`, `Replay.expected_notices` | Recorded offsets, exact refs and roles, modeled runner windows and durations, expected scopes and independent current PR/head pairs and recipients, not inferred from posts. |
-| `Replay.observations` | Label modeled vs observed by trace and revision. Separate workflow creations, attempts, starts, skips, cancellations, runner seconds, queue delay, per-page reads, notices and event-to-notice latency. Record missing evidence as unknown. Live runner assignments do not reveal spare capacity. |
+| `Run.push_ref`, `Run.default_branch` | Preserve exact case-sensitive event values for scan scope and freshness decisions. |
+| `Run.route` | One direct workflow route per supported push: full reconciliation for the exact default, otherwise exact head/base discovery; manual dispatch is full. |
+| `Run.queue_policy` | Non-replacing for pending work; accepted distinct branch and full-scan signals are not evicted, and active writers finish. Queue overflow remains recoverable by a later full/manual scan. |
+| `Replay.events`, `Replay.expected_notices` | Recorded offsets and exact refs, modeled job windows and durations, expected scopes and independent current PR/head pairs and recipients, not inferred from posts. |
+| `Replay.observations` | Label modeled vs observed by trace and revision. Separate workflow creations, attempts, starts, skips, cancellations, job duration, queue delay, per-page reads, notices and event-to-notice latency. Record missing evidence as unknown. Do not infer runner-allocation savings or available capacity. |
 
 ## Transitions
 

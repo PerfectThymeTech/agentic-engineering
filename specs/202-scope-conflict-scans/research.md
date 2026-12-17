@@ -23,9 +23,23 @@ must not be retried blindly. The next run checks history first. GitHub has
 no atomic compare-and-comment operation: serialization protects cooperating
 writers, not a branch changing after the last read.
 
-## Option B: bounded replacement eligibility
+## Current scope after analysis pass 6
 
-The maintainer's answer to analysis pass 3 keeps GitHub-native operation,
+The human's [scope decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7804796579)
+keeps targeted head/base discovery in #202 with one direct, non-replacing
+route, full/manual reconciliation, independent freshness, exact notices,
+active writers and manual recovery. Report job costs and burst regressions.
+Pending-run replacement and the runner-allocation target are deferred to
+#220; SC-005 is not claimed as met or waived and does not gate #202. No trial,
+activation or implementation approval is implied.
+
+The following analysis records the earlier replacement proposal and its
+feasibility evidence for the separate #220 discussion. It is not a design
+requirement or validation gate for #202.
+
+## Historical option: bounded replacement eligibility
+
+The earlier answer to analysis pass 3 kept GitHub-native operation,
 allows pending replacement only for a bounded set with provably safe exact
 ref identity and role, and requires all other refs to remain scannable via a
 non-replacing path. Branch creation is unrestricted. Replay actual `main`
@@ -50,7 +64,7 @@ compare strings case-insensitively and use loose coercion for mismatched
 types. Therefore a job step cannot establish a case-sensitive route or exact
 role before workflow-level pending replacement.
 
-**Proposed boundary, not approved.** Candidate admission is the existing
+**Earlier candidate boundary, never approved.** Candidate admission is the existing
 `[a-z0-9]+` set plus single-segment lowercase `copilot/[a-z0-9-]+` refs.
 This only becomes eligible if a live GitHub event proves that uppercase
 case-variants do not enter the replaceable workflow. Require consistent event
@@ -88,12 +102,14 @@ assume that pending replacement alone proves fewer starts.
 | Restrict branch creation or scanning to the eligible subset | Explicitly rejected by the maintainer; only replacement eligibility may be bounded. |
 | Count API-read savings as runner savings | Rejected; SC-005 measures started jobs. |
 
-**Pass 4 decision.** [A/A](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7803725313)
-retains this candidate and the disclosed `main` regression for evaluation,
-not activation. Require a reversible pre-merge trial; previous measurements
-do not prove this candidate's behavior or live savings.
+**Historical pass 4 decision.** [A/A](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7803725313)
+retained this candidate for evaluation only. The later analysis pass 6 scope
+decision supersedes it for #202; no pre-merge trial is authorized here.
 
 ## Pass 4 replay inputs
+
+These are historical traces retained to report job costs and regressions,
+not evidence that #202 meets a runner-savings target.
 
 Use attempt 1 of these push runs on 2026-12-17. Offsets are from workflow
 creation (UTC), not runner pickup. Preserve both traces, including cancellations.
@@ -113,7 +129,7 @@ The PR runs used the current design, **not** `d071f5d`. Neither series
 records unused runner capacity. Equal labels or similar pickup times do
 not establish matched availability.
 
-## Pass 5 scheduling comparison
+## Historical pass 5 scheduling comparison
 
 [A/B](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7804114347)
 separates a reproducible scheduling comparison from live observations.
@@ -172,7 +188,7 @@ preserved branch coverage but produced extra starts on repeated `main` and
 `copilot/*` pushes. This policy is retained as current code, not recommended
 as the resolution to SC-005.
 
-## Measure allocations, not just cancellations
+## Historical allocation evidence (not a #202 acceptance gate)
 
 **Previous measurement method (not sufficient for the new decision).** The
 existing deterministic replay pins the old behavior to `d071f5d` and reports
