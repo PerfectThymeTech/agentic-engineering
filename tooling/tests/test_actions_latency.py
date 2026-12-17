@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -186,3 +187,159 @@ class GitHubPagesTest(unittest.TestCase):
             result = actions_latency.read_pages(REPO, JOBS)
             self.assertEqual(result.records, [])
             self.assertEqual(result.gap, "invalid response")
+
+
+SOURCE = f"https://github.com/{REPO}"
+REVIEW = {"kind": "review", "id": "12", "pr": 7, "eligible": True, "at": START,
+          "source": SOURCE + "/pull/7#pullrequestreview-12"}
+ACTION = {"kind": "dispatch", "id": "34", "pr": 7, "at": END, "trigger_kind": "review",
+          "trigger_id": "12", "obligation": "triage", "source": SOURCE + "/actions/runs/34"}
+COVERAGE = {"kind": "review", "start": START, "end": END, "complete": True, "source": REVIEW["source"]}
+RUN = {"id": 42, "workflow_id": 1, "run_attempt": 2, "created_at": START}
+JOB = {"id": 88, "run_id": 42, "run_attempt": 2, "started_at": None}
+REPLAY = {"repo": REPO, "observed_at": "2024-02-29T11:30:00Z", "runs": [RUN], "jobs": [JOB]}
+
+
+class EvidenceTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "PRIVATE.json"
+
+    def load(self, data, *, live=None):
+        mode = "--replay" if live is None else "--evidence"
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+        args = actions_latency.parse_args(BASE + [mode, str(self.path)], observed_at=NOW)
+        return actions_latency.load_evidence(args, live=live)
+
+    @patch("tooling.repo.actions_latency.subprocess.run")
+    def test_replay_is_offline_deduplicated_and_uses_file_observation(self, run):
+        result = self.load(dict(REPLAY, runs=[RUN, RUN], jobs=[JOB, JOB], actions=[ACTION, ACTION],
+                                events=[REVIEW, REVIEW], coverage=[COVERAGE, COVERAGE]))
+        run.assert_not_called()
+        self.assertEqual(result.observed_at, NOW.replace(hour=11, minute=30))
+        self.assertEqual(result.runs, [RUN])
+        self.assertEqual(result.jobs, [JOB])
+        self.assertEqual(result.events, [dict(REVIEW, origin="replay")])
+        self.assertEqual(result.actions, [dict(ACTION, origin="replay")])
+        self.assertEqual(result.coverage, [dict(COVERAGE, origin="replay")])
+        self.assertFalse(result.gaps)
+
+    def test_missing_history_and_late_endpoints_are_not_fabricated(self):
+        result = self.load(dict(REPLAY, runs=[RUN, {"id": 9, "conclusion": "action_required"}],
+                                jobs=[dict(JOB, started_at=END, completed_at="2024-02-29T11:45:00Z",
+                                           status="completed", conclusion="cancelled"),
+                                      dict(JOB, run_id=8), dict(JOB, id=89, created_at="2024-02-29T11:45:00Z")],
+                                events=[REVIEW],
+                                actions=[dict(ACTION, at="2024-02-29T11:30:01Z")]))
+        self.assertEqual(len(result.runs), 2)
+        self.assertEqual(len(result.jobs), 1)
+        self.assertEqual(result.jobs[0]["started_at"], END)
+        self.assertIsNone(result.jobs[0].get("completed_at"))
+        self.assertIsNone(result.jobs[0].get("conclusion"))
+        self.assertNotEqual(result.jobs[0].get("status"), "completed")
+        self.assertFalse(result.actions)
+        self.assertTrue(result.gaps)
+
+    def test_supplement_preserves_live_facts_and_can_link_to_live_triggers(self):
+        live = {"events": [REVIEW], "coverage": [dict(COVERAGE, complete=False)]}
+        data = {"repo": REPO, "events": [dict(REVIEW, eligible=False)],
+                "coverage": [dict(COVERAGE, start=START[:-1] + ".000Z")], "actions": [ACTION]}
+        result = self.load(data, live=live)
+        self.assertEqual(result.observed_at, NOW)
+        self.assertEqual(result.events, [dict(REVIEW, origin="live")])
+        self.assertEqual(result.coverage, [dict(COVERAGE, complete=False, origin="live")])
+        self.assertEqual(result.actions, [dict(ACTION, origin="supplied")])
+        self.assertEqual(len(result.gaps), 2)
+        self.assertNotIn("origin", live["events"][0])
+        for key in ("runs", "jobs", "observed_at"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.load({"repo": REPO, key: REPLAY[key]}, live=live)
+
+    def test_replay_discards_extraneous_payload_and_scopes_requests_by_pr(self):
+        other = dict(REVIEW, kind="pause", id="session", source=SOURCE + "/actions/runs/9")
+        result = self.load(dict(REPLAY, runs=[dict(RUN, head_commit={"message": "PRIVATE"})],
+                                events=[dict(other, origin="live", body="PRIVATE"), dict(other, pr=8)],
+                                actions=[dict(ACTION, kind="continue", trigger_kind="pause", trigger_id="session")]))
+        self.assertNotIn("PRIVATE", repr(result))
+        self.assertEqual(len(result.events), 2)
+        self.assertEqual(result.events[0]["origin"], "replay")
+        self.assertEqual(len(result.actions), 1)
+        self.assertFalse(result.gaps)
+
+    def test_strict_json_and_comparison_cutoff(self):
+        args = actions_latency.parse_args(BASE + ["--replay", str(self.path)], observed_at=NOW)
+        for value in ('"jobs": []', '"coverage": NaN'):
+            self.path.write_text(json.dumps(REPLAY)[:-1] + ", " + value + "}", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                actions_latency.load_evidence(args)
+        args.compare = [args.window[1], NOW]
+        self.path.write_text(json.dumps(REPLAY), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            actions_latency.load_evidence(args)
+
+    def test_conflicts_do_not_depend_on_order_or_resurrect_on_redelivery(self):
+        for first, second in ((ACTION, dict(ACTION, at=START)), (dict(ACTION, at=START), ACTION)):
+            result = self.load(dict(REPLAY, events=[REVIEW], actions=[first, second, first],
+                                    jobs=[JOB, dict(JOB, started_at=START)],
+                                    coverage=[COVERAGE, dict(COVERAGE, complete=False)]))
+            self.assertFalse(result.actions or result.jobs or result.coverage)
+            self.assertEqual(len(result.gaps), 3)
+            self.assertEqual(len(result.events), 1)
+
+    def test_missing_conflicting_or_unrelated_links_leave_gaps(self):
+        for change in ({"pr": 8}, {"trigger_id": "unknown"}, {"trigger_kind": "pause", "kind": "start"},
+                       {"kind": "miss"}, {"kind": "miss", "final": False}, {"at": None},
+                       {"at": "2024-02-29T09:59:59Z"}):
+            with self.subTest(change=change):
+                result = self.load(dict(REPLAY, events=[REVIEW], actions=[dict(ACTION, **change)]))
+                self.assertFalse(result.actions)
+                self.assertTrue(result.gaps)
+        result = self.load(dict(REPLAY, events=[REVIEW, dict(REVIEW, at=END)], actions=[ACTION]))
+        self.assertFalse(result.events or result.actions)
+        self.assertTrue(result.gaps)
+
+    def test_task_revision_pause_and_final_record(self):
+        pause = dict(REVIEW, kind="pause", id="session", source=SOURCE + "/actions/runs/9")
+        task = {"kind": "task", "id": "201:T002", "at": START, "source": SOURCE + "/commit/" + "a" * 40}
+        miss = dict(ACTION, kind="miss", trigger_kind="pause", trigger_id="session", final=True,
+                    source=SOURCE + "/pull/7#issuecomment-22", obligation="next-session")
+        result = self.load(dict(REPLAY, events=[pause, task], actions=[miss]))
+        self.assertFalse(result.gaps)
+        self.assertEqual(result.actions, [dict(miss, origin="replay")])
+        for invalid in (dict(task, id="T002"), dict(task, source=SOURCE + "/pull/7")):
+            with self.assertRaises(ValueError):
+                self.load(dict(REPLAY, events=[invalid]))
+
+    def test_untrusted_fields_types_and_sources(self):
+        for field, row, changes in (
+            ("runs", RUN, ({"id": True}, {"workflow_id": -1}, {"created_at": "yesterday"},
+                           {"repository": {"full_name": "other/project"}})),
+            ("jobs", JOB, ({"run_id": 0}, {"run_attempt": None}, {"steps": {}}, {"started_at": []})),
+            ("events", REVIEW, ({"kind": "run"}, {"id": " "}, {"pr": True}, {"eligible": 1},
+                                {"source": SOURCE + "-other/pull/7"}, {"source": SOURCE + "/pull/8"},
+                                {"source": SOURCE + "/../pull/7"}, {"source": SOURCE + "/pull/7?PRIVATE"},
+                                {"source": "https://github.com@invalid.example/" + REPO + "/pull/7"})),
+            ("actions", ACTION, ({"kind": "finish"}, {"trigger_kind": "push"}, {"trigger_id": []},
+                                 {"obligation": ""}, {"final": "true"}, {"pr": 0})),
+            ("coverage", COVERAGE, ({"kind": "random"}, {"complete": 1}, {"start": END},
+                                    {"end": "2024-02-29T12:00:00Z"})),
+        ):
+            for change in changes:
+                with self.subTest(field=field, change=change), self.assertRaises(ValueError):
+                    self.load(dict(REPLAY, **{field: [dict(row, **change)]}))
+
+    def test_cli_rejects_invalid_files_without_echo_or_traceback(self):
+        for raw in (None, b"\xff", b"PRIVATE", b'{"repo":"PRIVATE","repo":"example-org/.github"}',
+                    *[json.dumps(item).encode() for item in (
+                        [], {"repo": REPO}, dict(REPLAY, repo="other/project"), dict(REPLAY, events={}),
+                        dict(REPLAY, jobs=[None]), dict(REPLAY, observed_at=START), dict(REPLAY, runs=None),
+                        dict(REPLAY, observed_at="PRIVATE"), dict(REPLAY, actions=[dict(ACTION, id=True)]))]):
+            with self.subTest(raw=raw):
+                if raw is not None:
+                    self.path.write_bytes(raw)
+                result = subprocess.run([sys.executable, actions_latency.__file__, *BASE, "--replay", str(self.path)],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr, "error: invalid or unreadable evidence file\n")

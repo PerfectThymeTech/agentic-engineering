@@ -27,7 +27,8 @@ class StoreOnce(argparse.Action):
 
 
 def utc_instant(value: str) -> datetime:
-    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", value):
+    if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", value):
         raise ValueError("expected a UTC timestamp ending in Z")
     return datetime.fromisoformat(value[:-1]).replace(tzinfo=timezone.utc)
 
@@ -160,5 +161,257 @@ def read_pages(repo: str, path: str, *, created: str | None = None) -> Pages:
     return Pages(records, "capped")
 
 
+@dataclass
+class Evidence:
+    observed_at: datetime
+    runs: list[dict]
+    jobs: list[dict]
+    events: list[dict]
+    actions: list[dict]
+    coverage: list[dict]
+    gaps: list[tuple]
+
+
+def _unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate field")
+    return obj
+
+
+def _invalid_constant(value):
+    raise ValueError("invalid JSON number")
+
+
+def _rows(data, key):
+    rows = data.get(key, [])
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("expected an array of records")
+    return rows
+
+
+def _distinct(stream, rows, keys, gaps):
+    """Quarantine conflicting identities, retaining independent verified live facts."""
+    indexed = {}
+    conflicts = set()
+    for row in rows:
+        if row is None:
+            continue
+        identity = tuple(row.get(k) for k in keys)
+        if stream == "events" and "pr" in row:
+            identity = (row["pr"], *identity)
+        if None in identity:
+            gaps.append((stream, identity, "incomplete"))
+            continue
+        if identity in conflicts:
+            continue
+        previous = indexed.setdefault(identity, row)
+        if previous == row:
+            continue
+        if previous.get("origin") == "live" and row.get("origin") == "supplied":
+            if previous != dict(row, origin="live"):
+                gaps.append((stream, identity, "conflicting supplement"))
+                conflicts.add(identity)
+            continue
+        del indexed[identity]
+        conflicts.add(identity)
+        gaps.append((stream, identity, "ambiguous"))
+    return list(indexed.values())
+
+
+def _timestamp(instant):
+    return instant.isoformat().replace("+00:00", "Z")
+
+
+def _history(row, stream, repo, observed_at):
+    """Project GitHub metadata; retain partial records but not future endpoints."""
+    fields = {
+        "runs": ("id", "workflow_id", "run_attempt", "path", "event", "status", "conclusion",
+                 "created_at", "attempt_created_at", "display_title"),
+        "jobs": ("id", "run_id", "run_attempt", "name", "status", "conclusion", "runner_id",
+                 "runner_name", "created_at", "started_at", "completed_at", "attempt_created_at"),
+        "steps": ("name", "status", "conclusion", "started_at", "completed_at"),
+    }
+    if "repository" in row:
+        repository = row["repository"]
+        if not isinstance(repository, dict) or repository.get("full_name") != repo:
+            raise ValueError("wrong repository")
+    if stream == "jobs" and not all(positive_int(row.get(k)) for k in ("run_id", "run_attempt")):
+        raise ValueError("missing job linkage")
+    record = {}
+    future = set()
+    for key in fields[stream]:
+        value = row.get(key)
+        if value is not None:
+            if key in ("id", "workflow_id", "run_id", "run_attempt", "runner_id"):
+                if not positive_int(value) and not (key == "runner_id" and type(value) is int and value == 0):
+                    raise ValueError("invalid numeric identity")
+            elif key.endswith("_at"):
+                instant = utc_instant(value)
+                if instant > observed_at:
+                    future.add(key)
+                    value = None
+                else:
+                    value = _timestamp(instant)
+            elif not isinstance(value, str):
+                raise ValueError("invalid metadata")
+        if key in row:
+            record[key] = value
+    if "created_at" in future or (stream == "steps" and "started_at" in future):
+        return None
+    if "started_at" in future or "completed_at" in future:
+        record.pop("conclusion", None)
+        record.pop("status", None)
+    if stream == "jobs" and "steps" in row:
+        steps = (_history(step, "steps", repo, observed_at) for step in _rows(row, "steps"))
+        record["steps"] = [step for step in steps if step is not None]
+    return record
+
+
+EVENTS = ("push", "review", "task", "pause")
+ACTIONS = ("dispatch", "outcome", "continue", "start", "noop", "miss")
+
+
+def _source(repo, source, pr):
+    prefix = f"https://github.com/{repo}/"
+    if not isinstance(source, str) or not source.startswith(prefix):
+        raise ValueError("invalid source repository")
+    path = source[len(prefix):]
+    match = re.fullmatch(
+        r"(?:pull|issues)/([1-9][0-9]*)(?:#(?:issuecomment-|pullrequestreview-|discussion_r)[1-9][0-9]*)?"
+        r"|actions/runs/[1-9][0-9]*(?:/(?:attempts|job)/[1-9][0-9]*)?"
+        r"|commit/[a-fA-F0-9]{7,40}", path)
+    if not match or (match[1] and pr is not None and match[1] != str(pr)):
+        raise ValueError("invalid record reference")
+
+
+def _identifier(value):
+    if positive_int(value):
+        return str(value)
+    if not isinstance(value, str) or not value.isprintable() or not value.strip() or value != value.strip():
+        raise ValueError("invalid identifier")
+    return value
+
+
+def _fact(row, stream, repo, observed_at, origin, gaps):
+    kind = row.get("kind")
+    fact = {"kind": kind, "origin": origin}
+    if stream == "coverage":
+        if kind not in EVENTS + ACTIONS + ("runs", "jobs", "events", "actions") or type(row.get("complete")) is not bool:
+            raise ValueError("invalid coverage")
+        start, end = utc_instant(row.get("start")), utc_instant(row.get("end"))
+        if not start < end <= observed_at:
+            raise ValueError("invalid coverage bounds")
+        fact.update(start=_timestamp(start), end=_timestamp(end), complete=row["complete"])
+    else:
+        if kind not in (EVENTS if stream == "events" else ACTIONS):
+            raise ValueError("unknown kind")
+        fact["id"] = _identifier(row.get("id"))
+        if kind in ("review", "pause") or stream == "actions":
+            if not positive_int(row.get("pr")):
+                raise ValueError("invalid PR")
+            fact["pr"] = row["pr"]
+        if kind in ("review", "pause"):
+            if type(row.get("eligible")) is not bool:
+                raise ValueError("invalid eligibility")
+            fact["eligible"] = row["eligible"]
+        if stream == "actions":
+            trigger = row.get("trigger_kind")
+            if (trigger not in ("review", "pause") or (trigger == "review" and kind in ("continue", "start"))
+                    or (trigger == "pause" and kind in ("dispatch", "outcome"))):
+                raise ValueError("invalid trigger")
+            fact.update(trigger_kind=trigger, trigger_id=_identifier(row.get("trigger_id")),
+                        obligation=_identifier(row.get("obligation")))
+            if "final" in row:
+                if type(row["final"]) is not bool:
+                    raise ValueError("invalid final flag")
+                fact["final"] = row["final"]
+            if kind == "miss" and not fact.get("final"):
+                gaps.append((stream, (kind, fact["id"]), "incomplete"))
+                return None
+        if row.get("at") is None:
+            gaps.append((stream, (kind, fact["id"]), "incomplete"))
+            return None
+        instant = utc_instant(row["at"])
+        if instant > observed_at:
+            return None
+        fact["at"] = _timestamp(instant)
+    if row.get("source") is None:
+        gaps.append((stream, (kind, fact.get("id")), "unavailable"))
+        return None
+    _source(repo, row["source"], fact.get("pr"))
+    fact["source"] = row["source"]
+    if stream == "events" and kind == "task" and (
+            not re.fullmatch(r".+[:/#-]T[0-9]+", fact["id"]) or "/commit/" not in fact["source"]):
+        raise ValueError("expected feature, task and revision")
+    return fact
+
+
+def load_evidence(args, *, live=None) -> Evidence:
+    """Validate local input without fetching it or following any source reference."""
+    path = args.replay or args.evidence
+    observed_at = args.observed_at
+    data = {}
+    if path:
+        try:
+            if not path.is_file():
+                raise ValueError("expected a regular file")
+            data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields,
+                              parse_constant=_invalid_constant)
+        except (OSError, ValueError, RecursionError):
+            raise ValueError("invalid or unreadable evidence file") from None
+        if not isinstance(data, dict) or data.get("repo") != args.repo:
+            raise ValueError("wrong repository")
+        allowed = {"repo", "events", "actions", "coverage"}
+        if args.replay:
+            if not {"runs", "jobs", "observed_at"} <= data.keys():
+                raise ValueError("missing history")
+            allowed.update(("runs", "jobs", "observed_at"))
+            observed_at = utc_instant(data["observed_at"])
+            if observed_at > args.observed_at or any(w and w[1] > observed_at for w in (args.window, args.compare)):
+                raise ValueError("invalid observation")
+        if data.keys() - allowed:
+            raise ValueError("unsupported fields")
+
+    gaps = []
+    live = {} if args.replay else live or {}
+    history = data if args.replay else live
+    runs = _distinct("runs", (_history(r, "runs", args.repo, observed_at) for r in _rows(history, "runs")),
+                     ("id",), gaps)
+    jobs = _distinct("jobs", (_history(j, "jobs", args.repo, observed_at) for j in _rows(history, "jobs")),
+                     ("run_id", "run_attempt", "id"), gaps)
+    attempts = {r["id"]: r.get("run_attempt") for r in runs}
+    linked = []
+    for job in jobs:
+        run_id = job["run_id"]
+        if run_id not in attempts or (attempts[run_id] and job["run_attempt"] > attempts[run_id]):
+            gaps.append(("jobs", (run_id, job["run_attempt"], job["id"]), "unlinked"))
+        else:
+            linked.append(job)
+
+    def facts(stream, keys):
+        sources = (("live", live), ("replay" if args.replay else "supplied", data))
+        rows = (_fact(row, stream, args.repo, observed_at, origin, gaps)
+                for origin, source in sources for row in _rows(source, stream))
+        return _distinct(stream, rows, keys, gaps)
+
+    events = facts("events", ("kind", "id"))
+    coverage = facts("coverage", ("kind", "start", "end"))
+    triggers = {(e["pr"], e["kind"], e["id"]): e for e in events if e.get("eligible")}
+    actions = []
+    for action in facts("actions", ("kind", "id")):
+        key = (action["pr"], action["trigger_kind"], action["trigger_id"])
+        if key not in triggers or utc_instant(action["at"]) < utc_instant(triggers[key]["at"]):
+            gaps.append(("actions", key, "ambiguous" if key in triggers else "unlinked"))
+        else:
+            actions.append(action)
+    return Evidence(observed_at, runs, linked, events, actions, coverage, gaps)
+
+
 if __name__ == "__main__":
-    parse_args()
+    arguments = parse_args()
+    try:
+        load_evidence(arguments)
+    except ValueError:
+        print("error: invalid or unreadable evidence file", file=sys.stderr)
+        sys.exit(2)
