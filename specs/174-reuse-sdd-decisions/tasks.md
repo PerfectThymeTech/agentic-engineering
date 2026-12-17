@@ -126,3 +126,23 @@ and US3 invalidation are in place. No parallel pushes: the stages share
 the reconciler, fixtures or their output contract. Read-only checks can
 run together within each story: listing and reply examples (US1), rule
 and human cases (US2), and continuous and restarted runs (US3).
+
+## Phase 7: Convergence
+
+- [ ] T008 Preserve an unambiguous reopened choice ID beside a same-label variant per FR-001 and FR-008 (partial).
+  Add a restart regression in `tooling/tests/test_sdd_decisions.py` before
+  correcting matching in `tooling/speckit/extensions/agentic/scripts/python/decisions.py`.
+  Give Q1 and Q2 the same label, scope and consequences but distinct
+  requirements and premises. Change only Q1's premise and reorder the scan.
+  Check: `python3 -m unittest tooling.tests.test_sdd_decisions` shows Q1
+  ready under its original ID, Q2 still settled, Q3/Q4 blocked on their
+  original chain and Q1/Q3/Q4 history superseded. Preserve exact matches
+  first and never guess between ambiguous or legacy records.
+- [ ] T009 Consolidate identical finding references across equivalent choices per FR-001 and FR-009 (partial).
+  Add a regression in `tooling/tests/test_sdd_decisions.py` before fixing
+  grouping in `tooling/speckit/extensions/agentic/scripts/python/decisions.py`.
+  Check: `python3 -m unittest tooling.tests.test_sdd_decisions` shows one
+  choice with both requirement links and one disposition and source per
+  F1/F2 when two phrasings cite the same records. Still reject duplicate
+  scan IDs, conflicting records, multiple distinct choices claiming the
+  same finding, stale coverage and omissions on restart.
