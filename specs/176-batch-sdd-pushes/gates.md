@@ -12,7 +12,7 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
+converge: in-progress
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
@@ -75,3 +75,6 @@ on the human's behalf.
 - 2026-12-17 — resumed: T012
 - 2026-12-17 — implement session: T012–T013 (Phase 6: Cross-cutting guidance and evaluation)
 - 2026-12-17 — implementation complete
+- 2026-12-17 — Phase 6 published T012 (77b01cb) and T013 (1c271ed) separately. Sync 42e4836 verified; 739 tests passed. Paired fixture: 24 to 10 pushes, 5 to 1 sessions, 18 traceable task commits each. Base current.
+- 2026-12-17 — Preflight before pass 1: gates.py budget --event before --format json exited 1 (execution evidence unavailable). The CLI calls main() without execution; local_evidence has no production caller. Connect trusted approval, writer, session, capacity, dependency and validation inputs to budget/status and test the actual command before resuming. Do not assume capacity or bypass preflight.
+- 2026-12-17 — paused in converge after pass 0: execution evidence unavailable
