@@ -78,3 +78,6 @@ on the human's behalf.
 - 2026-12-17 — T010: tests exposed separate reports, discarded readable windows, missing mix warnings and unlabelled supplied task counts. All 79 focused and 116 adjacent tests passed. Two quickstart CLI reports matched byte for byte, including 3 started jobs and 29 runner-seconds per push on both sides, four separate handoff delays and one baseline spillover retry. Reversed records produced identical output. Missing coverage suppressed only affected rates.
 - 2026-12-17 — Phase 5 validation: branch current with main; git diff --check clean; CodeQL found no Python alerts; all 195 targeted and adjacent tests passed together.
 - 2026-12-17 — paused after T010: Phase 5: User Story 3 — Compare equivalent workloads (P1) done
+- 2026-12-17 — resumed: T011
+- 2026-12-17 — implement session: T011 (Phase 6: Polish and cross-cutting checks)
+- 2026-12-17 — T011: verified the guide command against the quickstart. Two offline reports matched byte for byte: 12/4 and 6/2 both yielded 3 started jobs and 29 runner-seconds per push. Removing coverage retained counts but withheld rates and flagged an inconclusive comparison. All 79 focused tests and 596 full harness tests passed with the pinned dependency-review bundle and PSScriptAnalyzer 1.24.0.

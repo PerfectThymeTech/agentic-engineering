@@ -53,7 +53,7 @@ then remove denominator evidence. Verify reproducibility and SC-004.
 
 ## Phase 6: Polish and cross-cutting checks
 
-- [ ] T011 Document live and offline usage, evidence limits, interpretation and retain/revert steps in `docs/actions-latency.md` (FR-011).
+- [X] T011 Document live and offline usage, evidence limits, interpretation and retain/revert steps in `docs/actions-latency.md` (FR-011).
   Check: repeat the replay command in `quickstart.md` twice for identical Markdown and the documented rates, verify missing evidence makes no savings claim, and run `python3 -m unittest discover -s tooling/tests -v` (.github/workflows/ci.yml, Harness checks) for a green suite with CI prerequisites. Record results in ledger history.
 
 ## Dependencies and implementation strategy
