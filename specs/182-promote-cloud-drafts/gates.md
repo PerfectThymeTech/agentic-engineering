@@ -109,3 +109,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T016–T019 (Phase 9: Review-driven design revisions)
 - 2026-12-17 — T016–T019: 119 status/continuation tests, 121 reconciliation tests, 32 notification tests and 125 final readiness tests passed offline. Verified variable-only and blocked identities, no timeout retry, writer/history matching, hold removal and attempt-specific gates proof. Both workflow pin checks and actionlint passed. No live trial, permission or configuration changes.
 - 2026-12-17 — implementation complete
+- 2026-12-17 — T019 validation correction: GateScriptsSourceTest extracted the new dispatch step as shell because of the preceding YAML comment. Returned to Phase 9 for a comment-only fix before completing convergence. All eight supply-chain tests passed with the complete pinned fixture.
+- 2026-12-17 — implementation complete: after moving the YAML comment inside the T019 step, all 16 gate-script and start tests, actionlint, pin checks and 977 offline tests passed; no workflow logic or test changes in the correction.

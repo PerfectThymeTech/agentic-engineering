@@ -133,8 +133,8 @@ jobs:
           echo "dir=${dir}" >> "${GITHUB_OUTPUT}"
           echo "sha=${revision}" >> "${GITHUB_OUTPUT}"
 
-      # Bind a recovery dispatch's PR input to its run in the attempt-specific jobs API.
       - name: Load the pull request${{ github.event_name == 'workflow_dispatch' && format(' (run {0}, PR {1})', github.run_id, inputs.pr) || '' }}
+        # Bind a recovery dispatch's PR input to its run in the attempt-specific jobs API.
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
