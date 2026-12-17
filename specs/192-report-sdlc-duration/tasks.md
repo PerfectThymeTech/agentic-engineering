@@ -88,3 +88,8 @@ can run together: partial replies and requeues (US1), retries and sessions
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` keeps job 101's 8-minute queue and 2-minute execution when two copies of job 103 disagree about its start. Flag ambiguity without timing the disputed job or losing the retry.
 - [X] T019 Test then isolate conflicting session ownership within a linked task in `tooling/repo/sdlc_github.py` and `tooling/repo/sdlc_duration.py` per FR-007 and FR-009 (partial).
   Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` keeps the directly linked 7-minute session when a second distinct session in a complete two-session list names another repository. Flag ambiguous attribution without exposing the other session or relaxing task identity and completeness checks.
+
+## Phase 9: Convergence
+
+- [ ] T020 Test then isolate superseded earlier-revision reviews from final-head readiness in `tooling/repo/sdlc_duration.py` per FR-005 and FR-009 (partial).
+  Check: `python3 -m unittest tooling.tests.test_sdlc_duration -v` reports readiness from the final sustained qualifying state when an earlier revision has superseded or dismissed review records, never counts an earlier-head approval by itself, and preserves ambiguity for disputed final-head reviews.

@@ -11,10 +11,10 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: converged
-converge_passes: 3
-converge_gap_passes: 2
+implement: in-progress
+converge: in-progress
+converge_passes: 4
+converge_gap_passes: 1
 review_rounds: 3
 updated: 2026-12-17
 ---
@@ -101,3 +101,5 @@ on the human's behalf.
 - 2026-12-16 — review round 1: 4 applied, 0 rejected, 2 escalated
 - 2026-12-17 — review round 2: 5 applied, 0 rejected, 0 escalated
 - 2026-12-17 — review round 3: 2 applied, 0 rejected, 0 escalated
+- 2026-12-17 — fresh converge pass requested by @marvinbuss after review triage; reviewed revision 1d26597
+- 2026-12-17 — converge pass 4 on 1d26597 found T020: valid final-head readiness is blocked by superseded earlier-revision reviews; other requested FR-003/FR-005/FR-009 cases are covered
