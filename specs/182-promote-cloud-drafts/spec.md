@@ -30,6 +30,13 @@ SDD feature drafts while preserving human control over readiness and merge.
 - Q: Which full validation counts? → A: Only the run identified by the exact handoff's dispatch receipt, with independently confirmed identity and actual work. Never redispatch an uncertain request.
 - Q: How are state constraints traced? → A: Name each constrained field and cite it in the enforcing task without renumbering. Distinguish initial creation from the latest return to draft.
 
+[Review-driven design decisions on PR #225](https://github.com/PerfectThymeTech/agentic-engineering/pull/225#issuecomment-7817004583):
+
+- Q: When can an uncertain ready attempt be confirmed? → A: Only when the original writer matches the ready actor, the exact head and draft round still match, and complete verified history since reservation rules out intervening pushes, holds (including removed holds) and conversions. Otherwise require manual reconciliation with no automatic retry, reversal, downstream dispatch or verified-start claim.
+- Q: When should the automation-off manual reminder be suppressed? → A: A temporary hold suppresses it only while the label is currently present; removing that label restores the reminder unless the separate verified tracking history already prevents a duplicate. Preserve human return-to-draft protections; a reminder never authorizes promotion.
+- Q: Which post-ready SDD-gates runs can prove a start? → A: Accept verified review-triggered runs, uniquely bound recovery dispatches for the same PR, head and current ready event, and reruns whose current attempt actually started after readiness. Verify workflow, revision, round, attempt and jobs; ambiguous associations remain missing. Full CI still requires its separate dispatch receipt.
+- Q: How should configured maintainers be recognized by status refresh? → A: Make the existing configured maintainer identities available consistently to status refresh and notification paths and add a variable-only maintainer regression. Do not change configured identities or permissions.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Start review without a click (Priority: P1)
@@ -102,10 +109,11 @@ lost response after a successful change.
    existing notice identifies the reason and authorized manual action.
 2. **Given** missing or outdated evidence, **When** evaluated, **Then** the
    status identifies what to restore before selecting **Ready for review**.
-3. **Given** an uncertain ready write, **When** GitHub confirms readiness
-   for the unchanged, undisputed revision and round,
-   **Then** treat the transition as complete without retrying or asking
-   someone to repeat it.
+3. **Given** an uncertain ready write, **When** GitHub shows the PR ready,
+   **Then** confirm the transition only if its actor matches the original
+   writer, the exact head and draft round match, and complete verified
+   history since reservation rules out intervening pushes, holds or
+   conversions; otherwise require manual reconciliation.
 4. **Given** an earlier reservation, **When** its record is missing or
    ownership conflicts, **Then** show manual recovery without creating a
    replacement notice or resetting the attempt count.
@@ -135,6 +143,11 @@ start in turn and compare the status with a complete handoff.
 3. **Given** competing validation runs on one revision, **When** the
    handoff's receipt is lost, **Then** no other run substitutes for it,
    no repeat request is sent and the missing evidence is reported.
+4. **Given** a review-triggered gates run, recovery dispatch or rerun,
+   **When** its current attempt starts after readiness, **Then** count it
+   only when its workflow, PR, head, round, attempt and jobs are verified
+   against the current ready event; an ambiguous association remains
+   missing.
 
 ### Edge Cases
 
@@ -144,6 +157,14 @@ start in turn and compare the status with a complete handoff.
   the next event reports the PR ready. A duplicate event cannot clear a dispute.
 - A closed PR gets no transition or manual prompt. An inaccessible history
   cannot establish that a person has not intervened.
+- An uncertain ready attempt whose writer, actor, head, round or complete
+  intervening history cannot be verified requires manual reconciliation;
+  it cannot authorize retry, reversal, downstream dispatch or start proof.
+- With automation disabled, a historical temporary hold does not suppress
+  the manual reminder after the label is removed. The current hold still
+  suppresses it, and verified tracking history may still prevent a duplicate
+  reminder. Neither reminder nor tracking history releases a human
+  return-to-draft hold.
 
 ## Requirements *(mandatory)*
 
@@ -169,6 +190,12 @@ start in turn and compare the status with a complete handoff.
   push or hold races the call, report the actual state and revision and
   alert the maintainer. Never retry, reverse the change automatically,
   dispatch downstream work or claim verification for the disputed revision.
+  Confirm a later ready observation only when the original writer matches
+  the ready actor, the exact head and draft round match, and complete
+  verified history since reservation rules out intervening pushes, holds
+  (including removed holds) and conversions. Otherwise require manual
+  reconciliation without retry, reversal, dispatch or verification from
+  the unverified evidence.
 - **FR-004**: Maintain two independent holds across pushes, reruns and
   delayed events. Maintainers can add or remove a hold label. Only a
   person selecting **Ready for review** releases a human return to draft;
@@ -180,21 +207,34 @@ start in turn and compare the status with a complete handoff.
   spec review and full validation starts separately below. Include the
   reason and next action in manual notices, with prerequisites before an authorized
   person selects **Ready for review**. Where posting is denied, surface the
-  same guidance in the available check result.
+  same guidance in the available check result. When automation is disabled,
+  suppress the manual reminder only while the temporary hold label is
+  currently present; its removal restores the reminder unless verified
+  tracking history independently prevents a duplicate. Preserve human
+  return-to-draft protections, and never treat a reminder as authorization
+  to promote.
 - **FR-006**: Duplicate or concurrent events MUST produce at most one
   transition and one notice for the same handoff. Reserve before posting
   the notice, separately from the hold label. Verify tracking history and
   ownership; absent or conflicting records after reservation require manual
   recovery. Do not repeat a denied write. After an uncertain ready result,
-  reconcile live state and intervening activity with GitHub. Allow at most
-  one retry only after confirming the
-  unchanged draft, no intervening change or dispute and fresh eligibility.
-  Otherwise report the observed state or request manual verification.
+  confirm the transition only when the persisted original writer matches
+  the ready-event actor, the exact head and draft round match, and complete
+  verified history since reservation rules out intervening pushes, holds
+  (including removed holds) and conversions. Otherwise require manual
+  reconciliation; never automatically retry or reverse an uncertain or
+  disputed transition, dispatch downstream work, or claim verified starts
+  from unverified evidence.
 - **FR-007**: For automatic and manual readiness, verify actual starts of
   Copilot code review, independent spec-conformance review and full
   validation separately against this PR, revision and readiness event,
-  including without a new push. Requests, draft-only results and stale or
-  skipped attempts do not prove a start. Distinguish starts from outcomes.
+  including without a new push. Accept verified review-triggered SDD-gates
+  runs, uniquely bound recovery dispatches for the same PR, head and current
+  ready event, and reruns whose current attempt actually started after
+  readiness. Verify workflow, revision, round, attempt and actual jobs;
+  ambiguous associations remain missing. Requests, draft-only results and
+  stale or skipped attempts do not prove a start. Distinguish starts from
+  outcomes.
   For full validation require the dispatch receipt for that reservation
   and independently verify the run ID, PR, revision, ready event, current
   attempt and actual jobs. Never redispatch an uncertain request.
@@ -221,15 +261,22 @@ start in turn and compare the status with a complete handoff.
 
 - **SC-001**: Every eligible successful scenario reaches review with zero
   maintainer clicks, exactly one transition and at most one notice, even
-  with overlapping events or a lost response.
+  with overlapping events or a lost response. An uncertain attempt counts
+  only after matching writer and ready actor, exact head and round, and
+  complete verified history.
 - **SC-002**: Every change, hold, return, stale result or other disqualifier
   detected before the call yields zero ready calls. Every in-flight push
   or hold yields a maintainer alert with actual state and zero retries,
   automatic reversals, downstream dispatches or verification claims for
-  the disputed revision. Every fallback identifies revision, reason and next step.
+the disputed revision. An uncertain attempt that cannot be fully verified
+requires manual reconciliation without an automatic retry. Every fallback
+identifies revision, reason and next step.
 - **SC-003**: In every no-push scenario, all three downstream starts are
   individually accounted for. Suppressing any one yields a recovery action
   for that item and zero false reports of successful review or validation.
+  Verified review-triggered gates runs, uniquely bound recovery dispatches
+  and qualifying post-ready rerun attempts count only with matching workflow,
+  PR, revision, round, attempt and jobs.
 - **SC-004**: Local and assessment cases retain their existing behavior;
   no scenario grants authority or takes a merge decision for a person.
 

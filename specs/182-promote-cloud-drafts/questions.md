@@ -1,27 +1,26 @@
 ---
 feature: 182-promote-cloud-drafts
 gate: analyze
-round: 2
-status: answered
+round: 3
+status: open
 ---
 
-# Answered question: implementation approval
+# Open question: renewed implementation approval
 
-Analysis pass 2 found no unresolved findings after applying the
-[four pass 1 decisions](https://github.com/PerfectThymeTech/agentic-engineering/pull/225#issuecomment-7810652713).
-The [specification](spec.md), [plan](plan.md) and [11 tasks](tasks.md)
-at `dc04242` were presented for approval at `a2bb46a`.
+Analysis pass 3 found no unresolved findings across the revised specification,
+plan, data model, contract, quickstart and tasks. All 13 functional and success
+criteria have task coverage, and all 28 constrained fields have exact task
+citations. The design has changed in response to the four maintainer decisions,
+so the previous implementation approval no longer applies.
 
-## Q1: Implementation approval
+## Q1: Renewed implementation approval
 
-**Question:** Do you approve the spec, plan, and tasks for implementation?
+**Question:** Do you approve the revised spec, plan and tasks for implementation?
 
-Why it matters: Approval starts implementation automatically. It does not
-authorize live promotion, activation, permission changes or merge.
+Why it matters: Approval starts implementation at T016. It does not authorize
+live promotion, workflow activation, permission changes or merge.
 
 | Option | Description |
 | --- | --- |
-| A | Approve: start implementation with T001. |
+| A | Approve: resume implementation at T016. |
 | B | Request changes: describe what to revise. |
-
-**Answer:** A — [@marvinbuss approved implementation on PR #225](https://github.com/PerfectThymeTech/agentic-engineering/pull/225#issuecomment-7811135297).

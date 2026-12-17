@@ -30,6 +30,12 @@
   No automatic conversion in either direction for a held PR. Identify the
   initial round by PR creation and each later round by its latest conversion
   ID, even if the head never changed.
+- When automation is disabled, suppress the manual readiness reminder only
+  while `sdd:hold-ready` is currently present. Its verified removal restores
+  the reminder unless verified tracking history independently prevents a
+  duplicate. A historical hold alone does not suppress it. Neither the
+  reminder nor label removal releases a human return-to-draft hold or
+  authorizes promotion.
 
 ## Tracking and reservations
 
@@ -46,8 +52,9 @@ job identity, not the relay, for tracking.
    application and comment, matching repository, PR, ID, ordered bot-only
    edits and intact prior reservations. Update the round notice in place.
    Persist and read back each [operation key and attempt](../data-model.md)
-   before making the call. A reservation left by a crash is not permission
-   to send the request.
+   before making the call, including the original writer identity and
+   timeline boundary. A reservation left by a crash is not permission to
+   send the request.
 3. A tracking label without its comment on restart, an orphaned comment,
    removal, conflicting ownership, incomplete history or uncertain creation
    requires manual recovery in the check summary. Never recreate a record,
@@ -69,20 +76,26 @@ job identity, not the relay, for tracking.
    Recollect **all** eligibility inputs after reservation, ending with live
    head, draft and holds immediately before the write. Stop on disagreement.
    Use the PR node ID. Re-read GitHub after success, failure or timeout.
-   Compare the observed head, actor and ordered events since the last check,
-   not just the draft flag or current labels. A push, hold or conversion
-   during the call makes the result **disputed**, even after apparent
-   success. Persist the dispute, show actual draft/ready state and head,
-   and alert the maintainer to inspect the timeline. Preserve human returns.
-   No retry, automatic reversal, downstream dispatch or verification claim
-   for the disputed revision. Check this stop before the already-ready path
-   on every sweep. If readback fails, report unknown state and require
-   reconciliation rather than guessing.
-3. Never repeat a refusal. Permit one reserved **ready** retry only for a transient
-   uncertain result with affirmative evidence of the unchanged draft and
-   no intervening change or dispute, after a fresh full eligibility check. Unknown
-   history, an unresolved reservation or an uncertain second result stops
-   automation. Never retry a lost notice blindly.
+   Compare the observed head, actor and complete ordered history since the
+   reservation, not just the draft flag or current labels. A push, hold
+   (including one later removed) or conversion during the call makes the
+   result **disputed**, even after apparent success. Persist the dispute,
+   show actual draft/ready state and head, and alert the maintainer to
+   inspect the timeline. Preserve human returns. No retry, automatic
+   reversal, downstream dispatch or verification claim for the disputed
+   revision. Check this stop before the already-ready path on every sweep.
+   If readback or complete history is unavailable, report unknown state and
+   require manual reconciliation rather than guessing.
+3. Never repeat a refusal. Confirm a later ready observation after an
+   uncertain result only when the ready-event actor matches the persisted
+   original writer, the exact head and draft round still match, and
+   complete verified history since reservation rules out intervening
+   pushes, holds (including removed holds) and conversions. Otherwise
+   require manual reconciliation; never automatically retry or reverse
+   the transition, dispatch downstream work or claim verified starts from
+   unverified evidence. A retry is permitted only for an affirmative
+   pre-call abort that proves no request was sent, after fresh eligibility.
+   Never retry a lost notice blindly.
 
 ## Handoff and output
 
@@ -94,7 +107,7 @@ current ready round. Distinguish execution from both request and success.
 | --- | --- | --- |
 | Code review | Copilot reviewer dynamic job processing the request or a verified current Copilot review | Request Copilot review if none is active |
 | Spec review | `sdd-spec-review.lock.yml` agent executing Copilot or its verified current review | Check workflow policy and apply `sdd:re-review` if idle |
-| Full validation | Receipt-bound CI run with Harness, Dependency review and Project work started, plus separate ready SDD gates execution | Inspect the reserved run and missing jobs or refresh gates; reconcile uncertain requests manually, never resend them |
+| Full validation | Receipt-bound CI run with Harness, Dependency review and Project work started, plus verified ready SDD-gates execution | Inspect the reserved run and missing jobs or refresh gates; reconcile uncertain requests manually, never resend them |
 
 1. Reconcile existing runs including queued work. Require one matching open
    PR, the same ready event and head, an unchanged trusted CI workflow with
@@ -114,7 +127,20 @@ current ready round. Distinguish execution from both request and success.
    head and round before publishing. Reject superseded, queued, skipped,
    draft-only or mixed-attempt evidence. A receipt alone proves no start.
 
+For SDD-gates execution, accept a verified `pull_request_review` run. A
+`workflow_dispatch` recovery run counts only when its run ID and PR input,
+branch/head and complete timeline uniquely bind it to this PR, current
+draft round and ready event. A rerun of an earlier run counts only when its
+current attempt actually started after the ready event. For each, verify
+the trusted workflow, PR, revision, current round, attempt and executing
+jobs; ambiguous associations remain missing. These gate-run proofs do not
+replace the separate dispatch receipt required for full CI.
+
 No automated review retry or change to final checks, findings or queue.
+
+Pass the existing `SDD_MAINTAINERS` variable into gates status refresh so
+variable-only maintainers are recognized consistently with hold and
+notification reads. Do not change the variable value or permissions.
 
 Show **state · revision · next actor · action** first in #155's compact
 summary, then separate linked starts and recovery. Use the existing

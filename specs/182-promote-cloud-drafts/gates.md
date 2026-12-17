@@ -1,20 +1,20 @@
 ---
 feature: 182-promote-cloud-drafts
 issue: 182
-awaiting: agent
+awaiting: human
 clarify: passed
-clarify_rounds: 1
+clarify_rounds: 3
 plan: done
 tasks: done
 analyze: passed
-analyze_passes: 2
+analyze_passes: 3
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 2
-converge_gap_passes: 1
+converge_gap_passes: 0
 review_rounds: 2
 updated: 2026-12-17
 ---
@@ -97,3 +97,11 @@ on the human's behalf.
 - 2026-12-17 — converged after 2 passes; tests green. Pass 2 checked FR-001–009, SC-001–004, 14 scenarios, T001–T015, five plan decisions and principles I–VII with no remaining findings. All 959 offline harness tests, action pins, ShellCheck and actionlint passed. PSScriptAnalyzer 1.24.0 had one existing warning and no errors; five gh-aw workflows compiled without drift. No live promotion, dispatch or rollout.
 - 2026-12-17 — review round 1: 2 applied, 0 rejected, 3 escalated
 - 2026-12-17 — review round 2: 0 applied, 0 rejected, 1 escalated
+- 2026-12-17 — review decisions reopen approved design; implementation waits for renewed approval
+- 2026-12-17 — clarify passed after 2 rounds; review decisions are explicit and fresh scan found no remaining questions
+- 2026-12-17 — plan and tasks updated for consolidated review decisions; T016-T019 await renewed approval
+- 2026-12-17 — clarification wording refined to preserve independent tracking-history duplicate prevention; reopen design gates
+- 2026-12-17 — clarify passed after 3 rounds; fresh scan after wording refinement found no remaining questions
+- 2026-12-17 — revised plan and T016-T019 reviewed against final clarified spec
+- 2026-12-17 — analyze passed after 3 passes; no unresolved findings, waiting for renewed approval
+- 2026-12-17 — analyze passed after 3 passes; renewed implementation approval requested for the revised design

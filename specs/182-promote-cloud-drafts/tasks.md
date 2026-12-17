@@ -39,7 +39,7 @@ Goal: simulate uncertain and forbidden changes; inspect the resulting
 revision, reason, actor and action without posting real comments.
 
 - [X] T006 [US3] Test then implement bot tracking label reservation before comment creation, history and ownership validation, per-round records, operation readback and bounded reconciliation in `tooling/ci/readiness_github.py`, `tooling/ci/readiness.py` and `tooling/tests/test_readiness.py` (FR-005/006; SC-001/002). Enforce `data-model.md`: `Tracking.labelEvent`, `Tracking.comment`, `Reservation.key`, `Reservation.attempt`, `Reservation.result`.
-  Check: `python3 -m unittest tooling.tests.test_readiness -v` (quickstart) verifies label-first order; restart in the gap, deletion, relabeling, spoofed or conflicting edits require manual recovery without recreation or budget reset. Replay overlap, lost success, refusal, dispute and subsequent conversion: at most one transition, no repeat denial or disputed write and at most one reconciled transient ready retry.
+  Check: `python3 -m unittest tooling.tests.test_readiness -v` (quickstart) verifies label-first order; restart in the gap, deletion, relabeling, spoofed or conflicting edits require manual recovery without recreation or budget reset. Replay overlap, lost success, refusal, dispute and subsequent conversion; expect at most one transition, no repeated denial or disputed write, and no replacement record or attempt reset.
 - [X] T007 [US3] Test then extend `tooling/ci/notify.py` and `tooling/ci/status_block.py` with optional handoff rendering and safe in-place updates in `tooling/tests/test_pr_state.py` (FR-005; SC-002/004). Keep old callers working. Preserve human text, gate details and only same-head, same-round observations across refreshes; discard stale data and fall back to the check summary when posting is unsafe.
   Check: `python3 -m unittest tooling.tests.test_pr_state tooling.tests.test_gates.NotifyTest tooling.tests.test_sweep_replay -v` (quickstart) shows state, revision, next actor/action first, one reasoned notice, actual state and maintainer alert on dispute, no bypass reminder, no overwrites on ambiguous ownership or concurrent edits and unchanged assessment output.
 
@@ -69,6 +69,9 @@ pushes: the adapter, status code and fixtures overlap. Within a story,
 independent scenarios can be prepared together (US1 completion orders,
 US2 hold types, US3 lost/denied responses, US4 three missing-start cases).
 No task authorizes rollout, live testing, approval or merge.
+After renewed approval, implement Phase 9 in task-ID order; it updates the
+verified hold, uncertainty, status and start evidence without enabling any
+live promotion or changing permissions.
 
 ## Phase 8: Convergence
 
@@ -80,3 +83,26 @@ No task authorizes rollout, live testing, approval or merge.
   Check: `python3 -m unittest tooling.tests.test_readiness -v` with skipped review, ready gates and receipt-bound CI work before 300 seconds. Expect immediate recovery only for the affected row, pending for queued work, no stale proof or redispatch, and independent updates on late evidence.
 - [X] T015 Test then separate observation of an undisputed ready handoff from active-work restrictions in `tooling/ci/readiness_github.py` per FR-005/007/008 and US4/AC2 (partial). Do not let a pending author request or triage run hide independent starts on an already verified cloud feature. Preserve eligibility and attribution checks for writes.
   Check: `python3 -m unittest tooling.tests.test_readiness tooling.tests.test_pr_state tooling.tests.test_sweep_replay -v` with manual readiness or a replay during active work. Expect three current start rows and timely recovery, no unsafe dispatch or promotion, no duplicate notice and no observations attributed to unrelated or disputed revisions.
+
+## Phase 9: Review-driven design revisions
+
+These tasks are new work from the maintainer's consolidated review decisions.
+They refine behavior beyond the completed baseline and remain unchecked
+until renewed human implementation approval.
+
+### US2 — Keep control of a draft (P1)
+
+- [ ] T016 [US2] Test then pass the existing `SDD_MAINTAINERS` variable to the `Refresh the status block` step in `.github/workflows/sdd-gates.yml` and add variable-only maintainer coverage in `tooling/tests/test_auto_continue.py` and `tooling/tests/test_pr_state.py` (FR-004/005; SC-002/004). Enforce `data-model.md`: `Authority.maintainers` and `Draft.holds`. Keep notification and status-refresh identity handling consistent; do not change the variable value or permissions.
+  Check: `python3 -m unittest tooling.tests.test_auto_continue tooling.tests.test_pr_state -v` (Harness checks) confirms the existing variable reaches status refresh and a maintainer present only in that variable can release the temporary hold without losing the verified notice.
+
+### US3 — Recover when promotion is unavailable (P1)
+
+- [ ] T017 [US3] Test then restrict uncertain ready reconciliation in `tooling/ci/readiness.py`, `tooling/ci/readiness_github.py` and `tooling/tests/test_readiness.py` (FR-003/006; SC-001/002). Enforce `data-model.md`: `Reservation.writer`, `Reservation.history`, `Reservation.result`, `Draft.round`, `Draft.history` and `Handoff.event`. Confirm only when the original writer matches the ready actor, the exact head and round match, and complete verified history rules out intervening pushes, holds (including removed holds) and conversions; otherwise require manual reconciliation with no retry, reversal, dispatch or verified-start claim.
+  Check: `python3 -m unittest tooling.tests.test_readiness -v` (quickstart) confirms the matching actor and complete unchanged history; mismatched actor/head/round, missing pages, a push, added-then-removed hold or conversion remains manual and triggers no downstream work.
+- [ ] T018 [US3] Test then change the automation-off manual reminder in `tooling/ci/notify.py` and `tooling/tests/test_gates.py` (FR-004/005; SC-002/004). Enforce `data-model.md`: `Draft.holds` and `Tracking.labelEvent` remain independent of reminder eligibility. Suppress for a hold only while the temporary hold label is currently present; its removal restores the reminder unless verified tracking history independently prevents a duplicate. Neither case releases a human return-to-draft hold or authorizes promotion.
+  Check: `python3 -m unittest tooling.tests.test_gates.NotifyTest -v` (quickstart) verifies current hold, removed hold, valid tracking duplicate prevention and returned-to-draft cases, with no reminder that asks a person to bypass a current hold.
+
+### US4 — Verify the handoff (P1)
+
+- [ ] T019 [US4] Test then verify post-ready SDD-gates review events, uniquely bound recovery dispatches and qualifying reruns in `tooling/ci/readiness.py`, `tooling/ci/readiness_github.py` and `tooling/tests/test_readiness.py` (FR-007/008; SC-003). Enforce `data-model.md`: `GateRecovery.receipt`, `Handoff.event`, `Start.proof` and `Start.state`. Verify workflow, PR, head, round, current attempt and actual jobs; count a rerun only when that attempt started after readiness. Keep the independent full-CI `Dispatch.runId` receipt requirement and leave ambiguous associations missing.
+  Check: `python3 -m unittest tooling.tests.test_readiness -v` (quickstart) counts a verified review-triggered run, exact recovery receipt and post-ready rerun attempt; rejects wrong workflow/PR/head/round, pre-ready attempts, missing jobs and ambiguous receipts without substituting a SHA/time match.
