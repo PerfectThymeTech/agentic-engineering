@@ -80,7 +80,7 @@ even when totals look better. Run each candidate against the same histories.
   Check: `python3 -m unittest tooling.tests.test_sweep_replay tooling.tests.test_gates.TriageSweepTest -v`
   (quickstart) preserves the 20-second check, ten-minute cap and final check,
   independent reviews, active writer, dispatch visibility and human stops.
-- [ ] T008 [US2] Test both shutdown races and recovery modes in `tooling/tests/test_sweep_replay.py` using the existing continuation and CI fixtures (FR-003, FR-005, FR-007).
+- [X] T008 [US2] Test both shutdown races and recovery modes in `tooling/tests/test_sweep_replay.py` using the existing continuation and CI fixtures (FR-003, FR-005, FR-007).
   Apply suppression to the initial pause observations too. Cross inactive
   and opted-in #185 coordination with optional CI off/on, including clean
   results closing incidents, retry deadlines, manual takeover and opt-outs.

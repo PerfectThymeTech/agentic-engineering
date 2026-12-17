@@ -20,6 +20,7 @@ from pathlib import Path
 from statistics import median
 from unittest.mock import patch
 
+from tooling.tests import test_ci_recovery_github as ci_tests
 from tooling.tests import test_continuation_wait as handoff_tests
 from tooling.tests import test_triage_decisions as decisions
 
@@ -224,7 +225,7 @@ def publication(change, already_visible):
     return action, clock[0]
 
 
-def shutdown(first, last, used):
+def shutdown(first, last, used, *, stop=None, event="workflow_run", last_event="workflow_run"):
     """Start the actual waiter at the first observation; the second arrives during its first sleep."""
     case = handoff_tests.HandoffTest()
     case.setUp()
@@ -233,21 +234,39 @@ def shutdown(first, last, used):
             dict(case.comment(f"<!-- sdd-auto-continue:relay after={i} approval=1 session={i} tasks=0 passes=0 -->"),
                  created_at="2026-12-15T10:50:00Z") for i in range(1, used + 1)]
         case.seconds = first
+        os.environ["GITHUB_EVENT_NAME"] = event
         case.assertEqual(triage_sweep.main(), 0)
 
         def advance(seconds):
             end = case.seconds + seconds
-            if case.seconds < last <= end:
+            if last is not None and case.seconds < last <= end:
                 case.seconds = last
-                with patch.dict(os.environ, {"HANDOFF": "", "GITHUB_RUN_ID": "91"}):
+                with patch.dict(os.environ, {"HANDOFF": "", "GITHUB_RUN_ID": "91", "GITHUB_EVENT_NAME": last_event}):
                     case.assertEqual(triage_sweep.main(), 0)
             case.seconds = end
 
         with patch.object(triage_sweep.time, "sleep", side_effect=advance):
             case.assertEqual(case.wait(), 0)
+        if first <= -300:
+            case.assertEqual(case.wait(run_id="91"), 0)
+            case.assertEqual(case.seconds, first + 300)
+            case.assertEqual((len(case.waits), case.rechecks, case.posts), (1, [], []))
+            return case.seconds, None
         case.assertEqual((len(case.waits), len(case.rechecks), len(case.posts)), (1, 1, 0))
         case.assertTrue(0 <= case.seconds <= 60)
+        if stop == "manual":
+            case.comments.append(case.comment("@copilot continue"))
+        elif stop == "head":
+            case.pr["head"]["sha"] = "c" * 40
+        elif stop == "human":
+            case.ledger = case.ledger.replace("awaiting: agent", "awaiting: human")
+        elif stop == "off":
+            os.environ["SDD_AUTO_CONTINUE"] = "off"
         case.recheck()
+        case.recheck()
+        if stop:
+            case.assertFalse(case.posts)
+            return case.seconds, None
         case.assertEqual(len(case.posts), 1)
         marker = re.search(r"after=88 approval=1 session=(\d+) ", case.posts[0][-1])
         case.assertIsNotNone(marker)
@@ -1058,17 +1077,18 @@ def pull(number, *, head=HEAD, repo=REPO, state="open"):
             "base": {"repo": {"full_name": REPO}}, "user": {"login": "owner", "type": "User"}}
 
 
-def completion_pair(source, substitute="absent", *, at=2, cutoff=20, conclusion="success"):
+def completion_pair(source, substitute="absent", *, at=2, cutoff=20, conclusion="success", gap=5):
     """The substitute result exists even if its notification never arrives."""
     def result(name, second):
         event = "check_run" if name == "external" else "workflow_run"
         return Completion(second, event, name, HEAD, conclusion=conclusion)
 
     first = result(source, at)
-    other = result("CI" if source == "external" else "external", at + 5)
+    alternative = "CI" if source == "external" else "external"
+    other = result(source if substitute == "same-source" else alternative, at + gap)
     deliveries = (Delivery(1, at, first),)
     if substitute != "absent":
-        deliveries += (Delivery(2, at + 5, other, cancelled_before_lookup=substitute == "cancelled"),)
+        deliveries += (Delivery(2, other.second, other, cancelled_before_lookup=substitute == "cancelled"),)
     case = Workload(f"{source}/{substitute}", cutoff, (first, other), deliveries, ())
     return paired_replay(case, lambda d: d.result.producer == source)
 
@@ -1337,3 +1357,149 @@ class ReviewRecoveryTest(unittest.TestCase):
             self.assertFalse(triage_sweep.wait_until_dispatched(
                 lambda: [], 14, decisions.at(1), set(), lambda delay: clock.__setitem__(0, clock[0] + delay)))
         self.assertEqual(clock[0], 30)
+
+
+def pause_pair(source, first, last, overlap):
+    return completion_pair(source, "delivered" if overlap else "same-source",
+                           at=first, gap=last - first, cutoff=60)
+
+
+def relay_actions(trace, used, stop=None):
+    relay = Obligation(14, HEAD, "relay", "session-88", 0, 60, repo="o/r")
+    observations = [d for d, _ in trace.observations]
+    outcomes = []
+    if observations:
+        first, last = observations[0], observations[-1]
+        at, session = shutdown(first.second, last.second if last != first else None, used, stop=stop,
+                               event=first.result.event, last_event=last.result.event)
+        if session is not None:
+            if session != used + 1:
+                raise AssertionError("Relay used the wrong continuation allowance")
+            outcomes.append(Outcome(relay, at, f"session:{session}", delivery=first.occurrence))
+    return match_actions([] if stop else [relay], outcomes, trace.workload.cutoff)
+
+
+def recovery_actions(trace, coordinate, enabled, *, opt_out=False):
+    """Project #185 writer admission only. CI recovery executes against the existing fake services."""
+    case = ci_tests.SweepIntegrationTest()
+    case.setUp()
+    try:
+        first = trace.workload.results[0]
+        clean = first.conclusion == "success"
+        incident = Obligation(7, HEAD, "clear" if clean else "retry", "run-101", first.second, repo=ci_tests.REPO)
+        review = Obligation(7, HEAD, "coordinate", "ready", first.second, repo=ci_tests.REPO)
+        expected = ([review] if coordinate else []) + ([incident] if enabled and not opt_out else [])
+        if clean:
+            # Both sides begin with the same outstanding retry, even when later opted out.
+            case.assertEqual(case.sweep()[0], 0)
+            case.ci.rerun("success")
+        case.env["SDD_AUTO_FIX_CI"] = "on" if enabled else "off"
+        case.variables["SDD_AUTO_FIX_CI"] = "on" if enabled and not opt_out else "off"
+        writes = len(case.history.writes)
+        outcomes = []
+        pending_review = coordinate
+        for d, _ in trace.observations:
+            if pending_review and d.result.head == case.pr.pr["head"]["sha"]:
+                outcomes.append(Outcome(review, d.second, f"writer:{d.occurrence}"))
+                pending_review = False
+            case.env["GITHUB_EVENT_NAME"] = d.result.event
+            retries = len(case.retry.endpoints)
+            updates = len(case.history.writes)
+            case.assertEqual(case.sweep()[0], 0)
+            if clean:
+                case.assertEqual(len(case.retry.endpoints), retries)
+                changed = len(case.history.writes) > updates and "passed" in case.history.comments[0]["body"]
+            else:
+                changed = len(case.retry.endpoints) > retries
+            if changed:
+                outcomes.append(Outcome(incident, d.second, f"ci:{d.occurrence}"))
+        if not enabled or opt_out:
+            case.assertEqual(len(case.history.writes), writes)
+        case.assertFalse(case.relay_comments)
+        case.assertLessEqual(len(case.retry.endpoints), 1)
+        return match_actions(expected, outcomes, trace.workload.cutoff)
+    finally:
+        case.doCleanups()
+
+
+def retry_deadline(trace, running, first_observation):
+    case = ci_tests.NotificationTest()
+    case.setUp()
+    try:
+        case.assertEqual(case.watch().outcome, "requested")
+        if running:
+            case.ci.run.update(status="in_progress", run_started_at="2026-12-10T11:05:00Z", run_attempt=2)
+        start = datetime.fromisoformat(ci_tests.LATER.replace("Z", "+00:00"))
+        stop = Obligation(7, HEAD, "stop", "run-101", first_observation, first_observation, ci_tests.REPO)
+        outcomes = []
+        deadline = 300 + 7200 if running else 1200
+        for at in [deadline - 1, *(d.second for d, _ in trace.observations)]:
+            alerts = len(case.alerts)
+            case.watch((start + timedelta(seconds=at)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            if len(case.alerts) > alerts:
+                outcomes.append(Outcome(stop, at, f"alert:{at}"))
+        case.assertEqual(len(case.retry.endpoints), 1)
+        case.assertEqual(len(case.alerts), 1)
+        return match_actions([stop], outcomes, trace.workload.cutoff)
+    finally:
+        case.doCleanups()
+
+
+class ShutdownReplayTest(unittest.TestCase):
+    def test_suppress_initial_observation_before_starting_either_waiter(self):
+        for first, last, used in ((-146, -117, 2), (-36, -20, 7)):
+            for source in SOURCES:
+                for overlap in (False, True):
+                    control, candidate = pause_pair(source, first, last, overlap)
+                    before, after = [relay_actions(trace, used) for trace in (control, candidate)]
+                    self.assertTrue(before.safe)
+                    self.assertEqual(len(before.dispatches), 1)
+                    self.assertEqual(after.safe, overlap)
+                    self.assertEqual(len(after.dispatches), int(overlap))
+                    self.assertEqual(len(after.missed), int(not overlap))
+
+    def test_manual_takeover_new_head_human_gate_and_opt_out_before_recheck(self):
+        for stop in ("manual", "head", "human", "off"):
+            for trace in pause_pair("external", -36, -20, True):
+                result = relay_actions(trace, 7, stop)
+                self.assertTrue(result.safe)
+                self.assertFalse(result.dispatches)
+
+    def test_duplicate_cannot_restart_expired_wait(self):
+        control, _ = pause_pair("CI", -600, -580, False)
+        self.assertEqual(len(relay_actions(control, 2).missed), 1)
+
+
+class RecoveryModeTest(unittest.TestCase):
+    def test_coordination_and_ci_are_independent_for_failure_and_clean_completion(self):
+        for source in SOURCES:
+            for coordination in (False, True):
+                for recovery in (False, True):
+                    for conclusion in ("failure", "success"):
+                        for substitute in ("delivered", "cancelled"):
+                            pair = completion_pair(source, substitute, conclusion=conclusion)
+                            before, after = [recovery_actions(t, coordination, recovery) for t in pair]
+                            self.assertTrue(before.safe)
+                            self.assertEqual(len(before.delays), int(coordination) + int(recovery))
+                            if substitute == "delivered":
+                                self.assertTrue(after.safe)
+                                self.assertEqual(after.extra(before), {o: 5 for o in before.delays})
+                            else:
+                                self.assertEqual(after.missed, set(before.delays))
+
+    def test_live_opt_out_prevents_retry_not_review_coordination(self):
+        for trace in completion_pair("SDD gates", "delivered", conclusion="failure"):
+            result = recovery_actions(trace, True, True, opt_out=True)
+            self.assertTrue(result.safe)
+            self.assertEqual([o.kind for o in result.delays], ["coordinate"])
+
+    def test_next_observation_cannot_move_retry_deadlines(self):
+        for source in SOURCES:
+            for running, deadline in ((False, 1200), (True, 300 + 7200)):
+                for offset in (0, 19):
+                    at = deadline + offset
+                    pair = completion_pair(source, "delivered", at=at, cutoff=at + 10)
+                    before, after = [retry_deadline(t, running, at) for t in pair]
+                    self.assertTrue(before.safe)
+                    self.assertEqual(list(before.delays.values()), [0])
+                    self.assertEqual(after.invalid, set(before.delays))
