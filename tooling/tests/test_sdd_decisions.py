@@ -130,15 +130,21 @@ class GroupedReplyTest(unittest.TestCase):
         self.assertEqual([q["id"] for q in view["settled"]], ["Q2"])
         self.assertEqual([q["id"] for q in view["reply_issues"]], ["Q1"])
 
-    def test_retired_snapshot_cannot_share_a_list_id_with_a_different_ready_choice(self):
+    def test_restart_rejects_recycled_or_unaccounted_retired_snapshot_ids(self):
         data = clarify()
         present(data)
-        data["previous"].append(dict(choice("Q2"), scope="Other", presented=dict(
-            data["previous"][0]["presented"], status="superseded")))
+        retired = dict(data["previous"][0]["presented"], status="superseded")
+        data["previous"].append(dict(choice("Q2"), scope="Other", presented=retired))
         data["replies"] = [reply({"Q1": "A"})]
-        view = decisions.reconcile(data)
-        self.assertEqual(view["settled"], [])
-        self.assertEqual([q["id"] for q in view["reply_issues"]], ["Q1"])
+        for pid, history, valid in (("p1", [], False), ("p2", [], False), ("p2", ["p2"], True)):
+            with self.subTest(pid=pid, history=history):
+                retired["presentation_id"] = pid
+                data["presentation"]["prior_ids"] = history
+                result = run_cli(json.dumps(data))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                view = json.loads(result.stdout)
+                self.assertEqual([q["id"] for q in view["settled"]], ["Q1"] if valid else [])
+                self.assertEqual([q["id"] for q in view["reply_issues"]], [] if valid else ["Q1"])
 
     def test_partial_reply_survives_unrelated_revision_with_presentation_id(self):
         data = clarify()
@@ -154,6 +160,13 @@ class GroupedReplyTest(unittest.TestCase):
         restarted = run_cli(json.dumps(data))
         self.assertEqual(restarted.returncode, 0, restarted.stderr)
         self.assertEqual(json.loads(restarted.stdout), view)
+        data["replies"].append(dict(reply({"Q2": "B"}), source=SOURCE + "2"))
+        resumed = run_cli(json.dumps(data))
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        answered = json.loads(resumed.stdout)
+        self.assertEqual(answered["reply_issues"], [])
+        self.assertEqual([[e["answer"] for e in q["evidence"]] for q in answered["settled"]],
+                         [["UTF-8"], ["UTF-16"]])
 
     def test_late_letter_at_same_revision_is_reported_not_remapped(self):
         data = clarify()

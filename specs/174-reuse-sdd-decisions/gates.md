@@ -105,3 +105,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T013 (Phase 9: Convergence)
 - 2026-12-17 — T013: restart regressions initially accepted Q1 without a frozen list and rejected the publication projection. Validate exact ready membership and prior IDs before mapping replies, including A→B→A; isolate conflicting question snapshots. All 200 focused checks passed, including 74 decision tests. Local Spec Kit regeneration matches both sources byte for byte.
 - 2026-12-17 — implementation complete; T013 awaits sync verification and convergence
+- 2026-12-17 — T013 validation follow-up before completing convergence: cross-check retired snapshot IDs against the projected history; rerun the pass on the corrected revision
+- 2026-12-17 — T013 validation complete: reproduced and rejected omitted historical IDs visible in retired snapshots. A second same-ID reply after restart retains both independent answers exactly once. 107 focused checks passed and installed source parity confirmed.

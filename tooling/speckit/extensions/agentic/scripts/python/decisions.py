@@ -612,8 +612,9 @@ def _frozen_ready(data):
         _presentation_id(prior)
     for qid in _array(frozen["ready_ids"], "ready IDs"):
         _qid(qid)
+    prior_ids = set(frozen["prior_ids"])
     expected = set(frozen["ready_ids"])
-    if (frozen["gate"] != data["gate"] or pid in frozen["prior_ids"]
+    if (frozen["gate"] != data["gate"] or pid in prior_ids
             or len(expected) != len(frozen["ready_ids"])):
         return {}
 
@@ -623,7 +624,10 @@ def _frozen_ready(data):
         snapshot = old.get("presented")
         if not snapshot:
             continue
-        if snapshot.get("presentation_id") != pid:
+        other = snapshot.get("presentation_id")
+        if other != pid:
+            if other and snapshot["status"] in ("superseded", "settled") and other not in prior_ids:
+                return {}
             if snapshot["gate"] == data["gate"] and snapshot["status"] in ("ready", "blocked"):
                 ambiguous.add(old["id"])
             continue
