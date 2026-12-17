@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -52,3 +52,4 @@ on the human's behalf.
 - 2026-12-17 — analyze pass 1: @marvinbuss chose Q1: A (PR #210 comment 7799474340). Resolved C1 by moving invalid ID, hostile URL, duplicate key and identity conflict tests before parser implementation in T002. Recovery and cleanup remain in T003. Task wording changed; analysis and approval reset.
 - 2026-12-17 — analyze passed after 2 passes; waiting for approval. C1 verified in T002; 10/10 requirements and success criteria mapped, all 16 checklist items complete, no unresolved findings or accepted risks.
 - 2026-12-17 — approved for implementation by @marvinbuss (PR #210 comment 7799695790, design at f746328)
+- 2026-12-17 — implement session: T001–T001 (Phase 2: Foundational baseline)

@@ -2167,6 +2167,44 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertEqual((row["result"], row["attempt"]), ("failure", 2))
         self.assertTrue(row["url"].endswith("/runs/70/job/11"))
 
+    def opening(self, runs):
+        """Trace the opening lock step with a fixed dispatch time and no real waits."""
+        bash, jq = shutil.which("bash"), shutil.which("jq")
+        if not bash or not jq:
+            self.skipTest("bash or jq isn't installed")
+        script = self.block("      - name: Add the triage lock label and fail SDD gates for the round\n        run: |\n",
+                            "\n      - name: Write the review threads for the agent", 10)
+        self.assertNotIn("${{", script)
+        clock = r'''
+date() { echo 2026-12-17T00:00:00Z; }
+sleep() { echo "sleep $1" >> trace; }
+'''
+        fake = r'''#!/usr/bin/env bash
+echo "$*" >> trace
+case "$*" in
+  "pr edit "*|"workflow run "*|"run watch "*) ;;
+  "pr view "*) echo branch ;;
+  "run list "*) jq -r "${!#}" <<< "$RUNS" ;;
+  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "gh").write_bytes(fake.encode("utf-8"))
+            env = dict(PATH=os.pathsep.join([tmp, os.path.dirname(jq), os.environ["PATH"]]),
+                       GITHUB_REPOSITORY="octo/repo", PR="14", RUNS=json.dumps(runs))
+            result = subprocess.run([bash, "-c", "chmod +x gh || exit 1\n" + clock + script], cwd=tmp, env=env,
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return Path(tmp, "trace").read_text(encoding="utf-8").splitlines()
+
+    def test_opening_watches_the_single_dispatched_run(self):
+        calls = self.opening([{"databaseId": 41, "createdAt": "2026-12-17T00:00:00Z"}])
+        self.assertIn("pr edit 14 --repo octo/repo --add-label sdd:review-triage", calls)
+        self.assertEqual([c for c in calls if c.startswith(("workflow run ", "run watch "))], [
+            "workflow run sdd-gates.yml --repo octo/repo --ref branch -f pr=14",
+            "run watch 41 --repo octo/repo",
+        ])
+
     def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None, decision_id="", group=None):
         """Runs the thread snapshot step against fake `gh` responses and returns threads.json. The step's
         outputs (GITHUB_OUTPUT) are in self.outputs."""

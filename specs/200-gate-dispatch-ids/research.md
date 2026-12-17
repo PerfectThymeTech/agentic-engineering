@@ -11,10 +11,26 @@ request might already have started a run.
 **Rationale:** The opening step at `f311334` in
 `.github/workflows/sdd-review-triage.md:659-685` waits five seconds before
 each of up to 24 searches of ten recent runs. Even the first result can
-belong to someone else. With immediate visibility the baseline is one
-dispatch plus one list and five seconds of scheduled delay. The proposed
-path needs one dispatch, no list and no discovery delay. These are expected
-counts, not measured results; compare both with the same offline clock.
+belong to someone else. The proposed path needs one dispatch, no list and
+no discovery delay.
+
+## Opening lookup baseline (T001, SC-002)
+
+`TriageWorkflowTest.opening` ran the opening step at `048cedd` with PR 14
+on `branch`. Run 41 was visible immediately, created in the same second as
+the dispatch. The fake `gh` applied the step's own filter with `jq`.
+
+| Stage | Observed CLI operations | Simulated delay |
+| --- | --- | --- |
+| Lock and target lookup | 2 label edits, 1 PR branch read | 0 s |
+| Dispatch | 1 `workflow run` | 0 s |
+| ID discovery | 1 `run list` after `sleep 5` | 5 s |
+| Independent run or revision validation | None | 0 s |
+| Completion | 1 `run watch 41` | Not timed |
+
+The clock counts requested sleeps, not network latency or HTTP calls
+internal to `gh`. Compare the new path with the same fixture, excluding
+the pre-lock evidence scan and completion wait from discovery.
 
 ## Evidence and routing
 

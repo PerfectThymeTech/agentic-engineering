@@ -9,7 +9,7 @@ The existing `TriageWorkflowTest` harness and CI compiler suffice. No setup chan
 
 ## Phase 2: Foundational baseline
 
-- [ ] T001 Exercise the current opening step from `.github/workflows/sdd-review-triage.md` with a fake `gh` and clock in `tooling/tests/test_gates.py` (SC-002). Capture the original request counts and elapsed discovery time in `specs/200-gate-dispatch-ids/research.md`. Keep a reusable offline harness and a passing single-run characterization, not a requirement to poll.
+- [X] T001 Exercise the current opening step from `.github/workflows/sdd-review-triage.md` with a fake `gh` and clock in `tooling/tests/test_gates.py` (SC-002). Capture the original request counts and elapsed discovery time in `specs/200-gate-dispatch-ids/research.md`. Keep a reusable offline harness and a passing single-run characterization, not a requirement to poll.
   Check: `python3 -m unittest tooling.tests.test_gates.TriageWorkflowTest -v` (quickstart) passes; immediate visibility costs one list and five simulated seconds before the watch. Separate label, validation and completion work.
 
 ## Phase 3: User Story 1 — Follow the right attempt (P1, MVP)
