@@ -98,3 +98,13 @@ validation (US2), or statistics and rendering cases (US3).
   quickstart tests, pin check and pinned actionlint. Expect the report to
   name Python, preserve the other job's evidence and retain `ubuntu-latest`
   without copying raw log text, installing tools or dispatching any jobs.
+
+## Phase 8: Convergence
+
+- [ ] T008 Preserve valid fractional UTC timestamps on Python 3.10 per FR-004, FR-005 and SC-002 (partial).
+  First reproduce rejection of the seven-digit log marker in `tooling/tests/test_discovery_benchmark.py`
+  under Python 3.10's `fromisoformat` restriction. Update timestamp validation
+  in `tooling/ci/discovery_benchmark.py` without rounding the original fraction.
+  Check: run the offline quickstart tests. Expect both probes to survive,
+  exact timing for one through nine fractional digits and rejection of invalid
+  calendar dates and malformed timestamps. Do not dispatch jobs.
