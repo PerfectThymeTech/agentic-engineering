@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -80,3 +80,4 @@ on the human's behalf.
 - 2026-12-17 — implement session: T008 (Phase 6: Cross-cutting verification)
 - 2026-12-17 — T008: 39 conflict/freshness tests, 20 replay tests, action pins (19 files), pinned actionlint on both workflows and all 560 harness tests passed. Local fixture failures cleared with the complete pinned dependency-review bundle and PSScriptAnalyzer 1.24.0 from the official release, without changing checks. Harness job 154175955751 at 5479c18 also passed. Diff against main leaves review triage, required checks and merge policy unchanged.
 - 2026-12-17 — T008: push run 50015615776 at 5479c18 started one conflict job and skipped freshness. Reproduced all T006 workload totals and recovery cases; live before/after savings, notification latency and post-rollout default/manual recovery remain unmeasured. No live comments or dispatches used for testing.
+- 2026-12-17 — implementation complete
