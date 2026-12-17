@@ -343,3 +343,97 @@ class EvidenceTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(result.stderr, "error: invalid or unreadable evidence file\n")
+
+
+SWEEP = dict(RUN, path=".github/workflows/sdd-triage-sweep.yml", event="workflow_dispatch", run_attempt=1)
+WAIT = dict(JOB, run_attempt=1, name="Wait for Copilot's review", created_at=START)
+
+
+class CollectionTest(unittest.TestCase):
+    def setUp(self):
+        self.args = actions_latency.parse_args(BASE, observed_at=NOW)
+
+    @patch("tooling.repo.actions_latency.subprocess.run")
+    def test_paginate_filter_and_keep_attempts_with_their_original_run(self, run):
+        outside = [dict(SWEEP, id=i, created_at=END) for i in range(100, 200)]
+        first = [dict(WAIT, id=i) for i in range(1, 101)]
+        run.side_effect = [
+            response({"total_count": 101, "workflow_runs": outside}),
+            response({"total_count": 101, "workflow_runs": [dict(SWEEP, run_attempt=2)]}),
+            response({"total_count": 101, "jobs": first}),
+            response({"total_count": 101, "jobs": [dict(WAIT, id=101)]}),
+            response({"total_count": 1, "jobs": [dict(JOB, name=WAIT["name"], created_at=END)]}),
+        ]
+        evidence = actions_latency.collect_history(self.args)
+        self.assertEqual(run.call_count, 5)
+        self.assertEqual(len(evidence.runs), 1)
+        self.assertEqual(len(evidence.jobs), 102)
+        self.assertFalse(evidence.gaps)
+        self.assertIn("/attempts/1/jobs?", run.call_args_list[2].args[0][-1])
+        self.assertIn("/attempts/2/jobs?", run.call_args_list[4].args[0][-1])
+        groups = actions_latency.group_jobs(evidence, self.args.window)
+        self.assertEqual(sorted(len(rows) for rows in groups.values()), [1, 101])
+        self.assertEqual(sum(row.spillover for rows in groups.values() for row in rows), 1)
+        self.assertFalse(actions_latency.group_jobs(evidence, [self.args.window[1], NOW]))
+
+    @patch("tooling.repo.actions_latency.read_pages")
+    def test_split_capped_range_at_seconds_and_reuse_attempts(self, pages):
+        pages.side_effect = [
+            actions_latency.Pages([SWEEP], "capped"),
+            actions_latency.Pages([SWEEP]),
+            actions_latency.Pages([dict(SWEEP, id=55, created_at="2024-02-29T10:30:00Z")]),
+            actions_latency.Pages([]), actions_latency.Pages([]),
+        ]
+        cache = {}
+        result = actions_latency.collect_history(self.args, job_cache=cache)
+        self.assertEqual([r["id"] for r in result.runs], [42, 55])
+        self.assertFalse(result.gaps)
+        self.assertEqual([c.kwargs["created"] for c in pages.call_args_list[:3]], [
+            START + "..2024-02-29T10:59:59Z", START + "..2024-02-29T10:29:59Z",
+            "2024-02-29T10:30:00Z..2024-02-29T10:59:59Z"])
+        pages.side_effect = [actions_latency.Pages([SWEEP])]
+        actions_latency.collect_history(self.args, job_cache=cache)
+        self.assertEqual(pages.call_count, 6)
+
+    @patch("tooling.repo.actions_latency.read_pages")
+    def test_indivisible_cap_and_denied_attempt_keep_independent_evidence(self, pages):
+        self.args.window[1] = self.args.window[0].replace(microsecond=500000)
+        pages.side_effect = [actions_latency.Pages([RUN], "capped"),
+                             actions_latency.Pages([], "denied"),
+                             actions_latency.Pages([JOB, dict(JOB, id=2, run_id=7)])]
+        result = actions_latency.collect_history(self.args)
+        self.assertEqual(result.jobs, [JOB])
+        self.assertEqual({g[-1] for g in result.gaps}, {"capped", "denied", "unlinked"})
+        self.assertEqual(pages.call_count, 3)
+
+    @patch("tooling.repo.actions_latency.read_pages")
+    def test_missing_origins_bad_metadata_and_held_run(self, pages):
+        held = dict(SWEEP, conclusion="action_required")
+        pages.side_effect = [actions_latency.Pages([held, {"id": 9}, dict(SWEEP, id=8, created_at="bad")]),
+                             actions_latency.Pages([])]
+        result = actions_latency.collect_history(self.args)
+        self.assertEqual(result.runs, [held])
+        self.assertFalse(result.jobs)
+        self.assertEqual(len(result.gaps), 2)
+        self.assertEqual(pages.call_count, 2)
+
+    def test_group_by_stable_identity_not_titles_or_arbitrary_numeric_suffixes(self):
+        runs = [dict(SWEEP, id=1, display_title="SDD triage sweep: wait for PR #9"),
+                dict(SWEEP, id=2, display_title="SDD triage sweep: wait for PR #8 requested " + START),
+                dict(SWEEP, id=3, path="other.yml", workflow_id=2),
+                dict(SWEEP, id=4, event="push")]
+        jobs = [dict(WAIT, run_id=i, id=i) for i in (1, 2, 4)]
+        jobs += [dict(WAIT, run_id=i, id=100*i+n, name=f"Start review triage for PR #{n}")
+                 for i in (1, 3) for n in (8, 9)]
+        evidence = actions_latency.load_evidence(self.args, live={"runs": runs, "jobs": jobs})
+        groups = actions_latency.group_jobs(evidence, self.args.window)
+        self.assertEqual(sorted(len(rows) for rows in groups.values()), [1, 1, 1, 2, 2])
+        self.assertEqual(sum(len(rows) for rows in groups.values()), 7)
+
+    def test_skipped_wait_does_not_turn_an_ordinary_sweep_into_a_waiter(self):
+        runs = [SWEEP, dict(SWEEP, id=43)]
+        jobs = [WAIT, dict(WAIT, run_id=43, id=89, conclusion="skipped")]
+        jobs.extend(dict(WAIT, run_id=i, id=i, name="Resolve the pull requests to check") for i in (42, 43))
+        evidence = actions_latency.load_evidence(self.args, live={"runs": runs, "jobs": jobs})
+        groups = actions_latency.group_jobs(evidence, self.args.window)
+        self.assertEqual(len(groups), 4)

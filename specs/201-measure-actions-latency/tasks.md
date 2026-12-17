@@ -24,7 +24,7 @@ with the task ticked. Use synthetic evidence and mocked reads, not live CI.
 **Goal and independent test:** Inspect one window of two-stage sweeps with
 retries and non-starts. Reproduce SC-001 and SC-002 without PR evidence.
 
-- [ ] T004 [US1] Test paginated runs and attempt jobs in `tooling/tests/test_actions_latency.py`, then collect and group them in `tooling/repo/actions_latency.py` per FR-001–003 and `data-model.md` (`Run.id`, `Run.workflow_id`, `Run.created_at`, `Attempt.number`, `Job.id`).
+- [X] T004 [US1] Test paginated runs and attempt jobs in `tooling/tests/test_actions_latency.py`, then collect and group them in `tooling/repo/actions_latency.py` per FR-001–003 and `data-model.md` (`Run.id`, `Run.workflow_id`, `Run.created_at`, `Attempt.number`, `Job.id`).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) keeps both waiter titles together, preserves repeated job names and retries, splits capped searches, flags remaining gaps and assigns spillover once.
 - [ ] T005 [US1] Test status and interval boundaries in `tooling/tests/test_actions_latency.py`, then compute counts, pickup, execution and unioned wait steps in `tooling/repo/actions_latency.py` per FR-003–005 and `data-model.md` (`Attempt.created_at`, `Job.created_at`, `Job.started_at`, `Job.completed_at`).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) yields 12/30/8/5 seconds, separates queued, running, held, skipped and both cancellation cases, and never reports 20 parallel runner-seconds as elapsed time.

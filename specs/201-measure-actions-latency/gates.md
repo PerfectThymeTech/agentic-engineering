@@ -59,3 +59,6 @@ on the human's behalf.
 - 2026-12-17 — T003: tests first exposed ignored files and missing loader, then future jobs, cross-PR identity collisions and equivalent coverage timestamps. All 24 focused tests passed after fixes. Manual replay retained one action for two deliveries; supplemental facts were labelled and attempted history replacement exited 2 with fixed stderr.
 - 2026-12-17 — Phase 2 validation: 111 tests passed across actions_latency, doctor and triage_decisions after syncing main (97fbc72); git diff --check clean.
 - 2026-12-17 — paused after T003: Phase 2: Foundational reads and coverage done
+- 2026-12-17 — resumed: T004
+- 2026-12-17 — implement session: T004–T006 (Phase 3: User Story 1 — Locate a delay (P1, MVP))
+- 2026-12-17 — T004: tests exposed missing collection and collapsed ordinary/wait paths. All 30 tests passed including 102 jobs across two attempts, adjacent-window spillover, capped splits, denied reads and stable groups.

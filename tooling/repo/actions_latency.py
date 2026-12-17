@@ -2,7 +2,7 @@
 
 import argparse
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -406,6 +406,120 @@ def load_evidence(args, *, live=None) -> Evidence:
         else:
             actions.append(action)
     return Evidence(observed_at, runs, linked, events, actions, coverage, gaps)
+
+
+SWEEP_PATH = ".github/workflows/sdd-triage-sweep.yml"
+WAIT_JOB = "Wait for Copilot's review"
+WAIT_STEP = "Wait until Copilot's review lands"
+
+
+def _run_pages(repo, window, gaps):
+    # GitHub's inclusive, second-resolution search is a superset of [start, end).
+    start, end = window
+    first = start.replace(microsecond=0)
+    last = (end - timedelta(microseconds=1)).replace(microsecond=0)
+    pending = [(first, last)]
+    splits = 0
+    while pending:
+        left, right = pending.pop()
+        bounds = f"{_timestamp(left)}..{_timestamp(right)}"
+        page = read_pages(repo, "actions/runs", created=bounds)
+        if page.gap == "capped" and left < right and splits < 64:
+            middle = left + timedelta(seconds=(right - left) // timedelta(seconds=2))
+            pending.extend([(middle + timedelta(seconds=1), right), (left, middle)])
+            splits += 1
+        elif page.gap:
+            gaps.append(("runs", (bounds,), page.gap))
+        # Preserve the parent's evidence if a subrange fails. Deduplicate by run ID.
+        yield from page.records
+
+
+def collect_history(args, *, job_cache=None):
+    evidence = load_evidence(args)
+    if args.replay:
+        return evidence
+    cache = {} if job_cache is None else job_cache
+    gaps = evidence.gaps
+    runs = []
+    for row in _run_pages(args.repo, args.window, gaps):
+        try:
+            run = _history(row, "runs", args.repo, args.observed_at)
+        except ValueError:
+            gaps.append(("runs", (row.get("id"),), "invalid metadata"))
+            continue
+        if run is None:
+            continue
+        if not run.get("created_at"):
+            gaps.append(("runs", (run.get("id"),), "unattributed"))
+        elif args.window[0] <= utc_instant(run["created_at"]) < args.window[1]:
+            runs.append(run)
+    evidence.runs = _distinct("runs", runs, ("id",), gaps)
+    jobs = []
+    for run in evidence.runs:
+        run_id = run["id"]
+        attempts = run.get("run_attempt")
+        if not attempts or attempts > 100:
+            gaps.append(("jobs", (run_id,), "unknown attempt count" if not attempts else "capped"))
+        for attempt in range(1, min(attempts or 0, 100) + 1):
+            key = (args.repo, run_id, attempt)
+            if key not in cache:
+                cache[key] = read_pages(args.repo, f"actions/runs/{run_id}/attempts/{attempt}/jobs")
+            page = cache[key]
+            if page.gap:
+                gaps.append(("jobs", (run_id, attempt), page.gap))
+            for row in page.records:
+                if row.get("run_id", run_id) != run_id or row.get("run_attempt", attempt) != attempt:
+                    gaps.append(("jobs", (run_id, attempt), "unlinked"))
+                    continue
+                try:
+                    job = _history({"run_id": run_id, "run_attempt": attempt, **row}, "jobs",
+                                   args.repo, args.observed_at)
+                except ValueError:
+                    gaps.append(("jobs", (run_id, attempt), "invalid metadata"))
+                    continue
+                jobs.append(job)
+    evidence.jobs = _distinct("jobs", jobs, ("run_id", "run_attempt", "id"), gaps)
+    return evidence
+
+
+@dataclass
+class Observation:
+    run: dict
+    job: dict
+    spillover: bool
+
+
+def window_runs(evidence, window):
+    return {run["id"]: run for run in evidence.runs
+            if run.get("created_at") and window[0] <= utc_instant(run["created_at"]) < window[1]}
+
+
+def workflow_key(run):
+    if run.get("workflow_id"):
+        return f'id:{run["workflow_id"]}'
+    return f'path:{run["path"]}' if run.get("path") else f'unknown:run-{run["id"]}'
+
+
+def group_jobs(evidence, window):
+    runs = window_runs(evidence, window)
+    waiters = {(job["run_id"], job["run_attempt"]) for job in evidence.jobs
+               if job.get("name") == WAIT_JOB and job.get("conclusion") != "skipped"}
+    groups = {}
+    for job in evidence.jobs:
+        run = runs.get(job["run_id"])
+        if not run:
+            continue
+        name = job.get("name") or f'unknown:job-{job["id"]}'
+        variant = ""
+        if run.get("path") == SWEEP_PATH:
+            name = re.sub(r"^(Start review triage|Reconcile required CI) for PR #[0-9]+$", r"\1 for PR #", name)
+            if (run["id"], job["run_attempt"]) in waiters:
+                variant = "wait path"
+        key = (workflow_key(run), run.get("event") or "unknown", variant, name, job["run_attempt"])
+        spillover = any(job.get(k) and utc_instant(job[k]) >= window[1]
+                        for k in ("attempt_created_at", "created_at", "started_at", "completed_at"))
+        groups.setdefault(key, []).append(Observation(run, job, spillover))
+    return groups
 
 
 if __name__ == "__main__":
