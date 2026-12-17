@@ -10,6 +10,10 @@ from typing import Literal, NamedTuple
 
 MAX_GAP_PASSES = 5
 MAX_RESTARTS = 16
+MAX_PENDING = 3
+CHECKPOINT_SECONDS = 600
+EARLY_EVENTS = frozenset({"phase", "evidence", "human", "risk", "handoff", "reserve", "completion", "shared-state"})
+BATCH_EVENTS = EARLY_EVENTS | {"local-dependency", "test"}
 Publication = Literal["none", "due", "reconcile"]
 
 
@@ -42,6 +46,34 @@ def _identifier(value: str) -> bool:
 def _quantity(value: int) -> bool:
     """Use whole units (e.g. seconds or tokens); booleans are not measurements."""
     return type(value) is int and value >= 0
+
+
+@dataclass(frozen=True)
+class Batch:
+    """Unpublished task commits, oldest first. Only remote confirmation clears them."""
+    commits: tuple[str, ...] = ()
+    start: int | None = None
+    outcome: Literal["pending", "failed", "unknown"] = "pending"
+
+    def append(self, commit: str, now: int | None) -> "Batch":
+        if self.outcome != "pending" or len(self.commits) >= MAX_PENDING:
+            raise ValueError("publish or reconcile before adding another task")
+        if not _identifier(commit) or commit in self.commits:
+            raise ValueError("expected a distinct task commit")
+        return Batch(self.commits + (commit,), self.start if self.commits else now)
+
+    def publication(self, now: int | None, *, duration: int | None = 0,
+                    events: tuple[str, ...] = (), reliable: bool = True) -> Publication:
+        """Monotonic seconds. A post-action observation takes zero time; None means unbounded work."""
+        if self.outcome != "pending":
+            return "reconcile"
+        if not self.commits:
+            return "none"
+        if (reliable is not True or len(self.commits) >= MAX_PENDING or EARLY_EVENTS.intersection(events)
+                or not _quantity(self.start) or not _quantity(now) or now < self.start
+                or not _quantity(duration) or now + duration >= self.start + CHECKPOINT_SECONDS):
+            return "due"
+        return "none"
 
 
 @dataclass(frozen=True)

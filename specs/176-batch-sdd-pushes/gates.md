@@ -60,3 +60,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T002–T003 (Phase 2: Foundations)
 - 2026-12-17 — Phase 2: T002 (9eb84dd) and T003 (99b0d6f) published separately. 14 policy and 106 regression tests passed. T004 starts checkpoint timing; CLI and relay integration remain pending.
 - 2026-12-17 — paused after T003: Phase 2 done
+- 2026-12-17 — resumed: T004
+- 2026-12-17 — implement session: T004–T005 (Phase 3: US1 — Continue approved work)

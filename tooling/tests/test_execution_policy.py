@@ -100,6 +100,56 @@ class ExecutionTest(unittest.TestCase):
                 self.assertEqual(decision.actor, "human" if hold else "current writer")
 
 
+class BatchTest(unittest.TestCase):
+    def test_clock_starts_with_first_commit_and_does_not_slide(self):
+        empty = policy.Batch()
+        self.assertEqual(empty.publication(720, duration=1200), "none")
+        first = empty.append("a", 720)
+        second = first.append("b", 1260)
+        self.assertEqual((second.start, second.commits), (720, ("a", "b")))
+        self.assertEqual(second.publication(1260, duration=59), "none")
+        for duration in (60, 120, None, -1, True):
+            self.assertEqual(second.publication(1260, duration=duration), "due")
+        self.assertEqual(second.publication(1319), "none")
+        self.assertEqual(second.publication(1320), "due")
+        self.assertEqual(second.publication(1321), "due")
+
+    def test_third_commit_and_coincident_events_require_one_flush(self):
+        batch = policy.Batch().append("a", 0).append("b", 1).append("c", 2)
+        self.assertEqual(batch.publication(2), "due")
+        self.assertEqual(batch.publication(600, events=("phase", "completion", "reserve")), "due")
+        with self.assertRaises(ValueError):
+            batch.append("d", 3)
+        with self.assertRaises(ValueError):
+            policy.Batch().append("a", 0).append("a", 1)
+
+    def test_early_events_never_push_empty_batches(self):
+        empty = policy.Batch()
+        pending = empty.append("a", 10)
+        for event in ("phase", "evidence", "human", "risk", "handoff", "reserve", "completion", "shared-state"):
+            with self.subTest(event=event):
+                self.assertEqual(empty.publication(11, events=(event,)), "none")
+                self.assertEqual(pending.publication(11, events=(event,)), "due")
+        for event in ("local-dependency", "test"):
+            self.assertEqual(pending.publication(11, events=(event,)), "none")
+            self.assertEqual(pending.publication(610, events=(event,)), "due")
+        self.assertFalse(policy.decide(replace(READY, validated=False)).can_work)
+
+    def test_unreliable_timing_or_tracking_requires_immediate_publication(self):
+        pending = policy.Batch().append("a", 10)
+        for now in (9, None, True, float("nan")):
+            self.assertEqual(pending.publication(now), "due")
+        self.assertEqual(pending.publication(10, reliable=False), "due")
+        self.assertEqual(policy.Batch().append("a", None).append("b", 11).publication(11), "due")
+
+    def test_failed_or_unknown_publication_freezes_the_batch(self):
+        for outcome in ("failed", "unknown"):
+            batch = replace(policy.Batch().append("a", 10), outcome=outcome)
+            self.assertEqual(batch.publication(610, events=("handoff",)), "reconcile")
+            with self.assertRaises(ValueError):
+                batch.append("b", 11)
+
+
 class CapacityTest(unittest.TestCase):
     def test_exact_coverage_and_reserve_for_each_resource(self):
         self.assertTrue(policy.decide(READY).can_work)

@@ -26,3 +26,4 @@ after sync; a successful run alone does not establish matching skill hashes.
 | --- | --- | --- | --- | --- |
 | T002 | `python3 -m unittest tooling.tests.test_execution_policy` | One blocker and next actor; no work or relay on publication alone | 6 tests passed, including simultaneous stops and suppressed writes after takeover | pass |
 | T003 | `python3 -m unittest tooling.tests.test_execution_policy` | Accept exact coverage, reject stale or exhausted capacity and count matched reservations once | 14 tests passed; after manual takeover, restarts 9 and 16 eligible, 17 blocked | pass |
+| T004 | `python3 -m unittest tooling.tests.test_execution_policy` | Publish by task three or 600 seconds, earlier for risk or possible overrun | 19 tests passed, including coincident triggers, unreliable timing, empty batches and frozen failed publications | pass |
