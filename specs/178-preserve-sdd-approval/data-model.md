@@ -4,12 +4,13 @@
 
 | Record | Identity and invariants |
 | --- | --- |
-| Request | Repository, PR, issue, feature path, analyze pass, question commit **R**, full design commit **D**. R is the first publication of the single open approval question for that pass. D is its parent and names exactly the design in R. |
-| Answer | Immutable GitHub issue-comment ID, PR, author ID and login, account type, authorization evidence, creation and update times, exact command and link to R. A notice, if used for linkage, has its own ID and publication time. |
-| Approval | Latest transition into `approved` on the originating PR, with `approved_by`, request commit and answer ID. Use `gates.py set` for the `approval_request` and `approval_reply` references and `log` the permalink and D. Never treat these editable fields as proof. |
-| Artifact | Relative path, regular file mode and bytes at D and in the candidate. Required: `spec.md`, `plan.md`, `tasks.md`, `data-model.md`. Include the union of all paths recursively under `contracts/`. No contracts on either side is valid. |
-| Task | Ordered phase, unique task ID, completion state, instruction and continuation lines. An appended instruction refers to a unique obligation in D, not another addition. |
-| Result | Decision, D if known, next action, earliest affected gate, and ordered differences (path, old/new location, change and rule). Validation is not a field of the approval decision. |
+| Request | `Request.repository`, `Request.pr`, `Request.issue`, `Request.feature` (path) and `Request.pass` identify one approval round. `Request.R` is the full commit SHA first publishing its sole open approval question. `Request.D` is the full SHA named in the question, R's parent with the same design. |
+| Answer | `Answer.ID` is the immutable comment ID on `Answer.pr` matching the request. `Answer.author_id`, `Answer.login`, `Answer.account_type` and `Answer.permission` identify a verified human writer. `Answer.created_at` and `Answer.updated_at` must match. `Answer.command` must explicitly approve `Answer.R` directly or through one verified preceding notice. `Answer.notice_id` and `Answer.notice_time` are required together for notice linkage only. |
+| Approval | At the latest transition into `approved`, `Approval.approved_by` matches the verified login, `Approval.approval_request` matches R and `Approval.approval_reply` matches the answer ID. These editable references are not evidence by themselves. Log the reply permalink and D. |
+| Artifact | `Artifact.path` is feature-relative; compare regular file `Artifact.mode` and `Artifact.bytes` at D and in the candidate. Require `spec.md`, `plan.md`, `tasks.md`, `data-model.md` and the union of paths recursively under `contracts/`. No contracts on either side is valid. |
+| Task | Preserve ordered `Task.phase`, unique `Task.ID`, `Task.instruction` and `Task.continuations`. Only `Task.tick` may change on existing tasks. For appends, `Task.source` identifies one obligation in D; `Task.verification` copies the uniquely linked approved check and outcome [inline](contracts/approval.md#appended-work). |
+| Result | `Result.decision` is retained, reopened, review required or not approved. Report `Result.D` if known, `Result.next_action`, `Result.earliest_gate` if a reset applies, and ordered `Result.differences`. Validation is separate. |
+| Difference | `Difference.path` identifies the artifact; `Difference.old_location` and `Difference.new_location` give line ranges where present. `Difference.change` describes the edit and `Difference.rule` gives the exact rule or reason. |
 
 ## State transitions
 

@@ -2,15 +2,14 @@
 feature: 178-preserve-sdd-approval
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: analyze pass 1
+# Answered questions: analyze pass 1
 
-[Clarification round 1](spec.md#clarifications) is complete. Reply on
-[PR #224](https://github.com/PerfectThymeTech/agentic-engineering/pull/224)
-with `@copilot` and one choice per finding. These decisions revise the
-design for another analysis pass; they do not approve implementation.
+[Answer on PR #224](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7810652647):
+Q1 A (direct reply), Q2 A (fixed inline verification), Q3 A (inline field
+citations). These decisions revise the design, not approve implementation.
 
 ## Q1: Verify this PR's first approval
 

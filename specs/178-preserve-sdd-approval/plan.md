@@ -11,6 +11,24 @@ the request and answer first. Report all affected artifacts and return the
 earliest required reset. Agents apply the result; CI verifies independently.
 Retention never records a new approval or turns a failing check green.
 
+### First approval on PR #224
+
+Use the [direct reply](contracts/approval.md#request-and-answer) before
+T001, without relying on the future notifier or an exception:
+
+1. After a clean pass, take the full reviewed design commit **D**. Publish
+   the single approval question naming D in a separate commit **R** directly
+   on D. Only `questions.md` and `gates.md` may change.
+2. Once R is published, supply its full SHA on PR #224 and request the
+   standalone reply `@copilot approve <full R>`. Neither the analysis
+   answers nor an unqualified approval of this PR authorizes work.
+3. Before T001, verify the authenticated reply, writer, PR, request, ancestry
+   and unchanged design against the contract. If uncertain, stop for review.
+   Only on success use `gates.py set` to record `approval=approved`,
+   `approved_by`, `approval_request` (full R), `approval_reply` (comment ID)
+   and `awaiting=agent`. Log D, R and the reply permalink, mark the question
+   answered and push that decision separately before implementation.
+
 ## Technical Context
 
 - **Runtime and hosting:** Python 3 standard library and Git in the existing

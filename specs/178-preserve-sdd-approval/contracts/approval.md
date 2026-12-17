@@ -28,6 +28,11 @@ the spec, plan, tasks, data model and contracts. No self-referential SHA.
    Agents verify before recording approval; CI independently repeats the
    checks for each claimed approval. Never synthesize an answer.
 
+For [PR #224's first approval](../plan.md#first-approval-on-pr-224), use
+only the direct form. Publish R before asking the human to name it. Verify
+the request and reply before recording the transition; on later checks
+also verify the recorded references against the original evidence.
+
 ## Comparison
 
 Use one evaluator for the agent working tree (including new files), checked
@@ -59,12 +64,13 @@ Never strip comments, sort tasks, rewrite files or stop after a safe hunk.
 
 Append one or more sequential `## Phase N: Convergence` sections at EOF,
 each with at least one task using the next free increasing ID after the
-maximum. Canonical example:
+maximum. For example, if the unique approved task for `FR-003` in D has
+the line `Check: Inspect the retention setting; expect 30 days.`, append:
 
 ```text
 ## Phase 4: Convergence
 
-- [ ] T014 Test FR-003: Keep records for 30 days.
+- [ ] T014 Test FR-003: Keep records for 30 days. Check: Inspect the retention setting; expect 30 days.
 ```
 
 Allow only `Complete`, `Correct` or `Test`, a unique `FR-###` or `SC-###`
@@ -72,9 +78,20 @@ source in the approved spec, and its complete exact obligation text after
 the colon. Use the same fixed extraction for generation and comparison:
 strip the requirement label, join unambiguous wrapped prose with one space,
 and reject duplicate, missing, partial, structured or otherwise ambiguous
-sources. No other directives, notes, changed check text or continuations.
-The cited obligation supplies the expected outcome. Preserve sequential
-sections and earlier accepted additions across passes, allowing task ticks;
+sources.
+
+Both generator and comparator must construct the same inline clause from
+`tasks.md` **at D**. Find exactly one approved task explicitly linked to
+that single source ID and exactly one attached `Check:` line containing
+both the check and its expected outcome. Append one ASCII space and that
+entire line from `Check:` onward, verbatim. Never infer a link from similar
+wording, select among multiple matches or copy from a candidate or follow-up.
+Missing, incomplete or ambiguous linkage requires human review. Compare the
+whole generated line exactly except for the task tick. Reject omitted,
+altered or extra text, including notes, directives and continuations.
+
+Preserve sequential sections and earlier accepted additions across passes,
+allowing task ticks;
 check prior appended work against PR history to detect replacement, deletion
 or reordering, never as a substitute approval baseline. Free-form work
 requires review. Explicit scope changes always return to clarification.
@@ -108,7 +125,9 @@ agent mutations and absence of CI writes separately.
 | Reflow plus `30` → `90`, dropped `not` then reflow, changed risk, intent, limit or acceptance criterion | Block from affected artifact, even across commits |
 | Code, table, command, identifier, measurement, example, hard break, indentation, changed quoted span, unmatched or nested quotes | Never retain a changed protected or ambiguous span |
 | Only nested contract or model changes, added/deleted/renamed contract, mixed spec and plan edits | Reopen tasks onward or earlier for spec/scope |
-| Tick, exact append, repeated pass, external evidence | Retain; unfinished tasks still block completion |
+| Tick, exact append with the unique approved check and outcome, repeated pass, external evidence | Retain; unfinished tasks still block completion |
+| Missing or multiple linked checks, absent outcome, candidate-only check | Review; do not generate or accept a follow-up |
+| Changed check or expected outcome, missing clause, extra text after the clause | Block the altered task, even if the obligation is exact |
 | Duplicate, moved, removed or edited task, changed continuation, evidence in task, fake reference, extra scope or altered earlier append | Block; scope expansion reopens clarification |
 | Missing/edited/conflicting reply, stale request, incomplete history, wrong head, invalid object, duplicate keys, unavailable API | Review, no inferred approval |
 | Pending, withdrawn, valid fresh reapproval, queue-only material change, unrelated failed check or unresolved review | No restoration; only fresh approval advances D; no bypass |
