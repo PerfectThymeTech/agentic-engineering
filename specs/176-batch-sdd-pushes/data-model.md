@@ -3,6 +3,12 @@
 Use one decision model with different readers for local Git and the existing
 read-only GitHub APIs. No database or additional service.
 
+One observation supports three independent answers: confirmed facts for
+display, whether an existing batch can be saved, and whether new work is
+allowed. Missing capacity affects only the last answer. An unknown writer
+also prevents a save, but cannot erase a confirmed remote revision. Never
+persist a positive decision to authorize a later action.
+
 | Record | Identity and fields | Invariant |
 | --- | --- | --- |
 | Approval | `Approval.scope` (repository, PR, feature, human and approved spec/plan/task baseline), `Approval.revision` (transition commit) | Verify the actual transition and unchanged scope using the `sdd_gates.py` drift rules. Repeated log lines cannot create a new allowance. |
@@ -42,13 +48,20 @@ read-only GitHub APIs. No database or additional service.
   reopen/reclose cycles and returns to a prior state of completed tasks and
   unresolved gaps. Compare identities, not just counts. No credit for an
   unsupported task, evidence-only bookkeeping or a pass counter.
-- Extend trusted relay markers with the approval and compared head SHAs.
+- Read existing trusted relay markers with the approval and compared head SHAs.
   Preserve existing handoff and trust checks. Account for earlier trusted
   requests under the same approval even if older markers lack the new fields;
   when attribution or progress cannot be reconstructed, stop for a person
-  rather than resetting the count or using legacy eligibility.
+  rather than resetting the count or using legacy eligibility. Checkpoints
+  neither create a reservation nor consume a restart. In #176 no comparison
+  transitions a handoff to an automatic request, even with verified progress.
 
 ## Capacity
+
+These are retained requirements for new agent work. #176 reports unavailable
+inputs and preserves existing accounting; it does not manufacture readings,
+mint reservations or add a provider. Proving a positive native observation
+and its consumption belongs to #228, not checkpoint acceptance.
 
 For each of time, context and cost, track units, source, scope, observation
 time, remaining allowance and upper bound needed for the proposed work.

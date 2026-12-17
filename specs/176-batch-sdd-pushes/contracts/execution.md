@@ -1,7 +1,9 @@
 # Execution contract
 
-Admission applies only to approved implementation and convergence. Preserve existing
-gate commands, task syntax, CI checks, review ownership and relay enablement.
+This increment covers checkpoints for SDD implementation and convergence.
+Preserve gate commands, task syntax, CI checks, review ownership and settings.
+No implementation or convergence relay or new continuation wait is eligible
+in #176. This restriction does not disable review triage or unrelated workflows.
 
 ## Observation and authority
 
@@ -24,13 +26,25 @@ must cover the exact changes tested and cannot replace required CI.
 | --- | --- |
 | `status` | Return success for a readable ledger. Report independently confirmed facts, unknowns, one primary reason and next actor. No admission or publication side effects. |
 | `budget --event resume` / `--event before` | Return nonzero for blocked work, identifying the missing resource and field after higher-priority stops. No new task, convergence pass or automatic restart. |
-| Checkpoint / manual recovery | Inspect the remote, reconcile inclusion and save only already tested commits under the existing publication guards. A blocked `next` can coexist with `publish=due`; recheck ownership and tips before saving. No credit until confirmed. |
+| Checkpoint / manual recovery | Inspect the remote and reconcile inclusion. A verified batch can return `publish=due` alongside nonzero exit and `next=human`. Only the existing authorized publisher may save it. Recheck ownership and tips before saving. No credit until confirmed. |
 | Manual continuation | Re-enter the same resume preflight. No bypass, budget reset or reuse of an earlier positive decision. |
+| Automatic continuation | No new wait, reservation, relay comment or restart, even with verified progress, available capacity or a returning waiter. Report the stop, never suggest a blind retry. |
 | `budget --format hook` | Local timer and reminders only, no network, dispatch or authorization. |
 
 If a session reading is missing, accept only the [verified fallback](../data-model.md#capacity).
 If neither is available, name the missing live input and any missing fallback
 proof in details. A human can reconcile a checkpoint, not waive a hard stop.
+
+**Save predicate.** Require unchanged approved scope, no hold, open question,
+triage, takeover or duplicate writer, verified caller and current owner on
+the same branch/run/attempt, clean tree and an exact fast-forward of one to
+three tested task commits from the expected remote head to the local tip.
+Check task identity, checkbox, issue, evidence and applicable validation for
+those exact changes. Unknown or negative save evidence forbids a push.
+Required post-push CI cannot exist yet for a local tip; it gates subsequent
+work, not the first publication needed to obtain that CI. Missing or failed
+applicable **pre-save** checks still block. A shutdown or convergence stop
+allows only preservation of already tested work under these guards.
 
 ## Local and cloud action loop
 
@@ -43,7 +57,9 @@ proof in details. A human can reconcile a checkpoint, not waive a hard stop.
    duration of the next action. Return separate `publish` (none, due,
    reconcile) and `next` (work, handoff, human, complete) decisions, one
    primary `reason`, next `actor` and checkpoint/budget details in JSON.
-   Text mirrors JSON. Nonzero blocks new work, not a separately authorized save.
+   Text mirrors JSON. Only exit 0 with `next=work` and `publish=none` from
+   an explicit work preflight can admit an action. Status, timer and save
+   results never do. Nonzero blocks new work, not a separately verified save.
    The existing post-tool hook reports due or stop decisions; it does not
    push or replace the preflight. Preserve non-execution behavior.
 3. Start the pending clock at the first unpublished tested commit, not
@@ -81,17 +97,16 @@ Protect writer ownership and triage priority before any write. Otherwise
 report the first applicable blocker: unconfirmed publication, failed
 validation or dependency, unknown/exhausted capacity, then lack of eligible
 work. Complete only after the existing convergence checks. A reserve stop
-may hand off if the **next** session independently qualifies.
+may preserve an eligible batch, never start a successor.
 
-Automatic restart additionally requires the existing eligible branch,
-enabled relay, no active session or manual takeover, unchanged verified
-approval, remaining work, fewer than 16 prior automatic requests, fresh
-capacity and non-oscillating progress since the comparison point. Check
-these before waiting (except for the session still finishing), after
-completion and immediately before posting under existing serialization.
-A duplicate delivery is a no-op, not a new restart or notification.
-Never let a stale waiter authorize work. Use existing manual recovery
-and deduplicated stop notices when evidence is missing.
+Keep the automatic stop at waiter eligibility, completion and immediately
+before posting under existing serialization. A duplicate is a no-op. Preserve
+existing accounting, manual recovery and deduplicated stop notices. When no
+higher-priority blocker applies, name missing native evidence and direct
+the maintainer to #228, not `continue`. Even an otherwise eligible candidate
+stays blocked pending separate review. #228 must retain branch eligibility,
+verified approval, no competing session, remaining work, verified progress,
+the 16-request ceiling and [capacity rules](../data-model.md#capacity).
 
 `gates.py status` and the managed PR block use confirmed facts. Retain
 the compact Field / Status summary with **Next** naming one stop reason

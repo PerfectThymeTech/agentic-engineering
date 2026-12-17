@@ -4,7 +4,7 @@ issue: 176
 awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 2
@@ -89,3 +89,4 @@ on the human's behalf.
 - 2026-12-17 — paused after T013: execution evidence unavailable. Installed budget --event resume at d6acb5a exited 1 (next=human) before T014. The CLI passes no execution state; trusted session context and cost readings or verified fallback accounting remain unavailable. No task work started or awaiting publication.
 - 2026-12-17 — Reopened clarify through convergence at 007dc7f on maintainer direction: separate checkpoint delivery from automatic continuation. Prior approvals do not cover this change. Keep execution paused for review; #228 owns proof of native admission evidence.
 - 2026-12-17 — Clarification rescan: maintainer separated checkpoint delivery from automatic continuation. Two earlier answer rounds retained, no new questions or deferrals; visual layout unchanged, checklist 16/16 before and after. No execution approval.
+- 2026-12-17 — Plan updated: checkpoint acceptance is independent of live agent admission. Keep approval, ownership, validation, stop and recovery safeguards; #228 owns native capacity proof and positive admission. Constitution rechecked.

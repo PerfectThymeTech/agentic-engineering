@@ -4,10 +4,25 @@
 
 ## Summary
 
-Decide separately whether to publish, start another action, or request
-another session. Share those decisions across the gate CLI, budget hook,
-relay and PR status. Keep one tested commit per task. A successful push
-changes the recovery point, not the approval or session budget.
+Deliver bounded publication, reconciliation and truthful status independently
+of agent admission. A successful push changes the recovery point, not the
+approval or session budget. Keep all automatic implementation/convergence
+waits and relays blocked, including when the repository switch is on.
+
+**Bootstrap and handoff.** Execution stays paused for renewed review. After
+approval a human contributor can implement and verify the checkpoint tasks
+under normal SDD controls without launching an agent to repair its own
+preflight. This is not a human-mode flag or a manual agent exemption. No
+agent starts a task or convergence pass without positive preflight; if
+unavailable, report that stop. Keep independent review, CI, convergence and
+human merge mandatory. Offline checkpoint acceptance needs no live restart.
+
+[#228](https://github.com/PerfectThymeTech/agentic-engineering/issues/228)
+must separately establish the native evidence contract against the reviewed
+checkpoint revision containing these interfaces (not an unrelated `main`).
+Reuse its observation and save decisions, do not reimplement them. Prove
+positive and negative installed-command admission under separate review
+before considering any enablement. No setting, retry or rollout here.
 
 ## Technical Context
 
@@ -18,8 +33,9 @@ changes the recovery point, not the approval or session budget.
   trusted comment history. Session timing in the extension's ignored runtime
   directory is disposable. See [data model](data-model.md).
 - **Limits:** Three task commits or 600 seconds, earlier triggers, existing
-  shutdown reserve and five-pass convergence stop, at most 16 automatic
-  restarts per approval. No network calls from the per-tool timer.
+  shutdown reserve and five-pass convergence stop. Preserve historical
+  reservations and the 16-restart ceiling; issue none. No network calls
+  from the per-tool timer.
 - **Validation:** Test first with `unittest` and temporary Git fixtures.
   Use [quickstart](quickstart.md) for targeted checks and paired replay.
   CI's harness runs `python3 -m unittest discover -s tooling/tests -v`,
@@ -65,11 +81,13 @@ quickstart and task list.
    confirm afterwards. Do not let a publishing tool include partial edits.
    Base integration is conditional and affected checks must pass again.
    Use isolated bare remotes in tests, not live branch writes.
-3. **Continuation (US3).** In `tooling/ci/auto_continue.py` adapt existing
-   trusted relay records, session runs and revision-pinned evidence to the
-   policy. Apply it to the first relay, wait eligibility, actual relay and
-   final recheck. Preserve the serialized sweep, waiter identity, manual
-   override, triage priority, no-start timeout and notification deduplication.
+3. **Continuation stop (US3).** Enforce one stop at the production decision
+   shared by `tooling/ci/auto_continue.py`, `continuation_wait.py` and
+   status. Reject even an otherwise eligible candidate before scheduling a
+   wait, after a returning wait and at the final pre-post check. Retain
+   progress and capacity boundary tests as offline policy checks only.
+   Preserve the serialized sweep, waiter identity, manual takeover,
+   triage priority, no-start timeout and notification deduplication.
    `status_block.py` and `gates.py status` present the same decision. Never
    execute PR code in the sweep or use rendered status as authority.
 4. **Rollout.** Align `tooling/speckit` extension commands and preset wrappers,
@@ -78,8 +96,7 @@ quickstart and task list.
    outside the new execution policy. Update affected `tooling/tests` contracts
    with each source change. No hand edits to generated files. Verify a
    disposable sync and committed skill digests through the normal sync process;
-   until matching sources are installed, missing evidence cannot authorize
-   unattended continuation. No second operating mode.
+   missing evidence cannot authorize new work. No second operating mode.
 5. **Evaluation.** Exercise the same inputs against a test-only baseline
    and the real decisions. Record counts and stop reasons in feature research
    or the PR, never in approved task text. No dependency on #201.
@@ -98,8 +115,10 @@ quickstart and task list.
    reconstruct the approved parent and transition from first-parent history
    and the trusted human comment, and check drift. Independently match
    the invoking session to the current writer and attempt, not just the
-   newest branch run. For relay use the completed source attempt and
-   verify no successor or takeover. Join trusted relays under that approval.
+   newest branch run. For a save, corroborate the caller's existing runtime
+   identity with the active GitHub run, job and attempt for this branch;
+   an environment variable, login or editable file alone cannot prove it.
+   No binding means inspection only. Join trusted relays under that approval.
    Re-read mutable identities, holds, history and check attempts before
    acting. Discard a mixed observation; never fill gaps from a prior one.
 3. **Derive scope.** For #176 the approved dependency paths are
@@ -129,4 +148,6 @@ quickstart and task list.
    No new trusted context or cost source is available in this design.
    Absent verified readings or verifiable approved fallback, report the
    missing dimension and input; do not schedule a relay. Approval of this
-   plan supplies neither readings nor bounds.
+   plan supplies neither readings nor bounds. Use the [operation matrix](contracts/execution.md#observation-and-authority)
+   as the acceptance boundary: only `publish` can identify a save; `next`
+   never grants work on that basis. Keep the publisher outside the CLI.

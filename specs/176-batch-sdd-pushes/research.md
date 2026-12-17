@@ -33,6 +33,31 @@ the missing input. T009's injected snapshots do not test that boundary.
 | Preserve partial facts for reporting and safe recovery. | `execution_policy.py:may_publish` and `recovery` already separate writer and checkpoint safety from permission to work. | A single missing-resource exception hides confirmed work. A manual work override would bypass the same hard stop. |
 | Leave unavailable dimensions unknown. | Session timing establishes neither context nor cost. No trusted session readings for those dimensions or approved fallback accounting were identified for this PR. | Reject guessed needs, a workflow credit ceiling, elapsed-time estimates and reservations as proof of consumption. No new provider or limits are proposed. |
 
+## Checkpoint-only revision (PR #221 at `007dc7f`)
+
+**Decision.** Keep the existing checkpoint rules, trusted history and
+progress tests. Deliver publication, reconciliation and status without
+enabling automatic work. [#228](https://github.com/PerfectThymeTech/agentic-engineering/issues/228)
+owns proof of native session capacity and the positive admission path.
+
+**Evidence.** At both `b464af4` and `007dc7f`, installed `resume` and
+`before` exited 1 with `execution evidence unavailable`; both status formats
+exited 0. The CLI calls `main()` without an observation. The
+[approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7810680041)
+and approved plan contain no fallback limits. The GitHub task returned
+completed session usage (`amount`, `type`), not fresh demand and remaining
+allowance. [Copilot SDK metrics](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing)
+describe context and usage in a connected session, not a verified binding
+from this command to the active writer and attempt or an upper bound for
+its next action.
+
+**Alternatives rejected.** Requiring an agent to pass the preflight it
+must first implement creates a cycle. Repeating `continue`, trusting an
+injected snapshot or equating a workflow cap with remaining capacity cannot
+break it. Blocking an otherwise safe save instead risks losing tested work.
+Historical positive relay tests below describe the original policy model,
+not permission to dispatch or acceptance criteria for this revision.
+
 ## Local verification
 
 | Task | Check | Expected | Observed | Result |

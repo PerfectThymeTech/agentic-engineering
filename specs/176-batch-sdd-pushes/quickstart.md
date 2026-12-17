@@ -1,7 +1,8 @@
 # Validation guide
 
 After implementation, run from the repository root with Python 3, Bash
-and Git. Use isolated temporary repositories, fixed clocks and mocked
+and Git supporting `merge-tree --write-tree` even when fixtures clear `PATH`.
+Use isolated temporary repositories, fixed clocks and mocked
 GitHub responses. No live pushes, relay comments or billable sessions.
 
 ```bash
@@ -33,19 +34,28 @@ python3 "$g" budget --format hook
   against the [contract](contracts/execution.md). Repeat with the source
   command. Verify the hook makes no GitHub or remote Git calls.
 - Start with matching PR, revisions, approval, writer/attempt, history,
-  dependencies and passing checks. With genuinely verified capacity expect
-  work and exit 0. Without exposed readings or verifiable fallback require
-  the specific capacity stop, **not** synthetic success. Test exact coverage,
-  insufficient allowance, stale readings, exhaustion, unsupported bounds
-  and workflow limits; do not create a test-only production input.
+  dependencies and passing checks but no native capacity. Expect `resume`
+  and `before` to exit nonzero with `next=human`, a specific missing input
+  and no relay. Both status formats exit 0, preserve confirmed facts and
+  make no writes. No positive live admission is required for #176.
 - Independently remove access, truncate history, substitute an untrusted
   approval or relay, change head/base or writer mid-read, rerun a check,
   return an old green result, fail a check and obscure a dependency rename.
   Require nonzero work decisions, no relay and readable status without
   false confirmation. Distinguish unrelated base drift from affected scope.
-- With telemetry absent, reconcile an already included tip and save a
-  clean tested batch once. Repeat with a dirty tree, hold, takeover or
-  competing writer: no publication. A manual resume still checks admission.
+- With telemetry absent, set `TIP` to one new tested task commit in the
+  clean fixture. Run the first command below. Expect `publish=due` but no
+  work permission. Recheck save guards, fast-forward the fixture remote
+  once outside the command, verify inclusion, then run the second command.
+  Require no second push after lost acknowledgement, updated status and
+  no restart. Repeat with missing owner, stale attempt, untested tip,
+  dirty tree, hold, takeover or competing writer: no publication. A manual
+  resume still checks admission.
+
+```bash
+python3 "$g" budget --feature-dir "$DIR" --event commit --event handoff --pending "$TIP" --format json
+python3 "$g" budget --feature-dir "$DIR" --event confirmed --format json
+```
 
 ## Policy and recovery regressions
 
@@ -62,14 +72,17 @@ python3 "$g" budget --format hook
    takeover, duplicate wake-up and a stale waiter. Expect no extra relay
    or overwritten work. Test both base checks with unrelated drift and
    each integration reason; require affected validation only when applicable.
-3. **Eligibility:** Try verified progress through restart 16 and reject 17.
-   Test a new approval, no first-session progress, held scope, missing or
+3. **Eligibility:** Test the production stop with 0, 8, 15 and 16 previous
+   requests, even with verified progress and a returning waiter. Expect
+   zero new waits, relays or reservations. Keep the 16/17 policy boundary
+   as an offline test only. Test a new approval, no progress, holds, missing or
    exhausted readings, exact and insufficient fallback, repeated and
    distinct gaps, verified closure, oscillation, ledger-only edits and
    the five-pass human stop. Compare local/remote decisions and the two
    status tables against the [contract](contracts/execution.md).
 4. **Paired replay:** Use identical one-minute tasks in phases 4, 11, 2
-   plus one convergence follow-up, adequate capacity, no extra risk events.
+   plus one convergence follow-up, adequate simulated capacity and no extra
+   risk events. This measures batching, not production admission.
    The test-only old policy publishes 18 task pushes in five sessions
    (4 / 10 / 1 / 2 / 1). Expect eight task pushes (2 + 4 + 1 + 1)
    and one session with the new policy. Verify all 18 commits, checks
