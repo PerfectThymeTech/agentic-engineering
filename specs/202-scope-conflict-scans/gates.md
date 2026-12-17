@@ -1,12 +1,12 @@
 ---
 feature: 202-scope-conflict-scans
 issue: 202
-awaiting: human
-clarify: passed
+awaiting: agent
+clarify: in-progress
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: in-progress
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 6
 accepted_risks: 0
 approval: pending
