@@ -145,13 +145,15 @@ def _approval(ledger_text: str) -> str:
 def approved_commit(feature_dir: str, history: str = "HEAD") -> str:
     """The commit in `history` that last set the ledger's approval to `approved`,
     or '' when git history isn't available or approval never happened."""
-    log = _git("log", "--format=%H", "--reverse", history, "--", f"{feature_dir}/gates.md")
-    approved, previous = "", ""
+    log = _git("log", "--format=%H", history, "--", f"{feature_dir}/gates.md")
+    approved = ""
     for sha in (log or "").split():
         value = _approval(_git("show", f"{sha}:{feature_dir}/gates.md") or "")
-        if value == "approved" and previous != "approved":
+        if value == "approved":
             approved = sha
-        previous = value
+        elif approved:
+            # The oldest commit in the newest approved stretch is the baseline.
+            break
     return approved
 
 
@@ -222,13 +224,15 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
             "converge the changed design."]
 
 
-def waiting_round(ledger_dir: Path, label: str) -> str:
+def waiting_round(ledger_dir: Path, label: str, ledger: dict[str, str]) -> str:
     """Identifies the question round a ledger waits on, so each new round notifies once:
     the phase, the ledger's round counters, and questions.md's gate and round."""
-    parts = [label]
-    for key in ("clarify_rounds", "analyze_passes", "approval", "verdict"):
-        code, value = run_gates("get", "--feature-dir", str(ledger_dir), key)
-        parts.append(value.strip() if code == 0 else "")
+    # Unkeyed `get` returns only stored values. Preserve the keyed defaults for sparse ledgers.
+    assessment = ledger.get("kind") == "assess"
+    parts = [label, ledger.get("clarify_rounds", "0").strip(),
+             ledger.get("analyze_passes", "" if assessment else "0").strip(),
+             ledger.get("approval", "pending").strip(),
+             ledger.get("verdict", "pending" if assessment else "").strip()]
     questions = ledger_dir / "questions.md"
     front = re.match(r"\A---\r?\n(.*?)\r?\n---", questions.read_text(encoding="utf-8"), re.DOTALL) \
         if questions.exists() else None
@@ -327,6 +331,14 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
             result["ledger_dir"] = result["ledger_dir"] or d
             _, status_md = run_gates("status", "--feature-dir", d)
             result["status_md"] += status_md + "\n"
+            code, fields = run_gates("get", "--feature-dir", d)
+            if code != 0:
+                fail(f"Cannot read gate metadata for `{d}`: {fields}")
+                continue
+            ledger = json.loads(fields)
+            issue = ledger.get("issue", "").strip()
+            if issue.isdigit():
+                result["issue"] = issue
             code, phase_json = run_gates("phase", "--feature-dir", d)
             if code == 0:
                 phase = json.loads(phase_json)
@@ -335,15 +347,12 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
                               awaiting_human=result["awaiting_human"] or phase["needs_input"],
                               needs_input=result["needs_input"] or phase["needs_input"])
                 if phase["needs_input"]:
-                    result["waiting_round"] = waiting_round(Path(d), phase["label"])
-            code, issue = run_gates("get", "--feature-dir", d, "issue")
-            if code == 0 and issue.strip().isdigit():
-                result["issue"] = issue.strip()
+                    result["waiting_round"] = waiting_round(Path(d), phase["label"], ledger)
             needs_owner = kind == "assessment" or (
                 bool(behavioral) and existed_before is not None and existed_before(d)
             )
             if needs_owner and allowed is not None:
-                owner = int(issue.strip()) if code == 0 and issue.strip().isdigit() else None
+                owner = int(issue) if issue.isdigit() else None
                 if owner not in allowed:
                     keyword = "Refs" if kind == "assessment" else "Closes"
                     fail(f"`{d}` belongs to issue #{owner if owner else '?'}, which this pull request "
