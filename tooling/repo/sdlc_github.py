@@ -494,7 +494,9 @@ TIMELINE_EVENTS = ("review_requested", "review_request_removed", "review_dismiss
 
 
 def timeline(change: Change) -> Records:
-    records = unique(pages(f"repos/{change.pull.repo}/issues/{change.pull.number}/timeline"))
+    # Unrelated events such as `committed` carry a SHA instead of a numeric ID.
+    records = unique([r for r in pages(f"repos/{change.pull.repo}/issues/{change.pull.number}/timeline")
+                      if r.get("event") in TIMELINE_EVENTS or r.get("id") is not None])
     # Deduplicate first: a copy with another event kind still disputes the record.
     return Records([r for r in records if r.get("event") in TIMELINE_EVENTS],
                    {key: rows for key, rows in records.disputed.items()

@@ -844,6 +844,13 @@ class ReadinessTest(ReportFixture):
         self.rest["pulls/7/comments"] = [first, dict(first, body="edited")]
         self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
 
+    def test_committed_timeline_events_without_ids_are_ignored(self):
+        self.rest["issues/7/timeline"] = [
+            {"event": "committed", "sha": self.shas[-1], "node_id": "C_1"},
+            {"id": 71, "event": "converted_to_draft", "created_at": stamp("11:38")},
+            {"id": 72, "event": "ready_for_review", "created_at": stamp("11:43")}]
+        self.assertIn("17 min", self.row(self.report(), "Ready to merge"))
+
     def test_earlier_admission_and_unfinished_retry_cannot_date_final_readiness(self):
         self.queue[:] = [self.queue_event("Added", "10:20")]
         self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
