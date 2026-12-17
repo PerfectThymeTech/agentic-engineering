@@ -349,6 +349,8 @@ class Revision:
     published: str | None = None
     gap_before: bool = False
     disputed: bool = False
+    # The branch head this push replaced, when the push event is retained.
+    before: str | None = None
 
 
 def _revision(change: Change, sha: str) -> Revision:
@@ -428,19 +430,28 @@ def revisions(change: Change, base: str, heads: list[str]) -> list[Revision]:
             conflicts.add(head)
         by_head[head] = (before, key, date)
     result = [Revision(base)]
+    anchor = base
+    undated = []
     for head in heads:
         if head in conflicts:
+            result.extend(undated)
             result.append(Revision(head, disputed=True))
-            continue
-        if not by_head:
-            # A timestamped request notice can still identify historical questions.
-            result.append(Revision(head))
+            anchor, undated = head, []
             continue
         if head not in by_head:
+            # A timestamped request notice can still identify these questions, but an
+            # undated snapshot never publishes anything or bridges the surrounding gap.
+            verified = not undated and bool(result[-1].push_id or result[-1].disputed)
+            undated.append(Revision(head, gap_before=verified))
             continue
         before, key, date = by_head[head]
-        missing = before != result[-1].sha and not (len(result) == 1 and before == "0" * 40)
-        result.append(Revision(head, push_id=key, published=date, gap_before=missing))
+        missing = before != anchor and not (len(result) == 1 and before == "0" * 40)
+        if missing:
+            result.extend(undated)
+        # Otherwise one push published the batch: its earlier trees were never on the branch.
+        result.append(Revision(head, push_id=key, published=date, gap_before=missing, before=before))
+        anchor, undated = head, []
+    result.extend(undated)
     for index, rev in enumerate(result):
         if rev.disputed:
             continue
@@ -450,7 +461,7 @@ def revisions(change: Change, base: str, heads: list[str]) -> list[Revision]:
             # Stop this source, retaining earlier artifacts and all verified pushes.
             break
         result[index] = replace(snapshot, push_id=rev.push_id, published=rev.published,
-                                gap_before=rev.gap_before)
+                                gap_before=rev.gap_before, before=rev.before)
     return result
 
 
@@ -458,20 +469,36 @@ def comments(change: Change) -> list[dict]:
     return unique(pages(f"repos/{change.pull.repo}/issues/{change.pull.number}/comments"))
 
 
-def unique(records: list[dict]) -> list[dict]:
-    indexed = {}
+class Records(list):
+    """Unaffected records; `disputed` keeps every copy of each ID whose copies conflict."""
+
+    def __init__(self, records=(), disputed: dict[int, list[dict]] | None = None):
+        super().__init__(records)
+        self.disputed = disputed or {}
+
+
+def unique(records: list[dict], *, strict: bool = False) -> Records:
+    copies = {}
     for record in records:
-        key = _id(record.get("id"))
-        if indexed.setdefault(key, record) != record:
-            raise Ambiguous("Conflicting GitHub records")
-    return list(indexed.values())
+        rows = copies.setdefault(_id(record.get("id")), [])
+        if record not in rows:
+            rows.append(record)
+    disputed = {key: rows for key, rows in copies.items() if len(rows) > 1}
+    if disputed and strict:
+        raise Ambiguous("Conflicting GitHub records")
+    return Records((rows[0] for key, rows in copies.items() if key not in disputed), disputed)
 
 
-def timeline(change: Change) -> list[dict]:
-    records = pages(f"repos/{change.pull.repo}/issues/{change.pull.number}/timeline")
-    return unique([r for r in records if r.get("event") in (
-        "review_requested", "review_request_removed", "review_dismissed", "head_ref_force_pushed",
-        "converted_to_draft", "ready_for_review")])
+TIMELINE_EVENTS = ("review_requested", "review_request_removed", "review_dismissed",
+                   "head_ref_force_pushed", "converted_to_draft", "ready_for_review")
+
+
+def timeline(change: Change) -> Records:
+    records = unique(pages(f"repos/{change.pull.repo}/issues/{change.pull.number}/timeline"))
+    # Deduplicate first: a copy with another event kind still disputes the record.
+    return Records([r for r in records if r.get("event") in TIMELINE_EVENTS],
+                   {key: rows for key, rows in records.disputed.items()
+                    if any(r.get("event") in TIMELINE_EVENTS for r in rows)})
 
 
 def reviews(change: Change) -> list[dict]:
@@ -492,12 +519,16 @@ def reviewer(actor: object) -> int | str | None:
     return key if type(key) is int and key > 0 else None
 
 
+EXPLAINED = "💬 **Explained**"
+
+
 def triage_round(record: dict) -> str | None:
     user, body = record.get("user"), record.get("body")
     if not isinstance(user, dict) or not isinstance(body, str) or not isinstance(user.get("login"), str):
         return None
     author = {"login": user["login"], "__typename": user.get("type")}
-    if not is_triage_reply({"author": author, "body": body}):
+    # An explain answer carries the footer too, but it makes no disposition.
+    if not is_triage_reply({"author": author, "body": body}) or body.lstrip().startswith(EXPLAINED):
         return None
     run = re.search(r"/runs/([1-9][0-9]*)\b", GH_AW_FOOTER.findall(body)[-1])
     attempt = re.search(r'<!--\s*gh-aw-execution:[^>]*"run_attempt"\s*:\s*"?([0-9]+)', body)
@@ -583,12 +614,12 @@ def rules_at(pull: Pull, key: int, version: dict) -> list[dict]:
 def checks(pull: Pull) -> tuple[list[dict], list[dict]]:
     path = f"repos/{pull.repo}/commits/{pull.head}"
     runs = pages(f"{path}/check-runs", key="check_runs", filter="all")
-    return unique(runs), unique(pages(f"{path}/statuses"))
+    return unique(runs, strict=True), unique(pages(f"{path}/statuses"), strict=True)
 
 
 def workflow_runs(pull: Pull, sha: str) -> list[dict]:
     return unique(pages(f"repos/{pull.repo}/actions/runs", key="workflow_runs", head_sha=sha,
-                        exclude_pull_requests="false"))
+                        exclude_pull_requests="false"), strict=True)
 
 
 def linked_attempts(pull: Pull, sha: str, run: dict) -> range:

@@ -430,6 +430,31 @@ class HumanWaitTest(ReportFixture):
         self.assertIn("unavailable", row)
         self.assertNotIn("4 min", row)
 
+    def test_rounds_without_retained_pushes_match_notices_without_publication(self):
+        del self.pushes[:-1]
+        report = self.report()
+        first = self.row(report, "Clarify 1")
+        self.assertIn("4 min", first)
+        self.assertNotIn("push #", first)
+        self.assertIn("unavailable", self.row(report, "Clarify 2"))
+        self.assertIn("unavailable", self.row(report, "Specification"))
+        self.assertIn("unavailable", self.row(report, "Push history"))
+
+    def test_changed_options_are_a_new_request(self):
+        options = "**Question:** pick one\n| A | Keep |\n| B | Drop |\n"
+        self.snapshots[self.shas[1]]["questions"]["text"] += options
+        self.snapshots[self.shas[2]]["questions"] = self.blob(self.questions + options.replace("Keep", "Rename"))
+        report = self.report()
+        for i in (1, 2):
+            self.assertIn("ambiguous", self.row(report, f"Clarify 1 at {self.shas[i]}"))
+
+    def test_conflicting_comment_copy_affects_only_its_round(self):
+        self.comments.append(dict(self.comments[-1], body="@copilot Q1: D, Q2: no"))
+        report = self.report()
+        self.assertIn("4 min", self.row(report, "Clarify 1"))
+        self.assertIn("ambiguous", self.row(report, "Clarify 2"))
+        self.assertNotIn("PR comments", report)
+
     def test_snapshot_after_gap_is_not_a_request_publication(self):
         self.pushes.pop(1)
         row = self.row(self.report(), "Clarify 2")
@@ -621,6 +646,22 @@ class ReviewTest(ReportFixture):
         self.assertIn("10:32:00Z", row)
         self.assertIn("ambiguous:", row)
         self.assertIn("3 min", self.row(report, "Triage 11 / 41"))
+        self.assertIn("2 min", self.row(report, "Review 12"))
+        self.assertNotIn("Review timeline", report)
+
+    def test_cancellation_tied_with_request_is_not_ordered_by_kind(self):
+        self.timeline.append(dict(self.timeline[0], event="review_request_removed", id=4))
+        report = self.report()
+        self.assertIn("ambiguous", self.row(report, "Review 11"))
+        self.assertNotIn("2 min", self.row(report, "Review 11"))
+        self.assertIn("2 min", self.row(report, "Review 12"))
+
+    def test_explain_answers_are_not_triage_outcomes(self):
+        for reply in self.threads[2:]:
+            reply["body"] = "💬 **Explained** ([question](https://example.test)): why\n" + self.footer
+        report = self.report()
+        self.assertIn("incomplete", self.row(report, "Triage 11"))
+        self.assertNotIn("Triage 11 / 41", report)
 
     def test_invalid_review_revision_keeps_independent_cycles_and_submission(self):
         self.reviews[-1]["commit_id"] = "private | invalid"

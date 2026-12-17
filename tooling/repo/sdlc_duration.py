@@ -259,6 +259,9 @@ def _wait(change, request, references, key, comments, gap):
     approving = {o.upper() for o in re.findall(r"^\|\s*([A-Z])\s*\|\s*Approve\b", request.questions, re.M | re.I)}
     notice = re.compile(r"<!-- sdd-notify:waiting:sdd:needs-input round=sdd:" + stage.lower() + r"\|[^ >]*\|"
                         + ("clarify" if stage == "Clarify" else "analyze") + rf"\|{number}(?: |-->)")
+    for copies in getattr(comments, "disputed", {}).values():
+        if any(str(c.get("id")) in references or notice.search(str(c.get("body"))) for c in copies):
+            gap = Gap.AMBIGUOUS
     for record in comments or []:
         body = record.get("body")
         user = record.get("user")
@@ -323,8 +326,9 @@ def human_rows(change, history, comments, comment_gap):
     rows = []
     history_gap = None
     interrupted = set()
-    for rev in history[1:]:
-        if rev.gap_before:
+    for previous, rev in pairwise(history):
+        # A push that replaced the preceding undated snapshot adds no gap of its own.
+        if rev.gap_before and rev.before != previous.sha:
             if current:
                 interrupted.add(current[0])
             current = None
@@ -348,7 +352,8 @@ def human_rows(change, history, comments, comment_gap):
         key = ("Approval" if approval else gate.capitalize(), number)
         if fields.get("status") == "open":
             # Recording a partial answer changes the file, not the published questions.
-            prompts = re.findall(r"^(?:##+ Q[0-9]+\b|\*\*Question:\*\*).*", rev.questions, re.M)
+            prompts = re.findall(r"^(?:##+ Q[0-9]+\b|\*\*Question:\*\*|\|\s*[A-Z]\s*\|).*",
+                                 rev.questions, re.M)
             if current != (key, prompts):
                 current = (key, prompts)
                 requests.append((key, rev, {}))
@@ -390,6 +395,11 @@ def _triage(change, submission, threads, comments, source_gap):
         if (key and "### Review triage: round" in comment["body"]
                 and re.search(re.escape(url) + r"\b", comment["body"], re.I)):
             rounds.setdefault(key, []).append((None, _comment(change, comment, "summary")))
+    contested = any(
+        c.get("pull_request_review_id") == review or c.get("in_reply_to_id") in roots or c.get("id") in roots
+        for copies in getattr(threads, "disputed", {}).values() for c in copies) or any(
+        github.triage_round(c) and re.search(re.escape(url) + r"\b", str(c.get("body")), re.I)
+        for copies in getattr(comments, "disputed", {}).values() for c in copies)
     rows = []
     for key, results in rounds.items():
         parents = {parent for parent, _ in results}
@@ -397,12 +407,14 @@ def _triage(change, submission, threads, comments, source_gap):
         gap = None
         if len(known) != len(results) or (None not in parents and not roots <= parents):
             gap = Gap.INCOMPLETE
-        if key == "unknown" or (known and submission.instant and known[0].instant < submission.instant):
+        if contested or key == "unknown" or (
+                known and submission.instant and known[0].instant < submission.instant):
             gap = Gap.AMBIGUOUS
         end = [known.pop()] if known and not gap else []
         rows.append(interval("Triage", f"{review} / {key}", [submission], end,
                              supporting=tuple(known), gap=gap))
-    return rows or [interval("Triage", str(review), [submission], [], gap=source_gap)]
+    return rows or [interval("Triage", str(review), [submission], [],
+                             gap=Gap.AMBIGUOUS if contested else source_gap)]
 
 
 def _requested_head(record, when, history, head):
@@ -422,10 +434,28 @@ def _requested_head(record, when, history, head):
     return None
 
 
+def _actor(kind, record):
+    return github.reviewer(record.get("user" if kind == "submitted" else "requested_reviewer"))
+
+
 def review_rows(change, history, timeline, reviews, threads, comments, gaps):
     actions = []
     rows = []
     undated = set()
+    # Requests whose existence or order is uncertain make any pairing that uses them ambiguous.
+    uncertain = set()
+    for key, copies in getattr(timeline, "disputed", {}).items():
+        for record in copies:
+            if record.get("event") not in ("review_requested", "review_request_removed"):
+                continue
+            when = instant(record.get("created_at"))
+            if not when:
+                undated.add(github.reviewer(record.get("requested_reviewer")))
+                continue
+            actions.append((when, "disputed", record))
+    for key, copies in getattr(reviews, "disputed", {}).items():
+        undated.update(github.reviewer(c.get("user")) for c in copies)
+        rows.append(interval("Review", str(key), [], [], gap=Gap.AMBIGUOUS))
     for record in timeline or []:
         kind = record["event"]
         if kind not in ("review_requested", "review_request_removed"):
@@ -448,10 +478,23 @@ def review_rows(change, history, timeline, reviews, threads, comments, gaps):
             continue
         actions.append((when, "submitted", review))
 
+    # GitHub gives no order within one instant, so a removal tied with another action is unordered.
+    removals = {(when, _actor(kind, record)) for when, kind, record in actions if kind == "review_request_removed"}
+    tied = {(when, actor) for when, kind, record in actions if kind != "review_request_removed"
+            and (when, actor := _actor(kind, record)) in removals and actor}
     pending = {}
     unmatched = []
     for when, kind, record in sorted(actions, key=lambda action: action[:2]):
         key = record["id"]
+        if kind == "disputed":
+            actor = github.reviewer(record.get("requested_reviewer"))
+            request = Event("timeline", key, record["event"], change.pull.id, when)
+            uncertain.add(request)
+            if actor:
+                pending.setdefault(actor, []).append(request)
+            else:
+                unmatched.append(request)
+            continue
         if kind != "submitted":
             actor = github.reviewer(record.get("requested_reviewer"))
             if kind == "review_request_removed":
@@ -463,6 +506,8 @@ def review_rows(change, history, timeline, reviews, threads, comments, gaps):
             except github.Unavailable:
                 revision = None
             request = Event("timeline", key, kind, change.pull.id, when, revision)
+            if (when, actor) in tied:
+                uncertain.add(request)
             if actor:
                 pending.setdefault(actor, []).append(request)
             else:
@@ -482,6 +527,8 @@ def review_rows(change, history, timeline, reviews, threads, comments, gaps):
             gap = Gap.AMBIGUOUS
         elif actor in undated:
             gap = Gap.AMBIGUOUS if candidates else Gap.INCOMPLETE
+        if (when, actor) in tied or uncertain.intersection(candidates):
+            gap = Gap.AMBIGUOUS
         competing = tuple(candidates) if len(candidates) > 1 else ()
         rows.append(interval("Review", str(key), candidates, [submission], gap=gap,
                              supporting=competing))
@@ -491,7 +538,7 @@ def review_rows(change, history, timeline, reviews, threads, comments, gaps):
         unmatched.extend(requests)
     for request in unmatched:
         rows.append(interval("Review request", str(request.identifier), [request], [],
-                             gap=gaps.get("Reviews")))
+                             gap=Gap.AMBIGUOUS if request in uncertain else gaps.get("Reviews")))
     return rows or [interval("Review and triage", "", [], [], gap=Gap.UNAVAILABLE)]
 
 
@@ -662,6 +709,10 @@ def _ready(pull, history, timeline, reviews, threads, merged, admission):
     if (not history or history[-1].sha != pull.head or not history[-1].push_id
             or timeline is None or reviews is None):
         raise github.Unavailable("Missing final revision or review history")
+    if any(r.get("event") in github.TIMELINE_EVENTS[2:]
+           for copies in timeline.disputed.values() for r in copies) or any(
+           r.get("state") not in ("COMMENTED", "PENDING") for copies in reviews.disputed.values() for r in copies):
+        raise github.Ambiguous("Conflicting readiness evidence")
     head = Event("push", history[-1].push_id, "head", pull.id, _time(history[-1].published), pull.head)
     created = Event("PR", pull.number, "created_at", pull.id, _time(pull.created_at))
     floor = max((head, created), key=lambda e: e.instant)
@@ -866,7 +917,7 @@ def stages(change, opened, merged):
         stop = next((i for i, rev in enumerate(published) if rev.gap_before), len(published))
         gap = Gap.AMBIGUOUS if len(history) != len(revisions) else None
         rows = publication_rows(change, opened, history[:1] + published[:stop], gap)
-        if stop < len(published) or history[-1].sha != change.head:
+        if stop < len(published) or (published or history)[-1].sha != change.head:
             rows.append(interval("Push history", "", [], [], gap=gap or Gap.UNAVAILABLE))
     except (github.Unavailable, github.Ambiguous) as error:
         history = []
