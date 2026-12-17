@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+from statistics import median
 import subprocess
 import sys
 from urllib.parse import urlencode
@@ -263,7 +264,7 @@ def _history(row, stream, repo, observed_at):
     if "started_at" in future or "completed_at" in future:
         record.pop("conclusion", None)
         record.pop("status", None)
-    if stream == "jobs" and "steps" in row:
+    if stream == "jobs" and row.get("steps") is not None:
         steps = (_history(step, "steps", repo, observed_at) for step in _rows(row, "steps"))
         record["steps"] = [step for step in steps if step is not None]
     return record
@@ -433,6 +434,8 @@ def _run_pages(repo, window, gaps):
             gaps.append(("runs", (bounds,), page.gap))
         # Preserve the parent's evidence if a subrange fails. Deduplicate by run ID.
         yield from page.records
+        if page.gap in ("denied", "rate limited"):
+            break
 
 
 def collect_history(args, *, job_cache=None):
@@ -456,7 +459,13 @@ def collect_history(args, *, job_cache=None):
             runs.append(run)
     evidence.runs = _distinct("runs", runs, ("id",), gaps)
     jobs = []
+    if evidence.runs and any(reason == "rate limited" for _, _, reason in gaps):
+        gaps.append(("jobs", (), "rate limited"))
+        return evidence
+    rate_limited = False
     for run in evidence.runs:
+        if rate_limited:
+            break
         run_id = run["id"]
         attempts = run.get("run_attempt")
         if not attempts or attempts > 100:
@@ -479,6 +488,9 @@ def collect_history(args, *, job_cache=None):
                     gaps.append(("jobs", (run_id, attempt), "invalid metadata"))
                     continue
                 jobs.append(job)
+            if page.gap == "rate limited":
+                rate_limited = True
+                break
     evidence.jobs = _distinct("jobs", jobs, ("run_id", "run_attempt", "id"), gaps)
     return evidence
 
@@ -650,10 +662,146 @@ def measure_jobs(rows):
     return Measurements(counts, samples)
 
 
+METRICS = {"creation": "Job creation delay", "pickup": "Pickup", "execution": "Execution",
+           "wait": "Evidenced wait (including polling)"}
+STATES = ("cancelled", "skipped", "held", "outstanding", "queued", "running")
+
+
+def _number(value):
+    return "unavailable" if value is None else f"{value:.7f}".rstrip("0").rstrip(".")
+
+
+def _distribution(samples):
+    values = sorted(v for _, v in samples if not isinstance(v, str))
+    gaps = Counter(v for _, v in samples if isinstance(v, str))
+    size = len(values)
+    # Nearest rank ceil(0.95 * n), converted to a zero-based index.
+    stats = (f"median {_number(median(values))} s; p95 {_number(values[(95 * size - 1) // 100])} s"
+             if values else "unavailable")
+    return f"{size}/{len(samples)}; {stats}" + "".join(f"; {k} {gaps[k]}" for k in sorted(gaps))
+
+
+def _label(text):
+    # Encode Markdown syntax as entities without introducing new cells or mentions.
+    return "".join(c if c.isalnum() or c in " ._:-/" else f"&#{ord(c)};" if c.isprintable() else " "
+                   for c in text)
+
+
+def _breakdown(counts, *, jobs=False, compact=False):
+    fields = STATES
+    if jobs:
+        fields += ("cancelled before start", "cancelled after start", "cancelled unknown")
+    return ", ".join(f"{key} {counts[key]}" for key in fields if not compact or counts[key]) or "—"
+
+
+def _coverage(evidence, window):
+    gaps = Counter((stream, reason) for stream, _, reason in evidence.gaps)
+    for run in evidence.runs:
+        if not run.get("created_at"):
+            gaps["runs", "unattributed"] += 1
+    for row in evidence.coverage:
+        if (not row["complete"] and utc_instant(row["start"]) < window[1]
+                and utc_instant(row["end"]) > window[0]):
+            gaps[row["kind"], f'{row["origin"]} partial'] += 1
+    return gaps
+
+
+def _outliers(repo, samples):
+    for key, label in METRICS.items():
+        valid = [(row, v) for row, v in samples[key] if not isinstance(v, str)]
+        if not valid:
+            continue
+        row, value = min(valid, key=lambda pair: (-pair[1], pair[0].job["id"]))
+        job = row.job
+        url = f'https://github.com/{repo}/actions/runs/{row.run["id"]}/job/{job["id"]}'
+        yield f'- {label}: [{_number(value)} s · job {job["id"]}]({url})'
+
+
+def render_baseline(args, evidence):
+    window = args.window
+    runs = window_runs(evidence, window)
+    groups = group_jobs(evidence, window)
+    measurements = measure_jobs(row for rows in groups.values() for row in rows)
+    counts = measurements.counts
+    gaps = _coverage(evidence, window)
+    source = "offline replay (caller-supplied)" if args.replay else "live GitHub Actions"
+    if args.evidence:
+        source += " with caller-supplied evidence"
+    coverage = "replay snapshot; completeness not inferred" if args.replay else "all requested pages read"
+    if gaps:
+        coverage = "partial — " + "; ".join(
+            f"{stream}: {reason} ({count})" for (stream, reason), count in sorted(gaps.items()))
+    missing_runs = not runs and any(stream == "runs" for stream, _ in gaps)
+    missing_jobs = missing_runs or (not counts["jobs"] and any(stream == "jobs" for stream, _ in gaps))
+    run_counts = count_runs(runs.values())
+    summary = {
+        "Created runs": "unavailable" if missing_runs else run_counts["created"],
+        "Observed jobs": "unavailable" if missing_jobs else counts["jobs"],
+        "Started jobs": "unavailable" if missing_jobs else counts["started"],
+        "Runner-seconds": _number(measurements.runner_seconds),
+        "Spillover jobs": "unavailable" if missing_jobs else counts["spillover"],
+        **{label: _distribution(measurements.samples[key]) for key, label in METRICS.items()},
+    }
+    lines = [
+        f"# Actions latency · {args.repo}", "",
+        f"Original run creation in [{_timestamp(window[0])}, {_timestamp(window[1])}); "
+        f"observed through {_timestamp(evidence.observed_at)} UTC. Source: {source}.",
+        f"Coverage: {coverage}.", "",
+        "| Metric | Baseline |", "| --- | --- |",
+        *(f"| {label} | {value} |" for label, value in summary.items()), "",
+        "Intervals show valid/eligible samples. Spillover includes job evidence at or beyond the window end. "
+        "Runner-seconds sum measured execution, not wall time; wait is part of execution.", "",
+        f'Runs: {"unavailable" if missing_runs else _breakdown(run_counts)}.', "",
+        f'Jobs: {"unavailable" if missing_jobs else _breakdown(counts, jobs=True)}. '
+        "Started cancellations also count as started. Outstanding includes queued and running.",
+    ]
+    if runs:
+        by_workflow = {}
+        for run in runs.values():
+            key = (workflow_key(run), run.get("event") or "unknown")
+            by_workflow.setdefault(key, []).append(run)
+        lines.extend(["", "## Runs", "", "| Workflow | Event | Created | Status counts |", "| --- | --- | --- | --- |"])
+        for (workflow, event), records in sorted(by_workflow.items()):
+            lines.append(f"| {_label(workflow)} | {_label(event)} | {len(records)} | "
+                         f"{_breakdown(count_runs(records), compact=True)} |")
+    if groups:
+        lines.extend(["", "## Jobs by attempt", "",
+                      "| Workflow | Event | Path | Job | Attempt | Jobs | Started | Spillover | "
+                      "Creation | Pickup | Execution | Wait | Status counts |",
+                      "|" + " --- |" * 13])
+        for (workflow, event, variant, name, attempt), rows in sorted(groups.items()):
+            group = measure_jobs(rows)
+            cells = [_label(workflow), _label(event), variant or "—", _label(name), attempt, len(rows),
+                     group.counts["started"], group.counts["spillover"],
+                     *(_distribution(group.samples[k]) for k in METRICS),
+                     _breakdown(group.counts, jobs=True, compact=True)]
+            lines.append("| " + " | ".join(map(str, cells)) + " |")
+    outliers = list(_outliers(args.repo, measurements.samples))
+    if outliers:
+        lines.extend(["", "## Slowest observed jobs", "", *outliers])
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    cache = {}
+    reports = []
+    for window in (args.window, args.compare):
+        if window is None:
+            continue
+        current = argparse.Namespace(**{**vars(args), "window": window})
+        try:
+            evidence = collect_history(current, job_cache=cache)
+        except ValueError:
+            print("error: invalid or unreadable evidence file", file=sys.stderr)
+            return 2
+        if not args.replay and not evidence.runs and any(g[0] == "runs" for g in evidence.gaps):
+            print("error: primary Actions history unavailable", file=sys.stderr)
+            return 1
+        reports.append(render_baseline(current, evidence))
+    print("\n\n".join(reports))
+    return 0
+
+
 if __name__ == "__main__":
-    arguments = parse_args()
-    try:
-        load_evidence(arguments)
-    except ValueError:
-        print("error: invalid or unreadable evidence file", file=sys.stderr)
-        sys.exit(2)
+    sys.exit(main())

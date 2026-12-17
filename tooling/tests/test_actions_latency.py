@@ -530,3 +530,113 @@ class TimingTest(unittest.TestCase):
         self.assertEqual(result.counts["started"], 0)
         self.assertEqual(result.counts["jobs"], 2)
         self.assertIsNone(result.runner_seconds)
+
+
+class ReportTest(unittest.TestCase):
+    def invoke(self, args):
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = actions_latency.main(args)
+        return code, out.getvalue(), err.getvalue()
+
+    def replay(self, **changes):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input.json"
+            path.write_text(json.dumps(dict(REPLAY, **changes)), encoding="utf-8")
+            code, out, err = self.invoke(BASE + ["--replay", str(path)])
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    @patch("tooling.repo.actions_latency.subprocess.run")
+    def test_replay_summary_and_group_use_valid_samples_and_safe_slowest_link(self, run):
+        starts = [START, at(10), at(20), "2024-02-29T10:01:30Z", None]
+        jobs = [dict(EXECUTED, id=i, created_at=START, started_at=t, completed_at=t,
+                     html_url="https://invalid.example/PRIVATE") for i, t in enumerate(starts, 1)]
+        report = self.replay(runs=[SWEEP], jobs=jobs)
+        self.assertEqual(report, self.replay(runs=[SWEEP], jobs=jobs[::-1]))
+        run.assert_not_called()
+        for text in (REPO, START, END, REPLAY["observed_at"], "replay", "Baseline", "id:1", "workflow_dispatch",
+                     "Pickup", "Execution", "Created runs | 1", "Started jobs | 4", "Runner-seconds | 0",
+                     "median 0 s", "incomplete 1", SOURCE + "/actions/runs/42/job/4"):
+            self.assertIn(text, report)
+        self.assertGreaterEqual(report.count("4/5; median 15 s; p95 90 s"), 2)
+        self.assertNotIn("PRIVATE", report)
+
+    def test_nearest_rank_and_outlier_tie_break_on_id(self):
+        jobs = [dict(EXECUTED, id=i, started_at=START, created_at=START, completed_at=at(i))
+                for i in range(1, 21)]
+        report = self.replay(runs=[SWEEP], jobs=jobs[::-1])
+        self.assertIn("20/20; median 10.5 s; p95 19 s", report)
+        self.assertIn(SOURCE + "/actions/runs/42/job/1)", report)
+        self.assertIn(SOURCE + "/actions/runs/42/job/20)", report)
+
+    def test_hostile_labels_gaps_and_spillover(self):
+        job = dict(EXECUTED, name="job|[bad](https://evil)\n<script>\u202e@team", started_at=START, completed_at=END)
+        report = self.replay(runs=[SWEEP], jobs=[job], coverage=[dict(COVERAGE, kind="jobs", complete=False)])
+        for unsafe in ("|[bad]", "](https://evil)", "<script>", "\u202e", "@team", "\n<script>"):
+            self.assertNotIn(unsafe, report)
+        self.assertIn("ambiguous 1", report)
+        self.assertIn("Spillover jobs | 1", report)
+        self.assertIn("partial", report)
+        self.assertIn("jobs", report)
+        self.assertIn("median 3600 s", report)
+
+    @patch("tooling.repo.actions_latency.read_pages")
+    def test_live_empty_partial_and_unreadable_are_distinct(self, pages):
+        pages.return_value = actions_latency.Pages([])
+        code, report, err = self.invoke(BASE)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Created runs | 0", report)
+        self.assertIn("0/0; unavailable", report)
+        self.assertIn("Runner-seconds | unavailable", report)
+        self.assertNotIn("median 0", report)
+        pages.side_effect = [actions_latency.Pages([SWEEP], "timeout"), actions_latency.Pages([], "denied")]
+        code, report, err = self.invoke(BASE)
+        self.assertEqual((code, err), (0, ""))
+        for text in ("partial", "runs: timeout", "jobs: denied", "Created runs | 1", "Started jobs | unavailable"):
+            self.assertIn(text, report)
+        pages.side_effect = [actions_latency.Pages([], "denied")]
+        code, report, err = self.invoke(BASE)
+        self.assertEqual((code, report), (1, ""))
+        self.assertIn("unavailable", err)
+
+    @patch("tooling.repo.actions_latency.subprocess.run")
+    def test_live_partial_jobs_report_verified_subset(self, run):
+        run.side_effect = [response({"total_count": 1, "workflow_runs": [SWEEP]}),
+                           response({"total_count": 2, "jobs": [dict(EXECUTED, steps=[POLL])]})]
+        code, report, err = self.invoke(BASE)
+        self.assertEqual((code, err), (0, ""))
+        for text in ("jobs: inconsistent pages", "Started jobs | 1", "Runner-seconds | 8",
+                     "median 12 s", "median 30 s", "median 3 s", "polling"):
+            self.assertIn(text, report)
+
+    def test_status_breakdown_keeps_run_only_holds_and_distinguishes_cancellations(self):
+        report = self.replay(runs=[SWEEP, dict(SWEEP, id=9, conclusion="action_required")],
+                             jobs=[dict(EXECUTED, conclusion="cancelled"),
+                                   dict(WAIT, id=100, conclusion="cancelled", runner_id=0)])
+        self.assertIn("Created runs | 2", report)
+        self.assertIn("held 1", report)
+        self.assertIn("cancelled before start 1", report)
+        self.assertIn("cancelled after start 1", report)
+        self.assertIn("Started jobs | 1", report)
+
+    def test_unattributed_history_is_not_a_verified_empty_window(self):
+        report = self.replay(runs=[{"id": 42}], jobs=[])
+        self.assertIn("runs: unattributed", report)
+        self.assertIn("Created runs | unavailable", report)
+        self.assertIn("Started jobs | unavailable", report)
+
+    @patch("tooling.repo.actions_latency.read_pages")
+    def test_rate_limit_stops_job_stream_without_losing_runs(self, pages):
+        pages.side_effect = [actions_latency.Pages([RUN, dict(SWEEP, id=43)]),
+                             actions_latency.Pages([], "rate limited")]
+        code, report, err = self.invoke(BASE)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(pages.call_count, 2)
+        self.assertIn("Created runs | 2", report)
+        self.assertIn("jobs: rate limited", report)
+
+    def test_missing_step_list_preserves_job_measurements(self):
+        report = self.replay(runs=[SWEEP], jobs=[dict(EXECUTED, steps=None)])
+        self.assertIn("Runner-seconds | 8", report)
+        self.assertIn("0/1; unavailable", report)

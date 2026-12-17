@@ -28,7 +28,7 @@ retries and non-starts. Reproduce SC-001 and SC-002 without PR evidence.
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) keeps both waiter titles together, preserves repeated job names and retries, splits capped searches, flags remaining gaps and assigns spillover once.
 - [X] T005 [US1] Test status and interval boundaries in `tooling/tests/test_actions_latency.py`, then compute counts, pickup, execution and unioned wait steps in `tooling/repo/actions_latency.py` per FR-003–005 and `data-model.md` (`Attempt.created_at`, `Job.created_at`, `Job.started_at`, `Job.completed_at`).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) yields 12/30/8/5 seconds, separates queued, running, held, skipped and both cancellation cases, and never reports 20 parallel runner-seconds as elapsed time.
-- [ ] T006 [US1] Test grouped distributions, missing data and single-window output in `tooling/tests/test_actions_latency.py`, then connect live and replay reads to the Markdown baseline in `tooling/repo/actions_latency.py` (FR-008–010).
+- [X] T006 [US1] Test grouped distributions, missing data and single-window output in `tooling/tests/test_actions_latency.py`, then connect live and replay reads to the Markdown baseline in `tooling/repo/actions_latency.py` (FR-008–010).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) shows 4/5, median 15 and p95 90 seconds, preserves zero, rejects reversed intervals and distinguishes empty, partial and unreadable history (exit 1 for unusable primary history).
 
 ## Phase 4: User Story 2 — Verify handoffs (P1)
