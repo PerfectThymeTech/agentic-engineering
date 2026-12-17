@@ -7,7 +7,7 @@ Record observed results in ledger history or the PR.
 
 ## Phase 1: Setup — reproduce the discrepancy
 
-- [ ] T001 Build the offline fixture from `specs/215-fix-review-history/research.md` in `tooling/tests/test_gates.py` using the real counter and pre-check adapters. Hold 35 resolved threads, all comment pages and writers fixed; model pagination rather than injecting only the final lock list. Compare provisional pending identities and 5/2/0 counts at 600/700/741 events, 28 full locks, zero escalations and the later-instruction control. Demonstrate the 5 versus 0 split with different coverage. Require gates to block explicitly on a clean-looking 600-event result contradicted by complete label history (SC-001).
+- [X] T001 Build the offline fixture from `specs/215-fix-review-history/research.md` in `tooling/tests/test_gates.py` using the real counter and pre-check adapters. Hold 35 resolved threads, all comment pages and writers fixed; model pagination rather than injecting only the final lock list. Compare provisional pending identities and 5/2/0 counts at 600/700/741 events, 28 full locks, zero escalations and the later-instruction control. Demonstrate the 5 versus 0 split with different coverage. Require gates to block explicitly on a clean-looking 600-event result contradicted by complete label history (SC-001).
   Check: `PYTHONPATH=tooling/tests python3 -m unittest -v test_gates.TriageSweepTest test_gates.TriageWorkflowTest` (quickstart). Only the new incomplete-read assertion should fail: gates currently publishes five instead. T002 restores green.
 
 ## Phase 2: Foundation — validate before counting
