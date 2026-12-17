@@ -69,3 +69,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T007
 - 2026-12-17 — implement session: T007–T008 (Phase 4: User Story 2 — Verify handoffs (P1))
 - 2026-12-17 — T007: tests first exposed missing discovery, deferred linkage and incorrect draft-comment and cancellation boundaries. All 57 focused and 77 adjacent tests passed. Mocked reads verified original thread and footer, referenced dispatch creation, writer-checked relay, pre-window session completion, supplied start and independent gaps without retaining bodies.
+- 2026-12-17 — T008: tests exposed conflicting deliveries marked pending, missing duplicate links and cross-source double counting. All 66 focused and 116 adjacent tests passed after fixes. Offline CLI replay in two input orders matched exactly: review to dispatch/publication 180/480 s, pause to request/start 60/300 s, two spillover endpoints.

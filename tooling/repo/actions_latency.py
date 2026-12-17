@@ -202,6 +202,9 @@ def _distinct(stream, rows, keys, gaps):
         identity = tuple(row.get(k) for k in keys)
         if stream == "events" and "pr" in row:
             identity = (row["pr"], *identity)
+        if stream == "actions" and row["kind"] == "dispatch":
+            # One dispatched round can publish replies to several reviews.
+            identity = (row["pr"], row["trigger_id"], *identity)
         if None in identity:
             gaps.append((stream, identity, "incomplete"))
             continue
@@ -217,7 +220,11 @@ def _distinct(stream, rows, keys, gaps):
             continue
         del indexed[identity]
         conflicts.add(identity)
-        gaps.append((stream, identity, "ambiguous"))
+        if stream == "actions":
+            affected = {(a["pr"], a["trigger_kind"], a["trigger_id"], a["kind"]) for a in (previous, row)}
+            gaps.extend((stream, key, "ambiguous") for key in sorted(affected))
+        else:
+            gaps.append((stream, identity, "ambiguous"))
     return list(indexed.values())
 
 
@@ -312,6 +319,7 @@ def _fact(row, stream, repo, observed_at, origin, gaps):
         if kind not in (EVENTS if stream == "events" else ACTIONS):
             raise ValueError("unknown kind")
         fact["id"] = _identifier(row.get("id"))
+        identity = (kind, fact["id"])
         if kind in ("review", "pause") or stream == "actions":
             if not positive_int(row.get("pr")):
                 raise ValueError("invalid PR")
@@ -327,22 +335,23 @@ def _fact(row, stream, repo, observed_at, origin, gaps):
                 raise ValueError("invalid trigger")
             fact.update(trigger_kind=trigger, trigger_id=_identifier(row.get("trigger_id")),
                         obligation=_identifier(row.get("obligation")))
+            identity = (fact["pr"], trigger, fact["trigger_id"], kind)
             if "final" in row:
                 if type(row["final"]) is not bool:
                     raise ValueError("invalid final flag")
                 fact["final"] = row["final"]
             if kind == "miss" and not fact.get("final"):
-                gaps.append((stream, (kind, fact["id"]), "incomplete"))
+                gaps.append((stream, identity, "incomplete"))
                 return None
         if row.get("at") is None:
-            gaps.append((stream, (kind, fact["id"]), "incomplete"))
+            gaps.append((stream, identity, "incomplete"))
             return None
         instant = utc_instant(row["at"])
         if instant > observed_at:
             return None
         fact["at"] = _timestamp(instant)
     if row.get("source") is None:
-        gaps.append((stream, (kind, fact.get("id")), "unavailable"))
+        gaps.append((stream, identity if stream != "coverage" else (kind,), "unavailable"))
         return None
     _source(repo, row["source"], fact.get("pr"))
     fact["source"] = row["source"]
@@ -415,7 +424,7 @@ def _link_actions(evidence):
     for action in evidence.actions:
         key = (action["pr"], action["trigger_kind"], action["trigger_id"])
         if key not in triggers or utc_instant(action["at"]) < utc_instant(triggers[key]["at"]):
-            evidence.gaps.append(("actions", key, "ambiguous" if key in triggers else "unlinked"))
+            evidence.gaps.append(("actions", (*key, action["kind"]), "ambiguous" if key in triggers else "unlinked"))
         else:
             linked.append(action)
     evidence.actions = linked
@@ -653,8 +662,7 @@ class HandoffReader:
                     or not run.get("created_at") or utc_instant(run["created_at"]) > utc_instant(at)):
                 self._gap("dispatch", pr, "unverified")
                 continue
-            # One dispatched round can publish replies to multiple reviews and threads.
-            actions.append(dict(common, kind="dispatch", id=f"{pr}:{trigger}:{run_id}", at=run["created_at"],
+            actions.append(dict(common, kind="dispatch", id=str(run_id), at=run["created_at"],
                                 obligation="triage", source=f"{self.base}/actions/runs/{run_id}"))
         return events, actions
 
@@ -919,6 +927,99 @@ def measure_jobs(rows):
     return Measurements(counts, samples)
 
 
+HANDOFF_METRICS = {"dispatch": "Review → dispatch", "outcome": "Review → published outcome",
+                   "continue": "Pause → continuation request", "start": "Pause → next session start"}
+ENDPOINTS = {"review": ("dispatch", "outcome"), "pause": ("continue", "start")}
+
+
+@dataclass
+class Handoffs:
+    counts: Counter
+    samples: dict
+    details: list
+
+
+def _followup_covered(evidence, event):
+    start = utc_instant(event["at"])
+    comments = "review comments" if event["kind"] == "review" else "issue comments"
+    for stream, identity, _ in evidence.gaps:
+        if stream == "handoffs" or (stream == comments and identity == (event["pr"],)):
+            return False
+    covered = False
+    for row in evidence.coverage:
+        if row["kind"] != "actions" or utc_instant(row["end"]) <= start:
+            continue
+        if not row["complete"]:
+            return False
+        if utc_instant(row["start"]) <= start and utc_instant(row["end"]) >= evidence.observed_at:
+            covered = True
+    return covered
+
+
+def measure_handoffs(evidence, window):
+    counts = Counter()
+    samples = {kind: [] for kind in HANDOFF_METRICS}
+    details = []
+    by_trigger = {}
+    for action in evidence.actions:
+        key = (action["pr"], action["trigger_kind"], action["trigger_id"])
+        by_trigger.setdefault(key, []).append(action)
+    missing = {}
+    for stream, identity, reason in evidence.gaps:
+        if stream == "actions" and len(identity) == 4:
+            missing.setdefault(identity[:3], {})[identity[3]] = reason
+
+    requests = [event for event in evidence.events if event.get("eligible")
+                and window[0] <= utc_instant(event["at"]) < window[1]]
+    for event in sorted(requests, key=lambda e: (utc_instant(e["at"]), e["pr"], e["kind"], e["id"])):
+        key = (event["pr"], event["kind"], event["id"])
+        counts["requests"] += 1
+        stages = ENDPOINTS[event["kind"]]
+        failures = missing.get(key, {}).copy()
+        covered = _followup_covered(evidence, event)
+        actions = sorted(by_trigger.get(key, []), key=lambda a: (utc_instant(a["at"]), a["id"], a["kind"]))
+        # A dispatch and publication are separate stages; multiple threads may each need a reply.
+        obligations = {}
+        for action in actions:
+            obligations.setdefault(action["obligation"], set()).add(action["kind"])
+        conflicts = {name for name, kinds in obligations.items()
+                     if ("miss" in kinds and len(kinds) > 1)
+                     or ("noop" in kinds and stages[1] in kinds)}
+        first = {}
+        seen = set()
+        references = []
+        resolved = False
+        for action in actions:
+            kind, obligation = action["kind"], action["obligation"]
+            if obligation in conflicts:
+                failures[kind] = "ambiguous"
+                continue
+            if (kind, obligation) in seen:
+                if kind != "miss":
+                    counts["duplicates"] += 1
+                    references.append((action, "duplicate "))
+                continue
+            references.append((action, ""))
+            seen.add((kind, obligation))
+            first.setdefault(kind, action)
+            if kind in ("outcome", "noop", "miss", "start"):
+                resolved = True
+                counts[{"outcome": "actionable", "noop": "no-op", "miss": "missed", "start": "started"}[kind]] += 1
+        if conflicts or not resolved:
+            pending = not failures and covered
+            counts["outstanding" if pending else "unknown"] += 1
+        for stage in stages:
+            endpoint = first.get(stage)
+            if endpoint:
+                value = _interval(event["at"], endpoint["at"])
+                counts["spillover"] += utc_instant(endpoint["at"]) >= window[1]
+            else:
+                value = failures.get(stage, "incomplete" if covered else "unavailable")
+            samples[stage].append(((event, endpoint), value))
+        details.append((event, references, conflicts))
+    return Handoffs(counts, samples, details)
+
+
 METRICS = {"creation": "Job creation delay", "pickup": "Pickup", "execution": "Execution",
            "wait": "Evidenced wait (including polling)"}
 STATES = ("cancelled", "skipped", "held", "outstanding", "queued", "running")
@@ -974,11 +1075,41 @@ def _outliers(repo, samples):
         yield f'- {label}: [{_number(value)} s · job {job["id"]}]({url})'
 
 
+def _handoff_lines(handoffs, window):
+    yield "## SDD handoffs"
+    yield ""
+    yield ("Requests belong to the trigger window. Each interval starts at the trigger, not the prior stage. "
+           "Live dispatch uses linked run creation; live pause uses the completed Copilot session job.")
+    yield ""
+    if not handoffs.details:
+        yield "No eligible requests observed; outcomes unavailable."
+        return
+    fields = ("requests", "actionable", "no-op", "duplicates", "missed", "outstanding", "unknown")
+    yield "Observed: " + ", ".join(f"{k} {handoffs.counts[k]}" for k in fields) + "."
+    yield ""
+    for event, references, conflicts in handoffs.details:
+        links = []
+        for action, prefix in references:
+            spill = " · spillover" if utc_instant(action["at"]) >= window[1] else ""
+            links.append(f'[{prefix}{action["kind"]} · {action["origin"]}{spill}]({action["source"]})')
+        if conflicts:
+            links.append("ambiguous")
+        yield (f'- [PR #{event["pr"]} {event["kind"]} · {event["origin"]}]({event["source"]}): '
+               + (", ".join(links) or "no linked action"))
+    for kind, label in HANDOFF_METRICS.items():
+        valid = [(pair, v) for pair, v in handoffs.samples[kind] if not isinstance(v, str)]
+        if valid:
+            (trigger, action), value = min(valid, key=lambda item: (-item[1], item[0][1]["id"]))
+            yield (f'- Slowest {label}: [trigger]({trigger["source"]}) → '
+                   f'[{_number(value)} s]({action["source"]})')
+
+
 def render_baseline(args, evidence):
     window = args.window
     runs = window_runs(evidence, window)
     groups = group_jobs(evidence, window)
     measurements = measure_jobs(row for rows in groups.values() for row in rows)
+    handoffs = measure_handoffs(evidence, window)
     counts = measurements.counts
     gaps = _coverage(evidence, window)
     source = "offline replay (caller-supplied)" if args.replay else "live GitHub Actions"
@@ -998,6 +1129,8 @@ def render_baseline(args, evidence):
         "Runner-seconds": _number(measurements.runner_seconds),
         "Spillover jobs": "unavailable" if missing_jobs else counts["spillover"],
         **{label: _distribution(measurements.samples[key]) for key, label in METRICS.items()},
+        **{label: _distribution(handoffs.samples[key]) for key, label in HANDOFF_METRICS.items()},
+        "Spillover handoff endpoints": handoffs.counts["spillover"] if handoffs.details else "unavailable",
     }
     lines = [
         f"# Actions latency · {args.repo}", "",
@@ -1036,6 +1169,7 @@ def render_baseline(args, evidence):
     outliers = list(_outliers(args.repo, measurements.samples))
     if outliers:
         lines.extend(["", "## Slowest observed jobs", "", *outliers])
+    lines.extend(["", *_handoff_lines(handoffs, window)])
     return "\n".join(lines)
 
 

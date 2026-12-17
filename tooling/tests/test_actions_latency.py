@@ -791,3 +791,132 @@ class LiveHandoffTest(unittest.TestCase):
         result = self.collect(runs=[SESSION], jobs=[job])
         self.assertFalse(result.events or result.actions)
         self.assertTrue(result.gaps)
+
+
+PAUSE = dict(REVIEW, kind="pause", id="42", at="2024-02-29T10:59:00Z", source=SOURCE + "/actions/runs/42")
+REQUEST = dict(ACTION, kind="continue", trigger_kind="pause", trigger_id="42", id="77",
+               obligation="continuation", source=SOURCE + "/pull/7#issuecomment-77")
+NEXT = dict(REQUEST, kind="start", id="78", at="2024-02-29T11:04:00Z", source=SOURCE + "/actions/runs/78")
+INIT = dict(ACTION, at=DISPATCH["created_at"])
+OUTCOME = dict(ACTION, kind="outcome", id="22", obligation="thread:21", at=REPLY["created_at"],
+               source=SOURCE + "/pull/7#discussion_r22")
+
+
+class HandoffReportTest(unittest.TestCase):
+    def setUp(self):
+        self.args = actions_latency.parse_args(BASE, observed_at=NOW)
+
+    def measure(self, events, actions, coverage=()):
+        result = actions_latency.load_evidence(self.args, live={"events": events, "actions": actions,
+                                                                "coverage": list(coverage)})
+        return actions_latency.measure_handoffs(result, self.args.window)
+
+    def test_four_independent_endpoints_deduplicate_delivery_and_keep_trigger_window(self):
+        result = self.measure([PAUSE, REVIEW, REVIEW], [NEXT, REQUEST, INIT, OUTCOME, INIT, OUTCOME])
+        self.assertEqual({k: [v for _, v in samples] for k, samples in result.samples.items()},
+                         {"dispatch": [180], "outcome": [480], "continue": [60], "start": [300]})
+        self.assertEqual(result.counts["requests"], 2)
+        self.assertEqual(result.counts["spillover"], 2)
+        self.assertEqual(result.counts["duplicates"], 0)
+        self.args.window = [self.args.window[1], NOW]
+        self.assertEqual(self.measure([PAUSE], [NEXT, REQUEST]).counts["requests"], 0)
+
+    def test_earliest_action_and_duplicates_are_per_stage_and_obligation(self):
+        extra = dict(OUTCOME, id="23", at=END, source=SOURCE + "/pull/7#discussion_r23")
+        separate = dict(extra, id="24", obligation="thread:25", source=SOURCE + "/pull/7#discussion_r24")
+        result = self.measure([REVIEW], [separate, extra, extra, OUTCOME, INIT])
+        self.assertEqual(result.counts["duplicates"], 1)
+        self.assertEqual(result.counts["actionable"], 2)
+        self.assertEqual(result.samples["outcome"][0][1], 480)
+        self.assertEqual(result.samples["dispatch"][0][1], 180)
+        self.assertEqual(result.counts["missed"], 0)
+
+    def test_unknown_missing_and_reversed_evidence_do_not_erase_good_samples(self):
+        result = self.measure([REVIEW, PAUSE], [OUTCOME, REQUEST])
+        self.assertEqual(result.samples["continue"][0][1], 60)
+        self.assertEqual(result.samples["outcome"][0][1], 480)
+        self.assertEqual(result.samples["start"][0][1], "unavailable")
+        self.assertEqual(result.samples["dispatch"][0][1], "unavailable")
+        self.assertEqual(result.counts["unknown"], 1)
+        self.assertEqual(result.counts["missed"], 0)
+        reversed_start = self.measure([PAUSE], [REQUEST, dict(NEXT, at=START)])
+        self.assertEqual(reversed_start.samples["start"][0][1], "ambiguous")
+        self.assertEqual(reversed_start.samples["continue"][0][1], 60)
+
+    def test_noop_explicit_miss_and_pending_require_independent_evidence(self):
+        end = "2024-02-29T12:00:00Z"
+        coverage = dict(COVERAGE, kind="actions", end=end)
+        noop = dict(OUTCOME, kind="noop")
+        miss = dict(NEXT, kind="miss", final=True)
+        result = self.measure([REVIEW, PAUSE], [noop, miss])
+        self.assertEqual(result.counts["no-op"], 1)
+        self.assertEqual(result.counts["missed"], 1)
+        self.assertEqual(result.counts["actionable"], 0)
+        self.assertEqual(result.counts["unknown"], 0)
+        result = self.measure([REVIEW, PAUSE], [INIT, dict(miss, final=False)], [coverage])
+        self.assertEqual(result.counts["missed"], 0)
+        self.assertEqual(result.counts["outstanding"], 1)
+        self.assertEqual(result.counts["unknown"], 1)
+        self.assertEqual(self.measure([REVIEW], [], [dict(coverage, end=END)]).counts["unknown"], 1)
+        self.assertEqual(self.measure([REVIEW], [], [coverage]).counts["outstanding"], 1)
+
+    def test_contradictory_final_record_cannot_turn_a_result_into_a_miss(self):
+        result = self.measure([REVIEW], [OUTCOME, dict(OUTCOME, kind="miss", id="30", final=True), INIT])
+        self.assertEqual(result.counts["missed"], 0)
+        self.assertEqual(result.counts["actionable"], 0)
+        self.assertEqual(result.counts["unknown"], 1)
+        self.assertEqual(result.samples["outcome"][0][1], "ambiguous")
+        self.assertEqual(result.samples["dispatch"][0][1], 180)
+
+    def test_offline_cli_links_both_sources_labels_spillover_and_is_order_independent(self):
+        reports = []
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "records.json"
+            actions = [REQUEST, NEXT, OUTCOME, INIT]
+            for order in (actions, actions[::-1]):
+                data = dict(REPLAY, events=[PAUSE, REVIEW], actions=order)
+                path.write_text(json.dumps(data), encoding="utf-8")
+                reports.append(subprocess.check_output([sys.executable, actions_latency.__file__, *BASE,
+                                                        "--replay", str(path)], text=True))
+        self.assertEqual(reports[0], reports[1])
+        for text in ("Review → dispatch", "Review → published outcome", "Pause → continuation request",
+                     "Pause → next session start", "median 180 s", "median 480 s", "median 60 s", "median 300 s",
+                     "spillover", "replay", "actionable 1", "missed 0", "duplicates 0"):
+            self.assertIn(text, reports[0])
+        for record in [PAUSE, REVIEW, *actions]:
+            self.assertIn("](" + record["source"] + ")", reports[0])
+
+    def test_conflicting_delivery_and_denied_followup_do_not_imply_pending(self):
+        coverage = dict(COVERAGE, kind="actions", end="2024-02-29T12:00:00Z")
+        result = self.measure([REVIEW], [OUTCOME, dict(OUTCOME, at=END)], [coverage])
+        self.assertEqual(result.counts["unknown"], 1)
+        self.assertEqual(result.samples["outcome"][0][1], "ambiguous")
+        evidence = actions_latency.load_evidence(self.args, live={"events": [REVIEW], "coverage": [coverage]})
+        evidence.gaps.append(("review comments", (7,), "denied"))
+        result = actions_latency.measure_handoffs(evidence, self.args.window)
+        self.assertEqual(result.counts["outstanding"], 0)
+        self.assertEqual(result.counts["unknown"], 1)
+
+    def test_links_for_extra_distinct_results_and_duplicate_actions(self):
+        extra = dict(OUTCOME, id="23", at=END, source=SOURCE + "/pull/7#discussion_r23")
+        separate = dict(extra, id="24", obligation="thread:25", source=SOURCE + "/pull/7#discussion_r24")
+        data = {"events": [REVIEW], "actions": [OUTCOME, extra, separate, extra]}
+        evidence = actions_latency.load_evidence(self.args, live=data)
+        report = actions_latency.render_baseline(self.args, evidence)
+        self.assertIn("duplicates 1", report)
+        self.assertIn("](" + extra["source"] + ")", report)
+        self.assertIn("](" + separate["source"] + ")", report)
+
+    def test_same_dispatch_delivered_live_and_supplied_is_not_an_extra_action(self):
+        with TemporaryDirectory() as tmp:
+            self.args.evidence = Path(tmp) / "extra.json"
+            self.args.evidence.write_text(json.dumps({"repo": REPO, "actions": [INIT]}))
+            evidence = actions_latency.load_evidence(self.args, defer_links=True)
+            pages = [actions_latency.Pages([]), actions_latency.Pages([{"number": 7, "updated_at": END}]),
+                     actions_latency.Pages([REPLY, ROOT]), actions_latency.Pages([SUBMISSION]), actions_latency.Pages([])]
+            with patch.object(actions_latency, "read_pages", side_effect=pages), \
+                    patch.object(actions_latency, "_get_page", return_value=(DISPATCH, None)):
+                actions_latency.HandoffReader(self.args).add_to(evidence)
+            self.assertEqual(len(evidence.actions), 2)
+            self.assertFalse(evidence.gaps)
+            self.assertEqual(actions_latency.measure_handoffs(evidence, self.args.window).counts["duplicates"], 0)
