@@ -29,6 +29,11 @@ apply to `04fe79ba` and preserve the earlier decisions without approving impleme
 - Q: Which changes require an early push? → A: Push before changing shared state. Reversible local dependency changes may batch unless another trigger applies. Rerun affected checks.
 - Q: What distinguishes two gaps? → A: Compare expected behavior and reproducible observed failure, not test names or diagnosed causes. Each distinct gap needs a new in-scope follow-up task and counts once per approval.
 
+[Replan direction on PR #221](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7809947769)
+supersedes the evidence assumptions at `6f67a02f`, not the approval gate.
+
+- Q: What can establish readiness and remaining capacity? → A: Use one consistent observation of existing GitHub and Git evidence. Use only exposed trusted session readings or approved bounds with verifiable usage and remaining allowance. Otherwise name the missing input and stop automatic work; keep reporting, safe publication and manual recovery available.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Finish more approved work in one session (Priority: P1)
@@ -82,6 +87,10 @@ in the same phase, interrupt publication and discard the local copy.
 2. **Given** duplicate wake-ups, a manual takeover or another writer's
    update, **When** a stale session tries to continue, **Then** it yields
    without overwriting work or starting a competing continuation.
+3. **Given** a tested, unpublished commit and missing cost readings,
+   **When** the verified owner saves it, **Then** remote confirmation
+   advances the checkpoint but does not authorize another task. A person
+   can inspect and reconcile the checkpoint without restarting execution.
 
 ### User Story 3 - Know why execution stopped (Priority: P1)
 
@@ -105,7 +114,7 @@ approval with a repeated state, an exhausted budget and a human hold.
 3. **Given** a newer base, **When** it affects a dependency, **Then**
    integrate it and repeat affected checks. An unrelated change alone does
    not require a merge on resume or handoff.
-4. **Given** a missing capacity reading, **When** the remaining allowance
+4. **Given** a missing capacity reading but verified usage, **When** the remaining allowance
    exactly covers the preapproved upper bound, **Then** that capacity check
    passes. A smaller allowance, missing bound or exhausted live reading fails.
 5. **Given** no task completion, **When** a check first reproduces a distinct
@@ -117,6 +126,14 @@ approval with a repeated state, an exhausted budget and a human hold.
 6. **Given** a stopped session, **When** a maintainer opens the PR, **Then**
    Next identifies the blocker and next actor. The expanded gate table shows
    recovery and budget details alongside the existing icons and loop counts.
+7. **Given** passing checks, **When** the base moves during observation,
+   the latest attempt is not verified or dependency impact is ambiguous,
+   **Then** readiness is unknown. Neither a prior success nor a declaration
+   of readiness permits work.
+8. **Given** only a workflow credit limit, **When** a session needs cost
+   evidence, **Then** report the missing session cost reading or verified
+   fallback usage and allowance. Status remains readable and a manual
+   request cannot override this stop.
 
 ### Edge Cases
 
@@ -158,8 +175,10 @@ approval with a repeated state, an exhausted budget and a human hold.
   verified progress and capacity. Pauses, pushes, additional tasks, duplicate
   requests and manual resumes MUST NOT renew the budget. Use live readings
   for time, context and cost wherever available. For each missing reading,
-  require a preapproved per-session upper bound and enough verified remaining
-  allowance to cover it. Never override an exhausted reading with a fallback.
+  require a preapproved per-session upper bound, verified usage and enough
+  verified remaining allowance to cover it. Only trust readings actually
+  exposed for the relevant session. Never treat a workflow credit limit as
+  a reading or override an exhausted reading with a fallback.
 - **FR-006**: Stop automatic continuation on a stall, oscillation or unknown
   or exhausted capacity. Compare confirmed results under the same approval.
   Count a newly completed tested task or a reduction in unresolved gaps
@@ -188,6 +207,18 @@ approval with a repeated state, an exhausted budget and a human hold.
   pushes, sessions, replayed tasks and stop reasons separately. Include
   Actions runs, runner minutes and restarts per completed task where measured;
   label unavailable evidence rather than inferring pushes from commit counts.
+- **FR-011**: At resume, before each action and before an automatic restart,
+  verify the live PR, head and base revisions, approved revision and scope,
+  writer, run and attempt, trusted restart history and actual applicable
+  check results together using existing GitHub and Git evidence. Derive
+  dependency impact from the approved plan and changes between identified
+  revisions. Ambiguous scope, stale results or changes during observation
+  mean unknown, not permission. Keep the per-tool timer local and offline.
+- **FR-012**: Missing capacity MUST stop automatic continuation with the
+  exact missing input. It MUST NOT prevent ordinary status, publication of
+  completed work that meets all other publication safeguards, or manual
+  inspection and reconciliation. None grants admission, resets limits or
+  bypasses preflight for new work.
 
 ### Key Entities
 
@@ -220,6 +251,12 @@ approval with a repeated state, an exhausted budget and a human hold.
   and next actor in Next, with recovery details visible in the gate table.
 - **SC-005**: Resume and handoff trials produce zero merges solely for
   session boundaries and repeat affected checks for every required integration.
+- **SC-006**: The installed commands agree on verified facts at resume,
+  before work and in status. Across absent, stale, untrusted, conflicting
+  and exhausted evidence trials, grant zero unsafe admissions; report the
+  specific blocker and retain every independently confirmed checkpoint.
+  Missing telemetry alone blocks zero otherwise safe saves. Per-tool
+  timing requires zero network requests.
 
 ## Assumptions
 

@@ -4,15 +4,15 @@ issue: 176
 awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: in-progress
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
@@ -78,3 +78,5 @@ on the human's behalf.
 - 2026-12-17 — Phase 6 published T012 (77b01cb) and T013 (1c271ed) separately. Sync 42e4836 verified; 739 tests passed. Paired fixture: 24 to 10 pushes, 5 to 1 sessions, 18 traceable task commits each. Base current.
 - 2026-12-17 — Preflight before pass 1: gates.py budget --event before --format json exited 1 (execution evidence unavailable). The CLI calls main() without execution; local_evidence has no production caller. Connect trusted approval, writer, session, capacity, dependency and validation inputs to budget/status and test the actual command before resuming. Do not assume capacity or bypass preflight.
 - 2026-12-17 — paused in converge after pass 0: execution evidence unavailable
+- 2026-12-17 — Reopened clarify through convergence: PR #221 comment 7809947769 changes the evidence boundary at 6f67a02f. Prior approval covers T001–T013 only. Merged main dfa41f5 in 5970d31; 423 targeted harness tests passed.
+- 2026-12-17 — Clarification rescan after two rounds and human direction 7809947769: evidence and missing-input behavior specified; visual structure unchanged. No remaining questions or deferrals; checklist 16/16.
