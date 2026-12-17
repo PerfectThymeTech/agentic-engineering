@@ -9,7 +9,8 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from tooling.speckit.extensions.agentic.scripts.python import decisions
+from tooling.ci import status_block
+from tooling.speckit.extensions.agentic.scripts.python import decisions, gates
 
 
 FEATURE = "042-exports"
@@ -584,6 +585,318 @@ class TransitionTest(unittest.TestCase):
             present(data)
             data["replies"] = [reply({"Q1": "C"}, gate="analyze")]
             self.assertFalse(decisions.reconcile(data)["settled"])
+
+
+class RestartReplayTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = Path(tmp.name)
+        self.questions = self.directory / "questions.md"
+        (self.directory / "spec.md").write_text("# Export\n", encoding="utf-8")
+
+    def reconcile(self, data):
+        if not self.restart:
+            return decisions.reconcile(data)
+        result = run_cli(json.dumps(data), self.directory)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def publish(self, data, view):
+        """Persist the presentation, not verification flags or a derived scan."""
+        gate = data["gate"]
+        state = "open" if view["ready"] or view["blocked"] else "answered"
+        lines = ["---", f"feature: {FEATURE}", f"gate: {gate}", f"round: {len(self.messages) + 1}",
+                 f"status: {state}", "---"]
+        if "scan" in data:
+            lines += ["### Analysis scan", "```json", json.dumps(data["scan"]), "```"]
+        records = []
+        for status in ("ready", "blocked", "settled", "superseded"):
+            lines.append("## " + status.capitalize())
+            for item in view[status]:
+                prefix = "##" if status == "ready" else "-"
+                lines.append(f"{prefix} {item['id']}: {item['question']}")
+                for source in item["evidence"]:
+                    self.assertNotIn("verification", source)
+                    lines.append(f"{source['answer']} — {source['author']} {source['source']}")
+                records.append(dict(item, presented=dict(gate=gate, revision=data["revision"], status=status)))
+        lines += ["### Records", "```json", json.dumps(records), "```"]
+        self.questions.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        _, questions = status_block.open_questions(self.directory)
+        ids = [qid for qid, _ in questions]
+        self.assertEqual(ids, [q["id"] for q in view["ready"]])
+        self.assertEqual(gates._open_questions(self.directory), len(ids))
+        block = status_block.render("", self.directory, "https://example.org/blob/abc1234",
+                                    snapshot={"kind": "sdd", "phase": gate})
+        self.assertNotIn("@copilot approve", block)
+        limit = 5 if gate == "clarify" else 10
+        if len(ids) > limit:
+            self.assertIn("across groups", block)
+            self.assertIn(f"**Ready 1–{limit}**", block)
+            self.assertIn(f"- **{ids[-1]}**:", block)
+        if self.restart:
+            saved = self.questions.read_text(encoding="utf-8").split("```json\n")
+            records = json.loads(saved[-1].split("```")[0])
+            if gate == "analyze":
+                data["scan"] = json.loads(saved[1].split("```")[0])
+            self.messages = json.loads((self.directory / "replies.json").read_text(encoding="utf-8"))
+        data["previous"] = records
+        return ids
+
+    def record_replies(self):
+        # Stand-in for the original, independently attributable PR comments.
+        (self.directory / "replies.json").write_text(json.dumps(self.messages), encoding="utf-8")
+
+    def answer(self, data, ids):
+        response = dict(reply(dict.fromkeys(ids, "A"), data["gate"], data["revision"]),
+                        source=SOURCE + str(len(self.messages)))
+        self.messages.append(response)
+        self.record_replies()
+        data["replies"] = [response]
+        view = self.reconcile(data)
+        self.assertTrue(set(ids) <= {q["id"] for q in view["settled"]})
+        return view
+
+    def reverify(self, data):
+        # The fixture stands in for the agent's fresh comparison to original replies.
+        originals = {r["source"]: r for r in self.messages}
+        for item in data["candidates"]:
+            for source in item["evidence"]:
+                original = originals[source["source"]]
+                answer = item["options"][original["answers"][item["id"]]]
+                source["verification"] = dict(kind="feature-answer", at=data["revision"], constitution="compatible",
+                                              author=original["author"], source=original["source"],
+                                              revision=original["revision"], answer=answer)
+                if "supersedes" in source:
+                    source["verification"]["supersedes"] = original["supersedes"]
+
+    def restore(self, data):
+        data["replies"] = []
+        data["candidates"] = deepcopy([q for q in data["previous"] if q["presented"]["status"] != "superseded"])
+        self.reverify(data)
+        return self.reconcile(data)
+
+    def rescan(self, data, view):
+        self.publish(data, view)
+        return self.restore(data)
+
+    def baseline(self, choices, findings):
+        """Model 567bcd9's sequential live questions and capped async rounds."""
+        # Give both flows the same within-round clarification deduplication.
+        ready = [q["id"] for q in choices if not q["prerequisites"] and "decision" not in q]
+        dependents = [[q["id"]] for q in choices if q["prerequisites"]]
+        prompts = len(ready) + len(dependents)
+        rounds = []
+        while ready:
+            shown = ready[:5] if self.restart else ready[:1]
+            # The first async reply can name Q2 but not the undisplayed Q6.
+            answered = [q for q in shown if q in ("Q2", "Q6")] if not rounds else []
+            rounds.append(answered or shown)
+            ready = [q for q in ready if q not in rounds[-1]]
+        rounds.extend(dependents)
+        if dependents:
+            # The conflict needs explicit replacement, then both dependents reopen.
+            prompts += 1 + len(dependents)
+            rounds.extend([["Q1"], *dependents])
+        # F1 (missing design) and F2 (missing test) are not near-identical findings.
+        width = 10 if self.restart else 1
+        batches = [findings[i:i + width] for i in range(0, len(findings), width)]
+        return [(prompts, sum(map(len, rounds)), len(rounds)), (len(findings), sum(map(len, batches)), len(batches))]
+
+    def test_isolated_repeat_and_grouped_replay(self):
+        for self.restart in (False, True):
+            for full in (False, True):
+                with self.subTest(restart=self.restart, full=full):
+                    self.replay(full)
+
+    def replay(self, full):
+        self.messages = []
+        self.record_replies()
+        data = clarify()
+        if full:
+            data["candidates"] += [dict(choice(f"Q{i}"), scope=f"Export {i}") for i in range(2, 7)]
+            data["candidates"] += [
+                dict(choice("Q7"), question="Which header?", prerequisites=["Q1"]),
+                dict(choice("Q8"), question="Which header fallback?", prerequisites=["Q7"]),
+                dict(choice("Q9"), decision=choice()["question"], question="Encoding for CSV?",
+                     requirements=["spec.md#fr-002"]),
+            ]
+        choices = data["candidates"]
+        first = self.reconcile(data)
+        ids = self.publish(data, first)
+        prompts = len(ids)
+        if full:
+            self.assertEqual(ids, ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6"])
+            partial = self.answer(data, ["Q2", "Q6"])
+            data["replies"] *= 2
+            self.assertEqual(self.reconcile(data), partial)
+            remaining = self.rescan(data, partial)
+            ids = self.publish(data, remaining)
+            self.assertEqual(ids, ["Q1", "Q3", "Q4", "Q5"])
+        view = self.answer(data, ids)
+        for dependent in (["Q7", "Q8"] if full else []):
+            view = self.rescan(data, view)
+            ids = self.publish(data, view)
+            self.assertEqual(ids, [dependent])
+            prompts += len(ids)
+            view = self.answer(data, ids)
+        clean = self.rescan(data, view)
+        self.assertFalse(clean["ready"] or clean["blocked"])
+        if full:
+            clean, reopened = self.replace_and_recheck(data)
+            prompts += reopened
+            self.assertFalse(clean["ready"] or clean["blocked"])
+        encoding, = [q for q in clean["settled"] if q["id"] == "Q1"]
+        original, = encoding["evidence"]
+        if full:
+            self.assertEqual(len(encoding["requirements"]), 2)
+        clarify_counts = (prompts, sum(len(r["answers"]) for r in self.messages), len(self.messages))
+        self.assertEqual(clarify_counts, (11, 11, 7) if full else (1, 1, 1))
+
+        # One later obligation, or two grouped findings and eleven independent ones.
+        (self.directory / "plan.md").write_text("# CSV format\n", encoding="utf-8")
+        (self.directory / "tasks.md").write_text("- [ ] T001 Test export\n", encoding="utf-8")
+        scan = analysis()
+        scan["previous"] = data["previous"]
+        repeated = scan["candidates"][0]
+        repeated["evidence"] = deepcopy(encoding["evidence"])
+        self.reverify(scan)
+        if full:
+            for i in range(1, 12):
+                fid = f"F{i + 2}"
+                scan["scan"]["finding_ids"].append(fid)
+                finding = dict(repeated["findings"][0], id=fid, source=f"plan.md#{fid}", summary=f"Gap {i}")
+                scan["candidates"].append(dict(choice(f"Q{i + 8}"), scope=f"TSV {i}", findings=[finding]))
+        else:
+            scan["scan"]["finding_ids"].pop()
+            repeated["findings"].pop()
+        inventory = deepcopy(scan["scan"])
+        ids = self.publish(scan, self.reconcile(scan))
+        view = self.restore(scan)
+        self.assertEqual(scan["scan"], inventory)
+        self.assertEqual([q["id"] for q in view["ready"]], ids)
+        context, = view["settled"]
+        self.assertEqual(context["evidence"], [original])
+        self.assertEqual(len(ids), 11 if full else 0)
+        self.assertNotIn("Q1", ids)
+        self.assertEqual(set(view["dispositions"]), set(scan["scan"]["finding_ids"]))
+        for finding in repeated["findings"]:
+            disposition = view["dispositions"][finding["id"]]
+            self.assertEqual((disposition["choice"], disposition["source"]), ("Q1", finding["source"]))
+        if full:
+            omitted = deepcopy(scan)
+            next(q for q in omitted["candidates"] if q["id"] == "Q1")["findings"].pop()
+            with self.assertRaisesRegex(ValueError, "F2"):
+                decisions.reconcile(omitted)
+            result = run_cli(json.dumps(omitted), self.directory)
+            self.assertTrue(result.returncode and "F2" in result.stderr and not result.stdout)
+            view = self.answer(scan, ids)
+            self.assertEqual(len(view["settled"]), 12)
+        analyze = [r for r in self.messages if r["gate"] == "analyze"]
+        counts = [clarify_counts, (len(ids), sum(len(r["answers"]) for r in analyze), len(analyze))]
+        old = self.baseline(choices, inventory["finding_ids"])
+        self.assertEqual(old, [(11, 11, 7 if self.restart else 11), (13, 13, 2 if self.restart else 13)]
+                         if full else [(1, 1, 1), (1, 1, 1)])
+        self.assertEqual(counts, [(11, 11, 7), (11, 11, 1)] if full else [(1, 1, 1), (0, 0, 0)])
+        self.remediate_and_scan(scan, view)
+
+    def replace_and_recheck(self, data):
+        root = next(q for q in data["candidates"] if q["id"] == "Q1")
+        original, = root["evidence"]
+        newer = dict(original, source=SOURCE + "90", answer="UTF-16")
+        newer["verification"] = dict(original["verification"], source=newer["source"], answer=newer["answer"])
+        root["evidence"] = [newer]
+        conflict = self.reconcile(data)
+        self.assertEqual([q["id"] for q in conflict["ready"]], ["Q1"])
+        self.assertEqual({q["id"] for q in conflict["blocked"]}, {"Q7", "Q8"})
+        self.assertEqual({e["answer"] for e in conflict["ready"][0]["evidence"]}, {"UTF-8", "UTF-16"})
+        prior = self.directory / "prior-round.md"
+        prior.write_bytes(self.questions.read_bytes())
+        disputed = self.publish(data, conflict)
+        self.assertEqual(disputed, ["Q1"])
+        # Compare the explicit replacement against the original settled record, not the disputed claim.
+        data["previous"] = json.loads(prior.read_text(encoding="utf-8").split("```json\n")[-1].split("```")[0])
+        newer["supersedes"] = newer["verification"]["supersedes"] = original["source"]
+        self.messages.append(dict(reply({"Q1": "B"}), source=newer["source"], supersedes=original["source"]))
+        self.record_replies()
+        replaced = self.reconcile(data)
+        self.assertEqual({q["id"] for q in replaced["superseded"]}, {"Q1", "Q7", "Q8"})
+        ids = self.publish(data, replaced)
+        self.assertEqual(ids, ["Q7"])
+        self.restore(data)
+        data["replies"] = [reply({"Q7": "A", "Q8": "A"}, revision="old")]
+        resumed = self.reconcile(data)
+        self.assertEqual([q["id"] for q in resumed["ready"]], ["Q7"])
+        self.assertEqual([q["id"] for q in resumed["blocked"]], ["Q8"])
+        self.assertEqual({q["id"] for q in resumed["settled"]}, {f"Q{i}" for i in range(1, 7)})
+        alternate = deepcopy(data)
+        root = next(q for q in alternate["candidates"] if q["id"] == "Q1")
+        root["premises"] = ["Different importer"]
+        changed = self.reconcile(alternate)
+        self.assertEqual([q["id"] for q in changed["ready"]], ["Q1"])
+        self.assertEqual({q["id"] for q in changed["blocked"]}, {"Q7", "Q8"})
+        self.assertEqual(len(changed["settled"]), 5)
+        remaining = self.rescan(data, self.answer(data, ids))
+        last = self.publish(data, remaining)
+        self.assertEqual(last, ["Q8"])
+        return self.rescan(data, self.answer(data, last)), len(disputed + ids + last)
+
+    def remediate_and_scan(self, data, view):
+        self.assertFalse(view["ready"] or view["blocked"])
+        self.assertEqual(set(view["dispositions"]), set(data["scan"]["finding_ids"]))
+        self.assertEqual(self.publish(data, view), [])
+        fixes = {}
+        for item in view["settled"]:
+            answer, = item["evidence"]
+            for finding in item["findings"]:
+                path = self.directory / finding["source"].split("#")[0]
+                fixes[finding["id"]] = (path, f"{item['scope']}: {answer['answer']}")
+
+        def scan_artifacts():
+            return [fid for fid, (path, line) in fixes.items()
+                    if not path.exists() or line not in path.read_text(encoding="utf-8").splitlines()]
+
+        self.assertCountEqual(scan_artifacts(), data["scan"]["finding_ids"])
+        for path, line in fixes.values():
+            with path.open("a", encoding="utf-8") as artifact:
+                artifact.write(line + "\n")
+        clean = dict(data, revision="abc1235", candidates=[], replies=[],
+                     scan={"revision": "abc1235", "pass": 3, "finding_ids": scan_artifacts()})
+        self.assertEqual(self.reconcile(clean)["dispositions"], {})
+
+    def test_severe_findings_and_separate_approval_after_a_fresh_scan(self):
+        for self.restart in (False, True):
+            self.messages = []
+            self.record_replies()
+            for name in ("plan.md", "tasks.md"):
+                (self.directory / name).write_text("# Export\n", encoding="utf-8")
+            data = analysis()
+            gap = data["candidates"][0]
+            conflict = dict(choice("Q2"), scope="Privacy", escalation="constitution",
+                            findings=[dict(gap["findings"].pop(), severity="CRITICAL")])
+            data["candidates"].append(conflict)
+            for phase in (gap, conflict):
+                phase["options"]["C"] = "Accept as a known risk"
+            view = self.reconcile(data)
+            ids = self.publish(data, view)
+            self.assertEqual(ids, ["Q1", "Q2"])
+            for responses in ([], [reply({"Q1": "C", "Q2": "approve"}, gate="analyze")]):
+                data["replies"] = responses
+                self.assertEqual(self.reconcile(data), view)
+            directed = self.answer(data, ids)
+            self.assertEqual(len(directed["dispositions"]), 2)
+            self.assertNotIn("approval", directed)
+            self.remediate_and_scan(data, directed)
+            self.questions.write_text("---\ngate: analyze\nround: 4\nstatus: open\n---\n"
+                                      "## Q3: Implementation approval\nApprove design abc1235?\n", encoding="utf-8")
+            ledger = dict(clarify="passed", plan="done", tasks="done", analyze="passed", approval="pending")
+            for state in ("passed", "pending"):
+                ledger["analyze"] = state
+                phase = gates.compute_phase(self.directory, ledger)
+                block = status_block.render("", self.directory, "https://example.org/blob/abc1235",
+                                            snapshot={"kind": "sdd", "phase": phase})
+                self.assertEqual("@copilot approve" in block, state == "passed")
+                self.assertNotEqual(phase, "implement")
 
 
 class LoopContractTest(unittest.TestCase):

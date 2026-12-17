@@ -108,7 +108,7 @@ answer and surface a new severe finding before separate approval.
 
 ## Phase 6: Cross-cutting validation
 
-- [ ] T007 Exercise the production reconciler and status reader in a restart replay in `tooling/tests/test_sdd_decisions.py` following `specs/174-reuse-sdd-decisions/quickstart.md` (SC-001–004).
+- [X] T007 Exercise the production reconciler and status reader in a restart replay in `tooling/tests/test_sdd_decisions.py` following `specs/174-reuse-sdd-decisions/quickstart.md` (SC-001–004).
   Compare the same live and resumed inputs with the pinned baseline,
   including partial, duplicate, conflicting, superseded and new choices.
   Replay a scan of F1 and F2 across restart: mapping only F1 must identify

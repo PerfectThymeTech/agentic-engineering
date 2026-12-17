@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -72,3 +72,7 @@ on the human's behalf.
 - 2026-12-17 — T005: 5 initial transition cases failed. Independent review fixes retain competing replies, distinguish a new resolution from a failed fix and deduplicate repeated source rationales. Quickstart groups passed (74 + 73); CLI restart reopened Q1 and blocked Q3/Q4 while Q2 survived. Verified F1/F2 links and rejected missing, unknown, duplicate, stale-pass and stale-revision entries even for a verified decision.
 - 2026-12-17 — T005 sync 670ea14 matches source 663eaa2. T006: four initial loop contracts failed. Independent review fixes cover reanalysis approval resets, direct clarify resets and changed notification rounds. Passed 74 planned tests plus 102 status, gate and instruction checks. Both readers counted only ready Q8; in-memory phase checks returned approval after reanalysis and plan after changed clarification. #221 status/gate paths untouched; #223 process edits are outside sections 4–6.
 - 2026-12-17 — paused after T006: Phase 5: US3 — resume safely after change done
+- 2026-12-17 — resumed: T007
+- 2026-12-17 — implement session: T007 (Phase 6: Cross-cutting validation)
+- 2026-12-17 — T007: quickstart passed (82 + 73 tests, git diff --check). Prompts/answers/messages excluding approval and transport retries: isolated 2/2/2 → 1/1/1 in both modes. Full replay vs modeled 567bcd9: clarify live 11/11/11, async 11/11/7 → 11/11/7 in both; analyze live 13/13/13, async 13/13/2 → 11/11/1 in both. Includes conflict, explicit replacement and both dependents; unrelated choices survived. All 13 dispositions preserved; restored Q1 retained F1/F2 links, omission named F2 and failed closed. Severe findings required remediation and fresh scan before separate approval.
+- 2026-12-17 — implementation complete
