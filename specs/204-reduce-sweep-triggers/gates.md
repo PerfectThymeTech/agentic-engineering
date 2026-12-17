@@ -59,3 +59,4 @@ on the human's behalf.
 - 2026-12-17 — paused after T002: Phase 2: Foundational replay done. All 13 replay tests and 82 related sweep and gate tests passed. Repeated control matched; suppressing one same-head delivery preserved both upstream results at their original times. No workflow changes. Next: T003–T004.
 - 2026-12-17 — resumed: T003 observed inventory and T004 comparison accounting
 - 2026-12-17 — implement session: T003–T004 (Phase 3: US1 — Identify useful completions)
+- 2026-12-17 — paused after T004: Phase 3 done. T003 verified the two creation windows and #201 fixture (3 starts and 29 runner-seconds per push on both sides). T004: 19 replay and 193 related tests passed; mocked retry plus two pages counted three requests. No production change or live savings claimed. Next: T005–T008.
