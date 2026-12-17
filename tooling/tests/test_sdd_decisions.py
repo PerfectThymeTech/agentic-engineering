@@ -444,6 +444,148 @@ class EvidenceTest(unittest.TestCase):
             self.assert_open(data)
 
 
+class TransitionTest(unittest.TestCase):
+    def chain(self):
+        data = prior_answer()
+        data["gate"] = "clarify"
+        del data["scan"]
+        root = data["candidates"][0]
+        root["findings"] = []
+        for number, dependencies in ((2, []), (3, ["Q1"]), (4, ["Q3"])):
+            item = deepcopy(root)
+            item.update(id=f"Q{number}", question=f"Encoding {number}?", prerequisites=dependencies)
+            item["evidence"][0]["source"] = SOURCE + str(number)
+            old = deepcopy(item)
+            del old["evidence"][0]["verification"]
+            data["previous"].append(old)
+            data["candidates"].append(item)
+        data["candidates"].reverse()
+        return data
+
+    def test_verified_prerequisites_release_only_presented_dependents(self):
+        data = self.chain()
+        self.assertEqual(len(decisions.reconcile(data)["settled"]), 4)
+        data["previous"] = data["previous"][:2]
+        for item in data["candidates"][:2]:
+            item["evidence"] = []
+        view = present(data)
+        self.assertEqual([item["id"] for item in view["ready"]], ["Q3"])
+        data["replies"] = [reply({"Q3": "A", "Q4": "B"})]
+        view = decisions.reconcile(data)
+        self.assertEqual({item["id"] for item in view["settled"]}, {"Q1", "Q2", "Q3"})
+        self.assertEqual([item["id"] for item in view["blocked"]], ["Q4"])
+
+    def test_restart_invalidates_only_changed_choice_and_transitive_dependents(self):
+        for change in ({"premises": ["New importer"]}, {"options": {"A": "ASCII", "B": "UTF-16"}}):
+            data = self.chain()
+            data["candidates"][-1].update(change)
+            result = run_cli(json.dumps(data))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            view = json.loads(result.stdout)
+            self.assertEqual([item["id"] for item in view["settled"]], ["Q2"])
+            self.assertEqual([item["id"] for item in view["ready"]], ["Q1"])
+            self.assertEqual({item["id"] for item in view["blocked"]}, {"Q3", "Q4"})
+            self.assertEqual({item["id"] for item in view["superseded"]}, {"Q1", "Q3", "Q4"})
+            self.assertTrue(all(not item["evidence"] for item in view["ready"] + view["blocked"]))
+            self.assertIn(SOURCE, {item["evidence"][0]["source"] for item in view["superseded"]})
+
+    def test_explicit_verified_replacement_preserves_history_and_reopens_dependents(self):
+        data = self.chain()
+        repeated = deepcopy(data["previous"][0])
+        repeated["evidence"][0]["rationale"] = "Still applicable after clarification"
+        data["previous"].append(repeated)
+        replacement = data["candidates"][-1]["evidence"][0]
+        replacement.update(answer="UTF-16", source=SOURCE + "9", supersedes=SOURCE)
+        replacement["verification"].update(answer="UTF-16", author="reviewer", source=SOURCE + "9")
+        self.assertNotIn("Q1", [q["id"] for q in decisions.reconcile(data)["settled"]])
+        replacement["verification"]["supersedes"] = SOURCE
+        view = decisions.reconcile(data)
+        self.assertEqual({q["id"] for q in view["settled"]}, {"Q1", "Q2"})
+        self.assertEqual([q["id"] for q in view["ready"]], ["Q3"])
+        self.assertEqual([q["id"] for q in view["blocked"]], ["Q4"])
+        self.assertEqual({q["id"] for q in view["superseded"]}, {"Q1", "Q3", "Q4"})
+        data["previous"] = view["settled"] + view["superseded"]
+        data["candidates"] = view["ready"] + view["blocked"] + data["candidates"][2:]
+        self.assertEqual(decisions.reconcile(data), view)
+
+    def test_dependency_errors_name_the_problem_instead_of_returning_no_questions(self):
+        data = self.chain()
+        for dependency, reason in (("Q4", "cycle"), ("Q99", "missing")):
+            data["candidates"][-1]["prerequisites"] = [dependency]
+            with self.assertRaisesRegex(ValueError, f"{reason}.*{dependency}"):
+                decisions.reconcile(data)
+
+    def test_conflicting_reply_cannot_release_a_dependent_in_the_same_batch(self):
+        data = self.chain()
+        for item in data["previous"]:
+            item["presented"] = {"gate": "clarify", "revision": REVISION, "status": "ready"}
+        data["replies"] = [dict(reply({"Q1": "B", "Q3": "A"}), source=SOURCE + "9")]
+        view = decisions.reconcile(data)
+        self.assertEqual([q["id"] for q in view["settled"]], ["Q2"])
+        self.assertEqual({q["id"] for q in view["blocked"]}, {"Q3", "Q4"})
+
+    def test_explicit_replacement_cannot_hide_a_conflicting_current_reply(self):
+        data = self.chain()
+        data["previous"][0]["presented"] = {"gate": "clarify", "revision": REVISION, "status": "ready"}
+        replacement = data["candidates"][-1]["evidence"][0]
+        replacement.update(answer="UTF-16", source=SOURCE + "9", supersedes=SOURCE)
+        replacement["verification"].update(answer="UTF-16", author="reviewer", source=SOURCE + "9",
+                                          supersedes=SOURCE)
+        data["replies"] = [dict(reply({"Q1": "A"}), source=SOURCE + "8")]
+        view = decisions.reconcile(data)
+        self.assertEqual([q["id"] for q in view["settled"]], ["Q2"])
+        self.assertEqual({e["answer"] for e in view["ready"][0]["evidence"]}, {"UTF-8", "UTF-16"})
+
+    def test_recurring_gap_after_remediation_requires_a_new_resolution(self):
+        data = prior_answer()
+        old, = decisions.reconcile(data)["settled"]
+        old["presented"] = {"gate": "analyze", "revision": REVISION, "status": "settled"}
+        data["previous"].append(old)
+        data["scan"].update({"pass": 3, "finding_ids": ["F3", "F2"]})
+        first, second = data["candidates"][0]["findings"]
+        first.update({"pass": 3, "id": "F3", "severity": "CRITICAL"})
+        second.update({"pass": 3, "summary": "New export obligation"})
+        view = decisions.reconcile(data)
+        self.assertEqual(view["settled"], [])
+        self.assertIn("remediation", view["ready"][0]["escalation"])
+        self.assertEqual(set(view["dispositions"]), {"F3", "F2"})
+        present(data)
+        data["replies"] = [reply({"Q1": "A"}, gate="analyze")]
+        self.assertFalse(decisions.reconcile(data)["settled"])
+        data["replies"] = []
+        replacement = data["candidates"][0]["evidence"][0]
+        replacement.update(answer="UTF-16", source=SOURCE + "9", supersedes=SOURCE)
+        replacement["verification"].update(answer="UTF-16", author="reviewer", source=SOURCE + "9",
+                                          supersedes=SOURCE)
+        resolved, = decisions.reconcile(data)["settled"]
+        self.assertEqual(resolved["evidence"][0]["answer"], "UTF-16")
+
+    def test_settled_restart_still_checks_the_independent_inventory(self):
+        original = prior_answer()
+        stored = json.dumps(original)
+        for change, error in ((None, "F2"), ({"id": "F3"}, "F3"), ({"id": "F1"}, "multiple"),
+                              ({"pass": 1}, "scan"), ({"revision": "old"}, "scan")):
+            with self.subTest(change=change):
+                data = json.loads(stored)
+                findings = data["candidates"][0]["findings"]
+                if change is None:
+                    findings.pop()
+                else:
+                    findings[-1].update(change)
+                result = run_cli(json.dumps(data))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(error, result.stderr)
+
+    def test_severe_finding_never_accepts_a_risk_or_approval_option(self):
+        for answer in ("Accept risk", "Accept as a known risk", "Approve implementation"):
+            data = analysis()
+            data["candidates"][0]["options"]["C"] = answer
+            present(data)
+            data["replies"] = [reply({"Q1": "C"}, gate="analyze")]
+            self.assertFalse(decisions.reconcile(data)["settled"])
+
+
 class RecordBoundaryTest(unittest.TestCase):
     def test_clarify_round_trip_is_read_only_and_does_not_write_gates(self):
         data = clarify()

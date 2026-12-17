@@ -67,3 +67,6 @@ on the human's behalf.
 - 2026-12-17 — implement session: T004 (Phase 4: US2 — verify a settled choice)
 - 2026-12-17 — T004: passed both quickstart groups (65 + 73). Independent review fixes cover conflicting history across IDs, mismatched verified answers and approved non-Markdown rules. CLI replay retained F1/F2 separately under one verified choice, reopened it without fresh verification or with changed scope, and rejected missing F2. T006 must independently verify originals and supply fresh verification for the current revision, including exact rule, author, approval, source, scope and premises; never persist verification as consent.
 - 2026-12-17 — paused after T004: Phase 4: US2 — verify a settled choice done
+- 2026-12-17 — resumed: T005
+- 2026-12-17 — implement session: T005–T006 (Phase 5: US3 — resume safely after change)
+- 2026-12-17 — T005: 5 initial transition cases failed. Independent review fixes retain competing replies, distinguish a new resolution from a failed fix and deduplicate repeated source rationales. Quickstart groups passed (74 + 73); CLI restart reopened Q1 and blocked Q3/Q4 while Q2 survived. Verified F1/F2 links and rejected missing, unknown, duplicate, stale-pass and stale-revision entries even for a verified decision.

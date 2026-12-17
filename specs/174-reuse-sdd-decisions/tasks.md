@@ -72,7 +72,7 @@ inapplicable, ambiguous, quoted and conflicting sources.
 **Independent test:** Replace a premise across restart, retain a separate
 answer and surface a new severe finding before separate approval.
 
-- [ ] T005 [US3] Test and implement [state transitions](data-model.md#transitions) in `tooling/tests/test_sdd_decisions.py` and `tooling/speckit/extensions/agentic/scripts/python/decisions.py` (FR-008–011).
+- [X] T005 [US3] Test and implement [state transitions](data-model.md#transitions) in `tooling/tests/test_sdd_decisions.py` and `tooling/speckit/extensions/agentic/scripts/python/decisions.py` (FR-008–011).
   Keep superseded references, invalidate only the affected dependency
   closure, surface cycles and missing prerequisites, and account for each
   new, changed or recurring finding regardless of label reuse.

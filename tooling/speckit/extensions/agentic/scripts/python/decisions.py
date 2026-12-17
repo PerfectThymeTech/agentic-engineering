@@ -9,6 +9,7 @@ import re
 import sys
 from collections import Counter, defaultdict
 from copy import deepcopy
+from graphlib import CycleError, TopologicalSorter
 from urllib.parse import urlsplit
 
 
@@ -99,7 +100,7 @@ def _evidence(record, feature):
     if "verification" in record:
         check = record["verification"]
         _record(check, "verification", (), ("at", "kind", "revision", "constitution", "rule", "answer",
-                                             "source", "author", "approval", "scope", "premises"))
+                                             "source", "author", "approval", "scope", "premises", "supersedes"))
         for key, value in check.items():
             if key == "premises":
                 for premise in _array(value, key):
@@ -266,6 +267,10 @@ def _group(previous, candidates):
     highest = max((int(qid[1:]) for qid in owners), default=0)
     groups = _coalesce(candidates)
     aliases = {item["id"]: item for item in groups}
+    for item in groups:
+        missing = set(item["prerequisites"]) - aliases.keys()
+        if missing:
+            raise ValueError(f"{item['id']} missing prerequisites: {sorted(missing)}")
     variants = Counter(_identity(item) for item in groups)
     used = set()
     next_number = highest + 1
@@ -348,7 +353,7 @@ def _verified(item, evidence, check, history, data):
             or check.get("answer") != evidence["answer"] or check.get("constitution") != "compatible"
             or not _applicable(item, evidence)):
         return False
-    for key in ("source", "author", "approval", "rule", "scope"):
+    for key in ("source", "author", "approval", "rule", "scope", "supersedes"):
         if key in check and check[key] != evidence.get(key):
             return False
     if "premises" in check and sorted(check["premises"]) != sorted(evidence["premises"]):
@@ -366,24 +371,88 @@ def _verified(item, evidence, check, history, data):
                 and _document(evidence["source"], evidence["revision"]))
     if check.get("kind") != "feature-answer" or not _attributed(evidence["author"], evidence["source"]):
         return False
+    if "supersedes" in evidence:
+        if not {"author", "source", "supersedes"} <= check.keys():
+            return False
+        if (len(history) == 1 and history[0]["authority"] == "human"
+                and evidence["source"] != evidence["supersedes"] == history[0]["source"]):
+            return True
     return any(_applicable(item, old)
-               and all(old[k] == evidence[k] for k in ("authority", "author", "answer", "source", "revision"))
+               and all(old.get(k) == evidence.get(k)
+                       for k in ("authority", "author", "answer", "source", "revision", "supersedes"))
                for old in history)
 
 
-def _settled(data, choices):
-    history = defaultdict(list)
-    for old in data["previous"]:
-        if old.get("presented", {}).get("status") != "superseded":
-            history[_terms(old)].extend(old["evidence"])
+def _source_key(source):
+    # Applying the same source again can change its rationale, not its identity.
+    return tuple(source.get(k) for k in
+                 ("authority", "author", "revision", "source", "answer", "rule", "approval", "supersedes"))
 
-    replies = _apply_replies(data, choices)
-    settled = set()
+
+def _history(data, view):
+    active = defaultdict(list)
+    history = defaultdict(list)
+    remediated = defaultdict(set)
+    for old in data["previous"]:
+        status = old.get("presented", {}).get("status")
+        if status == "superseded":
+            view["superseded"].append(old)
+            continue
+        active[old["id"]].append(old)
+        prior = history[_terms(old)]
+        for source in old["evidence"]:
+            if not any(_source_key(entry) == _source_key(source) for entry in prior):
+                prior.append(source)
+        if status == "settled" and data["gate"] == "analyze":
+            for finding in old["findings"]:
+                if finding["pass"] < data["scan"]["pass"]:
+                    remediated[finding["location"], finding["summary"]].update(e["answer"] for e in old["evidence"])
+
+    return active, history, remediated
+
+
+def _retire(data, previous, view):
+    for old in previous:
+        retired = deepcopy(old)
+        retired["presented"] = dict(gate=data["gate"], revision=data["revision"], status="superseded")
+        for source in retired["evidence"]:
+            source.pop("verification", None)
+        view["superseded"].append(retired)
+
+
+def _transitions(data, choices, view):
+    """Visit prerequisites first. Only fresh verification, not this reply, can release a dependent."""
+    by_id = {item["id"]: item for item in choices}
+    graph = TopologicalSorter({qid: item["prerequisites"] for qid, item in by_id.items()})
+    try:
+        order = list(graph.static_order())
+    except CycleError as exc:
+        raise ValueError(f"dependency cycle: {exc.args[1]}") from exc
+
+    active, history, remediated = _history(data, view)
+    failed = defaultdict(set)
     for item in choices:
+        for finding in item["findings"]:
+            key = finding["location"], finding["summary"]
+            if key in remediated:
+                failed[item["id"]].update(remediated[key])
+        if item["id"] in failed:
+            item.setdefault("escalation", "reappeared after remediation")
+    replies = _named_replies(data, choices)
+    invalidated = set()
+    verified = set()
+    status = {}
+    for qid in order:
+        item = by_id[qid]
+        ready = verified.issuperset(item["prerequisites"])
+        status[qid] = "ready" if ready else "blocked"
+        previous = active[qid]
+        changed = previous and not any(_terms(old) == _terms(item) for old in previous)
+        inherited = not invalidated.isdisjoint(item["prerequisites"])
         prior = history[_terms(item)]
         evidence = item["evidence"]
         item["evidence"] = []
-        eligible = bool(evidence) and not item["prerequisites"] and "escalation" not in item
+        eligible = bool(evidence) and ready
         conflict = False
         for source in evidence:
             # Verification is input for this scan only. Replaying the view must not carry it forward.
@@ -393,29 +462,57 @@ def _settled(data, choices):
             if check and check.get("constitution") != "compatible":
                 conflict = True
             _add_evidence(item, source)
-        if len({e["answer"] for e in prior + evidence}) > 1:
+        replacement = (eligible and len(item["evidence"]) == len(prior) == 1
+                       and evidence[0]["authority"] == "human"
+                       and evidence[0].get("supersedes") == prior[0]["source"]
+                       and evidence[0]["answer"] not in failed[qid])
+        if "escalation" in item and not replacement:
+            eligible = False
+        if changed or inherited or replacement:
+            invalidated.add(qid)
+            _retire(data, previous, view)
+            if not replacement or inherited:
+                item["evidence"] = []
+                continue
+            prior = []
+        if ready:
+            for answer in replies[qid]:
+                if replacement and (answer["source"] == evidence[0]["supersedes"] or
+                                    all(answer[k] == evidence[0][k] for k in ("author", "source", "answer"))):
+                    continue
+                _add_evidence(item, answer)
+        if any(source["answer"] in failed[qid] for source in item["evidence"]):
+            conflict = True
+        if len({e["answer"] for e in prior + item["evidence"]}) > 1:
             for old in prior:
                 _add_evidence(item, {k: v for k, v in old.items() if k != "verification"})
-        elif not conflict and (eligible or item["id"] in replies):
-            settled.add(item["id"])
-    return settled
+            conflict = True
+        if ready and not conflict and (eligible or replies[qid]):
+            status[qid] = "settled"
+            if eligible:
+                verified.add(qid)
+        elif prior:
+            invalidated.add(qid)
+    for item in choices:
+        view[status[item["id"]]].append(item)
 
 
-def _apply_replies(data, choices):
+def _named_replies(data, choices):
     """Resolve against the frozen presentation, never a newly allocated or unblocked ID."""
     shown = defaultdict(list)
     for old in data["previous"]:
         presentation = old.get("presented")
-        if presentation and all(presentation[k] == data[k] for k in ("gate", "revision")):
+        if (presentation and presentation["status"] in ("ready", "blocked")
+                and all(presentation[k] == data[k] for k in ("gate", "revision"))):
             shown[old["id"]].append(old)
     available = {}
     for item in choices:
         records = shown[item["id"]]
         if (len(records) == 1 and records[0]["presented"]["status"] == "ready"
-                and not item["prerequisites"] and _unchanged(records[0], item)):
+                and _unchanged(records[0], item)):
             available[item["id"]] = item
 
-    settled = set()
+    answers = defaultdict(list)
     for reply in data["replies"]:
         if (reply["revision"] != data["revision"] or reply["gate"] != data["gate"]
                 or not _attributed(reply["author"], reply["source"])):
@@ -433,9 +530,8 @@ def _apply_replies(data, choices):
                 "scope": item["scope"], "premises": item["premises"],
                 "rationale": f"Explicit reply to {qid} in {data['gate']}",
             }
-            _add_evidence(item, evidence)
-            settled.add(qid)
-    return settled
+            answers[qid].append(evidence)
+    return answers
 
 
 def reconcile(data):
@@ -457,12 +553,7 @@ def reconcile(data):
     for choice in _array(data["candidates"], "candidates"):
         _choice(choice, feature)
     choices = _group(data["previous"], data["candidates"])
-    settled = _settled(data, choices)
-    for choice in choices:
-        status = "blocked" if choice["prerequisites"] else "ready"
-        if choice["id"] in settled:
-            status = "settled"
-        view[status].append(choice)
+    _transitions(data, choices, view)
     view["dispositions"] = _dispositions(view, scan, expected)
     return view
 
