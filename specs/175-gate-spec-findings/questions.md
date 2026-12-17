@@ -17,7 +17,7 @@ evidence may establish that finding's provenance?
 
 | Option | Decision |
 | --- | --- |
-| A | Allow an authorized, attributed #154 reconciliation to supply alternative provenance, bound to the exact finding and source evidence; revise the design and obtain fresh approval. |
+| A | Allow an authorized, attributed #154 reconciliation to supply alternative provenance; specify the required source evidence and how to verify it. Revise the design and obtain fresh approval. |
 | B | Require the original verified receipt; remain blocked until it is recovered, even after human reconciliation. |
 | Short | Specify another verifiable provenance rule. |
 
