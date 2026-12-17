@@ -169,7 +169,7 @@ class Difference(NamedTuple):
 
     @property
     def allowed(self):
-        return self.rule in {"identical", "soft-wrap", "apostrophe", "quote-pair"}
+        return self.rule in {"identical", "soft-wrap", "apostrophe", "quote-pair", "task-tick", "convergence"}
 
 
 class _Block(NamedTuple):
@@ -298,6 +298,180 @@ def compare_prose(old: Artifact, new: Artifact) -> tuple[Difference, ...]:
     return tuple(changes)
 
 
+_TASK = re.compile(r"- \[([ xX])\] T([0-9]{3,9}) (\S.*)")
+_PHASE = re.compile(r"## Phase ([1-9][0-9]{0,8}): .+")
+_SOURCE = re.compile(r"(?:FR|SC)-[0-9]{3}")
+_FOLLOWUP = re.compile(rf"(Complete|Correct|Test) ({_SOURCE.pattern}): .+")
+
+
+def _text(artifact):
+    return artifact.bytes.decode("utf-8").replace("\r\n", "\n")
+
+
+def _literal_lines(text):
+    # A placeholder inside inline code is not the start of an HTML block.
+    text = re.sub(r"(?<!`)`[^`\n]+`(?!`)", "`code`", text)
+    return {i for block in _blocks(text) if block.protected
+            for i in range(block.location[0] - 1, block.location[1])}
+
+
+def _continuations(lines, index):
+    """Reject partial extraction, including another indented paragraph after a blank."""
+    parts = []
+    gap = False
+    for line in lines[index + 1:]:
+        if not line:
+            gap = True
+        elif line[0].isspace():
+            _require(not gap and line.startswith("  "), "Ambiguous continuation")
+            parts.append(line[2:])
+        else:
+            _require(gap or line.startswith(("- ", "#")), "Ambiguous list boundary")
+            break
+    return parts
+
+
+def _obligation(spec, source):
+    lines = spec.split("\n")
+    labels = [i for i, line in enumerate(lines) if re.match(rf"^\s*[-*+] +(?:\*\*)?{source}\b", line)]
+    _require(len(labels) == 1, "Expected one approved obligation")
+    index = labels[0]
+    match = re.fullmatch(rf"- (?:\*\*{source}\*\*|{source}): (.+)", lines[index])
+    _require(match and index not in _literal_lines(spec), "Unsupported obligation label or context")
+    obligation = " ".join([match[1], *_continuations(lines, index)])
+    _require(obligation.endswith(".") and _plain(obligation) is not None, "Incomplete or structured obligation")
+    return obligation
+
+
+class TaskPlan:
+    """Only the approved files can supply an instruction or its verification clause."""
+
+    def __init__(self, approved):
+        self.spec = _text(approved["spec.md"])
+        self.text = _text(approved["tasks.md"])
+        self.lines = self.text.split("\n")
+        self.tasks = {}
+        self.obligations = {}
+        self.phase = 0
+        literal = _literal_lines(self.text)
+        ids = set()
+        for i, line in enumerate(self.lines):
+            if i in literal:
+                continue
+            if heading := _PHASE.fullmatch(line):
+                self.phase = max(self.phase, int(heading[1]))
+            if task := _TASK.fullmatch(line):
+                number = int(task[2])
+                _require(number not in ids, "Duplicate approved task ID")
+                ids.add(number)
+                self.tasks[i] = task
+        self.maximum = max(ids, default=0)
+        # gates.py also counts indented, incomplete and example lines. Never reuse one of their IDs.
+        self.ledger_count = sum(1 for line in self.text.splitlines() if re.match(r"^\s*- \[[ xX]\] T\d+\b", line))
+
+    def _linked_obligation(self, source):
+        obligation = _obligation(self.spec, source)
+        linked = [(i, task[3]) for i, task in self.tasks.items() if source in _SOURCE.findall(task[3])]
+        _require(len(linked) == 1, "Expected one linked approved task")
+        i, instruction = linked[0]
+        _require(_SOURCE.findall(instruction) == [source]
+                 and re.search(rf"(?:^| )(?:\({source}\)|per {source})\.?$", instruction),
+                 "Ambiguous task reference")
+        attached = _continuations(self.lines, i)
+        _require(len(attached) == 1 and re.fullmatch(r"Check: \S.*(?:; expect | reports )[A-Za-z0-9].*", attached[0])
+                 and attached[0].count("Check:") == 1 and not _SOURCE.search(attached[0]),
+                 "Expected one attached check with an explicit outcome")
+        return f"{obligation} {attached[0]}"
+
+    def followup(self, number, verb, source):
+        _require(self.ledger_count == len(self.tasks), "Ambiguous approved task IDs")
+        _require(verb in ("Complete", "Correct", "Test") and _SOURCE.fullmatch(source)
+                 and self.maximum < number <= 999999999, "Invalid follow-up instruction")
+        if source not in self.obligations:
+            self.obligations[source] = self._linked_obligation(source)
+        return f"- [ ] T{number:03d} {verb} {source}: {self.obligations[source]}"
+
+    def compare(self, text):
+        """Compare the approved prefix positionally, including every continuation and separator."""
+        lines = text.split("\n")
+        changes = []
+        for i, (old, new) in enumerate(zip_longest(self.lines, lines[:len(self.lines)]), 1):
+            if old == new:
+                continue
+            task = self.tasks.get(i - 1)
+            updated = _TASK.fullmatch(new) if new else None
+            if task and updated and task.groups()[1:] == updated.groups()[1:]:
+                changes.append(Difference("tasks.md", (i, i), (i, i), f"T{task[2]} completion marker", "task-tick"))
+            else:
+                changes.append(Difference("tasks.md", (i, i), (i, i) if new is not None else None,
+                                          "Approved task text, order or structure changed", "material"))
+        if len(lines) <= len(self.lines):
+            return changes, ()
+
+        # The final empty split field of a newline-terminated plan becomes the separator.
+        i = len(self.lines) + int(not self.text.endswith("\n"))
+        end = len(lines) - int(text.endswith("\n"))
+        literal = _literal_lines(text)
+        sections = []
+        number = self.maximum
+        try:
+            _require(self.phase and self.tasks and i < end, "Expected a new convergence section")
+            while i < end:
+                header = f"## Phase {self.phase + len(sections) + 1}: Convergence"
+                _require(not lines[i - 1] and lines[i:i + 2] == [header, ""] and i not in literal,
+                         "Expected the next convergence phase at EOF")
+                i += 2
+                instructions = []
+                while i < end and lines[i]:
+                    task = _TASK.fullmatch(lines[i])
+                    number += 1
+                    _require(i not in literal and task and task[2] == f"{number:03d}", "Expected the next task ID")
+                    request = _FOLLOWUP.fullmatch(task[3])
+                    _require(request, "Expected a fixed source-bound follow-up")
+                    expected = self.followup(number, request[1], request[2])
+                    actual = lines[i].replace(f"[{task[1]}]", "[ ]", 1)
+                    rule = "convergence"
+                    change = f"T{task[2]} {request[1]} {request[2]} with approved check"
+                    if actual != expected:
+                        same_obligation = actual.partition(" Check:")[0] == expected.partition(" Check:")[0]
+                        rule = "material" if same_obligation else "scope"
+                        change = "Altered verification clause" if same_obligation else "Changed follow-up obligation"
+                    changes.append(Difference("tasks.md", None, (i + 1, i + 1), change, rule))
+                    instructions.append(expected)
+                    i += 1
+                _require(instructions and i != end - 1, "Expected a nonempty phase without trailing text")
+                sections.append(tuple(instructions))
+                i += 1
+        except ReviewRequired as exc:
+            line = min(i + 1, len(lines))
+            changes.append(Difference("tasks.md", None, (line, line), str(exc), "unsupported"))
+        return changes, tuple(sections)
+
+
+def _task_changes(approved, new, history):
+    try:
+        plan = TaskPlan(approved)
+        edits, current = plan.compare(_text(new))
+        yield from edits
+        if not edits and approved["tasks.md"].bytes != new.bytes:
+            yield Difference("tasks.md", _span(new), _span(new), "LF ↔ CRLF", "identical")
+
+        # Each previous section must still be an exact prefix, modulo real completion markers.
+        previous = ()
+        for data in history:
+            earlier, sections = plan.compare(data.decode("utf-8").replace("\r\n", "\n"))
+            problems = [diff for diff in earlier if not diff.allowed]
+            if problems:
+                yield from (diff for diff in problems if diff not in edits)
+                return
+            if sections[:len(previous)] != previous or current[:len(sections)] != sections:
+                yield Difference("tasks.md", None, _span(new), "Earlier convergence work changed", "material")
+                return
+            previous = sections
+    except (ReviewRequired, UnicodeError):
+        yield Difference("tasks.md", None, _span(new), "Ambiguous task identity or incomplete history", "unsupported")
+
+
 class Result(NamedTuple):
     decision: str
     D: str | None
@@ -320,7 +494,8 @@ def _span(artifact):
     return (1, max(1, len(artifact.bytes.splitlines()))) if artifact else None
 
 
-def _file_changes(path, old, new):
+def _file_changes(path, approved, new, task_history):
+    old = approved.get(path)
     if isinstance(new, _Unreadable):
         yield Difference(path, _span(old), None, "Unreadable design file", "unsupported")
         return
@@ -334,15 +509,18 @@ def _file_changes(path, old, new):
     if old.mode != new.mode:
         yield Difference(path, _span(old), _span(new), f"File mode {old.mode} → {new.mode}", "unsupported")
         new = new._replace(mode=old.mode)  # Still inspect content for known material changes.
-    yield from compare_prose(old, new)
+    if path == "tasks.md":
+        yield from _task_changes(approved, new, task_history)
+    else:
+        yield from compare_prose(old, new)
 
 
-def compare_design(design, approved, candidate):
+def compare_design(design, approved, candidate, *, task_history=()):
     """Compose every file decision in stable order, even when one comparison is uncertain."""
     _revision(design)
     paths = (*REQUIRED, *sorted((approved.keys() | candidate.keys()) - set(REQUIRED)))
     differences = tuple(diff for path in paths
-                        for diff in _file_changes(path, approved.get(path), candidate.get(path)))
+                        for diff in _file_changes(path, approved, candidate.get(path), task_history))
     resets = set()
     uncertain = False
     for diff in differences:
@@ -507,11 +685,11 @@ def _request(feature, repository, number, revision, published, round_number):
 
 
 def _history(feature, repository, number, head):
-    gates, questions = f"{feature}/gates.md", f"{feature}/questions.md"
-    # Walk only changes to the two records, on the originating PR, never the squash.
-    history = _git("log", "--first-parent", "--format=%H %ct", head, "--", gates, questions)
-    entries = [line.split() for line in history.decode().splitlines()]
-    _require(entries, "Missing approval history")
+    gates, questions, tasks = f"{feature}/gates.md", f"{feature}/questions.md", f"{feature}/tasks.md"
+    # Collect task versions in the same originating-PR walk, never from a synthetic squash.
+    history = _git("log", "--first-parent", "--format=%x00%H %ct", "--name-only", head,
+                   "--", gates, questions, tasks)
+    task_revisions = []
     current, _ = _record(head, gates)
     _require(current["approval"] == "approved", "No active approval")
     refs = ("approval_request", "approval_reply", "approved_by")
@@ -522,7 +700,12 @@ def _history(feature, repository, number, head):
              "Invalid approval pass or reply ID")
     recorded = None
     pending = False
-    for revision, timestamp in entries:
+    for entry in history.decode().split("\0")[1:]:
+        revision, timestamp, *paths = entry.split()
+        if tasks in paths:
+            task_revisions.append(revision)
+        if gates not in paths and questions not in paths:
+            continue
         state, _ = _record(revision, gates)
         _require(state["feature"] == feature.split("/")[1] and state["issue"] == issue
                  and state["clarify"] == "passed" and state["plan"] == state["tasks"] == "done"
@@ -545,7 +728,8 @@ def _history(feature, repository, number, head):
         if revision == request:
             _require(pending and recorded is not None and state["approval"] == "pending",
                      "Missing approval transition")
-            return _request(feature, repository, number, request, int(timestamp), round_number), current, recorded
+            asked = _request(feature, repository, number, request, int(timestamp), round_number)
+            return asked, current, recorded, tuple(reversed(task_revisions))
     raise ReviewRequired("Request not found on originating PR")
 
 
@@ -603,8 +787,8 @@ def _verify_comments(request, ledger, recorded, comments, permission):
                  "Short reply requires a unique preceding approval notice")
 
 
-def verified_design(feature, *, repository, number, head, pr, comments, complete, permission):
-    """Return D only for a recorded approval. Callers supply authenticated, fully paginated reads."""
+def _verified_history(feature, *, repository, number, head, pr, comments, complete, permission):
+    """Resolve D and subsequent task revisions using authenticated, fully paginated reads."""
     try:
         issue = _feature_issue(feature)
         _require(complete is True and type(number) is int and number > 0 and pr["number"] == number
@@ -612,13 +796,17 @@ def verified_design(feature, *, repository, number, head, pr, comments, complete
                  and pr["head"]["repo"]["full_name"] == repository and pr["head"]["sha"] == head
                  and re.search(rf"(?im)^(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#{issue}\b", pr["body"]),
                  "Incomplete evidence or mismatched PR, issue or head")
-        request, ledger, recorded = _history(feature, repository, number, _commit(head))
+        request, ledger, recorded, revisions = _history(feature, repository, number, _commit(head))
         _verify_comments(request, ledger, recorded, comments, permission)
-        return request.design
+        return request.design, revisions
     except ReviewRequired:
         raise
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
         raise ReviewRequired("Malformed approval evidence") from exc
+
+
+def verified_design(feature, **evidence):
+    return _verified_history(feature, **evidence)[0]
 
 
 def _working_ledger(feature):
@@ -648,12 +836,13 @@ def evaluate(feature, *, candidate=None, **evidence):
             return Result("not approved", None, "Request approval through analysis.", None, (),
                           "No current approval")
         _require(current.get("approval") == "approved", "Unknown approval state")
-        design = verified_design(feature, **evidence)
+        design, revisions = _verified_history(feature, **evidence)
         recorded, _ = _record(evidence["head"], path)
         keys = ("feature", "issue", "clarify", "plan", "tasks", "analyze", "analyze_passes",
                 "approved_by", "approval_request", "approval_reply")
         _require(all(current.get(key) == recorded[key] for key in keys), "Candidate approval record changed")
-        return compare_design(design, inventory(feature, design), _snapshot(feature, candidate))
+        history = (_git("cat-file", "blob", f"{revision}:{feature}/tasks.md") for revision in revisions)
+        return compare_design(design, inventory(feature, design), _snapshot(feature, candidate), task_history=history)
     except ReviewRequired as exc:
         reason = str(exc)
     except (TypeError, KeyError, UnicodeError):

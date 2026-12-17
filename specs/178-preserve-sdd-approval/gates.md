@@ -72,3 +72,6 @@ on the human's behalf.
 - 2026-12-17 — implement session: T006 (Phase 4: US2 — Catch material changes)
 - 2026-12-17 — T006: 57 approval tests and 69 related regression checks passed. Temporary ledgers exercised clarification, task-generation and analysis resets, preserved history, and stopped on uncertainty. Mixed in-memory spec and plan changes selected clarify; the original approval references remain unchanged. Task exceptions and gate integration remain T007 and T009.
 - 2026-12-17 — paused after T006: Phase 4: US2 — Catch material changes (P1) done
+- 2026-12-17 — resumed: T007
+- 2026-12-17 — implement session: T007 (Phase 5: US3 — Finish approved work without expanding it)
+- 2026-12-17 — T007: 68 approval tests and 69 focused regressions passed. Generated the contract example verbatim. Altered outcomes and expanded obligations blocked, and earlier follow-ups could be ticked but not replaced, removed or reordered in the working, PR or queue tree. Gate integration remains T009.

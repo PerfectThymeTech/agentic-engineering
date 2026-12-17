@@ -45,7 +45,7 @@ an earlier commit or a contract-only edit blocks under the old approval.
 **Independent test:** Compare a tick and exact source-bound append with an
 added export requirement under the same source and a reordered task list.
 
-- [ ] T007 [US3] Test and implement ordered task comparison and fixed follow-up generation in `tooling/ci/approval.py` with `tooling/tests/test_reapproval.py` (FR-004, FR-005, FR-009). Enforce [data-model.md](data-model.md#inputs) `Task.phase`, `Task.ID`, `Task.tick`, `Task.instruction`, `Task.continuations`, `Task.source` and `Task.verification`, including earlier appends across passes. Generate and compare the [fixed inline clause](contracts/approval.md#appended-work) verbatim from the uniquely linked approved check and expected outcome at D.
+- [X] T007 [US3] Test and implement ordered task comparison and fixed follow-up generation in `tooling/ci/approval.py` with `tooling/tests/test_reapproval.py` (FR-004, FR-005, FR-009). Enforce [data-model.md](data-model.md#inputs) `Task.phase`, `Task.ID`, `Task.tick`, `Task.instruction`, `Task.continuations`, `Task.source` and `Task.verification`, including earlier appends across passes. Generate and compare the [fixed inline clause](contracts/approval.md#appended-work) verbatim from the uniquely linked approved check and expected outcome at D.
   Check: `python3 -m unittest tooling.tests.test_reapproval -v` (quickstart) permits only real ticks and exact appends; missing or ambiguous matches require review. Reject moved details, deletion, duplicate IDs, notes, omitted or altered checks or outcomes, invalid sources, extra text and scope expansion. External evidence is unaffected.
 
 ## Phase 6: Integration and validation

@@ -589,6 +589,179 @@ class ApprovalDecisionTest(ApprovalHistory):
         self.assertEqual(self.ledger.read_bytes(), before)
 
 
+class TaskApprovalTest(ApprovalHistory):
+    check = "Check: Inspect the retention setting; expect 30 days."
+    followup = "- [ ] T002 Test FR-001: Keep records for 30 days. " + check
+    section = "\n## Phase 2: Convergence\n\n" + followup + "\n"
+
+    def setUp(self):
+        super().setUp()
+        self.record_approval()
+        self.base = approval.inventory(FEATURE, self.design)
+        self.tasks = self.base["tasks.md"].bytes.decode()
+        self.ticked = self.tasks.replace("[ ]", "[X]")
+
+    def compare(self, text, *, tasks=None, spec=None):
+        base = self.base.copy()
+        if tasks is not None:
+            base["tasks.md"] = base["tasks.md"]._replace(bytes=tasks.encode())
+        if spec is not None:
+            base["spec.md"] = base["spec.md"]._replace(bytes=spec.encode())
+        candidate = base | {"tasks.md": base["tasks.md"]._replace(bytes=text.encode())}
+        return approval.compare_design(self.design, base, candidate)
+
+    def push_tasks(self, text, minute):
+        self.write("tasks.md", text)
+        self.candidate = self.revision("update convergence tasks", minute)
+        self.pr["head"]["sha"] = self.candidate
+
+    def test_only_actual_ticks_change_and_external_evidence_is_ignored(self):
+        self.write("research.md", "Observed: 30 days.\n")
+        result = approval.evaluate(FEATURE, **self.evidence())
+        self.assertEqual((result.decision, result.D), ("retained", self.design))
+        self.assertEqual([d.rule for d in result.differences], ["task-tick"])
+        self.assertEqual(result.differences[0].old_location, (3, 3))
+        for old, new in ((" ", "x"), ("X", " "), ("x", "X")):
+            before = self.tasks.replace("[ ]", f"[{old}]")
+            after = self.tasks.replace("[ ]", f"[{new}]").replace("\n", "\r\n")
+            self.assertEqual(self.compare(after, tasks=before).decision, "retained")
+        before = self.tasks.replace("Set retention", "Check `approve <full R>`") + "\n- [ ] T002 Next task\n"
+        self.assertEqual(self.compare(before.replace("[ ]", "[X]"), tasks=before).decision, "retained")
+        for example in ("- [ ] Not a task", "    - [ ] T002 Example", "```\n- [ ] T002 Example\n```",
+                        "<!--\n- [ ] T002 Example\n-->", "## Examples\n\n- [ ] T002 Example"):
+            before = self.tasks + "\n" + example
+            self.assertNotEqual(self.compare(before.replace("[ ]", "[X]"), tasks=before).decision, "retained")
+
+    def test_task_order_structure_continuations_and_identity_are_exact(self):
+        second = "- [ ] T002 Show retention\n  Check: Inspect the form; expect a date.\n"
+        before = self.tasks + second
+        for changed in (self.tasks, before.replace("T002", "T001"), before.replace("Phase 1", "Phase 2"),
+                        before.replace("  Check:", "   Check:"), before.replace("  Check:", "  Note: Done\n  Check:"),
+                        before.replace("T001", "T003"), before.replace("30 days", "90 days"),
+                        before.replace("Set retention", "Set\n  retention"), before.rstrip(),
+                        before.replace("  " + self.check + "\n", "") + "  " + self.check + "\n",
+                        before.split("- [ ]")[0] + second + self.tasks.split("\n\n")[1]):
+            with self.subTest(changed=changed):
+                self.assertEqual(self.compare(changed, tasks=before).earliest_gate, "analyze")
+        duplicate = before.replace("T002", "T001")
+        self.assertEqual(self.compare(duplicate, tasks=duplicate).decision, "review required")
+
+    def test_generate_and_compare_the_same_exact_approved_line(self):
+        for verb in ("Complete", "Correct", "Test"):
+            line = approval.TaskPlan(self.base).followup(2, verb, "FR-001")
+            self.assertEqual(line, self.followup.replace("Test", verb))
+            candidate = self.ticked + self.section.replace(self.followup, line)
+            result = self.compare(candidate)
+            self.assertEqual(result.decision, "retained")
+            self.assertEqual([d.rule for d in result.differences], ["task-tick", "convergence"])
+            self.assertEqual(result.differences[-1].new_location, (8, 8))
+        spec = "- **SC-003**: Keep records\n  for 30 days.\n"
+        tasks = self.tasks.replace("FR-001", "SC-003")
+        result = self.compare(tasks + self.section.replace("FR-001", "SC-003"), tasks=tasks, spec=spec)
+        self.assertEqual(result.decision, "retained")
+        for verb, source in (("Export", "FR-001"), ("Test", "FR-002"), ("Test", "FR-001\nExtra")):
+            with self.assertRaises(approval.ReviewRequired):
+                approval.TaskPlan(self.base).followup(2, verb, source)
+
+    def test_next_ids_use_maxima_and_the_exact_attached_check(self):
+        check = "Check: `make retention` (Project checks) reports no missing dates."
+        tasks = self.tasks.replace(self.check, check) + "\n## Phase 4: Review\n\n- [ ] T013 Review results\n"
+        section = self.section.replace("Phase 2", "Phase 5").replace("T002", "T014").replace(self.check, check)
+        self.assertEqual(self.compare(tasks + section, tasks=tasks).decision, "retained")
+        for changed in (section.replace("T014", "T003"), section.replace("Phase 5", "Phase 3"),
+                        section.replace("make retention", "make export")):
+            self.assertNotEqual(self.compare(tasks + changed, tasks=tasks).decision, "retained")
+
+    def test_unique_complete_obligation_and_verification_must_exist_at_approval(self):
+        spec = self.base["spec.md"].bytes.decode()
+        for invalid in (spec + spec, spec.replace("30 days.", "30"), spec.replace("records", "`records`"),
+                        spec + "  - Export records.\n", spec + "  Additional obligation\n",
+                        spec + "\n  Except archived records.\n", spec + "  **FR-001**: An exception.\n",
+                        spec + "* **FR-001**: An exception.\n", spec + "\n- **FR-001**: More records.\n",
+                        "```\n" + spec + "```\n", spec.replace("FR-001", "FR-002")):
+            with self.subTest(spec=invalid):
+                self.assertEqual(self.compare(self.tasks + self.section, spec=invalid).decision, "review required")
+        for tasks in (self.tasks.replace("FR-001", "FR-001, SC-002"),
+                      self.tasks.replace("FR-001", "FR-001–003"), self.tasks.replace("FR-001", "FR-001-extra"),
+                      self.tasks.replace("(FR-001)", "not FR-001"), self.tasks + "\n  Check: More; expect two.\n",
+                      self.tasks.replace("FR-001", "FR-002"), self.tasks + "- [ ] T003 Also check FR-001\n",
+                      self.tasks + "  " + self.check + "\n", self.tasks.replace(self.check, ""),
+                      self.tasks.replace("; expect 30 days.", "."), self.tasks.replace("; expect 30 days.", "; expect ."),
+                      self.tasks.replace("  Check:", "\n  Check:"), self.tasks + "  and another outcome.\n"):
+            with self.subTest(tasks=tasks):
+                base = self.base | {"tasks.md": self.base["tasks.md"]._replace(bytes=tasks.encode())}
+                with self.assertRaises(approval.ReviewRequired):
+                    approval.TaskPlan(base).followup(2, "Test", "FR-001")
+                self.assertEqual(self.compare(tasks + self.section, tasks=tasks).decision, "review required")
+        without_check = self.tasks.split("  Check:")[0]
+        result = self.compare(self.tasks + self.section, tasks=without_check)
+        self.assertFalse(any(d.rule == "convergence" for d in result.differences))
+
+    def test_no_appends_inside_literals_or_beneath_noncanonical_headings(self):
+        for ending in ("```text\n", "<!--\n", "# Examples\n"):
+            before = self.tasks + "\n" + ending
+            with self.subTest(ending=ending):
+                self.assertNotEqual(self.compare(before + self.section, tasks=before).decision, "retained")
+        bad = self.section.replace("Phase 2", "Phase ## Phase 3").replace("T002", "T003")
+        self.assertNotEqual(self.compare(self.tasks + self.section + bad).decision, "retained")
+
+    def test_ambiguous_task_lines_cannot_free_an_id_for_reuse(self):
+        for line in ("  - [ ] T002 Indented task", "- [ ] T002", "```\n- [ ] T002 Example\n```"):
+            before = self.tasks + "\n" + line + "\n"
+            with self.subTest(line=line):
+                result = self.compare(before + self.section, tasks=before)
+                self.assertEqual(result.decision, "review required")
+
+    def test_excess_text_is_not_hidden_by_a_tick_or_a_changed_continuation(self):
+        expanded = self.section.replace("Keep records", "Export records and keep records")
+        result = self.compare(self.ticked.replace("Inspect", "Change") + expanded)
+        self.assertEqual(result.earliest_gate, "clarify")
+        invalid = self.compare(self.ticked + self.section.replace("FR-001", "FR-999"))
+        self.assertEqual(invalid.differences[-1].new_location, (8, 8))
+
+    def test_append_requires_exact_phase_ids_check_and_no_extra_text(self):
+        for section in (self.section.replace("Phase 2", "Phase 3"), self.section.replace("T002", "T001"),
+                        self.section.replace("T002", "T003"), self.section.replace("Test", "Implement"),
+                        self.section.replace("FR-001", "FR-999"), self.section.replace("30 days.", "90 days."),
+                        self.section.replace(self.check, ""), self.section.replace("Inspect", "Ignore"),
+                        self.section.replace("expect 30", "expect 90"), self.section + "  Note: Done\n",
+                        self.section.replace(self.followup, ""), self.section + self.followup + "\n",
+                        self.section.rstrip() + " Also export records.\n", self.section + "\n## Phase 3: Convergence\n"):
+            with self.subTest(section=section):
+                self.assertNotEqual(self.compare(self.ticked + section).decision, "retained")
+        expanded = self.section.replace("Keep records", "Export records and keep records")
+        self.assertEqual(self.compare(self.tasks + expanded).earliest_gate, "clarify")
+
+    def test_earlier_appends_can_be_ticked_but_not_replaced_deleted_or_reordered(self):
+        line = self.followup.replace("T002 Test", "T003 Correct")
+        first = self.ticked + self.section + line + "\n"
+        self.push_tasks(first, 5)
+        second = self.section.replace("Phase 2", "Phase 3").replace("T002", "T004")
+        ticked = first.replace("[ ]", "[x]")
+        self.push_tasks(ticked + second, 6)
+        for candidate in (None, self.candidate):
+            result = approval.evaluate(FEATURE, candidate=candidate, **self.evidence())
+            self.assertEqual((result.decision, result.D), ("retained", self.design))
+        for changed in (first, self.ticked, ticked.replace("Test", "Complete") + second,
+                        ticked.replace("Test", "Correct").replace("T003 Correct", "T003 Test") + second):
+            self.write("tasks.md", changed)
+            result = approval.evaluate(FEATURE, **self.evidence())
+            self.assertEqual((result.decision, result.earliest_gate), ("reopened", "analyze"))
+        self.squash_for_queue()
+        result = approval.evaluate(FEATURE, candidate=self.git("rev-parse", "HEAD"), **self.evidence())
+        self.assertEqual(result.earliest_gate, "analyze")
+
+    def test_replacement_committed_before_head_is_not_a_new_baseline(self):
+        self.push_tasks(self.ticked + self.section, 5)
+        replacement = self.ticked + self.section.replace("Test", "Correct")
+        self.push_tasks(replacement, 6)
+        self.push_tasks(replacement.replace("[ ]", "[X]"), 7)
+        result = approval.evaluate(FEATURE, candidate=self.candidate, **self.evidence())
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "analyze"))
+        self.write("tasks.md", replacement.replace("Keep records", "Export records"))
+        self.assertEqual(approval.evaluate(FEATURE, **self.evidence()).earliest_gate, "clarify")
+
+
 class ArtifactInventoryTest(ApprovalRepository):
     def setUp(self):
         super().setUp()
