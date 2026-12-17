@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -74,3 +74,4 @@ on the human's behalf.
 - 2026-12-17 — paused after T011: Phase 5 done
 - 2026-12-17 — resumed: T012
 - 2026-12-17 — implement session: T012–T013 (Phase 6: Cross-cutting guidance and evaluation)
+- 2026-12-17 — implementation complete

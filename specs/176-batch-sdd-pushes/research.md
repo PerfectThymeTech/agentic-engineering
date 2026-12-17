@@ -35,3 +35,39 @@ after sync; a successful run alone does not establish matching skill hashes.
 | T010 | `python3 -m unittest tooling.tests.test_auto_continue tooling.tests.test_continuation_wait tooling.tests.test_pr_state` | Require progress for every relay and recheck before posting | 106 tests passed. Reconstructed 16 productive requests from commit history and trusted markers; request 17 stopped. No waiter for a stalled first run, no post after lost capacity or takeover. Another 129 policy and CI recovery tests passed. | pass |
 | T011 | `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest tooling.tests.test_gates.GatesLedgerTest` | Show one actor and blocker, confirmed checkpoint, replay exposure and remaining allowance | 55 tests passed. The local preview showed T010 published and T011 edits unfinished. The fixture distinguished unknown from none and kept author text, icons and loop counts. Phase 5 regression run: 448 tests passed. | pass |
 | T012 | `python3 -m unittest tooling.tests.test_agent_rules tooling.tests.test_validator_tasks` and disposable Spec Kit composition | Preserve task verification, human stops and consistent generated rules and hashes | 17 passed. Four stale hashes after preset update; refreshing the integration after composition left skill bytes unchanged and all nine manifest skill hashes matched. Generated skill verification and action pins passed. | pass |
+| T013 | `python3 -m unittest tooling.tests.test_checkpoint_replay` and full harness | Retain all 18 task traces with eight task pushes, one session and at most three replays | 21 replay tests and all 739 harness tests passed with pinned fixtures. ShellCheck, action pins and actionlint passed; PSScriptAnalyzer 1.24.0 had one existing warning and no errors. Local gh-aw validation unavailable (HTTP 403). All nine committed skill hashes matched at 42e4836. | pass |
+
+## Paired offline replay
+
+`CheckpointReplayTest` starts both histories from the same approval SHA.
+Each runs 4, 11 and 2 one-minute tasks, then appends one convergence task.
+The bounded run supplies adequate simulated readings to the production
+decisions. Counts exclude initial publication of the approval. A push
+counts only when the isolated bare remote changes, not once per commit.
+
+| After approval | Immediate baseline | Bounded |
+| --- | ---: | ---: |
+| Task commits with check, ID, issue and checkbox verified remotely | 18 | 18 |
+| Other commits | 6 | 2 |
+| Task pushes | 18 | 8 |
+| Other pushes | 6 | 2 |
+| Total pushes | 24 | 10 |
+| Sessions | 5 | 1 |
+| Restarts per completed task | 4/18 | 0/18 |
+| Replayed tasks (uninterrupted) | 0 | 0 |
+| Stops | 2 phase ends, 1 ten-task limit, 1 follow-up, 1 completion | 1 completion |
+
+The eight batches contained 3, 1, 3, 3, 3, 2, 2 and 1 tasks. Both runs
+published the appended follow-up and final ledger separately. Removing four
+pause publications and ten task pushes accounts for all 14 fewer updates.
+
+Separate interruption trials: after a rejected push and lost checkout,
+T003 remained confirmed and two tasks replayed; losing a full batch replayed
+three. Losing only the acknowledgement left T005 confirmed and replayed
+none. Duplicate wake-up, manual takeover and a competing writer yielded
+without overwriting the branch. These trials aren't part of the timing run.
+
+Actions runs and runner minutes per task are **unavailable**, not zero.
+The #201 measurement change (PR #208) was still open. The fixture invokes
+neither #205 event routing nor #206 refresh coalescing; no savings from
+either are attributed to checkpointing. This is not a live cost estimate.

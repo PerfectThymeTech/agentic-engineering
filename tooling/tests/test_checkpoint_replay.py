@@ -132,6 +132,48 @@ class Replay:
         self.publish()
         self.end_session("complete")
 
+    def bounded(self):
+        batch = policy.Batch()
+
+        def checkpoint(*events, duration=0):
+            nonlocal batch
+            # Fresh readings for the same uninterrupted, adequately funded session.
+            resources = {}
+            for name in ("time", "context", "cost"):
+                resource = getattr(READY.capacity, name)
+                reading = replace(resource.spent, observed_at=self.seconds, value=3600 - self.seconds)
+                resources[name] = replace(resource, live=reading)
+            capacity = replace(READY.capacity, now=self.seconds, reserve_seconds=720, **resources)
+            final = "completion" in events
+            state = replace(READY, capacity=capacity, work_remaining=not final, converged=final)
+            publication = batch.publication(self.seconds, duration=duration, events=events)
+            decision = policy.decide(replace(state, publish=publication))
+            if decision.publish == "due":
+                self.publish()
+                if self.git(f"--git-dir={self.remote}", "rev-parse", "HEAD") != batch.commits[-1]:
+                    raise AssertionError("unconfirmed checkpoint")
+                batch = policy.Batch()
+                decision = policy.decide(state)
+            if decision.next == "complete":
+                self.end_session(decision.reason)
+            elif not decision.can_work:
+                raise AssertionError(decision)
+
+        for phase in [*self.phases, [FOLLOW_UP]]:
+            if phase == [FOLLOW_UP]:
+                self.append_phase("Phase 4: Convergence", phase)
+                self.ledger("append follow-up")
+            for task in phase:
+                checkpoint(duration=60)
+                self.complete(task)
+                batch = batch.append(self.git("rev-parse", "HEAD"), self.seconds)
+                if task == FOLLOW_UP:
+                    checkpoint("phase", "completion")
+                elif task == phase[-1]:
+                    checkpoint("phase")
+                else:
+                    checkpoint()
+
     @property
     def restarts(self):
         return len(self.sessions) - 1
@@ -191,6 +233,22 @@ class CheckpointReplayTest(unittest.TestCase):
         self.assertEqual(run.other_commits, 6)
         self.assertEqual(len(run.pushes) - run.task_pushes, 6)
         run.verify_history(self, 18)
+
+    def test_paired_replay_preserves_trace_with_fewer_pushes_and_pauses(self):
+        before = self.replay
+        before.baseline()
+        with tempfile.TemporaryDirectory() as root:
+            after = Replay(Path(root))
+            self.assertEqual(after.approval, before.approval)
+            after.bounded()
+            for run in (before, after):
+                run.verify_history(self, 18)
+                self.assertEqual((run.seconds, run.task_commits, run.replayed), (1080, 18, 0))
+            self.assertEqual([len(batch) for batch in after.pushes if batch], [3, 1, 3, 3, 3, 2, 2, 1])
+            self.assertEqual((after.task_pushes, after.other_commits, len(after.pushes)), (8, 2, 10))
+            self.assertEqual(after.sessions, [(18, "converged")])
+            self.assertLess(len(after.pushes), len(before.pushes))
+            self.assertLess(after.restarts, before.restarts)
 
     def test_only_remote_updates_count_as_publications(self):
         run = self.replay
