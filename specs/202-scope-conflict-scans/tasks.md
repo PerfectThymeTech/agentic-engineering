@@ -54,7 +54,7 @@ branch signal and recover separately by default push and manual dispatch.
 
 ## Phase 6: Cross-cutting verification
 
-- [ ] T008 Follow `specs/202-scope-conflict-scans/quickstart.md` end to end. Check: focused tests, pins and actionlint pass, then `python3 -m unittest discover -s tooling/tests -v` (Harness checks in `.github/workflows/ci.yml`) passes with its fixture. Record results and unavailable evidence in ledger history and verify the diff leaves review triage, required checks and merge policy unchanged.
+- [X] T008 Follow `specs/202-scope-conflict-scans/quickstart.md` end to end. Check: focused tests, pins and actionlint pass, then `python3 -m unittest discover -s tooling/tests -v` (Harness checks in `.github/workflows/ci.yml`) passes with its fixture. Record results and unavailable evidence in ledger history and verify the diff leaves review triage, required checks and merge policy unchanged.
 
 ## Dependencies and implementation strategy
 
