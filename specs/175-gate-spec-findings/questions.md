@@ -2,7 +2,7 @@
 feature: 175-gate-spec-findings
 gate: analyze
 round: 8
-status: open
+status: answered
 ---
 
 # Review-history analysis
@@ -37,6 +37,14 @@ approval or a new receipt-and-reservation-loss recovery mechanism.
 | B | Keep records whose latest edit cannot be independently attributed blocked until original authenticated evidence is restored; defer any new edit-attestation mechanism and specify how verified coordinator edits are recognized with existing evidence. |
 | Short | Provide another independently verifiable, fail-closed rule. |
 
+**Answer:** B — The reservation comment is lookup aid only. Existing
+authenticated publication receipts, source reviews, verified mirror mappings
+and disposition evidence must independently bind the exact current record to
+repository, PR, revision, request, run and attempt. Bot authorship, editor,
+timestamp or recomputable digest is insufficient. If the binding or complete
+set cannot be established, require authenticated restoration or remain blocked.
+This answer does not approve implementation.
+
 ## Q2: Legacy review recovery boundary (analysis pass 8, HIGH)
 
 [US3 scenario 3](spec.md#user-story-3---resolve-or-recover-without-an-inline-anchor-priority-p1),
@@ -60,6 +68,12 @@ structured history is being discarded; otherwise keep the case blocked.
 | A | Apply the pass-7 loss rule to previously verified structured history; retain legacy fresh-review recovery only when it can be established that no such history or outstanding finding is being discarded. Specify the evidence and fail closed on uncertainty. |
 | B | Require original authenticated evidence for both cases and revise the legacy-recovery requirement and downstream gates accordingly. |
 | Short | Specify another boundary and how it can be verified. |
+
+**Answer:** A — Permit legacy fresh-review recovery only with authenticated
+evidence of the original pre-structured workflow revision and publication,
+plus proof that no later structured history or open finding is discarded.
+Carry every known finding forward. Missing records, age or an empty listing
+does not prove legacy status; uncertainty remains blocked.
 
 ## Answered Q1: Verifiable recovery evidence (analysis pass 7, HIGH)
 

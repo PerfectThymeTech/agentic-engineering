@@ -1,13 +1,13 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 8
+analyze_passes: 9
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -138,3 +138,5 @@ on the human's behalf.
 - 2026-12-17 — Analyze pass 7 Q1 answered B by @marvinbuss in PR #185 comment 7808931809: restore original authenticated evidence when receipt and reservation are both lost; preserve verified recovery, require trusted latest-edit, mirror and closure evidence, and pinned-publisher rendering. Revised design only; approval pending.
 - 2026-12-17 — Analyze pass 8: 2 HIGH findings posted as questions: authenticate the exact latest coordinator edit and distinguish structured-history loss from legacy fresh-review recovery. Original-evidence loss remains blocked; no implementation approval.
 - 2026-12-17 — Design validation: walked receipt/reservation loss, verified surviving evidence, edited reservation, mirror mismatch, withdrawn closure, overflow and publisher rendering cases in quickstart; python3 -m unittest -v tooling.tests.test_gates passed 169 tests. These are not implementation or live-enforcement evidence.
+- 2026-12-17 — integrated analyze pass 8 answers Q1=B and Q2=A; revised spec, plan, contract, tasks and recovery guidance
+- 2026-12-17 — analyze pass 9: integrated reviewed requirements; no unresolved artifact findings; existing merge markers are deferred implementation work in T023 after renewed approval

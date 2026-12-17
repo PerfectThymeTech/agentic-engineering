@@ -34,6 +34,8 @@ a merge, or identical framework versions.
 ### Session 2026-12-17
 
 - Q: Does installing the change activate structured enforcement? → A: [No, opt in separately after merge](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7789738983). Preserve existing protections until both automation and structured enforcement are enabled. Once active, missing prerequisites block rather than restoring the old behavior.
+- Q: How should evidence for the latest trusted coordinator edit be authenticated? → A: [B](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7809947968). Defer a new edit-attestation mechanism. The reservation comment is lookup aid only; accept it only when existing authenticated publication receipts, source reviews, mirror mappings and disposition evidence independently bind the complete current record to this repository, PR, revision, request, run and attempt. Bot authorship, editor fields, timestamps or recomputable digests do not authenticate an edit. Missing binding or completeness requires authenticated restoration or remains blocked.
+- Q: Where is the legacy-review recovery boundary? → A: [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7809947968). Permit fresh-review recovery only for demonstrably legacy reviews with authenticated evidence of the original pre-structured workflow revision and publication, plus proof that no later structured history or open finding is discarded. Carry forward every known finding. Missing records, age or an empty listing do not prove legacy status; uncertainty keeps the case blocked.
 
 ## User Scenarios & Testing *(mandatory)*
 

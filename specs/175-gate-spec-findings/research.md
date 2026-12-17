@@ -179,3 +179,22 @@ when sufficient trusted evidence survives. Reject a fresh clean review, a
 human assertion, an editable bot comment or an unkeyed digest as alternative
 proof. The same decision requires latest-edit authentication, retained
 mirror and closure evidence, and one pinned-publisher-compatible renderer.
+
+**Pass-8 boundary:** The [Q1:B and Q2:A decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7809947968)
+keeps the loss-of-evidence rule fail closed. A reservation edit is trusted only
+when existing authenticated evidence independently verifies the exact current
+record and its repository, PR, revision, request, run and attempt binding;
+bot authorship, editor metadata or a recomputable digest is not attestation.
+If one of these requirements cannot be proved, restore original authenticated
+evidence or remain blocked. Legacy fresh-review recovery is permitted only
+when evidence identifies the pre-structured workflow revision and publication
+and proves that no later structured history or open finding is discarded.
+All uncertainty, including missing records, age and an empty listing, blocks.
+
+**Generated and caller provenance:** The reconciled source must compile to
+both review-triage and spec-review lock files with no merge markers or
+generated drift. The pinned publisher's exact terminal caller marker is
+`[gh-aw-workflow-call-id]: # "<percent-encoded-owner/repo/sdd-spec-review>"`.
+Summary parsing must retain workflow-run and attempt validation while
+accepting this exact marker format; foreign, extra, malformed, truncated or
+altered caller identity remains rejected.

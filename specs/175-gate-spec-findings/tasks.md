@@ -361,6 +361,20 @@ revision. Execute T023 before T024, only after renewed approval.
   sufficient trusted evidence survives. Use one pinned-publisher-compatible
   renderer before hashing and on read-back of reasons, review records and
   mirrors; retain original decision links and raw-reason digests.
+  Implement pass-8 legacy boundaries: permit fresh-review replacement only
+  with authenticated evidence of the original pre-structured revision and
+  publication plus proof that no later structured history or open finding
+  is discarded; missing records, age or an empty listing are insufficient.
+  Treat a reservation edit as lookup aid only and require independent
+  verification of the exact current record and its repository, PR, revision,
+  request, run and attempt binding. Do not accept bot authorship, editor
+  metadata, timestamp or recomputable digest as proof.
+  Reconcile the review-triage source merge and regenerate both affected
+  lock files with the pinned gh-aw compiler; verify no merge markers or
+  generated drift (preserve #223). Accept the exact pinned caller marker
+  `[gh-aw-workflow-call-id]: # "<percent-encoded-owner/repo/sdd-spec-review>"`
+  only with valid run and attempt validation; reject foreign, extra,
+  malformed, truncated or mismatched forms.
   Cover receipt and reservation loss, valid surviving evidence, unverified
   editor and recomputed digest, live mirror mismatch, withdrawn or incomplete
   closure evidence, edited or conflicting reviews, persistence failure,

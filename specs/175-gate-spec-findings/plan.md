@@ -93,6 +93,17 @@ replacement before rollout, not just a successful dispatch.
    history restoration, artifact loss between reservations, edit provenance,
    mirror and closure restoration, publisher transformations, expired manifests, and failed or partial publications
    with complete and incomplete history.
+   Apply the pass-8 boundary: no fresh review or editable comment proves
+   legacy status or replaces missing authenticated evidence. Legacy recovery
+   is permitted only with authenticated evidence of the original
+   pre-structured workflow revision and publication and proof that later
+   structured history or open findings are not discarded. Otherwise block.
+   Restore source/lock consistency for review triage by reconciling the
+   source and regenerating locks with the pinned gh-aw compiler. Include the
+   exact pinned terminal caller marker
+   `[gh-aw-workflow-call-id]: # "<percent-encoded-owner/repo/sdd-spec-review>"`
+   in summary parsing and test rejection of foreign, extra, malformed,
+   truncated and run-or-attempt mismatched forms.
 5. **FR-001, FR-010–011, SC-005:** Implement the [mode contract](contracts/review.md#activation)
    across gate, sweep, publisher, triage and generated locks. First replay
    the [pre-install baseline](research.md#default-branch-bootstrap) offline

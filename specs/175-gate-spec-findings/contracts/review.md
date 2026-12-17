@@ -171,6 +171,16 @@ for it. A new alternative provenance mechanism is deferred to a separately
 designed change. This restriction does not discard verified recovery where
 sufficient trusted evidence survives.
 
+Fresh-review recovery may apply only to a demonstrably legacy review. The
+trusted coordinator must have authenticated evidence of the original
+pre-structured workflow revision and its publication, and independent
+proof that no later verified structured history or open finding would be
+discarded. Missing records, age or an empty listing is never proof of legacy
+status. Carry forward every known finding. If the legacy boundary or
+completeness cannot be established, keep the case blocked until original
+authenticated evidence is restored. A human reconciliation or clean review
+alone cannot erase unknown findings.
+
 On restoration, verify original source and coverage, review and publishing
 attempt bindings, findings, mirrors and later dispositions using the
 publication and decision rules above and below. An unverifiable source,
