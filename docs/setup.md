@@ -52,8 +52,9 @@ necessarily for using the committed skills.
   drift, [recompile separately](#upgrade-gh-aw) and review **all** locks.
 - **`--github`:** uses your authenticated `gh` for GitHub.com GET requests
   only. Checks the two required Actions secret **names**, including shared
-  organization secrets, default-branch lock names, Actions enablement and
-  repository switches. An unreadable scope is not proof a secret is missing.
+  organization secrets, default-branch lock names, Actions enablement,
+  repository switches and [required ruleset checks](#compare-required-ruleset-checks).
+  An unreadable scope is not proof a secret is missing.
   An `off` switch can be intentional. No secret values are requested and
   no settings, permissions, Automations or workflows are changed.
 
@@ -62,6 +63,47 @@ model availability, actual effort, hook execution or package downloads.
 Check [both model catalogs](#models-per-agent) under the relevant accounts,
 review the [manual steps](#manual-steps) and verify a controlled live run
 after activation. The doctor never activates workflows or installs tools.
+
+### Compare required ruleset checks
+
+Run `python3 -I tooling/repo/doctor.py --github --repo OWNER/REPO` from the
+checkout whose policy you want to verify. Only `--github` enables this
+comparison, including when combined with `--compile`. The doctor compares
+the working copy of [`tooling/repo/rulesets/main.json`](../tooling/repo/rulesets/main.json)
+with all active rulesets applying to the target's **actual default branch**,
+including inherited rules. A successful job does not prove its check is required.
+The local ruleset must be active and target just `~DEFAULT_BRANCH` or the
+matching `refs/heads/<branch>`, with no exclusions.
+
+Read each line separately. For example, if `Dependency review` is missing
+but the organization also requires `Legal review`, the report shows both:
+
+```text
+FAILED   main: missing required checks: "Dependency review" (any provider) - verify default-branch rules in Settings > Rules > Rulesets
+VERIFIED main: additional or stricter requirements: "Legal review" (provider 42) - confirm inherited policy with the organization owner
+```
+
+- **`VERIFIED` — required checks match exactly:** check names and provider
+  restrictions agree. An omitted `integration_id` allows any provider.
+- **`FAILED` — missing check or provider restriction:** GitHub does not
+  require an expected check or one of its required app IDs. A confirmed
+  empty target leaves every expected check missing.
+- **`VERIFIED` — additional or stricter requirements:** GitHub requires
+  extra checks or specific provider IDs beyond the checkout's requirements.
+  These may be intentional. A replacement provider appears as both a missing
+  restriction and an addition.
+- **`UNKNOWN` — insufficient evidence:** verify the target's default branch,
+  the checkout file and its targeting, or access to the complete branch
+  rules as indicated. An absent or empty local check list, ambiguous provider
+  ID or failed page is not evidence of an empty target.
+
+Only missing coverage fails this comparison. The command exits `1` for
+**any** failure (including unrelated checks), `0` otherwise, or `2` for
+invalid arguments. To verify a difference, inspect **Settings → Rules →
+Rulesets** for the reported branch and check each required source with the
+organization owner. Rerun after policy or branch changes. This snapshot
+doesn't evaluate classic branch protection, bypass rights, other ruleset
+settings or whether a pull request can merge.
 
 ## What is configured
 
@@ -99,9 +141,10 @@ the `gh` context or the `owner/repo` argument.
 
 ### Default-branch ruleset and merge queue
 
-The ruleset `main: SDD protection`
-([`tooling/repo/rulesets/main.json`](../tooling/repo/rulesets/main.json)) is
-applied since the repository became public (2026-12-07). It:
+The `main: SDD protection` ruleset was applied when the repository became
+public (2026-12-07). [Check what GitHub currently requires](#compare-required-ruleset-checks).
+The [checked-in ruleset](../tooling/repo/rulesets/main.json) describes the
+intended policy. It:
 
 - requires a pull request with resolved review threads and squash merges;
 - requires the `SDD gates`, `Harness checks`, `Dependency review`, and `Project checks` checks;
