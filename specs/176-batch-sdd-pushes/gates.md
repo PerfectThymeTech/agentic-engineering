@@ -1,13 +1,13 @@
 ---
 feature: 176-batch-sdd-pushes
 issue: 176
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 3
+analyze: passed
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -97,3 +97,5 @@ on the human's behalf.
 - 2026-12-18 — Q1 B integrated in FR-005, Story 3 and SC-004/006. Fresh clarification scan after two rounds: no new questions or deferrals, existing visual structure retained, checklist 16/16 unchanged. Replan and renewed approval required.
 - 2026-12-18 — Plan updated for Q1 B: classify the approved feature before collecting checkpoint evidence. Preserve ordinary controls at 0978b4f; block unresolved scope and prohibit downgrade on failure. Constitution rechecked.
 - 2026-12-18 — Tasks updated: T014 resolves approved scope, T015 inspects bounded validation only, T016 preserves ordinary restarts and stops bounded dispatch without fallback. T017–T019 pair CLI, status and guidance regressions. T001–T013 unchanged.
+- 2026-12-18 — Analyze pass 4: 12/12 FR and 6/6 SC mapped to 19 tasks; 19/19 constrained fields cited, including Approval.route. Compared ordinary controls at 0978b4f with bounded and unresolved cases across CLI, wait, callback, relay and status. Per-commit fixtures, evidence destinations, links and constitution checked. Checklist 16/16; no ambiguity, duplication, unmapped tasks, unresolved findings or accepted risks.
+- 2026-12-18 — Analyze passed after 4 passes; awaiting renewed human approval for isolated checkpoint T014–T019. Q1 B was a request for changes, not authorization. Implementation and convergence remain pending.
