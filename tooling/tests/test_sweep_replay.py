@@ -1147,10 +1147,29 @@ def completion_pair(source, substitute="absent", *, at=2, cutoff=20, conclusion=
     return paired_replay(case, lambda d: d.result.producer == source)
 
 
+def head_runs(observations, busy_until):
+    """Same-head runs: one stays active while its writers wait for the lock; the newest pending replaces older ones."""
+    survivors, state = [], {}
+    for delivery, _ in observations:
+        head, now = delivery.result.head, delivery.second
+        end, pending = state.get(head, (None, None))
+        if pending and end <= now:
+            survivors.append((pending, end))
+            end, pending = max(busy_until, end), None
+        if end is None or end <= now:
+            survivors.append((delivery, now))
+            end = max(busy_until, now)
+        else:
+            pending = delivery
+        state[head] = end, pending
+    survivors += [(pending, end) for end, pending in state.values() if pending]
+    return survivors
+
+
 def discover_actions(trace, pages, live, expected, busy_until=0):
-    """During one active writer's lock, only the last pending check per PR gets to publish."""
-    pending = {}
-    for delivery, _ in trace.observations:
+    """Every surviving run's PR writer queues behind the active writer and re-checks under its lock."""
+    writers = []
+    for delivery, start in head_runs(trace.observations, busy_until):
         head = delivery.result.head
         with patch.object(triage_sweep, "gh_text", side_effect=SweepRequests([pages])) as read:
             try:
@@ -1159,12 +1178,11 @@ def discover_actions(trace, pages, live, expected, busy_until=0):
                 continue
             read.assert_called_once_with(
                 ["api", "--paginate", "--slurp", f"repos/{REPO}/commits/{head}/pulls?per_page=100"], timeout=None)
-        for number in sorted(set(numbers)):
-            pending[number, max(busy_until, delivery.second)] = delivery
+        writers += [(number, max(busy_until, start), delivery) for number in sorted(set(numbers))]
 
     outcomes = []
     published = set()
-    for (number, at), delivery in pending.items():
+    for number, at, delivery in writers:
         pr = next(p for page in pages for p in page if p["number"] == number)
         with patch.object(triage_sweep, "gh_text", side_effect=SweepRequests([live[number]])):
             if triage_sweep.target_blocker(REPO, pr):
@@ -1221,12 +1239,13 @@ class DiscoveryReplayTest(unittest.TestCase):
                       *(Delivery(i, i + 2, result) for i, result in enumerate(excluded, 4)))
         case = Workload("burst", 20, (early, later, *excluded), deliveries, ())
         control, candidate = paired_replay(case, lambda d: d.result == early)
-        for trace, last in ((control, 3), (candidate, 2)):
+        self.assertEqual([(d.occurrence, at) for d, at in head_runs(control.observations, 12)], [(2, 3), (3, 12)])
+        for trace, runs in ((control, 2), (candidate, 1)):
             with patch.object(triage_sweep, "target_blocker", wraps=triage_sweep.target_blocker) as checked:
                 actions = discover_actions(trace, self.pages, self.live, self.expected, busy_until=12)
-            self.assertEqual(checked.call_count, 3)
+            self.assertEqual(checked.call_count, 3 * runs, "every surviving PR writer rechecks under its lock")
             self.assertEqual(actions.delays, {o: 11 for o in self.expected})
-            self.assertEqual(actions.dispatches, {f"{last}:14", f"{last}:17"})
+            self.assertEqual(actions.dispatches, {"2:14", "2:17"})
             self.assertTrue(actions.safe)
 
     def test_empty_or_failed_lookup_cannot_broaden_scope(self):
