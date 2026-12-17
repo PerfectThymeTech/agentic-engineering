@@ -110,6 +110,10 @@ the cited links to verify your claims.
   and first task completions. For a task, use a feature-qualified ID such as
   `201:T001`, the time it changed from unchecked to checked and the commit
   URL. A checked box today doesn't establish when it changed.
+- Live reads don't link the next session start, so *Pause → next session
+  start* stays incomplete or unavailable without evidence. To measure it,
+  supply a source-linked `start` action with `trigger_kind` `pause` and
+  `trigger_id` set to the paused session's run ID.
 - Supply `coverage` for each denominator (`push`, `review`, `task`) only
   when the sources cover the whole window. Replay also needs coverage for
   `runs` and `jobs` to support the corresponding rates. Live event discovery
