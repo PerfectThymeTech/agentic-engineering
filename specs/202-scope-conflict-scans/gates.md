@@ -1,7 +1,7 @@
 ---
 feature: 202-scope-conflict-scans
 issue: 202
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 7
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
@@ -113,3 +113,5 @@ on the human's behalf.
 - 2026-12-17 — tasks created or updated
 - 2026-12-17 — analyze passed after 7 passes; waiting for implementation approval
 - 2026-12-17 — review round 3: 0 applied, 0 rejected, 2 escalated (replay head model and forwarding caller both belong to unapproved T010)
+- 2026-12-17 — approved for implementation by @marvinbuss (PR #211 comment 7805914866); normal push scans and notices on this PR branch authorized by comment 7806156902; no manual trial, dispatch, setting change, #220 activation, default rollout or merge
+- 2026-12-17 — implement session: T010 (Phase 8: One direct, non-replacing route)
