@@ -608,6 +608,8 @@ def _policy(pull, head, merged, threads):
                         or params.get("required_review_thread_resolution") not in (True, False)
                         or (params["required_review_thread_resolution"] and threads != [])):
                     raise github.Unavailable("Missing historical review or thread conditions")
+                if params["required_review_thread_resolution"] and getattr(threads, "disputed", None):
+                    raise github.Ambiguous("Conflicting review thread evidence")
                 required = max(required, count)
             else:
                 raise github.Unavailable("Unsupported historical rule")

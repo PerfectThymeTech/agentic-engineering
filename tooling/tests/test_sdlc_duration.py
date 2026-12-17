@@ -839,6 +839,11 @@ class ReadinessTest(ReportFixture):
         self.checks[-1]["head_sha"] = self.shas[-2]
         self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
 
+    def test_conflicting_thread_copies_block_required_resolution(self):
+        first = dict(comment(101, "10:40", "private"), pull_request_review_id=91)
+        self.rest["pulls/7/comments"] = [first, dict(first, body="edited")]
+        self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
+
     def test_earlier_admission_and_unfinished_retry_cannot_date_final_readiness(self):
         self.queue[:] = [self.queue_event("Added", "10:20")]
         self.assertIn("ambiguous", self.row(self.report(), "Ready to merge"))
