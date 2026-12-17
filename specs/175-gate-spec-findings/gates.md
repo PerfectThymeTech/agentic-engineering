@@ -15,7 +15,7 @@ implement: in-progress
 converge: pending
 converge_passes: 4
 converge_gap_passes: 0
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-17
 ---
 
@@ -122,3 +122,4 @@ on the human's behalf.
 - 2026-12-17 — analyze passed after 6 passes; no unresolved findings or accepted risks; 11 FRs, 5 SCs and all task stories mapped; waiting for renewed implementation approval of the revised recovery design
 - 2026-12-17 — approved for implementation by @marvinbuss in PR comment 7802943490; Phase 8 T020–T022 only at analysis pass 6
 - 2026-12-17 — implement session: T020–T022 (Phase 8: US3 — retain findings across review attempts)
+- 2026-12-17 — review round 2: 1 applied, 0 rejected, 3 escalated; acknowledged maintainer design instructions 4960161489 and 4960161511, carried out by e5ce16c, d7a24ba and the Phase 8 approval
