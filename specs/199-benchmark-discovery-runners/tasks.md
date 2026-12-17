@@ -63,7 +63,7 @@ and the table without running either hosted job.
   (quickstart) passes with the 30/7/4-second example, even/odd medians,
   nearest-rank p95, zero and missing times, failed-attempt denominators,
   duplicates, input drift, overlap, skew and partial windows.
-- [ ] T005 [US3] Test the decision boundaries and report layout first in `tooling/tests/test_discovery_benchmark.py`, then implement offline `report` in `tooling/ci/discovery_benchmark.py` (FR-006–008, SC-003, SC-004).
+- [X] T005 [US3] Test the decision boundaries and report layout first in `tooling/tests/test_discovery_benchmark.py`, then implement offline `report` in `tooling/ci/discovery_benchmark.py` (FR-006–008, SC-003, SC-004).
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_discovery_benchmark.py' -v`
   (quickstart) passes for its threshold examples, one bad window, zero
   baseline, missing evidence, parity and compatibility failure. Assert

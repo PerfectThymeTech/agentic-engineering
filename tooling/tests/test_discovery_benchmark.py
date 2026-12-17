@@ -12,6 +12,7 @@ from decimal import Decimal
 from functools import cache
 from io import BytesIO, StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
 CI = Path(__file__).resolve().parents[1] / "ci"
@@ -177,7 +178,7 @@ class CollectionTest(unittest.TestCase):
                               "created_at": "2026-12-17T08:00:01Z", "started_at": "2026-12-17T08:00:08Z",
                               "completed_at": "2026-12-17T08:00:12Z", "html_url": "https://invalid/private"})
             evidence = {"label": label, "sha": self.run["head_sha"], "run_id": 42, "attempt": 1,
-                        "versions": {tool: "1.2" for tool in ("python", *benchmark.TOOLS)},
+                        "versions": {"python": "3.12", **dict.fromkeys(benchmark.TOOLS, "1.2")},
                         "read_ok": True, "read_ms": 125, **benchmark.replay()}
             self.logs[job_id] = self.marker(evidence)
 
@@ -234,6 +235,9 @@ class CollectionTest(unittest.TestCase):
         self.assertEqual((record["repository"], record["run_id"], record["attempt"]), ("o/r", 42, 1))
         self.assertEqual((record["branch"], record["sha"]), ("main", self.run["head_sha"]))
         self.assertEqual(record["limitations"], [])
+        report = benchmark.report([record], WINDOWS[:1])
+        self.assertEqual(report.count("| 1 | 1 | 7 / 7 | 4 / 4 |"), 2)
+        self.assertIn("Retain `ubuntu-latest`", report)
         for raw in self.jobs:
             label = raw["labels"][0]
             job = record["slots"][label]
@@ -453,3 +457,119 @@ class MetricsTest(unittest.TestCase):
         self.assertEqual(len(windows[0].rows[BASE].samples), 1)
         self.assertIn("tool versions differ", " ".join(windows[0].notes))
         self.assertIn("python failed", " ".join(windows[0].problems))
+
+
+def paired_windows(second=(20, 18)):
+    # Two slow jobs per label put p95 exactly at the same 40 s in both windows.
+    return [sample(20 * w + i + 1, w, (40, 40) if i >= 18 else ((20, 18) if w == 0 else second))
+            for w in range(2) for i in range(20)]
+
+
+class ReportTest(unittest.TestCase):
+    def test_exact_thresholds_and_deterministic_linked_rows(self):
+        records = paired_windows()
+        result = benchmark.report(records, WINDOWS)
+        self.assertEqual(result, benchmark.report(records[::-1], WINDOWS[::-1]))
+        rows = [line for line in result.splitlines() if line.startswith("| 2026")]
+        self.assertEqual(len(rows), 4)
+        for index, row in enumerate(rows):
+            self.assertIn(WINDOWS[index // 2], row)
+            self.assertIn(benchmark.LABELS[index % 2], row)
+            self.assertIn("20 / 40" if index % 2 == 0 else "18 / 40", row)
+            self.assertIn("4 / 4", row)
+            self.assertIn("0/20 (0%)", row)
+            self.assertIn("pass", row)
+            self.assertEqual(row.count("https://github.com/"), 20)
+        self.assertIn("[1/1](https://github.com/o/r/actions/runs/1/job/102)", rows[0])
+        self.assertIn("nearest-rank", result)
+        self.assertIn("125", rows[0])
+        self.assertIn("Consider `ubuntu-slim` for discovery only", result)
+        self.assertEqual(result.count("**Recommendation:**"), 1)
+
+    def test_no_pooling_rounding_or_execution_substitution(self):
+        for second, reason in (((20, 19), "2 s"), ((30, 28), "10%"), ((0, 0), "zero baseline"),
+                               ((20, 18.000001), "2 s"), ((20.000001, 18.000001), "10%")):
+            with self.subTest(second=second):
+                records = paired_windows(second)
+                records[-3]["slots"][BASE]["completed_at"] = "2026-12-17T09:03:30Z"
+                text = benchmark.report(records, WINDOWS)
+                self.assertIn("Retain `ubuntu-latest`", text)
+                self.assertIn(reason, text.split("## Limitations")[1].split("## Method")[0])
+
+    def test_regressions_despite_twenty_good_pairs(self):
+        cases = [
+            ({"conclusion": "failure"}, "higher failure rate"),
+            ({"probe": None}, "missing probe"),
+            ({"conclusion": "cancelled"}, "cancelled"),
+            ({"status": "queued", "conclusion": None}, "unknown"),
+        ]
+        for change, reason in cases:
+            with self.subTest(change=change):
+                extra = sample(41, 1)
+                extra["slots"][SLIM].update(change)
+                text = benchmark.report(paired_windows() + [extra], WINDOWS)
+                self.assertIn("Retain `ubuntu-latest`", text)
+                self.assertIn(reason, text)
+                if reason == "higher failure rate":
+                    self.assertIn("1/21 (4.76%)", text)
+        records = paired_windows()
+        for record in records[-2:]:
+            record["slots"][SLIM].update(started_at="2026-12-17T09:00:41Z", completed_at="2026-12-17T09:00:45Z")
+        result = benchmark.report(records, WINDOWS)
+        self.assertIn("worse pickup p95", result)
+        self.assertIn("Retain `ubuntu-latest`", result)
+
+    def test_parity_compatibility_and_missing_evidence_block_adoption(self):
+        for key, value, reason in (("outputs", [[], [8], [7, 9]], "outputs mismatch"),
+                                   ("read_ok", False, "PR read failed"), ("digest", "b" * 64, "digest mismatch")):
+            with self.subTest(key=key):
+                extra = sample(41)
+                extra["slots"][BASE]["probe"][key] = value
+                result = benchmark.report(paired_windows() + [extra], WINDOWS)
+                self.assertIn("Retain `ubuntu-latest`", result)
+                self.assertIn(reason, result)
+        extra = sample(41)
+        extra["slots"][SLIM] = benchmark.job_slot(extra, SLIM, [])
+        text = benchmark.report(paired_windows() + [extra], WINDOWS)
+        self.assertIn("Retain `ubuntu-latest`", text)
+        self.assertIn("missing job", text)
+        self.assertIn("skew", text)
+
+    def test_sparse_or_outside_samples_and_escaped_limitations(self):
+        for records, bounds in ((paired_windows()[:-1], WINDOWS), (paired_windows()[:20], WINDOWS[:1])):
+            result = benchmark.report(records, bounds)
+            self.assertIn("insufficient evidence", result)
+            self.assertIn("Retain `ubuntu-latest`", result)
+        extra = sample(41, 2)
+        result = benchmark.report(paired_windows() + [extra], WINDOWS)
+        self.assertIn("outside", result)
+        self.assertIn("/runs/41/job/4102", result)
+        self.assertIn("Retain `ubuntu-latest`", result)
+        record = sample()
+        record["limitations"] = ["gap | <b>\n[link](https://invalid/)"]
+        text = benchmark.report([record], WINDOWS)
+        self.assertNotIn("gap |", text)
+        self.assertNotIn("<b>", text)
+        self.assertNotIn("[link](", text)
+        self.assertIn("gap", text)
+        self.assertIn("0/0 (N/A)", text)
+
+    def test_cli_is_offline_and_rejects_invalid_input_without_partial_output(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "record.json"
+            args = [sys.executable, str(CI / "discovery_benchmark.py"), "report", "--window", WINDOWS[0], str(path)]
+            path.write_text(json.dumps(sample()))
+            result = subprocess.run(args, capture_output=True, text=True, env={"PATH": ""}, check=True)
+            self.assertEqual(result.stdout, benchmark.report([sample()], WINDOWS[:1]) + "\n")
+            bad_probe = sample()
+            bad_probe["slots"][SLIM]["probe"] = []
+            for data in ("{}", '{"x":1,"x":2}', "private", " " * benchmark.MAX_BYTES + json.dumps(sample()),
+                         json.dumps(dict(sample(), slots=[])), json.dumps(dict(sample(), event="push")),
+                         json.dumps(bad_probe)):
+                path.write_text(data)
+                result = subprocess.run(args, capture_output=True, text=True, env={"PATH": ""})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(result.stdout)
+                self.assertIn("report failed", result.stderr)
+                self.assertNotIn("private", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)

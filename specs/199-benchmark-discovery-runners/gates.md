@@ -61,3 +61,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T004
 - 2026-12-17 — implement session: T004–T005 (Phase 5: US3 — Decide whether to retain the runner)
 - 2026-12-17 — T004: metrics tests failed before implementation; all 24 benchmark tests passed. Synthetic timing separated 30s dependency, 7s pickup and 4s execution. Verified zero pickup, nearest-rank p95, rerun and failed-attempt accounting, invalid identities, drift and skew. No live sampling.
+- 2026-12-17 — T005: report tests failed before implementation; 30 benchmark tests and 182 related regressions passed, as did action pins and pinned actionlint. Offline CLI retained latest for one synthetic pair and considered slim for two synthetic windows of 20 pairs (18 vs 20 s, equal 40 s p95 and zero failures). Illustrative only; no live sampling.

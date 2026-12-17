@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay read-only discovery and collect evidence for one benchmark attempt."""
+"""Replay read-only discovery, collect a benchmark attempt or compare saved evidence offline."""
 
 import argparse
 import hashlib
@@ -14,7 +14,9 @@ from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
+from html import escape
 from io import StringIO
+from pathlib import Path
 from statistics import median
 from threading import Timer
 from unittest.mock import call, patch
@@ -159,7 +161,8 @@ def timestamp(value: str) -> datetime:
 
 
 def validate_probe(data: dict, identity: dict) -> None:
-    if (data.keys() != identity.keys() | {"read_ok", "read_ms", "versions", "digest", "outputs"}
+    if (not isinstance(data, dict)
+            or data.keys() != identity.keys() | {"read_ok", "read_ms", "versions", "digest", "outputs"}
             or not positive(data["run_id"]) or not positive(data["attempt"])
             or any(data[key] != value for key, value in identity.items())
             or type(data["read_ok"]) is not bool or type(data["read_ms"]) is not int
@@ -325,6 +328,9 @@ class Row:
     def total(self):
         return self.counts["success"] + self.failed
 
+    def metric(self, name):
+        return distribution(getattr(sample, name) for sample in self.samples)
+
 
 @dataclass
 class Window:
@@ -356,7 +362,8 @@ def validate_record(record: dict, attempts: set, jobs: set) -> None:
     attempts.add((run, attempt))
     validate_limitations(record)
     for label, job in record["slots"].items():
-        if (not isinstance(job, dict) or job.keys() - {"prerequisite_completed_at"} != JOB_FIELDS | {"label", "limitations"}
+        if (not isinstance(job, dict)
+                or job.keys() - {"prerequisite_completed_at"} != JOB_FIELDS | {"label", "limitations"}
                 or any(job[k] is not None and job[k] not in allowed for k, allowed in OUTCOMES.items())):
             raise ValueError("invalid job fields")
         job_id = job["job_id"]
@@ -385,7 +392,7 @@ def measure(job: dict, created: Decimal, window: Window, problems: list) -> Timi
     if any(job[key] is None for key in fields):
         problems.append("missing timing")
         return None
-    queued, started, finished, *prerequisite = map(seconds, (job[key] for key in fields))
+    queued, started, finished, *prerequisite = (seconds(job[key]) for key in fields)
     eligible = max([queued, *prerequisite])
     if not window.start <= eligible < window.end:
         problems.append("eligibility skew across window boundary")
@@ -445,7 +452,10 @@ def add_attempt(window: Window, record: dict, created: Decimal, expected: dict) 
             window.notes.append(f"{name} {label}: {job['conclusion']} excluded from paired timings")
     if len(times) == 2:
         left, right = LABELS
-        window.offsets.append(abs(times[left].eligible - times[right].eligible))
+        offset = abs(times[left].eligible - times[right].eligible)
+        window.offsets.append(offset)
+        if offset:
+            window.notes.append(f"{name}: eligibility offset {number(offset)} s")
         if slots[left]["probe"]["versions"] != slots[right]["probe"]["versions"]:
             window.notes.append(f"{name}: tool versions differ")
     if (slots[LABELS[0]]["job_id"] is None) != (slots[LABELS[1]]["job_id"] is None):
@@ -486,6 +496,106 @@ def analyze(records: list, bounds: list) -> tuple[list, list]:
     return windows, outside
 
 
+def decision_limits(window: Window) -> list:
+    baseline, slim = (window.rows[label] for label in LABELS)
+    reasons = list(window.problems)
+    if len(baseline.samples) < 20:
+        reasons.append(f"insufficient evidence: {len(baseline.samples)}/20 comparable pairs")
+    if slim.failed * baseline.total > baseline.failed * slim.total:
+        reasons.append("higher failure rate on slim")
+    if baseline.samples:
+        b, b95 = baseline.metric("pickup")
+        s, s95 = slim.metric("pickup")
+        if b == 0:
+            reasons.append("zero baseline median pickup")
+        elif b - s < 2 or 10 * (b - s) < b:
+            reasons.append("median pickup did not improve by both 2 s and 10%")
+        if s95 > b95:
+            reasons.append("worse pickup p95 on slim")
+    return reasons
+
+
+def number(value) -> str:
+    return "N/A" if value is None else f"{value:.10f}".rstrip("0").rstrip(".")
+
+
+def job_link(run, attempt, url):
+    return f"[{run}/{attempt}]({url})" if url else f"{run}/{attempt} missing"
+
+
+def table_row(bounds: str, label: str, row: Row) -> str:
+    rate = number(round(100 * Decimal(row.failed) / row.total, 2)) + "%" if row.total else "N/A"
+    metrics = [" / ".join(map(number, row.metric(name))) for name in ("pickup", "execution")]
+    other = " / ".join(str(row.counts[k]) for k in ("missing", "cancelled", "skipped", "unknown"))
+    checks = [", ".join(sorted(check)) or "N/A" for check in (row.parity, row.compatibility)]
+    links = ", ".join(job_link(*job) for job in row.jobs) or "N/A"
+    cells = [bounds, label, str(len(row.jobs)), str(len(row.samples)), *metrics,
+             number(row.metric("wait")[0]), number(row.metric("read_ms")[0]),
+             f"{row.failed}/{row.total} ({rate})", other, *checks, links]
+    return "| " + " | ".join(cells) + " |"
+
+
+def safe_text(text: str) -> str:
+    text = escape(" ".join(text.split()))
+    return re.sub(r"[\\`*_\[\]|@~]", lambda m: f"&#{ord(m[0])};", text)
+
+
+def report(records: list, bounds: list) -> str:
+    windows, outside = analyze(records, bounds)
+    columns = ("UTC window", "Runner", "Attempts", "Pairs", "Pickup s (median / p95)",
+               "Execution s (median / p95)", "Dependency s (median)", "PR read ms (median)",
+               "Failures", "Missing / cancelled / skipped / unknown", "Parity", "Compatibility", "Jobs (run/attempt)")
+    lines = [f"Discovery benchmark: `{records[0]['repository']}` at `{records[0]['sha']}`", "",
+             "| " + " | ".join(columns) + " |", "|" + " --- |" * len(columns)]
+    limits, notes = [], []
+    if len(windows) < 2:
+        limits.append("insufficient evidence: need at least two non-overlapping windows")
+    for window in windows:
+        for label in LABELS:
+            lines.append(table_row(window.bounds, label, window.rows[label]))
+        limits.extend(f"{window.bounds}: {safe_text(reason)}" for reason in decision_limits(window))
+        notes.extend(f"{window.bounds}: {safe_text(note)}" for note in window.notes)
+        offset = number(max(window.offsets, default=None))
+        notes.append(f"{window.bounds}: maximum within-pair eligibility offset (s): {offset}")
+    for record in outside:
+        run, attempt = record["run_id"], record["attempt"]
+        links = ", ".join(job_link(run, attempt, record["slots"][label]["url"]) for label in LABELS)
+        limits.append(f"Request outside declared windows at {record['created_at']}: {links}")
+    recommendation = "Retain `ubuntu-latest`." if limits else "Consider `ubuntu-slim` for discovery only."
+    lines.extend(["", "## Limitations and exclusions", ""])
+    lines.extend(f"- {item}" for item in limits + notes)
+    lines.extend([
+        "", "## Method", "",
+        "Each UTC window includes its start but not its end. Timings use only complete, successful pairs "
+        "with matching fixtures and compatible probes. Pickup estimates eligibility to start, not provisioning "
+        "alone. Eligibility is job creation or later prerequisite completion; the difference is dependency wait. "
+        "Execution runs from start to finish, including the separate PR read.",
+        "",
+        "Median uses the middle value or mean of the middle two; nearest-rank p95 uses ceil(0.95 × pairs). "
+        "Failures count failed and timed-out jobs over successes, failures and timeouts, even if excluded "
+        "from timings. N/A means no evidence. Different tool versions alone are not failures.",
+        "",
+        "Require at least two windows with 20 comparable pairs each, median pickup at least 2 s and 10% "
+        "lower in every window, no worse pickup p95 or failure rate, and no unresolved exclusions. "
+        "Verify all linked jobs and dispatches before acting; simulated data is illustrative only.",
+        "", f"**Recommendation:** {recommendation}",
+    ])
+    return "\n".join(lines)
+
+
+def read_records(paths: list) -> list:
+    records = []
+    for path in paths:
+        if not path.is_file():
+            raise ValueError("expected a regular file")
+        with path.open("rb") as stream:
+            data = stream.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError("oversized record")
+        records.append(parse_json(data))
+    return records
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -494,7 +604,17 @@ def main() -> int:
     collector = commands.add_parser("collect")
     for option in ("repo", "run", "attempt"):
         collector.add_argument("--" + option, required=True)
+    reporter = commands.add_parser("report", help="compare saved attempts offline")
+    reporter.add_argument("--window", action="append", required=True, metavar="START/END")
+    reporter.add_argument("files", nargs="+", type=Path, metavar="FILE")
     args = parser.parse_args()
+    if args.command == "report":
+        try:
+            print(report(read_records(args.files), args.window))
+        except (OSError, KeyError, TypeError, ValueError, RecursionError, RuntimeError):
+            print("report failed: check UTC windows and benchmark records", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "collect":
         try:
             print(json.dumps(collect(args.repo, args.run, args.attempt)))
