@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -14,7 +14,7 @@ approved_by: marvinbuss
 implement: in-progress
 converge: in-progress
 converge_passes: 9
-converge_gap_passes: 5
+converge_gap_passes: 0
 review_rounds: 3
 updated: 2026-12-17
 ---
@@ -184,3 +184,4 @@ on the human's behalf.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — Converge pass 9: checked 11 requirements, 5 success criteria, 18 scenarios, 5 plan steps, 35 tasks and 7 constitutional principles. One HIGH partial gap (T036): before replacement, CollectionTest accepted covered review 81 intact but reported no current review with its manifest expired or missing despite the verified receipt and R81F1 coverage. Both restoration paths classify it as historical; the sweep refuses replacement. Fifth gap pass; awaiting human Q1 before more work.
 - 2026-12-17 — Phase 12 verification: 50a5cc967fb3a05950e32adafe9a534ba409c198, CI 50145885378 attempt 1 passed harness (full discovery, ShellCheck, PowerShell, action pins, actionlint and gh-aw lock check), project checks and dependency review. CodeQL: no Python alerts. SDD gates 50145885304 reported pending convergence and 13 threads awaiting triage. Enforcement remains off; live enforcement not verified.
+- 2026-12-17 — Converge round 9 Q1=A: @marvinbuss authorized T036 and another bounded set of passes under the approved scope at 412e7cd (PR #185, comment 7824262156). Preserve open findings, require surviving authenticated receipts and complete evidence for replacement, never credit stale reviews. No activation or live trial.

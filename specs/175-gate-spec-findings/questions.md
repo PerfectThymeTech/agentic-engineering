@@ -2,12 +2,12 @@
 feature: 175-gate-spec-findings
 gate: converge
 round: 9
-status: open
+status: answered
 ---
 
-# Open questions: converge round 9
+# Convergence round 9
 
-## Q1: Continue receipt-backed recovery work?
+## Answered Q1: Continue receipt-backed recovery work?
 
 **Question:** After five passes with remaining work, should the agent implement
 T036 and run another set of convergence passes under the approved design?
@@ -25,9 +25,11 @@ without weakening the missing-receipt block or crediting a stale review.
 | A | Implement T036 and run another set of passes under the existing scope. |
 | B | Provide different direction on the remaining recovery gap. |
 
-Comment `@copilot Q1: A` or `@copilot Q1: B — <direction>` on PR #185.
-Neither option authorizes activation, settings or permission changes, a
-live queue trial, or merge.
+**Answer:** [@marvinbuss chose A](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7824262156)
+at `412e7cd`. Implement T036 and resume bounded convergence under the
+approved scope. Restore only complete, authenticated history for replacement;
+never credit an old review on a new head. No activation, settings or
+permission changes, live queue trial, or PR merge.
 
 # Review-history analysis
 
