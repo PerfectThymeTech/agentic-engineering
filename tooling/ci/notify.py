@@ -700,15 +700,29 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     return 0
 
 
+def _suppress_reminder(pr: dict, events: list[dict]) -> bool:
+    """A temporary label affects this reminder, not the independent return and tracking history."""
+    held = False
+    for event in events:
+        if event.get("event") in ("convert_to_draft", "converted_to_draft"):
+            return True
+        name = (event.get("label") or {}).get("name", "").casefold()
+        if name == "sdd:ready-tracked":
+            return True
+        if name == "sdd:hold-ready":
+            held = event.get("event") != "unlabeled"
+    if "labels" not in pr:
+        return held
+    return any(label["name"].casefold() in ("sdd:hold-ready", "sdd:ready-tracked") for label in pr["labels"])
+
+
 def cmd_done(repo: str, args: argparse.Namespace, pr: dict) -> int:
     """Manual fallback when the serialized sweep isn't running."""
-    events = gh_list(f"repos/{repo}/issues/{args.number}/events?per_page=100")
+    events_path = f"repos/{repo}/issues/{args.number}/events?per_page=100"
+    events = gh_list(events_path)
     # Older callers don't pass the switch. Keep their original draft-round behavior.
     disabled = "AGENTIC_WORKFLOWS" in os.environ
-    if disabled and (any(e.get("event") in ("convert_to_draft", "converted_to_draft")
-                         or (e.get("label") or {}).get("name", "").casefold() in ("sdd:hold-ready", "sdd:ready-tracked")
-                         for e in events) or any(label["name"].casefold() in ("sdd:hold-ready", "sdd:ready-tracked")
-                                                for label in pr.get("labels", []))):
+    if disabled and _suppress_reminder(pr, events):
         print("Check the existing readiness record and holds. Do not repeat a handoff.")
         return 0
     since = latest(events, lambda e: e.get("event") == "convert_to_draft") or pr.get("created_at") or ""
@@ -720,6 +734,8 @@ def cmd_done(repo: str, args: argparse.Namespace, pr: dict) -> int:
     if people:
         head_sha = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"],
                                            text=True, encoding="utf-8").strip()
+        if disabled:
+            events = gh_list(events_path)
         live_pr = gh_json(f"repos/{repo}/pulls/{args.number}")
         if (live_pr.get("head") or {}).get("sha") != head_sha:
             print(f"Skipping draft-ready notice for #{args.number}: the pull request head changed.")
@@ -729,6 +745,9 @@ def cmd_done(repo: str, args: argparse.Namespace, pr: dict) -> int:
             return 0
         body = done_body(people)
         if disabled:
+            if _suppress_reminder(live_pr, events):
+                print("Check the existing readiness record and holds. Do not repeat a handoff.")
+                return 0
             body = (f"🔔 {mention_line(people)}: **Manual action required** · `{head_sha[:12]}` · "
                     "Automation is disabled. Maintainer: verify prerequisites and holds, then select "
                     f"**Ready for review**.\n\n{marker('done')}")
