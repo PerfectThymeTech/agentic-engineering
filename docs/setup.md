@@ -201,8 +201,9 @@ triage's `finish` job dispatches `SDD gates` and `CI` on the pull request's
 head branch (`workflow_dispatch` is the one event `GITHUB_TOKEN` may start).
 The checks attach to the head commit. No extra token is needed. The triage's
 `lock` job also runs `SDD gates` right after adding the `sdd:review-triage`
-label and waits for it, so the gate shows the round as in progress before the
-agent starts. A pull request branch created before this change lacks the
+label. It verifies the run returned by GitHub and waits for that run before
+starting the agent. A dispatch receipt doesn't prove that a previous green
+check was withdrawn. A pull request branch created before this change lacks the
 `workflow_dispatch` triggers; update the branch, or rerun the checks from the
 pull request.
 
@@ -397,8 +398,8 @@ secret:
   and the people whose review was requested. If there's nobody, it comments
   once and asks for `sdd:re-triage`.
 - The triage's own guards still apply: its roles check, pre-check, lock label,
-  and 3-round limit. Its lock job also reruns `SDD gates`, which replaces the
-  held gate run.
+  and 3-round limit. Its lock job dispatches a separate `SDD gates` run;
+  see the triage run summary for its link or recovery instructions.
 
 Public repositories don't pay for GitHub-hosted Actions minutes, so the sweep
 runs every 15 minutes, and the `wait` job can wait up to 10 minutes for each

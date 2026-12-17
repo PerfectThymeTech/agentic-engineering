@@ -29,8 +29,34 @@ the dispatch. The fake `gh` applied the step's own filter with `jq`.
 | Completion | 1 `run watch 41` | Not timed |
 
 The clock counts requested sleeps, not network latency or HTTP calls
-internal to `gh`. Compare the new path with the same fixture, excluding
-the pre-lock evidence scan and completion wait from discovery.
+internal to `gh`. The pre-lock evidence scan and completion wait are
+excluded from discovery.
+
+## Verified opening dispatch (T002, SC-001–SC-003)
+
+With the same single-run fixture, the versioned POST returned ID 41
+directly. Replaying runs 41 and 42 with identical timestamps in either
+order used to watch whichever came first. Both orders now watch and link
+only 41, the ID on the receipt.
+
+| Operation | Baseline | Native receipt |
+| --- | ---: | ---: |
+| Label edits | 2 | 2 |
+| PR reads | 1 (branch only) | 2 (before dispatch and after watch) |
+| Dispatches | 1 | 1 |
+| Extra ID discovery requests | 1 | 0 |
+| Simulated discovery delay | 5 s | 0 s |
+| Exact-run verification reads | 0 | 2 |
+| Completion watches (not timed) | 1 | 1 |
+
+This removes the scheduled delay, not the completion wait. Total `gh`
+invocations rose from six to eight because triage now verifies both the
+run and the current PR. No live dispatch or end-to-end timing was attempted.
+
+All 34 triage workflow tests and 62 adjacent gates and sweep tests passed.
+The v1.4.8 compiler validated all five workflows, changing only the triage
+lock. It warned about unavailable engine release-age metadata and schedule
+context; neither engine pins nor schedules changed. Action pins passed.
 
 ## Evidence and routing
 
