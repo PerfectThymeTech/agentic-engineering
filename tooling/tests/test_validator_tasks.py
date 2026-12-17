@@ -60,7 +60,8 @@ class TaskGenerationTest(unittest.TestCase):
             path = Path(tmp) / "tasks.md"
             path.write_text(legacy + example + later, encoding="utf-8")
             progress = gates.task_progress(path.parent)
-            self.assertEqual((progress["total"], progress["done"], progress["scope"]), (3, 1, ["T012"]))
+            self.assertEqual((progress["total"], progress["done"], progress["scope"]), (3, 1, ["T012", "T013"]))
+            self.assertEqual(progress["phase_open"], 1)
 
         def approved_lines(text):
             return sdd_gates._task_blocks(text)[0]["T012"]

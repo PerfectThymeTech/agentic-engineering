@@ -27,7 +27,7 @@ and ten-task boundaries without a forced restart.
 
 - [X] T004 [US1] Implement [data-model.md](data-model.md) `Batch.start`, `Batch.commits` and `Batch.outcome` in `tooling/ci/execution_policy.py` and `tooling/tests/test_execution_policy.py` (FR-002–003, SC-002). Cover every early event in the contract, pre-action estimates, coalescing, reversible local changes and shared-state changes.
   Check: `python3 -m unittest tooling.tests.test_execution_policy` flushes on task three, at 600 seconds or before a possible overrun; later commits do not reset time, empty events do not push and unreliable timing selects immediate publication.
-- [ ] T005 [US1] Extend `tooling/speckit/extensions/agentic/scripts/python/gates.py` progress, execution preflight, ignored session timer and post-tool budget output with `tooling/tests/test_gates.py` and `tooling/tests/test_validator_tasks.py` (FR-001–004). Load the policy from both supported layouts, preserve standalone ledger use and isolate missing or corrupt runtime state.
+- [X] T005 [US1] Extend `tooling/speckit/extensions/agentic/scripts/python/gates.py` progress, execution preflight, ignored session timer and post-tool budget output with `tooling/tests/test_gates.py` and `tooling/tests/test_validator_tasks.py` (FR-001–004). Load the policy from both supported layouts, preserve standalone ledger use and isolate missing or corrupt runtime state.
   Check: `python3 -m unittest tooling.tests.test_gates.GatesLedgerTest tooling.tests.test_validator_tasks` lists ordered candidates across phases including follow-ups, retains phase counts, agrees in text/JSON/hook decisions and preserves reserve notices and non-execution behavior.
 
 ## Phase 4: US2 — Recover from a confirmed checkpoint (P1)
