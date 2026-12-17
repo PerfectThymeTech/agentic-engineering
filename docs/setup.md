@@ -1410,6 +1410,7 @@ measurements; job starts list conflict plus freshness jobs. See
 
 | Workload | Workflows before → after | Started jobs before → after | Reads before → after | Notices before → after |
 | --- | ---: | ---: | ---: | ---: |
+| Mixed fixture | 8 → 8 | 8+2 → 8+2 (10 → 10) | 52 → 42 | 2 → 2 |
 | Recorded `main` (0/105 s) | 2 → 2 | 2+2 → 2+2 | 21 → 23 | 2 → 2 |
 | Recorded `copilot/*` (0/98/160 s) | 3 → 3 | 3+0 → 3+0 | 9 → 15 | 3 → 3 |
 | Synthetic `main` burst (0/30/60 s) | 3 → 3 | 3+2 → 3+3 | 26 → 35 | 2 → 2 |

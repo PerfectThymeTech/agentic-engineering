@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 3
+converge_passes: 4
 converge_gap_passes: 1
 review_rounds: 3
 updated: 2026-12-17
@@ -123,3 +123,5 @@ on the human's behalf.
 - 2026-12-17 — T012: 39 conflict/freshness tests, 27 replay tests, action pins for 19 files, and pinned actionlint passed locally. The replay verifies current shared-head PR/SHA expectations and no active-writer cancellation. The 723-test full suite ran with the exact dependency-review fixture (both dist files matched the pinned GitHub blob SHAs); its only local failure was the PowerShell lint fixture because this environment has PSScriptAnalyzer 1.25.0 instead of CI's 1.24.0 and PSGallery is unavailable. CI Harness checks passed on the same code revision 33c81a05 (run 50057815742) with the configured fixture and analyzer install. The feature diff leaves required checks, review triage, and merge policy unchanged.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — converged after 3 pass(es); tests green
+- 2026-12-17 — Review follow-up (PR #211 comment 7808277210): verified mixed replay 52→42 reads, 10→10 starts; checked single-unit rollback and full recovery. Historical T006 clarified in research only. Pass 4: 39 notifier and 27 replay tests, action pins and pinned actionlint passed; prior T012 full-suite evidence applies to unchanged code.
+- 2026-12-17 — converged after 4 pass(es); tests green

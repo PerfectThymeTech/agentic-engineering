@@ -131,6 +131,11 @@ not establish matched availability.
 
 ## T010 direct-route replay
 
+T006’s check for fewer redundant starts reflects the earlier acceptance
+criteria. The [human scope split](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7804796579)
+deferred that target and pending replacement to #220. T010 reports job
+costs and regressions under the revised FR-008, not proof of SC-005.
+
 The recorded offsets above are replayed with identical initially idle,
 independent FIFO runners, 20-second conflict jobs, 90-second freshness jobs,
 15-second push settling, and fixture PR states and revisions. PR states and
