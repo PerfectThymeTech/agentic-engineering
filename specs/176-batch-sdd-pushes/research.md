@@ -19,3 +19,9 @@ Change the extension and preset sources, not generated snapshots. The sync
 workflow upgrades the integration before installing the preset and discards
 metadata-only diffs. Follow the [preset verification instructions](../../tooling/speckit/presets/agentic-sdd/README.md)
 after sync; a successful run alone does not establish matching skill hashes.
+
+## Local verification
+
+| Task | Check | Expected | Observed | Result |
+| --- | --- | --- | --- | --- |
+| T002 | `python3 -m unittest tooling.tests.test_execution_policy` | One blocker and next actor; no work or relay on publication alone | 6 tests passed, including simultaneous stops and suppressed writes after takeover | pass |
