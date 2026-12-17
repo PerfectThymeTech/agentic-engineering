@@ -1,18 +1,22 @@
 """SDD conflicts admission and simulated scheduling, not live runner timings."""
 
+import json
 import os
 import re
 import subprocess
 import textwrap
 import unittest
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import redirect_stdout
 from dataclasses import dataclass
+from heapq import heappop, heappush
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qsl, urlsplit
 
 from tooling.ci import notify
+from tooling.tests.test_pr_state import pull
 
 
 GITHUB = Path(__file__).resolve().parents[2] / ".github"
@@ -148,12 +152,21 @@ class Push:
     branch: str = "main"
     opens: tuple[int, str] | None = None
     deleted: bool = False
+    actor: str = "alice"
+    manual: bool = False
+    tag: bool = False
 
 
 FIRST = (11, "a" * 40)
 SECOND = (12, "b" * 40)
 STAGGERED = (Push(0, opens=FIRST), Push(30, opens=SECOND), Push(60))
+DISTINCT = (Push(0, "alpha", FIRST), Push(16, "beta", SECOND), Push(17, "other"))
+MIXED = (Push(0, "alpha", FIRST), Push(20, "beta", SECOND), Push(40), Push(60, "other"),
+         Push(80, "docs/topic"), Push(100), Push(120, "third"), Push(140, "fourth"))
 JOB_SECONDS = {"conflicts": 20, "harness": 90}
+CHANGE = "d" * 40
+CONFLICTS, HARNESS = WORKFLOW.read_text(encoding="utf-8").split("\n  conflicts:\n")[1].split("\n  harness:\n")
+JOBS = {"conflicts": CONFLICTS, "harness": HARNESS}
 
 
 class Replay:
@@ -161,6 +174,7 @@ class Replay:
         self.runs = len(events)
         self.starts = {"conflicts": [], "harness": []}  # (run number, start second)
         self.replaced = []
+        self.overflow = []
         self.skipped = []
         self.reads = {"conflicts": Counter(), "harness": Counter()}
         self.posts = []
@@ -210,6 +224,188 @@ def baseline(events):
     return result
 
 
+def totals(result):
+    """One attempt per run/job. Never charge skipped or displaced jobs as allocations."""
+    return (result.runs, sum(map(len, result.starts.values())), len(result.replaced), len(result.skipped),
+            sum(sum(counts.values()) for counts in result.reads.values()), len(result.posts))
+
+
+def comment(body):
+    return {"user": {"login": "github-actions[bot]"}, "body": body, "created_at": "2026-12-17T01:00:00Z"}
+
+
+class Repository:
+    """GitHub API boundary shared by conflict and freshness invocations, including prior writes."""
+
+    def __init__(self, pulls):
+        self.pulls = {pr["number"]: pr for pr in pulls}
+        self.changes = {}
+        self.comments = defaultdict(list)
+        self.reads, self.polls = Counter(), Counter()
+        self.notices, self.bodies, self.attempts = [], [], []
+        self.partial, self.writes = False, []
+        self.cost, self.waits, self.timeouts = 0, [], []
+
+    def sleep(self, seconds):
+        self.waits.append((seconds, len(self.notices)))
+        self.now += seconds
+
+    def gh(self, *args, timeout=None, input_text=None):
+        if timeout is not None:
+            self.timeouts.append(timeout)
+            if self.cost >= timeout:
+                self.now += timeout
+                raise subprocess.TimeoutExpired("gh", timeout)
+            self.now += self.cost
+        if args[:3] == ("api", "--method", "POST"):
+            number = int(args[3].split("/")[-2])
+            self.attempts.append(number)
+            outcome = self.writes.pop(0) if self.writes else "ok"
+            if outcome == "refused":
+                raise subprocess.CalledProcessError(1, args)
+            self.bodies.append(input_text)
+            self.comments[number].append(comment(input_text))
+            marker = re.search(r"<!-- sdd-notify:(?:conflict head|harness sha)=([0-9a-f]{40}) -->", input_text)
+            self.notices.append((number, marker[1]))
+            return "" if outcome == "ambiguous" else 'HTTP/2.0 201 Created\n\n{"id":42}'
+
+        url = urlsplit(args[-1])
+        path = url.path.removeprefix("repos/o/r").strip("/")
+        query = dict(parse_qsl(url.query))
+        if args[:3] == ("api", "--paginate", "--slurp"):
+            if path == "pulls":
+                rows = [pr for pr in self.pulls.values() if pr["state"] == "open"
+                        and ("head" not in query or query["head"] == "o:" + pr["head"]["ref"])
+                        and ("base" not in query or query["base"] == pr["base"]["ref"])]
+            elif path.endswith("/comments"):
+                rows = self.comments[int(path.split("/")[1])]
+            else:
+                raise AssertionError(path)
+            pages = [rows[i:i + 100] for i in range(0, len(rows), 100)] or [[]]
+            self.reads[path.split("/")[-1]] += len(pages)
+            if self.partial and "head" in query:
+                raise subprocess.CalledProcessError(1, args, output=json.dumps(pages))
+            return json.dumps(pages)
+        if path.startswith("pulls/"):
+            number = int(path.split("/")[1])
+            self.reads["detail"] += 1
+            self.polls[number] += 1
+            if self.changes.get(number):
+                self.pulls[number] = self.changes[number].pop(0)
+            return json.dumps(self.pulls[number])
+        if path == "issues/3":
+            self.reads["issue"] += 1
+            return json.dumps({"user": {"login": "carol"}})
+        self.reads[path.split("/")[0] or "repo"] += 1
+        if not path:
+            return json.dumps({"default_branch": "main"})
+        if path == "commits":
+            return json.dumps([{"sha": CHANGE}])
+        if path.startswith("git/ref/pull/"):
+            return json.dumps({"object": {"sha": "e" * 40}})
+        if path.startswith("compare/"):
+            return json.dumps({"status": "behind"})
+        raise AssertionError(path)
+
+    def run(self, job, push, *, start=None, incomplete=False):
+        self.now = push.second if start is None else start
+        event = "workflow_dispatch" if push.manual else "push"
+        deadline = str(self.now + 480)
+        step = route(JOBS[job], push.branch, event=event, deadline=deadline)
+        step.check_returncode()
+        if not step.stdout:  # Case variant of the default: allocated, but no freshness reads.
+            if job != "harness" or push.manual or push.branch == "main":
+                raise AssertionError("Missing helper invocation")
+            return
+        env = dict(GITHUB_REPOSITORY="o/r", GITHUB_EVENT_NAME=event, SDD_MAINTAINERS="bob",
+                   SDD_CONFLICT_DEADLINE=deadline)
+        with (
+            patch.dict(os.environ, env),
+            patch.object(notify, "gh", side_effect=self.gh),
+            patch.object(notify.time, "sleep", side_effect=self.sleep),
+            patch.object(notify.time, "monotonic", side_effect=lambda: self.now),
+            redirect_stdout(StringIO()) as output,
+        ):
+            code = notify.main(step.stdout.splitlines()[1:])
+        self.output = output.getvalue()
+        if code != int(incomplete) or (incomplete and "Actions → SDD conflicts → Run workflow" not in self.output):
+            raise AssertionError((code, self.output))
+
+
+def admitted(job, push):
+    """Evaluate the two supported job guards, including Actions' case-insensitive ref equality."""
+    guard = " ".join(JOBS[job].split("    if: ", 1)[1].split("    runs-on:", 1)[0].split())
+    eligible = "github.actor != 'dependabot[bot]' && github.event.deleted != true"
+    ready = not push.deleted and push.actor.lower() != "dependabot[bot]"
+    if guard == eligible:
+        return ready
+    if guard == (">- " + eligible + " && (github.event_name == 'workflow_dispatch' || "
+                 "github.ref == format('refs/heads/{0}', github.event.repository.default_branch))"):
+        return ready and (push.manual or push.branch.lower() == "main")
+    raise AssertionError(guard)
+
+
+def schedule(events):
+    """FIFO fixture, one runner per job group. A caller owns its slot through both job ends."""
+    result = Replay(events)
+    busy_until, pending, queue = {}, {}, []
+    simple = re.search(r'branches:\n +- "(.+)"', CALLER.read_text(encoding="utf-8"))[1]
+    for run, push in enumerate(events, 1):
+        if not push.manual and (push.tag or push.branch.startswith("gh-readonly-queue/")):
+            result.runs -= 1
+            continue
+        heappush(queue, (push.second, run))
+    while queue:
+        second, run = heappop(queue)
+        push = events[run - 1]
+        grouped = not push.manual and re.fullmatch(simple, push.branch) and admitted("conflicts", push)
+        key = push.branch if grouped else None
+        if second != push.second and pending.get(key) != run:
+            continue
+        if key and second < busy_until.get(key, 0):
+            if key in pending:
+                result.replaced.append(("workflow", pending[key]))
+            pending[key] = run
+            heappush(queue, (busy_until[key], run))
+            continue
+        if second != push.second:
+            del pending[key]
+        for job, duration in JOB_SECONDS.items():
+            if not admitted(job, push):
+                result.skipped.append((job, run))
+                continue
+            starts = result.starts[job]
+            if sum(start > second for _, start in starts) >= 100:
+                result.overflow.append((job, run))
+                continue
+            start = max(second, starts[-1][1] + duration) if starts else second
+            starts.append((run, start))
+            if key:
+                busy_until[key] = max(busy_until.get(key, 0), start + duration)
+    return result
+
+
+def replay(events):
+    """Use the baseline's opening times, settling window and end-of-job publication clock."""
+    result = schedule(events)
+    opened = {push.opens: push for push in events if push.opens}
+    repo = Repository([])
+    for start, job, run in sorted((start, job, run) for job, starts in result.starts.items() for run, start in starts):
+        push = events[run - 1]
+        for (number, sha), source in opened.items():
+            if source.second <= start + (0 if push.manual else 15):
+                ref = f"work/{number}" if source.branch == "main" else source.branch
+                repo.pulls[number] = pull(number, ref=ref, sha=sha, body="")
+        repo.reads = result.reads[job]
+        prior = len(repo.notices)
+        repo.run(job, push, start=start)
+        for key in repo.notices[prior:]:
+            published = start + JOB_SECONDS[job]
+            result.posts.append((key, published))
+            result.delays.append(published - opened[key].second)
+    return result
+
+
 class ConflictBaselineTest(unittest.TestCase):
     def test_staggered_default_pushes_replace_only_pending_freshness(self):
         result = baseline(STAGGERED)
@@ -235,3 +431,165 @@ class ConflictBaselineTest(unittest.TestCase):
         self.assertEqual(result.reads["harness"], {})
         self.assertEqual(result.posts, [(FIRST, 20), (SECOND, 40)])
         self.assertEqual(result.delays, [20, 24])
+
+
+class ScopedReplayTest(unittest.TestCase):
+    def test_redundant_workflow_waits_for_both_jobs_before_releasing_latest_push(self):
+        before, after = baseline(STAGGERED), replay(STAGGERED)
+        self.assertEqual(after.runs, before.runs)
+        self.assertEqual(after.starts, {"conflicts": [(1, 0), (3, 90)], "harness": [(1, 0), (3, 90)]})
+        self.assertEqual(after.replaced, [("workflow", 2)])
+        self.assertEqual(after.skipped, [])
+        self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 110)])
+        self.assertEqual(after.delays, [20, 80])
+        self.assertEqual(totals(before), (3, 5, 1, 0, 26, 2))
+        self.assertEqual(after.reads["conflicts"], {"pulls": 2, "detail": 5, "comments": 3})
+        self.assertEqual(totals(after), (3, 4, 1, 0, 23, 2))
+
+    def test_independent_branches_cost_an_extra_start_without_losing_a_signal(self):
+        before, after = baseline(DISTINCT), replay(DISTINCT)
+        self.assertEqual(totals(before), (3, 2, 1, 3, 8, 2))
+        self.assertEqual(totals(after), (3, 3, 0, 3, 12, 2))
+        self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 40)])
+        self.assertEqual(after.delays, [20, 24])
+
+    def test_mixed_burst_reduces_reads_and_preserves_full_work(self):
+        before, after = baseline(MIXED), replay(MIXED)
+        self.assertEqual(totals(before), (8, 10, 0, 6, 52, 2))
+        self.assertEqual(totals(after), (8, 10, 0, 6, 42, 2))
+        self.assertEqual(after.starts["harness"], [(3, 40), (6, 130)])
+        self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 40)])
+        self.assertEqual(after.delays, [20, 20])
+        self.assertEqual(before.posts, after.posts)
+
+    def test_exclusions_case_collisions_and_manual_dispatch(self):
+        events = (Push(0, "fix", FIRST), Push(1, "fix"), Push(2, "Fix", SECOND),
+                  Push(3, "fix", deleted=True), Push(4, "fix", actor="dependabot[bot]"),
+                  Push(5, "Main"), Push(6, "main"), Push(7, "topic", manual=True),
+                  Push(8, "gh-readonly-queue/main/pr-1"), Push(9, "v1", tag=True))
+        result = replay(events)
+        self.assertEqual(result.runs, 8)
+        self.assertEqual(result.replaced, [])
+        self.assertEqual(result.posts, [(FIRST, 20), (SECOND, 40)])
+        self.assertEqual(result.starts["conflicts"], [(1, 0), (3, 20), (6, 40), (7, 60), (8, 80), (2, 100)])
+        self.assertEqual(result.starts["harness"], [(6, 5), (7, 95), (8, 185)])
+        self.assertEqual(result.reads["harness"]["repo"], 2)  # Main starts but doesn't call the helper.
+
+    def test_queue_overflow_is_a_gap_until_recovery(self):
+        events = [Push(0, f"topic/{n}") for n in range(101)] + [Push(0, "lost", FIRST)]
+        result = replay(events)
+        self.assertEqual(result.overflow, [("conflicts", 102)])
+        self.assertEqual(len(result.starts["conflicts"]), 101)
+        self.assertEqual(result.posts, [])
+        recovered = replay([*events, Push(2100, manual=True)])
+        self.assertEqual(recovered.posts, [(FIRST, 2120)])
+        self.assertEqual(recovered.overflow, result.overflow)
+
+    def test_legacy_pending_replacement_needs_full_recovery(self):
+        # Model a transition gap, not a prediction about mixed-version queue ordering:
+        # old pending replacement followed by a branch-only scan instead of a full one.
+        events = (Push(0, "legacy", FIRST), Push(16, "lost", SECOND), Push(17, "other"))
+        old = baseline(events)
+        self.assertEqual(old.replaced, [("conflicts", 2)])
+        self.assertEqual(old.posts, [(FIRST, 20), (SECOND, 40)])
+        repo = Repository([pull(11, ref="legacy"), pull(12, ref="lost", sha=SECOND[1])])
+        repo.comments[11].append(comment(f"<!-- sdd-notify:conflict head={FIRST[1]} -->"))
+        run, start = old.starts["conflicts"][-1]
+        repo.run("conflicts", events[run - 1], start=start)
+        self.assertEqual(repo.notices, [])
+        repo.run("conflicts", Push(70, manual=True))
+        self.assertEqual(repo.notices, [SECOND])
+
+    def test_empty_and_scoped_reads_are_independent_of_unrelated_pulls(self):
+        for count in (0, 101):
+            repo = Repository([pull(n, ref=f"other/{n}") for n in range(1, count + 1)])
+            repo.run("conflicts", Push(0, "missing"))
+            self.assertEqual(repo.reads, {"pulls": 2})
+            repo.pulls[200] = pull(200, ref="release", body="")
+            repo.pulls[201] = pull(201, ref="copilot/work", base="release")
+            repo.pulls[202] = pull(202, ref="release", repo="fork/r")
+            repo.pulls[203] = pull(203, ref="release", draft=True)
+            repo.run("conflicts", Push(20, "release"))
+            self.assertEqual(repo.reads, {"pulls": 4, "detail": 4, "comments": 2, "issue": 1})
+            self.assertEqual(repo.notices, [(200, "a" * 40), (201, "a" * 40)])
+            self.assertIn("@alice @bob:", repo.bodies[0])
+            self.assertIn("Merge `main`", repo.bodies[0])
+            self.assertIn("@carol @bob:", repo.bodies[1])
+            self.assertIn("@copilot merge release into this branch and resolve the conflicts", repo.bodies[1])
+
+    def test_rename_supersession_clearance_and_reopening(self):
+        repo = Repository([pull(n, ref="old") for n in (11, 12, 13)])
+        repo.changes[11] = [pull(11, ref="new")]
+        repo.changes[12] = [pull(12, ref="old"), pull(12, ref="old", sha=SECOND[1])]
+        repo.changes[13] = [pull(13, ref="old"), pull(13, True, "clean", ref="old")]
+        repo.run("conflicts", Push(0, "old"))
+        self.assertEqual(repo.notices, [SECOND])
+        self.assertEqual(repo.polls[11], 1)
+        repo.pulls[12]["state"] = "closed"
+        repo.pulls[13]["state"] = "closed"
+        repo.run("conflicts", Push(25, "new"))
+        self.assertEqual(repo.notices, [SECOND, FIRST])
+        repo.pulls[12]["state"] = "open"
+        repo.pulls[13] = pull(13, ref="old")
+        repo.run("conflicts", Push(50))
+        repo.run("conflicts", Push(75, "other", manual=True))
+        self.assertEqual(repo.notices, [SECOND, FIRST, (13, "a" * 40)])
+
+    def test_each_full_path_recovers_missing_events_and_repeats_safely(self):
+        for recovery in (Push(25), Push(25, "topic", manual=True)):
+            with self.subTest(recovery=recovery):
+                repo = Repository([pull(11, base="stable"), pull(12, True, "clean", ref="work"),
+                                   pull(13), pull(14, repo="fork/r"), pull(15, draft=True)])
+                repo.comments[13] = [comment("noise")] * 100 + [comment(f"<!-- sdd-notify:conflict head={'a'*40} -->")]
+                repo.run("conflicts", Push(0, "unrelated"))
+                self.assertEqual(repo.notices, [])
+                for _ in range(2):
+                    for job in JOB_SECONDS:
+                        repo.run(job, recovery)
+                self.assertEqual(repo.notices, [FIRST, (12, CHANGE)])
+                self.assertIn("@carol @bob:", repo.bodies[0])
+                self.assertIn("merge stable into this branch", repo.bodies[0])
+                self.assertIn("**Update branch**", repo.bodies[1])
+                self.assertEqual(repo.reads["comments"], 8)
+
+    def test_partial_pages_refused_and_ambiguous_posts_require_recovery(self):
+        repo = Repository([pull(11, ref="work"), pull(12, ref="work", sha=SECOND[1])])
+        repo.partial = True
+        repo.writes = ["refused", "ambiguous"]
+        repo.run("conflicts", Push(0, "work"), incomplete=True)
+        self.assertEqual(repo.reads["pulls"], 3)
+        self.assertEqual(repo.attempts, [11, 12])
+        self.assertEqual(repo.notices, [SECOND])
+        repo.partial = False
+        repo.run("conflicts", Push(30, manual=True))
+        self.assertEqual(repo.notices, [SECOND, FIRST])
+        self.assertEqual(repo.attempts, [11, 12, 11])
+
+    def test_shared_waits_and_expiry_do_not_hide_unfinished_work(self):
+        unknown = [pull(n, None, "unknown", ref="work") for n in range(1, 25)]
+        repo = Repository([*unknown, pull(25, ref="work")])
+        repo.run("conflicts", Push(0, "work"), incomplete=True)
+        self.assertEqual(repo.notices, [(25, "a" * 40)])
+        self.assertEqual(repo.waits, [(15, 0)] + [(5, 1)] * 5)
+        self.assertEqual(repo.polls, {**dict.fromkeys(range(1, 25), 6), 25: 2})
+        repo = Repository(unknown)
+        repo.cost = 100
+        repo.run("conflicts", Push(0, "work"), incomplete=True)
+        self.assertEqual(repo.timeouts, [465, 365, 265, 165, 65])
+        self.assertEqual(repo.now, 480)
+        self.assertIn("unfinished check for #24", repo.output)
+        self.assertEqual(repo.notices, [])
+
+    def test_repeated_head_changes_cannot_restart_the_workflow_budget(self):
+        states = [pull(11, ref="work", sha=c * 40, body="") for c in "abbc"]
+        repo = Repository([states[0]])
+        repo.changes[11] = states
+        repo.cost = 57
+        repo.run("conflicts", Push(0, "work"), incomplete=True)
+        self.assertEqual(repo.now, 476)  # settling + eight reads + one shared wait
+        self.assertEqual(repo.timeouts[-1], 61)
+        self.assertIn("final validation for #11", repo.output)
+        self.assertEqual(repo.attempts, [])
+        repo.cost = 0
+        repo.run("conflicts", Push(500, manual=True))
+        self.assertEqual(repo.notices, [(11, "c" * 40)])
