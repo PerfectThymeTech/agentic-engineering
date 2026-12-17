@@ -20,6 +20,7 @@ conflict notices when GitHub suppresses normal pull request checks.
 - Q: Which PRs does a non-default push affect? → A: Check eligible PRs both from and into the pushed branch.
 - Q: What if bounded retries remain inconclusive? → A: Fail visibly with manual reconciliation instructions. The next applicable push can also recover the check.
 - Q: Where must runner savings be demonstrated? → A: Require fewer started jobs on a reproducible redundant-push workload, allow an unmatched branch lookup job and report distinct-branch bursts separately.
+- Q: Which constraint may change if no GitHub-native design can coalesce both workloads without losing case-distinct branch coverage? → A: Keep GitHub-native operation without new services or credentials. Allow pending-run replacement only for a bounded subset where exact ref identity and branch role are provably safe; ambiguous and ineligible refs use the non-replacing path. Do not restrict branch creation or scanning. Preserve reconciliation, freshness, exact notifications and active writers. Retain the goal of fewer started jobs for eligible workloads, and replay actual `main` and `copilot/*` workloads separately, including collisions and role changes, disclosing regressions. Do not treat synthetic-only or API-read savings as proof.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -76,7 +77,7 @@ with a mergeable PR still using older review automation.
 1. **Given** a missed conflict, **When** the default branch changes or a maintainer requests a manual run, **Then** either run independently finds it without needing a PR event.
 2. **Given** outdated review automation, **When** full checks overlap branch pushes, **Then** the separate freshness check still requests an update once per change and feature pushes never request one.
 3. **Given** the same sequence of events before and after the change, **When** comparing results, **Then** a maintainer can distinguish fewer reads from fewer jobs, see notification gaps and follow documented rollback steps.
-4. **Given** a repeatable series of redundant pushes, **When** comparing started jobs, **Then** fewer start than before. Count unmatched lookup jobs and report different-branch bursts separately.
+4. **Given** a repeatable series of redundant pushes whose refs are eligible for pending-run replacement, **When** comparing started jobs, **Then** fewer start than before. Count unmatched lookup jobs and report different-branch bursts separately.
 
 ### Edge Cases
 
@@ -87,6 +88,9 @@ with a mergeable PR still using older review automation.
   branch or repository information is not proof of no match.
 - A push that cannot start a workflow, or a PR reopened without a push, must
   remain recoverable even when normal PR checks never run.
+- A case-folded ref collision or a change between default and non-default
+  branch roles must not cause replacement unless exact identity and role are
+  proven safe. Ineligible refs remain scannable through the non-replacing path.
 
 ## Requirements *(mandatory)*
 
@@ -97,6 +101,7 @@ with a mergeable PR still using older review automation.
 - **FR-003**: A confirmed empty match MUST end without broader scanning. Preserve exclusions for forks, drafts, closed PRs, branch deletion, merge queue refs and Dependabot pushes. Treat branch names as data, including slashes, case differences and punctuation.
 - **FR-004**: Bound retries for inconclusive reads. Incomplete discovery, unresolved mergeability, unreadable notice history or failed publication MUST fail the run with instructions for manual reconciliation, never report success or a clean result. Continue checking independent matches. A later applicable push can recover the gap; no automatic follow-up is required.
 - **FR-005**: Replacing pending work MUST retain coverage for every affected branch and every required full scan. Never cancel an active writer. Competing publications for the same PR MUST run one at a time and recheck current scope, eligibility, head, base, conflict and notice history before posting.
+- **FR-009**: Pending-run replacement MUST be limited to a bounded subset of refs for which both exact ref identity and branch role are provably safe under the scheduler's comparison rules. Ambiguous or ineligible refs MUST use the non-replacing path. This boundary MUST NOT restrict which branches may be created or scanned.
 - **FR-006**: Publish once per PR and conflicting head commit, honoring previous automation notices but not lookalike user comments. Mention the closing issue's author (PR author if absent or unreadable) and configured maintainers without duplicates. Explain the missing checks and name the actual base in the Copilot merge request or manual resolution steps.
 - **FR-007**: Full runs MUST preserve independent harness freshness checks for mergeable, non-draft, same-repository PRs targeting the default branch, including existing update guidance and once-per-change suppression.
 - **FR-008**: Provide a reproducible before/after replay that demonstrates fewer started jobs for redundant pushes. Report bursts across different branches separately. Allow a lookup job for an unmatched branch. Document full recovery, rollback and which events still create workflows even if no job starts.
@@ -114,10 +119,11 @@ with a mergeable PR still using older review automation.
 - **SC-002**: On the same mixed workload with unrelated PRs, total reads decrease. Adding unrelated PRs does not increase branch-only reads; a confirmed no-match push incurs zero individual PR or comment reads.
 - **SC-003**: Each full recovery path covers 100% of eligible PRs and preserves all expected freshness reminders. No unresolved check is counted as clean and no active writer is cancelled.
 - **SC-004**: Report created workflows, jobs that actually started, API reads, notices and event-to-notice latency separately for both runs. Separate skips and pre-start cancellations from allocations; identify missing timing evidence rather than counting it as zero.
-- **SC-005**: On identical redundant pushes and runner availability, at least one fewer job starts than before, with SC-001 and SC-003 still satisfied. Count lookup jobs even for empty results. Report the independent-branch comparison separately without assuming savings there.
+- **SC-005**: On identical redundant pushes and runner availability for eligible refs, at least one fewer job starts than before, with SC-001 and SC-003 still satisfied. Count lookup jobs even for empty results. Replay actual `main` and `copilot/*` workloads separately, including case collisions and default-role changes; use the non-replacing path for ambiguous or ineligible refs and disclose any resulting regressions. Report independent-branch comparisons separately. Synthetic-only results and API-read savings do not establish started-job savings.
 
 ## Assumptions
 
 - GitHub Actions only, with existing credentials and permissions. Scope is SDD conflicts, directly related helpers, tests and documentation. Review triage frequency, required checks and merge policy do not change.
 - A conflict that disappears before publication is not an eligible notice. A later full run can recover a still-conflicted PR even if its branch never started a check.
 - The 26 cancellations in 34 runs reported in #202 motivate comparison, not a runner savings estimate. Compare against #201 when available; it is not a prerequisite.
+- Pending-run replacement may use only the bounded eligible-ref subset; branch creation and scan scope remain unrestricted.

@@ -2,10 +2,10 @@
 feature: 202-scope-conflict-scans
 gate: analyze
 round: 3
-status: open
+status: answered
 ---
 
-# Analysis questions
+# Resolved analysis question
 
 The Option 1 redesign keeps SC-005 and FR-008 unchanged. GitHub documents
 workflow-level pending replacement, but also documents that concurrency
@@ -35,3 +35,6 @@ not implement until the resulting plan passes fresh analysis.
 | B | Keep GitHub-native-only coordination but revise the affected requirements or constrain the eligible ref namespace; reopen spec/clarify and analyze before implementation. |
 | C | Provide a different GitHub-native design that proves both start savings and exact notification/full/freshness coverage. |
 | Short | Your own resolution (10 words or fewer). |
+
+**Answer from @marvinbuss** (PR #211 comment 7802943391): B, with the
+bounded-ref eligibility rule and safeguards recorded in `spec.md`.

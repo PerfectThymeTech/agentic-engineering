@@ -1,12 +1,12 @@
 ---
 feature: 202-scope-conflict-scans
 issue: 202
-awaiting: human
+awaiting: agent
 clarify: passed
-clarify_rounds: 1
-plan: done
-tasks: done
-analyze: in-progress
+clarify_rounds: 2
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
 approval: pending
@@ -95,3 +95,6 @@ on the human's behalf.
 - 2026-12-17 — review round 2: 0 applied, 0 rejected, 1 escalated (gates reopened per human decision; redesign handed to the SDD developer)
 - 2026-12-17 — Option 1 planning revision recorded; native per-ref workflow replacement remains blocked by case-folded group collisions
 - 2026-12-17 — analyze pass 3: 1 HIGH feasibility finding posted as a human question; no safe native queue design or implementation task is approved
+- 2026-12-17 — PR #211 comment 7802943391 answered analysis Q1: preserve GitHub-native constraints and limit replacement to provably safe refs; spec and design gates reopened
+- 2026-12-17 — clarify round 2: 1 answered, 0 deferred
+- 2026-12-17 — clarify passed after 2 rounds; fresh scan found no remaining requirement questions
