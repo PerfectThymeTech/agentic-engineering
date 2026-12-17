@@ -72,3 +72,6 @@ on the human's behalf.
 - 2026-12-17 — T008: tests exposed conflicting deliveries marked pending, missing duplicate links and cross-source double counting. All 66 focused and 116 adjacent tests passed after fixes. Offline CLI replay in two input orders matched exactly: review to dispatch/publication 180/480 s, pause to request/start 60/300 s, two spillover endpoints.
 - 2026-12-17 — Phase 4 validation: branch current with main; git diff --check clean; CodeQL found no Python alerts.
 - 2026-12-17 — paused after T008: Phase 4: User Story 2 — Verify handoffs (P1) done
+- 2026-12-17 — resumed: T009
+- 2026-12-17 — implement session: T009–T010 (Phase 5: User Story 3 — Compare equivalent workloads (P1))
+- 2026-12-17 — T009: initial tests exposed discarded PushEvents and missing rates, then cross-window job conflicts. All 73 focused and 116 adjacent tests passed. Synthetic 12/4 and 6/2 both give 3 started jobs per push. Partial job history preserves run rates, and repeated task transitions count at first completion.

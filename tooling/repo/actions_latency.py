@@ -202,6 +202,9 @@ def _distinct(stream, rows, keys, gaps):
         identity = tuple(row.get(k) for k in keys)
         if stream == "events" and "pr" in row:
             identity = (row["pr"], *identity)
+        if stream == "events" and row["kind"] == "task":
+            # A reopened task may be completed again in a different revision.
+            identity = (*identity, row["source"])
         if stream == "actions" and row["kind"] == "dispatch":
             # One dispatched round can publish replies to several reviews.
             identity = (row["pr"], row["trigger_id"], *identity)
@@ -553,6 +556,7 @@ class HandoffReader:
         self.since = min(args.window[0], args.compare[0]) if args.compare else args.window[0]
         self.observed = args.observed_at
         self.prs = None
+        self.pushes = []
         self.reviews = {}
         self.permissions = {}
         self.runs = {}
@@ -587,6 +591,18 @@ class HandoffReader:
         numbers = set()
         for event in self._pages("events", "events"):
             payload = event.get("payload")
+            if event.get("type") == "PushEvent":
+                at = self._time(event.get("created_at"), "push", event["id"])
+                if not at:
+                    continue
+                push = payload.get("push_id") if isinstance(payload, dict) else None
+                head = payload.get("head") if isinstance(payload, dict) else None
+                if not positive_int(push) or not isinstance(head, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", head):
+                    self._gap("push", event["id"], "incomplete")
+                    continue
+                self.pushes.append(dict(kind="push", id=str(push), at=at, origin="live",
+                                        source=f"{self.base}/commit/{head}"))
+                continue
             if not isinstance(payload, dict):
                 continue
             for key in ("pull_request", "issue"):
@@ -738,7 +754,7 @@ class HandoffReader:
                 key = (run["id"], run.get("run_attempt"))
                 self.session_jobs[key] = [j for j in evidence.jobs if (j["run_id"], j["run_attempt"]) == key]
         self.prs.update(e["pr"] for e in evidence.events if "pr" in e)
-        events, actions = [], []
+        events, actions = self.pushes.copy(), []
         for pr in sorted(self.prs):
             if pr not in self.reviews:
                 self.reviews[pr] = (*self._review_facts(pr), list(self._relays(pr)))
@@ -927,6 +943,95 @@ def measure_jobs(rows):
     return Measurements(counts, samples)
 
 
+DENOMINATORS = {"push": "push", "review": "review", "task": "completed task"}
+NUMERATORS = {"runs": "Runs", "jobs": "Started jobs", "seconds": "Runner-seconds"}
+
+
+@dataclass
+class Workload:
+    counts: dict
+    gaps: dict
+
+    def rate(self, numerator, denominator):
+        if numerator in self.gaps or denominator in self.gaps or not self.counts[denominator]:
+            return None
+        return self.counts[numerator] / self.counts[denominator]
+
+
+def _window_gaps(evidence, window):
+    outside = {run["id"] for run in evidence.runs if run.get("created_at")
+               and not window[0] <= utc_instant(run["created_at"]) < window[1]}
+    for stream, identity, reason in evidence.gaps:
+        if stream == "jobs" and identity and identity[0] in outside:
+            continue
+        if stream == "coverage" and len(identity) == 3:
+            if utc_instant(identity[1]) >= window[1] or utc_instant(identity[2]) <= window[0]:
+                continue
+        yield stream, identity, reason
+
+
+def _coverage_gap(evidence, kind, window, *, require_record):
+    """Only a continuous, non-conflicting set of records covers a window."""
+    start, end = window
+    through = start
+    intervals = sorted((utc_instant(row["start"]), utc_instant(row["end"]), row["complete"])
+                       for row in evidence.coverage if row["kind"] == kind)
+    for left, right, complete in intervals:
+        if left >= end or right <= start:
+            continue
+        if not complete:
+            return "partial coverage"
+        if left <= through:
+            through = max(through, right)
+    if require_record and through < end:
+        return "partial coverage" if through > start else "coverage unavailable"
+    return None
+
+
+def measure_workload(evidence, window, runs, measurements, *, replay):
+    first = {}
+    for event in evidence.events:
+        kind = event["kind"]
+        if kind not in DENOMINATORS:
+            continue
+        identity = (kind, event.get("pr"), event["id"])
+        at = utc_instant(event["at"])
+        first[identity] = min(at, first.get(identity, at))
+    counts = Counter(kind for (kind, _, _), at in first.items() if window[0] <= at < window[1])
+    counts.update(runs=len(runs), jobs=measurements.counts["started"])
+    counts["seconds"] = measurements.runner_seconds
+
+    # Live Actions pages have checked totals. The limited events feed, PR
+    # discovery and a replay snapshot cannot by themselves prove coverage.
+    gaps = {}
+    for kind in ("runs", "jobs", *DENOMINATORS):
+        reason = _coverage_gap(evidence, kind, window, require_record=replay or kind in DENOMINATORS)
+        if reason:
+            gaps[kind] = reason
+    if any(not run.get("created_at") for run in evidence.runs):
+        gaps["runs"] = "unattributed runs"
+    for stream, identity, _ in _window_gaps(evidence, window):
+        if stream == "coverage":
+            stream = identity[0]
+        if stream == "events" and len(identity) >= 2:
+            stream = identity[1] if positive_int(identity[0]) else identity[0]
+        if stream in ("events", "handoffs"):
+            gaps["push"] = gaps["review"] = "partial discovery"
+        elif stream in ("pulls", "reviews"):
+            gaps["review"] = "partial discovery"
+        elif stream in ("runs", "jobs", *DENOMINATORS):
+            gaps[stream] = "partial evidence"
+    if "runs" in gaps:
+        gaps["jobs"] = "partial run history"
+    elif measurements.counts["cancelled unknown"] or len(measurements.samples["execution"]) != counts["jobs"]:
+        gaps["jobs"] = "unknown starts"
+    if "jobs" in gaps:
+        gaps["seconds"] = gaps["jobs"]
+    elif counts["seconds"] is None or any(isinstance(v, str) for _, v in measurements.samples["execution"]):
+        gaps["seconds"] = "incomplete execution"
+    return Workload(counts, gaps)
+
+
 HANDOFF_METRICS = {"dispatch": "Review → dispatch", "outcome": "Review → published outcome",
                    "continue": "Pause → continuation request", "start": "Pause → next session start"}
 ENDPOINTS = {"review": ("dispatch", "outcome"), "pause": ("continue", "start")}
@@ -1053,7 +1158,7 @@ def _breakdown(counts, *, jobs=False, compact=False):
 
 
 def _coverage(evidence, window):
-    gaps = Counter((stream, reason) for stream, _, reason in evidence.gaps)
+    gaps = Counter((stream, reason) for stream, _, reason in _window_gaps(evidence, window))
     for run in evidence.runs:
         if not run.get("created_at"):
             gaps["runs", "unattributed"] += 1

@@ -46,7 +46,7 @@ check each endpoint independently against Story 2 and SC-003.
 **Goal and independent test:** Replay the quickstart comparison twice,
 then remove denominator evidence. Verify reproducibility and SC-004.
 
-- [ ] T009 [US3] Test windowed push, review and completed-task identities in `tooling/tests/test_actions_latency.py`, then collect events and compute all nine rates with coverage in `tooling/repo/actions_latency.py` (FR-009).
+- [X] T009 [US3] Test windowed push, review and completed-task identities in `tooling/tests/test_actions_latency.py`, then collect events and compute all nine rates with coverage in `tooling/repo/actions_latency.py` (FR-009).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) gives 3 jobs per push on both sides, deduplicates completions and omits only unsupported rates for zero or partial inputs.
 - [ ] T010 [US3] Add `tooling/tests/fixtures/actions_latency/comparison.json` and test full CLI replay in `tooling/tests/test_actions_latency.py`, then render paired summaries, matched groups, workload warnings and safe outliers in `tooling/repo/actions_latency.py` (FR-009–011).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) verifies deterministic table order, samples, gaps, spillover, labelled provenance and safe links despite hostile labels or shuffled pages.

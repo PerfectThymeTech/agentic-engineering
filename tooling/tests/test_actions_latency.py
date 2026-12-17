@@ -920,3 +920,117 @@ class HandoffReportTest(unittest.TestCase):
             self.assertEqual(len(evidence.actions), 2)
             self.assertFalse(evidence.gaps)
             self.assertEqual(actions_latency.measure_handoffs(evidence, self.args.window).counts["duplicates"], 0)
+
+
+PUSH = {"kind": "push", "id": "31", "at": START, "source": SOURCE + "/commit/" + "a" * 40}
+TASK = dict(PUSH, kind="task", id="201:T001")
+FULL = [dict(COVERAGE, kind=k) for k in ("runs", "jobs", "push", "review", "task")]
+
+
+class WorkloadTest(unittest.TestCase):
+    def setUp(self):
+        self.args = actions_latency.parse_args(BASE, observed_at=NOW)
+
+    def measure(self, events, *, coverage=FULL, jobs=(EXECUTED,), gaps=(), window=None):
+        data = dict(runs=[SWEEP], jobs=list(jobs), events=events, coverage=coverage)
+        evidence = actions_latency.load_evidence(self.args, live=data)
+        evidence.gaps.extend(gaps)
+        window = window or self.args.window
+        groups = actions_latency.group_jobs(evidence, window)
+        measurements = actions_latency.measure_jobs(row for rows in groups.values() for row in rows)
+        return actions_latency.measure_workload(evidence, window, actions_latency.window_runs(evidence, window),
+                                                measurements, replay=True)
+
+    def test_all_nine_rates_count_events_not_deliveries_or_eligible_handoffs(self):
+        events = [PUSH, PUSH, dict(PUSH, id=32), dict(PUSH, id=33, at=END),
+                  REVIEW, REVIEW, dict(REVIEW, id=13, eligible=False), TASK, TASK]
+        jobs = [dict(EXECUTED, id=i) for i in range(1, 7)] + [dict(WAIT, status="queued")]
+        result = self.measure(events, jobs=jobs)
+        for kind, denominator in (("push", 2), ("review", 2), ("task", 1)):
+            self.assertEqual(result.counts[kind], denominator)
+            self.assertEqual(result.rate("runs", kind), 1 / denominator)
+            self.assertEqual(result.rate("jobs", kind), 6 / denominator)
+            self.assertEqual(result.rate("seconds", kind), 48 / denominator)
+
+    def test_first_task_transition_across_revisions_and_windows_is_order_independent(self):
+        again = dict(TASK, at=END, source=SOURCE + "/commit/" + "b" * 40)
+        events = [again, dict(again, id="202:T001"), TASK]
+        for order in (events, events[::-1]):
+            self.assertEqual(self.measure(order).counts["task"], 1)
+            self.assertEqual(self.measure(order, window=[self.args.window[1], NOW]).counts["task"], 1)
+        self.assertIsNone(self.measure([TASK, dict(TASK, at=at(1))]).rate("jobs", "task"))
+
+    def test_adjacent_windows_and_job_conflicts_are_scoped_to_original_run(self):
+        jobs = [dict(EXECUTED, id=i, run_id=42 if i <= 12 else 43) for i in range(1, 19)]
+        for job in jobs[12:]:
+            job.update(created_at=END, started_at=END, completed_at=END)
+        events = [dict(PUSH, id=i, at=START if i <= 4 else END) for i in range(1, 7)]
+        data = dict(runs=[SWEEP, dict(SWEEP, id=43, created_at=END)], jobs=jobs, events=events,
+                    coverage=[dict(c, end="2024-02-29T12:00:00Z") for c in FULL])
+        for conflict in (False, True):
+            if conflict:
+                jobs.append(dict(jobs[-1], name="other"))
+            evidence = actions_latency.load_evidence(self.args, live=data)
+            for index, window in enumerate((self.args.window, [self.args.window[1], NOW])):
+                groups = actions_latency.group_jobs(evidence, window)
+                measurements = actions_latency.measure_jobs(row for rows in groups.values() for row in rows)
+                workload = actions_latency.measure_workload(
+                    evidence, window, actions_latency.window_runs(evidence, window), measurements, replay=True)
+                self.assertEqual(workload.rate("jobs", "push"), None if conflict and index else 3)
+                self.assertEqual(workload.counts["push"], (4, 2)[index])
+
+    def test_partial_history_and_conflicting_coverage_do_not_become_measured_zero(self):
+        result = self.measure([PUSH], gaps=[("runs", (), "timeout")])
+        self.assertIsNone(result.rate("runs", "push"))
+        self.assertIsNone(result.rate("jobs", "push"))
+        result = self.measure([PUSH], coverage=FULL + [dict(COVERAGE, kind="jobs", complete=False)])
+        self.assertIsNone(result.rate("jobs", "push"))
+        self.assertEqual(result.rate("runs", "push"), 1)
+        partial = dict(COVERAGE, kind="push", complete=False, start=END, end="2024-02-29T12:00:00Z")
+        self.assertEqual(self.measure([PUSH], coverage=FULL + [partial]).rate("jobs", "push"), 1)
+
+    def test_partial_unknown_and_zero_denominators_do_not_affect_other_rates(self):
+        coverage = [FULL[0], FULL[1], dict(COVERAGE, kind="push", end=at(10)),
+                    dict(COVERAGE, kind="push", start=at(10)), COVERAGE]
+        result = self.measure([PUSH, TASK], coverage=coverage)
+        self.assertEqual(result.rate("seconds", "push"), 8)
+        self.assertIsNone(result.rate("jobs", "review"))
+        self.assertIsNone(result.rate("runs", "task"))
+        self.assertEqual(result.counts["task"], 1)
+        for extra in (dict(COVERAGE, start=at(1), complete=False), dict(COVERAGE, complete=False)):
+            result = self.measure([PUSH, REVIEW], coverage=coverage + [extra])
+            self.assertIsNone(result.rate("runs", "review"))
+            self.assertEqual(result.rate("jobs", "push"), 1)
+        result = self.measure([PUSH, REVIEW, dict(PUSH, at=at(1))])
+        self.assertIsNone(result.rate("jobs", "push"))
+        self.assertEqual(result.rate("jobs", "review"), 1)
+
+    def test_suppress_only_unsupported_numerators(self):
+        for gaps in ([("jobs", (42, 1), "denied")], [("jobs", (), "capped")]):
+            result = self.measure([PUSH], gaps=gaps)
+            self.assertEqual(result.rate("runs", "push"), 1)
+            self.assertIsNone(result.rate("jobs", "push"))
+            self.assertIsNone(result.rate("seconds", "push"))
+        result = self.measure([PUSH], jobs=[EXECUTED, dict(EXECUTED, id=99, completed_at=None)])
+        self.assertEqual(result.rate("jobs", "push"), 2)
+        self.assertIsNone(result.rate("seconds", "push"))
+        self.assertIsNone(self.measure([PUSH], coverage=FULL[2:]).rate("runs", "push"))
+        self.assertIsNone(self.measure([PUSH], jobs=[dict(EXECUTED, started_at=None)]).rate("jobs", "push"))
+        self.assertEqual(self.measure([PUSH], jobs=[dict(WAIT, status="queued")]).rate("jobs", "push"), 0)
+
+    @patch("tooling.repo.actions_latency.read_pages")
+    def test_live_push_identity_and_time_not_commit_or_feed_delivery(self, pages):
+        event = {"type": "PushEvent", "id": "1", "created_at": START,
+                 "payload": {"push_id": 31, "head": "a" * 40, "private": "PRIVATE"}}
+        pages.side_effect = [actions_latency.Pages([event, dict(event, id="2"),
+                                                     dict(event, id="3", payload={"push_id": 32, "head": "bad"}),
+                                                     dict(event, id="4", created_at="2024-02-29T12:00:01Z")]),
+                             actions_latency.Pages([])]
+        reader = actions_latency.HandoffReader(self.args)
+        for _ in range(2):
+            evidence = actions_latency.load_evidence(self.args)
+            reader.add_to(evidence)
+            self.assertEqual(evidence.events, [dict(PUSH, origin="live")])
+            self.assertTrue(evidence.gaps)
+            self.assertNotIn("PRIVATE", repr(evidence))
+        self.assertEqual(pages.call_count, 2)
