@@ -60,3 +60,4 @@ on the human's behalf.
 - 2026-12-17 — resumed: T003 recovery and cleanup
 - 2026-12-17 — implement session: T003–T003 (Phase 4: User Story 2 — Recover safely)
 - 2026-12-17 — T003: reproduced and fixed rejection of null PR associations and loss of receipt attempt evidence on the first read. Lost-response replay submitted once, skipped the agent and preserved lock cleanup. All 40 triage and 62 gates/sweep tests and action pins passed. gh-aw v1.4.8 validated 5 workflows with release-age and schedule-context warnings.
+- 2026-12-17 — paused after T003: Phase 4 done. Recovery and cleanup verified in 1cb215e; pinned recompilation produced no drift. Next: T004 cross-cutting validation.
