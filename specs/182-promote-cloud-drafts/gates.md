@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
@@ -107,3 +107,5 @@ on the human's behalf.
 - 2026-12-17 — analyze passed after 3 passes; renewed implementation approval requested for the revised design
 - 2026-12-17 — approved for implementation by @marvinbuss (renewed for T016–T019 at 6482f07, PR #225 comment 7818084565; no live action, rollout, permission change or merge).
 - 2026-12-17 — implement session: T016–T019 (Phase 9: Review-driven design revisions)
+- 2026-12-17 — T016–T019: 119 status/continuation tests, 121 reconciliation tests, 32 notification tests and 125 final readiness tests passed offline. Verified variable-only and blocked identities, no timeout retry, writer/history matching, hold removal and attempt-specific gates proof. Both workflow pin checks and actionlint passed. No live trial, permission or configuration changes.
+- 2026-12-17 — implementation complete
