@@ -860,10 +860,11 @@ A renamed branch's old push won't follow it, and reopening a pull request
 doesn't trigger a scan or reset the notice for that head. A default-branch
 push checks all bases. If a push was skipped, a queue filled up, an old branch
 missed the workflow, or a scan failed with unknown results, don't wait for CI:
-choose **Actions → SDD conflicts → Run workflow** on the default branch
-(not **SDD conflicts push**). This checks all eligible pull requests and runs
-freshness separately. Verify both jobs succeeded. See [scan routes, queue
-limits and rollback](setup.md#conflict-scans-and-recovery).
+choose
+**Actions → SDD conflicts → Run workflow** on the default branch. This single
+workflow checks all eligible pull requests and runs freshness independently.
+Verify both jobs succeeded. See
+[scan routes, queue limits and rollback](setup.md#conflict-scans-and-recovery).
 
 Harness fixes reach open pull requests in two ways. `SDD gates` runs its
 scripts from `main`, so its fixes apply at once. Review triage, the

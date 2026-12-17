@@ -1381,36 +1381,62 @@ Repeating the run checks prior bot comments before posting again.
 | --- | --- |
 | Push to the exact default branch, or manual dispatch from any ref | All open, non-draft pull requests from this repository, across all bases, plus the independent freshness check |
 | Other branch push | One conflict job looks up open pull requests **from or into** that exact branch. It checks each eligible local match once. No matches means two filtered lists, no individual PR reads and no full scan. A case variant such as `Main` on `main` can start a freshness runner, but it exits before calling the helper |
-| Branch deletion or Dependabot push | A run can appear with both jobs skipped |
-| Tag or `gh-readonly-queue/**` push | Neither workflow starts |
+| Branch deletion or Dependabot push | A workflow run can appear with both jobs skipped |
+| Tag or `gh-readonly-queue/**` push | No workflow starts |
 
-`SDD conflicts push` (`sdd-conflicts-push.yml`) handles lowercase alphanumeric
-branches (`[a-z0-9]+`) by calling `sdd-conflicts.yml` at the same commit, without
-an extra runner. Other branch names, including `copilot/...`, go directly to
-`SDD conflicts` (`sdd-conflicts.yml`). Only the caller can replace a pending
-run for the same ref and role while the preceding run finishes both jobs.
-Actions ignores case in group names and comparisons. Mixed-case refs bypass
-replacement, as do possible default matches containing letters: a `main` push
-is full for `main` but branch-only for `Main`. Only digit-only defaults can
-coalesce. Expect more starts on repeated `main` pushes than with the old queue.
-Count started jobs separately from created runs: coalescing can delay a notice,
-and distinct branches can start more jobs. Compare the simulated workloads
-with `python3 -m unittest -v tooling.tests.test_conflict_replay`.
+`SDD conflicts` (`sdd-conflicts.yml`) handles every supported branch push
+directly; there is no forwarding workflow or branch-name subset. Exact
+default-branch pushes and manual dispatch run full reconciliation. Other
+branches, including `copilot/...`, use exact head/base discovery. Missing or
+inconsistent push metadata fails visibly rather than widening the scan.
 
-Conflict jobs serialize discovery through publication; freshness has its own
-queue. Each holds up to 100 pending jobs. A cancellation at capacity, a missing
-push (including a `GITHUB_TOKEN` push), or a reopened PR without a push can
-leave a gap. A failed scan is **not** a clean result: incomplete reads, unknown
-mergeability after shared retries, an unconfirmed comment or the eight-minute
-conflict deadline require another check. Inspect the failed step, correct any
-access or configuration problem, then run full recovery above.
+The conflict job uses a non-replacing queue with up to 100 pending jobs and
+does not cancel active writers. The independent freshness job has its own
+non-replacing queue and runs only on exact default-branch pushes and manual
+dispatch. A branch with no matching PR still creates a conflict job and makes
+two filtered list requests; it does not read individual PRs or scan every PR.
+GitHub may create a workflow run even when its jobs are skipped. Pushes made
+with `GITHUB_TOKEN`, a missed push, a queue overflow, or a reopened PR without
+a push can leave a gap. If a scan fails, incomplete reads, unknown
+mergeability, an unconfirmed comment, or the eight-minute deadline are not a
+clean result: inspect the failed step, correct access or configuration, then
+run full recovery above.
 
-**Upgrade or roll back together.** Ship both workflows, `tooling/ci/notify.py`,
-the matching `.github/actionlint.yaml` exception and tests as a unit. Old
-branches can still run the old queue policy or lack a workflow. Let old jobs
-drain without cancelling active writers, update active branches and run full
-recovery. To roll back, revert the unit together (remove the caller and restore
-the previous all-branch full scan), update branches and repeat recovery.
+**Modeled job costs and burst regressions.** The deterministic replay compares
+the `d071f5d` baseline with the direct, non-replacing route under identical
+modeled runners. Counts below are simulations, not live runner-allocation
+measurements; job starts list conflict plus freshness jobs. See
+[the detailed traces](../specs/202-scope-conflict-scans/research.md#t010-direct-route-replay).
+
+| Workload | Workflows before → after | Started jobs before → after | Reads before → after | Notices before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Recorded `main` (0/105 s) | 2 → 2 | 2+2 → 2+2 | 21 → 23 | 2 → 2 |
+| Recorded `copilot/*` (0/98/160 s) | 3 → 3 | 3+0 → 3+0 | 9 → 15 | 3 → 3 |
+| Synthetic `main` burst (0/30/60 s) | 3 → 3 | 3+2 → 3+3 | 26 → 35 | 2 → 2 |
+| Synthetic `copilot/*` burst (0/1/2 s) | 3 → 3 | 2+0 → 3+0 | 6 → 13 | 1 → 1 |
+| Synthetic distinct-branch burst (0/16/17 s) | 3 → 3 | 2+0 → 3+0 | 8 → 12 | 2 → 2 |
+
+Thus modeled starts tie on the recorded `main` and `copilot/*` traces, while
+the synthetic `main`, `copilot/*`, and distinct-branch bursts add starts.
+Modeled notice delays are unchanged on the recorded traces (20/20 seconds
+for `main`, 20/20/20 for `copilot/*`); synthetic delays are 20/20 seconds
+for `main`, 18 seconds for `copilot/*`, and 20/24 seconds for distinct
+branches. The recorded `copilot/*` trace skips all three freshness jobs.
+Fewer API reads do not establish fewer starts or lower runner consumption.
+Live run records are not a matched before/after comparison and lack complete
+request counts and notice timestamps; do not claim live savings or that
+SC-005 was met. Pending-run replacement and the runner-allocation target are
+deferred to #220.
+
+**Upgrade or roll back together.** After review and merge, ship the single
+workflow, `tooling/ci/notify.py`, the matching `.github/actionlint.yaml`
+exception, replay tests, and these recovery guides together. Old branches may
+still run an older workflow copy. Let active jobs finish without cancelling
+writers, update active branches, then run full recovery from the default
+branch and confirm both conflict reconciliation and freshness succeed. To
+roll back, revert the same workflow/helper/configuration/tests/guides unit,
+refresh active branches, and repeat full recovery. No separate trial or
+replacement setting is part of #202.
 
 ## Public repositories
 

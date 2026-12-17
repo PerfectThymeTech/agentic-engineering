@@ -117,3 +117,6 @@ on the human's behalf.
 - 2026-12-17 — implement session: T010 (Phase 8: One direct, non-replacing route)
 - 2026-12-17 — T010: test-first reproduced the caller and stale-head failures. Removed caller and direct-routed all supported pushes; modeled each shared ref head at scan time. 27 replay tests, 39 notifier tests, action pins and pinned actionlint passed. Recorded modeled main 4→4 and copilot 3→3 starts; synthetic main 5→6 and copilot 2→3 burst starts. No live savings claimed.
 - 2026-12-17 — paused after T010: Phase 8: One direct, non-replacing route (US1, US2) done; T011 documentation and T012 verification remain before convergence and fresh reviews
+- 2026-12-17 — implement session: T011 (Phase 9: Cost and recovery guidance)
+- 2026-12-17 — T011: setup.md and process.md manually traced against quickstart admission/exclusion/recovery cases; direct route, exact full/branch scopes, freshness, non-replacing queues, missed/overflow/unknown recovery, and single-unit rollout/rollback align. Documented modeled main/copilot costs, notice delays, burst regressions, and no SC-005 or runner-savings claim. git diff --check and guide content checks passed.
+- 2026-12-17 — paused after T011: Phase 9: Cost and recovery guidance done

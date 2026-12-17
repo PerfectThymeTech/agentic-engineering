@@ -93,7 +93,7 @@ freshness reminders, with no pending or active work discarded.
 workflow/job counts, understand burst costs and perform full recovery and
 rollback without a PR event.
 
-- [ ] T011 [US3] Update `docs/setup.md` and `docs/process.md` for the single direct route, non-replacing queues, job costs and burst regressions reported in `research.md`, plus manual full recovery, rollout and rollback. Check: manually trace every admission, exclusion and recovery case in `quickstart.md` against both guides; each describes the same scan scope and makes no runner-savings claim.
+- [X] T011 [US3] Update `docs/setup.md` and `docs/process.md` for the single direct route, non-replacing queues, job costs and burst regressions reported in `research.md`, plus manual full recovery, rollout and rollback. Check: manually trace every admission, exclusion and recovery case in `quickstart.md` against both guides; each describes the same scan scope and makes no runner-savings claim.
 
 ## Phase 10: Cross-cutting verification
 
