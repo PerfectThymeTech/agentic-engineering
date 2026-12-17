@@ -111,6 +111,8 @@ class WorkflowTest(unittest.TestCase):
                         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', *benchmark.STEPS):
             self.assertIn(setting, text)
         self.assertEqual(text.count("github.token"), 1)
+        self.assertIn("      - name: Check Python compatibility\n"
+                      "        run: python3 -c ", text.split("      - name: Check PR read access once")[0])
         self.assertEqual(text.count("discovery_benchmark.py permission"), 1)
         self.assertIn('permission >> "$GITHUB_OUTPUT"', text)
         self.assertIn("discovery_benchmark.py probe", text.split("GH_TOKEN:")[1].split("\n      - ")[1])
@@ -284,6 +286,21 @@ class CollectionTest(unittest.TestCase):
         self.assertIn("failed: Verify hosted checkout", job["limitations"])
         self.assertIsNone(job["probe"])
 
+    def test_python_failure_without_marker_is_not_a_failed_pr_read(self):
+        self.jobs[1].update(conclusion="failure", steps=[
+            {"name": "Check Python compatibility", "conclusion": "failure"},
+            {"name": "Check PR read access once", "conclusion": "skipped"}])
+        self.logs[21] = "2026-12-17T08:00:09Z private: python3: command not found\n"
+        record = self.collect()
+        self.assertIsNone(record["slots"][SLIM]["probe"])
+        self.assertEqual(record["slots"][BASE]["probe"]["outputs"], [[], [7], [7, 9]])
+        report = benchmark.report([record], WINDOWS[:1])
+        self.assertIn("failed: Check Python compatibility", report)
+        self.assertIn("| unknown | fail |", report)
+        self.assertNotIn("failed: Check PR read access once", report)
+        self.assertNotIn("private", report)
+        self.assertIn("Retain `ubuntu-latest`", report)
+
     def test_never_select_a_favorable_duplicate_or_follow_extra_jobs(self):
         self.jobs.append(dict(self.jobs[0], id=22))
         record = self.collect()
@@ -450,13 +467,13 @@ class MetricsTest(unittest.TestCase):
                 benchmark.analyze([sample(), second], WINDOWS)
 
     def test_versions_can_differ_but_python_must_be_compatible(self):
-        records = [sample(1), sample(2)]
-        records[0]["slots"][SLIM]["probe"]["versions"]["python"] = "3.13"
-        records[1]["slots"][SLIM]["probe"]["versions"]["python"] = "2.7"
+        records = [sample(1), sample(2), sample(3)]
+        for record, version in zip(records, ("3.10", "2.7", "3.9.9")):
+            record["slots"][SLIM]["probe"]["versions"]["python"] = version
         windows, _ = benchmark.analyze(records, WINDOWS)
         self.assertEqual(len(windows[0].rows[BASE].samples), 1)
         self.assertIn("tool versions differ", " ".join(windows[0].notes))
-        self.assertIn("python failed", " ".join(windows[0].problems))
+        self.assertEqual(" ".join(windows[0].problems).count("python failed"), 2)
 
 
 def paired_windows(second=(20, 18)):

@@ -45,6 +45,9 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
+      - name: Check Python compatibility
+        run: python3 -c 'import sys; sys.exit(not ((3, 10) <= sys.version_info < (4, 0)))'
+
       - name: Check PR read access once
         id: permission
         env:

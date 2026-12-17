@@ -29,8 +29,9 @@ TOOLS = ("git", "gh", "jq", "bash", "timeout")
 MARKER = "DISCOVERY_RESULT="
 LABELS = ("ubuntu-latest", "ubuntu-slim")
 WORKFLOW = ".github/workflows/discovery-benchmark.yml"
-STEPS = ("Check out the dispatch revision", "Verify hosted checkout", "Check PR read access once",
-         "Replay discovery and record compatibility")
+PYTHON_CHECK = "Check Python compatibility"
+STEPS = ("Check out the dispatch revision", "Verify hosted checkout", PYTHON_CHECK,
+         "Check PR read access once", "Replay discovery and record compatibility")
 UTC = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z"
 MAX_BYTES = 1024 * 1024
 BRANCH = r"[A-Za-z0-9_./-]{1,255}"
@@ -414,7 +415,7 @@ def assess_job(row: Row, job: dict, expected: dict, problems: list) -> None:
     probe = job["probe"]
     if probe is None:
         row.parity.add("unknown")
-        row.compatibility.add("unknown")
+        row.compatibility.add("fail" if f"failed: {PYTHON_CHECK}" in problems else "unknown")
         problems.append("missing probe")
         return
     differences = [key for key in ("digest", "outputs") if probe[key] != expected[key]]
@@ -422,7 +423,7 @@ def assess_job(row: Row, job: dict, expected: dict, problems: list) -> None:
     problems.extend(f"{key} mismatch" for key in differences)
     failed = [tool for tool, version in probe["versions"].items() if version is None]
     python = probe["versions"]["python"]
-    if python and not python.startswith("3."):
+    if python and not (3, 10) <= tuple(map(int, python.split("."))) < (4, 0):
         failed.append("python")
     if not probe["read_ok"]:
         failed.append("PR read")

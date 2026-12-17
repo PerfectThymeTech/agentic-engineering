@@ -90,7 +90,7 @@ validation (US2), or statistics and rendering cases (US3).
 
 ## Phase 7: Convergence
 
-- [ ] T007 Identify missing or incompatible Python separately from a failed PR read per FR-003 and US2/AC3 (partial).
+- [X] T007 Identify missing or incompatible Python separately from a failed PR read per FR-003 and US2/AC3 (partial).
   First reproduce a job with no probe marker in `tooling/tests/test_discovery_benchmark.py`.
   Add a named, token-free Python compatibility check before the permission
   step in `.github/workflows/discovery-benchmark.yml` and recognize its

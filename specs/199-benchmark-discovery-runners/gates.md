@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 1
 converge_gap_passes: 1
@@ -69,3 +69,7 @@ on the human's behalf.
 - 2026-12-17 — implementation complete
 - 2026-12-17 — Convergence pass 1: checked 10 FRs, 4 SCs, 9 acceptance scenarios, 6 tasks, 4 plan decisions and 7 principles. F1 (HIGH, partial FR-003/US2 AC3): simulated missing python3 before the marker reported a failed permission step instead of Python; companion evidence preserved. Appended T007. Offline tests, pins and non-lock actionlint passed.
 - 2026-12-17 — paused in converge after pass 1: Phase 6 done; T007 needs a fresh implementation session
+- 2026-12-17 — resumed: T007
+- 2026-12-17 — implement session: T007 (Phase 7: Convergence)
+- 2026-12-17 — T007: reproduced missing Python attribution and acceptance of Python 3.9. Added a token-free Python 3.10+ preflight and aligned offline checks. Markerless failure reports failed Python compatibility, unknown parity, intact companion results and retain latest without raw logs. Repeated replay, 31 benchmark and 27 related tests, action pins and pinned actionlint passed. No live sampling.
+- 2026-12-17 — implementation complete
