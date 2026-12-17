@@ -3,14 +3,15 @@
 All records are local to a single observation; there is no migration.
 
 - **Observation**: repository, PR, live head, selected harness revision,
-  read interval, source, page coverage, event counts and lock times. Keep
+  read interval, source, page coverage (`Observation.coverage`: complete,
+  incomplete or not required), event counts and lock times. Keep
   all timeline events distinct from label additions. A missing measurement
   is unknown, not zero.
-- **Thread**: stable ID, resolution state, complete ordered comments and
-  eligible authors. Trust only replies from the Actions bot whose final
+- **Thread**: stable ID, resolution state, complete ordered comments
+  (`Thread.comments`) and eligible authors. Trust only replies from the Actions bot whose final
   workflow marker identifies review triage. Retain comment order on ties,
   grouped completions and verified handoff links.
-- **Boundary**: for a trusted reply at time R, the latest round start L
+- **Boundary**: for a trusted reply at time R, the latest round start L (`Boundary.L`)
   at or before R. For escalation accounting use the latest escalation's
   own boundary, which may differ from the last reply's. An eligible
   decision after L may still need action even if it preceded R.
