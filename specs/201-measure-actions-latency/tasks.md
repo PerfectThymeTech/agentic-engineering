@@ -36,7 +36,7 @@ retries and non-starts. Reproduce SC-001 and SC-002 without PR evidence.
 **Goal and independent test:** Replay linked requests out of order and
 check each endpoint independently against Story 2 and SC-003.
 
-- [ ] T007 [US2] Test live PR discovery, review threads, relay trust and session links in `tooling/tests/test_actions_latency.py`, then extract eligible requests and source-linked actions in `tooling/repo/actions_latency.py` (FR-006/010).
+- [X] T007 [US2] Test live PR discovery, review threads, relay trust and session links in `tooling/tests/test_actions_latency.py`, then extract eligible requests and source-linked actions in `tooling/repo/actions_latency.py` (FR-006/010).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) matches verified replies and relays, rejects spoofed markers and unrelated runs, and retains gaps for denied or missing links without disclosing bodies.
 - [ ] T008 [US2] Test duplicate delivery, separate obligations, spillover and incomplete outcomes in `tooling/tests/test_actions_latency.py`, then report four independent intervals and evidence-backed outcomes in `tooling/repo/actions_latency.py` (FR-006–008).
   Check: `python3 -m unittest tooling.tests.test_actions_latency -v` (plan.md) yields 180/480 and 60/300 seconds, retains independently supported endpoints, distinguishes actionable, no-op, duplicate, outstanding and unknown, and counts only the explicit final miss.

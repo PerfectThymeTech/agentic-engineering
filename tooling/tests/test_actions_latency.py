@@ -590,7 +590,8 @@ class ReportTest(unittest.TestCase):
         self.assertIn("0/0; unavailable", report)
         self.assertIn("Runner-seconds | unavailable", report)
         self.assertNotIn("median 0", report)
-        pages.side_effect = [actions_latency.Pages([SWEEP], "timeout"), actions_latency.Pages([], "denied")]
+        pages.side_effect = [actions_latency.Pages([SWEEP], "timeout"), actions_latency.Pages([], "denied"),
+                             actions_latency.Pages([]), actions_latency.Pages([])]
         code, report, err = self.invoke(BASE)
         self.assertEqual((code, err), (0, ""))
         for text in ("partial", "runs: timeout", "jobs: denied", "Created runs | 1", "Started jobs | unavailable"):
@@ -603,7 +604,8 @@ class ReportTest(unittest.TestCase):
     @patch("tooling.repo.actions_latency.subprocess.run")
     def test_live_partial_jobs_report_verified_subset(self, run):
         run.side_effect = [response({"total_count": 1, "workflow_runs": [SWEEP]}),
-                           response({"total_count": 2, "jobs": [dict(EXECUTED, steps=[POLL])]})]
+                           response({"total_count": 2, "jobs": [dict(EXECUTED, steps=[POLL])]}),
+                           response([]), response([])]
         code, report, err = self.invoke(BASE)
         self.assertEqual((code, err), (0, ""))
         for text in ("jobs: inconsistent pages", "Started jobs | 1", "Runner-seconds | 8",
@@ -640,3 +642,152 @@ class ReportTest(unittest.TestCase):
         report = self.replay(runs=[SWEEP], jobs=[dict(EXECUTED, steps=None)])
         self.assertIn("Runner-seconds | 8", report)
         self.assertIn("0/1; unavailable", report)
+
+
+COPILOT = {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}
+SUBMISSION = {"id": 12, "user": COPILOT, "submitted_at": START, "state": "COMMENTED"}
+ROOT = {"id": 21, "user": COPILOT, "pull_request_review_id": 12, "created_at": START}
+FOOTER = f"<!-- gh-aw-agentic-workflow: workflow_id: sdd-review-triage, run: {SOURCE}/actions/runs/34 -->"
+REPLY = {"id": 22, "user": {"login": "github-actions[bot]", "type": "Bot"}, "in_reply_to_id": 21,
+         "pull_request_review_id": 98, "created_at": "2024-02-29T10:08:00Z", "body": "PRIVATE\n" + FOOTER}
+DISPATCH = dict(SWEEP, id=34, path=".github/workflows/sdd-review-triage.lock.yml",
+                created_at="2024-02-29T10:03:00Z")
+RELAY = {"id": 77, "created_at": END, "user": {"login": "writer", "type": "User"},
+         "body": "@copilot continue: PRIVATE\n<!-- sdd-auto-continue:relay after=42 approval=1 session=1 tasks=3 passes=0 -->"}
+SESSION = dict(SWEEP, path="dynamic/copilot-swe-agent/copilot", pull_requests=[{"number": 7}])
+
+
+class LiveHandoffTest(unittest.TestCase):
+    def setUp(self):
+        self.args = actions_latency.parse_args(BASE, observed_at=NOW)
+        self.pages = {"events": [], "pulls": [{"number": 7, "updated_at": END}],
+                      "pulls/7/reviews": [SUBMISSION], "pulls/7/comments": [REPLY, ROOT],
+                      "issues/7/comments": []}
+        self.read = self.enterContext(patch.object(actions_latency, "read_pages", side_effect=self.page))
+        self.get = self.enterContext(patch.object(actions_latency, "_get_page", return_value=(DISPATCH, None)))
+
+    def page(self, repo, path):
+        self.assertEqual(repo, REPO)
+        value = self.pages.get(path, [])
+        return value if isinstance(value, actions_latency.Pages) else actions_latency.Pages(value)
+
+    def collect(self, **data):
+        evidence = actions_latency.load_evidence(self.args, live=data)
+        reader = actions_latency.HandoffReader(self.args)
+        reader.add_to(evidence)
+        self.assertNotIn("PRIVATE", repr(evidence))
+        self.assertNotIn("PRIVATE", repr(vars(reader)))
+        return evidence
+
+    def test_out_of_order_thread_links_original_review_and_direct_dispatch(self):
+        result = self.collect()
+        self.assertEqual(result.events, [dict(REVIEW, origin="live")])
+        by_kind = {a["kind"]: a for a in result.actions}
+        self.assertEqual(by_kind["outcome"]["trigger_id"], "12")
+        self.assertEqual(by_kind["outcome"]["source"], SOURCE + "/pull/7#discussion_r22")
+        self.assertEqual(by_kind["dispatch"]["at"], DISPATCH["created_at"])
+        self.get.assert_called_once_with(f"repos/{REPO}/actions/runs/34")
+        self.assertFalse(result.gaps)
+
+    def test_spoofs_unrelated_and_late_replies_do_not_prove_either_endpoint(self):
+        for change in ({"user": dict(REPLY["user"], type="User")}, {"user": COPILOT},
+                       {"body": FOOTER + "\n<!-- gh-aw-agentic-workflow: workflow_id: other -->"},
+                       {"in_reply_to_id": 99}, {"created_at": "2024-02-29T12:00:01Z"}):
+            with self.subTest(change=change):
+                self.pages["pulls/7/comments"] = [ROOT, dict(REPLY, **change)]
+                result = self.collect(runs=[DISPATCH])
+                self.assertFalse(result.actions)
+                self.assertTrue(result.events[0]["eligible"])
+        self.get.assert_not_called()
+
+    def test_unverified_dispatch_keeps_publication_and_denied_threads_are_gaps(self):
+        for response_data in ((None, "denied"), (dict(DISPATCH, event="push"), None),
+                              (dict(DISPATCH, path=SWEEP["path"]), None), (dict(DISPATCH, id=35), None)):
+            self.get.return_value = response_data
+            result = self.collect()
+            self.assertEqual([a["kind"] for a in result.actions], ["outcome"])
+            self.assertTrue(result.gaps)
+        self.pages["pulls/7/comments"] = actions_latency.Pages([], "denied")
+        result = self.collect()
+        self.assertFalse(result.events[0]["eligible"])
+        self.assertIn("denied", [gap[-1] for gap in result.gaps])
+
+    def test_discover_pr_sources_once_and_skip_old_unrelated_or_invalid_prs(self):
+        self.pages["events"] = [{"payload": {"pull_request": {"number": 8}}},
+                                {"payload": {"issue": {"number": 9, "pull_request": {}}}},
+                                {"payload": {"pull_request": {"number": "../PRIVATE"}}}]
+        self.pages["pulls"].append({"number": 3, "updated_at": "2024-02-28T00:00:00Z"})
+        reader = actions_latency.HandoffReader(self.args)
+        for _ in range(2):
+            evidence = actions_latency.load_evidence(self.args, live={"runs": [SESSION, dict(SWEEP, id=4,
+                                                       pull_requests=[{"number": 10}])]})
+            reader.add_to(evidence)
+        paths = [call.args[1] for call in self.read.call_args_list]
+        self.assertEqual(sorted(p for p in paths if p.endswith("/reviews")),
+                         sorted(f"pulls/{pr}/reviews" for pr in (7, 8, 9, 10)))
+        self.assertEqual(paths.count("events"), 1)
+        self.assertEqual(paths.count("pulls"), 1)
+
+    def test_write_verified_relay_links_only_the_named_session_and_keeps_spillover(self):
+        self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY]})
+        self.get.return_value = ({"permission": "write"}, None)
+        job = dict(EXECUTED, name="copilot")
+        result = self.collect(runs=[SESSION, dict(SESSION, id=84, created_at=END)], jobs=[job])
+        self.get.assert_called_once_with(f"repos/{REPO}/collaborators/writer/permission")
+        self.assertEqual(result.events[0]["at"], job["completed_at"])
+        self.assertEqual([(a["kind"], a["trigger_id"], a["at"]) for a in result.actions],
+                         [("continue", "42", END)])
+        for response_data in ((None, "denied"), ({"permission": "read"}, None)):
+            self.get.return_value = response_data
+            result = self.collect(runs=[SESSION], jobs=[job])
+            self.assertFalse(result.actions or result.events)
+            self.assertTrue(result.gaps)
+
+    def test_no_session_inference_from_updated_time_wrong_pr_or_quoted_marker(self):
+        self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY]})
+        self.get.return_value = ({"role_name": "maintain"}, None)
+        for run, jobs in ((dict(SESSION, updated_at=at(50)), []),
+                          (dict(SESSION, pull_requests=[{"number": 8}]), [dict(EXECUTED, name="copilot")]),
+                          (SWEEP, [dict(EXECUTED, name="copilot")])):
+            result = self.collect(runs=[run], jobs=jobs)
+            self.assertFalse(result.events or result.actions)
+            self.assertTrue(result.gaps)
+        self.pages["issues/7/comments"] = [dict(RELAY, body="> " + RELAY["body"])]
+        self.assertFalse(self.collect(runs=[SESSION], jobs=[dict(EXECUTED, name="copilot")]).actions)
+
+    def test_session_before_window_uses_linked_job_end_and_supplied_start(self):
+        self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY],
+                           "actions/runs/42/attempts/1/jobs": [dict(EXECUTED, name="copilot")]})
+        self.get.side_effect = [({"permission": "write"}, None),
+                                (dict(SESSION, created_at="2024-02-29T09:58:00Z"), None)]
+        action = dict(ACTION, kind="start", trigger_kind="pause", trigger_id="42", obligation="next-session",
+                      at="2024-02-29T11:01:00Z")
+        with TemporaryDirectory() as tmp:
+            self.args.evidence = Path(tmp) / "supplement.json"
+            self.args.evidence.write_text(json.dumps({"repo": REPO, "actions": [action]}))
+            result = actions_latency.load_evidence(self.args, defer_links=True)
+            actions_latency.HandoffReader(self.args).add_to(result)
+        self.assertEqual([(a["kind"], a["origin"]) for a in result.actions],
+                         [("continue", "live"), ("start", "supplied")])
+        self.assertFalse(result.runs or result.jobs)
+
+    def test_cli_collects_optional_pr_evidence_even_without_window_runs(self):
+        self.pages["issues/7/comments"] = actions_latency.Pages([], "denied")
+        self.read.side_effect = lambda repo, path, **kwargs: self.page(repo, path)
+        out = StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(actions_latency.main(BASE), 0)
+        self.assertIn("issue comments: denied", out.getvalue())
+        self.assertNotIn("PRIVATE", out.getvalue())
+
+    def test_submission_not_draft_comment_selects_review_window(self):
+        self.pages["pulls/7/comments"] = [dict(ROOT, created_at="2024-02-29T09:59:59Z"), REPLY]
+        self.assertEqual(len(self.collect().actions), 2)
+
+    def test_unallocated_cancelled_job_does_not_establish_session_end(self):
+        self.pages.update({"pulls/7/comments": [], "pulls/7/reviews": [], "issues/7/comments": [RELAY]})
+        self.get.return_value = ({"permission": "write"}, None)
+        job = dict(EXECUTED, name="copilot", runner_id=0, conclusion="cancelled")
+        result = self.collect(runs=[SESSION], jobs=[job])
+        self.assertFalse(result.events or result.actions)
+        self.assertTrue(result.gaps)

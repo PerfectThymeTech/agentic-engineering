@@ -241,6 +241,9 @@ def _history(row, stream, repo, observed_at):
     if stream == "jobs" and not all(positive_int(row.get(k)) for k in ("run_id", "run_attempt")):
         raise ValueError("missing job linkage")
     record = {}
+    if stream == "runs" and isinstance(row.get("pull_requests"), list):
+        record["pull_requests"] = [{"number": pr["number"]} for pr in row["pull_requests"]
+                                   if isinstance(pr, dict) and positive_int(pr.get("number"))]
     future = set()
     for key in fields[stream]:
         value = row.get(key)
@@ -349,7 +352,7 @@ def _fact(row, stream, repo, observed_at, origin, gaps):
     return fact
 
 
-def load_evidence(args, *, live=None) -> Evidence:
+def load_evidence(args, *, live=None, defer_links=False) -> Evidence:
     """Validate local input without fetching it or following any source reference."""
     path = args.replay or args.evidence
     observed_at = args.observed_at
@@ -399,15 +402,23 @@ def load_evidence(args, *, live=None) -> Evidence:
 
     events = facts("events", ("kind", "id"))
     coverage = facts("coverage", ("kind", "start", "end"))
-    triggers = {(e["pr"], e["kind"], e["id"]): e for e in events if e.get("eligible")}
-    actions = []
-    for action in facts("actions", ("kind", "id")):
+    actions = facts("actions", ("kind", "id"))
+    evidence = Evidence(observed_at, runs, linked, events, actions, coverage, gaps)
+    if not defer_links:
+        _link_actions(evidence)
+    return evidence
+
+
+def _link_actions(evidence):
+    triggers = {(e["pr"], e["kind"], e["id"]): e for e in evidence.events if e.get("eligible")}
+    linked = []
+    for action in evidence.actions:
         key = (action["pr"], action["trigger_kind"], action["trigger_id"])
         if key not in triggers or utc_instant(action["at"]) < utc_instant(triggers[key]["at"]):
-            gaps.append(("actions", key, "ambiguous" if key in triggers else "unlinked"))
+            evidence.gaps.append(("actions", key, "ambiguous" if key in triggers else "unlinked"))
         else:
-            actions.append(action)
-    return Evidence(observed_at, runs, linked, events, actions, coverage, gaps)
+            linked.append(action)
+    evidence.actions = linked
 
 
 SWEEP_PATH = ".github/workflows/sdd-triage-sweep.yml"
@@ -438,8 +449,8 @@ def _run_pages(repo, window, gaps):
             break
 
 
-def collect_history(args, *, job_cache=None):
-    evidence = load_evidence(args)
+def collect_history(args, *, job_cache=None, defer_links=False):
+    evidence = load_evidence(args, defer_links=defer_links)
     if args.replay:
         return evidence
     cache = {} if job_cache is None else job_cache
@@ -493,6 +504,248 @@ def collect_history(args, *, job_cache=None):
                 break
     evidence.jobs = _distinct("jobs", jobs, ("run_id", "run_attempt", "id"), gaps)
     return evidence
+
+
+TRIAGE_PATH = ".github/workflows/sdd-review-triage.lock.yml"
+SESSION_PATH = "dynamic/copilot-swe-agent/copilot"
+RELAY = re.compile(r"<!-- sdd-auto-continue:relay after=([1-9][0-9]{0,19}) approval=[0-9]+ "
+                   r"session=[0-9]+ tasks=[0-9]+ passes=[0-9]+ -->$")
+
+
+def _user(row):
+    return row["user"] if isinstance(row.get("user"), dict) else {}
+
+
+def _copilot(row):
+    user = _user(row)
+    return user.get("type") == "Bot" and user.get("login") in (
+        "Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]")
+
+
+def _triage_footer(comment):
+    user = _user(comment)
+    if user.get("type") != "Bot" or user.get("login") != "github-actions[bot]":
+        return None
+    body = comment.get("body")
+    if not isinstance(body, str):
+        return None
+    footers = re.findall(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->", body)
+    if footers and re.search(r"(?:^|[\s,])workflow_id:\s*sdd-review-triage[\s,]", footers[-1] + " "):
+        return footers[-1]
+    return None
+
+
+class HandoffReader:
+    """Cache reduced references, not GitHub comment bodies, across windows."""
+
+    def __init__(self, args):
+        self.repo = args.repo
+        self.base = f"https://github.com/{args.repo}"
+        self.since = min(args.window[0], args.compare[0]) if args.compare else args.window[0]
+        self.observed = args.observed_at
+        self.prs = None
+        self.reviews = {}
+        self.permissions = {}
+        self.runs = {}
+        self.session_jobs = {}
+        self.gaps = []
+        self.limited = False
+
+    def _gap(self, stream, identity, reason):
+        self.gaps.append((stream, (identity,), reason))
+        if reason == "rate limited":
+            self.limited = True
+
+    def _pages(self, path, stream, pr=None):
+        if self.limited:
+            return []
+        page = read_pages(self.repo, path)
+        if page.gap:
+            self._gap(stream, pr, page.gap)
+        return page.records
+
+    def _time(self, value, stream, pr, *, allow_earlier=False):
+        try:
+            instant = utc_instant(value)
+        except ValueError:
+            self._gap(stream, pr, "incomplete")
+            return None
+        if instant <= self.observed and (allow_earlier or instant >= self.since):
+            return _timestamp(instant)
+        return None
+
+    def _discover(self):
+        numbers = set()
+        for event in self._pages("events", "events"):
+            payload = event.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            for key in ("pull_request", "issue"):
+                pr = payload.get(key)
+                if isinstance(pr, dict) and (key == "pull_request" or "pull_request" in pr):
+                    if positive_int(pr.get("number")):
+                        numbers.add(pr["number"])
+        for pr in self._pages("pulls", "pulls"):
+            number = pr.get("number")
+            if positive_int(number):
+                try:
+                    if utc_instant(pr.get("updated_at")) >= self.since:
+                        numbers.add(number)
+                except ValueError:
+                    self._gap("pulls", number, "incomplete")
+        return numbers
+
+    def _run(self, run_id):
+        if run_id not in self.runs and not self.limited:
+            data, gap = _get_page(f"repos/{self.repo}/actions/runs/{run_id}")
+            run = None
+            if isinstance(data, dict) and data.get("id") == run_id:
+                try:
+                    run = _history(data, "runs", self.repo, self.observed)
+                except ValueError:
+                    pass
+            if not run:
+                self._gap("actions", run_id, gap or "unavailable run")
+            self.runs[run_id] = run
+        return self.runs.get(run_id) or {}
+
+    def _review_facts(self, pr):
+        comments = self._pages(f"pulls/{pr}/comments", "review comments", pr)
+        roots = {c["id"]: c["pull_request_review_id"] for c in comments
+                 if not c.get("in_reply_to_id") and _copilot(c) and positive_int(c.get("pull_request_review_id"))
+                 and self._time(c.get("created_at"), "review comments", pr, allow_earlier=True)}
+        eligible = set(roots.values())
+        events, actions = [], []
+        for review in self._pages(f"pulls/{pr}/reviews", "reviews", pr):
+            if review.get("state") == "PENDING":
+                continue
+            at = self._time(review.get("submitted_at"), "reviews", pr)
+            if at:
+                rid = review["id"]
+                events.append(dict(kind="review", id=str(rid), pr=pr, at=at, origin="live",
+                                   eligible=rid in eligible and _copilot(review),
+                                   source=f"{self.base}/pull/{pr}#pullrequestreview-{rid}"))
+        for reply in comments:
+            thread = reply.get("in_reply_to_id")
+            if not positive_int(thread):
+                continue
+            footer = _triage_footer(reply)
+            if not footer:
+                continue
+            at = self._time(reply.get("created_at"), "outcome", pr)
+            if not at:
+                continue
+            if thread not in roots:
+                self._gap("outcome", pr, "unlinked")
+                continue
+            trigger = str(roots[thread])
+            common = dict(pr=pr, trigger_kind="review", trigger_id=trigger, origin="live")
+            actions.append(dict(common, kind="outcome", id=str(reply["id"]), at=at, obligation=f"thread:{thread}",
+                                source=f'{self.base}/pull/{pr}#discussion_r{reply["id"]}'))
+            match = re.search(r"(?:^|[\s,])run:\s*" + re.escape(self.base)
+                              + r"/actions/runs/([1-9][0-9]{0,19})(?=[\s,]|$)", footer)
+            if not match:
+                self._gap("dispatch", pr, "unlinked")
+                continue
+            run_id = int(match[1])
+            run = self._run(run_id)
+            if (run.get("event") != "workflow_dispatch" or run.get("path") != TRIAGE_PATH
+                    or not run.get("created_at") or utc_instant(run["created_at"]) > utc_instant(at)):
+                self._gap("dispatch", pr, "unverified")
+                continue
+            # One dispatched round can publish replies to multiple reviews and threads.
+            actions.append(dict(common, kind="dispatch", id=f"{pr}:{trigger}:{run_id}", at=run["created_at"],
+                                obligation="triage", source=f"{self.base}/actions/runs/{run_id}"))
+        return events, actions
+
+    def _writer(self, user):
+        login = user.get("login")
+        if (user.get("type") != "User" or not isinstance(login, str)
+                or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}", login) or self.limited):
+            return False
+        if login not in self.permissions:
+            data, gap = _get_page(f"repos/{self.repo}/collaborators/{login}/permission")
+            if gap:
+                self._gap("permission", None, gap)
+            self.permissions[login] = isinstance(data, dict) and any(
+                data.get(k) in ("admin", "maintain", "write") for k in ("role_name", "permission"))
+        return self.permissions[login]
+
+    def _relays(self, pr):
+        for comment in self._pages(f"issues/{pr}/comments", "issue comments", pr):
+            body = comment.get("body")
+            if not isinstance(body, str) or not body.startswith("@copilot continue:"):
+                continue
+            marker = RELAY.search(body.rstrip())
+            if not marker or body.count("<!-- sdd-auto-continue:relay") != 1:
+                continue
+            at = self._time(comment.get("created_at"), "continue", pr)
+            if not at:
+                continue
+            if (comment.get("updated_at", comment["created_at"]) != comment["created_at"]
+                    or not self._writer(_user(comment))):
+                self._gap("continue", pr, "unverified")
+                continue
+            yield dict(kind="continue", pr=pr, trigger_kind="pause", trigger_id=marker[1],
+                       id=str(comment["id"]), at=at, origin="live", obligation="continuation",
+                       source=f'{self.base}/pull/{pr}#issuecomment-{comment["id"]}')
+
+    def _pause(self, relay):
+        pr, run_id = relay["pr"], int(relay["trigger_id"])
+        run = self._run(run_id)
+        attempt = run.get("run_attempt")
+        if (run.get("path") != SESSION_PATH or not attempt
+                or {"number": pr} not in run.get("pull_requests", [])):
+            return None
+        key = (run_id, attempt)
+        if key not in self.session_jobs:
+            # A session can begin before the run window and pause within it.
+            path = f"actions/runs/{run_id}/attempts/{attempt}/jobs"
+            self.session_jobs[key] = []
+            for job in self._pages(path, "pause", pr):
+                if job.get("run_id") != run_id or job.get("run_attempt") != attempt:
+                    continue
+                try:
+                    record = _history(job, "jobs", self.repo, self.observed)
+                except ValueError:
+                    self._gap("pause", pr, "invalid metadata")
+                    continue
+                if record:
+                    self.session_jobs[key].append(record)
+        jobs = [j for j in self.session_jobs[key] if j.get("name") == "copilot"
+                and _state(j) in ("completed", "cancelled") and _allocated(j)
+                and isinstance(_interval(j.get("started_at"), j.get("completed_at")), float)]
+        if len(jobs) != 1 or utc_instant(jobs[0]["completed_at"]) > utc_instant(relay["at"]):
+            return None
+        return dict(kind="pause", pr=pr, id=str(run_id), at=jobs[0]["completed_at"], eligible=True, origin="live",
+                    source=f'{self.base}/actions/runs/{run_id}/job/{jobs[0]["id"]}')
+
+    def add_to(self, evidence):
+        if self.prs is None:
+            self.prs = self._discover()
+        for run in evidence.runs:
+            self.runs[run["id"]] = run
+            self.prs.update(pr["number"] for pr in run.get("pull_requests", []))
+            if run.get("path") == SESSION_PATH:
+                key = (run["id"], run.get("run_attempt"))
+                self.session_jobs[key] = [j for j in evidence.jobs if (j["run_id"], j["run_attempt"]) == key]
+        self.prs.update(e["pr"] for e in evidence.events if "pr" in e)
+        events, actions = [], []
+        for pr in sorted(self.prs):
+            if pr not in self.reviews:
+                self.reviews[pr] = (*self._review_facts(pr), list(self._relays(pr)))
+            reviews, replies, relays = self.reviews[pr]
+            events.extend(reviews)
+            actions.extend(replies)
+            for relay in relays:
+                pause = self._pause(relay)
+                if pause:
+                    events.append(pause)
+                actions.append(relay)
+        evidence.gaps.extend(self.gaps)
+        evidence.events = _distinct("events", events + evidence.events, ("kind", "id"), evidence.gaps)
+        evidence.actions = _distinct("actions", actions + evidence.actions, ("kind", "id"), evidence.gaps)
+        _link_actions(evidence)
 
 
 @dataclass
@@ -573,6 +826,11 @@ def _executed(step):
     return bool(step.get("completed_at") and utc_instant(step["completed_at"]) > utc_instant(step["started_at"]))
 
 
+def _allocated(job):
+    return (job.get("runner_id") or (job.get("runner_name") or "").strip()
+            or any(_executed(step) for step in job.get("steps", [])))
+
+
 def _creation_delay(run, job):
     if job["run_attempt"] == 1:
         return _interval(run.get("created_at"), job.get("created_at"))
@@ -636,8 +894,7 @@ def measure_jobs(rows):
             continue
 
         # A placeholder start on a skipped or unallocated job is not a pickup.
-        allocated = (job.get("runner_id") or (job.get("runner_name") or "").strip()
-                     or any(_executed(step) for step in job.get("steps", [])))
+        allocated = _allocated(job)
         start = job.get("started_at") if allocated else None
         if state == "cancelled":
             if start:
@@ -785,19 +1042,26 @@ def render_baseline(args, evidence):
 def main(argv=None):
     args = parse_args(argv)
     cache = {}
+    handoffs = None if args.replay else HandoffReader(args)
     reports = []
     for window in (args.window, args.compare):
         if window is None:
             continue
         current = argparse.Namespace(**{**vars(args), "window": window})
         try:
-            evidence = collect_history(current, job_cache=cache)
+            evidence = collect_history(current, job_cache=cache, defer_links=handoffs is not None)
         except ValueError:
             print("error: invalid or unreadable evidence file", file=sys.stderr)
             return 2
         if not args.replay and not evidence.runs and any(g[0] == "runs" for g in evidence.gaps):
             print("error: primary Actions history unavailable", file=sys.stderr)
             return 1
+        if handoffs:
+            if any(reason == "rate limited" for _, _, reason in evidence.gaps):
+                evidence.gaps.append(("handoffs", (), "rate limited"))
+                _link_actions(evidence)
+            else:
+                handoffs.add_to(evidence)
         reports.append(render_baseline(current, evidence))
     print("\n\n".join(reports))
     return 0

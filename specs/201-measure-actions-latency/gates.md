@@ -66,3 +66,6 @@ on the human's behalf.
 - 2026-12-17 — T006: report tests failed before CLI integration; additional cases caught partial coverage formatting, missing steps, unattributed runs and rate-limit handling. All 47 focused and 87 adjacent tests passed. Two offline CLI runs matched exactly: pickup 4/5, median 15 s, p95 90 s, one incomplete; mocked unreadable primary history exited 1.
 - 2026-12-17 — Phase 3 validation: branch current with main; git diff --check clean; CodeQL found no Python alerts.
 - 2026-12-17 — paused after T006: Phase 3: User Story 1 — Locate a delay (P1, MVP) done
+- 2026-12-17 — resumed: T007
+- 2026-12-17 — implement session: T007–T008 (Phase 4: User Story 2 — Verify handoffs (P1))
+- 2026-12-17 — T007: tests first exposed missing discovery, deferred linkage and incorrect draft-comment and cancellation boundaries. All 57 focused and 77 adjacent tests passed. Mocked reads verified original thread and footer, referenced dispatch creation, writer-checked relay, pre-window session completion, supplied start and independent gaps without retaining bodies.
