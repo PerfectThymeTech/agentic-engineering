@@ -1,66 +1,26 @@
 ---
 feature: 201-measure-actions-latency
-gate: clarify
+gate: analyze
 round: 1
-status: answered
+status: open
 ---
 
-# Answered questions: clarify round 1
+# Implementation approval: analysis pass 1
 
-[Decision on PR #208](https://github.com/PerfectThymeTech/agentic-engineering/pull/208#issuecomment-7791475944):
-Q1: A, Q2: C, Q3: A, Q4: A. See the [updated requirements](spec.md#clarifications).
+Review the [clarified specification](spec.md#clarifications), [plan](plan.md)
+and [11 tasks](tasks.md). Analysis found no unresolved findings or accepted
+risks. All 16 [checklist items](checklists/requirements.md) are complete.
 
-## Q1: Comparison layout
+## Q1: Approval to implement
 
-**Question:** What should a maintainer see first when comparing two windows? (FR-009)
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: A fall in total jobs can hide a longer wait or less incoming work.
-
-**Recommended:** Option A - This keeps the compact comparison from #201 and lets readers check a slow job without reading logs.
-
-| Option | Description |
-| --- | --- |
-| A | Start with a side-by-side Markdown table of workload, pickup, execution and handoffs, showing sample sizes and gaps. Follow with grouped details and links to outliers. |
-| B | Lead with paired rows for each workflow and job, linking outliers inline. Put workload totals and handoffs last. |
-| C | Lead with handoff outcomes and delays, then compare runner use and link to the slowest jobs. |
-
-## Q2: Handoff endpoints
-
-**Question:** Which events and follow-up actions should the first report time? (FR-006)
-
-Why it matters: Asking for the next step and completing that step can be minutes apart.
-
-**Recommended:** Option A - This measures how long it takes to initiate the next step without mixing in its execution. Show a gap when the link or timestamp is missing.
+Why it matters: Implementation starts automatically once you approve.
 
 | Option | Description |
 | --- | --- |
-| A | Time an eligible submitted review to the linked triage dispatch, and an eligible paused session ending to the posted continuation request. |
-| B | Time only eligible review submission to linked triage dispatch. |
-| C | Measure both paths in A and separately time review to published triage outcome and pause to next session start. |
+| A | Approve: start implementation. |
+| B | Request changes: describe them before implementation starts. |
 
-## Q3: Window boundaries
-
-**Question:** If a run is created before the cutoff but a job or retry starts after it, which window should include that work? (FR-001)
-
-Why it matters: Counting only jobs that finished before the cutoff can hide the longest delays.
-
-**Recommended:** Option A - Keep each run together so that a slow pickup cannot move its jobs into the next group. Use inclusive starts and exclusive ends.
-
-| Option | Description |
-| --- | --- |
-| A | Group jobs and retries by original run creation, and handoffs by triggering event. Include later observations through the stated observation time and flag spillover. |
-| B | Count runs, attempts, jobs and handoffs by their own creation or trigger times. Show later finishes with their starting group. |
-| C | Group by original run or trigger as in A, but use only evidence through the cutoff. Report unfinished work as outstanding at that point. |
-
-## Q4: Missed versus unresolved work
-
-**Question:** What should prove that a required follow-up was missed rather than delayed or hidden from view? (FR-007)
-
-Why it matters: A held run with no jobs may still be followed by a separate successful dispatch.
-
-**Recommended:** Option A - A missing match alone cannot rule out a later recovery or a gap in accessible history.
-
-| Option | Description |
-| --- | --- |
-| A | Require an explicit final record that the eligible request went unfulfilled. Otherwise show outstanding or unknown, even after the window ends. |
-| B | Also count a miss when complete history proves an eligible obligation remained unfulfilled through a documented deadline. Without a deadline or full coverage, do not infer a miss. |
+Comment `@copilot approve` on [PR #208](https://github.com/PerfectThymeTech/agentic-engineering/pull/208)
+or start a comment with `@copilot` and describe the requested changes.
