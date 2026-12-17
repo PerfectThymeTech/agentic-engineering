@@ -87,3 +87,25 @@ decision helpers. Recheck its current state before editing those paths;
 preserve finding accountability and isolate the decision-history fix.
 The first implementation task must fail on today's handling of incomplete
 evidence, not just assert the already passing full-history totals.
+
+## Decision after clarification
+
+**Decision:** Use the existing REST issue timeline and a separately
+paginated GraphQL label history as independent observations of the same
+round starts. Compare the latest applicable start for each decisive reply
+or escalation, not the number of objects. Only seek corroboration when
+moving that boundary could change a resolved thread's disposition.
+
+**Rationale:** The release comparison above separates a visibility defect
+from a policy difference. The current pre-check and snapshot both use
+`last: 100`; `fetch_timeline` already uses `gh_pages`. The snapshot and
+pre-check also treat failed permission reads as denial, unlike
+`permission_checker`. Preserve known denials, but surface uncertainty if
+the author could decide the result. The two views share GitHub as an
+upstream: agreement cannot rule out a common upstream omission.
+
+**Alternatives considered:** A repeated request to the same endpoint is
+not independent. A persisted cross-job snapshot can go stale as replies
+arrive, and comparing totals cannot detect different locks at equal counts.
+Use the same decision examples in each runtime instead of executing
+PR-supplied policy in the pre-check.
