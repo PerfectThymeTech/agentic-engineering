@@ -519,3 +519,18 @@ off and follow the workflow and lock checks above.
   Missing or expired receipts, conflicting bindings and incomplete history
   must still block without replacement. Run the finding and sweep suites
   and record results in ledger history. (FR-005, FR-007, T025, T034; partial)
+
+## Phase 14: Convergence
+
+- [ ] T037 [US3] First replay loss of a covered receipt after saving a
+  pending replacement, both during polling and across sweeps, in
+  `tooling/tests/test_sweep_replay.py` and `tooling/tests/test_spec_findings.py`.
+  In `tooling/ci/triage_sweep.py` and `tooling/ci/spec_findings.py`, reverify
+  the carried history against authenticated receipts, sources, bindings,
+  mirrors and closures at final dispatch admission. A pending snapshot or
+  matching reservation alone is not proof. Missing, expired or conflicting
+  evidence must preserve known findings, block dispatch and give restoration
+  instructions. With intact evidence, retain one eligible dispatch after
+  all required PR and queue failures, without crediting a stale review.
+  Run the finding and sweep suites and record results in ledger history.
+  (FR-005, FR-007, T023, T034, T036; partial)
