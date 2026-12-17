@@ -7414,6 +7414,7 @@ def rehearse_mediated_save(request: dict, candidate: Project, *, checkpoint=None
     if already_completed:
         save()
     return {"status": "rehearsed", "cloudVerified": False, "cycle": request["cycle"],
+            "recordRef": _fingerprint(["mediated-record", request["recordId"]])[:16],
             "alreadyCompleted": already_completed, "checked": len(request["entries"]),
             "next": "Stop. Controlled evidence cannot verify a cloud save."}
 
