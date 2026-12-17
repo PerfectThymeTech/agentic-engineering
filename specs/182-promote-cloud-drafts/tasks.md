@@ -13,7 +13,7 @@ not live writes. Record observed results in ledger history or on the PR.
 
 ## Phase 2: Foundations
 
-- [ ] T002 Test then implement paginated candidate and authority reads in `tooling/tests/test_readiness.py` and `tooling/ci/readiness_github.py` using `ci_recovery_github.GitHub.feature`, `ci_recovery.implementing_agent` and live access checks (FR-001–003). Enforce `data-model.md`: `Candidate.pr`, `Candidate.head`, `Authority.author`, `Authority.writer`, `Authority.session`, `Evidence.design`.
+- [X] T002 Test then implement paginated candidate and authority reads in `tooling/tests/test_readiness.py` and `tooling/ci/readiness_github.py` using `ci_recovery_github.GitHub.feature`, `ci_recovery.implementing_agent` and live access checks (FR-001–003). Enforce `data-model.md`: `Candidate.pr`, `Candidate.head`, `Authority.author`, `Authority.writer`, `Authority.session`, `Evidence.design`.
   Check: `python3 -m unittest tooling.tests.test_readiness -v` (quickstart) accepts both eligible author types and session start before the final push; rejects forged identity, forks, unsupported refs, multiple owners, open questions, incomplete work, active authors and truncated pages.
 - [ ] T003 Test then resolve live mandatory checks with `ci_recovery.expected_checks` and trusted Actions jobs in `tooling/ci/readiness_github.py` and `tooling/tests/test_readiness.py` (FR-003). Enforce `data-model.md`: `Evidence.check`.
   Check: `python3 -m unittest tooling.tests.test_readiness -v` (quickstart) requires successful draft gates and exact-head required jobs, rejects unknown providers, changed gate sources, old attempts, wrong bases, skipped or absent results and ignores advisory and post-ready work.

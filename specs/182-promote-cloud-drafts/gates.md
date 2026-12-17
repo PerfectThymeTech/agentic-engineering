@@ -58,3 +58,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T001 (Phase 1: Setup)
 - 2026-12-17 — T001: readiness tests first failed on the missing module, then 6/6 passed (auto/manual, revision mismatch, invalid or redirected policy, distinct catalog labels). 59 setup, recovery, ledger and reapproval tests passed; no approval drift. Offline only; no writer connected.
 - 2026-12-17 — paused after T001: Phase 1: Setup done
+- 2026-12-17 — resumed: T002 after Phase 1 setup
+- 2026-12-17 — implement session: T002–T003 (Phase 2: Foundations)

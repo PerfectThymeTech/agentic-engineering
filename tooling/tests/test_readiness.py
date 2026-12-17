@@ -1,12 +1,19 @@
+import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tooling/ci"))
 
+import auto_continue  # noqa: E402
+import ci_recovery as recovery  # noqa: E402
+import ci_recovery_github as github  # noqa: E402
 import readiness  # noqa: E402
+import readiness_github  # noqa: E402
+import triage_sweep  # noqa: E402
 
 
 class PolicyTest(unittest.TestCase):
@@ -70,3 +77,183 @@ class PolicyTest(unittest.TestCase):
             rows = [row for row in labels if row.startswith(name + "|")]
             self.assertEqual(len(rows), 1, name)
             self.assertRegex(rows[0], r"^[^|]+\|[0-9A-Fa-f]{6}\|[^|]{1,100}$")
+
+
+REPO = "org/project"
+HEAD, BASE = "a" * 40, "b" * 40
+BRANCH = "copilot/feature"
+GATES = """---
+feature: 042-example
+issue: 42
+awaiting: none
+clarify: passed
+plan: done
+tasks: done
+analyze: passed
+approval: approved
+approved_by: owner
+implement: done
+converge: converged
+---
+"""
+
+
+class CandidateTest(unittest.TestCase):
+    def setUp(self):
+        repo = {"id": 18, "full_name": REPO}
+        self.pr = {
+            "number": 7, "node_id": "PR_7", "state": "open", "draft": True,
+            "created_at": "2026-12-10T09:00:00Z", "body": "Closes #42", "labels": [],
+            "user": {"type": "User", "login": "author", "id": 33}, "changed_files": 2,
+            "head": {"repo": repo.copy(), "ref": BRANCH, "sha": HEAD},
+            "base": {"repo": repo.copy(), "ref": "main", "sha": BASE},
+        }
+        self.files = [{"filename": f"specs/042-example/{name}.md"} for name in ("gates", "tasks")]
+        self.artifacts = {
+            "pullRequest": {"headRefOid": HEAD, "closingIssuesReferences": {
+                "totalCount": 1, "nodes": [{"number": 42, "repository": {"nameWithOwner": REPO}}]}},
+            "gates": {"text": GATES, "isTruncated": False},
+            "tasks": {"text": "- [X] T001 example\n", "isTruncated": False},
+            "questions": {"text": "---\nstatus: answered\n---", "isTruncated": False},
+        }
+        self.agent = {
+            "id": 55, "event": "dynamic", "path": auto_continue.AGENT_PATH, "head_branch": BRANCH,
+            "head_sha": "c" * 40, "head_repository": repo, "pull_requests": [{"number": 7}],
+            "created_at": "2026-12-10T10:00:00Z", "status": "completed", "conclusion": "success",
+        }
+        self.agents = [self.agent]
+        self.triage = []
+        self.comments = []
+        self.timeline = []
+        self.owners = [self.pr]
+        self.issue_labels = [{"name": "sdd:feature"}]
+        self.roles = {"author": "write", "owner": "maintain", "writer": "admin"}
+        self.authority = {
+            "viewer": {"databaseId": 81},
+            "repository": {"databaseId": 18, "defaultBranchRef": {"name": "main", "target": {"oid": BASE}},
+                           "pullRequest": {"id": "PR_7", "headRefOid": HEAD, "isDraft": True,
+                                           "state": "OPEN", "viewerCanUpdate": True}},
+        }
+        self.api = github.GitHub(REPO, self.request, triage_sweep, relay=self.relay)
+
+    def relay(self, args, *, timeout):
+        if args == ["api", "user"]:
+            return json.dumps({"type": "User", "login": "writer", "id": 81})
+        self.assertEqual(args[:2], ["api", "graphql"])
+        self.assertIn("viewerCanUpdate", args[3])
+        self.assertNotIn("mutation", args[3])
+        self.assertIn("pr=7", args)
+        return json.dumps({"data": self.authority})
+
+    def request(self, args, *, timeout):
+        self.assertGreater(timeout, 0)
+        if args[1] == "graphql":
+            self.assertIn(f"gates={HEAD}:specs/042-example/gates.md", args)
+            return json.dumps({"data": {"repository": self.artifacts}})
+        path = args[-1].removeprefix(f"repos/{REPO}/")
+        if path == "pulls/7":
+            return json.dumps(self.pr)
+        if path.startswith("collaborators/"):
+            return json.dumps({"permission": self.roles[path.split("/")[1]]})
+        self.assertEqual(args[:3], ["api", "--paginate", "--slurp"])
+        if path.startswith("actions/"):
+            runs = self.triage if triage_sweep.TRIAGE_WORKFLOW in path else self.agents
+            return json.dumps([{"total_count": len(runs), "workflow_runs": runs[:1]},
+                               {"total_count": len(runs), "workflow_runs": runs[1:]}])
+        rows = {"pulls/7/files": self.files, "issues/7/comments": self.comments,
+                "issues/7/timeline": self.timeline, "pulls": self.owners,
+                "issues/42/labels": self.issue_labels}[path.split("?")[0]]
+        return json.dumps([rows[:1], rows[1:]])
+
+    def read(self):
+        return readiness_github.candidate(self.api, 7)
+
+    def test_both_authors_and_session_before_final_push(self):
+        result = self.read()
+        self.assertEqual((result.head, result.base, result.agent_id), (HEAD, BASE, 55))
+        self.assertEqual((result.node_id, result.issue, result.author_id, result.writer_id), ("PR_7", 42, 33, 81))
+        self.pr["user"] = {"login": "Copilot", "type": "Bot", "id": 198982749}
+        self.assertEqual(self.read().author_id, 198982749)
+        self.pr["user"]["login"] = "copilot-swe-agent[bot]"
+        self.assertEqual(self.read().author_id, 198982749)
+
+    def test_feature_issue_and_unique_directory_required(self):
+        for labels in ([], [{"name": "bug"}], [{"name": "sdd:feature"}, {"name": "assess:idea"}]):
+            self.issue_labels = labels
+            with self.subTest(labels=labels), self.assertRaises(recovery.Ineligible):
+                self.read()
+        self.issue_labels = [{"name": "sdd:feature"}]
+        self.files[1]["previous_filename"] = "specs/001-other/tasks.md"
+        with self.assertRaises(recovery.Ineligible):
+            self.read()
+
+    def test_only_current_same_repository_feature_draft(self):
+        for obj, changes in (
+            (self.pr, {"state": "closed"}), (self.pr, {"draft": False}),
+            (self.pr, {"labels": [{"name": "sdd:exempt"}]}), (self.pr["head"], {"ref": "feature/x"}),
+            (self.pr["head"]["repo"], {"id": 44}), (self.pr["base"], {"ref": "release"}),
+            (self.pr["base"], {"sha": "d" * 40}), (self.pr, {"changed_files": 3}),
+            (self.artifacts["pullRequest"]["closingIssuesReferences"], {"totalCount": 2}),
+            (self.artifacts["pullRequest"], {"headRefOid": BASE}),
+            (self.artifacts["gates"], {"isTruncated": True}),
+            (self.artifacts["gates"], {"text": GATES.replace("approval: approved", "approval: pending")}),
+            (self.artifacts["gates"], {"text": GATES.replace("converged", "pending")}),
+            (self.artifacts["tasks"], {"text": "- [ ] T001 incomplete"}),
+            (self.artifacts["questions"], {"text": "---\nstatus: open\n---"}),
+        ):
+            with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaises(recovery.Ineligible):
+                self.read()
+
+    def test_rechecks_identity_and_permissions(self):
+        self.read()
+        for obj, changes in (
+            (self.pr["user"], {"type": "Bot", "login": "Copilot"}),
+            (self.pr["user"], {"type": "Bot", "id": 198982749}),
+            (self.roles, {"author": "read"}), (self.roles, {"writer": "read"}), (self.roles, {"owner": "read"}),
+            (self.authority["viewer"], {"databaseId": 99}),
+            (self.authority["repository"]["pullRequest"], {"viewerCanUpdate": False}),
+            (self.authority["repository"]["pullRequest"], {"headRefOid": BASE}),
+        ):
+            with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaises(recovery.Ineligible):
+                self.read()
+        self.api.blocked.add("writer")
+        with self.assertRaises(recovery.Ineligible):
+            self.read()
+        self.api.relay = None
+        with self.assertRaises(recovery.Ineligible):
+            self.read()
+
+    def test_only_attributable_completed_work(self):
+        for changes in ({"head_repository": {"id": 44}}, {"pull_requests": [{"number": 8}]},
+                        {"pull_requests": [{"number": 7}, {"number": 9}]},
+                        {"path": "dynamic/other"}, {"status": "queued"}, {"status": "in_progress"}):
+            with self.subTest(changes=changes), patch.dict(self.agent, changes), self.assertRaises(recovery.Ineligible):
+                self.read()
+        self.agent["pull_requests"] = []
+        self.assertEqual(self.read().agent_id, 55)
+        self.owners.append({"number": 9})
+        with self.assertRaises(recovery.Ineligible):
+            self.read()
+
+    def test_later_page_activity_blocks_promotion(self):
+        for rows, item in (
+            (self.agents, dict(self.agent, id=56, status="in_progress")),
+            (self.comments, {"body": "@copilot repair CI", "user": self.pr["user"],
+                             "created_at": "2026-12-10T11:00:00Z"}),
+            (self.timeline, {"event": "copilot_work_started", "created_at": "2026-12-10T11:00:00Z"}),
+            (self.triage, {"status": "queued", "display_title": "Triage PR #7"}),
+        ):
+            original = rows.copy()
+            if not rows:
+                rows.append({"body": "", "event": "commented", "status": "completed"})
+            rows.append(item)
+            with self.subTest(item=item), self.assertRaises(recovery.Pending):
+                self.read()
+            rows[:] = original
+
+    def test_incomplete_dynamic_pages_are_not_a_completed_session(self):
+        with patch.object(self.api, "gh", side_effect=lambda args, timeout: (
+                json.dumps([{"workflow_runs": self.agents, "total_count": 2}])
+                if "event=dynamic" in args[-1] else self.request(args, timeout=timeout))):
+            with self.assertRaises(recovery.Unavailable):
+                self.read()
