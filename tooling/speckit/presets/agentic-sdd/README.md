@@ -17,7 +17,8 @@ them, so Spec Kit upgrades keep flowing through.
 | `speckit.git.feature` | replace-section (`execution`) | Issue-linked or timestamp numbering. Never sequential, which collides in parallel work. |
 
 Clarify and analyze use the agentic [decision policy](../../extensions/agentic/templates/questions-template.md)
-and `decisions.py` by default. One named reply can span display groups.
+and `decisions.py` by default. One named reply with the displayed immutable
+presentation ID can span display groups.
 Retain partial answers, verify sources again on restart and show settled
 choices as context. Never infer intent, risk acceptance or approval.
 

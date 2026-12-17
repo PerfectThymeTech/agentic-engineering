@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 3
 converge_gap_passes: 2
@@ -97,3 +97,5 @@ on the human's behalf.
 - 2026-12-17 — review round 4: 0 applied, 0 rejected, 3 escalated. Recorded the maintainer's presentation-ID Option 1 decision on the decisions.py:585 and two T012 threads; implementation, regressions, sync and reconvergence stay with the PR author after Q6 approval, so the threads stay open for evidence
 - 2026-12-17 — approved for implementation by @marvinbuss: Q6 for design dbb1b9fc2bf855bf2cbf691427eb123cf544fd0f after analysis pass 3, https://github.com/PerfectThymeTech/agentic-engineering/pull/222#issuecomment-7816912603
 - 2026-12-17 — implement session: T012 (Phase 8: Convergence)
+- 2026-12-17 — T012: restart tests first rejected presentation_id in both unrelated-revision and same-revision option-change cases. Reconciler now binds immutable IDs, surfaces stale and ambiguous replies, retains independent answers and superseded snapshots, and guides legacy lists to republication. Local Spec Kit regeneration matches source; changed core skill manifest hashes verified. Targeted decision, status, notification and task tests passed. Full local harness: 913 passed and 2 failed solely because CI-only dependency-review action and PSScriptAnalyzer fixtures were unavailable.
+- 2026-12-17 — implementation complete; T012 awaits independent checks and convergence

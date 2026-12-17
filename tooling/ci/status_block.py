@@ -58,6 +58,10 @@ def open_questions(ledger_dir: Path) -> tuple[dict[str, str], list[tuple[str, st
     if not (front and re.search(r"^status:\s*open\s*$", front.group(1), re.M)):
         return {}, []
     metadata = dict(re.findall(r"^(gate|round):[ \t]*(\w+)[ \t]*$", front.group(1), re.M))
+    presentation = re.search(r"^presentation_id:[ \t]*([A-Za-z0-9][A-Za-z0-9._:-]{0,127})[ \t]*$",
+                             front.group(1), re.M)
+    if presentation:
+        metadata["presentation_id"] = presentation[1]
     # The template includes a sample question inside an HTML comment.
     markdown = re.sub(r"<!--.*?-->|<!--.*\Z", "", text[front.end():], flags=re.S)
     questions = []
@@ -93,7 +97,8 @@ def open_questions(ledger_dir: Path) -> tuple[dict[str, str], list[tuple[str, st
     return metadata, questions
 
 
-def decision_list(questions: list[tuple[str, str]], gate: str, url: str, approval: bool) -> list[str]:
+def decision_list(questions: list[tuple[str, str]], gate: str, url: str, approval: bool,
+                  presentation_id: str = "") -> list[str]:
     lines = []
     size = 5 if gate == "clarify" else 10
     for index, (number, summary) in enumerate(questions):
@@ -109,9 +114,13 @@ def decision_list(questions: list[tuple[str, str]], gate: str, url: str, approva
         return lines + ["", "Comment `@copilot approve` to start implementation or describe the requested changes."]
     lines += ["", f"[Full decision list]({url}) · Ready, blocked and settled choices with sources."]
     if questions:
-        example = ", ".join(f"{number}: <answer>" for number, _ in questions[:2])
-        lines += ["", f"Answer in one pull request comment, for example `@copilot {example}`. "
-                  "You can name any ready items across groups."]
+        if presentation_id:
+            example = ", ".join(f"{number}: <answer>" for number, _ in questions[:2])
+            lines += ["", f"Answer in one pull request comment, for example `@copilot {presentation_id} {example}`. "
+                      "You can name any ready items across groups."]
+        else:
+            lines += ["", "This list has no valid presentation ID. Ask `@copilot` to republish it before answering; "
+                      "then you can name any ready items across groups."]
     return lines
 
 
@@ -174,7 +183,10 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
             stage += f" · {unit} {count}"
     total = snapshot.get("tasks_total", 0)
     progress = f"{snapshot['tasks_done']}/{total}" if total else "No tasks listed"
-    if question_count:
+    if question_count and metadata and metadata.get("gate") in ("clarify", "analyze") \
+            and not metadata.get("presentation_id"):
+        action = "Ask agent to republish the decision list"
+    elif question_count:
         action = f"Answer {question_count} open question" + ("s" if question_count != 1 else "")
     elif phase == "approval" and not (metadata and metadata.get("blocked")):
         action = "Maintainer: approve or request changes"
@@ -279,7 +291,8 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
     if links:
         lines += ["", "Artifacts: " + " · ".join(links)]
     if feature and gate in ("clarify", "analyze"):
-        lines += [""] + decision_list(questions, gate, f"{base}/questions.md", approval)
+        lines += [""] + decision_list(questions, gate, f"{base}/questions.md", approval,
+                                      metadata.get("presentation_id", ""))
         if approval_ids and not approval:
             lines += ["", "Implementation approval must be requested separately after clean analysis."]
     elif questions:

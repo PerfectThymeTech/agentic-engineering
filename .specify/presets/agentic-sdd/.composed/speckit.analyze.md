@@ -60,12 +60,13 @@ take precedence:
 
 1. **Ingest pending answers.** If `<FEATURE_DIR>/questions.md` has
    `gate: analyze` and `status: open`, collect answers from the user input or
-   the triggering pull request comment (`Q1: A`, `Q2: yes`,
+   the triggering pull request comment (`P42 Q1: A`, `Q2: yes`,
    `accept Q3: <reason>` or a short custom resolution). For a sole approval
    prompt go to step 6 only if `analyze=passed` and `approval=pending`;
    otherwise supersede it and rescan. For decisions reload the original scan and
    presentation, verify sources and run `decisions.py` before applying any
-   reply. If the scan is missing or stale, rescan (step 2); never transfer
+   reply. Require the displayed presentation ID and surface `reply_issues`;
+   never guess a missing or stale ID. If the scan is missing or stale, rescan (step 2); never transfer
    old option letters. Save partial answers and links per the shared policy.
    Keep omissions open; set `status: answered` only when all are resolved.
    Apply valid resolutions in step 4, then rescan; otherwise go to step 2.

@@ -3,6 +3,7 @@ feature: [FEATURE]
 gate: [clarify|analyze|implement|converge|assess]
 round: [N]
 status: open
+presentation_id: [PRESENTATION_ID]
 ---
 
 # Open questions: [GATE] round [N]
@@ -11,7 +12,8 @@ The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot`, for
-  example: `@copilot Q1: B, Q2: yes, Q3: 15 minutes`.
+  example: `@copilot P42 Q1: B, Q2: yes, Q3: 15 minutes`. Copy the
+  presentation ID shown with the questions.
 - **In a live agent session**, answer in chat when the agent asks.
 
 For clarify and analyze, name any or all ready IDs in one reply, even across
@@ -26,7 +28,8 @@ question is integrated, or `superseded` when a spec rewrite or plan change
 made the questions obsolete. Only `open` blocks the merge check.
 
 Agent instructions: omit this comment and adapt the reply examples to the
-actual ready IDs. Other gates retain their own rules. For clarify and analyze follow
+actual presentation and ready IDs. Only clarify and analyze decision lists
+use `presentation_id`; omit it for approval and other gates. Follow
 this policy by default, both live and on restart.
 
 ### Authority and identity
@@ -73,7 +76,7 @@ Project the following fields from these records; no additional store:
   pass (positive integer), id, severity, location, summary and source link.
   Keep distinct obligations separate even when labels recur.
 - Include the frozen previous presentation as `presented` = {gate, revision,
-  status: ready|blocked|settled|superseded} per choice. Preserve prior
+  presentation_id, status: ready|blocked|settled|superseded} per choice. Preserve prior
   evidence separately from obsolete prompts. Mark failed fixes for
   escalation even when location or wording changed. Project current choices
   from the actual artifacts, not by blindly replaying the previous view.
@@ -90,7 +93,7 @@ Project the following fields from these records; no additional store:
   the new attributable answer as source evidence. Supply that replacement
   as the candidate, the original human source in previous. Never persist
   verification as consent. The script cannot authenticate or fetch sources.
-- Replies: feature, gate, presented revision, author, direct source link,
+- Replies: feature, gate, presented revision, `presentation_id`, author, direct source link,
   answers (Q ID to letter, recommendation acceptance or short text). Verify
   authorship and the exact presentation first; split out ambiguous or
   contradictory parts without losing independent answers. Reload all
@@ -100,8 +103,11 @@ Project the following fields from these records; no additional store:
   same frozen ready set. Never send implementation approval through this
   protocol.
 
-Read `ready`, `blocked`, `settled`, `superseded` and `dispositions` from
-stdout. Require exactly one disposition and original link for every scan
+Read `ready`, `blocked`, `settled`, `superseded`, `reply_issues` and
+`dispositions` from stdout. Surface each stale, missing, ambiguous or blocked
+reply to the human with its original link; preserve independently valid
+answers. Do not silently drop it or infer a missing ID from the latest list.
+Require exactly one disposition and original link for every scan
 ID at this revision and pass. On errors stop advancement: rescan missing
 or stale inventories, correct mapping errors from the original report,
 and ask about unresolved discrepancies, cycles or missing prerequisites.
@@ -121,6 +127,20 @@ there is no new answer, repeat the reply instructions and wait or stop;
 do not republish or count another round. On changed premises or replacement,
 retain superseded links, reopen only affected choices and their transitive
 dependents, and recheck after a fresh scan before releasing a dependent.
+
+For each published decision list, allocate a fresh compact, unique opaque
+`presentation_id` (letters, digits, `.`, `_`, `:` or `-`, at most 128
+characters) and record it in front matter and each frozen presentation.
+Show it prominently and require it in the human reply, including live replies.
+Persist the original ready set, options and revision with that ID; never
+reconstruct it from current artifacts. Preserve it across an unrelated revision
+or restart when the list is unchanged. Changed choices, recommendation or
+option mapping require a fresh ID even at the same revision; never reuse an
+old ID if a list later returns to its former contents. Mark the old
+presentation superseded, preserving its original ID, snapshot and direct
+reply links. Previously valid partial answers remain evidence; verify them
+independently. A legacy or ambiguous reply without a verifiable ID needs human
+confirmation, not interpretation against the latest presentation.
 
 Publish one complete list. Preserve all choice fields and finding details
 in the record or its versioned links, including the presented options for

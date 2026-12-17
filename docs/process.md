@@ -181,7 +181,7 @@ do unresolved product intent, trade-offs, high-impact decisions and exceptions.
 **How to answer:**
 
 - **Live session** (VS Code, the CLI, or the Copilot app): reply in chat
-  using the displayed IDs.
+  using the displayed presentation ID and question IDs.
 - **Cloud agent** (issue assignment, `@copilot`, or an intake workflow): cloud
   sessions can't pause for input. The agent writes the round's questions to
   `specs/<feature>/questions.md`, summarizes ready questions and links
@@ -190,14 +190,16 @@ do unresolved product intent, trade-offs, high-impact decisions and exceptions.
   `sdd:needs-input` label. Answer with **one** pull request comment:
 
   ```text
-  @copilot Q1: B, Q2: yes, Q3: 15 minutes
+  @copilot P42 Q1: B, Q2: yes, Q3: 15 minutes
   ```
 
   The comment starts a new agent session on the same branch. That session
   runs without the custom agent but follows the same rules
   (`.github/copilot-instructions.md`): it integrates the
   valid answers and keeps omitted or ambiguous items open. You can reply
-  again without repeating settled answers.
+  again without repeating settled answers. Copy the presentation ID (here
+  `P42`) from the list. If the options change, use the new list's ID; a
+  late or ambiguous reply is surfaced rather than applied to new options.
 
 | Reply | Meaning |
 | --- | --- |

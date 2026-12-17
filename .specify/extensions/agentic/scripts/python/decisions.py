@@ -61,6 +61,10 @@ def _finding_id(value):
     _identifier(value, r"[A-Za-z][A-Za-z0-9_-]*", "finding ID")
 
 
+def _presentation_id(value):
+    _identifier(value, r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", "presentation ID")
+
+
 def _pass(value):
     if type(value) is not int or value < 1:
         raise ValueError("invalid analysis pass")
@@ -110,12 +114,15 @@ def _evidence(record, feature):
 
 
 def _reply(record, feature):
-    _record(record, "reply", ("feature", "gate", "revision", "author", "source", "answers"))
+    _record(record, "reply", ("feature", "gate", "revision", "author", "source", "answers"),
+            ("presentation_id",))
     if record["feature"] != feature:
         raise ValueError("reply belongs to another feature")
     _stage(record)
     _text(record["author"], "author")
     _link(record["source"])
+    if "presentation_id" in record:
+        _presentation_id(record["presentation_id"])
     if not isinstance(record["answers"], dict) or not record["answers"]:
         raise ValueError("expected named answers")
     for qid, answer in record["answers"].items():
@@ -145,8 +152,10 @@ def _choice(record, feature):
         _text(record["escalation"], "escalation")
     if "presented" in record:
         shown = record["presented"]
-        _record(shown, "presentation", ("gate", "revision", "status"))
+        _record(shown, "presentation", ("gate", "revision", "status"), ("presentation_id",))
         _stage(shown)
+        if "presentation_id" in shown:
+            _presentation_id(shown["presentation_id"])
         if shown["status"] not in ("ready", "blocked", "settled", "superseded"):
             raise ValueError("invalid presentation status")
     _scope(record, feature)
@@ -227,8 +236,11 @@ def _add_evidence(item, evidence):
         item["evidence"].append(evidence)
 
 
-def _coalesce(candidates):
+def _coalesce(candidates, previous):
     items = deepcopy(candidates)
+    published = defaultdict(set)
+    for old in previous:
+        published[_terms(old)].add(old["question"])
     ids = set()
     for item in items:
         if item["id"] in ids:
@@ -253,6 +265,8 @@ def _coalesce(candidates):
                 seen.add(fid)
             if group is item:
                 continue
+            if item["question"] in published[terms] and group["question"] not in published[terms]:
+                group["question"] = item["question"]
             aliases[item["id"]] = group["id"]
             if "escalation" in item:
                 group["escalation"] = item["escalation"]
@@ -292,7 +306,7 @@ def _group(previous, candidates):
     historical, exact, covered = (defaultdict(set, {**old, **new})
                                   for old, new in zip(indexes[True], indexes[False]))
     highest = max((int(qid[1:]) for qid in owners), default=0)
-    groups = _coalesce(candidates)
+    groups = _coalesce(candidates, previous)
     aliases = {item["id"]: item for item in groups}
     for item in groups:
         missing = set(item["prerequisites"]) - aliases.keys()
@@ -378,10 +392,14 @@ def _answer(item, raw, gate):
 
 def _unchanged(old, item):
     # A stale "yes" or "recommended" must not select a changed recommendation.
-    return (_terms(old) == _terms(item) and old["recommendation"] == item["recommendation"]
+    return (_terms(old) == _terms(item) and old["question"] == item["question"]
+            and old["recommendation"] == item["recommendation"]
             and old.get("escalation") == item.get("escalation")
             and set(old["requirements"]) == set(item["requirements"])
-            and {f["id"]: f for f in old["findings"]} == {f["id"]: f for f in item["findings"]})
+            and {f["id"]: {k: v for k, v in f.items() if k not in ("revision", "pass")}
+                 for f in old["findings"]}
+            == {f["id"]: {k: v for k, v in f.items() if k not in ("revision", "pass")}
+                for f in item["findings"]})
 
 
 def _attributed(author, link):
@@ -481,7 +499,10 @@ def _history(data, view):
 def _retire(data, previous, view):
     for old in previous:
         retired = deepcopy(old)
-        retired["presented"] = dict(gate=data["gate"], revision=data["revision"], status="superseded")
+        retired["presented"] = dict(old.get("presented", {}),
+                                    gate=old.get("presented", {}).get("gate", data["gate"]),
+                                    revision=old.get("presented", {}).get("revision", data["revision"]),
+                                    status="superseded")
         for source in retired["evidence"]:
             source.pop("verification", None)
         view["superseded"].append(retired)
@@ -498,7 +519,7 @@ def _transitions(data, choices, ordered, view):
                 failed[item["id"]].update(remediated[key])
         if item["id"] in failed:
             item.setdefault("escalation", "reappeared after remediation")
-    replies = _named_replies(data, choices)
+    replies = _named_replies(data, choices, view)
     invalidated = set()
     verified = set()
     status = {}
@@ -534,6 +555,8 @@ def _transitions(data, choices, ordered, view):
             invalidated.add(qid)
             _retire(data, previous, view)
             if not replacement or inherited:
+                for answer, presentation_id in replies[qid]:
+                    _reply_issue(view, qid, answer["source"], presentation_id, "choice or prerequisite changed")
                 item["evidence"] = []
                 continue
             # Keep the sources the correction did not supersede, so their conflicts still count.
@@ -542,11 +565,14 @@ def _transitions(data, choices, ordered, view):
                 if not any(_source_key(e) == _source_key(old) for e in item["evidence"]):
                     _add_evidence(item, {k: v for k, v in old.items() if k != "verification"})
         if ready:
-            for answer in replies[qid]:
+            for answer, _ in replies[qid]:
                 if replacement and (answer["source"] == replacing[0]["supersedes"] or
                                     all(answer[k] == replacing[0][k] for k in ("author", "source", "answer"))):
                     continue
                 _add_evidence(item, answer)
+        else:
+            for answer, presentation_id in replies[qid]:
+                _reply_issue(view, qid, answer["source"], presentation_id, "prerequisite is unresolved")
         if any(source["answer"] in failed[qid] for source in item["evidence"]):
             conflict = True
         if len({e["answer"] for e in prior + item["evidence"]}) > 1:
@@ -561,34 +587,51 @@ def _transitions(data, choices, ordered, view):
             invalidated.add(qid)
     for item in choices:
         view[status[item["id"]]].append(item)
+    current_ids = {item["id"] for item in choices}
+    for qid, previous in active.items():
+        if qid not in current_ids:
+            _retire(data, previous, view)
 
 
-def _named_replies(data, choices):
+def _reply_issue(view, qid, source, presentation_id, reason):
+    entry = {"id": qid, "source": source, "presentation_id": presentation_id, "reason": reason}
+    if entry not in view["reply_issues"]:
+        view["reply_issues"].append(entry)
+
+
+def _named_replies(data, choices, view):
     """Resolve against the frozen presentation, never a newly allocated or unblocked ID."""
     shown = defaultdict(list)
+    active_ids = defaultdict(set)
     for old in data["previous"]:
         presentation = old.get("presented")
-        if (presentation and presentation["status"] in ("ready", "blocked")
-                and all(presentation[k] == data[k] for k in ("gate", "revision"))):
-            shown[old["id"]].append(old)
-    available = {}
-    for item in choices:
-        records = shown[item["id"]]
-        if (len(records) == 1 and records[0]["presented"]["status"] == "ready"
-                and _unchanged(records[0], item)):
-            available[item["id"]] = item
+        if (presentation and presentation.get("presentation_id")
+                and presentation["status"] in ("ready", "blocked", "superseded")):
+            shown[old["id"], presentation["presentation_id"]].append(old)
+            if presentation["gate"] == data["gate"] and presentation["status"] in ("ready", "blocked"):
+                active_ids[old["id"]].add(presentation["presentation_id"])
+    available = {item["id"]: item for item in choices}
 
     answers = defaultdict(list)
+
     for reply in data["replies"]:
-        if (reply["revision"] != data["revision"] or reply["gate"] != data["gate"]
-                or not _attributed(reply["author"], reply["source"])):
-            continue
         for qid, raw in reply["answers"].items():
+            records = shown[qid, reply.get("presentation_id")]
             item = available.get(qid)
-            if not item:
+            valid = (reply["gate"] == data["gate"] and _attributed(reply["author"], reply["source"])
+                     and item and records and len(active_ids[qid]) == 1
+                     and all(old["presented"]["gate"] == reply["gate"]
+                             and old["presented"]["status"] == "ready"
+                             and _unchanged(old, item) for old in records)
+                     and any(old["presented"]["revision"] == reply["revision"] for old in records))
+            if not valid:
+                _reply_issue(view, qid, reply["source"], reply.get("presentation_id"),
+                             "stale or ambiguous presentation")
                 continue
             answer = _answer(item, raw, data["gate"])
             if not answer:
+                _reply_issue(view, qid, reply["source"], reply.get("presentation_id"),
+                             "ambiguous or invalid answer")
                 continue
             evidence = {
                 "feature": data["feature"], "authority": "human", "author": reply["author"],
@@ -596,7 +639,7 @@ def _named_replies(data, choices):
                 "scope": item["scope"], "premises": item["premises"],
                 "rationale": f"Explicit reply to {qid} in {data['gate']}",
             }
-            answers[qid].append(evidence)
+            answers[qid].append((evidence, reply["presentation_id"]))
     return answers
 
 
@@ -615,7 +658,7 @@ def reconcile(data):
     for reply in _array(data["replies"], "replies"):
         _reply(reply, feature)
 
-    view = {"ready": [], "blocked": [], "settled": [], "superseded": []}
+    view = {"ready": [], "blocked": [], "settled": [], "superseded": [], "reply_issues": []}
     for choice in _array(data["candidates"], "candidates"):
         _choice(choice, feature)
     choices, ordered = _group(data["previous"], data["candidates"])

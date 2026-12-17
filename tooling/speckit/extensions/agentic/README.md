@@ -33,7 +33,7 @@ branch. Each budget hook run leaves one line in the gitignored
 | File | Owner | Purpose |
 | --- | --- | --- |
 | `specs/<NNN>-<slug>/gates.md` | Agent, human-gated | Ledger front matter, accepted risks, and history |
-| `specs/<NNN>-<slug>/questions.md` | Agent | Open questions and, for clarify/analyze, the decision list, partial replies and scan inventory. Answer named ready IDs together in chat or one `@copilot` PR comment. |
+| `specs/<NNN>-<slug>/questions.md` | Agent | Open questions and, for clarify/analyze, the decision list, presentation ID, partial replies and scan inventory. Answer with that ID and named ready IDs together in chat or one `@copilot` PR comment. |
 | `.specify/assessments/<NNN>-<slug>/gates.md`, `questions.md` | Agent, human-gated | The same for an idea assessment (`kind: assess`), next to the `assess` extension's artifacts |
 
 The [question template](templates/questions-template.md) defines the input

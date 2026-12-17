@@ -48,7 +48,8 @@ that the script refreshes, do not modify files, commit, or push.
 3. For open feature clarify or analyze lists, report the saved view only:
    **Ready** IDs with recommendations and links, **Blocked** choices with
    prerequisite IDs, then **Settled** context with sources. Link the full
-   record. Invite one reply naming any ready items across groups. Show a
+   record. Show the presentation ID and invite one reply naming it and any
+   ready items across groups. Show a
    sole implementation approval separately, never as a grouped answer.
    Do not apply answers, verify on behalf of the loop or change a gate.
    For other open questions in `<FEATURE_DIR>/questions.md`, list each

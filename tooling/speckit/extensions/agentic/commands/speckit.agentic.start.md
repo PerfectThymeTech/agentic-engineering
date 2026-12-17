@@ -121,12 +121,14 @@ Decide once, at the start, and reuse the answer for every gate in this session:
    partial answers, versioned decisions and any independent scan even
    after a round was answered or superseded. Have the owning loop verify
    original sources and reconcile before applying replies or reposting.
+   Match the reply's presentation ID to the frozen list and surface stale or
+   ambiguous replies; never infer an ID from the latest list.
    Never advance on stale evidence, missing coverage or silence. Keep the
    sole implementation approval outside decision reuse.
 
    If `questions.md` has `status: open` and answers
    are available (live chat, or a pull request comment such as
-   `@copilot Q1: B, Q2: yes`), hand them to the command named by its `gate:`
+   `@copilot P42 Q1: B, Q2: yes` with its presentation ID), hand them to the command named by its `gate:`
    value: `__SPECKIT_COMMAND_CLARIFY__`, `__SPECKIT_COMMAND_ANALYZE__`,
    `__SPECKIT_COMMAND_IMPLEMENT__`, or `__SPECKIT_COMMAND_CONVERGE__`. Each of
    these integrates valid answers, keeps omissions open and continues its

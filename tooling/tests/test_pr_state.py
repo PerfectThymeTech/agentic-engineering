@@ -915,11 +915,32 @@ class StatusBlockTest(unittest.TestCase):
         return d
 
     def decisions(self, body, phase="clarify", gate="clarify"):
-        questions = self.QUESTIONS.split("# Open questions")[0].replace("analyze", gate) + body
+        questions = (self.QUESTIONS.split("# Open questions")[0].replace("analyze", gate)
+                     .replace("status: open", "status: open\npresentation_id: P42") + body)
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions)
             return status_block.render("Gate table", d, "https://h/o/r/blob/abc1234",
                                        snapshot={"kind": "sdd", "phase": phase, "awaiting": "human"})
+
+    def test_decision_reply_example_includes_presentation_id(self):
+        questions = (self.QUESTIONS.replace("gate: analyze", "gate: clarify\npresentation_id: p-42")
+                     .split("# Open questions")[0] + "## Ready\n## Q8: Format?\n## Q13: Header?\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions)
+            block = status_block.render("Gate table", d, "https://h/o/r/blob/abc1234",
+                                        snapshot={"kind": "sdd", "phase": "clarify"})
+        self.assertIn("`@copilot p-42 Q8: <answer>, Q13: <answer>`", block)
+
+    def test_legacy_decision_list_without_presentation_id_requests_republication(self):
+        questions = self.QUESTIONS.replace("analyze", "clarify")
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions)
+            block = status_block.render("Gate table", d, "https://h/o/r/blob/abc1234",
+                                        snapshot={"kind": "sdd", "phase": "clarify"})
+        self.assertIn("presentation ID", block)
+        self.assertIn("republish", block)
+        self.assertIn("| **Next** | Ask agent to republish the decision list |", block)
+        self.assertNotIn("`@copilot Q1:", block)
 
     def test_only_ready_ids_drive_summary_and_reply_example(self):
         block = self.decisions("""## Ready
@@ -941,7 +962,7 @@ class StatusBlockTest(unittest.TestCase):
         self.assertIn("**Q8**: Use", block)
         self.assertIn("(recommended: A: Matches import.)", block)
         self.assertIn("**Q13**: Include headers?", block)
-        self.assertIn("`@copilot Q8: <answer>, Q13: <answer>`", block)
+        self.assertIn("`@copilot P42 Q8: <answer>, Q13: <answer>`", block)
         self.assertIn("[Full decision list](https://h/o/r/blob/abc1234/", block)
         self.assertIn("/questions.md)", block)
         for raw in ("Q9:", "Q3:", "Q1:", "[CSV](", "@team", "<b>", "Closes #42"):
@@ -969,7 +990,7 @@ class StatusBlockTest(unittest.TestCase):
         self.assertIn("too long", block)
         self.assertLess(len(block), 3000)
         self.assertNotIn("**Q18**", block)
-        self.assertIn("`@copilot Q12: <answer>, Q18: <answer>`", block)
+        self.assertIn("`@copilot P42 Q12: <answer>, Q18: <answer>`", block)
         approval = self.decisions("## Q17: Implementation approval\n**Question:** " + "x" * 15000,
                                   "approval", "analyze")
         self.assertIn("[Full approval question](", approval)
@@ -992,7 +1013,7 @@ class StatusBlockTest(unittest.TestCase):
             self.assertNotIn("@copilot approve", mixed)
             self.assertNotIn("Q17", mixed)
             self.assertIn("Answer 1 open question", mixed)
-            self.assertIn("`@copilot Q18: <answer>`", mixed)
+            self.assertIn("`@copilot P42 Q18: <answer>`", mixed)
             self.assertIn("separately", mixed)
 
     def test_expanded_gate_details_do_not_invite_approval_in_a_batch(self):
@@ -1019,12 +1040,12 @@ class StatusBlockTest(unittest.TestCase):
         block = self.decisions("## Ready\n## Q8: Format?\n## Blocked\n## Q9: Delimiter?\n"
                                "## Settled\n## Q3: Encoding?\n")
         self.assertIn("Answer 1 open question", block)
-        self.assertIn("`@copilot Q8: <answer>`", block)
+        self.assertIn("`@copilot P42 Q8: <answer>`", block)
         self.assertNotIn("Q9", block)
         self.assertNotIn("Q3", block)
 
     def test_single_ready_example_and_assessment_compatibility(self):
-        self.assertIn("`@copilot Q9: <answer>`", self.decisions("## Ready\n## Q9: Format?\n"))
+        self.assertIn("`@copilot P42 Q9: <answer>`", self.decisions("## Ready\n## Q9: Format?\n"))
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, self.QUESTIONS.replace("analyze", "assess"))
             (d / "intake.md").write_text("# Idea\n", encoding="utf-8")
@@ -1297,7 +1318,7 @@ and record lower-severity findings as risks.
             body, = self.refresh(d, paths=["specs/003-x/spec.md"])
             self.assertIn("### SDD status\n\n| Field | Status |\n| --- | --- |\n"
                           "| **Stage** | Clarify · round 2 |\n| **Tasks** | 1/2 |\n"
-                          "| **Next** | Answer 1 open question |\n"
+                          "| **Next** | Ask agent to republish the decision list |\n"
                           "| **Changes** | Feature artifacts only (1) |\n\n<details open>\n"
                           "<summary>Gate details</summary>\n\n", body)
             details, supporting = body.split("\n\n</details>\n\n")
@@ -1305,7 +1326,7 @@ and record lower-severity findings as risks.
             self.assertTrue(supporting.startswith("Revision:"))
             self.assertLess(supporting.index("Checks unavailable"), supporting.index("Artifacts:"))
             self.assertLess(supporting.index("Artifacts:"), supporting.index("**Q1**"))
-            self.assertIn("Answer in one pull request comment", supporting)
+            self.assertIn("no valid presentation ID", supporting)
             self.assertLess(supporting.index("**Q1**"), supporting.index("Squash preview"))
             self.assertNotIn("| Gate |", supporting)
             for text in ("[link](", "@all", "Closes #23", "<b>"):

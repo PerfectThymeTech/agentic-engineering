@@ -158,7 +158,7 @@ and human cases (US2), and continuous and restarted runs (US3).
   correction supersedes one of two conflicting sources and agrees with the
   other, retain the agreeing evidence and settle the choice. Continue to
   surface any remaining conflicts and invalidate affected dependents.
-- [ ] T012 Bind presentations and replies with an immutable presentation ID per FR-007 and FR-008 (consolidated).
+- [X] T012 Bind presentations and replies with an immutable presentation ID per FR-007 and FR-008 (consolidated).
   Replan and test presentation identity as a contract boundary before
   changing reconciler behavior. Add restart regressions in
   `tooling/tests/test_sdd_decisions.py` for both (1) a partial named reply

@@ -60,16 +60,113 @@ def present(data):
         for item in view[status]:
             data["previous"].append(dict(item, presented={
                 "gate": data["gate"], "revision": data["revision"], "status": status,
+                "presentation_id": "p1",
             }))
     return view
 
 
 def reply(answers, gate="clarify", revision=REVISION):
     return {"feature": FEATURE, "gate": gate, "revision": revision,
-            "author": "reviewer", "source": SOURCE, "answers": answers}
+            "author": "reviewer", "source": SOURCE, "answers": answers, "presentation_id": "p1"}
 
 
 class GroupedReplyTest(unittest.TestCase):
+    def test_partial_reply_survives_unrelated_revision_with_presentation_id(self):
+        data = clarify()
+        data["candidates"].append(dict(choice("Q2"), scope="Another export"))
+        for item in data["candidates"]:
+            data["previous"].append(dict(deepcopy(item), presented={
+                "gate": "clarify", "revision": REVISION, "status": "ready", "presentation_id": "p1",
+            }))
+        data["replies"] = [dict(reply({"Q1": "A"}), presentation_id="p1")]
+        data["revision"] = "new-unrelated-revision"
+        view = decisions.reconcile(data)
+        self.assertEqual([q["id"] for q in view["settled"]], ["Q1"])
+        self.assertEqual([q["id"] for q in view["ready"]], ["Q2"])
+        self.assertEqual(view["settled"][0]["evidence"][0]["answer"], "UTF-8")
+        self.assertEqual(view["reply_issues"], [])
+        restarted = run_cli(json.dumps(data))
+        self.assertEqual(restarted.returncode, 0, restarted.stderr)
+        self.assertEqual(json.loads(restarted.stdout), view)
+
+    def test_late_letter_at_same_revision_is_reported_not_remapped(self):
+        data = clarify()
+        old = deepcopy(data["candidates"][0])
+        old["presented"] = {"gate": "clarify", "revision": REVISION, "status": "ready",
+                            "presentation_id": "p1"}
+        new = deepcopy(old)
+        new["options"] = {"A": "UTF-16", "B": "UTF-8"}
+        new["presented"]["presentation_id"] = "p2"
+        data["previous"] = [old, new]
+        data["candidates"][0]["options"] = new["options"]
+        data["replies"] = [dict(reply({"Q1": "A"}), presentation_id="p1")]
+        view = decisions.reconcile(data)
+        self.assertEqual(view["settled"], [])
+        self.assertEqual(view["ready"][0]["id"], "Q1")
+        self.assertEqual(view["reply_issues"][0]["id"], "Q1")
+        restarted = run_cli(json.dumps(data))
+        self.assertEqual(restarted.returncode, 0, restarted.stderr)
+        self.assertEqual(json.loads(restarted.stdout), view)
+
+    def test_missing_ambiguous_and_reused_presentation_ids_fail_closed(self):
+        data = clarify()
+        present(data)
+        old = deepcopy(data["previous"][0])
+        for reply_id, old_status, new_id in ((None, "ready", None), ("unknown", "ready", None),
+                                              ("p1", "ready", "p2"), ("p1", "superseded", "p2")):
+            with self.subTest(reply_id=reply_id, old_status=old_status, new_id=new_id):
+                data["previous"] = [deepcopy(old)]
+                data["previous"][0]["presented"]["status"] = old_status
+                if new_id:
+                    newer = deepcopy(old)
+                    newer["presented"]["presentation_id"] = new_id
+                    data["previous"].append(newer)
+                response = reply({"Q1": "A"})
+                if reply_id is None:
+                    del response["presentation_id"]
+                else:
+                    response["presentation_id"] = reply_id
+                data["replies"] = [response]
+                result = decisions.reconcile(data)
+                self.assertEqual(result["settled"], [])
+                self.assertEqual(len(result["reply_issues"]), 1)
+
+    def test_partially_stale_batch_keeps_independent_answer_and_reports_other(self):
+        data = clarify()
+        data["candidates"].append(dict(choice("Q2"), scope="Another export"))
+        present(data)
+        data["candidates"][0]["options"]["A"] = "ASCII"
+        data["replies"] = [reply({"Q1": "A", "Q2": "B"})]
+        result = decisions.reconcile(data)
+        self.assertEqual([q["id"] for q in result["settled"]], ["Q2"])
+        self.assertEqual([issue["id"] for issue in result["reply_issues"]], ["Q1"])
+        retired, = result["superseded"]
+        self.assertEqual(retired["presented"]["presentation_id"], "p1")
+        self.assertEqual(retired["presented"]["revision"], REVISION)
+        self.assertEqual(retired["presented"]["status"], "superseded")
+
+    def test_changed_question_with_same_decision_label_does_not_reuse_reply(self):
+        data = clarify()
+        data["candidates"][0]["decision"] = "encoding"
+        present(data)
+        data["candidates"][0]["question"] = "Which encoding must the importer reject?"
+        data["replies"] = [reply({"Q1": "A"})]
+        result = decisions.reconcile(data)
+        self.assertEqual(result["settled"], [])
+        self.assertEqual(result["reply_issues"][0]["id"], "Q1")
+
+    def test_removed_presented_choice_retains_superseded_snapshot(self):
+        data = clarify()
+        present(data)
+        data["candidates"] = [dict(choice("Q2"), scope="Another export")]
+        data["replies"] = [reply({"Q1": "A"})]
+        result = decisions.reconcile(data)
+        retired, = result["superseded"]
+        self.assertEqual(retired["id"], "Q1")
+        self.assertEqual(retired["presented"]["presentation_id"], "p1")
+        self.assertEqual(retired["presented"]["status"], "superseded")
+        self.assertEqual(result["reply_issues"][0]["id"], "Q1")
+
     def test_reworded_choice_keeps_coverage_and_redirects_dependencies(self):
         data = analysis()
         first = data["candidates"][0]
@@ -177,7 +274,8 @@ class GroupedReplyTest(unittest.TestCase):
     def test_published_id_survives_a_superseded_equivalent_alias(self):
         data = clarify()
         retired = dict(choice("Q1"), presented={"gate": "clarify", "revision": "old", "status": "superseded"})
-        published = dict(choice("Q2"), presented={"gate": "clarify", "revision": REVISION, "status": "ready"})
+        published = dict(choice("Q2"), presented={"gate": "clarify", "revision": REVISION, "status": "ready",
+                                                  "presentation_id": "p1"})
         data["previous"] = [retired, published]
         data["replies"] = [reply({"Q2": "A"})]
         view = decisions.reconcile(data)
@@ -682,7 +780,8 @@ class TransitionTest(unittest.TestCase):
     def test_conflicting_reply_cannot_release_a_dependent_in_the_same_batch(self):
         data = self.chain()
         for item in data["previous"]:
-            item["presented"] = {"gate": "clarify", "revision": REVISION, "status": "ready"}
+            item["presented"] = {"gate": "clarify", "revision": REVISION, "status": "ready",
+                                 "presentation_id": "p1"}
         data["replies"] = [dict(reply({"Q1": "B", "Q3": "A"}), source=SOURCE + "9")]
         view = decisions.reconcile(data)
         self.assertEqual([q["id"] for q in view["settled"]], ["Q2"])
@@ -690,7 +789,8 @@ class TransitionTest(unittest.TestCase):
 
     def test_explicit_replacement_cannot_hide_a_conflicting_current_reply(self):
         data = self.chain()
-        data["previous"][0]["presented"] = {"gate": "clarify", "revision": REVISION, "status": "ready"}
+        data["previous"][0]["presented"] = {"gate": "clarify", "revision": REVISION, "status": "ready",
+                                           "presentation_id": "p1"}
         replacement = data["candidates"][-1]["evidence"][0]
         replacement.update(answer="UTF-16", source=SOURCE + "9", supersedes=SOURCE)
         replacement["verification"].update(answer="UTF-16", author="reviewer", source=SOURCE + "9",
@@ -768,6 +868,8 @@ class RestartReplayTest(unittest.TestCase):
     def publish(self, data, view):
         """Persist the presentation, not verification flags or a derived scan."""
         gate = data["gate"]
+        self.presentation_id = f"p{getattr(self, 'presentation_number', 0) + 1}"
+        self.presentation_number = getattr(self, "presentation_number", 0) + 1
         state = "open" if view["ready"] or view["blocked"] else "answered"
         lines = ["---", f"feature: {FEATURE}", f"gate: {gate}", f"round: {len(self.messages) + 1}",
                  f"status: {state}", "---"]
@@ -782,7 +884,10 @@ class RestartReplayTest(unittest.TestCase):
                 for source in item["evidence"]:
                     self.assertNotIn("verification", source)
                     lines.append(f"{source['answer']} — {source['author']} {source['source']}")
-                records.append(dict(item, presented=dict(gate=gate, revision=data["revision"], status=status)))
+                presented = (item.get("presented") if status == "superseded" else
+                             dict(gate=gate, revision=data["revision"], status=status,
+                                  presentation_id=self.presentation_id))
+                records.append(dict(item, presented=presented))
         lines += ["### Records", "```json", json.dumps(records), "```"]
         self.questions.write_text("\n".join(lines) + "\n", encoding="utf-8")
         _, questions = status_block.open_questions(self.directory)
@@ -812,7 +917,7 @@ class RestartReplayTest(unittest.TestCase):
 
     def answer(self, data, ids):
         response = dict(reply(dict.fromkeys(ids, "A"), data["gate"], data["revision"]),
-                        source=SOURCE + str(len(self.messages)))
+                        source=SOURCE + str(len(self.messages)), presentation_id=self.presentation_id)
         self.messages.append(response)
         self.record_replies()
         data["replies"] = [response]
@@ -1046,7 +1151,10 @@ class RestartReplayTest(unittest.TestCase):
             self.assertEqual(ids, ["Q1", "Q2"])
             for responses in ([], [reply({"Q1": "C", "Q2": "approve"}, gate="analyze")]):
                 data["replies"] = responses
-                self.assertEqual(self.reconcile(data), view)
+                result = self.reconcile(data)
+                self.assertEqual({k: v for k, v in result.items() if k != "reply_issues"},
+                                 {k: v for k, v in view.items() if k != "reply_issues"})
+                self.assertEqual(len(result["reply_issues"]), len(responses) * 2)
             directed = self.answer(data, ids)
             self.assertEqual(len(directed["dispositions"]), 2)
             self.assertNotIn("approval", directed)
@@ -1072,6 +1180,12 @@ class LoopContractTest(unittest.TestCase):
         path = self.root / f"tooling/speckit/presets/agentic-sdd/commands/speckit.{command}.wrap.md"
         before, _ = path.read_text(encoding="utf-8").split("{CORE_TEMPLATE}")
         return " ".join(before.split())
+
+    def test_presentation_identity_is_required_in_shared_live_and_resumed_policy(self):
+        text = (self.extension / "templates/questions-template.md").read_text(encoding="utf-8")
+        for term in ("presentation_id", "@copilot P42", "reply_issues", "unrelated revision",
+                     "same revision", "superseded"):
+            self.assertIn(term, text)
 
     def test_shared_record_maps_to_reconciler_and_separates_context_from_prompts(self):
         text = (self.extension / "templates/questions-template.md").read_text(encoding="utf-8")
@@ -1158,7 +1272,7 @@ class RecordBoundaryTest(unittest.TestCase):
         data["candidates"].append(dependent)
         before = deepcopy(data)
         expected = {"ready": [choice()], "blocked": [dependent], "settled": [],
-                    "superseded": [], "dispositions": {}}
+                    "superseded": [], "reply_issues": [], "dispositions": {}}
         self.assertEqual(decisions.reconcile(data), expected)
         self.assertEqual(data, before)
         with tempfile.TemporaryDirectory() as tmp:
