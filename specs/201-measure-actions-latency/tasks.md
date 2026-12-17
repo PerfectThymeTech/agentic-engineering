@@ -64,3 +64,12 @@ handoff rows before pairing windows. Work in ID order: all code tasks share
 the CLI and test module, so no independent parallel pushes are marked.
 Parallel checks within stories can compare queue and execution arithmetic
 (US1), review and continuation links (US2), or rates and layout (US3).
+
+## Phase 7: Convergence
+
+- [ ] T012 [US2] Test conflicting deliveries alongside a final miss in `tooling/tests/test_actions_latency.py`, then retain obligation-level ambiguity through deduplication and handoff classification in `tooling/repo/actions_latency.py` per FR-007/008 (partial).
+  Check: `python3 -m unittest tooling.tests.test_actions_latency -v` reports unknown, not missed, for conflicting publication timestamps and a final miss for that same obligation, in either order. Preserve independent dispatch timing and unrelated obligations.
+- [ ] T013 [US1] Test jobs crossing the observation cutoff in `tooling/tests/test_actions_latency.py`, then preserve evidenced as-of job state in `tooling/repo/actions_latency.py` per FR-001/003 (partial).
+  Check: `python3 -m unittest tooling.tests.test_actions_latency -v` counts a verified start before observation with a finish after it as running and outstanding, retains pickup, and excludes future execution and conclusion. A start after observation must not count as started.
+- [ ] T014 [US3] Test window-local conflicts in `tooling/tests/test_actions_latency.py`, then scope gaps and rate suppression to affected windows in `tooling/repo/actions_latency.py` per FR-008/009 (partial).
+  Check: `python3 -m unittest tooling.tests.test_actions_latency -v` with conflicting timestamps for one push entirely inside the baseline withholds its rates but preserves 6/2 = 3 started jobs per push in the comparison. Conflicts spanning both windows or lacking a reliable time must not imply complete coverage.
