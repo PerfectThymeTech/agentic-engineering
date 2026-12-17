@@ -64,3 +64,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T004–T005 (Phase 3: US1 — Continue approved work)
 - 2026-12-17 — Phase 3: T004 (88cb2b9) and T005 (3c7df9a) published separately. 35 gate/validator and 101 regression tests passed. Preflight requires a verified snapshot; T006 starts Git recovery and T009 supplies verified inputs.
 - 2026-12-17 — paused after T005: Phase 3 done
+- 2026-12-17 — resumed: T006
+- 2026-12-17 — implement session: T006–T007 (Phase 4: US2 — Recover from a confirmed checkpoint)

@@ -1,10 +1,17 @@
-"""Offline replay of the implementation and convergence wrappers at b6155ec."""
+"""Offline replay of the original wrappers and the checkpoint policy."""
 
+import json
 import os
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
+
+from tooling.ci import execution_policy as policy
+from tooling.tests.test_execution_policy import READY
+from tooling.tests.test_gates import PASSED, gates, run as gate
 
 
 PHASES = (4, 11, 2)
@@ -27,9 +34,7 @@ class Replay:
         self.tasks = self.work / "tasks.md"
         self.git("init", "-q", "-b", "feature")
         self.git("init", "-q", "--bare", "-b", "feature", str(self.remote))
-        self.git("config", "user.name", "Replay")
-        self.git("config", "user.email", "replay@example.com")
-        self.git("remote", "add", "origin", str(self.remote))
+        self.configure_worktree()
         self.phases = []
         first = 1
         for number, size in enumerate(PHASES, 1):
@@ -40,6 +45,11 @@ class Replay:
         self.commit("docs(replay): approve tasks Refs #176")
         self.approval = self.git("rev-parse", "HEAD")
         self.git("push", "origin", "HEAD")
+
+    def configure_worktree(self):
+        self.git("config", "user.name", "Replay")
+        self.git("config", "user.email", "replay@example.com")
+        self.git("remote", "add", "origin", str(self.remote))
 
     def git(self, *args):
         date = f"{1700000000 + self.seconds} +0000"
@@ -81,6 +91,17 @@ class Replay:
         if any(line.startswith("=\t") for line in output.splitlines()):
             return
         self.pushes.append(tuple(self.pending))
+        self.pending.clear()
+
+    def fresh_checkout(self):
+        """Simulate a new worker with no local history or timer from the interrupted run."""
+        self.work = self.work.parent / "replacement" / self.work.name
+        self.work.mkdir(parents=True)
+        self.tasks = self.work / "tasks.md"
+        self.git("init", "-q", "-b", "feature")
+        self.configure_worktree()
+        self.git("fetch", "origin", "feature")
+        self.git("merge", "--ff-only", "FETCH_HEAD")
         self.pending.clear()
 
     def ledger(self, reason):
@@ -184,3 +205,196 @@ class CheckpointReplayTest(unittest.TestCase):
         run.publish()
         with self.assertRaisesRegex(AssertionError, "T001 checkbox"):
             run.verify_history(self, 1)
+
+
+class RecoveryTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        run = self.run_git = Replay(Path(tmp.name))
+        for task in ("T001", "T002", "T003"):
+            run.complete(task)
+        run.publish()
+        self.published = run.git("rev-parse", "HEAD")
+        scope = replace(READY.scope, revision=run.approval, feature=run.work.name)
+        writer = replace(READY.writer, branch="feature")
+        self.state = replace(READY, writer=writer, owner=writer, scope=scope, approval=scope)
+        self.session = policy.Session(self.published, self.published, duplicate=False, manual_takeover=False)
+
+    def pending(self, count=2):
+        run = self.run_git
+        batch = policy.Batch()
+        for i in range(4, 4 + count):
+            run.complete(f"T{i:03d}")
+            batch = batch.append(run.git("rev-parse", "HEAD"), run.seconds)
+        self.session = replace(self.session, intended_tip=batch.commits[-1])
+        return batch
+
+    def inspect(self, batch, **changes):
+        changes.setdefault("session", self.session)
+        state = replace(self.state, **changes)
+        return gates.inspect_checkpoint(self.run_git.work, state, batch)
+
+    def test_rejected_push_and_interruption_replay_only_lost_tasks(self):
+        run = self.run_git
+        batch = self.pending()
+        self.assertEqual(self.inspect(batch).action, "publish")
+        remote = f"--git-dir={run.remote}"
+        run.git(remote, "config", "receive.hideRefs", "refs/heads/feature")
+        with self.assertRaises(subprocess.CalledProcessError):
+            run.publish()
+        run.git(remote, "config", "--unset", "receive.hideRefs")
+        failed = replace(batch, outcome="failed")
+        self.assertEqual(self.inspect(failed).action, "retry")
+        run.fresh_checkout()
+        result = self.inspect(failed)
+        self.assertEqual(result.action, "resume")
+        self.assertEqual(result.checkpoint.sha, self.published)
+        self.assertEqual(result.checkpoint.completed, ("T001", "T002", "T003"))
+        self.assertEqual(result.checkpoint.open[:2], ("T004", "T005"))
+        for task in result.checkpoint.open[:2]:
+            run.complete(task)
+        run.publish()
+        self.assertEqual(run.replayed, 2)
+        run.verify_history(self, 5)
+
+    def test_third_unpublished_commit_is_the_replay_bound(self):
+        run = self.run_git
+        batch = self.pending(3)
+        self.assertEqual(self.inspect(batch).action, "publish")
+        run.fresh_checkout()
+        result = self.inspect(replace(batch, outcome="unknown"))
+        for task in result.checkpoint.open[:3]:
+            run.complete(task)
+        self.assertEqual(run.replayed, policy.MAX_PENDING)
+        run.publish()
+        run.verify_history(self, 6)
+
+    def test_lost_acknowledgement_and_competing_advance_never_replay(self):
+        run = self.run_git
+        batch = replace(self.pending(), outcome="unknown")
+        run.publish()
+        run.fresh_checkout()
+        result = self.inspect(batch)
+        self.assertEqual((result.action, result.checkpoint.completed[-1]), ("confirmed", "T005"))
+        self.assertEqual(result.checkpoint.open[0], "T006")
+        self.assertEqual(run.replayed, 0)
+        run.ledger("another writer")
+        result = self.inspect(batch)
+        self.assertEqual((result.action, result.included), ("yield", True))
+        self.assertEqual(result.checkpoint.completed[-1], "T005")
+        run.verify_history(self, 5)
+
+    def test_dirty_or_mismatched_batch_and_missing_history_block_publication(self):
+        run = self.run_git
+        batch = self.pending()
+        bad = replace(batch, commits=batch.commits[1:])
+        self.assertEqual(self.inspect(bad).action, "stop")
+        (run.work / "unfinished").write_text("partial", encoding="utf-8")
+        result = self.inspect(batch)
+        self.assertEqual((result.action, result.checkpoint.completed[-1]), ("stop", "T003"))
+        self.assertTrue(result.unfinished)
+        run.git("add", "unfinished")
+        self.assertEqual(self.inspect(batch).action, "stop")
+        run.git("remote", "remove", "origin")
+        result = self.inspect(batch)
+        self.assertEqual((result.action, result.checkpoint), ("stop", None))
+
+    def test_extra_commit_or_reopened_task_cannot_be_published_as_the_same_batch(self):
+        run = self.run_git
+        batch = self.pending()
+        run.tasks.write_text(run.tasks.read_text().replace("[X] T005", "[ ] T005"))
+        run.commit("docs(replay): reopen T005 Refs #176")
+        self.assertEqual(self.inspect(batch).action, "stop")
+        self.session = replace(self.session, intended_tip=run.git("rev-parse", "HEAD"))
+        self.assertEqual(self.inspect(batch).action, "stop")
+
+    def test_duplicate_takeover_and_stale_writer_yield_without_writing(self):
+        batch = self.pending()
+        for override in (dict(duplicate=True), dict(manual_takeover=True), dict(duplicate=None)):
+            with self.subTest(override=override):
+                session = replace(self.session, **override)
+                self.assertEqual(self.inspect(batch, session=session).action, "yield")
+        for override in (dict(owner=None), dict(writer=replace(self.state.writer, session="other")),
+                         dict(triage_busy=True), dict(hold=True), dict(approval=None)):
+            self.assertEqual(self.inspect(batch, **override).action, "yield")
+        run = self.run_git
+        run.git("push", "origin", f"{batch.commits[0]}:refs/heads/feature")
+        result = self.inspect(batch)
+        self.assertEqual((result.action, result.included), ("yield", False))
+        self.assertEqual(result.checkpoint.completed[-1], "T004")
+        self.assertEqual(run.git("rev-parse", "HEAD"), batch.commits[-1])
+        self.assertEqual(run.git(f"--git-dir={run.remote}", "rev-parse", "HEAD"), batch.commits[0])
+
+    def test_unavailable_start_invalid_tip_and_ambiguous_task_history_stop(self):
+        batch = self.pending()
+        for field, value in (("start_revision", "0" * 40), ("expected_head", "HEAD"),
+                             ("intended_tip", "--all"), ("intended_tip", batch.commits[0])):
+            session = replace(self.session, **{field: value})
+            self.assertEqual(self.inspect(batch, session=session).action, "stop")
+        run = self.run_git
+        run.append_phase("Duplicate task", ["T001"])
+        run.ledger("ambiguous")
+        result = self.inspect(batch)
+        self.assertEqual((result.action, result.checkpoint), ("stop", None))
+
+    def preflight(self, *args, **environment):
+        run = self.run_git
+        state = replace(self.state, session=self.session)
+        env = {"SDD_SESSION_ID": "run-1", **environment}
+        with patch.object(gates, "RUNTIME_DIR", run.work.parent / ".runtime"), \
+                patch.dict(os.environ, env, clear=True):
+            _, out = gate("budget", "--feature-dir", str(run.work), "--format", "json",
+                          "--event", *args, execution=state)
+        return json.loads(out)
+
+    def add_ledger(self):
+        run = self.run_git
+        feature = ("--feature-dir", str(run.work))
+        gate("init", *feature, "--issue", "176")
+        gate("set", *feature, *PASSED[:5], "approved_by=maintainer", "implement=in-progress")
+        (run.work / "spec.md").touch()
+        run.commit("docs(replay): record test approval Refs #176")
+
+    def test_resume_cannot_bypass_reserve_or_open_a_new_batch_over_pending_work(self):
+        self.add_ledger()
+        run = self.run_git
+        run.publish()
+        self.session = replace(self.session, expected_head=run.git("rev-parse", "HEAD"))
+        scope = self.state.scope
+        capacity = self.state.capacity
+        resources = {}
+        for name in ("time", "context", "cost"):
+            resource = getattr(capacity, name)
+            resources[name] = replace(resource, bound=replace(resource.bound, scope=scope),
+                                      spent=replace(resource.spent, scope=scope))
+        self.state = replace(self.state, capacity=replace(capacity, usage=replace(capacity.usage, scope=scope),
+                                                          **resources))
+        self.assertFalse(self.preflight("resume")["stop"])
+        self.assertEqual(self.preflight("resume", SDD_SESSION_START="1000000")["next"], "handoff")
+        self.pending(1)
+        self.assertTrue(self.preflight("resume")["stop"])
+
+    def test_preflight_confirms_only_after_verified_remote_inclusion(self):
+        self.add_ledger()
+        batch = self.pending(1)
+        due = self.preflight("phase", "--pending", batch.commits[0])
+        self.assertEqual((due["publish"], due["recovery"]["action"]), ("due", "publish"))
+        early = self.preflight("confirmed")
+        self.assertEqual((early["stop"], early["publish"]), (True, "reconcile"))
+        self.assertEqual(self.preflight("before")["pending"], 1)
+        self.run_git.publish()
+        confirmed = self.preflight("confirmed")
+        self.assertEqual((confirmed["publish"], confirmed["pending"]), ("none", 0))
+        self.assertEqual(confirmed["recovery"]["checkpoint"]["completed"][-1], "T004")
+
+    def test_reordered_ticks_and_ledger_only_commit_keep_the_last_published_id(self):
+        run = self.run_git
+        for task in ("T010", "T005"):
+            run.tasks.write_text(run.tasks.read_text().replace(f"[ ] {task}", f"[X] {task}"))
+            run.commit(f"feat(replay): complete ({task}) Refs #176")
+        run.ledger("handoff")
+        self.session = replace(self.session, expected_head=run.git("rev-parse", "HEAD"))
+        result = self.inspect(policy.Batch())
+        self.assertEqual((result.action, result.checkpoint.completed[-2:]), ("resume", ("T010", "T005")))
+        self.assertEqual(result.checkpoint.open[0], "T004")

@@ -34,6 +34,31 @@ class Writer:
     actor: str
 
 
+@dataclass(frozen=True)
+class Session:
+    start_revision: str
+    expected_head: str
+    duplicate: bool
+    manual_takeover: bool
+    intended_tip: str | None = None
+
+
+@dataclass(frozen=True)
+class Checkpoint:
+    sha: str
+    completed: tuple[str, ...]
+    open: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Recovery:
+    action: Literal["resume", "publish", "retry", "confirmed", "yield", "stop"]
+    reason: str
+    checkpoint: Checkpoint | None = None
+    included: bool = False
+    unfinished: bool | None = None
+
+
 class Consumed(NamedTuple):
     restarts: int
     sessions: int
@@ -214,6 +239,49 @@ class Execution:
     converged: bool
     capacity: Capacity | None
     publish: Publication = "none"
+    session: Session | None = None
+
+    def approved(self) -> bool:
+        approval = self.approval
+        return (approval is not None and self.scope == approval and type(approval.pr) is int
+                and approval.pr > 0 and all(map(_identifier, (approval.repository, approval.feature,
+                                                            approval.human, approval.baseline, approval.revision))))
+
+    def owns(self) -> bool:
+        owner = self.owner
+        return (owner is not None and self.writer == owner
+                and all(map(_identifier, (owner.branch, owner.session, owner.actor)))
+                and (self.session is None or (self.session.duplicate is False
+                                              and self.session.manual_takeover is False)))
+
+    def may_publish(self) -> bool:
+        return self.approved() and self.owns() and self.triage_busy is False and self.hold is False
+
+
+def recovery(state: Execution, batch: Batch, checkpoint: Checkpoint, *, local: str, included: bool,
+             unfinished: bool, pending: tuple[str, ...] | None) -> Recovery:
+    """A publication decision is valid only for the observed pair of tips, never a grant to work."""
+    session = state.session
+
+    def result(action, reason):
+        return Recovery(action, reason, checkpoint, included, unfinished)
+
+    if not state.may_publish() or session is None:
+        return result("yield", "writer superseded or unverified")
+    if unfinished:
+        return result("stop", "unfinished work in checkout")
+    if checkpoint.sha != session.expected_head:
+        if included and checkpoint.sha == session.intended_tip and local == checkpoint.sha:
+            return result("confirmed", "remote includes intended tip")
+        return result("yield", "remote head changed")
+    if local == checkpoint.sha:
+        return result("resume", "resume from confirmed checkpoint")
+    if (not pending or pending != batch.commits or len(pending) > MAX_PENDING or pending[-1] != local
+            or session.intended_tip != local or batch.outcome not in ("pending", "failed", "unknown")):
+        return result("stop", "unverified local batch")
+    if batch.outcome != "pending":
+        return result("retry", "retry the same commits only")
+    return result("publish", "clean fast-forward publication")
 
 
 @dataclass(frozen=True)
@@ -253,15 +321,8 @@ class Decision:
 
 def decide(state: Execution, *, handoff: Handoff | None = None) -> Decision:
     """Choose one primary reason. A stale writer must not even flush a due batch."""
-    approval = state.approval
-    owner = state.owner
-    approved = (approval is not None and state.scope == approval and type(approval.pr) is int
-                and approval.pr > 0 and all(map(_identifier, (approval.repository, approval.feature,
-                                                            approval.human, approval.baseline, approval.revision))))
-    owns = (owner is not None and state.writer == owner
-            and all(map(_identifier, (owner.branch, owner.session, owner.actor))))
     superseded = handoff.yield_reason() if handoff is not None else ""
-    may_publish = approved and owns and not superseded and state.triage_busy is False and state.hold is False
+    may_publish = state.may_publish() and not superseded
     publish = state.publish if may_publish else "none"
 
     def stop(reason: str) -> Decision:
@@ -269,7 +330,7 @@ def decide(state: Execution, *, handoff: Handoff | None = None) -> Decision:
 
     if state.hold is not False:
         return stop("human hold")
-    if not approved:
+    if not state.approved():
         return stop("approval missing or scope changed")
     if state.questions_open is not False:
         return stop("open questions")
@@ -279,7 +340,7 @@ def decide(state: Execution, *, handoff: Handoff | None = None) -> Decision:
         return stop("convergence limit reached")
     if state.triage_busy is not False:
         return Decision("none", "handoff", "review triage has priority", "triage")
-    if not owns:
+    if not state.owns():
         return stop("writer not verified")
     if superseded:
         return Decision("none", "handoff", superseded, "current writer")
@@ -295,7 +356,7 @@ def decide(state: Execution, *, handoff: Handoff | None = None) -> Decision:
         return Decision(publish, "complete", "converged", "reviewers")
     if state.capacity is None:
         return stop("capacity unknown")
-    blocker = state.capacity.blocker(approval, owner, restart=handoff is not None)
+    blocker = state.capacity.blocker(state.approval, state.owner, restart=handoff is not None)
     if blocker:
         return stop(blocker)
     if state.work_remaining is not True or state.converged is not False:

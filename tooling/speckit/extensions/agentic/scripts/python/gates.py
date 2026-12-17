@@ -26,7 +26,8 @@ Usage:
 For execution, supply the ordered unpublished task SHAs (repeat ``--pending``)
 with ``--event commit`` immediately after a tested commit. Use ``--event before``
 before work, repeat ``--event`` for coincident triggers, and use ``--event
-confirmed`` only after verifying remote inclusion. The timer is advisory.
+confirmed`` only after verifying remote inclusion. Use ``--event resume`` to
+reconcile a new session against the live branch. The timer is advisory.
 Omitted duration before an action means unknown. Only the trusted adapter can
 supply an Execution snapshot; CLI flags and disposable timers cannot grant work.
 
@@ -62,6 +63,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -735,6 +737,99 @@ def _execution_policy():
     return module
 
 
+def _git(directory: Path, *args: str) -> str:
+    result = subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs", *args], cwd=directory,
+                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, timeout=30, check=True,
+                            capture_output=True, encoding="utf-8")
+    return result.stdout.rstrip("\n")
+
+
+def _remote_tip(root: Path, branch: str) -> str:
+    ref = f"refs/heads/{branch}"
+    _git(root, "check-ref-format", ref)
+    # Fetch objects without updating the checkout, tracking refs or another worker's FETCH_HEAD.
+    _git(root, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", ref)
+    sha, name = _git(root, "ls-remote", "--exit-code", "--refs", "origin", ref).split("\t")
+    if name != ref or not re.fullmatch("[0-9a-f]{40}", sha):
+        raise ValueError("ambiguous remote head")
+    _git(root, "cat-file", "-e", f"{sha}^{{commit}}")
+    return sha
+
+
+def _task_history(root: Path, path: str, start: str, tip: str):
+    """Order completions by first-parent checkbox transitions, not task number or file order."""
+    def tasks_at(sha):
+        tasks = {}
+        for line in _git(root, "show", f"{sha}:{path}").splitlines():
+            match = TASK_RE.match(line)
+            if match:
+                mark, task = match.groups()
+                if task in tasks:
+                    raise ValueError("duplicate task")
+                tasks[task] = mark != " "
+        if not tasks:
+            raise ValueError("missing tasks")
+        return tasks
+
+    tasks = tasks_at(start)
+    completed = [task for task, done in tasks.items() if done]
+    commits = []
+    changes = _git(root, "rev-list", "--first-parent", "--reverse", f"{start}..{tip}", "--", path)
+    for sha in changes.splitlines():
+        after = tasks_at(sha)
+        ticks = [task for task, done in after.items() if done and not tasks.get(task)]
+        if not tasks.keys() <= after.keys() or len(ticks) > 1 or any(task not in tasks for task in ticks):
+            raise ValueError("ambiguous task transition")
+        completed = [task for task in completed if after[task]]
+        if ticks:
+            completed.extend(ticks)
+            commits.append(sha)
+        tasks = after
+    return tuple(completed), tuple(task for task, done in tasks.items() if not done), tuple(commits)
+
+
+def inspect_checkpoint(feature: Path, state, batch):
+    """Read a live branch snapshot. Never push, reset, or infer publication from a tool result."""
+    policy = _execution_policy()
+    session = state.session
+    if not state.may_publish() or session is None:
+        return policy.Recovery("yield", "writer or approval unverified")
+    try:
+        feature = feature.resolve()
+        root = Path(_git(feature, "rev-parse", "--show-toplevel")).resolve()
+        path = (feature / "tasks.md").relative_to(root).as_posix()
+        branch = _git(root, "symbolic-ref", "--short", "HEAD")
+        if branch != state.writer.branch or feature.name != state.scope.feature:
+            return policy.Recovery("yield", "checkout does not match writer")
+        start, expected, intended = session.start_revision, session.expected_head, session.intended_tip
+        approval = state.approval.revision
+        revisions = [approval, start, expected] + ([intended] if intended is not None else [])
+        if not all(isinstance(sha, str) and re.fullmatch("[0-9a-f]{40}", sha) for sha in revisions):
+            raise ValueError("invalid revision")
+        remote = _remote_tip(root, branch)
+        local = _git(root, "rev-parse", "HEAD")
+        _git(root, "merge-base", "--is-ancestor", start, expected)
+        _git(root, "merge-base", "--is-ancestor", expected, remote)
+        history = _git(root, "rev-list", "--first-parent", "--max-count=4096", remote).splitlines()
+        if approval not in history or expected not in history:
+            raise ValueError("incomplete checkpoint history")
+        completed, opened, _ = _task_history(root, path, approval, remote)
+        checkpoint = policy.Checkpoint(remote, completed, opened)
+        pending = None
+        if local != remote and expected == remote:
+            _git(root, "merge-base", "--is-ancestor", remote, local)
+            local_done, _, pending = _task_history(root, path, remote, local)
+            if len(local_done) != len(completed) + len(pending):
+                pending = None
+        dirty = bool(_git(root, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"))
+        if local != _git(root, "rev-parse", "HEAD"):
+            raise ValueError("local head changed")
+        return policy.recovery(state, batch, checkpoint, local=local, included=intended in history,
+                               unfinished=dirty, pending=pending)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return policy.Recovery("stop", "checkpoint history unavailable or ambiguous")
+
+
 def _timer_path(session: str) -> Path | None:
     if not session:
         return None
@@ -804,7 +899,7 @@ def _checkpoint_notice(session: str, reserve: bool) -> str:
 
 def _pending_batch(policy, args, timer, now):
     """Only a first commit following a known empty batch can start a new clock."""
-    if (not set(args.event) <= policy.BATCH_EVENTS | {"before", "commit", "confirmed"}
+    if (not set(args.event) <= policy.BATCH_EVENTS | {"before", "commit", "confirmed", "resume"}
             or not _valid_commits(args.pending, policy)
             or (args.duration_seconds is not None and args.duration_seconds < 0)
             or ("commit" in args.event and not args.pending)):
@@ -880,18 +975,41 @@ def _preflight(args, session: str, budget: dict, execution) -> dict:
     if batch.commits and publish == "none" and decision.next != "work":
         # A stop is an early checkpoint, but only the policy can authorize publication.
         decision = policy.decide(replace(state, publish="due"))
+    details = {}
+    if "resume" in events and state.session is None:
+        return dict(stop=True, publish="none", next="human", actor="human", reason="session evidence unavailable")
+    if state.session and state.may_publish() and (decision.publish != "none" or "confirmed" in events
+                                                  or "resume" in events):
+        recovery = inspect_checkpoint(feature, state, batch)
+        details["recovery"] = asdict(recovery)
+        if recovery.action == "yield":
+            return dict(**details, stop=True, publish="none", next="handoff", actor="current writer",
+                        reason=recovery.reason)
+        if recovery.action == "stop":
+            decision = policy.Decision("reconcile", "human", recovery.reason, "human")
+        elif "confirmed" in events and recovery.action != "confirmed":
+            decision = policy.Decision("reconcile", "work", "publication unconfirmed", "agent")
+        elif recovery.action == "confirmed" and "confirmed" not in events:
+            decision = policy.Decision("reconcile", "work", "record verified confirmation", "agent")
+        elif recovery.action == "resume" and "resume" in events:
+            batch = policy.Batch()
+            decision = policy.decide(replace(state, publish="none"))
+        elif recovery.action == "resume":
+            decision = policy.Decision("reconcile", "human", "no matching local batch", "human")
+        if "confirmed" in events and decision.publish == "reconcile":
+            batch = policy.Batch(tuple(timer.get("commits", [])), timer.get("start"), "unknown")
+
     if reserve and decision.next == "work" and decision.publish != "reconcile":
         decision = replace(decision, next="handoff", reason="shutdown reserve")
-
-    if (writer and writer == state.owner and scope and scope == state.approval
-            and state.triage_busy is False and not state.hold):
+    if state.may_publish():
         saved = _write_timer(path, {"feature": identity, "commits": batch.commits, "start": batch.start,
                                     "publish": decision.publish, "next": decision.next, "actor": decision.actor})
         if not saved and batch.commits and decision.can_work:
             decision = replace(decision, publish="due", reason="checkpoint timer unavailable")
     start = batch.start
     left = max(0, policy.CHECKPOINT_SECONDS - (now - start)) if start is not None and 0 <= start <= now else None
-    return {**asdict(decision), "pending": len(batch.commits), "seconds_left": left, "stop": not decision.can_work}
+    return {**asdict(decision), **details, "pending": len(batch.commits), "seconds_left": left,
+            "stop": not decision.can_work}
 
 
 def cmd_budget(args: argparse.Namespace) -> int:
