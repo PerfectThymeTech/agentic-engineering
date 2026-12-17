@@ -334,33 +334,50 @@ contract with its compiled workflows, operator guidance and verified checks.
 
 ## Phase 9: Convergence
 
-T023 supersedes the earlier recovery wording in completed T020–T022; those
-tasks document work under the previous design, not approval of this revision.
+T023–T024 supersede the earlier recovery wording in completed T020–T022;
+those tasks document work under the previous design, not approval of this
+revision. Execute T023 before T024, only after renewed approval.
 
-- [ ] T023 [US3] Test then implement explicit, authorized #154 reconciliation
-  only after verified-history restoration fails, following
-  `contracts/review.md`'s recovery contract and `data-model.md`'s Recovery
-  attestation and Outstanding-finding record. Independently validate the
-  bounded complete inventory, original review, source and revision, trusted
-  workflow/run/attempt and run-to-review association, finding content and
-  identities, mirrors, and all later dispositions; retain closure evidence.
-  Persist and independently read back a trusted coordinator attestation and
-  complete reservation before re-review. Test receipt and reservation loss,
-  valid surviving evidence, edited or conflicting reviews, forged association,
-  deleted or incomplete history, withdrawn dispositions, unauthorized or
-  stale decisions, persistence failure, replay and over-capacity in
+- [ ] T023 [US3] Test then implement the revised `contracts/review.md`
+  recovery and rendering contract in `tooling/ci/spec_findings.py`,
+  `tooling/ci/triage_sweep.py`, `tooling/ci/triage_decisions.py` and affected
+  workflows as needed. Follow `data-model.md`
+  `Outstanding-finding record.repository and PR`,
+  `Outstanding-finding record.predecessor record`,
+  `Outstanding-finding record.verified receipt or authenticated retained evidence per finding`,
+  `Outstanding-finding record.source target and request per finding`,
+  `Outstanding-finding record.completeness marker`,
+  `Outstanding-finding record.count`, `Outstanding-finding record.canonical digest`,
+  `Outstanding-finding record.finding identities and source digests`,
+  `Outstanding-finding record.mirror root IDs and digests`,
+  `Outstanding-finding record.closure history and evidence`,
+  `Outstanding-finding record.latest trusted coordinator edit`,
+  `Disposition.source link` and `Disposition.reason or proof`.
+  Verify the latest coordinator edit, retained mirror identities against live
+  comments, and closure sources, actors and reason digests; reopen or block
+  when proof is withdrawn. Do not truncate the 65,000-byte record. When both
+  receipt and authenticated reservation are lost, block until original
+  authenticated evidence is restored; retain verified recovery when
+  sufficient trusted evidence survives. Use one pinned-publisher-compatible
+  renderer before hashing and on read-back of reasons, review records and
+  mirrors; retain original decision links and raw-reason digests.
+  Cover receipt and reservation loss, valid surviving evidence, unverified
+  editor and recomputed digest, live mirror mismatch, withdrawn or incomplete
+  closure evidence, edited or conflicting reviews, persistence failure,
+  replay and over-capacity; include underscores, team mentions, code spans
+  and altered publisher text in
   `tooling/tests/test_spec_findings.py`, `tooling/tests/test_sweep_replay.py`
-  and `tooling/tests/test_triage_decisions.py`. Update
-  `tooling/ci/spec_findings.py`, `tooling/ci/triage_sweep.py`,
-  `tooling/ci/triage_decisions.py` and `.github/workflows/sdd-triage-sweep.yml`
-  as needed for evidence validation, authorized selection and attestation;
-  uncertain evidence must block and no clean review may erase history. Run
+  and `tooling/tests/test_triage_decisions.py`. Run
   `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_sweep_replay tooling.tests.test_triage_decisions`
-  and record the result in ledger history. (US3/AC3, FR-005; partial)
+  and record results in ledger history: sufficient verified evidence preserves
+  findings and mirror routing, invalid or incomplete history blocks, and
+  identical publisher-rendered content round-trips without accepting edits.
+  (US3/AC3, FR-003, FR-005, FR-008–009)
 
-- [ ] T024 [US3] Update `docs/setup.md` for the verified receipt-loss recovery
-  contract after T023. Describe the required evidence, attributed #154 request,
-  coordinator read-back, failure and escalation paths, and retention limits;
+- [ ] T024 [US3] Update `docs/setup.md` for the revised recovery
+  contract after T023. Describe required original evidence, latest-edit and
+  mirror/closure verification, coordinator read-back, failure and escalation
+  paths, the deferred alternative provenance mechanism and retention limits;
   never direct a maintainer to activate enforcement or infer completeness.
   Check its recovery procedure against `contracts/review.md` and
   `quickstart.md`: unavailable or unverifiable evidence stays blocked.

@@ -78,15 +78,20 @@ replacement before rollout, not just a successful dispatch.
    records fail closed with actionable recovery. When no complete
    authenticated reservation record is available, first restore the complete
    outstanding set from verifiable publication history. If that cannot
-   establish completeness, allow explicit, attributed #154 reconciliation
-   only when the coordinator independently verifies the complete inventory,
-   original publications and all subsequent dispositions under the
+   establish completeness, remain blocked until original authenticated
+   evidence is restored under the
    [recovery contract](contracts/review.md#recovery-without-a-receipt-and-reservation).
-   Persist and read back both the coordinator's immutable attestation and
-   complete reservation record before re-review; uncertain coverage blocks.
+   Preserve verified recovery when sufficient trusted evidence survives.
+   Verify the latest trusted coordinator edit, retained mirror roots and
+   digests against live comments, and closure evidence before using a record;
+   unverified or incomplete history blocks. Persist and read back the
+   authenticated complete reservation before re-review.
+   Use one pinned-publisher-compatible renderer before hashing and on
+   read-back for dismissal reasons, review records and mirrors; retain
+   original decision links and raw-reason digests.
    Add regression-first coverage for publication
-   history restoration, artifact loss between reservations, explicit human
-   reconciliation, expired manifests, and failed or partial publications
+   history restoration, artifact loss between reservations, edit provenance,
+   mirror and closure restoration, publisher transformations, expired manifests, and failed or partial publications
    with complete and incomplete history.
 5. **FR-001, FR-010–011, SC-005:** Implement the [mode contract](contracts/review.md#activation)
    across gate, sweep, publisher, triage and generated locks. First replay
@@ -137,15 +142,18 @@ Historical artifacts may be unavailable without blocking a verified
 replacement only when this authenticated, bounded record proves complete
 coverage. Missing or incomplete history never means no findings. The
 recovery order is to restore complete history from verifiable publication
-evidence first. If that fails, an authorized human may explicitly reconcile
-the complete known set through the existing attributed #154 triage process.
-The [later provenance decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7807383454)
-requires independent verification of surviving GitHub evidence for the
-complete inventory, original publications and all later dispositions, not
-merely the human's assertion. Persist and verify the coordinator's immutable
-recovery attestation and bounded reservation record before a fresh review;
-if evidence cannot prove completeness, stay blocked. This may leave legacy
-cases blocked when suitable evidence no longer exists. Reuse existing
-permissions and #154; do not activate enforcement. T023 and its follow-up in
+evidence first. The [pass-7 decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7808931809)
+supersedes the earlier alternative-provenance proposal only when both the
+original receipt and authenticated reservation are lost: remain blocked
+until original authenticated evidence is restored. Preserve verified recovery
+when sufficient trusted evidence survives. Require trusted latest-edit
+provenance, retained mirror and closure history, and one renderer compatible
+with the pinned publisher. If evidence cannot prove completeness, stay
+blocked; this may leave legacy cases blocked. A new alternative provenance
+mechanism is deferred because no surviving source was identified that proves
+both complete history and exact run-to-review binding. A human assertion,
+editable bot comment, recomputable digest or fresh review cannot do so.
+Reuse existing permissions and #154 for ordinary dispositions; do not
+activate enforcement. T023 and its follow-up in
 `tasks.md` require fresh analysis and explicit approval before implementation
 or convergence resumes.

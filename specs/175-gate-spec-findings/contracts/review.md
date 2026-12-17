@@ -90,7 +90,9 @@ not literal `on`. Do not change the automation switch's existing jobs.
    must first upload an immutable manifest unique to this run and attempt.
    Include the target, reservation ID, run ID and attempt, canonical record
    SHA-256, count and proposed mirror keys with SHA-256 digests of their
-   content and anchors. Use the same canonical JSON encoding at both ends
+   content and anchors. Apply the pinned-publisher-compatible renderer
+   described under [Decisions and output](#decisions-and-output) before
+   sealing the manifest and again when verifying read-back. Use the same canonical JSON encoding at both ends
    (UTF-8, sorted object keys, no insignificant whitespace, array order
    preserved). Include `prior_id` when present. Store no raw agent output.
    Pin the review publisher to the workflow bot.
@@ -112,20 +114,29 @@ not literal `on`. Do not change the automation switch's existing jobs.
    record, verdict, count and mirror map. No raw logs or credentials.
    Before accepting the publication, the serialized coordinator must persist
    the complete outstanding change findings in the active bot-owned
-   reservation record. Carry forward every still-open item from the previous
-   complete record, apply only verified dispositions, then add findings from
-   this verified publication. Retain each stable finding ID, source review
+   reservation record. Carry forward the complete finding and closure history
+   from the previous complete record, apply only verified dispositions, then
+   add findings from this verified publication. Retain each stable finding ID, source review
    and item identity, source target and request, severity, intent, location
-   or requirement, rationale and canonical item digest. Bind the record to
+   or requirement, rationale, canonical item digest, verified mirror root IDs
+   and content digests, and closure evidence, including source, actor and
+   raw-reason digest where applicable. Bind the record to
    the repository and PR, its predecessor record, and the verified receipt
-   or independently verified recovery provenance below for each finding;
+   or authenticated retained evidence for each finding;
    bind new findings to the current reviewed target and
    request. Include an explicit completeness marker, item count and canonical
    digest. An empty set is an explicit complete record with count zero. On
-   every read, verify the single reservation comment's bot/App authorship,
+   every read, verify the single reservation comment's bot/App authorship and
+   latest edit as an authorized trusted-coordinator update, as well as its
    marker, repository, PR, predecessor, target and request, schema, count,
-   digest and provenance links. The digest checks integrity, not provenance by
-   itself. Keep the serialized comment within the existing 65,000-byte
+   digest and provenance links. Original authorship and a recomputable digest
+   do not authenticate the current contents. Unverified editor, edit origin or
+   evidence requires authenticated restoration or blocks. Revalidate retained
+   mirror identities and digests against live comments; missing, altered or
+   inconsistent mirror evidence blocks instead of silently duplicating or
+   detaching a finding. Revalidate each closure against its source evidence:
+   if proof is withdrawn reopen the affected finding or block; incomplete
+   history blocks. Keep the serialized comment within the existing 65,000-byte
    limit; on overflow, never truncate or accept the publication, and block
    with recovery instructions.
 5. Consumers verify the artifact's owning run, trusted repository/workflow
@@ -136,87 +147,38 @@ not literal `on`. Do not change the automation switch's existing jobs.
    readiness from historical artifact availability: a verified current
    replacement may supersede an expired manifest or failed earlier
    publication only when the authenticated reservation record proves
-   complete coverage of every outstanding change finding and the replacement
-   carries each item forward or verifies its disposition. A failed or partial
+   complete coverage of finding and closure history and the replacement
+   carries each outstanding item forward or verifies its disposition. A failed or partial
    attempt cannot erase findings or establish completeness. If the record is
    absent, malformed, incomplete, untrusted, over capacity, or fails to cover
    a known item, block and give actionable reconciliation instructions; never
    interpret missing evidence as an empty set. When no complete authenticated
    reservation record is available, first attempt to restore the complete
    outstanding set from verifiable publication history. If that cannot
-   establish completeness, remain blocked until an authorized human explicitly
-   reconciles the complete set through the existing #154 attributed triage
-   process and the coordinator independently verifies the evidence below.
-   A fresh-review request or a clean review alone is not reconciliation.
+   establish completeness, remain blocked until sufficient original
+   authenticated evidence is restored. A fresh-review request or a clean
+   review alone is not reconciliation.
    If the full set cannot be established, remain blocked with recovery
    instructions. Treat untrusted copies as unrelated, not blockers or approval.
 
 ### Recovery without a receipt and reservation
 
-This path applies only after complete restoration from verified publication
-history fails. A #154 decision is a request to reconcile, not proof of
-completeness or a dismissal. Bind its original, unedited, explicit selection
-to the current repository, PR, head and evidence snapshot; revalidate its
-author's current write access, blocklist status, single-use code and source
-before persistence. Reject stale, blanket, edited, replayed or unauthorized
-requests.
+When both the original verified receipt and authenticated reservation are
+unavailable, block until the original authenticated evidence is restored.
+Do not substitute #154 reconciliation, a maintainer assertion, editable bot
+comment, unkeyed digest, a new review, or a proposed alternative checkpoint
+for it. A new alternative provenance mechanism is deferred to a separately
+designed change. This restriction does not discard verified recovery where
+sufficient trusted evidence survives.
 
-The trusted default-branch coordinator independently verifies all of the
-following from surviving GitHub evidence, not from the decision's assertion:
-
-1. Establish a complete, bounded inventory of all relevant publication
-   attempts, reviews, and subsequent disposition attempts for this PR through
-   the recovery snapshot. Paginate every source. An authenticated surviving
-   checkpoint must establish the start and coverage of the inventory, including
-   deleted or unavailable entries; a current list alone cannot prove that
-   nothing was deleted. Missing pages, inaccessible history or unexplained
-   gaps block. A checkpoint is acceptable only if its trusted producer,
-   repository, PR, covered interval and unaltered contents are independently
-   verifiable, not merely because it has a bot author or a digest.
-2. For every publication, verify the original GitHub review ID, repository,
-   PR, reviewed full SHA, source branch and request against the live review
-   and surviving trusted evidence. Verify the default-branch publishing
-   workflow identity and revision, run ID and attempt, its expected event,
-   successful validation and publication steps, and the association of that
-   exact run and attempt with that exact review. A copied footer, matching
-   timestamp or author name is not that association.
-3. Verify the complete canonical finding list, count, stable IDs, source
-   keys, severity, intent, location or requirement, rationale, carry-forward
-   links and any inline mirror identities against the original unedited
-   review and a surviving immutable run-attempt manifest or equivalent
-   independently authenticated publication evidence. Verify that evidence's
-   owning trusted run and attempt through GitHub. Compare the canonical
-   content, not only a human-supplied digest. Conflicting, edited, ambiguous
-   or missing source content blocks; do not infer identity from text alone.
-4. Replay every subsequent publication and disposition in the established
-   order. For each fix verify its landed commit and relevant passing
-   head/matching-patch checks; for each dismissal verify the original
-   unedited #154 decision, eligible human, reason and trusted published
-   audit bound to that finding and snapshot. Preserve the evidence and
-   history even for closed items. If proof is withdrawn, missing or
-   contradictory, reopen the item or block; never treat it as closed.
-
-A surviving GitHub artifact is usable only after verifying its owning
-repository, trusted workflow revision, run, attempt and successful producing
-steps. GitHub lists, logs, manifests or checkpoints that cannot prove their
-own coverage or a run-to-review association are insufficient, even in
-combination with an editable bot comment, an unkeyed digest, a maintainer
-assertion or a fresh clean review. These sources can expire or be deleted;
-the design does not assume that a suitable checkpoint or association exists.
-When they cannot establish the complete set, remain blocked.
-
-Under the existing per-PR serialization, bind the reconciled inventory,
-source and disposition evidence, decision, full coverage boundary and
-derived outstanding set to the current target. Persist an immutable
-coordinator-produced recovery attestation as an Actions artifact and the
-bounded reservation record, then read both back and verify the attestation's
-trusted producer, run and attempt and all bindings before admitting a fresh
-review. Store stable source references and digests, not credentials or raw
-logs. Recheck the live head, decision and evidence before acceptance and on
-subsequent reads; a mutable reservation and its digest cannot authenticate
-themselves. Failure, overflow, concurrent change or unavailable attestation
-blocks without dispatch. This path does not add permissions or activate
-enforcement.
+On restoration, verify original source and coverage, review and publishing
+attempt bindings, findings, mirrors and later dispositions using the
+publication and decision rules above and below. An unverifiable source,
+missing page, changed head, deleted evidence or conflicting history blocks.
+Before re-review, persist the complete recovered history in the bounded
+reservation under per-PR serialization, read it back and verify its trusted
+update provenance and bindings. No partial record or silent truncation may
+authorize dispatch.
 
 ## Scheduling and refresh
 
@@ -277,6 +239,14 @@ enforcement.
 
 ## Decisions and output
 
+- Use one renderer compatible with the pinned gh-aw publisher for dismissal
+  reasons, review records and inline mirrors. Apply the same transformation
+  before hashing or publishing and when checking read-back; compare exact
+  rendered text and reject any altered or ambiguous result. Cover underscores,
+  user and team mentions, existing code spans and altered text. Preserve the
+  original decision link and SHA-256 of the raw, unmodified human reason
+  separately from rendered content; neither digest nor display authenticates
+  a decision. Verify the unedited decision and authorized actor as before.
 - Assign `R<review-id>F<n>` on first publication, retaining that ID on
   verified explicit carry-forward. Extend #154's existing selector to
   accept these IDs alongside `E<root-id>`. Keep the latter for existing

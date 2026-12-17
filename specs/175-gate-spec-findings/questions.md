@@ -7,7 +7,7 @@ status: open
 
 # Review-history analysis
 
-## Open Q1: Verifiable recovery evidence (analysis pass 7, HIGH)
+## Answered Q1: Verifiable recovery evidence (analysis pass 7, HIGH)
 
 The [recovery contract](contracts/review.md#recovery-without-a-receipt-and-reservation)
 requires an independently authenticated, complete history checkpoint and an
@@ -31,6 +31,14 @@ can be identified; otherwise B. Neither option authorizes implementation.
 | A | Identify the surviving GitHub evidence and how the coordinator verifies complete coverage and the exact run-to-review association, including deletions and later dispositions; revise the design, analyze again and request approval. |
 | B | Keep receipt-and-reservation loss blocked unless the original authenticated evidence is restored; defer any new provenance mechanism to a separately designed change. |
 | Short | Provide another independently verifiable, fail-closed source and verification rule. |
+
+**Answer:** B — [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7808931809)
+supersedes the earlier option A only when both the original verified receipt
+and authenticated reservation are unavailable. Remain blocked until original
+authenticated evidence is restored; preserve verified recovery with sufficient
+trusted evidence. The same decision requires verification of the latest
+trusted coordinator edit, retained mirror and closure evidence, and one
+pinned-publisher-compatible renderer. This is not implementation approval.
 
 ## Answered Q1: Provenance when the receipt is lost
 

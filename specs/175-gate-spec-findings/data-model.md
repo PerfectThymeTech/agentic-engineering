@@ -6,9 +6,8 @@
 | Review attempt | target, request ID, trusted workflow ID, run ID and attempt, expected checkout, reserved check targets, complete outstanding-finding record | One automatic request per target. Bind the PR and any active queue entry ID, ref and commit at reservation. Carry the last complete finding record across reservations. Explicit recovery creates a new request. Delivery order cannot choose the winner. |
 | Publication | attempt, GitHub review ID and URL, body digest, verdict, count, finding list, published inline IDs | Only a complete, verified publication for the active request satisfies review. A clean review lists zero findings. |
 | Finding | PR-local stable ID, source review and local key, prior_id, severity, intent, requirement or location, rationale, optional thread root | Body and inline sources describe one item. Same text alone never merges items. |
-| Outstanding-finding record | repository and PR, predecessor record, verified receipt or recovered provenance per finding, source target and request per finding, completeness marker, count, canonical digest, unresolved finding identities and source digests | Stored in the single bot-owned reservation comment. Verify repository, PR, predecessor and provenance, including the independent recovery attestation when applicable; bot authorship and digest alone do not authenticate edits. Explicit empty is complete. Enforce the 65,000-byte serialized-comment limit without truncation. |
-| Recovery attestation | target and head, #154 decision, covered inventory boundary, source reviews and publishing attempts, finding identities and contents, disposition history, derived open set and evidence references | Produced by the trusted coordinator in an immutable run-attempt artifact after independently verifying the entire inventory; read back and validate its producer and bindings before re-review and on later reads. Missing or unverifiable coverage blocks. |
-| Disposition | finding, source snapshot, action, actor, source link, reason or proof, verified revision and time | History is append-only. Current status is derived, not supplied by the reviewer. |
+| Outstanding-finding record | repository and PR, predecessor record, verified receipt or authenticated retained evidence per finding, source target and request per finding, completeness marker, count, canonical digest, finding identities and source digests, mirror root IDs and digests, closure history and evidence, latest trusted coordinator edit | Stored in the single bot-owned reservation comment. Verify repository, PR, predecessor, provenance and latest edit; bot authorship and digest alone do not authenticate current contents. Preserve closed items and their evidence; revalidate mirrors against live comments and dispositions against their sources. An explicit empty is complete only with verified coverage. Enforce the 65,000-byte serialized-comment limit without truncation. |
+| Disposition | finding, source snapshot, action, actor, source link, reason or proof, verified revision and time | History is append-only. Preserve original decision links and raw-reason digests; rendered display is not authority. Current status is derived, not supplied by the reviewer. Withdrawal reopens the item or blocks. |
 | Evaluation | target, required run and attempt, queue ref and SHA if applicable, snapshot digest, blockers, advice, recovery | Success requires a complete unchanged snapshot and all pre-existing checks. |
 
 ## Transitions
@@ -37,14 +36,16 @@
   once per review. Retain its ID and append the new source. Reject unknown,
   closed, foreign or conflicting matches. Without a link, keep the new and
   prior items distinct. Repeated identical input has no side effects.
-- At verified publication, persist the full unresolved change set and its
-  verified source identities in the reservation record before accepting the
+- At verified publication, persist the full change and closure history and its
+  verified source and mirror identities in the reservation record before accepting the
   result. Carry every item forward until a verified fix or authorized
   dismissal. A replacement may supersede expired manifests or failed
   historical publication attempts only when this authenticated record proves
   complete coverage and the replacement reconciles every open item. Missing,
-  malformed, incomplete, untrusted or over-capacity records block; never
-  substitute an empty set.
+  malformed, incomplete, untrusted, unverified-edit or over-capacity records
+  block; never substitute an empty set. When both original receipt and
+  authenticated reservation are lost, restore original authenticated evidence
+  rather than creating alternative provenance from a human decision.
 - **Required** → awaiting triage → fix awaiting verification, or awaiting
   human → verified fixed or dismissed with reason. An explanation,
   escalation, failed publication, thread resolution or label alone never

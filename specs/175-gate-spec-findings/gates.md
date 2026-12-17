@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -135,3 +135,4 @@ on the human's behalf.
 - 2026-12-17 — review round 3: 1 applied, 2 rejected, 7 escalated
 - 2026-12-17 — Integrated @marvinbuss Q1:A: independently verify surviving recovery provenance; plan and T023 revised, T024 added; reopen analysis, implementation approval and convergence.
 - 2026-12-17 — analyze pass 7: 1 HIGH finding posted as Q1; no verified complete-history checkpoint or independent run-to-review evidence source is identified for receipt-and-reservation loss
+- 2026-12-17 — Analyze pass 7 Q1 answered B by @marvinbuss in PR #185 comment 7808931809: restore original authenticated evidence when receipt and reservation are both lost; preserve verified recovery, require trusted latest-edit, mirror and closure evidence, and pinned-publisher rendering. Revised design only; approval pending.

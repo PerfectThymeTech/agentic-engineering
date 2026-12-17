@@ -152,25 +152,30 @@ are available. An unbounded record or truncating on overflow would make
 coverage unverifiable; use the existing bounded reservation-comment size
 and fail closed instead.
 
-**Recovery answer:** In response to [Q1:C](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7802558265),
+**Earlier recovery answer:** In response to [Q1:C](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7802558265),
 first restore the complete outstanding set from verifiable publication
 history. If that cannot establish completeness, only an authorized human's
 explicit, attributed reconciliation of the complete known set through #154
 triage may seed recovery. The trusted coordinator persists and verifies the
 complete reconciled record before a fresh review; otherwise the gate remains
 blocked with recovery instructions. A fresh review alone cannot establish
-completeness.
+completeness. The later pass-7 answer below narrows this proposal for loss
+of both original receipt and authenticated reservation.
 
-**Receipt-loss provenance:** [Q1:A](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7807383454)
-narrows that recovery: the #154 decision requests reconciliation, while the
-coordinator must independently verify a complete inventory and each source,
+**Receipt-loss provenance:** The earlier [Q1:A](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7807383454)
+proposed independent verification of a complete inventory and each source,
 publication attempt and later disposition. The
 [contract](contracts/review.md#recovery-without-a-receipt-and-reservation)
-requires a trusted coverage boundary and a run-to-review association; neither
-is inferred from a live list or footer. A surviving immutable manifest can
+required a trusted coverage boundary and a run-to-review association; neither
+could be inferred from a live list or footer. A surviving immutable manifest can
 verify content but cannot alone prove publication or completeness. GitHub
 artifacts can expire or be deleted, so some histories will remain blocked;
 see [GitHub's artifact retention documentation](https://docs.github.com/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/removing-workflow-artifacts).
-Reject a fresh clean review, a human assertion, an editable bot comment or an
-unkeyed digest as alternative proof. Persist the verified reconstruction in
-an immutable coordinator-produced artifact and verify it on later reads.
+The [pass-7 Q1:B decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7808931809)
+supersedes Q1:A only for loss of both original receipt and authenticated
+reservation: remain blocked until original authenticated evidence is restored,
+and defer a new alternative provenance mechanism. Preserve verified recovery
+when sufficient trusted evidence survives. Reject a fresh clean review, a
+human assertion, an editable bot comment or an unkeyed digest as alternative
+proof. The same decision requires latest-edit authentication, retained
+mirror and closure evidence, and one pinned-publisher-compatible renderer.

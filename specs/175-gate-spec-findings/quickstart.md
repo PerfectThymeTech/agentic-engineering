@@ -73,12 +73,10 @@ Use `python3 -m unittest -v tooling.tests.test_spec_findings tooling.tests.test_
 to verify that artifact loss between reservations preserves every known open
 finding. When the reservation record is unavailable, first restore the
 complete set from verifiable publication history. If that cannot establish
-completeness, reject a clean replacement until an authorized human explicitly
-requests reconciliation through attributed #154 triage, the trusted
-coordinator independently verifies the complete evidence and persists and
-reads back both its attestation and the reservation. Unauthorized, unattributed or partial
-reconciliation remains blocked, as do missing, incomplete, untrusted or
-over-capacity records that cannot be recovered. Expired manifests and failed
+completeness, reject a clean replacement until sufficient original authenticated
+evidence is restored and the trusted coordinator persists and verifies the
+complete reservation. Missing, incomplete, untrusted, unverified-edit or
+over-capacity records that cannot be recovered remain blocked. Expired manifests and failed
 or partial earlier publications may be superseded only after complete
 authenticated coverage is restored. The new verified review must not drop an
 unresolved item.
@@ -90,15 +88,15 @@ verified**.
 1. Restore the complete outstanding finding set from verifiable publication
    evidence first. Check that the trusted coordinator persisted the complete
    set in the bot-owned reservation before dispatching a fresh review.
-2. If that evidence cannot establish completeness, an authorized maintainer
-   may request reconciliation through the existing attributed #154 triage
-   process. The trusted coordinator independently verifies the complete
-   inventory, source reviews and workflow attempts, finding contents and
-   subsequent dispositions using the
-   [recovery contract](contracts/review.md#recovery-without-a-receipt-and-reservation).
-   Confirm it persisted and verified both its immutable attestation and the
-   reservation before a fresh review can replace unavailable history.
-3. If any finding is unaccounted for, the record is malformed or too large,
+2. Verify the latest trusted coordinator edit, retained mirror IDs and
+   digests against live comments, and closure evidence against its original
+   source. If both receipt and authenticated reservation are unavailable,
+   keep the gate blocked until original authenticated evidence is restored;
+   the [recovery contract](contracts/review.md#recovery-without-a-receipt-and-reservation)
+   defers alternative provenance. Confirm the coordinator persisted and
+   verified the complete reservation before a fresh review.
+3. If any finding is unaccounted for, an edit or disposition is unverified,
+   the record is malformed or too large,
    or persistence cannot be verified, keep the gate blocked and provide
    recovery instructions. A clean review, missing metadata, or a new request
    alone is never evidence that the outstanding set is empty.
@@ -118,9 +116,13 @@ T023 turns them into offline regression tests after approval.
 
 | Surviving evidence | Expected result |
 | --- | --- |
-| Receipt and reservation absent; complete authenticated coverage, original review and run association, finding content and all dispositions independently verified; valid #154 request | Persist and read back attestation and complete record, then permit re-review; each still-open finding remains a blocker. |
+| Receipt and authenticated reservation both unavailable, including with a valid #154 request or fresh clean review | Block until original authenticated evidence is restored; do not seed alternative provenance. |
+| Sufficient original authenticated evidence survives or is restored, with complete finding, mirror and disposition history | Verify, persist and read back the bounded record before re-review; each still-open finding remains a blocker. |
 | Manifest and live review agree, but publication association or inventory coverage is missing | Block; neither matching content nor an unedited bot review establishes completeness. |
-| A deleted review, expired artifact, missing page, conflicting source, altered review, or unauthenticated checkpoint leaves a gap | Block; a fresh clean review or maintainer assertion cannot fill the gap. |
+| Bot-authored reservation is edited by an unverified editor, even with a recomputed digest | Block and require authenticated restoration; do not accept a cleared set. |
+| Retained mirror root or digest is missing, altered or inconsistent with a live comment | Block rather than duplicate or detach the finding. |
 | A previously dismissed finding's decision or audit is withdrawn or unverifiable | Reopen that finding or block; do not silently discard its history. |
-| Wrong workflow, run, attempt, source revision, finding ID or mirror; stale or unauthorized #154 request | Block without persisting an accepted record or dispatching a review. |
-| Coordinator attestation upload or read-back fails, record exceeds the limit, or the head or decision changes | Block and retry reconciliation against a fresh snapshot; no partial state authorizes dispatch. |
+| Wrong workflow, run, attempt, source revision, finding ID or incomplete history | Block without persisting an accepted record or dispatching a review. |
+| Reservation read-back fails, record exceeds the limit, or the head changes | Block and retry against a fresh snapshot; no partial state authorizes dispatch. |
+| Underscores, team mentions and existing code spans in reasons, review records or mirrors | The same pinned-publisher-compatible rendering is hashed and checked on read-back; preserve original decision links and raw-reason digests. |
+| Published rendered text is altered | Reject the read-back; a matching display or digest alone does not authenticate the decision. |
