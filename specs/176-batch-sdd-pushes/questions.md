@@ -2,15 +2,13 @@
 feature: 176-batch-sdd-pushes
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-Reply in one comment on [PR #221](https://github.com/PerfectThymeTech/agentic-engineering/pull/221)
-starting with `@copilot`, or answer in a live session. Use an option letter
-for each question. `yes` or `recommended` accepts that recommendation.
-For example, to accept all five: `@copilot Q1: A, Q2: A, Q3: A, Q4: A, Q5: A`.
+[Answers at 478d827f](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7805914750):
+Q1: A, Q2: A, Q3: A, Q4: B, Q5: B.
 These answers clarify the specification; they do not approve implementation.
 
 ## Q1: Time at risk

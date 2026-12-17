@@ -10,6 +10,19 @@
 
 **Input**: Batch SDD pushes and continue across approved phases by default.
 
+## Clarifications
+
+### Session 2026-12-17
+
+[Round 1 answers on PR #221](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7805914750)
+apply to `478d827f` and do not approve implementation.
+
+- Q: When does the ten-minute clock start? → A: At the first unpublished task commit; report unfinished work separately.
+- Q: How many automatic restarts are allowed? → A: Up to 16 per approval, subject to verified progress and capacity.
+- Q: What if a capacity reading is unavailable? → A: Use a preapproved per-session upper bound only if the remaining allowance covers it.
+- Q: What counts as convergence progress without completing a task? → A: Verified gap reduction, or the first reproducible failure with a new follow-up task, once per distinct in-scope gap per approval.
+- Q: Where should recovery information appear? → A: Put the stop reason and next actor in Next, and checkpoint and budget details in the expanded gate table. Keep icons and loop counts.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Finish more approved work in one session (Priority: P1)
@@ -35,6 +48,9 @@ passing checks, enough capacity and no other mandatory publication events.
 3. **Given** unpublished work aged nine minutes, **When** the next check
    could run for two minutes, **Then** publish before the check. If timing
    cannot be trusted, publish each completed task immediately.
+4. **Given** no pending commits, **When** the first task takes twelve minutes
+   to finish, **Then** report it as unfinished until committed. Its commit
+   starts the ten-minute window; a second commit does not reset the deadline.
 
 ### User Story 2 - Resume without overstating completion (Priority: P1)
 
@@ -71,14 +87,24 @@ approval with a repeated state, an exhausted budget and a human hold.
 **Acceptance Scenarios**:
 
 1. **Given** automatic continuation is enabled and capacity remains,
-   **When** eight continuations have each advanced approved work and more
-   remains, **Then** a ninth is eligible. At the finite limit it is not.
+   **When** each session advances approved work and more remains, **Then**
+   the ninth and sixteenth automatic restarts are eligible, but not the seventeenth.
 2. **Given** a stall, alternating previously seen outcomes, unknown capacity,
    a hold or a scope change, **When** execution is reconsidered, **Then**
    status names one blocking reason and the next actor; no automatic work starts.
 3. **Given** a newer base, **When** it affects a dependency, **Then**
    integrate it and repeat affected checks. An unrelated change alone does
    not require a merge on resume or handoff.
+4. **Given** a missing capacity reading, **When** the remaining allowance
+   exactly covers the preapproved upper bound, **Then** that capacity check
+   passes. A smaller allowance, missing bound or exhausted live reading fails.
+5. **Given** no task completion, **When** a check first reproduces a distinct
+   in-scope failure and a new follow-up task is published, **Then** it counts
+   once for this approval. Renaming or renumbering the same finding does
+   not count. A later check proving a reduction in gaps does count.
+6. **Given** a stopped session, **When** a maintainer opens the PR, **Then**
+   Next identifies the blocker and next actor. The expanded gate table shows
+   recovery and budget details alongside the existing icons and loop counts.
 
 ### Edge Cases
 
@@ -100,10 +126,11 @@ approval with a repeated state, an exhausted budget and a human hold.
   Commit with its issue reference and its own checkbox change. Batching MUST
   group pushes, not combine task commits.
 - **FR-002**: Publish at the first of three completed tasks or ten minutes
-  of unpublished work. Check elapsed time between actions and publish before
-  any action that could cross the deadline. Use immediate publication when
-  reliable batching is unavailable. [NEEDS CLARIFICATION: When does the
-  ten-minute clock start for a long, unfinished first task?]
+  from the first unpublished task commit. Later commits do not restart
+  the clock. Check elapsed time between actions and publish before any
+  action that could cross the deadline. Use immediate publication when
+  reliable batching is unavailable. Report unfinished work separately
+  from completed tasks at risk of replay.
 - **FR-003**: Publish earlier at phase completion, required evidence, human
   decisions, risk transitions, handoff, shutdown reserve and completion.
   Reassess eligibility after publication; a push alone MUST NOT cause a pause.
@@ -112,15 +139,19 @@ approval with a repeated state, an exhausted budget and a human hold.
   cost permit. Respect existing convergence limits, human questions and
   holds, triage priority, independent reviews, required checks and human merge.
   Stop on changed scope and reopen the affected gates.
-- **FR-005**: Automatic continuations MUST remain finite per approval, allow
-  productive sequences longer than eight and require verified progress.
-  Ordinary pauses, pushes, duplicate requests and manual resumes MUST NOT
-  renew the budget. [NEEDS CLARIFICATION: What finite allowance and capacity
-  evidence should govern automatic continuation under one approval?]
-- **FR-006**: Stop automatic continuation on a stall, oscillation, exhausted
-  or unknown capacity. Compare confirmed results under the same approval;
-  ledger-only changes never count. [NEEDS CLARIFICATION: What convergence
-  outcome counts as progress without a newly completed task?]
+- **FR-005**: Allow at most 16 automatic restarts per approval, each requiring
+  verified progress and capacity. Pauses, pushes, additional tasks, duplicate
+  requests and manual resumes MUST NOT renew the budget. Use live readings
+  for time, context and cost wherever available. For each missing reading,
+  require a preapproved per-session upper bound and enough verified remaining
+  allowance to cover it. Never override an exhausted reading with a fallback.
+- **FR-006**: Stop automatic continuation on a stall, oscillation or unknown
+  or exhausted capacity. Compare confirmed results under the same approval.
+  Count a newly completed tested task or a reduction in unresolved gaps
+  verified by a changed check result. Also count the first reproducible
+  failure for a distinct in-scope gap with a new follow-up task, once per
+  gap per approval. Repeated gaps, bookkeeping, ledger-only edits and task
+  additions without that evidence never count as progress.
 - **FR-007**: On resume and before handoff, check base freshness. Integrate
   only for conflicts, affected dependencies, required freshness or final
   policy. Revalidate affected work before proceeding. Session end alone
@@ -130,11 +161,12 @@ approval with a repeated state, an exhausted budget and a human hold.
   the remote branch before retrying or replaying. Never force a push.
   Respect manual takeover, reject stale writers and allow at most one
   continuation per handoff.
-- **FR-009**: Existing status MUST distinguish the last published task
-  (or none), remaining work, bounded replay exposure, available budget,
-  one precise stop reason when stopped, and the next actor. Unknown facts
-  MUST NOT appear as successful publication, zero remaining work or permission
-  to proceed.
+- **FR-009**: Keep the compact **Field / Status** summary. **Next** MUST
+  show the next actor and, when stopped, one precise stop reason. Follow
+  it with the expanded **Gate / State / Notes** table showing the last
+  published task (or none), remaining work, replay bound and available
+  budget. Preserve status icons and loop counts. Unknown facts MUST NOT
+  appear as successful publication, zero remaining work or permission to proceed.
 - **FR-010**: Compare the same workload before and after. Report commits,
   pushes, sessions, replayed tasks and stop reasons separately. Include
   Actions runs, runner minutes and restarts per completed task where measured;
@@ -164,10 +196,11 @@ approval with a repeated state, an exhausted budget and a human hold.
 - **SC-003**: Failed push, lost local work, lost acknowledgement, duplicate
   wake-up, manual takeover and competing writer trials produce zero false
   completions, overwritten updates or duplicate continuations.
-- **SC-004**: Local and cloud decisions agree for every Story 3 case,
-  including the ninth eligible continuation, the first disallowed one,
-  and zero relays for ledger-only progress. Each stop identifies one
-  reason and next actor.
+- **SC-004**: Local and cloud decisions agree for every Story 3 case.
+  A productive sequence with sufficient capacity permits 16 automatic
+  restarts and rejects the seventeenth. Repeated gaps or ledger-only
+  changes alone permit zero restarts. Each stop identifies one reason
+  and next actor in Next, with recovery details visible in the gate table.
 - **SC-005**: Resume and handoff trials produce zero merges solely for
   session boundaries and repeat affected checks for every required integration.
 

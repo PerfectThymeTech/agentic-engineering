@@ -1,9 +1,9 @@
 ---
 feature: 176-batch-sdd-pushes
 issue: 176
-awaiting: human
+awaiting: agent
 clarify: in-progress
-clarify_rounds: 0
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-17 — clarify round 1: 5 questions posted
+- 2026-12-17 — clarify round 1: 5 answered, 0 deferred (Q1 A, Q2 A, Q3 A, Q4 B, Q5 B; PR #221 comment 7805914750 at 478d827f); no implementation approval
