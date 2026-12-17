@@ -11,10 +11,10 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 11
-converge_gap_passes: 2
+converge_passes: 12
+converge_gap_passes: 3
 review_rounds: 3
 updated: 2026-12-17
 ---
@@ -202,3 +202,5 @@ on the human's behalf.
 - 2026-12-17 — implement session: T038 (Phase 15: Convergence)
 - 2026-12-17 — T038: reproduced gate reruns despite missing publication evidence and duplicate scheduling for a reviewed head after reservation loss. Replay now restores R81F1, mirror 501, coverage and verified dispositions before saving; missing source, conflicting or expired receipt and failed read-back prevent dispatch. Observed one mock replacement after both PR and queue failures and successful revalidation, and no automatic duplicate of a reviewed head. All 427 quickstart tests passed including the finding and sweep suites. ShellCheck, action pins and actionlint passed. Enforcement remains off; no live trial.
 - 2026-12-17 — implementation complete
+- 2026-12-17 — T038 verification: CI 50186298688 attempt 1 passed on da9a31bae7f1e40f05bbed4788a7caa8e1442fd8, including full discovery with both CI-only prerequisites, ShellCheck, PowerShell, action pins, actionlint, pinned gh-aw lock validation, project checks and dependency review. CodeQL reported no Python alerts. SDD gates 50186298661 reported 13 unresolved threads during convergence. No activation or live enforcement trial.
+- 2026-12-17 — Converge pass 12: checked 11 requirements, 5 success criteria, 18 scenarios, 5 plan steps, 38 tasks and 7 constitutional principles. Two partial gaps in CoordinatorTest replays after reservation loss: CRITICAL T039, clean review 81 with successful PR 70 and queue 71 evaluations triggered zero reruns with either surviving or expired receipt. HIGH T040, after dispatch and before publication, deleting the reservation and observing fresh pending failures produced two mock dispatches for the same PR and full head without an explicit retry.

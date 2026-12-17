@@ -550,3 +550,26 @@ off and follow the workflow and lock checks above.
   incomplete or conflicting. Preserve first-review scheduling. Run the
   finding and sweep suites and record results in ledger history.
   (FR-005, FR-007, T020, T023, T037; partial)
+
+## Phase 16: Convergence
+
+- [ ] T039 [US2] CRITICAL: First replay loss of the reservation after a
+  clean review and successful PR and active queue checks, with both intact
+  and expired receipts, in `tooling/tests/test_sweep_replay.py`. In
+  `tooling/ci/triage_sweep.py` and `tooling/ci/spec_findings.py`, refresh
+  stale required successes even when recovery or deduplication prevents a
+  replacement. Recheck live targets and attempts; require non-green results
+  with actionable recovery while evidence is missing. Do not dispatch a
+  review, infer a disposition or repeatedly rerun unchanged failures.
+  Run the sweep and finding suites and record results in ledger history.
+  (FR-005, FR-006, US2/AC2, T007, T008, T038; partial)
+- [ ] T040 [US2] First replay loss of the reservation after dispatch but
+  before publication in `tooling/tests/test_sweep_replay.py`. In
+  `tooling/ci/triage_sweep.py` and `tooling/ci/spec_findings.py`, check
+  for prior requests and active attempts for the same repository, PR and
+  full head before automatic scheduling. A missing publication must not
+  cause a second automatic dispatch. On ambiguous or failed dispatch,
+  block with manual recovery guidance. Preserve first reviews, new-head
+  scheduling and deliberate retries subject to verified history and all
+  required failures. Run the sweep and finding suites and record results
+  in ledger history. (FR-007, US2/AC6, T006, T008, T038; partial)
