@@ -87,3 +87,14 @@ US2 adds sampling and collection; US3 adds interpretation. Keep code pushes
 sequential because they share the module and test file. Independent checks
 can run alongside one another: replay and unit tests (US1), lint and pin
 validation (US2), or statistics and rendering cases (US3).
+
+## Phase 7: Convergence
+
+- [ ] T007 Identify missing or incompatible Python separately from a failed PR read per FR-003 and US2/AC3 (partial).
+  First reproduce a job with no probe marker in `tooling/tests/test_discovery_benchmark.py`.
+  Add a named, token-free Python compatibility check before the permission
+  step in `.github/workflows/discovery-benchmark.yml` and recognize its
+  failure in `tooling/ci/discovery_benchmark.py`. Check: run the offline
+  quickstart tests, pin check and pinned actionlint. Expect the report to
+  name Python, preserve the other job's evidence and retain `ubuntu-latest`
+  without copying raw log text, installing tools or dispatching any jobs.
