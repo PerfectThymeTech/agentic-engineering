@@ -8,7 +8,7 @@ not live writes. Record observed results in ledger history or on the PR.
 
 ## Phase 1: Setup
 
-- [ ] T001 Test then implement the trusted policy reader in `tooling/ci/readiness.py` and `tooling/tests/test_readiness.py` with `.github/sdd-readiness.json` and separate `sdd:hold-ready` and `sdd:ready-tracked` labels in `tooling/repo/labels.txt` (FR-002/004/006). Enforce `data-model.md`: `Authority.policy`. Do not connect a writer.
+- [X] T001 Test then implement the trusted policy reader in `tooling/ci/readiness.py` and `tooling/tests/test_readiness.py` with `.github/sdd-readiness.json` and separate `sdd:hold-ready` and `sdd:ready-tracked` labels in `tooling/repo/labels.txt` (FR-002/004/006). Enforce `data-model.md`: `Authority.policy`. Do not connect a writer.
   Check: `python3 -m unittest tooling.tests.test_readiness -v` (quickstart) accepts the shipped default and distinct labels, and rejects unknown, missing or malformed policy for automation.
 
 ## Phase 2: Foundations

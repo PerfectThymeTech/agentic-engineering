@@ -14,6 +14,8 @@ sdd:needs-input|B60205|Waiting on human answers (see questions on the pull reque
 sdd:exempt|EDEDED|No product behavior change (docs, CI, deps, or harness); no spec required
 sdd:re-review|5319E7|Request another spec-conformance review
 sdd:review-triage|FBCA04|Review triage is running on this pull request (lock; removed when the round ends)
+sdd:hold-ready|FBCA04|Maintainer hold: keep this pull request in draft until the hold is removed
+sdd:ready-tracked|C5DEF5|Readiness history exists for this pull request; keep this label to prevent duplicate attempts
 sdd:ci-tracked|C5DEF5|CI recovery history exists for this pull request; keep this label to preserve its budget
 sdd:re-triage|5319E7|Request another round of automated review triage
 sdd:spec-conformant|0E8A16|Spec-conformance reviewer: the pull request conforms
