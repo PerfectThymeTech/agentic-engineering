@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 5
 converge_gap_passes: 1
-review_rounds: 5
+review_rounds: 6
 updated: 2026-12-17
 ---
 
@@ -102,3 +102,4 @@ on the human's behalf.
 - 2026-12-17 — converged after 4 pass(es); focused future-cutoff, continuation-miss and unknown-status regressions green
 - 2026-12-17 — review round 5: 0 applied, 0 rejected, 3 escalated (triage round limit reached; @marvinbuss decisions on run-state cutoff option 1 and overflow-batch option 2 verified as landed in db1726d)
 - 2026-12-17 — converged after 5 pass(es); focused 108 tests green; local suite 781 tests green with 2 CI-prerequisite skips; deterministic replay matched; independent GitHub review and CI pending
+- 2026-12-17 — review round 6: 0 applied, 0 rejected, 2 escalated (triage round limit reached; @marvinbuss decisions on rate-limit stream gaps, earlier-attempt relay matching and events-feed scoping verified as landed in 8f5be69)
