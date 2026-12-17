@@ -4,18 +4,18 @@ issue: 202
 awaiting: agent
 clarify: passed
 clarify_rounds: 1
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 2
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-17
 ---
 
@@ -91,3 +91,5 @@ on the human's behalf.
 - 2026-12-17 — Convergence pass 2 checked 8 FRs, 5 SCs, 11 scenarios, 9 tasks, 3 plan areas and 7 principles: no remaining findings. 62 focused tests, action pins, pinned actionlint and 563 harness tests passed with the complete pinned dependency-review dist and PSScriptAnalyzer 1.24.0. No change to CI requirements, review triage or merge policy.
 - 2026-12-17 — converged after 2 pass(es); tests green
 - 2026-12-17 — review round 1: 0 applied, 1 rejected, 1 escalated
+- 2026-12-17 — PR #211 review thread (discussion_r4960161540): @marvinbuss chose option 1 for the SC-005/FR-008 savings finding. Keep SC-005 and FR-008 unchanged; reopened plan, tasks, analyze, approval, implement and converge. Redesign native Actions queuing so redundant pushes to main and copilot/* each start fewer jobs than the d071f5d baseline under identical runner availability, preserving full reconciliation, freshness checks, notification coverage and active writers. Add before/after replay totals for both workloads; fewer API reads or a digit-only default don't count. If the constraints conflict, return the trade-off to a human instead of relaxing the requirement. Wait for fresh analysis and implementation approval.
+- 2026-12-17 — review round 2: 0 applied, 0 rejected, 1 escalated (gates reopened per human decision; redesign handed to the SDD developer)
