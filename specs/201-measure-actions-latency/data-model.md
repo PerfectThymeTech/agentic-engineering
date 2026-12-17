@@ -6,6 +6,19 @@ linked observations through `observed_at` inclusive. Mark each later-window
 observation as spillover without moving the originating work. Never truncate
 durations at the window end. Missing origins go in unattributed coverage.
 
+## Field constraints
+
+- `Window.start`, `Window.end`, `Window.observed_at`: UTC instants with
+  start < end ≤ observation. `Window.repo` is one owner/repository slug.
+- `Run.id`, `Run.workflow_id`, `Attempt.number`, `Job.id`: positive integers
+  when present. `Run.created_at`, `Attempt.created_at`, `Job.created_at`,
+  `Job.started_at`, `Job.completed_at` are independently evidenced instants.
+- `Event.kind`, `Action.kind`, `Action.final`, `Coverage.complete`: use the
+  [contract's enumerations and booleans](contracts/report.md#evidence).
+  `Event.id`, `Action.id`, `Action.obligation` are nonempty scoped identifiers.
+  `Action.trigger_id` must resolve to `Event.id` for the same PR and kind
+  of trigger. `Event.at` and `Action.at` are sourced instants.
+
 ## Runs and jobs (FR-001–005)
 
 | Record | Identity | Observations |
