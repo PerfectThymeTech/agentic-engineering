@@ -261,8 +261,9 @@ authenticated reservation record proves complete coverage and every
 outstanding finding is carried forward or verified disposed.
 
 - [ ] T020 [US3] Test then implement persistence of the complete outstanding
-  change-finding set in the bot-owned reservation record at verified
-  publication in `tooling/ci/spec_findings.py` and
+  change-finding set in the bot-owned reservation record (`data-model.md`
+  `Outstanding-finding record`) at verified publication in
+  `tooling/ci/spec_findings.py` and
   `tooling/ci/triage_sweep.py`, with regressions in
   `tooling/tests/test_spec_findings.py` and
   `tooling/tests/test_sweep_replay.py`. Bind the record to the verified
