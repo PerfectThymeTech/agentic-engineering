@@ -115,3 +115,4 @@ on the human's behalf.
 - 2026-12-17 — review round 3: 0 applied, 0 rejected, 2 escalated (replay head model and forwarding caller both belong to unapproved T010)
 - 2026-12-17 — approved for implementation by @marvinbuss (PR #211 comment 7805914866); normal push scans and notices on this PR branch authorized by comment 7806156902; no manual trial, dispatch, setting change, #220 activation, default rollout or merge
 - 2026-12-17 — implement session: T010 (Phase 8: One direct, non-replacing route)
+- 2026-12-17 — T010: test-first reproduced the caller and stale-head failures. Removed caller and direct-routed all supported pushes; modeled each shared ref head at scan time. 27 replay tests, 39 notifier tests, action pins and pinned actionlint passed. Recorded modeled main 4→4 and copilot 3→3 starts; synthetic main 5→6 and copilot 2→3 burst starts. No live savings claimed.

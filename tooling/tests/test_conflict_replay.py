@@ -9,7 +9,6 @@ import unittest
 from collections import Counter, defaultdict
 from contextlib import redirect_stdout
 from dataclasses import dataclass
-from heapq import heappop, heappush
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -42,30 +41,16 @@ class ConflictWorkflowTest(unittest.TestCase):
         self.workflow = WORKFLOW.read_text(encoding="utf-8")
         self.conflicts, self.harness = self.workflow.split("\n  conflicts:\n")[1].split("\n  harness:\n")
 
-    def test_complementary_branch_only_routes_and_local_call(self):
-        caller = CALLER.read_text(encoding="utf-8")
-        self.assertEqual(caller.split("\non:\n")[1].split("\n\n")[0],
-                         '  push:\n    branches:\n      - "[a-z0-9]+"')
+    def test_all_branches_use_one_direct_route(self):
+        self.assertFalse(CALLER.exists())
         self.assertEqual(self.workflow.split("\non:\n")[1].split("\n\n")[0],
-                         '  push:\n    branches-ignore:\n      - "[a-z0-9]+"\n'
-                         '      - "gh-readonly-queue/**"\n  workflow_dispatch:\n  workflow_call:')
-        self.assertEqual(caller.split("\njobs:\n")[1].strip(), "scan:\n    uses: ./.github/workflows/sdd-conflicts.yml")
-        for workflow in (caller, self.workflow):
-            self.assertEqual(re.findall(r"^ +([\w-]+: (?:read|write))$", workflow, re.M),
-                             ["contents: read", "pull-requests: write", "issues: write"])
-            self.assertEqual(workflow.count("permissions:"), 1)
+                         '  push:\n    branches-ignore:\n'
+                         '      - "gh-readonly-queue/**"\n  workflow_dispatch:')
+        self.assertEqual(re.findall(r"^ +([\w-]+: (?:read|write))$", self.workflow, re.M),
+                         ["contents: read", "pull-requests: write", "issues: write"])
+        self.assertEqual(self.workflow.count("permissions:"), 1)
 
-    def test_only_eligible_equivalent_pushes_can_replace_pending_work(self):
-        caller = CALLER.read_text(encoding="utf-8")
-        group = " ".join(caller.split("\nconcurrency:\n")[1].split("\njobs:")[0].split())
-        self.assertEqual(group, "group: >- ${{ github.actor && github.actor != 'dependabot[bot]' && "
-                         "toJSON(github.event.deleted) == 'false' && github.event.ref && "
-                         "github.event.ref == github.ref && github.event.repository.default_branch && "
-                         "(github.ref != format('refs/heads/{0}', github.event.repository.default_branch) || "
-                         "(github.ref_name && !contains(github.ref_name, 'e') && format('1{0}', github.ref_name) > 0)) && "
-                         "format('sdd-conflicts-push-{0}-{1}', github.ref, "
-                         "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || "
-                         "format('sdd-conflicts-isolated-{0}', github.run_id) }} cancel-in-progress: false")
+    def test_no_workflow_level_replacement(self):
         self.assertNotIn("\nconcurrency:", self.workflow)
 
     def test_independent_writer_queues_and_lint_exception(self):
@@ -158,6 +143,7 @@ class Push:
     manual: bool = False
     tag: bool = False
     default: str = "main"
+    head_sha: str | None = None
 
     @property
     def possible_default(self):
@@ -188,6 +174,14 @@ class Replay:
         self.delays = []
 
 
+def eligible_since(events, source, sha, sample):
+    if source.branch == source.default:
+        return source.second
+    return max(event.second for event in events
+               if event.branch == source.branch and event.second <= sample
+               and (event.head_sha or (event.opens and event.opens[1])) == sha)
+
+
 def baseline(events):
     """Chronological branch pushes, one independent runner per old job group."""
     result = Replay(events)
@@ -216,9 +210,14 @@ def baseline(events):
             if job == "harness":
                 # All three watched paths share one change; no ancestry comparisons.
                 reads.update(repo=1, commits=3)
-            for key, since in opened.items():
+            heads = {event.branch: event.head_sha or event.opens[1] for event in events
+                     if (event.head_sha or event.opens) and event.branch != event.default
+                     and event.second <= start + 15}
+            for (number, sha), since in opened.items():
                 if since > start + 15:
                     continue
+                source = next(event for event in events if event.opens and event.opens[0] == number)
+                key = (number, heads.get(source.branch, sha) if source.branch != source.default else sha)
                 reads["detail"] += 1
                 if job == "harness":
                     continue
@@ -227,7 +226,7 @@ def baseline(events):
                     notified.add(key)
                     published = start + JOB_SECONDS[job]
                     result.posts.append((key, published))
-                    result.delays.append(published - since)
+                    result.delays.append(published - eligible_since(events, source, key[1], start + 15))
     return result
 
 
@@ -354,48 +353,22 @@ def admitted(job, push):
 
 
 def schedule(events):
-    """FIFO fixture, one runner per job group. A caller owns its slot through both job ends."""
+    """FIFO fixture, one runner per non-replacing job group."""
     result = Replay(events)
-    busy_until, pending, queue = {}, {}, []
-    simple = re.search(r'branches:\n +- "(.+)"', CALLER.read_text(encoding="utf-8"))[1]
     for run, push in enumerate(events, 1):
         if not push.manual and (push.tag or push.branch.startswith("gh-readonly-queue/")):
             result.runs -= 1
             continue
-        heappush(queue, (push.second, run))
-    while queue:
-        second, run = heappop(queue)
-        push = events[run - 1]
-        grouped = not push.manual and re.fullmatch(simple, push.branch) and admitted("conflicts", push)
-        if grouped and push.possible_default:
-            # Model the caller's numeric coercion on its [a-z0-9]+ input.
-            try:
-                grouped = "e" not in push.branch and float("1" + push.branch) > 0
-            except ValueError:
-                grouped = False
-        key = (push.branch, push.possible_default) if grouped else None
-        if second != push.second and pending.get(key) != run:
-            continue
-        if key and second < busy_until.get(key, 0):
-            if key in pending:
-                result.replaced.append(("workflow", pending[key]))
-            pending[key] = run
-            heappush(queue, (busy_until[key], run))
-            continue
-        if second != push.second:
-            del pending[key]
         for job, duration in JOB_SECONDS.items():
             if not admitted(job, push):
                 result.skipped.append((job, run))
                 continue
             starts = result.starts[job]
-            if sum(start > second for _, start in starts) >= 100:
+            if sum(start > push.second for _, start in starts) >= 100:
                 result.overflow.append((job, run))
                 continue
-            start = max(second, starts[-1][1] + duration) if starts else second
+            start = max(push.second, starts[-1][1] + duration) if starts else push.second
             starts.append((run, start))
-            if key:
-                busy_until[key] = max(busy_until.get(key, 0), start + duration)
     return result
 
 
@@ -406,17 +379,21 @@ def replay(events):
     repo = Repository([])
     for start, job, run in sorted((start, job, run) for job, starts in result.starts.items() for run, start in starts):
         push = events[run - 1]
+        sample = start + (0 if push.manual else 15)
+        heads = {event.branch: event.head_sha or event.opens[1] for event in events
+                 if (event.head_sha or event.opens) and event.branch != event.default and event.second <= sample}
         for (number, sha), source in opened.items():
-            if source.second <= start + (0 if push.manual else 15):
+            if source.second <= sample:
                 ref = f"work/{number}" if source.branch == source.default else source.branch
-                repo.pulls[number] = pull(number, ref=ref, sha=sha, base=source.default, body="")
+                repo.pulls[number] = pull(number, ref=ref, sha=heads.get(ref, sha), base=source.default, body="")
         repo.reads = result.reads[job]
         prior = len(repo.notices)
         repo.run(job, push, start=start)
         for key in repo.notices[prior:]:
             published = start + JOB_SECONDS[job]
             result.posts.append((key, published))
-            result.delays.append(published - opened[key].second)
+            source = next(source for (number, _), source in opened.items() if number == key[0])
+            result.delays.append(published - eligible_since(events, source, key[1], sample))
     return result
 
 
@@ -448,6 +425,37 @@ class ConflictBaselineTest(unittest.TestCase):
 
 
 class ScopedReplayTest(unittest.TestCase):
+    def test_recorded_main_and_copilot_offsets_report_costs_separately(self):
+        traces = (
+            ((Push(0, opens=FIRST), Push(105, opens=SECOND)),
+             (2, 4, 0, 0, 21, 2), (2, 4, 0, 0, 23, 2),
+             [(FIRST, 20), (SECOND, 125)], [20, 20]),
+            ((Push(0, "copilot/feature-sdd-conflict-scans", FIRST),
+              Push(98, "copilot/feature-sdd-conflict-scans", head_sha="b" * 40),
+              Push(160, "copilot/feature-sdd-conflict-scans", head_sha="c" * 40)),
+             (3, 3, 0, 3, 9, 3), (3, 3, 0, 3, 15, 3),
+             [(FIRST, 20), ((11, "b" * 40), 118), ((11, "c" * 40), 180)], [20, 20, 20]),
+        )
+        for events, old_totals, new_totals, expected, delays in traces:
+            with self.subTest(branch=events[0].branch):
+                before, after = baseline(events), replay(events)
+                self.assertEqual(totals(before), old_totals)
+                self.assertEqual(totals(after), new_totals)
+                self.assertEqual(before.posts, expected)
+                self.assertEqual(after.posts, expected)
+                self.assertEqual(before.delays, delays)
+                self.assertEqual(after.delays, delays)
+
+    def test_copilot_burst_reports_extra_started_job(self):
+        events = (Push(0, "copilot/topic", FIRST), Push(1, "copilot/topic", head_sha="b" * 40),
+                  Push(2, "copilot/topic", head_sha="c" * 40))
+        before, after = baseline(events), replay(events)
+        self.assertEqual(totals(before), (3, 2, 1, 3, 6, 1))
+        self.assertEqual(totals(after), (3, 3, 0, 3, 13, 1))
+        self.assertEqual(before.posts, [((11, "c" * 40), 20)])
+        self.assertEqual(after.posts, before.posts)
+        self.assertEqual(after.delays, [18])
+
     def test_default_change_cannot_replace_the_other_scope(self):
         for branch, old, new in (("main", "main", "Main"), ("main", "Main", "main"),
                                  ("main", "main", "trunk"), ("main", "trunk", "main"),
@@ -484,24 +492,34 @@ class ScopedReplayTest(unittest.TestCase):
                 self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 50)])
                 self.assertEqual(totals(after), (3, 6, 0, 0, 35, 2))
 
-    def test_redundant_feature_pushes_replace_only_equivalent_work(self):
+    def test_redundant_feature_pushes_preserve_current_shared_head(self):
         result = replay((Push(0, "fix", FIRST), Push(1, "fix", SECOND), Push(2, "fix")))
-        self.assertEqual(result.replaced, [("workflow", 2)])
-        self.assertEqual(result.starts["conflicts"], [(1, 0), (3, 20)])
-        self.assertEqual(result.posts, [(FIRST, 20), (SECOND, 20)])
+        self.assertEqual(result.replaced, [])
+        self.assertEqual(result.starts["conflicts"], [(1, 0), (2, 20), (3, 40)])
+        self.assertCountEqual(result.posts, [((11, "b" * 40), 20), ((12, "b" * 40), 20)])
 
-    def test_redundant_numeric_default_waits_for_both_jobs_before_releasing_latest_push(self):
+    def test_notice_oracle_rejects_stale_shared_head(self):
+        result = replay((Push(0, "fix", FIRST), Push(1, "fix", SECOND), Push(2, "fix")))
+        self.assertCountEqual(result.posts, [((11, "b" * 40), 20), ((12, "b" * 40), 20)])
+
+    def test_later_push_advances_every_pull_on_the_same_head(self):
+        events = (Push(0, "fix", FIRST), Push(1, "fix", SECOND), Push(30, "fix", head_sha="c" * 40))
+        result = replay(events)
+        self.assertEqual(result.posts, [((11, "b" * 40), 20), ((12, "b" * 40), 20),
+                                        ((11, "c" * 40), 40), ((12, "c" * 40), 40)])
+
+    def test_redundant_numeric_default_keeps_every_pending_job(self):
         events = tuple(Push(p.second, "2026", p.opens, default="2026") for p in STAGGERED)
         before, after = baseline(events), replay(events)
         self.assertEqual(after.runs, before.runs)
-        self.assertEqual(after.starts, {"conflicts": [(1, 0), (3, 90)], "harness": [(1, 0), (3, 90)]})
-        self.assertEqual(after.replaced, [("workflow", 2)])
+        self.assertEqual(after.starts, {"conflicts": [(1, 0), (2, 30), (3, 60)],
+                                        "harness": [(1, 0), (2, 90), (3, 180)]})
+        self.assertEqual(after.replaced, [])
         self.assertEqual(after.skipped, [])
-        self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 110)])
-        self.assertEqual(after.delays, [20, 80])
+        self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 50)])
+        self.assertEqual(after.delays, [20, 20])
         self.assertEqual(totals(before), (3, 5, 1, 0, 26, 2))
-        self.assertEqual(after.reads["conflicts"], {"pulls": 2, "detail": 5, "comments": 3})
-        self.assertEqual(totals(after), (3, 4, 1, 0, 23, 2))
+        self.assertEqual(totals(after), (3, 6, 0, 0, 35, 2))
 
     def test_independent_branches_cost_an_extra_start_without_losing_a_signal(self):
         before, after = baseline(DISTINCT), replay(DISTINCT)
@@ -527,8 +545,8 @@ class ScopedReplayTest(unittest.TestCase):
         result = replay(events)
         self.assertEqual(result.runs, 8)
         self.assertEqual(result.replaced, [])
-        self.assertEqual(result.posts, [(FIRST, 20), (SECOND, 40)])
-        self.assertEqual(result.starts["conflicts"], [(1, 0), (3, 20), (6, 40), (7, 60), (8, 80), (2, 100)])
+        self.assertEqual(result.posts, [(FIRST, 20), (SECOND, 60)])
+        self.assertEqual(result.starts["conflicts"], [(1, 0), (2, 20), (3, 40), (6, 60), (7, 80), (8, 100)])
         self.assertEqual(result.starts["harness"], [(6, 5), (7, 95), (8, 185)])
         self.assertEqual(result.reads["harness"]["repo"], 2)  # Main starts but doesn't call the helper.
 

@@ -129,6 +129,34 @@ The PR runs used the current design, **not** `d071f5d`. Neither series
 records unused runner capacity. Equal labels or similar pickup times do
 not establish matched availability.
 
+## T010 direct-route replay
+
+The recorded offsets above are replayed with identical initially idle,
+independent FIFO runners, 20-second conflict jobs, 90-second freshness jobs,
+15-second push settling, and fixture PR states and revisions. PR states and
+SHAs are simulated, not recovered from those live runs. The baseline uses
+the `d071f5d` single-pending-job behavior; the candidate queues up to 100
+pending jobs without replacement. Totals are modeled, not measurements of
+live runner allocations. Reads count fixture API requests, including
+candidate revalidation; they are not production observations.
+
+| Workload | Workflows before → after | Started conflict + freshness jobs before → after | Replacements before → after | Skips before → after | Reads before → after | Notices before → after | Notice delays before → after |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Recorded `main` 0/105 s | 2 → 2 | 2+2 → 2+2 | 0 → 0 | 0 → 0 | 21 → 23 | 2 → 2 | 20,20 → 20,20 s |
+| Recorded `copilot/*` 0/98/160 s | 3 → 3 | 3+0 → 3+0 | 0 → 0 | 3 → 3 | 9 → 15 | 3 → 3 | 20,20,20 → 20,20,20 s |
+| Synthetic `main` 0/30/60 s | 3 → 3 | 3+2 → 3+3 | 1 → 0 | 0 → 0 | 26 → 35 | 2 → 2 | 20,20 → 20,20 s |
+| Synthetic `copilot/*` 0/1/2 s | 3 → 3 | 2+0 → 3+0 | 1 → 0 | 3 → 3 | 6 → 13 | 1 → 1 | 18 → 18 s |
+| Synthetic distinct branches 0/16/17 s | 3 → 3 | 2+0 → 3+0 | 1 → 0 | 3 → 3 | 8 → 12 | 2 → 2 | 20,24 → 20,24 s |
+
+Delays use the modeled eligibility event for the notified head. The mixed
+fixture gives 52 → 42 reads and 10 → 10 starts. A full push and a manual
+dispatch independently recover missed notices and freshness reminders; a
+modeled 101-pending overflow needs a subsequent full scan. Case collisions,
+changing default roles and shared moving heads are covered by replay
+assertions. These results neither establish live savings nor satisfy the
+deferred SC-005 target. Queue and recovery timing under real GitHub Actions
+remains observationally unverified.
+
 ## Historical pass 5 scheduling comparison
 
 [A/B](https://github.com/PerfectThymeTech/agentic-engineering/pull/211#issuecomment-7804114347)

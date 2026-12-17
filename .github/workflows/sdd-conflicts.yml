@@ -3,7 +3,7 @@
 # SDD gates stay silent and nothing else would say why
 # (tooling/ci/notify.py conflict, docs/process.md#working-in-parallel).
 # Default pushes and manual runs reconcile all PRs. Other pushes check only
-# PRs from or into that branch. Simple names arrive via sdd-conflicts-push.yml.
+# PRs from or into that branch. All supported branch pushes arrive directly.
 # Queue all admitted scans under one writer lock, including discovery: a
 # pending branch scan cannot replace another branch's scan or a full scan.
 # Pushes made with GITHUB_TOKEN (review triage) don't start workflows, and a
@@ -20,10 +20,8 @@ name: SDD conflicts
 on:
   push:
     branches-ignore:
-      - "[a-z0-9]+"
       - "gh-readonly-queue/**"
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
