@@ -158,3 +158,9 @@ and human cases (US2), and continuous and restarted runs (US3).
   correction supersedes one of two conflicting sources and agrees with the
   other, retain the agreeing evidence and settle the choice. Continue to
   surface any remaining conflicts and invalidate affected dependents.
+- [ ] T012 Preserve replies to an unchanged presentation across an unrelated revision per FR-007 and FR-008 (partial).
+  Add a restart regression in `tooling/tests/test_sdd_decisions.py`: present
+  multiple choices, receive a partial named reply, change only the revision
+  and retain the answered choices. Continue rejecting replies to changed
+  presentations or options, and surface stale replies rather than silently
+  discarding them.
