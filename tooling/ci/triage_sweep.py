@@ -1649,7 +1649,8 @@ def main() -> int:
         if not only or only != raw_pr or dry_run or os.environ.get("GITHUB_REF") != "refs/heads/" + os.environ["DEFAULT_BRANCH"]:
             return 1
         def current_writer(login):
-            return login.lower().removesuffix("[bot]") not in blocked and permission_checker(repo)(login)
+            # A fresh checker per lookup keeps the blocklist and reads the current permission.
+            return decision_checker(repo)(login)
 
         result = coordinate_review(repo, int(only), current_writer)
         print(f"PR #{only}: {result}")

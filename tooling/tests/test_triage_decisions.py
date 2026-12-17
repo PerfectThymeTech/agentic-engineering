@@ -508,6 +508,22 @@ class DecisionTest(unittest.TestCase):
             with self.assertRaises(sweep.PermissionUnavailable):
                 decides("unknown")
 
+    def test_coordinate_review_entry_point_checks_blocks_and_current_permission(self):
+        seen = []
+
+        def coordinate(repo, number, decides):
+            seen.extend([decides("blocked"), decides("owner"), decides("owner")])
+            return "checked"
+
+        env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DEFAULT_BRANCH": "main", "GITHUB_REF": "refs/heads/main",
+               "BLOCKED_USERS": "blocked", "HANDOFF": "", "DRY_RUN": "", "HEAD_SHA": "", "GITHUB_STEP_SUMMARY": ""}
+        with patch.dict(os.environ, env), patch.object(sys, "argv", ["triage_sweep.py", "--coordinate-review"]), \
+                patch.object(sweep, "coordinate_review", side_effect=coordinate), \
+                patch.object(sweep, "gh_text", return_value='{"permission":"write"}') as lookup:
+            self.assertEqual(sweep.main(), 0)
+        self.assertEqual(seen, [False, True, True])
+        self.assertEqual(lookup.call_count, 2, "read the current permission on every lookup")
+
     def test_response_attempt_includes_invalid_and_tied_requests_without_claiming(self):
         index, valid = self.published()
         invalid = dict(valid, body="triage: apply all")
