@@ -873,6 +873,30 @@ def live_findings(repo: str, pr: dict, context: dict) -> dict:
     base = f"{env['GITHUB_SERVER_URL']}/{repo}"
     rows = {}
     published = {r["id"]: r for r in reviews.entries(f"pulls/{pr['number']}/reviews")}
+    retained = request.get("outstanding_record")
+    if retained is not None:
+        reviews.validate_outstanding_record(retained, target, request["request_id"])
+        for saved in retained["findings"]:
+            key, rid = saved["id"], saved["source_review_id"]
+            if key not in context["roots"] or str(rid) in context["publications"]:
+                continue
+            sources = [entry for entry in retained.get("coverage", [])
+                       if entry["review"] == rid and entry["sha256"] == saved["receipt"]["sha256"]]
+            review = published.get(rid)
+            if len(sources) != 1 or not review:
+                raise ValueError("Retained finding source is unavailable.")
+            source = sources[0]
+            body = reviews.published_body(review, f"{base}/actions/runs/{source['run']}", source["attempt"])
+            record = reviews.parse_record(body) if body else {}
+            if (not body or review.get("commit_id") != saved["source_target"]["head"]
+                    or review.get("html_url") != saved["source_url"]
+                    or reviews.digest(record) != source["sha256"] or saved["item"] not in record["findings"]
+                    or key != saved["item"].get("prior_id", f"R{rid}{saved['item']['id']}")):
+                raise ValueError("Retained finding source changed since dispatch.")
+            rows[key] = dict(sources=[saved["source_url"]], roots=context["roots"][key],
+                             item=saved["item"], review_id=rid)
+            if key in context["handoffs"]:
+                rows[key]["handoff"] = context["handoffs"][key]
     for rid in sorted(context["publications"], key=int):
         run, attempt, head, expected = context["publications"][rid]
         review = published[int(rid)]
