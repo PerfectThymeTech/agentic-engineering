@@ -285,7 +285,7 @@ outstanding finding is carried forward or verified disposed.
   history, only an authorized complete reconciliation is persisted before
   re-review, and unauthorized, unattributed, partial or corrupted records
   never become an empty set.
-- [ ] T021 [US3] Test then separate historical retention from current
+- [x] T021 [US3] Test then separate historical retention from current
   publication readiness in `tooling/ci/spec_findings.py` and
   `tooling/ci/triage_sweep.py`, covering expired manifests and failed or
   partial earlier publications in `tooling/tests/test_spec_findings.py`

@@ -366,6 +366,18 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset()) -> tuple[dict,
             comments.setdefault(comment["pull_request_review_id"], []).append(comment)
 
     findings = {}
+    retained = snapshot.get("outstanding_record")
+    if retained is not None:
+        validate_outstanding_record(retained, target, snapshot.get("request_id"))
+        for row in retained["findings"]:
+            if row["source_review_id"] not in publications:
+                if row["source_review_id"] >= snapshot["review"]["id"]:
+                    raise InvalidReview("Outstanding finding source is not historical")
+                findings[row["id"]] = {
+                    "sources": [row["source_url"]], "roots": [], "item": row["item"],
+                    "review_id": row["source_review_id"], "target": row["source_target"],
+                    "request_id": row["source_request_id"], "receipt": row["receipt"],
+                }
     partial = False
     for review_id, (entry, record) in sorted(publications.items()):
         mirrors = entry.get("receipt", {}).get("mirrors")
@@ -941,10 +953,14 @@ def collect(pr: dict) -> dict:
     for run_id in sorted(runs):
         artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
         names = {meta["name"] for meta in artifacts}
-        for meta in artifacts:
+        manifests = [meta for meta in artifacts
+                     if re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])]
+        if (not manifests and
+                ("outstanding_record" not in request
+                 or request["outstanding_record"]["predecessor"] is None)):
+            raise InvalidReview("Cannot establish complete review history")
+        for meta in manifests:
             match = re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])
-            if not match:
-                continue
             ordinal = int(match[1])
             manifest = artifact(run_id, ordinal, "manifest", artifacts)
             bound, attempt = manifest["target"], manifest["attempt"]
@@ -986,6 +1002,8 @@ def collect(pr: dict) -> dict:
     roots = [c for c in comments if c["pull_request_review_id"] in sources and not c.get("in_reply_to_id")]
     snapshot = dict(active[0], history=history, complete=True, same_repo=True, default_ref=ref,
                     request_id=request["request_id"], threads=roots)
+    if "outstanding_record" in request:
+        snapshot["outstanding_record"] = request["outstanding_record"]
     findings, _ = reconcile(snapshot, pr_url)
     _validate_links(parse_record(snapshot["review"]["body"]), request["open"])
     for key, expected in request["open"].items():

@@ -203,6 +203,32 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(carried["predecessor"], record["sha256"])
         self.assertEqual(request["open"], spec_findings.outstanding_open(record))
 
+    def test_authenticated_record_restores_findings_when_historical_artifacts_expire(self):
+        source = with_mirror(review_snapshot(81, [CHANGE]))
+        findings, _ = spec_findings.reconcile(source, PR_URL)
+        first_record = spec_findings.make_outstanding_record(
+            source["target"], "request-81", None, findings)
+        active = review_snapshot(82, [dict(CHANGE, id="F2", prior_id="R81F1")])
+        active["outstanding_record"] = spec_findings.carry_outstanding_record(
+            first_record, active["target"], active["request_id"])
+
+        restored, partial = spec_findings.reconcile(active, PR_URL)
+        self.assertFalse(partial)
+        self.assertIn("R81F1", restored)
+        self.assertEqual(restored["R81F1"]["sources"],
+                         [source["review"]["html_url"], active["review"]["html_url"]])
+        blocked, lines = self.evaluate({**active, "blocking_roots": [501]})
+        self.assertTrue(blocked)
+        self.assertIn("R81F1", "\n".join(lines))
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "Unknown"):
+            spec_findings.reconcile({key: value for key, value in active.items()
+                                     if key != "outstanding_record"}, PR_URL)
+
+        corrupted = deepcopy(active)
+        corrupted["outstanding_record"]["findings"][0]["item_sha256"] = "0" * 64
+        with self.assertRaises(spec_findings.InvalidReview):
+            spec_findings.reconcile(corrupted, PR_URL)
+
     def test_replay_and_carry_forward_preserve_original_identity_and_omissions(self):
         first = with_mirror(review_snapshot(81, [CHANGE, dict(CHANGE, id="F2")]))
         repeat = review_snapshot(82, [dict(CHANGE, id="F3", prior_id="R81F1")])
@@ -647,6 +673,33 @@ class CollectionTest(unittest.TestCase):
         self.assertIn("2 blockers", lines[0])
         self.assertIn("R80F1", lines[2])
         self.assertIn("#discussion_r901", "\n".join(lines))
+
+    def test_collection_uses_the_authenticated_record_when_prior_artifacts_expire(self):
+        source = with_mirror(review_snapshot(80, [CHANGE]))
+        findings, _ = spec_findings.reconcile(source, PR_URL)
+        record = spec_findings.make_outstanding_record(
+            source["target"], "request-80", None, findings)
+        carried = spec_findings.carry_outstanding_record(
+            record, self.request["target"], self.request["request_id"])
+        self.request["outstanding_record"] = carried
+        self.request["open"] = spec_findings.outstanding_open(carried)
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [dict(CHANGE, id="F2", prior_id="R80F1")])
+        del self.artifacts[1080, "manifest"]
+        del self.artifacts[1080, "receipt"]
+
+        snapshot = self.collect()
+        self.assertEqual(snapshot["history"], [])
+        self.assertEqual(snapshot["outstanding_record"], carried)
+        self.assertIn("R80F1", spec_findings.reconcile(snapshot, PR_URL)[0])
+
+    def test_clean_review_cannot_replace_legacy_history_with_missing_artifacts(self):
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [])
+        del self.artifacts[1080, "manifest"]
+        del self.artifacts[1080, "receipt"]
+        with self.assertRaisesRegex(spec_findings.InvalidReview, "complete review history"):
+            self.collect()
 
     def test_partial_round_credits_only_published_ids_in_both_gate_and_index(self):
         self.add_review(81, [CHANGE, dict(CHANGE, id="F2")])
