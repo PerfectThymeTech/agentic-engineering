@@ -2,7 +2,7 @@
 feature: 179-validation-tiers
 gate: implement
 round: 4
-status: open
+status: answered
 revision: 660f67a48033ee7015294e06bc8b5978df2dc14c
 ---
 
@@ -45,3 +45,9 @@ its controls, but does not by itself authenticate the execution result.
 Please provide an isolation or verification approach, or direct an
 independent security design review. No rollout or protection change is
 proposed.
+
+**Answer:** [@marvinbuss requested independent review](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7840494473)
+and [confirmed the reviewed direction](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7841258837):
+trusted isolated drivers own all assertions and verdicts for both suites;
+fresh read-only confirmation verifies the exact execution. Preserve full-only
+installation and behavioral parity. This does not approve implementation.

@@ -1,17 +1,17 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
@@ -126,3 +126,6 @@ on the human's behalf.
 - 2026-12-18 — T020 follow-up: pinned actionlint passed for ci-ready.yml. T021 blocked pending Q10: a local probe showed checkout Python can write the inherited worker completion descriptor and exit 0 without running tests; isolated confirmation alone does not authenticate execution. No design or protection change made.
 - 2026-12-18 — review round 4: 0 applied, 0 rejected, 1 escalated (round limit reached)
 - 2026-12-18 — review round 5: 0 applied, 0 rejected, 1 escalated (round limit reached)
+- 2026-12-18 — Reopened clarify through converge and cleared Q9 approval: [Q10](https://github.com/PerfectThymeTech/agentic-engineering/blob/c987730c1f8b4e195772fd989cca59bb4cd12ff1/specs/179-validation-tiers/questions.md) exposed an unauthenticated completion channel. [@marvinbuss requested independent review and T022 semantic parity](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7840494473), then [confirmed review and directed isolated trusted suite drivers](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7841258837). Design only, no narrower coverage or implementation authorization.
+- 2026-12-18 — T020 at 99947d3 retained: checked explicit native naming and execution for all three jobs. Four targeted local routing tests passed on c987730 (positive guards, parity, uncertain route, untracked changed workflow). No review threads closed.
+- 2026-12-18 — Clarify passed after 2 published rounds. Q10 answered as an implementation blocker, not a new clarify presentation. Fresh spec scan 190b86b: Q1-Q7 verified, both new decisions integrated alongside the previous five, no remaining questions or deferrals, 16/16 checklist items unchanged.

@@ -42,6 +42,12 @@ on `0140820` refine these obligations, not the prior implementation approval:
 - [E4975040217](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4975040217) (FR-005/006): Who confirms the project result? → Option 1: a fresh trusted job isolated from the tests.
 - [E4975131729](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4975131729) (FR-003/006): Which event defines freshness? → Option 1: the latest unique lifecycle event, including a same-second reopen.
 
+After [Q10](https://github.com/PerfectThymeTech/agentic-engineering/blob/c987730c1f8b4e195772fd989cca59bb4cd12ff1/specs/179-validation-tiers/questions.md)
+and independent review, @marvinbuss clarified the remaining work:
+
+- [E4976519737](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4976519737) (Q10, FR-005/006): Who establishes completion? → [Trusted, isolated drivers](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7841258837) own every assertion and verdict for both full suites. Separate confirmation verifies that exact execution; job success alone is insufficient.
+- [E4976373619](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4976373619) (FR-004): What must match during an upgrade? → [Option 1](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7840494473): require the same mandatory behavior, not identical wording. Keep source verification for the producer that supplies proof.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Get targeted draft feedback (Priority: P1)
@@ -114,6 +120,14 @@ previously deferred check, then rerun and test a distinct queue candidate.
    **When** only the previous run is visible, **Then** status and the queue
    reject it. Fresh full work bound to the reopen can qualify even at that
    timestamp.
+10. **Given** a change that claims success without doing the work,
+    **When** execution ends successfully but even one required assertion
+    lacks an independent verdict, **Then** the suite earns no passing
+    coverage and `Project checks` cannot pass.
+11. **Given** a staged upgrade of one validation path, **When** mandatory
+    behavior is preserved and an eligible unchanged path supplies trusted
+    proof, **Then** a compatible difference alone does not block it. Losing
+    a required check, assertion or trust guarantee blocks the upgrade.
 
 ---
 
@@ -187,18 +201,24 @@ head, candidate merge and queue results for the same change.
   requirement until a separate reviewed activation after trusted workflows
   exist on the base. During upgrades keep the current protections active
   until trusted successors are available. Never bypass rules or accept
-  the proposed change as its own source of trust.
+  the proposed change as its own source of trust. Compare mandatory behavior
+  across paths independently of verifying the exact source of proof.
 - **FR-005**: Require successful execution of all applicable work for the
   current target before final checks can pass. Never count a placeholder,
   partial run, draft success or a status description as proof of completion.
   Before customization, `Project checks` must test existing template
   behavior: a mapped subset for focused drafts and the broader suite,
-  including those tests, for full validation. Only fresh, trusted confirmation
-  isolated from the tested change may award the required `Project checks`
-  result. Verify actual execution, not a test's claim about itself.
+  including those tests, for full validation. Preserve every case and
+  assertion in the latency and delivery-duration suites; no smaller substitute.
+  A trusted driver for each selected suite must set expectations, evaluate
+  every assertion and decide the verdict outside the tested change's control.
+  The change supplies observations only. A successful exit, count, job or
+  self-reported verdict is not proof. Only fresh, isolated, read-only
+  confirmation of that execution may award `Project checks`.
 - **FR-006**: Bind results to the PR or queue target, head, actual tested
   tree and base, validation inputs and policy, readiness transition, latest
-  unique lifecycle event, run, attempt and actual jobs. A reopen changes
+  unique lifecycle event, run, attempt, actual jobs, trusted driver and
+  expected and observed assertion identities. A reopen changes
   this identity even when time and head are unchanged; it does not replace
   the original tracked start. Reject conflicting, incomplete or superseded evidence;
   never combine attempts to manufacture a complete result.
@@ -243,6 +263,9 @@ head, candidate merge and queue results for the same change.
   a receipt alone nor an unrelated run proves a start. In the installation,
   upgrade and active cases, zero existing protections are skipped, zero
   unauthorized required contexts appear and no pre-reopen result qualifies.
+  Every passed suite accounts for its complete expected assertion set.
+  Zero incomplete, fabricated or cross-attempt verdicts qualify, including
+  when the job reports success.
 - **SC-004**: For all five environments and all six outcomes, a reviewer can
   identify coverage and remaining work in the summary and verify individual
   results and evidence gaps in the expanded details. Both mixed-outcome
