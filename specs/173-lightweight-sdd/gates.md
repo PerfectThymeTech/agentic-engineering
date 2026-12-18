@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 4
 accepted_risks: 0
@@ -137,3 +137,4 @@ on the human's behalf.
 - 2026-12-18 — Resume after round 10: checked #173 and linked rules at 567bcd9, prior approved design and full 69-path diff against beb46bd including the worktree. The spec, plan, tasks and contract at 84627f71a254d1c900bc8f4f0459338f724de8f5 are unchanged through 3f77d8e. Verified @marvinbuss approved that exact design for local implementation in https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7841258715 (P173d Q8 A, published at 4fe4de50e57978872fab7c2e77ace2a8085df9c9). Q8 requires separate implementation readiness and final proof, strongest outstanding reset, and renewed review for material changes.
 - 2026-12-18 — Reopen planning and downstream gates: the approved contract makes final proof due by implementation done, before the first convergence pass can produce it (E4977467993). Moving that obligation to final convergence and merge changes the stage contract for all tracks and T015. Carry the strongest pending reset through each comparison (E4977696001, T014). FR-005/008, P173c Q7 A and all standard evidence remain binding. Do not transfer Q8 to the revised plan and tasks; no implementation started under Q8.
 - 2026-12-18 — Plan updated: separate implementation readiness from final convergence proof, revalidate final proof on converged and merge checks and retain the earliest outstanding reset. Standard evidence verified through plan. Q8 is preserved as prior authority, not transferred.
+- 2026-12-18 — Tasks updated per Q8 safeguards: T014 tests both reset orders through the working design; T015 updates both source and generated commands and verifies the first handoff and final proof. Place final reassessment after all eight tasks. Keep T013 recordless grants separate from T019 malformed metadata. No task tick changed.

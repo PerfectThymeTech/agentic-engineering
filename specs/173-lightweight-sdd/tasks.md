@@ -95,17 +95,10 @@ compare source and installed behavior. Never edit the installed copy.
 - [ ] T012 [US3] Test then implement the [queue contract](contracts/evidence.md#queue-evidence) in `tooling/tests/test_lightweight_sdd.py`, `tooling/tests/test_gates.py`, `.github/workflows/sdd-gates.yml`, `tooling/ci/sdd_gates.py` and `A/scripts/python/gates.py` (FR-008, E4975753427). Document the two checks in `docs/process.md`. Preserve workflow permissions and existing non-queue behavior.
   Check: quickstart review case 1 preserves PR-head proof for unrelated entries but rejects a bad combined result, unverified base, membership or revision, ambiguous attribution and reuse on overlap. Cover both regressions and pre-scope reassessment, including renames and deletions. Run `python3 tooling/ci/check_action_pins.py` and the plan's actionlint check; expect no violations.
 - [ ] T013 [US3] Add failing reset/reapproval cases in `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_reapproval.py`, then retain [historical obligations](data-model.md#approvals-that-predate-scope-records) in `A/scripts/python/gates.py` and document them in `docs/process.md` (FR-005, E4975753574 and installed duplicate E4975914914).
-  Check: quickstart review case 2 keeps repair, interface and high-risk evidence due for an inactive grant without verified facts. Only verified history resolves uncertainty; established obligations survive. An earlier malformed or incomplete approval record does not abort replay: it retains the conservative floor, and only a complete reset followed by fresh valid approval repairs metadata. Check local, PR and multi-entry queue paths.
+  Check: quickstart review case 2 keeps repair, interface and high-risk evidence due for an inactive grant without verified facts. Only verified history resolves uncertainty; established obligations survive. Check local, PR and multi-entry queue paths. T019 separately covers recovery from malformed plan metadata.
 - [ ] T014 [US3] Test loss of approved non-task lines across reapproval in `tooling/tests/test_reapproval.py` and `tooling/tests/test_lightweight_sdd.py`, then align `A/scripts/python/gates.py`, `tooling/ci/sdd_gates.py`, `A/commands/speckit.agentic.start.md`, `P/commands/speckit.converge.wrap.md`, `.github/copilot-instructions.md` and `docs/process.md` with the [reset rules](data-model.md#decision-and-transitions) (FR-005, E4976189335).
-  Check: quickstart review case 3 detects loss even with intact IDs and indented lines, rejects partial resets and requires tasks onward with fresh approval. Ordinary ticks and in-scope additions still pass. Verify generated instructions and CI agree.
-
-**Completion after all fixes (E4975923745, SC-003):** Keep convergence
-blocked until the final diff, authority, approved design and installed copies
-are reassessed. Record fresh snapshot evidence with `gates.py log`, run
-`gates.py check --through completion` for this feature and run
-`/speckit-converge` on the final inputs. Require the full comparison and
-checks in quickstart case 4; any later substantive change invalidates stale
-results. Do not tick a task as a substitute for the convergence gate.
+  Evaluate every transition between approvals and the final working design, preserving the strongest outstanding reset (E4977696001). A partial reset or later weaker edit cannot hide a stronger requirement.
+  Check: quickstart review case 3 detects loss even with intact IDs and indented lines, rejects partial resets and requires tasks onward with fresh approval. Test successive task and spec edits in both orders, including an outstanding analysis reset followed by spec drift. Require clarification onward until a complete reset and fresh approval. Ordinary ticks and in-scope additions still pass. Verify generated instructions and CI agree.
 
 ## Phase 9: Review evidence integrity
 
@@ -124,5 +117,14 @@ rule.
 
 ## Phase 10: Fresh completion proof
 
-- [ ] T015 [US3] After T012–T014 and T016–T019, test then enforce the [completion proof](contracts/evidence.md#completion-proof) for every track in `A/scripts/python/gates.py` and `tooling/ci/sdd_gates.py`, with `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_gates.py` (FR-005, SC-003, C2). Regenerate the installed validator through Spec Kit in the same push.
-  Check: the fixture rejects an initial scope check or a stale final proof after a code change, including scoped non-repairs, and accepts a fresh final reassessment for the checked snapshot. Exercise local and PR checks, unrelated queue entries and overlapping changes; compare source and installed results and run the fixture, sync and harness checks above.
+- [ ] T015 [US3] After T012–T014 and T016–T019, test then enforce the [two-stage completion contract](contracts/evidence.md#completion-proof) for every track in `A/scripts/python/gates.py`, `tooling/ci/sdd_gates.py`, `P/commands/speckit.implement.wrap.md` and `P/commands/speckit.converge.wrap.md` (FR-005, SC-003, C2, E4976764518, E4977467993). Update `docs/process.md` and regenerate the installed validator, composed commands, skills and matching metadata through Spec Kit in the same push.
+  Test the first implementation-to-convergence transition in `tooling/tests/test_lightweight_sdd.py`, `tooling/tests/test_gates.py` and `tooling/tests/test_convergence.py`. Verify source and installed commands use `check --through implementation` before `implement=done`, without future proof. Retain repair checks and current scope. Only after an eligible full pass records final proof may `check --through completion` authorize `converge=converged`.
+  Check: run quickstart case 4 and the fixture, sync and harness checks above. Reject initial, focused, missing or stale proof at final completion and merge, including scoped non-repairs after a code change. Accept fresh full proof for the checked snapshot. Exercise local and PR checks, unrelated queue entries and overlapping changes.
+
+**Completion after all fixes (E4975923745, SC-003):** Reassess the final
+diff, authority, approved design and installed copies. Check implementation
+readiness, then run `/speckit-converge` on the final inputs. Require the full
+comparison and checks in quickstart case 4. During that pass record fresh
+snapshot evidence with `gates.py log` and verify it through completion before
+declaring convergence. Any subsequent substantive change invalidates stale
+results. A task tick never substitutes for the convergence gate.
