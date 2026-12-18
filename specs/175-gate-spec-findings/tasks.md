@@ -690,3 +690,25 @@ off and follow the workflow and lock checks above.
   Keep failed-start guidance distinct. Run the gate, sweep and finding
   suites and log results in ledger history.
   (FR-005, FR-007, FR-010, US3/AC3, T033, T048; partial)
+
+## Phase 21: Convergence
+
+- [ ] T052 [US2] CRITICAL: First replay a failed publishing-run lookup
+  after verified PR and queue successes in `tooling/tests/test_sweep_replay.py`.
+  In `tooling/ci/triage_sweep.py`, refresh each independently identified
+  stale success even when the dispatched review run cannot be read.
+  Recheck live targets, reservation and attempts; skip ambiguous runs,
+  bound retries across sweeps and preserve history. Report recovery
+  without dispatching another review. Run the sweep and finding suites
+  and log results in ledger history.
+  (FR-006–007, SC-002, US2/AC2–3, T044, T049; partial)
+- [ ] T053 [US3] First replay unavailable run metadata and a malformed
+  structured body for a previously verified publication through PR and
+  queue summaries in `tooling/tests/test_spec_findings.py`. In
+  `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py`, distinguish
+  unreadable covered evidence from a failed start. Require the maintainer
+  to restore access or original authenticated evidence at the affected
+  revision, not request a fresh review. Verify that restoring evidence
+  preserves findings without crediting a stale head. Run the gate, sweep
+  and finding suites and log results in ledger history.
+  (FR-005, FR-007, FR-010, SC-004, US3/AC3, T048, T051; partial)

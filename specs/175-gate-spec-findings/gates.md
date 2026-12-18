@@ -11,10 +11,10 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 16
-converge_gap_passes: 2
+converge_passes: 17
+converge_gap_passes: 3
 review_rounds: 3
 updated: 2026-12-18
 ---
@@ -244,3 +244,4 @@ on the human's behalf.
 - 2026-12-18 — T050: missing PR or queue runs initially prevented either rerun during a pending replacement. Both replays now refresh the survivor once, wait 30 simulated seconds, preserve both reserved targets across sweeps and withhold dispatch on unreadable failure evidence. Two verified failures allow one dispatch under the same request. All 189 sweep and finding tests passed.
 - 2026-12-18 — T051: four red cases recommended re-review after losing a retained dismissal or fix on a push. PR and queue summaries now require closure restoration at the new head. Replaying the verified audit for diagnostics never returns old dispositions or credits the stale head. Failed-start guidance remains distinct. All 454 quickstart tests, action pins and ShellCheck passed.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Converge pass 17 on 22f3c00: assessed 11 requirements, 5 success criteria, 18 scenarios, 5 integration steps, 51 tasks and 7 principles. Two partial gaps reproduced offline. CRITICAL T052: with run 91 unavailable, two sweeps refreshed neither green check; restoring the lookup refreshed PR 70 and queue 71 without dispatch. HIGH T053: unavailable run 1081 or a malformed covered review 81 blocked both summaries but recommended a fresh review instead of restoring evidence. Phase 21 appended under existing approval.
