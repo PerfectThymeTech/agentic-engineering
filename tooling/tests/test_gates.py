@@ -127,7 +127,8 @@ class GatesLedgerTest(unittest.TestCase):
             directory.mkdir(exist_ok=True)
             (directory / "plan.md").write_text("Execution: checkpoints\n", encoding="utf-8")
             (directory / "tasks.md").write_text("## First\n- [ ] T014 one\n## Second\n- [ ] T015 two\n")
-            env = {**os.environ, "SDD_EXECUTION": "checkpoints"}
+            env = {**os.environ, "SDD_EXECUTION": "checkpoints", "SDD_SESSION_START": str(int(time.time())),
+                   "COPILOT_AGENT_TIMEOUT_MIN": "59"}
             for path in (installed, GATES_PATH):
                 with self.subTest(feature=feature, path=path):
                     def invoke(command, *args):
