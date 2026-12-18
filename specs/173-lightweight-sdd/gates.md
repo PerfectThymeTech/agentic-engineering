@@ -1,13 +1,13 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: in-progress
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -125,3 +125,5 @@ on the human's behalf.
 - 2026-12-18 — Plan updated for FR-005/008 after round 7: separate PR-head proof and combined validation, retain plausible obligations through resets, compare approved list-wide constraints and require final post-fix evidence. Constitutional review 7826718581 preserved; no gate or permission changes waived. The existing standard obligations pass through plan.
 - 2026-12-18 — review round 9: 0 applied, 0 rejected, 2 escalated (triage round limit reached)
 - 2026-12-18 — Tasks updated: T012 member proof and group checks; T013 source and generated historical obligations; T014 list-wide reset parity. Run final reassessment and full convergence only after all approved fixes. T001–T011 retained unchanged. No implementation approval inferred.
+- 2026-12-18 — Analysis pass 3 started at 50907f4; prior Q6 superseded by design reset 1d400c6. Approval remains pending. Preserved rounds 7–9 and their independent escalations.
+- 2026-12-18 — Analyze pass 3 at 50907f4: 8 FRs and 4 SCs mapped to 14 tasks, no unmapped tasks or constitutional conflicts; one HIGH partial-coverage finding C2 (FR-005, US3.6, SC-003) posted as P173c Q7. T009 and the final steps require agent reassessment but do not enforce fresh proof for scoped non-repairs at merge. No risks accepted. Implementation approval, implementation and convergence remain pending.
