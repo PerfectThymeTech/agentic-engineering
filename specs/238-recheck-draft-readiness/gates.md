@@ -1,7 +1,7 @@
 ---
 feature: 238-recheck-draft-readiness
 issue: 238
-awaiting: agent
+awaiting: human
 clarify: in-progress
 clarify_rounds: 0
 plan: pending
@@ -42,3 +42,5 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-18 — clarify round 1: 2 questions posted (P7M4K, spec 053b60f). #237: automatic job 154860849796 ended readiness before the finish and skipped continuation because work was complete. The sweep has no dedicated author-finish trigger; continuation handoffs exclude readiness. Manual job 155001297921 rechecked the draft. The schedule delay is unexplained.
