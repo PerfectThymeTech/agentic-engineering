@@ -3,7 +3,7 @@ feature: 233-cowork-research-shared-saves
 gate: analyze
 round: 3
 status: open
-revision: 8b31cfb
+revision: e2dc5af
 ---
 
 # Answered convergence decision: final publication uncertainty
@@ -36,7 +36,13 @@ pilot update or merge is authorized by this answer.
 
 # Analyze pass 3
 
-## A1: How should T013 verify the updated manifest schema and shipped layouts?
+Answer in one pull request comment that starts with `@copilot`, for example
+`@copilot Q1: A`.
+
+## Q1: T013 verification coverage
+
+**Question:** How should T013 verify the updated manifest schema and shipped
+layouts? (A1, MEDIUM)
 
 T013 changes `schemas/project-manifest.schema.json` and the shared
 Workbench save contract, but its planned check runs only
