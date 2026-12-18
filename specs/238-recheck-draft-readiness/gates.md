@@ -59,3 +59,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: T003 verified gate-script guidance
 - 2026-12-18 — implement session: T003 (Phase 2: Show the maintainer what changed)
 - 2026-12-18 — T003: 189 readiness and sweep, 114 status and notification, and 224 adjacent recovery, triage and continuation tests passed, as did action pins and pinned actionlint. Automatic +10s and manual replays both kept notice 90 and the draft, with one matching verified script line per surface after refresh and zero ready or CI calls. Unsafe enumeration showed only the verified directory; holds and unverified failures cleared the line.
+- 2026-12-18 — paused after T003: Phase 2 done
