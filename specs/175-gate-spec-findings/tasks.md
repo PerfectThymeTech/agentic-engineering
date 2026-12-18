@@ -712,3 +712,18 @@ off and follow the workflow and lock checks above.
   preserves findings without crediting a stale head. Run the gate, sweep
   and finding suites and log results in ledger history.
   (FR-005, FR-007, FR-010, SC-004, US3/AC3, T048, T051; partial)
+
+## Phase 22: Convergence
+
+- [ ] T054 [US3] First replay loss and restoration of a carried receipt
+  while a replacement is pending, across sweeps and both PR and queue
+  summaries in `tooling/tests/test_spec_findings.py` and
+  `tooling/tests/test_sweep_replay.py`. In `tooling/ci/spec_findings.py`
+  and `tooling/ci/triage_sweep.py`, distinguish missing carried history
+  from ordinary waiting in the required checks. Refresh stale diagnostics
+  and name the affected head and maintainer restoration step. Preserve
+  findings and reserved targets; never count a history failure as dispatch
+  authorization. After restoration require matching pending failures and
+  final history verification before one dispatch. Run the gate, sweep
+  and finding suites and log results in ledger history.
+  (FR-005–007, SC-004, US3/AC3, T037, T046; partial)

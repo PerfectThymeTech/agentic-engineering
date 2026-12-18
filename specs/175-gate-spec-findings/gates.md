@@ -11,10 +11,10 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 17
-converge_gap_passes: 3
+converge_passes: 18
+converge_gap_passes: 4
 review_rounds: 3
 updated: 2026-12-18
 ---
@@ -252,3 +252,4 @@ on the human's behalf.
 - 2026-12-18 — T052: two failing replays initially refreshed neither success after losing access to run 91. PR 70 and queue 71 now refresh once across repeated sweeps; an ambiguous PR still permits queue refresh, a changed reservation is not overwritten, and observed failures trigger no further rerun or review dispatch. All 192 sweep and finding tests passed.
 - 2026-12-18 — T053: eight initial PR/queue cases suggested re-review for inaccessible run 1081 or a malformed covered record on the original and subsequent heads. Checks now require access or authenticated evidence restoration, including null repository and non-text body cases. Restoration exposes R81F1 again without granting stale credit. Failed starts and partial new reviews keep distinct guidance. All 457 quickstart tests, action pins and ShellCheck passed.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Converge pass 18 on e5ca160: assessed 11 requirements, 5 success criteria, 18 scenarios, 5 integration steps, 53 tasks and 7 principles. One HIGH partial gap (T054): removing receipt 1081 after reserving a replacement carrying R81F1 blocked carried-history replay with restoration instructions. Yet the pending snapshot digest stayed identical and both real PR and queue summaries still suggested waiting or rebuilding. No false success or dispatch observed. Phase 22 appended under existing approval.
