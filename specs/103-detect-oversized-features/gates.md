@@ -1,7 +1,7 @@
 ---
 feature: 103-detect-oversized-features
 issue: 103
-awaiting: human
+awaiting: agent
 clarify: in-progress
 clarify_rounds: 0
 plan: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-18 — clarify round 1: 3 questions posted (P103a, spec 427ed305ca6a302879af397c70c88d030620ca16)
+- 2026-12-18 — clarify round 1: 3 answered, 0 deferred; @marvinbuss selected P103a Q1–Q3 A at https://github.com/PerfectThymeTech/agentic-engineering/pull/248#issuecomment-7849885477 for spec 427ed30. Updating FR-003–008; downstream gates pending.

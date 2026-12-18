@@ -13,6 +13,18 @@ Checkpoints help an agent finish work across sessions but do not reduce
 the size of the final review. Let maintainers see that risk and choose a
 smaller delivery scope before approving implementation.
 
+## Clarifications
+
+### Session 2026-12-18
+
+[@marvinbuss's answer](https://github.com/PerfectThymeTech/agentic-engineering/pull/248#issuecomment-7849885477)
+to [P103a](https://github.com/PerfectThymeTech/agentic-engineering/blob/5cce5c7125226ee8da662577320d3a4f21b34d40/specs/103-detect-oversized-features/questions.md)
+on revision `427ed30`:
+
+- Q: Q1 (FR-007–008) What happens to the original draft after a split? → A: Stop with a versioned proposal. A maintainer opens each slice separately and closes the draft without merging.
+- Q: Q2 (FR-003–005) How should reviewers compare slices? → A: Show counts and choices first, then one table grouped by parallel work with dependencies, criteria and checks.
+- Q: Q3 (FR-006) When do counts alone warrant another question on a still-oversized plan? → A: Only when an additional limit is exceeded.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See review risk before approval (Priority: P1)
@@ -51,18 +63,23 @@ wait and how the combined result will satisfy the original request.
 
 **Why this priority**: A task count alone cannot show whether splitting is safe.
 
-**Independent Test**: Review this illustrative 41-task proposal. Its single
-parent reference is **Report exports, revision R1**. Shared decision D1
+**Independent Test**: Review this illustrative finding:
+
+**SIZE**: 41 tasks (limit 40), four story phases (limit four), largest
+phase CSV export: 15 tasks (limit 15). Only the total exceeds its limit.
+**Choices**: Split, keep one PR with #176 checkpoints, or trim scope.
+
+The single parent reference is **Report exports, revision R1**. Shared decision D1
 defines which rows the current selection includes. All three drafts refer
 to R1/D1 rather than copying that rule.
 
 **Acceptance Scenarios**:
 
-| Draft issue and scope | Parent requirement and owned criterion | Depends on | Integration check |
-| --- | --- | --- | --- |
-| A: Export selected rows as CSV | FR-001 / AC1: a reader can open the CSV with the selected rows | None | Compare CSV row IDs with D1's selection |
-| B: Export selected rows as a spreadsheet | FR-002 / AC2: a reader can open the workbook with the selected rows | None | Compare worksheet row IDs with D1's selection |
-| C: Download both formats together | FR-003 / AC3: one download contains both exports | A and B | FR-003 / AC4: open both files and verify identical row ID sets for the same selection |
+| Parallel group | Draft issue and scope | Parent requirement and owned criterion | Depends on | Integration check |
+| --- | --- | --- | --- | --- |
+| 1 | A: Export selected rows as CSV | FR-001 / AC1: a reader can open the CSV with the selected rows | None | Compare CSV row IDs with D1's selection |
+| 1 | B: Export selected rows as a spreadsheet | FR-002 / AC2: a reader can open the workbook with the selected rows | None | Compare worksheet row IDs with D1's selection |
+| 2 | C: Download both formats together | FR-003 / AC3: one download contains both exports | A and B | FR-003 / AC4: open both files and verify identical row ID sets for the same selection |
 
 1. **Given** R1, **when** reviewing the proposal, **then** A and B can
    proceed in parallel and merge in either order, C waits for both, and
@@ -70,7 +87,9 @@ to R1/D1 rather than copying that rule.
 2. **Given** C omits the check for AC4, **when** reviewing coverage, **then**
    the proposal identifies AC4 as missing and is not presented as complete.
 3. **Given** a human selects split, **when** the choice is recorded, **then**
-   no issue is created or assigned and no implementation is authorized.
+   the agent stops with a versioned proposal, without creating or assigning
+   issues or authorizing implementation. A maintainer opens A, B and C
+   separately and closes the draft without merging or closing the parent issue.
    Each accepted slice goes through ordinary SDD on its own issue and PR.
 
 ---
@@ -82,7 +101,7 @@ As a maintainer, I want to decide again only if the reasons for my choice change
 **Why this priority**: Analysis can repeat several times before approval.
 
 **Independent Test**: Replay a verified keep-one-PR decision for report
-exports against two revised plans.
+exports against the revisions below.
 
 **Acceptance Scenarios**:
 
@@ -96,6 +115,10 @@ exports against two revised plans.
    download and its associated criteria and the revised plan fits all
    limits, **then** analyze the reduced scope without a size question and
    require separate approval for the revised design.
+4. **Given** the decision at 41 tasks, four story phases and a largest
+   phase of 15, **when** only the total grows to 42, **then** update the
+   measurements without asking again. **When** a phase also reaches 16,
+   **then** reopen once because a second limit is now exceeded.
 
 ### Edge Cases
 
@@ -120,14 +143,15 @@ exports against two revised plans.
   tasks exceed 40, story phases exceed four or any phase exceeds 15 tasks.
   These limits are fixed, not repository settings. Report all three counts,
   identify the largest phase and exceeded limits, and preserve other findings.
-- **FR-003**: The finding MUST present the proposal alongside **split**,
+- **FR-003**: The finding MUST lead with counts and the choices **split**,
   **keep one PR with #176 checkpoints** and **trim scope**. Size is advisory,
   not a new gate. A choice cannot waive a constitution conflict, resolve
   another finding or stand in for implementation approval, review or merge.
 - **FR-004**: Each proposed GitHub issue MUST name a small independently
   testable outcome, scope, acceptance criteria, stable parent requirement
-  references, prerequisites and integration checks. Show parallel work and
-  the order required for dependent work. A task range alone is not a slice.
+  references, prerequisites and integration checks. Present these together
+  in one table grouped by work that can proceed in parallel, showing the
+  order required for dependent work. A task range alone is not a slice.
 - **FR-005**: The proposal MUST reference one versioned parent source for
   shared decisions, scope and dependencies, suitable for #177 to extend.
   Map every parent acceptance criterion to a responsible slice or a specific
@@ -137,9 +161,11 @@ exports against two revised plans.
   the source and reuse a verified, applicable choice. Reopen only a materially
   affected decision, explaining the change. If evidence cannot be verified,
   request confirmation instead of assuming consent.
-  [NEEDS CLARIFICATION: When does a change in counts alone warrant asking again?]
-- **FR-007**: Split MUST leave issue creation and assignment to humans.
-  [NEEDS CLARIFICATION: What happens to the original draft PR after split?]
+  For count-only changes to a still-oversized plan, ask again only if a
+  limit not exceeded at the time of the decision is now exceeded.
+- **FR-007**: Split MUST stop work on the original draft with a versioned
+  proposal. A maintainer opens each slice separately and closes the draft
+  without merging it. Only humans create or assign issues.
   Keep MUST continue ordinary analysis, with checkpointed delivery only
   after approval. Trim MUST identify what the human removes, revisit affected
   design gates and remeasure the revised plan before approval.
@@ -163,8 +189,9 @@ exports against two revised plans.
 - **SC-002**: A reviewer can trace 100% of parent criteria and identify both
   valid delivery orders (A–B–C and B–A–C) from the example alone. Removing
   AC4's check exposes the uncovered criterion.
-- **SC-003**: Replaying the unchanged decision yields zero repeat questions;
-  changing the dependency yields one revised size question.
+- **SC-003**: Replaying the unchanged decision or moving from 41 to 42 tasks
+  alone yields zero repeat questions. A newly exceeded phase limit or a
+  changed dependency yields one revised size question.
 - **SC-004**: None of the three choices automatically creates or assigns an
   issue, grants approval, waives independent review or merges a PR.
 

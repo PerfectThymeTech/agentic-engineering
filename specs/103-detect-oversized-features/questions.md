@@ -2,18 +2,18 @@
 feature: 103-detect-oversized-features
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P103a
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-**P103a** · Reply on [PR #248](https://github.com/PerfectThymeTech/agentic-engineering/pull/248)
-or in live chat with this ID and any named choices. For example, to select
-all recommendations: `@copilot P103a Q1: A, Q2: A, Q3: A`. You can use `yes`
-or `recommended` for an individual choice. Omitted questions stay open.
+## Settled
 
-## Ready
+**P103a** · [@marvinbuss, 2026-12-18](https://github.com/PerfectThymeTech/agentic-engineering/pull/248#issuecomment-7849885477)
+selected Q1: A, Q2: A, Q3: A for the unchanged scope and premises below.
+See the [integrated answers](spec.md#clarifications). The original options
+and presentation are retained for traceability.
 
 ## Q1: Split handoff
 
@@ -68,14 +68,6 @@ Why it matters: Moving from 41 to 42 tasks is different from also growing a phas
 Depends on: none. Covers: [FR-006](https://github.com/PerfectThymeTech/agentic-engineering/blob/427ed305ca6a302879af397c70c88d030620ca16/specs/103-detect-oversized-features/spec.md#L135-L140).
 Scope: A verified decision on a still-oversized plan. Premise: Scope, dependencies, coverage and proposed split are unchanged.
 Consequence: Determines whether a new threshold crossing reopens the choice.
-
-## Blocked
-
-None.
-
-## Settled
-
-None. No prior decisions or replies for this feature.
 
 ## Frozen presentation
 
