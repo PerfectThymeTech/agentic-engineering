@@ -103,3 +103,6 @@ on the human's behalf.
 - 2026-12-18 — implementation complete
 - 2026-12-18 — Convergence pass 2: isolated first-install controls raised ModuleNotFoundError in require_ready. Tracked same-head reopen replay selected stale dispatch 10 instead of complete post-reopen candidate 11. Added T018–T019 under Phase 8. Local discovery 1161/1162, missing required PSScriptAnalyzer 1.24.0; installed 1.25.0 reported no errors and one warning. Focused/full runner, pins, ShellCheck and pinned actionlint passed.
 - 2026-12-18 — paused in converge after pass 2: Phase 7 implemented this session; resume T018–T019 in Phase 8
+- 2026-12-18 — resumed: T018
+- 2026-12-18 — implement session: T018–T019 (Phase 8: Convergence)
+- 2026-12-18 — T018: isolated first-install queue proof raised ModuleNotFoundError before moving lifecycle checks into the pinned evidence reader. All 56 controller and evidence tests passed, including fresh and stale proof. Action pins and pinned actionlint passed.

@@ -400,6 +400,30 @@ def delta(focused, full):
     return full.seconds - focused.seconds
 
 
+def transition_history(api, number, draft):
+    from ci_recovery import _timestamp
+
+    latest = changed = None
+    for item in api.pages(f"issues/{number}/timeline"):
+        if item["event"] in ("ready_for_review", "converted_to_draft", "convert_to_draft", "reopened"):
+            when = _timestamp(item["created_at"])
+            changed = max(changed, when) if changed else when
+            if item["event"] != "reopened":
+                latest = item
+    if latest and (latest["event"] == "ready_for_review") == draft:
+        raise ValueError("Inconsistent readiness history")
+    return (positive(latest["id"]) if latest else None), changed
+
+
+def transition(api, number, draft, created):
+    from ci_recovery import _timestamp
+
+    event, changed = transition_history(api, number, draft)
+    if changed and changed > _timestamp(created):
+        raise ValueError("Superseded validation event")
+    return event
+
+
 def latest_ready(runs, target, reserved_id):
     """Do not fall back to an earlier green run if a newer attempt is missing work."""
     candidates = []
@@ -469,8 +493,6 @@ def _with_tree(api, target):
 
 def require_ready(api, pr, ready_event):
     """Authorize only the PR named by this queue build, never earlier entries."""
-    from validation import transition
-
     target, run, reserved = _pr_selection(api, pr, ready_event)
     target = _with_tree(api, target)
     proof = verify(api, target, run, reserved_id=reserved)
@@ -484,7 +506,6 @@ def require_ready(api, pr, ready_event):
 def for_pr(api, pr):
     """Read the current PR attempt, including partial attempts that cannot authorize a queue build."""
     from ci_recovery import _timestamp
-    from validation import transition_history
 
     number, draft = positive(pr["number"]), pr["draft"]
     if type(draft) is not bool:
@@ -507,7 +528,7 @@ def for_pr(api, pr):
 
 def for_queue(api, pr):
     """Only report a live group for the entry named in its ref."""
-    from validation import transition
+
 
     number, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]
     if pr["draft"] is not False or not re.fullmatch("[a-f0-9]{40}", head):

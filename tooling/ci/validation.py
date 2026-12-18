@@ -192,33 +192,9 @@ def validate(run: dict, live: dict | None) -> int:
     return status
 
 
-def transition_history(api, number, draft):
-    from ci_recovery import _timestamp
-
-    latest = changed = None
-    for item in api.pages(f"issues/{number}/timeline"):
-        if item["event"] in ("ready_for_review", "converted_to_draft", "convert_to_draft", "reopened"):
-            when = _timestamp(item["created_at"])
-            changed = max(changed, when) if changed else when
-            if item["event"] != "reopened":
-                latest = item
-    if latest and (latest["event"] == "ready_for_review") == draft:
-        raise ValueError("Inconsistent readiness history")
-    return (_id(latest["id"]) if latest else None), changed
-
-
-def transition(api, number, draft, created):
-    from ci_recovery import _timestamp
-
-    event, changed = transition_history(api, number, draft)
-    if changed and changed > _timestamp(created):
-        raise ValueError("Superseded validation event")
-    return event
-
-
 def current_target(api, run, created):
     from readiness_github import ready_route
-    from validation_evidence import Target as RemoteTarget
+    from validation_evidence import Target as RemoteTarget, transition
 
     event, kind, sha = run["event"], run["event_name"], run["sha"]
     repo = _id(run["repository_id"])
@@ -333,7 +309,7 @@ def _controls(policy, sha, directory):
             Path(directory, Path(path).name).write_bytes(_git("show", f"{policy}:{path}"))
     if "tooling/ci/validation.py" not in paths:
         for name, digest in {
-            "validation_evidence.py": "51715473bfb1b3f0c25ab98d7c6c2f803aad2532feafed96684c9c5409477c80",
+            "validation_evidence.py": "673190f3caf748ae69be00139dc729cfded37f55237e817334e58ac2159336ca",
             "readiness_github.py": "7c58bada167dd37a9ac39cfa76842d216dddccf2ac00f15b0642d5b4ec4d2f53",
         }.items():
             data = _git("show", f"{sha}:tooling/ci/{name}")

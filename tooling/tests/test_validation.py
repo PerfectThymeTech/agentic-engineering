@@ -616,6 +616,47 @@ class ProjectWorkflowTest(ValidationFixture):
         run["sha"] = self.git("rev-parse", "HEAD")
         self.assertNotEqual(self.step("Verify project checkout", run).returncode, 0)
 
+    def test_first_install_queue_checks_lifecycle_with_only_trusted_controls(self):
+        controls = self.repo / "tooling/ci"
+        self.git("rm", "-q", str(RUNNER.relative_to(ROOT)))
+        controls.mkdir(exist_ok=True)
+        for module in RUNNER.parent.glob("*.py"):
+            if module.name not in ("validation.py", "validation_evidence.py"):
+                (controls / module.name).write_bytes(module.read_bytes())
+        self.git("add", ".")
+        self.git("commit", "-qm", "base before validation tiers")
+        policy = self.git("rev-parse", "HEAD")
+        for name in ("validation.py", "validation_evidence.py"):
+            (controls / name).write_bytes((RUNNER.parent / name).read_bytes())
+        self.git("add", ".")
+        self.git("commit", "-qm", "install validation tiers")
+        (controls / "validation.py").write_text("raise AssertionError('untrusted checkout')\n")
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", """
+import runpy, sys
+from unittest.mock import Mock, patch
+
+runner, policy, directory = sys.argv[1:]
+runpy.run_path(runner)["_controls"](policy, "HEAD", directory)
+import validation_evidence as evidence
+
+api = Mock()
+api.pages.return_value = [dict(event="ready_for_review", id=42, created_at="2026-12-18T11:00:00Z")]
+run = dict(id=11, run_attempt=1, created_at="2026-12-18T11:01:00Z")
+proof = Mock(passed=True, run_id=11, attempt=1)
+with (patch.object(evidence, "_pr_selection", return_value=(Mock(), run, None)),
+      patch.object(evidence, "_with_tree"), patch.object(evidence, "_latest", return_value=run),
+      patch.object(evidence, "verify", return_value=proof)):
+    assert evidence.require_ready(api, {"number": 7}, 42).passed
+    api.pages.return_value.append(dict(event="reopened", created_at="2026-12-18T11:02:00Z"))
+    try:
+        evidence.require_ready(api, {"number": 7}, 42)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("stale proof accepted")
+""", RUNNER, policy, self.temp], cwd=self.repo, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_project_runs_base_controller_on_candidate_and_rechecks_checkout(self):
         self.git("checkout", "-q", "topic")
         (self.repo / RUNNER.relative_to(ROOT)).write_text("raise SystemExit(0)\n", encoding="utf-8")
