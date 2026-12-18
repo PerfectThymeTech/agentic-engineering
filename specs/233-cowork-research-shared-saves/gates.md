@@ -1,7 +1,7 @@
 ---
 feature: 233-cowork-research-shared-saves
 issue: 233
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -11,10 +11,10 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: pending
-converge_passes: 2
-converge_gap_passes: 0
+implement: in-progress
+converge: in-progress
+converge_passes: 3
+converge_gap_passes: 1
 review_rounds: 3
 updated: 2026-12-18
 ---
@@ -91,3 +91,5 @@ on the human's behalf.
 - 2026-12-18 — T011: reproduced rejection of the organizational shortcut and direct unverified writes. 100 focused and Workbench tests passed, including operator change, read-only and revoked rights, linked files, copied, mismatched, personal and stale mappings. Schema self-check and skills lint passed. Current authority comes from independent host or named operator evidence, not an offline tenant query.
 - 2026-12-18 — T012: 50 focused checks passed on Windows. Full discovery: 305 passed, one synthetic fixture cleanup error after intentionally invalidating its mapping. Corrected that fixture only; all seven MediatedOnboarding tests passed on rerun, covering all 306 tests across runs. Both extracted helpers passed eight scenarios each including direct and imported recovery, a second writer, one CP8, verified shortcut and personal refusal. Schema self-check and skill lint passed. All 14 installable ZIPs matched build d91527c921a327f046d06a715e6ac4140e78876bb3d742dc2fbff8911e2504bc and schema 481b319fbc4b7d281877b0f7498d92e9afa3b739dab1d664f116fad4f0626582. No live tenant, installation or pilot changes.
 - 2026-12-18 — implementation complete; requested handoff at this checkpoint for cloud convergence and independent rechecks of E4978965034, E4978965095 and E4978965222 against the Cowork feature base. No local convergence or thread resolution.
+- 2026-12-18 — Convergence pass 3: Linux Workbench discovery ran 306 tests with eight golden portability subtest failures; the focused golden run reproduced all eight. Local test manifests retain the build path and file URL, also present on the stacked base. Schema self-check, skill lint, package build and helper build IDs in 14 extracted archives passed. Harness CI passed at 9dd1779; the local harness run lacked the two CI-only prerequisites.
+- 2026-12-18 — Convergence pass 3: independent read-only rechecks found a final-manifest failure window, incomplete later-item crash coverage and read-only command friction. T013-T016 capture the gaps. Awaiting human direction on a possible finality design change; no escalation was resolved and no live service or installation was used.

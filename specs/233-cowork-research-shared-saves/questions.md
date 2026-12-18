@@ -1,14 +1,38 @@
 ---
 feature: 233-cowork-research-shared-saves
-gate: analyze
-round: 2
-status: answered
-revision: afcacdb9f3eeda868b571de04599c79d83d517f3
+gate: converge
+round: 3
+status: open
+revision: 9dd177924d58f97a6a5f8ea2ced84710678f24d4
+---
+
+# Convergence: final publication uncertainty
+
+## Q1: How should the final publication design proceed?
+
+The independent recheck found that the final manifest replacement can clear
+the shared lock before a subsequent durability or read-back failure is
+reported. The exception records a partial result only in the original private
+work. A new participant may therefore see an unlocked record without evidence
+that final verification failed. The approved plan requires the final manifest
+to be the last shared write and disallows an independent completion file.
+
+**Recommended: A.** Reopen the affected design gates and review a protocol
+that preserves a shared block through uncertain final publication.
+
+| Option | Effect |
+| --- | --- |
+| A | Reopen the design gates for a reviewed finality protocol before implementing T013. |
+| B | Provide an alternative that satisfies FR-014 and the approved last-write constraint, for review before implementation. |
+
+Reply on the pull request with `@copilot Q1: A` or `@copilot Q1: B <direction>`.
+This decision does not resolve an escalation or approve implementation.
+
 ---
 
 # Revised Cowork design: implementation approval
 
-## Q2: Implementation approval
+## Historical implementation approval (Q2)
 
 **Question:** Do you approve the revised specification, plan and tasks T009-T012 for implementation?
 
