@@ -25,3 +25,19 @@ If the user requested output only, stop at private output. If they explicitly
 requested an unsupported mediated save, report it as unsupported rather than
 silently switching to the handoff. The existing `mediated check` has no
 trusted live binding. A transport archive alone is never the project record.
+
+## Baseline decisions
+
+- **Discovery**: `check_diagrams` requires a context source even at M0.
+  `tests/support.py` normally supplies one, masking the one-sentence case.
+  Exercise a real empty design without that fixture; retain review and
+  prepare the meeting handoff even when its date is unknown.
+- **Rounds**: `question_budget` currently caps sparse cycles at eight and
+  `arch-clarify` prohibits asking to continue. Add explicit technical rounds
+  rather than silently lifting limits on all customer or checkpoint cards.
+- **Evidence**: `schemas/evidence.schema.json` already supports `web-public`.
+  Extend that path rather than introducing another source register. Keep
+  authorization and fresh evidence separate from product inference.
+- **Packaging**: `build_single` embeds role references and copies orchestrator
+  companions. Use the existing companion files, not another large entry;
+  verify actual archive sizes and the fallback reference count.
