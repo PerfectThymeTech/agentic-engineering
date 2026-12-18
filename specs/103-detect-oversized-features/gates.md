@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -52,3 +52,5 @@ on the human's behalf.
 - 2026-12-18 — analyze passed after 1 pass; waiting for approval (Q4). Scan: {"revision":"6d7c39f910915b739182e1fffeffc9912cb69f0a","pass":1,"finding_ids":[]}. FR-001–008 and SC-001–004 covered, no accepted risks, 0 unchecked checklist items.
 - 2026-12-18 — P103a Q1–Q3: https://github.com/PerfectThymeTech/agentic-engineering/blob/721c4f3b4b06ce70223507b2aa6f430d451673ca/specs/103-detect-oversized-features/questions.md and https://github.com/PerfectThymeTech/agentic-engineering/pull/248#issuecomment-7849885477; no implementation approval.
 - 2026-12-18 — approved for implementation by @marvinbuss — Q4, https://github.com/PerfectThymeTech/agentic-engineering/pull/248#issuecomment-7850259298, design 6d7c39f910915b739182e1fffeffc9912cb69f0a, 0 unchecked checklist items
+- 2026-12-18 — implement session: T001 (Phase 3: User Story 1 — Measure review size)
+- 2026-12-18 — T001: All six boundary cases failed before measure existed. After implementation, 23 measurement and GatesLedgerTest tests passed, including missing-ID rejection. All 28 repository plans matched ledger task totals. Only #176 and #202 crossed a limit (five story phases each). git diff --check passed.

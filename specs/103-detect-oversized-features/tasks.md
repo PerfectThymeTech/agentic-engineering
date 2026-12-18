@@ -22,7 +22,7 @@ history via `gates.py log` or on the PR.
 **Independent test:** The six plans in story 1 produce the exact counts
 and zero, zero, one, one, one and one advisory candidates respectively.
 
-- [ ] T001 [US1] Test the six boundary plans in `tooling/tests/test_feature_size.py`, then implement the read-only `measure` command in `tooling/speckit/extensions/agentic/scripts/python/size.py` using the existing `gates.py` task and section syntax (FR-001–002, SC-001).
+- [X] T001 [US1] Test the six boundary plans in `tooling/tests/test_feature_size.py`, then implement the read-only `measure` command in `tooling/speckit/extensions/agentic/scripts/python/size.py` using the existing `gates.py` task and section syntax (FR-001–002, SC-001).
   Follow `data-model.md`: Phase.heading, Phase.tasks, Phase.story, Measurement.total, Measurement.story_phases, Measurement.largest, Measurement.largest_phases and Measurement.exceeded. Cover checked work, repeated titles, multi-story sections, empty phases, ties, setup and polish, fenced/commented examples, malformed or missing inputs, duplicate IDs and hostile text.
   Run `python3 -m unittest tooling.tests.test_feature_size tooling.tests.test_gates.GatesLedgerTest`. Expect the fixed limits, diagnostics rather than false small plans, no writes and unchanged progress.
 
