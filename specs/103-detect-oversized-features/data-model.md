@@ -4,12 +4,12 @@ These are views of existing artifacts, not new persisted records.
 
 | Entity | Identity and fields | Invariants |
 | --- | --- | --- |
-| Phase | Occurrence of a level-two heading, line, title, task IDs, story marker | Count each nonempty occurrence once, even if titles repeat or it names multiple stories. |
-| Measurement | Current tasks revision, total, story phases, maximum, largest phase locations, exceeded dimensions | Include checked and open work. Exceeded dimensions are a set, not a score. |
-| Parent | Issue, immutable spec revision and link, requirement IDs, acceptance inventory, shared decision links | One reference for all rows. Use existing criterion IDs or story/scenario anchors within the pinned revision. |
-| Draft slice | Local ID, title, scope, requirement references, owned criteria and expected outcomes, prerequisites, integration checks | IDs are not GitHub issue numbers or assignees. Dependencies reference distinct existing slices. |
-| Check | Parent criterion references, action and observable result | Can cover a cross-slice criterion without a sole owner. Additional checks may verify an owned criterion. |
-| Delivery choice | Stable feature Q ID, original presentation, scope, consequences, premises, options, verified source and answered limits | Current `SIZE` finding, revision and pass are evidence, not an identity. Implementation approval is never part of the choice. |
+| Phase | `heading` (occurrence, line and title), `tasks`, `story` | Count each nonempty section once, even if titles repeat or it names multiple stories. |
+| Measurement | `total`, `story_phases`, `largest`, `largest_phases`, `exceeded` | Include checked and open work. Exceeded dimensions are a set, not a score. The caller binds the result to the current revision. |
+| Parent | `issue`, `spec` (pinned link), `requirements`, `criteria`, `decisions` | One reference for all rows. Use existing criterion IDs or story/scenario anchors within the pinned revision. |
+| Slice | `id`, `title`, `scope`, `requirements`, `owns` (criterion → expected result), `depends_on`, `checks` | Local IDs are not issue numbers or assignees. Dependencies reference distinct existing slices. |
+| Check | `criteria`, `action`, `result` | Can cover a cross-slice criterion without a sole owner. Additional checks may verify an owned criterion. |
+| Choice | `id`, `presented`, `scope`, `consequences`, `premises` (including answered limits), `options`, `evidence` | Use a stable Q ID and original human source. Current `SIZE` finding, revision and pass are evidence, not identity. Approval is never part of the choice. |
 
 ## Transitions
 

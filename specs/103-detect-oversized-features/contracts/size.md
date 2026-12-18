@@ -12,6 +12,9 @@ command execution from content, or repository threshold options.
   including ties) and `exceeded` (`total`, `story_phases`, `largest` in
   that order, only for values strictly above 40, 4 and 15 respectively).
   Success includes both ordinary and oversized plans.
+  With `--compare` read the verified answered dimensions as a JSON array
+  on stdin and also return `added` (current minus answered). This comparison
+  alone cannot establish that an answer is applicable.
 - Use `##` sections and real `- [ ] Tnnn`, `- [x]` or `- [X]` task lines.
   Ignore fenced examples, comments, prose and nested headings. Mark story
   headings by explicit `User Story 1`, `User Stories 1–3` or `US1` tokens,
