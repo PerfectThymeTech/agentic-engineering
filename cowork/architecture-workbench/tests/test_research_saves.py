@@ -80,6 +80,82 @@ class Destinations(ProjectCase):
         self.assertFalse(new.exists())
 
 
+class PublicResearch(ProjectCase):
+    def test_public_query_excludes_customer_material_and_respects_policy(self):
+        args = ["research", "--root", str(self.root), "--product", "Microsoft Graph", "--capability"]
+        code, result = self.cli(*args, "JSON batching limits")
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["query"], "Microsoft Graph JSON batching limits")
+        for unsafe in ("Contoso Bank", "Contoso", "Marvin Buss", "https://private.example", "user@example.org",
+                       "JSON\nhidden", "secret=private", "C:\\Projects\\Private"):
+            code, result = self.cli(*args, unsafe)
+            self.assertNotEqual(code, 0)
+            self.assertNotIn(unsafe, str(result))
+            self.assertNotIn("query", result)
+        manifest = self.project.require_manifest()
+        manifest["governance"]["allowedSourceTypes"].remove("web-public")
+        self.project.save_manifest(manifest)
+        self.assertNotEqual(self.cli(*args, "JSON batching limits")[0], 0)
+
+    def test_product_claim_needs_permission_scope_and_a_citation_not_customer_depth(self):
+        work = self.start_cycle("Test Operator")
+        source = wb.add_item_with_rules(work, "SRC", {"type": "web-public", "title": "Graph JSON batching",
+                    "location": "https://learn.microsoft.com/en-us/graph/json-batching", "status": "proposed"})
+        ref = source["id"]
+        claim = {"sourceId": ref, "sourceType": "web-public", "sourceDate": "2025-02-26",
+                 "statement": "One JSON batch supports up to 20 requests.", "statementType": "fact",
+                 "topics": ["TOP-integration"], "confidence": "medium", "freshness": "current",
+                 "research": {"publisher": "Microsoft", "consulted": wb.today(), "scope": "Graph v1.0 JSON batch",
+                              "conclusion": "supported", "limitations": "Cowork upload support unverified."}}
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP1"):
+            wb.add_item_with_rules(work, "EVD", claim)
+        work.item(ref).update(status="included", includedBy={
+            "by": "Test Operator", "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP1"):
+            wb.add_item_with_rules(work, "EVD", claim)
+        wb.record_approval(work, "CP1", "Test Operator", "include", [ref])
+        work.item(ref).update(status="included", includedBy={
+            "by": "Test Operator", "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
+        for invalid in (None, {}, {**claim["research"], "scope": " "},
+                        {**claim["research"], "conclusion": "tenant-verified"},
+                        {**claim["research"], "consulted": "2999-01-01"}):
+            with self.assertRaises(wb.WorkbenchError):
+                wb.add_item_with_rules(work, "EVD", {**claim, "research": invalid})
+        before = wb.evidence_per_core_topic(work)
+        evidence = wb.add_item_with_rules(work, "EVD", claim)["id"]
+        unresolved = {**claim, "statement": "The supported edition is disputed.",
+                      "research": {**claim["research"], "conclusion": "unresolved"}}
+        wb.add_item_with_rules(work, "EVD", unresolved)
+        self.assertEqual(wb.evidence_per_core_topic(work), before)
+        with self.assertRaisesRegex(wb.WorkbenchError, "depth"):
+            wb.set_depth(work, "TOP-integration", "L1", True, [evidence], None)
+        wb.render_handoff(work)
+        brief = work.path(wb.BRIEF).read_text("utf-8")
+        for detail in (work.item(ref)["location"], "Microsoft", "Graph v1.0", "20 requests",
+                       "Cowork upload support unverified.", "unresolved", "not deployment verification", wb.today()):
+            self.assertIn(detail, brief)
+        work.item(evidence).pop("research")
+        work.save_register(wb.PREFIX_REGISTER["EVD"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "research"):
+            wb.summarize_cycle(self.project, work)
+
+    def test_invalid_public_references_and_research_writes_are_rejected(self):
+        work = self.start_cycle("Test Operator")
+        for location in ("file:///private", "https://tenant.sharepoint.com/sites/team",
+                         "https://example.org/doc?token=private", "https://user:pass@example.org/doc",
+                         "https://localhost/private", "https://127.0.0.1/internal"):
+            with self.assertRaises(wb.WorkbenchError):
+                wb.add_item_with_rules(work, "SRC", {"type": "web-public", "title": "Reference",
+                                                     "location": location, "status": "proposed"})
+        envelope = {"skill": "arch-research", "version": wb.VERSION, "cycle": "C001", "status": "ok",
+                    "summary": "No web access; capability unresolved.", "routes": [], "userPrompts": [],
+                    "stateChanges": [], "writes": [], "errors": [], "warnings": []}
+        self.assertTrue(wb.check_envelope(work, envelope)["ok"])
+        envelope["writes"] = [{"path": wb.PREFIX_REGISTER["DP"], "op": "update"}]
+        self.assertFalse(wb.check_envelope(work, envelope)["ok"])
+
+
 class ProvisionalBrief(ProjectCase):
     statement = "We want to shorten the time spent routing requests."
 

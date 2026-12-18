@@ -1,13 +1,13 @@
 # Cowork Architecture Design Workbench
 
-**1.3.1 candidate.** Workbench versioning is independent of the surrounding
+**2.0.0 candidate.** Workbench versioning is independent of the surrounding
 framework. `python tools/workbench.py build-info` from this directory, or
 `python scripts/workbench.py build-info` inside a package, reports the
-content ID and twelve role versions. Verify these against the reviewed
+content ID and thirteen role versions. Verify these against the reviewed
 build, not against directory names. See the [operating guide](docs/operating-guide.md)
 before resuming legacy work. Never install over an active cycle.
 
-A set of twelve Agent Skills that run a human-gated architecture design
+A set of thirteen Agent Skills that run a human-gated architecture design
 process in Microsoft 365 Copilot Cowork: discovery, clarification with a
 fixed six-choice contract, options, diagrams, decision records, optional
 spikes and demos, an independent reviewer, and a ready-to-use pack for the
@@ -40,6 +40,7 @@ limit) one stage earlier. The approach and the local setup are in
 | `arch-onboarding` | Project identity, owners, SharePoint tree, readiness R1–R12 | — |
 | `arch-context` | Evidence with source, date, speaker; conflicts never auto-resolved | CP1 |
 | `arch-discovery` | Topic depth L0–L4, drivers, quality scenarios, brief | — |
+| `arch-research` | Check public product documentation before experiments; cite scope, limitations and deployment unknowns | CP1 via context |
 | `arch-clarify` | Six-choice questions, only what blocks the next step, one at a time; the question bank | CP2 |
 | `arch-options` | Criteria first, exactly three options, conditional recommendation | CP3 |
 | `arch-visualize` | C4 and Microsoft solution diagrams with a status legend | — |
@@ -56,7 +57,7 @@ cowork/architecture-workbench/
 ├── README.md, CHANGELOG.md
 ├── docs/            implementation-design.md (v3.2), implementation-design-v2.md, platform-verification.md,
 │                    operating-guide.md, vision.md, design-gaps.md
-├── skills/          the 12 arch-* skills (SKILL.md, supporting files, templates/, question-bank/)
+├── skills/          the 13 arch-* skills (SKILL.md, supporting files, templates/, question-bank/)
 │                    and _shared/interaction-standard.md (copied into every skill when packaged)
 ├── schemas/         14 entity schemas + common.schema.json
 ├── assets/icons/    VERSION.txt only: no icon files are committed (A10)
@@ -81,7 +82,18 @@ root with `python3` (or `python`).
 | `tools/lint-artifacts.py` | `--root <Architecture>` lints a project; `--skills` checks the skills against the Agent Skills format and Cowork limits |
 | `tools/render-diagrams.sh` | Renders Mermaid and draw.io sources to SVG and PNG (`MMDC`, `DRAWIO` override the renderers) |
 | `tools/install-skills.py` | `--target personal` (Copilot CLI and VS Code), `--target project --dest <dir>`, or any folder; `--layout single` for the one-skill fallback |
-| `tools/package-skills.py` | Use an empty `--out` folder. Upload the twelve individual zips or the single-skill fallback. The combined archive is for transport only |
+| `tools/package-skills.py` | Use an empty `--out` folder. Choose the thirteen individual zips or the single-skill fallback. The combined archive is for transport only |
+
+## Research a capability
+
+Ask "Check Microsoft Graph batching limits against current documentation
+before proposing a spike." The [research role](skills/arch-research/SKILL.md)
+uses approved public web search, not a tenant connection. It cites each
+claim in the brief, explains scope and trade-offs, and keeps deployment
+questions open. `research --root WORK --product "Microsoft Graph" --capability
+"JSON batching limits"` checks already-public terms locally. It does not
+search, authorize sources, or guarantee that free text is safe to disclose.
+When browsing is unavailable, use approved references or report the gap.
 
 ## Tests
 

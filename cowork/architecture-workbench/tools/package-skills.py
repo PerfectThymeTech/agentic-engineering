@@ -259,7 +259,7 @@ def build_single(out: Path) -> Path:
     header = ("---\nname: arch-workbench\n"
               "description: Runs the architecture design process for a customer project in Cowork (single-skill "
               "package). Use when the user wants to start, continue, review, or prepare the next meeting for an "
-              "architecture design. Covers onboarding, context, discovery, clarification, options, visualization, "
+              "architecture design. Covers onboarding, context, discovery, public technical research, clarification, options, visualization, "
               "ADRs, spikes, review, demos, and meeting packs.\n"
               "compatibility: Microsoft 365 Copilot Cowork, GitHub Copilot CLI, or VS Code. Fallback package for "
               "platforms without skill composition (assumptions A1, A2).\n"

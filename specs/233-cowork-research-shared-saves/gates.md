@@ -54,3 +54,6 @@ on the human's behalf.
 - 2026-12-18 — T001: reproduced absent destination command and signed-link storage. Five destination cases and eight existing onboarding tests pass, as does skill lint. Synthetic mappings only, no remote rights assumed.
 - 2026-12-18 — T002: missing provisional command reproduced. 15 focused tests passed including synthetic one-sentence C001 commit with no fixture design, manifest last, C002 reopening under another mapping, and rejection of missing review, stale summary and missing design views. Skill lint, schema self-check and both intermediate package layouts passed. No live service or installation.
 - 2026-12-18 — paused after T002: Phase 3 done; resume T003 against feature/cowork-architecture-workbench, not main. No PR requested.
+- 2026-12-18 — resumed: T003 research before experiments
+- 2026-12-18 — implement session: T003 (Phase 4: Research before experiments)
+- 2026-12-18 — T003: six pre-change regressions reproduced. All 11 focused and 8 additional routing/package tests pass, along with skill lint and schema checks. All 13 role archives and the single fallback were extracted and verified for build 0bbb7bd8f212955b832b7e30e8da7b2bbed15e19c9f542a64785a8eabc75d365 and research-first routing. Fallback uses 20 companions and 19702 characters. Synthetic checks only; no tenant, live Cowork search, publication or installation.

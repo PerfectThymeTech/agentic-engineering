@@ -1,12 +1,12 @@
 ---
 name: arch-orchestrator
-description: Runs the architecture design process for a customer project in Microsoft 365 Copilot Cowork. Use when someone wants to start, continue, or review an architecture design, or prepare the next customer meeting, for example "Run architecture design for contoso-servicing-agent" or "Continue architecture design for <project>". Selects the mode, routes to the arch-onboarding, arch-context, arch-discovery, arch-clarify, arch-options, arch-visualize, arch-adr, arch-spike, arch-review, arch-demo, and arch-meeting skills, enforces the human checkpoints, and commits each cycle to the project's SharePoint record, or drafts it for a commit from the person's PC when Cowork can't write the record or run the helper.
+description: Start, continue or review a customer architecture design in Microsoft 365 Copilot Cowork. Reopen shared projects, research technical capabilities with arch-research before spikes, guide discovery and decisions, prepare meetings, enforce human checkpoints and commit or hand off reviewed cycles.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it, and falls back to the rule tables in this skill where it doesn't.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.1
-  compatible-sub-skills: "1.x"
+  version: 2.0.0
+  compatible-sub-skills: "2.x"
 ---
 
 # Architecture Design Orchestrator
@@ -153,7 +153,10 @@ in every summary. Personal OneDrive is for tests only.
    Reconcile depth with current evidence. Run `workbench.py assess --root
    <work> --handoff` now, before creating DPs. In drafts save that `mode`
    and `sparse` in cycle.json. Later assessments predict the next step;
-   never overwrite this handoff. Dispatch by `modes.md`.
+   never overwrite this handoff. Dispatch by `modes.md`. For technical
+   capability gaps run **`arch-research`** before asking for facts, choosing
+   products or recommending development. Route proposed public sources
+   through `arch-context` for CP1. Keep deployment unknowns separate.
 4. **Clarify only what blocks** (§9.1, v3.1). Run **`arch-clarify`**. It
    writes the questions the gaps call for, asks live only the ones
    `question next` puts in `ask` (one at a time), carries the rest to the
@@ -169,8 +172,9 @@ in every summary. Personal OneDrive is for tests only.
    allowed, update affected proposals, then go to step 7.
 5. **Decide.** If `assess` shows decision points whose blocking questions
    are answered, or `candidate-design` mode, run **`arch-options`**: exactly
-   three options per decision point, then the person selects or defers
-   (CP3). If an option's feasibility is uncertain, run the **spike gate**:
+   three options per decision point. Check feasibility gaps with
+   **`arch-research`**, revise options, then the person selects or defers (CP3).
+   Only a material testable gap left after research warrants the **spike gate**:
    `arch-clarify` asks the spike question (variant `spike`). Only choice 3
    plus an approved plan (CP4) leads to **`arch-spike`**, and only when
    `workbench.py gate spike --root <work> --id SPK-###` allows it.

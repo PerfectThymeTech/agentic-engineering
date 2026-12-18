@@ -531,7 +531,7 @@ class ReviewerAndRouting(ProjectCase):
             "INSUFFICIENT_DEPTH": "arch-discovery", "WEAK_OPTIONS": "arch-options",
             "UNSUPPORTED_RECOMMENDATION": "arch-options", "DIAGRAM_NARRATIVE_MISMATCH": "arch-visualize",
             "DIAGRAM_ADR_MISMATCH": "arch-visualize", "STALE_DECISION": "arch-adr",
-            "UNVERIFIED_FEASIBILITY": "spike-gate", "COVERAGE_GAP": "arch-options",
+            "UNVERIFIED_FEASIBILITY": "arch-research", "COVERAGE_GAP": "arch-options",
             "UNNECESSARY_COMPONENT": "arch-visualize", "MEETING_PACK_GAP": "arch-meeting",
             "RECORD_INCOMPLETE": "orchestrator-commit"}
         for ftype, skill in design.items():

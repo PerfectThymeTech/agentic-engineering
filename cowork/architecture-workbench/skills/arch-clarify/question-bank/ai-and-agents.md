@@ -3,7 +3,7 @@
 - **Topics:** `TOP-ai` (AI & agents)
 - **Practices:** Microsoft Responsible AI Standard (human oversight, transparency, safety, fairness, privacy, accountability), Azure Well-Architected Framework (AI workloads), Zero Trust, STRIDE, quality attribute scenarios, ATAM-style trade-offs
 - **Typically answered by:** AI / data science lead, Product owner, Business owner, Security / compliance officer, Data protection officer
-- **Version:** 1.3.1
+- **Version:** 2.0.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
 the topic's allowed depth (current level + 1; an L3 question only when it blocks a

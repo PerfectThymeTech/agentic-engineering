@@ -303,8 +303,8 @@ cycle or reschedule. Check the date and title, not directory order.
 
 ## Upgrading and resuming
 
-**1.3.1 candidate:** verify `build-info` from the packaged helper and
-compare all twelve role versions and the build ID with the reviewed export.
+**2.0.0 candidate:** verify `build-info` from the packaged helper and
+compare all thirteen role versions and the build ID with the reviewed export.
 Do not install or replace active skills as part of local verification.
 An authorized live test needs a separate, verified candidate environment,
 fresh private synthetic tasks and no access to real project sources.

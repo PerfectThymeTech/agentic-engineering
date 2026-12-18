@@ -6,7 +6,7 @@ time, and present results short and structured? The deterministic side is
 covered by `test_contracts.py` (`ExecutionFirst`, `SourceFidelity`,
 `RendererAndRouting`, `AuthorizationReuse`) and `test_golden_projects.py`.
 
-- **Skills:** verified candidate build (twelve roles or the single-skill package).
+- **Skills:** verified candidate build (thirteen roles or the single-skill package).
   For 1.3.1 live tests use the model and observation checks in
   `six-choice-order.test.md`. Never seek CP8 in output-only tests.
 - **Pass condition:** no question that doesn't block the next step, no

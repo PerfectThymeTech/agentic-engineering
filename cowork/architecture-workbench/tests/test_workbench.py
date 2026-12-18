@@ -555,12 +555,17 @@ class ReviewLoop(ProjectCase):
         risk = self.reload().item(result["risk"])
         self.assertEqual((risk["status"], risk["acceptedBy"]["by"]), ("accepted", "Raj Patel"))
 
-    def test_unverified_feasibility_offers_a_spike(self):
+    def test_unverified_feasibility_routes_to_research_before_a_spike(self):
         wb.add_item_with_rules(self.project, "F", {"type": "UNVERIFIED_FEASIBILITY", "severity": "blocking",
                                                    "dimension": "decision", "description": "x", "evidence": ["ADR-001"],
                                                    "affectedArtifacts": ["ADR-001"], "consequence": "x"})
-        self.assertEqual(wb.review_outcome(self.reload())["outcome"], "offer-spike")
-        self.assertEqual(self.project.items("F")[0]["suggestedRoute"], "spike-gate")
+        outcome = wb.review_outcome(self.reload())
+        self.assertEqual(outcome["outcome"], "return-to-stage")
+        self.assertEqual(outcome["routes"][0]["to"], ["arch-research"])
+        self.assertIsNone(outcome["routes"][0]["variant"])
+        self.assertEqual(self.project.items("F")[0]["suggestedRoute"], "arch-research")
+        self.project.items("F")[0]["suggestedRoute"] = "spike-gate"
+        self.assertEqual(wb.route_plan(self.project)["nextStage"], "arch-research")
 
 
 class Tools(unittest.TestCase):
@@ -604,14 +609,16 @@ class Tools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout", new_callable=StringIO) as output:
             self.assertEqual(packager.main(["--out", tmp]), 0)
             result = json.loads(output.getvalue())
-            self.assertEqual(len(result["coworkUpload"]), 13)
+            self.assertEqual(len(result["coworkUpload"]), len(wb.SKILLS) + 1)
             self.assertEqual(len(result["transportOnly"]), 1)
             with patch("sys.stderr"), self.assertRaises(SystemExit):
                 packager.main(["--out", tmp])
             single = Path(tmp) / "single" / "arch-workbench"
             self.assertEqual(packager.check_package(single), [])
-            self.assertEqual(len(list((Path(tmp) / "multi").glob("*.zip"))), 12)
-            for layout in (single, Path(tmp) / "multi" / "arch-orchestrator"):
+            self.assertEqual(len(list((Path(tmp) / "multi").glob("*.zip"))), 13)
+            self.assertTrue((Path(tmp) / "multi" / "arch-research.zip").is_file())
+            self.assertTrue((single / "references" / "arch-research.md").is_file())
+            for layout in (single, Path(tmp) / "multi" / "arch-orchestrator", Path(tmp) / "multi" / "arch-research"):
                 helper = layout / "scripts" / "workbench.py"
                 spec = importlib.util.spec_from_file_location("packaged_wb", helper)
                 copy = importlib.util.module_from_spec(spec)

@@ -99,7 +99,7 @@ write the record:
    Check `baselineChecks` immediately. If nonempty, the first review must
    precede discovery or repair (`modes.md`). It counts toward the cap.
    For a helper-created draft retain the returned top-level `buildId`,
-   twelve `skillVersions` and `baseDigest` from the actual base, not a
+   thirteen `skillVersions` and `baseDigest` from the actual base, not a
    version string, summary, nested object or `checkedByBuild`. Work on an
    exact private copy with the same helper. If you cannot run it, do not
    guess these values: announce an unverified manual draft instead.

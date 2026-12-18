@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.1
+  version: 2.0.0
 ---
 
 # Architecture discovery
@@ -67,6 +67,10 @@ readable `02-Requirements/quality-scenarios.md`), traceability links
 
 ## Procedure
 
+Public product documentation informs feasibility, never customer topic
+depth, customer requirements or deployment readiness. Send capability gaps
+back to the orchestrator for `arch-research`, not the customer interview.
+
 Even one authorized statement can support a provisional save. Return its
 current project evidence ID and outstanding owners to the orchestrator.
 When there is no supported design, don't invent actors, boundaries, views
@@ -127,7 +131,7 @@ instead of asking yourself.
 ```json
 {
   "skill": "arch-discovery",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "Sparse context: 6 topics at L0, 2 at L1; 3 drivers; no quality scenario measurable yet. Must-cover: TOP-business, TOP-users, TOP-integration.",

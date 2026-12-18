@@ -79,9 +79,9 @@ the skill chip appears and the skill reads `routing-table.md`.
 composition" section tells the model to read `references/<sub-skill>.md` when
 the sub-skill isn't available.
 
-**Tenant check:** upload each of the twelve individual skill zips, run a cycle, and watch whether
-the `arch-context` and `arch-clarify` chips appear when the orchestrator
-names them. If they don't, delete the twelve skills and upload
+**Tenant check:** upload each of the thirteen individual skill zips, run a cycle, and watch whether
+the `arch-context`, `arch-research` and `arch-clarify` chips appear when the orchestrator
+names them. If they don't, remove the thirteen test skills and upload
 `arch-workbench-single-<version>.zip` instead.
 
 ## A3: Microsoft 365 content — documented, with gaps
@@ -304,7 +304,7 @@ copy of this table.
 | --- | --- | --- | --- |
 | 1 | Cowork opens for you; you have a Microsoft 365 Copilot license and the Cowork spending policy | A1 | |
 | 2 | Upload `arch-orchestrator.zip`; in a new conversation the skill chip appears and it reads `routing-table.md` | A1 | |
-| 3 | Upload all twelve individual zips; no validation errors. The combined archive is transport only, with no root `SKILL.md` | A1 | |
+| 3 | Upload all thirteen individual zips; no validation errors. The combined archive is transport only, with no root `SKILL.md` | A1 | |
 | 4 | The orchestrator's hand-off makes the `arch-context` chip appear; otherwise switch to the single-skill package | A2 | |
 | 5 | Cowork reads a channel thread, a mail thread, a SharePoint file, and a meeting transcript | A3 | |
 | 6 | Cowork writes `test.md` and `test.json` into a scratch folder of the test library (not a record: Cowork can't delete files) | A4 | |
@@ -314,6 +314,6 @@ copy of this table.
 | 10 | The **Code** tab is available; Cowork can or can't run `scripts/workbench.py validate --root <record>` on the record's files | A8 | |
 | 11 | Cowork can or can't render Mermaid to PNG | A9 | |
 | 12 | The workbench owner decides on an icon package with brand and legal guidance | A10 | |
-| 13 | Copilot CLI: `install-skills.py --target personal`, `/skills reload`, `/skills list` shows twelve `arch-*` skills | CLI | |
+| 13 | Copilot CLI: `install-skills.py --target personal`, `/skills reload`, `/skills list` shows thirteen `arch-*` skills | CLI | |
 | 14 | Keep Git as the source of truth for the skills and back up the OneDrive skills folder | A1 | |
 | 15 | Output-only: input remains unchanged and the summary stays pending. Otherwise verify the declared mode, actual review report and handoff. For a normal PC handoff check import and summary only; a distinct human decision is required for CP8 | A4, A8 | |

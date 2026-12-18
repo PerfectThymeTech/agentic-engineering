@@ -67,7 +67,7 @@ from functools import wraps
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
-VERSION = "1.3.1"
+VERSION = "2.0.0"
 SCHEMA_VERSION = "1.0"
 STALE_LOCK_HOURS = 8
 MAX_REVIEW_ITERATIONS = 3
@@ -252,7 +252,7 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "DIAGRAM_NARRATIVE_MISMATCH": ("arch-visualize",),
     "DIAGRAM_ADR_MISMATCH": ("arch-visualize",),
     "STALE_DECISION": ("arch-adr",),
-    "UNVERIFIED_FEASIBILITY": ("spike-gate",),
+    "UNVERIFIED_FEASIBILITY": ("arch-research",),
     "COVERAGE_GAP": ("arch-options", "arch-visualize"),
     "UNNECESSARY_COMPONENT": ("arch-visualize", "arch-adr"),
     "MEETING_PACK_GAP": ("arch-meeting",),
@@ -260,9 +260,9 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "QUESTION_QUALITY": ("arch-clarify",),
 }
 ROUTE_KIND = {"INSUFFICIENT_DEPTH": "sequence", "COVERAGE_GAP": "either", "UNNECESSARY_COMPONENT": "either"}
-ROUTE_VARIANT = {"CONFLICT": "conflict", "UNVERIFIED_FEASIBILITY": "spike"}
+ROUTE_VARIANT = {"CONFLICT": "conflict"}
 # Stage order of the orchestrator (§9.2); a route back starts at the earliest stage.
-STAGE_ORDER = ("arch-context", "arch-discovery", "arch-clarify", "arch-options", "spike-gate",
+STAGE_ORDER = ("arch-context", "arch-discovery", "arch-research", "arch-clarify", "arch-options", "spike-gate",
                "arch-visualize", "arch-adr", "arch-meeting", "orchestrator-commit")
 ROUTABLE_SEVERITIES = ("blocking", "major")
 OPEN_DISPOSITIONS = ("open",)
@@ -273,7 +273,7 @@ REVIEW_OUTCOMES = ("blocked-missing-evidence", "discovery-incomplete", "offer-sp
 
 CHECKPOINTS = ("CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7a", "CP7b", "CP8")
 
-SKILLS = ("arch-orchestrator", "arch-onboarding", "arch-context", "arch-discovery", "arch-clarify",
+SKILLS = ("arch-orchestrator", "arch-onboarding", "arch-context", "arch-discovery", "arch-research", "arch-clarify",
           "arch-options", "arch-visualize", "arch-adr", "arch-spike", "arch-review", "arch-demo",
           "arch-meeting")
 MANIFEST_WRITERS = ("arch-orchestrator", "arch-onboarding")
@@ -790,7 +790,7 @@ def core_coverage(project: Project, minimum: int) -> float:
 def evidence_per_core_topic(project: Project) -> dict[str, int]:
     counts = {t["id"]: 0 for t in applicable_core(project)}
     for item in project.items("EVD"):
-        if item.get("freshness") != "current":
+        if item.get("freshness") != "current" or item.get("sourceType") == "web-public":
             continue
         for topic in item.get("topics", []):
             if topic in counts:
@@ -2067,10 +2067,41 @@ def _add_item(project: Project, prefix: str, item: dict, cycle: str | None = Non
     return item["id"]
 
 
+def _public_reference(source: dict) -> str:
+    location = source.get("location")
+    if (not isinstance(location, str) or not re.fullmatch(
+            r"https://(?:[a-z0-9-]+\.)+[a-z]{2,}/[^\s\\?<>()[\]]*", location, re.I)):
+        raise WorkbenchError("research needs a canonical public HTTPS page without credentials or query parameters")
+    host = urlsplit(location).hostname
+    if (host.endswith((".local", ".internal", ".localhost", ".corp", ".lan"))
+            or "sharepoint" in host.split(".") or host in ("1drv.ms", "onedrive.live.com")):
+        raise WorkbenchError("research cannot cite private or shared project locations")
+    return location
+
+
+def _check_research(item: dict, source: dict) -> None:
+    if source["type"] != "web-public":
+        if "research" in item or item.get("sourceType") == "web-public":
+            raise WorkbenchError("research must reference a public source")
+        return
+    _public_reference(source)
+    details = item.get("research")
+    if (item.get("sourceType") != "web-public" or not isinstance(details, dict)
+            or any(not isinstance(details.get(k), str) or not details[k].strip()
+                   for k in ("publisher", "consulted", "scope", "conclusion", "limitations"))
+            or details["consulted"] > today() or item.get("sourceDate", "") > details["consulted"]
+            or item.get("confidence") == "confirmed"
+            or item.get("statementType") not in ("fact", "opinion")):
+        raise WorkbenchError("public research needs publisher, consultation date, scope, conclusion and limitations; "
+                             "it cannot confirm customer requirements or deployment")
+
+
 def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     """`add`: the rules that apply when a skill creates an entity."""
     cycle = project.current_cycle()
     warnings: list[str] = []
+    if prefix == "SRC" and item.get("type") == "web-public":
+        _public_reference(item)
     if prefix == "Q":
         if item.get("purpose") == "CP3":
             dp = project.item(item.get("ref") or "")
@@ -2160,6 +2191,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
             raise WorkbenchError(f"{item.get('sourceId')} is excluded; skip it and log the skip (§11.4)")
         if not source or source.get("status") != "included":
             raise WorkbenchError("evidence needs an included source (CP1)")
+        _check_research(item, source)
+        if source["type"] == "web-public" and not project.exists(WORK_MARKER):
+            raise WorkbenchError("record public research in a working copy with verifiable CP1")
         if project.exists(WORK_MARKER):
             base = Project(read_json(project.root / WORK_MARKER)["record"])
             _source_permission(base, project, source, cycle)
@@ -2187,6 +2221,13 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     return {"id": identifier, "register": PREFIX_REGISTER[prefix], "warnings": warnings}
 
 
+def _check_depth_basis(project: Project, basis: list[str]) -> None:
+    for ref in basis:
+        item = project.item(ref) or {}
+        if "web-public" in (item.get("sourceType"), item.get("type")):
+            raise WorkbenchError("product documentation cannot establish customer topic depth")
+
+
 def set_depth(project: Project, topic: str, level: str | None, applies: bool | None, basis: list[str],
               note: str | None) -> dict:
     if not re.fullmatch(r"TOP-[a-z][a-z0-9-]*", topic):
@@ -2194,6 +2235,7 @@ def set_depth(project: Project, topic: str, level: str | None, applies: bool | N
     if topic == PROCESS_TOPIC:
         raise WorkbenchError(f"{PROCESS_TOPIC} is reserved for checkpoint questions and has no depth level",
                              EXIT_USAGE)
+    _check_depth_basis(project, basis)
     cycle = project.current_cycle()
     rel = PREFIX_REGISTER["TOP"]
     register = project.register(rel)
@@ -3139,9 +3181,6 @@ def review_outcome(project: Project, iteration: int | None = None, exclude: set[
     if below:
         return {"outcome": "discovery-incomplete", "reason": f"core topics below L1: {', '.join(below)}"}
     blocking = open_findings(project, ("blocking",))
-    spike = [f["id"] for f in blocking if f.get("type") == "UNVERIFIED_FEASIBILITY"]
-    if spike:
-        return {"outcome": "offer-spike", "reason": f"unverified feasibility: {', '.join(spike)}"}
     majors = [f for f in open_findings(project, ("major",)) if f["id"] not in exclude]
     if blocking or (majors and iteration < MAX_REVIEW_ITERATIONS):
         routes = route_plan(project, exclude)["routes"]
@@ -3518,6 +3557,8 @@ def check_envelope(project: Project, envelope: object) -> dict:
             continue
         if skill == "arch-review" and not path.startswith(f"{REVIEWS_DIR}/"):
             problems.append(f"{path}: the reviewer is read-only and writes only {REVIEWS_DIR}/ (CT-10)")
+        if skill == "arch-research" and path not in (PREFIX_REGISTER["EVD"], PREFIX_REGISTER["SRC"]):
+            problems.append(f"{path}: research writes only public source and evidence registers")
         if path == MANIFEST and skill not in MANIFEST_WRITERS:
             problems.append(f"{path}: only the orchestrator writes the manifest (onboarding on creation) (§4.3)")
         spike = re.match(r"^07-Technical-Spikes/(SPK-\d{3,})[^/]*/(.+)$", path)
@@ -4100,7 +4141,19 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                     f"**Next:** {_cell(owner)} to verify scope, constraints and success criteria "
                     f"with the customer.\n\n{facts[0]}")
     caveats = []
+    research = []
     for item in project.items("EVD"):
+        if item.get("sourceType") == "web-public" and item.get("research") and item["freshness"] == "current":
+            citation = project.item(item["sourceId"]) or {}
+            if citation.get("status") != "included":
+                continue
+            _check_research(item, citation)
+            url = citation["location"]
+            detail = item["research"]
+            research.append(f"- {item['id']} ({item['sourceId']}, {detail['conclusion']}): {_cell(item['statement'])} "
+                            f"Scope: {_cell(detail['scope'])}. Limits: {_cell(detail['limitations'])} "
+                            f"Source: {_cell(detail['publisher'])}, {_cell(citation['title'])}, "
+                            f"<{url}> (consulted {detail['consulted']}).")
         source = _evidence_source_text(project, item)
         additions = _unsupported_terms(item["statement"], source) if source else []
         if item.get("inferred") or additions:
@@ -4180,7 +4233,9 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         docs[adr["file"]] = (f"Decision: {_local_link(adr['file'], dp['file'], dp['id'])} / "
                              f"{adr.get('chosenOption') or 'not selected'}. "
                              f"CP5 prerequisites: {', '.join(conditions) or 'none registered'}.")
-    docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *decisions(BRIEF),
+    if research:
+        research.insert(0, "### Product research (not deployment verification)")
+    docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *research, *decisions(BRIEF),
                               "### Open information", *["- " + topic for _, topic, _ in questions],
                               *conflicts, *caveats, "### Views", *views(BRIEF)])
     if not pack:
@@ -6130,7 +6185,12 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         if work.cycle_record(old) != record.cycle_record(old):
             raise WorkbenchError(f"cannot rewrite the approval history of {old}")
     _preserve_history(record, work)
+    for topic in work.items("TOP"):
+        if topic != record.item(topic["id"]):
+            _check_depth_basis(work, topic.get("basis", []))
     for source in work.items("SRC"):
+        if source["type"] == "web-public" and source != record.item(source["id"]):
+            _public_reference(source)
         if source["status"] == "included" and (source != record.item(source["id"]) or any(
                 a["checkpoint"] == "CP1" and source["id"] in a["refs"] for a in entry["approvals"])):
             _source_permission(record, work, source, cycle)
@@ -6143,6 +6203,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
             source = work.item(item["sourceId"])
             if not source or item["sourceType"] != source["type"]:
                 raise WorkbenchError(f"{item['id']}: missing or inconsistent source")
+            _check_research(item, source)
             _source_permission(record, work, source, cycle)
             if not record.item(item["id"]) and not _previously_included(record, work, source):
                 included = source.get("includedBy") or {}
@@ -6951,6 +7012,29 @@ def cmd_add(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_research(args: argparse.Namespace) -> int:
+    """Check manually selected public terms locally. Never access a search provider here."""
+    manifest = _project(args).require_manifest()
+    if "web-public" not in manifest["governance"]["allowedSourceTypes"]:
+        raise WorkbenchError("public research is disabled for this project")
+    project, people = manifest["project"], manifest["people"]
+    names = [project["customer"], people["primaryOwner"], people.get("secondaryOwner"), *people["deciders"],
+             *people.get("reviewers", []), *(s.get("name") for s in people.get("customerStakeholders", []))]
+    private = [project["name"], project["initiative"], project["id"], project.get("recordId"),
+               manifest["locations"].get("workspace"), *names]
+    query = f"{args.product} {args.capability}"
+    words = set(re.findall(r"\w+", query.casefold()))
+    name_words = {w for name in names if name for w in re.findall(r"\w+", name.casefold()) if len(w) >= 3}
+    if (not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 +.-]{0,79}", term) for term in (args.product, args.capability))
+            or re.search(r"\S\.[A-Za-z]|\d{6}|[A-Za-z0-9]{32}", query)
+            or any(re.search(rf"(?<!\w){re.escape(value.casefold())}(?!\w)", query.casefold())
+                   for value in private if value)
+            or words & name_words):
+        raise WorkbenchError("unsafe or project-specific terms; omit the search and record an unresolved gap")
+    emit({"query": query, "searched": False, "next": "Verify every term is public before using approved web search."})
+    return EXIT_OK
+
+
 def cmd_assess(args: argparse.Namespace) -> int:
     project = _project(args)
     result = select_mode(project)
@@ -7756,7 +7840,10 @@ def build_parser() -> argparse.ArgumentParser:
         return p
 
     command("build-info", lambda args: emit(build_info()) or EXIT_OK, root=False,
-            help="verify and print the content ID and twelve role versions")
+            help="verify and print the content ID and thirteen role versions")
+    p = command("research", cmd_research, help="check public product and capability terms locally, without searching")
+    p.add_argument("--product", required=True)
+    p.add_argument("--capability", required=True)
     p = command("mediated", cmd_mediated, root=False, help="check connector eligibility or compare sample bytes")
     actions = p.add_subparsers(dest="action", required=True)
     actions.add_parser("check", help="report missing guarantees without writing a record")

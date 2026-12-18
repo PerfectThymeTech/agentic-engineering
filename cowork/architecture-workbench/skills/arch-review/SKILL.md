@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.1
+  version: 2.0.0
 ---
 
 # Architecture reviewer
@@ -77,6 +77,11 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
 | On request | `requested` |
 
 ## Procedure
+
+Check product claims against included public sources, section, consultation
+date, edition and limitations. Distinguish customer evidence from published
+support. Route missing proof to `arch-research` via `UNVERIFIED_FEASIBILITY`;
+research alone never proves tenant settings, resolves a conflict or grants CP4.
 
 For `provisionalEvidence`, check the actual statement, source permission,
 attribution, remaining gaps and owners. Only when `diagrams check` accepts
@@ -197,7 +202,6 @@ The helper applies them in this order:
 | --- | --- |
 | `blocked-missing-evidence` | The manifest or a core register is missing, so you can't review |
 | `discovery-incomplete` | Applicable core topics below L1 |
-| `offer-spike` | A blocking finding of type `UNVERIFIED_FEASIBILITY` |
 | `return-to-stage` | Open blocking findings, or major findings before the last iteration |
 | `ready-to-proceed-with-conditions` | M3 or M4 criteria met; conditions documented |
 | `ready-for-decision-review` | Decision points have complete options and criteria |
@@ -221,7 +225,7 @@ orchestrator asks the finding-disposition question for blocking findings
 ```json
 {
   "skill": "arch-review",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "cycle": "C004",
   "status": "ok",
   "summary": "Iteration 1/3, outcome return-to-stage: 1 blocking, 2 major, 1 minor.",
