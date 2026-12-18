@@ -1750,12 +1750,13 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 time.sleep(DISPATCH_POLL_SECONDS)
         if publication_unavailable:
             # A failed lookup can invalidate successes, never attest to a publication.
-            snapshot = {"same_repo": True, "complete": False, "history_incomplete": True}
-            history_recovery = "Publishing run unavailable. " + history_recovery
+            snapshot = {"same_repo": True, "complete": False, "history_incomplete": True, "missing_evidence": "run"}
         else:
             snapshot = live_review_snapshot(repo, pr, timeline, decides)
         persisted = False
         if snapshot.get("history_incomplete"):
+            diagnostic = reviews.IncompleteHistory.diagnostic(snapshot.get("missing_evidence", ""))
+            history_recovery = f"Review history recovery at {target['head']}: {diagnostic}"
             recovery = history_recovery
         if not pending and snapshot.get("complete") and snapshot.get("request_id") == request["request_id"]:
             url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"

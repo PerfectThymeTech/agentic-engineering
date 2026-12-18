@@ -12,6 +12,7 @@ import subprocess
 import sys
 import zipfile
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote
 
@@ -37,7 +38,9 @@ class IncompleteHistory(InvalidReview):
 
     @staticmethod
     def diagnostic(missing: str) -> str:
-        if missing in ("mirror", "closure"):
+        if missing == "run":
+            return f"Maintainer: restore access to the retained publishing run and its evidence. {HISTORY_RECOVERY}"
+        if missing in ("mirror", "closure", "publication"):
             return f"Retained {missing} evidence is unavailable or changed. {HISTORY_RECOVERY}"
         return HISTORY_RECOVERY
 
@@ -1346,6 +1349,20 @@ def collect(pr: dict, *, recovery_request: dict | None = None, for_replacement: 
     return _collect_reserved(target, request, for_replacement=for_replacement)
 
 
+@contextmanager
+def _retained_evidence(covered: bool, kind: str):
+    """A read failure for verified history needs restoration, not a replacement review."""
+    try:
+        yield
+    except IncompleteHistory:
+        raise
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError,
+            OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+        if not covered:
+            raise
+        raise IncompleteHistory(kind) from exc
+
+
 def _read_publications(target: dict, request: dict | None, *, for_replacement: bool,
                        timeline=()) -> tuple[list, list, list]:
     unreserved = request is None
@@ -1354,17 +1371,24 @@ def _read_publications(target: dict, request: dict | None, *, for_replacement: b
     number = target["pr"]
     ref = "refs/heads/" + os.environ["DEFAULT_BRANCH"]
     repo_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
-    reviews = entries(f"pulls/{number}/reviews")
-    comments = entries(f"pulls/{number}/comments")
+    coverage = request.get("outstanding_record", {}).get("coverage", [])
+    with _retained_evidence(bool(coverage), "publication"):
+        reviews = entries(f"pulls/{number}/reviews")
+        comments = entries(f"pulls/{number}/comments")
     runs = {}
     missing_sources = {event["id"] for event in timeline if event.get("event") == "reviewed" and _bot(event)
                        and "```sdd-review-v1" in (event.get("body") or "")}
     for review in reviews:
         if not _bot(review):
             continue
-        footer = (review.get("body") or "").rpartition("<!-- gh-aw-agentic-workflow:")[2].partition("-->")[0]
+        body = review.get("body") or ""
+        if not isinstance(body, str):
+            if any(row["review"] == review.get("id") for row in coverage):
+                raise IncompleteHistory("publication")
+            raise InvalidReview("Malformed review body")
+        footer = body.rpartition("<!-- gh-aw-agentic-workflow:")[2].partition("-->")[0]
         if not re.search(r"(?:^|,)\s*workflow_id:\s*sdd-spec-review,", footer):
-            if unreserved and "```sdd-review-v1" in (review.get("body") or ""):
+            if unreserved and "```sdd-review-v1" in body:
                 raise IncompleteHistory()
             continue
         match = re.search(r",\s*run:\s*" + re.escape(repo_url) + r"/actions/runs/([1-9][0-9]*)\s*(?:,|$)", footer)
@@ -1376,13 +1400,13 @@ def _read_publications(target: dict, request: dict | None, *, for_replacement: b
     if missing_sources:
         raise IncompleteHistory()
 
-    coverage = request.get("outstanding_record", {}).get("coverage", [])
     for covered in coverage:
-        copies = [review for review in runs.get(covered["run"], []) if review["id"] == covered["review"]]
-        run_url = f"{repo_url}/actions/runs/{covered['run']}"
-        body = published_body(copies[0], run_url, covered["attempt"]) if len(copies) == 1 else None
-        if not body or digest(parse_record(body)) != covered["sha256"]:
-            raise IncompleteHistory()
+        with _retained_evidence(True, "publication"):
+            copies = [review for review in runs.get(covered["run"], []) if review["id"] == covered["review"]]
+            run_url = f"{repo_url}/actions/runs/{covered['run']}"
+            body = published_body(copies[0], run_url, covered["attempt"]) if len(copies) == 1 else None
+            if not body or digest(parse_record(body)) != covered["sha256"]:
+                raise IncompleteHistory("publication")
 
     active, history = [], []
 
@@ -1407,10 +1431,8 @@ def _read_publications(target: dict, request: dict | None, *, for_replacement: b
         active.append(entry)
 
     def covered_receipt(run_id: int, ordinal: int, artifacts: list) -> dict:
-        try:
+        with _retained_evidence(True, "publication"):
             return artifact(run_id, ordinal, "receipt", artifacts)
-        except (ValueError, KeyError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
-            raise IncompleteHistory() from exc
 
     def restore_covered(run_id: int, row: dict | None, artifacts: list) -> dict:
         ordinal = row["attempt"] if row is not None else 1
@@ -1426,7 +1448,8 @@ def _read_publications(target: dict, request: dict | None, *, for_replacement: b
                 or receipt_target.get("pr") != number
                 or receipt.get("request_id") != attempt.get("request_id")):
             raise IncompleteHistory()
-        verify_run(attempt, target["repository_id"], finished=True)
+        with _retained_evidence(True, "run"):
+            verify_run(attempt, target["repository_id"], finished=True)
         review = next((candidate for candidate in runs[run_id] if candidate["id"] == receipt["review_id"]), None)
         run_url = f"{repo_url}/actions/runs/{run_id}"
         body = published_body(review, run_url, ordinal) if review else None
@@ -1435,24 +1458,26 @@ def _read_publications(target: dict, request: dict | None, *, for_replacement: b
         return {"target": receipt_target, "attempt": attempt, "receipt": receipt,
                 "review": dict(review, body=body)}
 
-    workflow_id = api(f"actions/workflows/{Path(WORKFLOW).name}")["id"]
     known_runs = {row["run"] for record in (request.get("link_record"), request.get("outstanding_record"))
                   if record for row in record["coverage"]}
+    with _retained_evidence(bool(known_runs), "run"):
+        workflow_id = api(f"actions/workflows/{Path(WORKFLOW).name}")["id"]
     for run_id in sorted(runs):
-        origin = api(f"actions/runs/{run_id}")
-        if (origin.get("id") != run_id or origin.get("repository", {}).get("id") != target["repository_id"]
-                or not _positive(workflow_id) or not _positive(origin.get("workflow_id"))
-                or not _text(origin.get("path"))):
-            raise IncompleteHistory()
-        if origin["path"] != WORKFLOW or origin["workflow_id"] != workflow_id:
-            if (origin["path"] != WORKFLOW and origin["workflow_id"] != workflow_id
-                    and run_id not in known_runs and run_id != request.get("run_id")):
-                continue
-            raise IncompleteHistory()
-        artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
-        names = {meta["name"] for meta in artifacts}
-        manifests = [meta for meta in artifacts
-                     if re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])]
+        with _retained_evidence(run_id in known_runs, "run"):
+            origin = api(f"actions/runs/{run_id}")
+            if (origin.get("id") != run_id or origin.get("repository", {}).get("id") != target["repository_id"]
+                    or not _positive(workflow_id) or not _positive(origin.get("workflow_id"))
+                    or not _text(origin.get("path"))):
+                raise IncompleteHistory("run" if run_id in known_runs else "")
+            if origin["path"] != WORKFLOW or origin["workflow_id"] != workflow_id:
+                if (origin["path"] != WORKFLOW and origin["workflow_id"] != workflow_id
+                        and run_id not in known_runs and run_id != request.get("run_id")):
+                    continue
+                raise IncompleteHistory()
+            artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
+            names = {meta["name"] for meta in artifacts}
+            manifests = [meta for meta in artifacts
+                         if re.fullmatch(rf"sdd-manifest-{run_id}-([1-9][0-9]*)", meta["name"])]
         expired_manifests = [meta for meta in manifests if meta.get("expired") is True]
         if unreserved:
             # Without a reservation only the original, uniquely receipted dispatch can seed history.
@@ -1493,7 +1518,8 @@ def _read_publications(target: dict, request: dict | None, *, for_replacement: b
                 add_publication(restore_covered(run_id, row, artifacts), restored=row)
                 represented.add(row["review"])
                 continue
-            manifest = artifact(run_id, ordinal, "manifest", artifacts)
+            with _retained_evidence((run_id, ordinal) in covered, "publication"):
+                manifest = artifact(run_id, ordinal, "manifest", artifacts)
             bound, attempt = manifest["target"], manifest["attempt"]
             if bound["pr"] != number or bound["repository_id"] != target["repository_id"]:
                 if unreserved:
@@ -1503,7 +1529,8 @@ def _read_publications(target: dict, request: dict | None, *, for_replacement: b
                     or attempt["workflow"] != WORKFLOW):
                 raise InvalidReview("Wrong publication origin")
             finished = f"sdd-receipt-{run_id}-{ordinal}" in names
-            verify_run(attempt, target["repository_id"], finished=finished)
+            with _retained_evidence((run_id, ordinal) in covered, "run"):
+                verify_run(attempt, target["repository_id"], finished=finished)
             run_url = f"{repo_url}/actions/runs/{run_id}"
             candidates = runs[run_id]
             entry = {"target": bound, "attempt": attempt}

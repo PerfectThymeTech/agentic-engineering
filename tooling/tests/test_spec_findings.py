@@ -1671,6 +1671,48 @@ class SpecFindingsTest(unittest.TestCase):
                     self.assertIn("sdd:re-review", summary)
                     self.assertNotIn("restore original authenticated", summary)
 
+    def test_unreadable_covered_publication_requires_restoration_on_pr_and_queue(self):
+        prior = persisted(review_snapshot(81, [CHANGE]))
+        record = prior["outstanding_record"]
+        attempt = dict(prior["attempt"], revision="a"*40)
+        request = dict(target=prior["target"], state="dispatched", request_id=prior["request_id"],
+                       outstanding_record=record, open=spec_findings.outstanding_open(record),
+                       revision=attempt["revision"], run_id=1081, run_attempt=1)
+        receipt = dict(prior["receipt"], attempt=attempt)
+        manifest = {k: receipt[k] for k in ("target", "attempt", "sha256", "count", "mirrors")}
+        review = prior["review"]
+        review["body"] += ("\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, "
+                           "run: https://github.com/octo/example/actions/runs/1081 -->")
+        origin = dict(id=1081, workflow_id=42, repository={"id": 42}, path=spec_findings.WORKFLOW)
+        artifacts = [dict(name=f"sdd-{kind}-1081-1", expired=False) for kind in ("manifest", "receipt")]
+
+        def snapshot(head, body, run):
+            pr = dict(number=17, state="open", draft=False, labels=[], base={"repo": {"id": 42}},
+                      head={"repo": {"id": 42}, "ref": "feature/login", "sha": head})
+            with patch.dict(os.environ, GITHUB_REPOSITORY_ID="42", DEFAULT_BRANCH="main",
+                            GITHUB_REPOSITORY="octo/example", GITHUB_SERVER_URL="https://github.com"), \
+                    patch.object(spec_findings, "scheduling_record", return_value=(123, request)), \
+                    patch.object(spec_findings, "entries", side_effect=[[dict(review, body=body)], [], artifacts]), \
+                    patch.object(spec_findings, "api", side_effect=[{"id": 42}, run]), \
+                    patch.object(spec_findings, "artifact", side_effect=[manifest, receipt]), \
+                    patch.object(spec_findings, "verify_run"):
+                return sweep.review_snapshot(pr, [], [], lambda _: False)
+
+        for head in (HEAD, "e"*40):
+            body = review["body"]
+            for run in (subprocess.CalledProcessError(1, "gh"), dict(origin, repository=None)):
+                with self.subTest(head=head, run=run):
+                    self.assert_history_blocked(snapshot(head, body, run), head, "restore access")
+            for damaged in (body.replace("```sdd-review-v1", "```bad"), 42):
+                with self.subTest(head=head, body=type(damaged).__name__):
+                    self.assert_history_blocked(snapshot(head, damaged, origin), head, "Retained publication")
+            restored = snapshot(head, body, origin)
+            self.assertEqual(restored["complete"], head == HEAD)
+            for env in (dict(HEAD_SHA=head), dict(HEAD_SHA="d"*40, APPROVAL_HISTORY=head)):
+                code, summary = self.gate(restored, **env)
+                self.assertEqual(code, 1, summary)
+                self.assertIn("R81F1" if head == HEAD else "sdd:re-review", summary)
+
     def test_lost_prior_history_requires_restoration_after_push_on_pr_and_queue(self):
         prior = persisted(review_snapshot(81, [CHANGE]))
         request = dict(target=prior["target"], state="dispatched", request_id=prior["request_id"],

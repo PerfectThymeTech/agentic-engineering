@@ -11,7 +11,7 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 17
 converge_gap_passes: 3
@@ -250,3 +250,5 @@ on the human's behalf.
 - 2026-12-18 — resumed: T052 after pass 17 (PR #185, issuecomment-7826749029); CI 50199609718 passed on 97db9e1; SDD gates 50199609654 attempt 2 reported implementation, convergence, T052–T053 and 13 unresolved threads.
 - 2026-12-18 — implement session: T052–T053 (Phase 21: Convergence)
 - 2026-12-18 — T052: two failing replays initially refreshed neither success after losing access to run 91. PR 70 and queue 71 now refresh once across repeated sweeps; an ambiguous PR still permits queue refresh, a changed reservation is not overwritten, and observed failures trigger no further rerun or review dispatch. All 192 sweep and finding tests passed.
+- 2026-12-18 — T053: eight initial PR/queue cases suggested re-review for inaccessible run 1081 or a malformed covered record on the original and subsequent heads. Checks now require access or authenticated evidence restoration, including null repository and non-text body cases. Restoration exposes R81F1 again without granting stale credit. Failed starts and partial new reviews keep distinct guidance. All 457 quickstart tests, action pins and ShellCheck passed.
+- 2026-12-18 — implementation complete

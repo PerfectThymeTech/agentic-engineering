@@ -702,7 +702,7 @@ off and follow the workflow and lock checks above.
   without dispatching another review. Run the sweep and finding suites
   and log results in ledger history.
   (FR-006–007, SC-002, US2/AC2–3, T044, T049; partial)
-- [ ] T053 [US3] First replay unavailable run metadata and a malformed
+- [X] T053 [US3] First replay unavailable run metadata and a malformed
   structured body for a previously verified publication through PR and
   queue summaries in `tooling/tests/test_spec_findings.py`. In
   `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py`, distinguish
