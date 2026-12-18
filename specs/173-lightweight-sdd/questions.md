@@ -1,33 +1,41 @@
 ---
 feature: 173-lightweight-sdd
 gate: analyze
-round: 4
-status: superseded
+round: 5
+status: open
+revision: 74927ccf3943655319dc5697f0a5578d5b88905f
 ---
 
-# Implementation approval · round 4
+# Implementation approval · round 5
 
-[P173d Q8 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7841258715)
-approved local implementation of the revision below. Its approval does not
-carry over to the revised gate contract and task instructions.
+The [revised design](https://github.com/PerfectThymeTech/agentic-engineering/tree/74927ccf3943655319dc5697f0a5578d5b88905f/specs/173-lightweight-sdd)
+implements the two safeguards from [Q8](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7841258715)
+in the plan and tasks. T014 retains the strongest outstanding reset across
+successive edits. T015 checks readiness before the first convergence pass
+and requires fresh snapshot-bound proof for final completion and merge on
+every track. This changes when proof is due in the [contract](contracts/evidence.md#completion-proof);
+the earlier approval applied to `84627f7` only.
 
-The clean design is
-`84627f71a254d1c900bc8f4f0459338f724de8f5`.
+### Analysis scan
 
-## Q8: Implementation approval
+```json
+{"revision":"74927ccf3943655319dc5697f0a5578d5b88905f","pass":5,"finding_ids":[]}
+```
+
+## Q9: Implementation approval
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: implementation starts only after this separate explicit
-approval. The fresh analysis pass found no unresolved findings; the checklist
-has no unchecked items.
+Why it matters: Approval authorizes local implementation of the eight
+remaining tasks. It does not authorize resolving review threads without
+verification, changing permissions, rollout or merge. All 16 checklist
+items are complete.
 
 | Option | Description |
 | --- | --- |
-| A | Approve: start implementation |
+| A | Approve the revised design for local implementation. |
 | B | Request changes (describe them) |
 
-The earlier decision prompts remain attributable in the spec clarifications
-and gate history. [P173c Q7](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840321081)
-selected snapshot-bound proof for every track and is incorporated in this
-design revision.
+Reply separately on [PR #237](https://github.com/PerfectThymeTech/agentic-engineering/pull/237)
+with `Q9: A` to approve local implementation without dispatching a cloud
+writer, or specify the changes you need.
