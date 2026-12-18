@@ -403,6 +403,20 @@ class TechnicalRounds(ProjectCase):
         self.assertEqual(wb.question_budget(current)["roundAsked"], 1)
         self.assertTrue(wb.lint_tree(current)["ok"], wb.lint_tree(current)["problems"])
 
+    def test_volunteered_non_answer_keeps_an_unasked_lead_question_eligible(self):
+        qid = self.questions(1)[0]
+        self.command("start")
+        self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6", "--from-request",
+                     "--text", "We already run Azure API Management.", "--classification", "new-information")
+        result = self.command("next")
+        self.assertEqual((result["roundState"], [q["id"] for q in result["ask"]]), ("active", [qid]))
+        self.ask(qid)
+        self.answer(qid)
+        current = self.reload()
+        budget = wb.question_budget(current)
+        self.assertEqual((budget["roundAsked"], budget["roundState"]), (1, "complete"))
+        self.assertTrue(wb.lint_tree(current)["ok"], wb.lint_tree(current)["problems"])
+
     def test_new_information_survives_resume_alongside_existing_context(self):
         known = "Existing delivery constraints apply."
         fact = "The pilot uses API Management."

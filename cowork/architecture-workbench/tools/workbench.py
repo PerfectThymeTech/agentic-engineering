@@ -1407,7 +1407,8 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         count = len(asked) - (number - 1) * cap
         remaining = max(0, cap - count)
         eligible = [q["id"] for q in outstanding if _lead_question(q) and q["status"] == "open"
-                    and q.get("askedInCycle") != cycle and not depth_check(project, q, sparse)]
+                    and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
+                    and not depth_check(project, q, sparse)]
         state = ("stopped" if stop else "pending" if any(q["status"] in ("asked", "explained") for q in questions)
                  else "complete" if not eligible else "decision" if not remaining else "active")
         extra = {"round": number, "roundAsked": count, "roundState": state, "eligibleLead": eligible}
