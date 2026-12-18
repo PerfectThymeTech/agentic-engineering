@@ -69,3 +69,6 @@ on the human's behalf.
 - 2026-12-18 — T005: 34 convergence and 24 adjacent task/ledger tests passed. A clean focused fixture required a full comparison, which caught the unrelated filename regression and routed T003 for repair. CLI checks distinguished eligible full evidence, a failed linter and a missing test. Stale, superseded and replayed evidence blocked completion.
 - 2026-12-18 — T006: 35 convergence and 24 task/ledger tests passed. On identical repair snapshots the full strategy visited 12 + 12 + 12 = 36 obligations; focused visited 12 + 3 + 3 + 12 = 30 including independent final verification. Both covered the same initial and final keys and all three affected keys at each repair. Six fewer fixture visits, not a runtime measurement or a feature convergence pass.
 - 2026-12-18 — paused after T006: Phase 4 done
+- 2026-12-18 — resumed: T007
+- 2026-12-18 — implement session: T007–T007 (Phase 5: US3 — Resume and explain the pass)
+- 2026-12-18 — T007: 40 convergence tests and 35 task, ledger and reapproval tests passed. Temporary ledgers retained a pending final across a budget pause, blocked the fifth recurring gap before repair and retained the lifetime count on explicit restart. Installed CLI returned next=final and ineligible for 3/12, eligible only on full fixture coverage with three green checks. No feature convergence pass run.

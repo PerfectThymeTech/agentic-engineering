@@ -7,9 +7,12 @@ import tempfile
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import patch
 
 from tooling.ci import sdd_gates
 from tooling.speckit.extensions.agentic.scripts.python import convergence, gates
+from tooling.tests.test_gates import run as run_gate
+from tooling.tests.test_validator_tasks import wrapper
 
 
 UNCHANGED = (
@@ -618,6 +621,150 @@ def replay_repairs(impact_scope):
             final.update(purpose="final", history=history, snapshot=deepcopy(inputs["snapshot"]))
             compare(final, formats)
     return passes
+
+
+class ConvergenceWrapperTest(unittest.TestCase):
+    def setUp(self):
+        self.rules = " ".join(wrapper("converge")[0].split())
+        self.implement = " ".join(wrapper("implement")[0].split())
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.feature = Path(tmp.name) / "042-exports"
+        self.gate("init")
+        self.tasks = self.feature / "tasks.md"
+        self.tasks.write_text(TASKS, encoding="utf-8")
+        self.gate("set", "clarify=passed", "plan=done", "tasks=done", "analyze=passed",
+                  "approval=approved", "approved_by=reviewer", "implement=done", "converge=in-progress")
+
+    def gate(self, command, *args, expected=0):
+        code, output = run_gate(command, "--feature-dir", str(self.feature), *args)
+        self.assertEqual(code, expected, output)
+        return output.strip()
+
+    def transition(self, template, **values):
+        self.assertIn(f"`gates.py set {template}`", self.rules)
+        for key, value in values.items():
+            template = template.replace(f"<{key}>", str(value))
+        self.gate("set", *template.split())
+
+    def test_wrapper_overrides_core_and_reports_before_writes(self):
+        for term in ("take precedence", "no history", "APPEND-ONLY", "core steps 7–8",
+                     "convergence.py", "original and corrective tasks", "transitive consumers",
+                     "bookkeeping", "mixed edits", "deletions", "reversions", "pending final",
+                     "all applicable tests and linters", "superseded", "independent review"):
+            with self.subTest(term=term):
+                self.assertIn(term, self.rules)
+        order = ["`gates.py converge-limit`", "`gates.py budget`", "`operation: select`",
+                 "`operation: assess`", "**Pass summary**", "Convergence Findings",
+                 "`gates.py set converge=converged"]
+        positions = [self.rules.index(term) for term in order]
+        self.assertEqual(positions, sorted(positions))
+        summary = self.rules[positions[4]:positions[5]]
+        for term in ("type", "reason", "revisions", "checked", "omitted", "resolved", "open", "next"):
+            self.assertIn(term, summary)
+        for term in ("ledger history", "`research.md`", "pull request", "Never direct evidence anywhere in `tasks.md`"):
+            self.assertIn(term, self.rules)
+
+    def test_mixed_changes_reset_the_affected_design_gates_not_the_counters(self):
+        self.assertIn("original human approval", self.rules)
+        self.assertIn("approved_commit", self.rules)
+        self.assertIn("approval_drift", self.rules)
+        self.gate("set", "converge_passes=7", "converge_gap_passes=3")
+        reset = "analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent"
+        for prefix in ("", "tasks=pending ", "clarify=pending plan=pending tasks=pending "):
+            with self.subTest(prefix=prefix):
+                self.transition(prefix + reset)
+                data = json.loads(self.gate("get"))
+                self.assertEqual(data["approved_by"], "")
+                for field in ("analyze", "approval", "implement", "converge", "tasks", "plan", "clarify"):
+                    self.assertEqual(data[field] == "pending", f"{field}=pending" in prefix + reset)
+                self.assertEqual((data["converge_passes"], data["converge_gap_passes"]), ("7", "3"))
+
+    def test_pause_after_clean_focus_preserves_pending_final_and_gap_count(self):
+        self.gate("set", "converge_passes=6", "converge_gap_passes=4")
+        inputs = intermediate_request()
+        inputs["history"][0]["ordinal"] = 6
+        request = assessment(inputs, OBLIGATIONS[:3], ["test:formats"], "focused")
+        result = convergence.assess(request)
+        self.assertEqual(result["next"], "final")
+        evidence = self.feature / "research.md"
+        record = previous_pass(inputs, result["checked"], [])
+        evidence.write_text(json.dumps([*inputs["history"], record]), encoding="utf-8")
+        self.transition("converge_passes=<n>", n=request["ordinal"])
+        self.gate("log", "pass 7: focused; next=final; evidence=research.md#pass-7")
+        self.gate("converge-limit")
+        with patch.dict("os.environ", SDD_SESSION_START="1", COPILOT_AGENT_TIMEOUT_MIN="59"):
+            self.gate("budget", expected=1)
+        self.gate("log", "paused in converge after pass 7: session time budget")
+        self.gate("log", "resumed: converge")
+        self.assertIn("next=final", (self.feature / "gates.md").read_text(encoding="utf-8"))
+        self.assertIn("next=final", self.rules)
+        self.assertEqual(self.gate("get", "converge_passes"), "7")
+        self.assertEqual(self.gate("converge-limit"), "4/5 nonconverging passes")
+        final = initial_request()
+        final.update(purpose="final", history=json.loads(evidence.read_text(encoding="utf-8")),
+                     snapshot=deepcopy(inputs["snapshot"]))
+        plan = convergence.select(final)
+        current = assessment(final, plan["selected"], plan["checks"], plan["type"])
+        self.assertEqual(current["ordinal"], 8)
+        stale = dict(current, results=request["results"])
+        self.assertFalse(convergence.assess(stale)["eligible"])
+        self.assertTrue(convergence.assess(current)["eligible"])
+        self.transition("converge=converged implement=done awaiting=agent converge_passes=<n>", n=current["ordinal"])
+        self.assertEqual(self.gate("get", "converge_gap_passes"), "4")
+
+    def test_fifth_recurring_gap_stops_before_repair_until_explicit_restart(self):
+        update = "converge_passes=<n> converge_gap_passes=<g>"
+        count = self.rules.index(f"`gates.py set {update}`")
+        limit = self.rules.index("`gates.py converge-limit`", count)
+        self.assertLess(limit, self.rules.index("**Apply repairs.**"))
+        self.assertIn("A routine `@copilot continue` is not an answer", self.rules)
+        self.gate("set", "converge_passes=7")
+        request = final_assessment()
+        finding = gap("US2/AC1", "preserve-accents")
+        request.update(gaps=[finding], matches=[match(finding, "T003")])
+        for attempt in range(1, 6):
+            self.gate("converge-limit")
+            request["ordinal"] = int(self.gate("get", "converge_passes")) + 1
+            for check in request["results"].values():
+                check["ordinal"] = request["ordinal"]
+            result = convergence.assess(request)
+            self.assertEqual(result["repairs"]["reopen"], ["T003"])
+            self.assertEqual(result["repairs"]["append"], [])
+            self.transition(update, n=request["ordinal"], g=int(self.gate("get", "converge_gap_passes")) + 1)
+            if attempt < 5:
+                self.gate("converge-limit")
+                self.transition("implement=in-progress")
+                self.tasks.write_text(TASKS.replace("[X] T003", "[ ] T003"), encoding="utf-8")
+                self.gate("log", f"paused in converge after pass {request['ordinal']}: repair")
+                self.gate("log", "resumed: T003")
+                self.assertEqual(gates.task_progress(self.feature)["scope"], ["T003"])
+                self.tasks.write_text(TASKS, encoding="utf-8")
+                self.gate("set", "implement=done")
+        self.gate("converge-limit", expected=1)
+        self.transition("awaiting=human")
+        self.gate("log", "resumed: converge")
+        self.gate("converge-limit", expected=1)
+        self.assertEqual(self.gate("get", "implement"), "done")
+        self.assertEqual(self.tasks.read_text(encoding="utf-8"), TASKS)
+        self.gate("log", "Q1: A — explicit human restart")
+        self.transition("converge_gap_passes=0 awaiting=agent")
+        self.gate("converge-limit")
+        self.assertEqual(self.gate("get", "converge_passes"), "12")
+
+    def test_reopened_phase_uses_normal_session_limit_before_new_work(self):
+        for rules in (self.rules, self.implement):
+            self.assertIn("`gates.py progress`", rules)
+            self.assertIn("reopened", rules)
+            self.assertIn("at most 10", rules)
+        self.assertIn("`gates.py converge-limit`", self.implement)
+        self.assertIn("Tick only the checkbox", self.implement)
+        phase = "## Phase 1: Original\n" + "".join(f"- [ ] T{i:03d} Repair\n" for i in range(1, 12))
+        follow_up = "## Phase 2: Convergence\n- [ ] T012 New\n"
+        for done, expected in ((0, 10), (10, 1), (11, 1)):
+            self.tasks.write_text(phase.replace("[ ]", "[X]", done) + follow_up, encoding="utf-8")
+            progress = json.loads(self.gate("progress", "--format", "json"))
+            self.assertEqual(progress["scope"], [f"T{i:03d}" for i in range(done + 1, done + expected + 1)])
 
 
 class ConvergenceBaselineTest(unittest.TestCase):

@@ -41,7 +41,7 @@ Demonstrate that a green focused comparison cannot conceal a broken feature.
 
 Verify the user-facing loop on restart, including a pause before final verification.
 
-- [ ] T007 [US3] Integrate the pass contract in `tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md` and align `tooling/speckit/presets/agentic-sdd/commands/speckit.implement.wrap.md` for reopened phases (FR-001–008, SC-002–004).
+- [X] T007 [US3] Integrate the pass contract in `tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md` and align `tooling/speckit/presets/agentic-sdd/commands/speckit.implement.wrap.md` for reopened phases (FR-001–008, SC-002–004).
   Test wrapper precedence over core defaults, approval provenance and drift resets, bookkeeping versus mixed edits, evidence destinations, summary before findings, full final checks and [data-model.md transitions](data-model.md#transitions). Exercise pauses, both counters, the fifth repeat gap without appending, explicit human restart and bounded implementation sessions with temporary ledgers.
   Check: `python3 -m unittest tooling.tests.test_convergence -v` and `python3 -m unittest tooling.tests.test_validator_tasks tooling.tests.test_gates.GatesLedgerTest -v` (quickstart) pass. A restart retains prior context without counting it as fresh proof or bypassing a stop.
 
