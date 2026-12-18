@@ -4,7 +4,7 @@ issue: 179
 awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 2
@@ -115,3 +115,4 @@ on the human's behalf.
 - 2026-12-18 — review round 3: 0 applied, 0 rejected, 2 escalated
 - 2026-12-18 — Reopened clarify through converge; cleared Q8 approval (527128a only) after [@marvinbuss design decisions](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7837625268) on 0140820. E4974826919 staged installation, E4974827019 mixed outcomes, E4974914217 explicit ownership, E4975040217 isolated confirmation and E4975131729 lifecycle identity. Retain completed history and open threads; no implementation or rollout authorization.
 - 2026-12-18 — Clarify passed after 2 published rounds: fresh scan of spec blob e928a57 reconciled Q1-Q7 (including status layout and per-entry proof), five explicit review decisions, no new questions or deferrals. All categories clear; requirements checklist 16/16 unchanged. Q8 remains historical.
+- 2026-12-18 — Plan updated: stage installation before separate activation; bind the latest lifecycle identity, positive routing, independent suite steps and isolated confirmation. Constitution rechecked before and after design; no exception. No live exercise or settings changes.

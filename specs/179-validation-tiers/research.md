@@ -60,7 +60,23 @@ requires all four contexts and an independent queue build.
 Run titles alone are not checkout proof. Log scraping risks exposing private
 data. A cache, new provider or new permissions are unnecessary.
 
+## Review decisions: why the contract changes
+
+These are design conclusions from the [five discussions and maintainer
+directions](spec.md#clarifications) at `0140820`, not evidence of repairs.
+
+| Finding | Decision and rationale | Rejected alternative |
+| --- | --- | --- |
+| E4974826919 | Stage full-only installation before activating the extra queue check. The base lacks `ci-ready.yml` and has a different `ci.yml`; neither can produce base-matching proof for its own installation. T018 solved an import problem, not workflow trust. | A PR-supplied digest cannot authorize its own workflow. Even a separately maintained pin adds a second trust path. A ruleset bypass drops existing protection. |
+| E4974827019 | Give each suite an independent execution result. Aggregate failure used to skip both completion markers and hide a passing sibling. | Assuming no coverage loses useful facts; trusting unconditional markers or a test-written summary invents coverage. |
+| E4974914217 | Gate names and execution together. An empty owner is not `sweep` but is not `native` either. | Guarding execution alone can publish a skipped required context. Accepting an extra failed context interferes with the reserved dispatch. |
+| E4975040217 | A new runner confirms the result. Tests can alter files outside the checkout without changing Git status. | Rehashing the controller or switching users on the test runner still shares machine state. Giving execution the required name would allow success before confirmation. |
+| E4975131729 | Keep the receipt's ready event and the latest lifecycle identity separately. Reopening changes only the latter. | Timestamp ordering can accept stale work on ties; rejecting every tie discards valid fresh work. Reusing a receipt for the reopen conflates two obligations. |
+
 ## Paired replay (2026-12-18)
+
+Historical pre-revision topology only. Repeat the comparison with all new
+job allocations before drawing conclusions about the revised design.
 
 **Observed locally:** `python3 -m unittest tooling.tests.test_validation.PairedExecutionTest`
 passed all four cases. On the isolated `actions_latency.py` edit, the draft

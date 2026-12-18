@@ -6,10 +6,12 @@ database. Never fill a missing value from another attempt.
 
 | Record | Fields and invariants |
 | --- | --- |
-| Target | Repository ID, PR number or merge-group ref, event/action, draft flag, readiness event ID where applicable, head SHA, base SHA, checkout kind, tested commit and tree SHA, reviewed policy revision and input digest. A queue head is the group commit, not a member's head. |
+| Target | Repository ID, PR number or merge-group ref, event/action, draft flag, readiness event ID where applicable, latest lifecycle key, head SHA, base SHA, checkout kind, tested commit and tree SHA, reviewed policy revision, rollout stage and input digest. A queue head is the group commit, not a member's head. Bind its named PR and lifecycle separately. |
+| Lifecycle | Latest transition kind and unique timeline ID, or the original opening keyed by immutable PR ID before any transition. Time is a lower bound only. Retain the original ready event ID for its reservation; a reopen does not overwrite it. |
 | Selection | Tier (`focused` or `full`), reason code, ordered suite IDs and deferred IDs. Digest covers the complete sorted path/status pairs, including old names, and policy and suite identities. Unknown scope selects full; a full run binds inputs by tested tree and suite/policy revision even without a diff. |
 | Attempt | Workflow ID and path, run ID, positive attempt number, associated target and optional reserved run ID. Use the latest attempt of the current run for this event. An older run retried later cannot supersede a newer target. Conflicting identities are unavailable. |
 | Check | Fixed name, job ID, attempt, environment, actual suite IDs or verified steps, applicability, verified start flag, outcome, freshness, evidence link and remaining work. Optional start/end times and runner allocation support comparison. |
+| Project evidence | One prepared binding per target/run/attempt. Distinct preparation, execution and confirmation job IDs. For each selected suite: fixed suite ID, execution job ID, unique step and observed outcome. Link confirmation to those exact IDs and the binding. Required outcome and suite coverage are separate. |
 
 Environments: `local`, `restored`, `pr-head`, `candidate-merge`, `queue`.
 Default-branch CI records its push target explicitly, never as a PR result.
@@ -21,6 +23,11 @@ inapplicable IDs and `unavailable` for missing facts.
 - A draft can produce feedback only. Ready → draft → ready creates a new
   obligation even with an identical head. Each changed head, base, merge
   tree, input set, policy or queue target invalidates incompatible results.
+  Every reopen changes the lifecycle key, even on a timestamp tie.
+- Installation → active requires a separately reviewed base policy. Missing
+  evidence is not a state transition. Upgrades preserve active enforcement.
+- Successful native routing permits native execution. Neither a failed
+  route with an output nor a successful route without `native` does so.
 - `pending` includes queued and running work. Keep a separate verified
   start flag. A receipt, runner allocation or setup alone never sets it.
 - Terminal outcomes: `successful`, `failed`, `cancelled`, `skipped`.

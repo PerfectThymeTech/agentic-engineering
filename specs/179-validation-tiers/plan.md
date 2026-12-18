@@ -7,7 +7,10 @@
 Run a smaller set of real project tests only for a proven isolated draft.
 Preserve the other required checks, require fresh full work at readiness
 and in the queue, and show what actually ran in the existing PR status.
-The [human decisions](spec.md#clarifications) govern the design.
+The [human decisions](spec.md#clarifications) govern the design. This PR
+delivers the full-only installation stage and tests both policy states
+offline. Activation is a separate reviewed change, not an implementation
+task or a permission to deploy.
 
 ## Technical Context
 
@@ -48,8 +51,8 @@ evidence sources; [research](research.md) records rejected alternatives.
    runner. Only a first-attempt, verified draft PR with an isolated edit
    to `tooling/repo/actions_latency.py` can run just the latency suite.
    The full selection also runs the delivery-duration suite. Never select
-   commands from paths. Start with full-only wiring in `.github/workflows/ci.yml`;
-   enable focusing only after readiness and final checks are in place.
+   commands from paths. Keep focusing off until the additional queue proof
+   is active. Rollback to full selection never disables a protection.
 2. **US2 — lifecycle and enforcement (FR-003–006).**
    Keep `ci.yml` for ordinary PR updates, pushes, dispatch and merge groups.
    Add `.github/workflows/ci-ready.yml` only for `ready_for_review`, with
@@ -59,20 +62,37 @@ evidence sources; [research](research.md) records rejected alternatives.
      claiming a manual handoff. A changed workflow can rule out dispatch;
      use native full validation for proven untracked, unreserved cases
      rather than requiring a maintainer to select the route (Q5).
-   - Keep partial retries diagnostic. Run the full project suite on a
-     project retry, not a duplicate Harness inside that job. Require
+   - Use one positive native predicate for names and execution, including
+     the required confirmation job. Leave uncertain routing visible only
+     under non-required names. A negative test for sweep is insufficient.
+   - Keep partial retries diagnostic. Schedule both suites on a project
+     execution rerun, not a duplicate Harness. Require
      **Re-run all jobs** for a complete attempt (Q6).
-   - Verify the named queue entry's ready result and test each group SHA.
+   - Test each group SHA. In the active stage, also verify the named
+     queue entry's ready result against the trusted base workflow.
      Rely on `ALLGREEN` for the other builds; the ref does not identify
      every earlier entry in a combined commit (Q7).
+   - Bind the latest lifecycle event separately from the reserved ready
+     event in `validation.py`, `validation_evidence.py` and
+     `readiness_github.py`. Reject time-only matches in all readers.
+   - In both workflows separate trusted preparation, checkout execution
+     and fresh final confirmation. Only confirmation owns `Project checks`;
+     keep `Build and test` on execution. Update the tracked start reader
+     to observe actual work, not the waiting confirmation. Verify both
+     job identities for completion, not a test-authored output.
 
    Never broaden #165 recovery, change required names or relax queue rules.
 3. **US3 — evidence (FR-006–008).**
    `tooling/ci/validation_evidence.py` normalizes observed runs and
    optional workspace reports. `tooling/ci/status_block.py` renders only
-   safe fields at the existing refresh points. A missing observation is
-   not a pass. Leave `sdd-gates.yml` enforcement and write authority alone.
+   safe fields at the existing refresh points. Count each verified suite
+   independently of aggregate success. Preserve failure and missing work.
+   Leave `sdd-gates.yml` enforcement and write authority alone.
 4. **Verification and rollout.** Put regression and parity tests under
    `tooling/tests/`. Update `docs/setup.md` and `docs/process.md` for the
    project entry point, status interpretation, rollback and safe comparison.
-   Roll back focusing by disabling the mapping, not by skipping a job.
+   Exercise the real verifier against different base and candidate sources,
+   not a mock returning identical blobs. Stage compatible producer upgrades
+   before switching base policy; do not add a bootstrap trust exception.
+   [Research](research.md#review-decisions-why-the-contract-changes)
+   records why pins, bypasses and same-runner confirmation were rejected.
